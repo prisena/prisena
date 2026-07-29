@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+prototype_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$prototype_dir"
+
+if ! command -v bun >/dev/null 2>&1; then
+  echo "Bun is required. Install it from https://bun.sh and retry." >&2
+  exit 1
+fi
+
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "Rust and Cargo are required. Install them with rustup and retry." >&2
+  exit 1
+fi
+
+if [[ ! -x node_modules/.bin/tauri ]]; then
+  echo "Installing prototype frontend and local Tauri CLI dependencies..."
+  bun install
+fi
+
+exec bun run tauri dev

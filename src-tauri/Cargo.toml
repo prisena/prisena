@@ -1,0 +1,24 @@
+[package]
+name = "prisena"
+version = "0.1.0"
+description = "Prisena local DataFusion, Arrow, and Parquet inspection prototype"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.88"
+
+[lib]
+name = "prisena_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+datafusion = "54.1.0"
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }

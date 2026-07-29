@@ -1,0 +1,71 @@
+# Local documentation (intentionally not versioned)
+/docs/
+
+# Binary data, images, archives, and compiled artifacts
+*.parquet
+*.pq
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.ico
+*.icns
+*.pdf
+*.zip
+*.tar
+*.gz
+*.7z
+*.dmg
+*.bin
+*.wasm
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+
+# Dependencies
+/node_modules/
+
+# Frontend build and test output
+/dist/
+/coverage/
+*.tsbuildinfo
+vite.config.*.timestamp-*
+
+# Rust and Tauri generated output
+/src-tauri/gen/
+/src-tauri/target/
+/src-tauri/icons/icon.png
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Logs and runtime artifacts
+*.log
+*.pid
+*.pid.lock
+
+# Local scratch files
+/.scratch/
+
+# Editor files
+/.idea/
+/.vscode/*
+!/.vscode/extensions.json
+!/.vscode/settings.json
+*.swp
+*.swo
+*~
+
+# macOS metadata
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
