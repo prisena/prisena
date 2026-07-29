@@ -5,6 +5,23 @@ the complete project-specific guide. The repository lives directly under the
 owner's `~/Source` directory and does not inherit instructions from an enclosing
 source repository.
 
+## Agent skills
+
+### Issue tracker
+
+Issues and PRDs are tracked in GitHub Issues for `prisena/prisena`. See
+`docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Triage uses the five canonical labels without overrides. See
+`docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Domain documentation uses a single-context layout. See
+`docs/agents/domain.md`.
+
 ## Repository scope
 
 - This directory is an independent Git repository under `~/Source`.
