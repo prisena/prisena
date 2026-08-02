@@ -9,6 +9,14 @@ the resulting plans and Arrow batch summaries.
 > production release and is not an official Apache Software Foundation
 > project.
 
+## Visual direction
+
+![Prisena optical-layer concept](docs/assets/prisena-optical-layer-concept.png)
+
+Prisena is organized around successive inspection layers—from a local file and
+its metadata to query plans and a focused result. The editable visual asset is
+available at [docs/assets/prisena-optical-layer-concept.blend](docs/assets/prisena-optical-layer-concept.blend).
+
 ## Project status
 
 | Area | Current state |
@@ -179,6 +187,7 @@ waiting behind hidden flags.
 |   |-- examples/                reproducible Parquet fixture generator
 |   `-- capabilities/            minimal Tauri permissions
 |-- test-data/                   tracked reproducible fixture
+|-- docs/assets/                visual concept reference and editable design asset
 |-- docs/                        architecture, product map, and decisions
 |-- AGENTS.md                    project instructions for coding agents
 |-- CONTRIBUTING.md              development and review workflow
