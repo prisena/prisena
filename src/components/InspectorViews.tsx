@@ -20,6 +20,7 @@ import type {
   SectionKey,
 } from "../types";
 import { AppearanceMenu } from "./AppearanceMenu";
+import { PrisenaMark } from "./PrisenaMark";
 import { VirtualLines, VirtualTable, type VirtualColumn } from "./VirtualTable";
 
 const sections: Array<{ key: SectionKey; shortKey: MessageKey }> = [
@@ -53,7 +54,7 @@ export function AppChrome({
         <i />
       </div>
       <div className="app-chrome__identity">
-        <span className="product-mark">P</span>
+        <PrisenaMark />
         <div>
           <strong>{t("app.title")}</strong>
           <span className="prototype-label">{t("app.prototypeLabel")}</span>

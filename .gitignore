@@ -2,6 +2,7 @@
 *.parquet
 *.pq
 *.png
+!docs/assets/prisena-optical-layer-concept.png
 *.jpg
 *.jpeg
 *.gif
