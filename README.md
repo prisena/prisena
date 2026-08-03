@@ -11,11 +11,12 @@ the resulting plans and Arrow batch summaries.
 
 ## Visual direction
 
-![Prisena optical-layer concept](docs/assets/prisena-optical-layer-concept.png)
+![Prisena optical-layer brand foundation](docs/assets/prisena-optical-layer-concept.png)
 
 Prisena is organized around successive inspection layers—from a local file and
 its metadata to query plans and a focused result. The editable visual asset is
-available at [docs/assets/prisena-optical-layer-concept.blend](docs/assets/prisena-optical-layer-concept.blend).
+available at [docs/assets/prisena-optical-layer-concept.blend](docs/assets/prisena-optical-layer-concept.blend);
+the image is the 1024px rendered brand foundation.
 
 ## Project status
 
