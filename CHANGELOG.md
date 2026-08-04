@@ -8,13 +8,79 @@ interfaces are still experimental.
 
 ### Added
 
+- Revision-bound Inspection Sessions behind Pane-local File Tabs, recorded in
+  ADR-0010. Picker-open adds rather than replaces; each Tab independently owns
+  its Revision, route, SQL draft, cached metadata, and Latest successful Run.
+- A recursive Split Tree with at most two visible Panes, three Session roots
+  (File, Query, Latest Run), Structural Breadcrumbs, move-without-reread, Open
+  Latest Revision to a new Session, close-driven native cleanup, and no implicit
+  Comparison semantics.
+- A native Session registry and session-scoped command contract. Old Sessions
+  retain cached revision-scoped evidence, while later native I/O still validates
+  size and modification time and may reject a changed path.
 - Project-level agent instructions and Definition of Done.
 - Canonical Product Map and runtime Architecture documentation.
 - Contribution workflow, security policy, and formal Architecture Decision
   Records.
+- Native DataFusion Plan Artifacts with authoritative bounded Raw evidence,
+  versioned typed operator projections, and Map/Profile/Raw presentation.
+- Same-Execution-Run Plan Phase Pair with an Evidence Overview and adjustable
+  Twin Canvas for independent, non-aligned side-by-side Artifact inspection,
+  including collapsible Artifact-local selected-operator evidence trays.
+- Artifact-local Plan Map navigation with operator find, tree/forest branch
+  folding, captured typed input-edge connectors, selected-path emphasis,
+  a constant-size Captured Projection path navigator, keyboard traversal, Fit
+  Width/scale controls, and viewport-derived virtualization backed by pure
+  frontend model and view tests. The navigator uses only typed captured edges,
+  labels truncated Projections, reuses Artifact-local reveal/selection, and
+  explicitly withholds a canonical parent path for general graphs. A bounded
+  Artifact-local overview rail aggregates visible search results into at most
+  64 bins and adds constant viewport/selection indicators without encoding
+  topology, hot path, cost, or cross-Artifact alignment. Node cards now preview
+  one exact raw captured metric observation with scope/partition and bounded
+  observation context, without JavaScript-number coercion or aggregation.
+  Folded tree/forest branches now summarize captured Find matches hidden inside
+  their nearest visible collapsed ancestor; direct node matches stay direct,
+  and Next/Previous still reveals the typed captured path. General graphs do
+  not expose the summary, truncated Projections never claim a native total,
+  and narrow Panes retain a compact leading-edge search marker when the full
+  badge lies beyond the horizontal viewport. The behavior adds neither Raw
+  parsing nor a new adapter seam.
+  Every selection route now shares vertical and horizontal reveal: nearest
+  scrolling fully exposes fitting cards, overwide cards keep their logical
+  leading edge at an approximately 14-pixel gutter, and manual horizontal
+  scrolling does not continuously snap back. Scale, fold, and viewport changes
+  may re-reveal the selection; Twin Canvas A/B positioning remains independent.
+- Artifact-local Metric Profile sequences with qualified native identity,
+  Plan-order and explicit integer-value ordering, evidence-safe relative bars,
+  keyboard navigation, and viewport-derived virtualization.
+- A single-Artifact Map/Profile Inspector disclosure that releases the trailing
+  column or narrow-Pane row without remounting the active structured view;
+  Raw and Phase Pair evidence layouts remain independent.
+- Run-bound, Artifact-local selected-operator continuity across Map, Profile,
+  Raw, and phase-tab round trips while the Plan surface remains mounted, with
+  Projection ownership validation and no cross-Artifact node matching.
+- Artifact-local Map/Profile/Raw representation memory within that mounted Plan
+  surface, with capability revalidation and independent defaults for every
+  Plan phase.
+- A concrete Parquet Detail Inspector with destination-relevant Document, Row
+  Group, and Column Chunk layers, raw statistics, physical layout, and distinct
+  Column/Offset Index and Bloom availability.
+- The reproducible 6,000-row canonical Parquet fixture, now explicitly allowed
+  through the binary-artifact ignore rule and asserted by native tests.
+- A repeatable local delivery gate covering frontend checks, Rust checks,
+  disposable fixture generation, default SQL, and the stateful native query
+  façade's bounded Plan/Result smoke, plus Tauri MockRuntime IPC coverage for
+  metadata and query command serialization.
 
 ### Changed
 
+- The full local gate now passes with a frontend build, 151 frontend tests and
+  945 assertions, Rust formatting, 27 Rust tests, and Clippy warnings denied.
+  Browser Mock interaction checks also pass at both supported sizes in light and
+  dark modes without console warnings or errors. Native compilation/startup
+  passes; real native file selection and the full GUI workflow remain pending
+  manual sign-off.
 - Adopted Prisena as the product name and aligned the repository directory,
   frontend package, Rust crate, Tauri metadata, UI title, and canonical demo
   fixture with that identity. Historical naming research remains unchanged.
@@ -26,6 +92,26 @@ interfaces are still experimental.
   and tests independent of a sibling DataFusion checkout.
 - Parquet integration now uses the 58.4 Bloom-filter builder and compression
   metadata interfaces selected by DataFusion 54.1.
+- Query planning, exact-plan execution, complete drain, and terminal-metric
+  capture now live behind a focused Execution Run module.
+
+### Fixed
+
+- The fused macOS title surface now authorizes Tauri's main-window
+  `start_dragging` command and marks the whole non-interactive AppChrome subtree
+  as draggable, instead of leaving only the thin native title-bar edge usable.
+- Inspection routes now derive height from their Pane instead of retaining a
+  fixed table, editor, or Plan viewport. Flow pages keep natural document
+  scrolling, data and Plan routes own one bounded inner viewport, and Row Group
+  detail uses a stacked fallback at the minimum window size.
+- Focusing a Profile observation list whose current metric does not report the
+  selected operator now exposes a separate non-selecting active cursor instead
+  of replacing the Artifact-local anchor; only explicit navigation changes
+  selection.
+- Phase Pair Map panels now report derived Projection completeness instead of
+  reusing authoritative Raw capture completeness. Evidence Overview, panel
+  badges, and accessible surface names keep both evidence states explicit, and
+  unavailable Maps fail closed to Raw.
 
 ## 0.1.0 - 2026-07-29
 

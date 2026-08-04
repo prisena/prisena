@@ -9,6 +9,8 @@ Before making a change, read:
 - [README](README.md) for current behavior and prerequisites;
 - [Product Map](docs/PRODUCT_MAP.md) for scope;
 - [Architecture](docs/ARCHITECTURE.md) for runtime contracts;
+- [Local Prototype Acceptance](docs/LOCAL_PROTOTYPE_ACCEPTANCE.md) for the
+  native smoke workflow and delivery gates;
 - [Agent Guide](AGENTS.md) when using a coding agent;
 - [Security Policy](SECURITY.md) for capability and release constraints.
 
@@ -43,6 +45,7 @@ DataFusion checkout.
 | `bun run tauri dev` | Native Tauri development app | Real local Parquet and DataFusion execution |
 | `bun run dev` | Browser-only Vite preview | Mock data only |
 | `bun run build` | TypeScript check and production frontend build | Compile-time verification, no native execution |
+| `bun run test:frontend` | Bun frontend model tests | Workspace/Session ownership plus pure Plan Map and Metric Profile identity, ordering, navigation, and window behavior |
 
 Never use the browser-only preview as proof that file selection, native IPC,
 Parquet parsing, or DataFusion execution works.
@@ -65,6 +68,7 @@ Parquet parsing, or DataFusion execution works.
 | --- | --- |
 | Documentation only | Validate facts and relative links; run `git diff --check` |
 | TypeScript or React | `bun run build` |
+| Plan Map or Metric Profile model/interaction | `bun run test:frontend` and `bun run build` |
 | Theme, CSS, or layout | `bun run build` plus visual checks at `1440 x 920` and `1080 x 700`, light and dark |
 | Rust implementation | `cargo fmt`, `cargo test`, and Clippy commands below |
 | Tauri command or payload | Frontend build, all Rust checks, and native smoke workflow |
@@ -76,6 +80,7 @@ Frontend check:
 
 ```bash
 bun run build
+bun run test:frontend
 ```
 
 Rust checks:
@@ -90,19 +95,45 @@ cargo clippy --all-targets --locked -- -D warnings
 Native smoke workflow:
 
 1. Start the app with `./run-prototype.sh`.
-2. Open `test-data/prisena-demo.parquet`.
-3. Inspect Overview and expand nested Schema fields.
-4. Inspect Row Groups and Column Chunks; exercise paging when the source is
-   wide enough.
-5. Execute a read-only query against `data`.
-6. Verify logical, physical, and terminal-metrics plans.
-7. Verify total rows versus retained rows and total batches versus retained
+2. Open `test-data/prisena-demo.parquet` twice and confirm that two independent
+   File Tabs and native Session IDs coexist.
+3. Inspect File / Overview and expand nested Schema fields through structural
+   breadcrumbs in each Session.
+4. Inspect Row Groups and Column Chunks; exercise paging and confirm state does
+   not leak between Tabs.
+5. Move one Tab to a second Pane without rereading it; move the final Tab out of
+   a Pane and confirm the empty Split Tree leaf contracts.
+6. Open Latest Revision in the other Pane and confirm a new Session copies the
+   SQL draft and a valid route but no Run. Use a disposable file mutation to
+   confirm old cached evidence remains visible while later native I/O rejects a
+   stamp mismatch.
+7. Execute a read-only query against `data`; confirm success replaces only that
+   Session's Latest Run and enters Summary, while failure preserves it.
+8. Verify all native Plan phases and exercise Map, Profile, and Raw views;
+   confirm the executed phase contains terminal metrics from the completed Run.
+9. Verify total rows versus retained rows and total batches versus retained
    batch descriptors.
-8. Verify the Arrow page and check the WebView console for errors.
+10. Close each Tab and verify that only its native Session is released. Check the
+    WebView console for errors.
 
-There are currently no frontend unit tests, end-to-end suite, automated
-accessibility checks, frontend linter, frontend formatter, or CI workflow. Do
-not claim those quality gates have run.
+Frontend automated coverage currently includes pure Plan Map, Metric Profile,
+and Workspace state models; SSR Workbench-shell and Parquet detail-module
+semantics; Metric Profile listbox/option accessibility semantics; and
+Artifact-local Phase Pair evidence semantics. Native coverage includes real
+Parquet metadata, read-only SQL rejection, command-state execution, terminal
+metrics, registered Tauri MockRuntime IPC command payloads, bounded Plan/Result
+serialization, and metadata paging. There is no browser end-to-end suite,
+automated browser accessibility check, frontend linter, frontend formatter, or
+CI workflow. Do not claim those quality gates have run. Use
+[Local Prototype Acceptance](docs/LOCAL_PROTOTYPE_ACCEPTANCE.md) to distinguish
+automated checks from the required manual Tauri GUI smoke.
+
+The current repeatable gate passes with a frontend build, 151 frontend tests and
+945 assertions, Rust formatting, 27 Rust tests, and Clippy warnings denied.
+Controlled Browser Mock checks cover the implemented Session interactions at
+both required sizes and themes without console warnings or errors. Native Tauri
+compilation and startup also pass, but real native file selection and the full
+GUI workflow remain a required manual smoke rather than an automated claim.
 
 ## Fixture changes
 
@@ -131,6 +162,8 @@ Project-specific coding rules live in [AGENTS.md](AGENTS.md). In particular:
 - large collections remain paged or virtualized;
 - native evidence is observed and correctly labeled, with every collection and
   length limit stated explicitly;
+- Workspace layout state must not own Inspection Session evidence, and equal
+  paths or Revisions must not be used to infer shared Tab state;
 - generated output is never hand-edited.
 
 Documentation uses GitHub-flavored Markdown, one H1 per file, descriptive link

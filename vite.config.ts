@@ -5,6 +5,8 @@ export default defineConfig({
   plugins: [react()],
   clearScreen: false,
   server: {
+    host: "0.0.0.0",
+    allowedHosts: ["macm2.sgponte"],
     port: 1420,
     strictPort: true,
     watch: {

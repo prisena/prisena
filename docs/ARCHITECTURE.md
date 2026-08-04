@@ -1,24 +1,34 @@
 # Architecture
 
-- **Status:** Describes prototype `0.1.0`
-- **Last updated:** 2026-07-29
+- **Status:** Describes the implemented Session Workspace in prototype `0.1.0`;
+  automated and Browser Mock gates pass, native GUI workflow sign-off is manual
+- **Last updated:** 2026-08-03
 
-This document defines the current runtime architecture and its interfaces. It
-is descriptive, not a promise that deferred features already have stable seams.
+This document defines the current runtime architecture and its interfaces. The
+Session Workspace is implemented and has passing automated and Browser Mock
+evidence. Native compilation and startup also pass, but real native file
+selection and the full GUI workflow remain pending manual sign-off.
 
 ## System context
 
 ```mermaid
 flowchart LR
-  User["Trusted local macOS user"] --> Picker["Native file picker"]
+  User["Trusted local macOS user"] --> FilePicker["Native file picker"]
+  User --> RootPicker["Native folder picker"]
   User --> WebView["React WebView"]
   WebView --> Adapter["inspectorApi adapter"]
-  Adapter -->|"Tauri invoke / JSON DTOs"| Native["Rust native inspection module"]
+  Adapter -->|"opaque Session / Root / Entry / Cursor refs"| Native["Rust native modules"]
   Adapter -.->|"browser development only"| Mock["Mock adapter"]
-  Picker --> Native
-  Native --> Footer["Parquet footer metadata"]
-  Native --> DF["DataFusion SessionContext"]
-  DF --> File["Selected local Parquet file"]
+  FilePicker --> Native
+  RootPicker --> Native
+  Native --> RootRegistry["Bounded in-memory Workspace Root registry"]
+  RootRegistry --> Discovery["Authorized local directories"]
+  Native --> Registry["In-memory Inspection Session registry"]
+  Registry --> Footer["Revision-scoped Parquet metadata"]
+  Registry --> PageInspect["Bounded Page inventory + inline data preview"]
+  PageInspect --> File["Session-bound local Parquet path"]
+  Registry --> DF["DataFusion SessionContext per Execution Run"]
+  DF --> File["Session-bound local Parquet path"]
   DF --> Arrow["Arrow output batches"]
   Arrow --> Native
 ```
@@ -26,6 +36,16 @@ flowchart LR
 The application is a single Tauri process with a WebKit WebView and a Rust
 backend. There is no server, database, daemon, remote collector, or persistence
 layer.
+
+The macOS main window keeps native decorations and native traffic-light
+controls, but configures Tauri's title bar as an overlay with its native title
+hidden. The full-height WebView `AppChrome` is therefore the visible title-bar
+surface and reserves its leading area for the overlaid native controls instead
+of drawing a second set of simulated traffic lights. `AppChrome` declares one
+deep Tauri drag region, while Tauri's interactive-element hit testing excludes
+the toolbar controls. The main-window capability grants only
+`core:window:allow-start-dragging` for that bridge operation; it does not grant
+general window mutation commands.
 
 ## Modules and interfaces
 
@@ -35,10 +55,19 @@ to the implementation.
 
 | Module | Interface | Implementation responsibility |
 | --- | --- | --- |
-| Workbench state | `InspectorData`, `InspectorUiState`, `InspectorActions` | Own current UI session, selection, paging windows, latest query, busy/error state |
+| Workspace state | Workspace bindings/actions in `src/types.ts` and reducer state under `src/workbench/` | Own Root order, generations, bounded lazy entry pages, stale discovery completions, the Session collection, recursive Split Tree, Pane-local File Tab order/activation, global query serialization state, and errors |
+| Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, Inspection Route, Structural Breadcrumb, bounded metadata and inline-data pages, selection/scroll state, SQL draft, and Latest Run |
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |
-| Native inspection | `pick_parquet`, `get_row_groups`, `get_column_chunks`, `run_query` | File identity, footer metadata, paging, DataFusion execution, and limited preview capture |
-| Presentation | Typed props under `src/components/` | Render tables, plans, details, and query controls without deriving unsupported evidence |
+| Native Workspace Root registry | Four discovery commands backed by `src-tauri/src/workspace_root.rs` | Own up to eight authorized local-directory Roots, opaque references, generation-scoped lazy listings, activation validation, and bounded discovery caches |
+| Native Session registry | Session-scoped commands in `src-tauri/src/lib.rs` | Create, look up, stamp-validate, and close revision-bound local Parquet Sessions |
+| Native Parquet inspection | `pick_parquet`, `open_latest_revision`, `close_inspection_session`, `get_row_groups`, `get_column_chunks`, `get_parquet_pages`, `preview_parquet_data` | File identity, footer metadata, bounded physical Page inventory, revision-scoped inline-data paging, and explicit unavailable evidence |
+| Native Execution Run | `execute_datafusion_run` behind `run_query` | Own logical and physical planning, the exact executed plan instance, complete drain, result capture, native Plan Artifacts, and derived Plan Projections |
+| Presentation | Typed props under `src/components/` | Render tables, evidence, details, and query controls without inventing or rewriting native evidence |
+| Workspace Explorer | `WorkspaceExplorer` receives projected Root bindings and Workspace actions | Render discovery outside the Split Tree, own only expansion/disclosure state, and dispatch focus/open/fresh/refresh/remove actions without owning Tabs or evidence |
+| Pane-local Session Outline | `InspectionSessionOutline` receives one active `InspectionSessionBinding` and typed navigation callback | Purely project the implemented File, Query, and available Latest Run route hierarchy; expand only the current evidence-backed structural chain and own no route or evidence |
+| Parquet detail presentation | `ParquetDetailInspector` plus Page and inline-preview views | Select the route-relevant file, Row Group, Column Chunk, or physical Page view; render only native evidence; and keep inline preview distinct from Query/Run presentation |
+| Plan presentation | `PlanPane` | Enumerate native Plan Phases and render supported Map, Profile, and Raw View Modules with Raw fallback |
+| Plan Phase Pair | `PlanComparePane` behind `PlanPane` | Present two Plan Artifacts from one Execution Run through Evidence Overview → Twin Canvas without semantic alignment |
 | Theme | `ThemeProvider` / `useTheme` | Resolve system/light/dark mode and accent tokens for this session |
 | Language | `I18nProvider` / `useI18n` | Typed static copy, interpolation, document locale, and formatters |
 
@@ -46,6 +75,72 @@ to the implementation.
 Tauri responses as `unknown`, supplies defaults, and converts them into the
 frontend contracts in `src/types.ts`. Presentation code does not call Tauri
 directly.
+
+The Workspace, Inspection Session, and native Session registry rows describe
+the implemented interface. Their automated and Browser Mock gates pass; native
+GUI interaction remains a separate manual acceptance boundary.
+
+`Panel` owns only ephemeral disclosure state. Standard evidence panels and the
+specialized Plan/Phase Pair panels use the same accessible title-header
+contract, keep header actions outside the disclosure button, and apply `hidden`
+without unmounting the body. Folding therefore changes presentation geometry
+but does not reset Session evidence, query drafts, table scroll, or
+Artifact-local Plan selection. Fill panels explicitly contract to header height
+while folded.
+
+Presentation tables keep column width, active sort, and keyboard-focus state in
+the WebView only. Resizing is bounded by each column's declared minimum and
+maximum; spare width is assigned only to columns that explicitly opt into
+growth, so a final identifier column never expands implicitly. Sorting applies
+only to the already-loaded bounded page and is labeled **Current window**. The
+Schema tree is the exception in shape, not scope: it sorts siblings within each
+visible parent while preserving every parent/subtree relationship and labels
+that projection **Current structure**. Neither mode claims a backend-wide sort.
+
+The presentation theme also distinguishes storage structure evidence from row
+values without reclassifying either as status: Parquet structure and Arrow
+batch-summary surfaces use the Metadata semantic, while bounded query results
+and inline current-data previews use Data. Physical/logical types, codecs, and
+Page encodings retain their exact evidence text and receive only derived visual
+families. Success, warning, evidence-origin, accent, Metadata, and Data colors
+remain independent semantic tokens.
+
+### Implemented Workspace discovery and Pane-local Outline
+
+[ADR-0014](decisions/0014-use-workspace-roots-and-tab-local-navigation.md)
+accepts Workspace Roots, a Workspace Explorer, and a Pane-local Tab Outline.
+The implemented local slice keeps those modules deliberately narrow:
+
+- the native folder picker is the only interface that introduces a Root path;
+- `workspace_root.rs` retains canonical authorized directory paths and returns
+  opaque process-local Root, Entry, and single-use Cursor references;
+- directory scans run on blocking workers, reject symlink Roots and skip
+  symlink or special entries, retain only directories and regular `.parquet` or
+  `.pq` candidates, and return bounded lazy pages;
+- listing the Root without a Cursor starts a new generation, atomically
+  invalidating its prior listings, Entry references, and Cursors;
+- the reducer owns Root order, generations, cached collection bindings,
+  request IDs, and stale-completion rejection, while Explorer expansion remains
+  component-local presentation state;
+- ordinary candidate activation resolves the candidate's current canonical path
+  and file stamp, then focuses a matching open Session or creates one; explicit
+  fresh, fresh-to-side, and Explorer drag actions create a new Session; and
+- Root removal releases only discovery state. It never closes an Inspection
+  Session or mutates a File Tab.
+
+Each Pane also renders a pure Outline projection for its active Inspection
+Session alongside the existing Structural Breadcrumb. The Outline uses typed
+routes, exposes only the current evidence-backed Schema-field, Row Group,
+loaded Column Chunk, or physical Page chain, and becomes an overlay for narrow
+Panes. Its overlay visibility and focus behavior are presentation state; the
+reducer continues to own the route.
+
+This slice adds no arbitrary-path command, filesystem watcher, Workspace
+persistence, directory-backed dataset, or production remote, object-store,
+lakehouse, database, or second-format Root adapter. Discovery does not define
+dataset membership, partition discovery, schema reconciliation, or multi-file
+query registration. Browser Mock Roots remain visual-development data and are
+not native filesystem evidence.
 
 ## Dependency policy
 
@@ -60,25 +155,180 @@ a new supported release line, update and review the lockfile, compile all
 targets, regenerate a disposable fixture, and run the native query workflow.
 Do not substitute an unreviewed path or Git dependency.
 
+The bounded Page-header scanner is isolated in `parquet_inspection.rs`. It uses
+the locked Parquet `58.4.0` compact-Thrift Page-header types together with the
+direct `thrift 0.17` dependency; parquet-rs `58.4.0` marks that format API
+deprecated and plans to remove it in version 59. A Parquet dependency upgrade
+must therefore replace or revalidate the private scanner and fixture coverage.
+That migration stays behind `get_parquet_pages` and `preview_parquet_data`; the
+header representation is not part of their frontend contract.
+
 ## Runtime state
 
-The Rust `AppState` contains:
+### Superseded single-Document baseline
 
-- an `RwLock<Option<CurrentFile>>` for exactly one selected source;
-- a `Mutex<()>` that serializes query execution;
-- atomic session and Run sequences used to create process-local identifiers.
+The last passing automated gate and recorded Browser Mock inspection cover one
+current local Parquet Document, one shared latest Run, and an optional second
+independently navigated view over that same Document. The native GUI checklist
+for that baseline remained pending. It uses a fixed primary/secondary layout
+and is being replaced rather than extended as a second state model.
 
-`CurrentFile` contains the canonical path, a file stamp, the full parsed
-`ParquetMetaData`, and a precomputed overview. The footer metadata remains in
-native memory. Row Group and Column Chunk paging bounds IPC and UI state; it
-does not perform a partial footer read.
+### Current Session Workspace
 
-The React `App` contains the corresponding normalized file overview, current
-Row Group page, cached Column Chunk page per visited Row Group, latest query,
-current selection, and transient busy/error state. Opening a new file replaces
-that state and clears the previous query.
+The Rust `AppState` uses:
 
-All state disappears when the process exits.
+- an in-memory map from opaque process-local Session ID to `CurrentFile`;
+- a bounded `WorkspaceRootRegistry` containing canonical authorized local
+  directories, generation-scoped entry/listing caches, and opaque cursors;
+- one `Mutex<()>` that serializes query execution across Sessions;
+- atomic Session and Run sequences used to create process-local identifiers.
+
+Each `CurrentFile` contains one canonical path, its opening file stamp, the full
+parsed `ParquetMetaData`, and a precomputed overview. The footer remains in
+native memory until the Session closes. When the footer declares no more than
+16 MiB of Offset Index data for that Session, native loading may also retain its
+locations to support evidence-qualified Page row ranges. Row Group, Column
+Chunk, physical Page, and inline-data paging bound individual IPC collections;
+they do not perform a partial footer read. The registry does not deduplicate
+equal paths or Revisions because each File Tab represents an independent
+Inspection Session.
+
+The React Workspace owns a Session collection and a recursive Split
+Tree. A leaf Pane owns only its File Tab IDs, Tab order, active Tab, and layout
+position. The current product exposes no more than two visible Pane leaves, but
+the data model is not a fixed pair. Moving or reordering a Tab updates only
+layout references. When the last Tab leaves a Pane, the empty Split Tree leaf is
+removed and its parent contracts.
+
+The React Workspace separately owns ordered Workspace Root state. Every Root
+tracks its current discovery generation and lazy collection state by parent
+Entry reference: load status, retained entries, continuation Cursor, truncation,
+error, and request identity. Root-level refresh replaces the complete retained
+tree. A directory refresh replaces that directory's retained descendants.
+Completions for superseded requests, older generations, or removed Roots are
+ignored. The frontend retains at most 500 entries for one parent and 2,000
+entries across one Root even though the native registry has larger safety
+limits. Explorer expansion, collapsed state, and activity-panel disclosure are
+not reducer state and disappear when the component unmounts.
+
+Each Inspection Session independently owns:
+
+- the normalized overview and one fixed Target Revision;
+- one Inspection Route and its Structural Breadcrumb;
+- bounded Row Group, Column Chunk, physical Page, and inline-data pages,
+  selection, reveal, and scroll state;
+- one SQL draft; and
+- zero or one Latest Run, meaning the most recent successful Execution Run in
+  that Session.
+
+The three root routes are `File`, `Query`, and `Latest Run`. `File` contains
+Overview, Schema, Row Groups, Row Group, Column Chunk, and physical Page paths
+using Parquet's native vocabulary. `Latest Run` contains Summary, Plans,
+Results, and Arrow.
+Selecting deeper evidence replaces the Session's main content while the
+Structural Breadcrumb exposes its route ancestors. The breadcrumb is not
+back/forward history and does not assert that route tokens identify the same
+native object across Revisions.
+
+Every implemented Parquet structure route can request a bounded inline data
+preview below its current evidence. Preview offset, limit, loading, and error
+state are independent from structure-metadata paging. The preview belongs to
+the exact Session, Revision, route, and typed Parquet scope. It is neither a
+Query route nor an Execution Run: it creates no Run ID or Plan Artifact, does
+not acquire or replace Latest Run, and does not navigate away from File.
+
+A successful query replaces only the initiating Session's Latest Run and moves
+that Session to `Latest Run / Summary`. A failed query leaves the user in Query,
+preserves the prior successful Run, and reports the attempt error. The global
+native mutex still permits only one active query at a time, but it does not make
+Run evidence shared.
+
+Opening through the picker adds a new Session to the active Pane even when its
+path or Revision already appears elsewhere. **Open Latest Revision** asks the
+native registry to reread the source Session's stored canonical path and create
+another Session. The frontend copies the SQL draft and re-resolves the source
+Inspection Route against the new Revision, falling back to the nearest valid
+ancestor. A physical Page route falls back to its Column Chunk because Page
+ordinals and row-range evidence must be enumerated again in the new Revision;
+it does not copy the Latest Run, inline preview, or any revision-scoped Node
+Reference.
+Ordinary Tab drag moves the existing Session without native I/O. Closing its
+File Tab removes frontend state and explicitly releases the native Session.
+
+The Workspace exposes actions such as **Open to Right** and **Move to New
+Column** rather than requiring users to learn the internal term Pane. A second
+visible Pane is ordinary independent layout: it does not synchronize route,
+selection, scrolling, SQL, or Run state and does not create Comparison
+Participants or semantic delta evidence.
+
+The Parquet inspection presentation is a concrete format-native module, not a
+generic storage-object seam. Its interface receives one active Inspection
+Session's existing `InspectorData`, `InspectorUiState`, and scoped actions. The
+implementation selects detail context from that Session's Inspection Route so a
+latent Row Group, Column Chunk, or Page selection cannot replace a shallower
+route's evidence. It renders only normalized Parquet fields already present in
+the frontend contract. Evidence paths are observed/declared context; controls
+dispatch only Session-scoped navigation or inline-preview actions.
+
+The implemented slice remains local and in memory. It has no semantic
+Comparison, linked navigation, third visible Pane, layout persistence, Root or
+source persistence, filesystem watcher, directory-backed dataset, remote
+source, or second production format Adapter.
+
+The Plan View Module may additionally hold one transient Plan Phase Pair for
+one Session's Latest Run: its Evidence Overview/Twin Canvas stage, two distinct
+Artifact IDs, shared Map/Raw mode, independent artifact-local selections, and
+the adjustable split position. It stores no duplicate Plan evidence and is
+discarded when the Run changes or the view closes.
+
+All Root, discovery, Session, layout, and Run state disappears when the process
+exits.
+
+## Workspace discovery and activation sequence
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant W as WebView
+  participant N as Rust backend
+  participant F as Filesystem
+
+  U->>W: Add Workspace Root
+  W->>N: pick_local_workspace_root()
+  N->>U: Native folder dialog
+  U-->>N: Selected directory or cancel
+  N->>F: reject symlink + canonicalize regular directory
+  N->>N: retain path behind opaque rootId
+  N-->>W: LocalWorkspaceRoot display data + rootId
+  W->>N: list_workspace_entries(rootId, no parent/cursor, 100)
+  N->>N: start a new Root generation
+  N->>F: bounded blocking directory scan
+  N-->>W: opaque Entry page + generation + optional cursor
+  U->>W: Activate Parquet candidate
+  W->>N: activate_workspace_entry(rootId, entryId, focusOrOpen)
+  N->>F: revalidate Root, regular file, canonical path, and stamp
+  alt exact path + stamp already has an open Session
+    N-->>W: existing Session IDs + Source Revision
+    W->>W: focus stable matching File Tab
+  else no matching open Session
+    N->>F: read footer
+    N->>N: create Inspection Session
+    N-->>W: opened FileOverview
+    W->>W: add root-level File Tab to captured target Pane
+  end
+```
+
+`fresh` activation skips existing-Session focus and always creates a new
+Inspection Session. The frontend captures the target Pane before the async
+request so focus changes cannot redirect completion. Opening to the other
+column and dropping an Explorer entry into a Pane always request `fresh`.
+Dragging an existing File Tab uses a different payload and only changes layout.
+
+A root-level list without Cursor is also the refresh operation. It increments
+the Root generation and invalidates all previous Entry and Cursor references;
+there is no filesystem watcher. `remove_workspace_root(rootId)` removes only
+that Root registry entry and the corresponding frontend discovery projection.
+Sessions already created from its entries remain independently open.
 
 ## Open-file sequence
 
@@ -95,16 +345,67 @@ sequenceDiagram
   U-->>N: Selected path or cancel
   N->>F: canonicalize + regular-file metadata
   N->>F: read footer and Parquet metadata
-  N->>N: build FileOverview + source stamp
-  N-->>W: OpenFileResponse
-  W->>N: get_row_groups(0, 100)
+  N->>N: create Session ID + FileOverview + source stamp
+  N-->>W: OpenFileResponse with new Session ID
+  W->>W: add File Tab to active Pane
+  W->>N: get_row_groups(sessionId, 0, 100)
   N-->>W: bounded RowGroupPage
-  W->>N: get_column_chunks(firstRowGroup, 0, 100)
+  W->>N: get_column_chunks(sessionId, firstRowGroup, 0, 100)
   N-->>W: bounded ColumnChunkPage
 ```
 
-The WebView cannot pass an arbitrary path to a native command. The picker is
-the only current path-introduction interface.
+Every successful picker choice adds a Session; it never replaces or activates
+an existing same-path Tab by inference. The WebView cannot pass an arbitrary
+path to a native command. The picker introduces a new path, while
+`open_latest_revision(sessionId)` may reuse only the canonical path already
+held by an existing native Session. `close_inspection_session(sessionId)`
+releases that native state after the File Tab closes.
+
+Opening Latest creates the native Session first. Only after it succeeds does the
+frontend copy the source SQL draft and attempt to resolve the source
+presentation route against the new Revision. Failure to resolve a leaf route
+falls back to its nearest valid ancestor; a Page route restarts at its Column
+Chunk. It never reuses a Page ordinal, preview, or Node Reference from the source
+Revision.
+
+## Inline Parquet inspection sequence
+
+```mermaid
+sequenceDiagram
+  participant W as WebView
+  participant N as Rust backend
+  participant F as Session-bound Parquet file
+
+  W->>N: get_parquet_pages(sessionId, rowGroup, column, offset, limit)
+  N->>N: resolve Session + verify source size and mtime
+  N->>F: scan bounded physical Page headers in one Column Chunk
+  N->>N: qualify row ranges from Offset Index/header evidence
+  N->>N: verify source size and mtime again
+  N-->>W: bounded Page inventory + warnings
+  W->>N: preview_parquet_data(sessionId, typed scope, offset, limit)
+  N->>N: resolve Session + verify source size and mtime
+  alt scope has trustworthy logical rows
+    N->>F: decode bounded projected rows through Parquet/Arrow reader
+    N->>N: apply row, leaf-column, cell, and response-byte limits
+    N->>N: verify source size and mtime again
+    N-->>W: rows + scope total + semantics + evidence source
+  else Page kind or row range is not logically readable
+    N-->>W: explicit unavailable evidence + warnings
+  end
+```
+
+The Page inventory's `ordinal` counts every physical Page encountered in the
+Column Chunk byte stream. Its optional `dataPageOrdinal` counts only Data Page
+V1/V2 entries and is the coordinate used by Offset Index locations. Dictionary,
+Index, and unknown Pages remain part of physical inventory but are not logical
+row windows. A Page preview is available only when native evidence proves a
+first row and row count. `numValues` is never silently substituted for logical
+rows on nested/repeated Data Page V1.
+
+This flow is independent from `run_query`: it creates no DataFusion
+`SessionContext`, Run ID, Plan Artifact, or Latest Run mutation. It also does
+not enter the global query mutex. Metadata paging and inline-data paging use
+separate offsets and completion guards in the owning Inspection Session.
 
 ## Query sequence
 
@@ -114,41 +415,58 @@ sequenceDiagram
   participant N as Rust backend
   participant D as DataFusion
 
-  W->>N: run_query(sql, previewRows=500)
+  W->>N: run_query(sessionId, sql, previewRows=500)
   N->>N: acquire query mutex
-  N->>N: verify source size + mtime
+  N->>N: resolve Session + verify source size and mtime
   N->>D: create SessionContext
-  N->>D: register selected file as data
+  N->>D: register Session-bound path as data
   N->>D: plan read-only SQL
-  D-->>N: logical + physical plan
+  D-->>N: typed logical + physical plans
+  N->>N: capture bounded native Plan Artifacts
+  N->>N: derive versioned operator projections
   N->>D: execute exact physical plan Arc
   loop Every final output RecordBatch
     D-->>N: RecordBatch
     N->>N: count all rows/batches
     N->>N: retain bounded rows/descriptors
   end
-  N->>D: render full metrics from executed Arc
-  N-->>W: limited QueryResult collections + true totals
+  N->>D: capture terminal metrics from executed Arc
+  N->>N: publish executed Artifact + typed Run Metrics
+  N-->>W: QueryResult with PlanEvidence, limited collections, and true totals
+  W->>W: replace only this Session's Latest Run
+  W->>W: navigate to Latest Run / Summary
 ```
 
 A fresh `SessionContext` is created for every query. The fixed table name is
 `data`. `SQLOptions` disables DDL, DML, and statement execution. This is a
 read-only restriction, not a general resource or security sandbox.
 
-Only one query executes at a time. The mutex serializes calls; it does not
-provide cancellation, priority, rejection, or a visible wait queue.
+Only one query executes at a time across all Sessions. The mutex serializes
+calls; it does not share Runs or provide cancellation, priority, rejection, or
+a visible wait queue. A failed command does not replace the Session's prior
+successful Latest Run.
 
 ## Native command interface
 
 All successful response structs serialize field names as camelCase. Commands
-return a string error on failure.
+return a string error on failure. The registered surface contains twelve
+commands: four for Workspace discovery and activation plus eight for
+Session-scoped inspection and execution.
 
 | Command | Input | Output | Ordering and failure behavior |
 | --- | --- | --- | --- |
-| `pick_parquet` | None | `{ canceled, overview }` | Opens native picker; a successful file replaces current native state |
-| `get_row_groups` | `offset`, `limit` | `{ offset, limit, total, items }` | Requires a current unchanged file; clamps limit to 500 |
-| `get_column_chunks` | `rowGroup`, `offset`, `limit` | `{ rowGroup, offset, limit, total, items }` | Requires existing Row Group and unchanged file; clamps limit to 500 |
-| `run_query` | `sql`, `previewRows` | `QueryResult` | Rejects empty or non-read-only SQL; serializes execution; clamps retained rows to 500 |
+| `pick_local_workspace_root` | None | `{ canceled, root? }`, where Root contains `kind`, opaque `rootId`, `displayName`, and `displayPath` | Opens the native folder picker; validates and canonicalizes a regular non-symlink directory; reselecting the same canonical directory returns its existing Root; at most eight Roots are retained |
+| `list_workspace_entries` | `rootId`, optional opaque `parentEntryId`, optional opaque `cursor`, optional `limit` | `{ rootId, parentEntryId?, generation, items, nextCursor?, truncated }` | A root-level request without Cursor starts a new generation; a directory is scanned lazily once per generation; Cursors are single-use and generation/parent scoped; limit defaults to 100 and clamps to 500 |
+| `activate_workspace_entry` | `rootId`, opaque `entryId`, `mode: focusOrOpen | fresh` | `{ kind: existing, sessionIds, sourceRevision }` or `{ kind: opened, overview }` | Revalidates the authorized Root and regular Parquet candidate. `focusOrOpen` returns exact path-and-stamp Session matches when present; `fresh` always reads and creates a Session |
+| `remove_workspace_root` | `rootId` | `boolean` | Removes only the Root and its discovery caches; does not close Sessions created from its entries |
+| `pick_parquet` | None | `{ canceled, overview }` | Opens native picker; success creates and retains a new Session |
+| `open_latest_revision` | `sessionId` | `FileOverview` | Rereads only the stored canonical path and creates another Session; source Session is unchanged |
+| `close_inspection_session` | `sessionId` | `boolean` | Removes only that native Session; reports whether it existed |
+| `get_row_groups` | `sessionId`, `offset`, `limit` | `{ offset, limit, total, items }` | Requires an existing Session and unchanged path stamp; clamps limit to 500 |
+| `get_column_chunks` | `sessionId`, `rowGroup`, `offset`, `limit` | `{ rowGroup, offset, limit, total, items }` | Requires an existing Session, Row Group, and unchanged path stamp; clamps limit to 500 |
+| `get_parquet_pages` | `sessionId`, `rowGroup`, `column`, `offset`, `limit` | `{ rowGroup, column, offset, limit, total, items, warnings }` | Requires an existing unchanged Session and valid Row Group/Column Chunk; scans at most 100,000 physical Pages, distinguishes physical and data-page ordinals, and clamps the returned page to 500 items |
+| `preview_parquet_data` | `sessionId`, typed `scope`, `offset`, `limit`; `schemaField` scope carries `fieldPath` of at most 4,096 characters | Tagged `rows` or `unavailable` evidence | Requires an existing unchanged Session and valid Parquet-native scope; returns independently paged rows with scope semantics and limits, or explicitly withholds values when a Page has no trustworthy logical row range |
+| `run_query` | `sessionId`, `sql`, `previewRows` | `QueryResult` including `PlanEvidence` | Requires an existing unchanged Session; rejects empty or non-read-only SQL; serializes execution; clamps retained rows and Plan evidence collections |
 
 The interface is process-local and has no version negotiation. Any payload
 change must update Rust serialization, `src/api.ts` normalization,
@@ -156,12 +474,21 @@ change must update Rust serialization, `src/api.ts` normalization,
 
 ## Evidence semantics
 
-### Source revision
+### Target Revision
 
 The file stamp contains byte length and nanosecond modification time. The
 displayed revision hashes canonical path plus that stamp with FNV-1a. It binds
 commands to an observed local identity but is not a content hash. A same-size,
 same-mtime replacement may not be detected.
+
+An Inspection Session never advances this Revision in place. Overview evidence
+and metadata pages already retained in the WebView remain attributable to the
+old Revision and may still be browsed. A later metadata page request or query is
+native I/O: the native module resolves the Session and verifies the current path
+stamp before serving it. A mismatch rejects that operation and directs the user
+to open a Latest Revision Session; the old Tab and its cached evidence are not
+cleared. Prisena does not retain a byte snapshot that would make the old path
+queryable after mutation.
 
 ### Parquet metadata
 
@@ -169,9 +496,48 @@ same-mtime replacement may not be detected.
 - Row Group and Column Chunk byte counts retain their distinct Parquet
   semantics.
 - Column statistics are debug-formatted and truncated to 256 characters.
-- Column Index, Offset Index, and Bloom Filter values currently express
-  `NotLoaded` or `NotPresent`; content is not decoded.
+- Column Index and Bloom Filter values currently express `NotLoaded` or
+  `NotPresent`; their contents are not decoded. Offset Index state may be
+  `Loaded` when its declared aggregate size is at most 16 MiB and loading
+  succeeds; retained Page locations support Page-row mapping but are not yet a
+  dedicated content view.
+- Physical Page inventory scans compact-Thrift Page headers within the declared
+  local Column Chunk range. It reports kind, encoding, physical offset, header
+  and compressed/uncompressed byte counts, header value/row/null counts when
+  present, and an explicitly sourced row range when one can be proven. It does
+  not expose decoded dictionary/index content or raw encoded Page payloads.
+- `ordinal` is the zero-based physical position among every scanned Page.
+  `dataPageOrdinal` is present only for Data Page V1/V2 and counts only those
+  data pages. Neither ordinal is a cross-Revision identity.
+- Row-range source is one of retained Offset Index locations, Data Page V2
+  header rows, a flat-column Data Page V1 value count, or unknown. Dictionary
+  and Index Pages are not rows. A nested/repeated Data Page V1 without usable
+  Offset Index evidence remains unmapped rather than treating values as rows.
 - External Column Chunk paths produce a warning and are not followed.
+
+### Inline Parquet data preview
+
+`preview_parquet_data` produces either bounded `rows` evidence or an explicit
+`unavailable` result. File, Schema field, and Row Group scopes return logical
+rows; a Column Chunk returns values for one leaf column; and a physical Page
+returns its column values only for an evidenced logical row range. The response
+records those semantics separately from any Page row-range evidence source.
+
+A preview defaults to 50 and caps at 100 rows. File/field/Row Group projection
+retains at most 64 Parquet leaf columns. Null remains JSON null; every non-null
+Arrow value is formatted to a string and truncated at 4,096 Unicode characters.
+An approximately 2 MiB response budget may stop retained rows before the
+requested limit and sets `byteLimited`; `total` continues to describe the
+logical row count of the selected scope. If projected column metadata alone
+cannot fit the budget, the command returns unavailable code
+`previewMetadataBudgetExceeded` rather than a misleading empty row page. At
+most 16 warnings are retained; overflow is summarized instead of silently
+dropped. These values are diagnostic and potentially lossy, not a typed export
+or the contents of an Execution Run.
+
+An inline preview has no Run ID, SQL, Plan evidence, batch summaries, or Run
+lifecycle. Failure or unavailability changes only the owning Session's preview
+state and never removes or replaces its Latest Run.
 
 ### Query result
 
@@ -196,13 +562,226 @@ partition identity.
 
 ### Plans and metrics
 
-The logical view combines unoptimized and optimized DataFusion plan text. The
-physical view is rendered before execution. Terminal metrics are rendered from
-the same `Arc<dyn ExecutionPlan>` after complete drain so they describe the
-plan that actually ran.
+One terminal Execution Run contains four DataFusion-native Plan Artifacts:
+unoptimized logical, optimized logical, planned physical, and executed
+physical. Each Artifact retains bounded native text as authoritative evidence
+and records whether that capture is complete or truncated.
 
-Plans are authoritative text projections. No stable node/edge model or
-graphical DAG exists.
+Versioned `prisena.operator-graph/1` Plan Projections are derived in Rust from
+typed DataFusion `LogicalPlan` and `ExecutionPlan` objects. Presentation never
+parses indentation or operator labels to invent topology. Projection node
+references are scoped to one Artifact and Projection version; matching paths
+do not assert identity across phases or Runs.
+
+The planned and executed physical evidence is captured from the same
+`Arc<dyn ExecutionPlan>` that is passed to execution. Output is completely
+drained before executed-plan metrics are collected. Run Metric names, labels,
+partition annotations, values, and units preserve their DataFusion evidence;
+the Profile view does not invent unsupported cost percentages.
+
+The WebView renders a compiled Map for a supported operator projection, a
+metrics-oriented Profile where actual metrics exist, and virtualized Raw text.
+The Map compiles Artifact-local parent/child order, sibling metadata, search
+text, and descendant counts in O(nodes + edges) behind the existing
+`projection + selected node` presentation interface. Find indexes only
+`nativeKind` and `nativeLabel`, then highlights and navigates matching captured
+operators without removing or reordering topology; it never copies attributes
+or Run Metrics into a second search corpus. Branch folding is enabled only for
+a tree or forest. For those projections the Map draws only captured typed
+`input` edges, emphasizes the captured root-to-selected-node path, and exposes
+that same evidence through an Artifact-local Captured Projection path navigator.
+For a non-empty Find query, every matching captured node hidden by folding is
+assigned exactly once to its nearest visible collapsed ancestor. The ancestor's
+card reports that hidden-match count; a match on the ancestor itself remains a
+direct match and is not counted as a descendant match. **Next** and **Previous**
+continue to reveal the typed captured path before selecting a hidden result.
+When an overwide card places the full badge outside a narrow Map viewport, a
+constant-size match marker remains at the card's logical leading edge; wider
+containers show the full badge instead of duplicating both indicators.
+This summary is derived in the same bounded linear Map derivation and
+introduces no new state or interface seam.
+The navigator is derived only from those typed captured edges; ancestor
+controls reuse the Map's existing reveal and selection behavior. Its rendered
+DOM is bounded to at most five node crumbs plus one non-interactive omission
+marker even when the captured path reaches the 2,048-node Projection limit.
+When Projection completeness is `truncated`, the navigator labels the path as
+truncated rather than presenting it as a complete native route.
+
+Connector DOM is limited to the viewport-derived rendered target nodes; folded
+descendants therefore produce neither nodes nor connectors. Multi-parent or
+cyclic Projections retain search, selection, scale, and virtualized scrolling,
+but are flattened into an ARIA listbox and disable ambiguous folding and
+connector-tree rendering. They therefore expose neither collapsed-branch nor
+hidden-match summaries. Their path navigator explicitly reports that no
+canonical parent path is available; it does not select an arbitrary traversal
+parent or parse Raw text to invent one. Fit Width is a persistent viewport mode
+with an 80% readability floor. When the floor prevents a true fit, horizontal
+scrolling remains and the control and live status explicitly report that
+limit. The rendered node window is derived from viewport height, row scale,
+and overscan rather than a fixed slice, while the selected tree item or list
+option remains in the DOM for `aria-activedescendant`.
+
+Every Artifact-local selection source converges on the same vertical and
+horizontal node reveal. The View measures the selected rendered node and uses
+pure horizontal geometry: when the padded card fits the viewport, nearest
+scrolling reveals the complete card; when the card is wider than the padded
+viewport, its logical leading edge is aligned to an approximately 14-pixel
+gutter so the operator identity remains visible. Selection changes and layout
+changes such as scale, fold state, or viewport size may run that reveal again.
+The current horizontal scroll offset is not reactive selection state, so
+ordinary manual horizontal scrolling does not continuously snap back. The View
+does not use `scrollIntoView`, parse Raw evidence, or infer a relation to
+another Artifact to perform this positioning.
+
+Collapsed-branch descendant and Find-match counts describe only nodes retained
+in the bounded typed Projection. When Projection completeness is `truncated`,
+the UI calls those counts captured or retained and never presents them as a
+native-plan total. It does not parse authoritative Raw text to fill omitted
+nodes or infer missing edges.
+
+Each Map also derives an Artifact-local overview rail from its current visible
+operator order, viewport, selected operator, and visible search results. The
+rail aggregates visible-search marks into at most 64 bins and adds one
+constant-size viewport plus one selected-operator indicator. It does not encode
+topology, hot paths, cost, or cross-Artifact alignment.
+
+Each Map node card derives one primary `capturedObservation` preview directly
+from that node's bounded `RunMetric[]`. The implementation prefers the first
+captured nanoseconds observation, then bytes, then rows, and otherwise the first
+captured observation; this is presentation priority only. When a different
+captured observation is the first native `output_rows`, the card may expose it
+beside the primary preview as a second typed observation. It is not merged with
+partitions or inferred as a total. The projection retains both original typed
+`RunMetric` values and their capture indexes/count without aggregating, sorting,
+or merging observations. The card renders each exact raw value string and unit,
+visually digit-grouping plain decimal text without coercing it, plus the primary
+scope/partition and the number of still undisplayed observations. Its hover
+description retains mode, scope, aggregation, partition, and ordered labels for
+both displayed observations. The tree-item accessible name includes their
+capture positions/counts, metric names, exact values, units, and
+scope/partition, then directs complete qualifiers to the selected-node
+Inspector; it does not repeat the potentially long ordered label set on every
+keyboard step. Full observations remain in the selected-node Inspector and
+Profile. In particular, Map metric values never pass through JavaScript
+`Number`, and a partition observation is never presented as an operator total.
+
+The Profile compiles one Artifact's captured Run Metrics into qualified captured
+metric sequences. A sequence identity includes native name, unit, mode, scope,
+aggregation, partition presence/value, and the ordered label pairs. Matching
+identity means equality of the fields retained by the Projection; a truncated
+Projection may have lost distinctions that existed in native evidence. It is
+Artifact-local syntax, not a cross-node, cross-phase, or cross-engine semantic
+equivalence claim. Sequence order follows first capture
+in Plan traversal order; observations default to Plan order. Value-descending
+order is an explicit user action and is available only for complete,
+integer-valued rows, bytes, nanoseconds, or count evidence. It uses `bigint`
+comparison so 64-bit evidence is not rounded through JavaScript `Number`.
+
+Relative Profile bars are derived only when a complete qualified sequence contains
+at least two non-negative integer observations in one of those quantitative
+units. Zero remains zero width; a distinct hairline marks a positive value
+below the proportional bar's visible resolution. Incomplete, single-observation, negative,
+non-numeric, timestamp, ratio, and native-unit sequences retain exact values
+without a relative bar. Bars are relative to the sequence maximum; they are
+never a Run-duration share, cost share, sum, average, or cross-key
+normalization. Missing operators do not produce zero-valued observations.
+Run duration, result rows, and output batches remain contextual summaries only.
+The Profile model caches ordered sequences, derives its rendered window from
+viewport height, coalesces scroll updates in the View implementation, and
+keeps the current option mounted for `aria-activedescendant`.
+Virtualization bounds rendered DOM rows, not model memory: the compiled Profile
+retains the Projection's bounded observations (at most 2,048 nodes × 64 metrics
+under the current capture contract), and has no separate frontend byte budget.
+
+Map search, fold, scale, viewport, selection, overview-rail, and Captured
+Projection path navigation state are scoped to one Plan Artifact. In Phase
+Pair, A and B therefore remain independent; navigation or scrolling on one side
+changes only that Artifact, including automatic selected-node reveal in each
+Twin Canvas side. These controls do not create cross-Artifact alignment,
+comparison, node identity, or metric delta. Raw remains available as the audit
+path when a Projection is absent, rejected, partial, or truncated. Browser Plan
+evidence is explicitly marked as mock.
+
+For single-Artifact inspection, the mounted `PopulatedPlanPane` owns two
+in-memory maps keyed by Artifact ID and bound to its displayed Run: the last
+selected node ID and the last explicitly chosen Map/Profile/Raw representation.
+Node reads and writes validate against the Artifact's supported Projection; a
+missing or stale entry falls back to a valid declared root and then the first
+captured node. Representation reads and writes also validate current
+capability; a missing or unavailable entry defaults to Profile when captured
+metrics exist, otherwise Map when a non-empty Projection exists, then Raw. The
+node selection stays latent in Raw, and both values are restored only when the
+user returns to that same Artifact without leaving the Plans destination. No
+node label, kind, ordinal, or ID is used to infer correspondence with another
+Artifact. A new `runId` remounts the Pane and clears both maps; navigating to a
+different Workbench destination unmounts the Plan surface and therefore also
+ends this ephemeral state.
+
+Profile keeps the Plan selection unchanged when the focused metric sequence
+does not contain an observation for that operator. When its listbox receives
+focus, a Profile-local active cursor exposes the first captured option through
+`aria-activedescendant` without setting `aria-selected` or changing the
+Inspector. Click or explicit keyboard navigation chooses a captured observation
+and only then updates the shared Artifact-local node. Map search, folding,
+scale, scroll, and Profile metric and sort choices remain view-local and may
+reset when their view remounts.
+
+The same mounted `PopulatedPlanPane` owns one `inspectorExpanded` presentation
+value bound to its displayed Run. Map and Profile share it across Artifact
+switches; Raw does not expose the control, and Phase Pair retains its
+independent A/B evidence trays. The controlled Inspector wrapper stays mounted
+and uses `hidden`, while the
+structured grid drops the Inspector column—or its narrow-Pane row—so toggling
+does not remount the active Map/Profile subtree. When expanded, that
+single-Artifact Inspector's own scroll container is in the keyboard focus
+order; Phase Pair instead keeps its existing evidence-body focus model. These
+are ephemeral values inside the existing presentation module, not a Workbench
+contract, persistence seam, or native capability.
+
+### Same-Run Plan Phase Pair
+
+Plan Phase Pair is a frontend-only presentation over the `PlanEvidence`
+already returned for one Execution Run. The Evidence Overview enumerates every
+captured Plan Artifact and its native phase, Raw completeness, supported
+Projection, Run Metric observation count, and execution binding. The user
+assigns two distinct Artifacts as A and B before opening the Twin Canvas.
+
+The Twin Canvas renders a shared Map only when both Artifacts expose the
+supported `prisena.operator-graph/1` Projection; otherwise it renders their
+independently virtualized Raw evidence. Its divider is adjustable, while node
+selection and scrolling remain local to each Artifact. Profile is intentionally
+not a paired mode because the current contract does not establish comparable
+Run Metric scope, partition, aggregation, or timing semantics.
+
+Twin Canvas evidence state is representation-scoped. A Map panel reports its
+derived Projection completeness; a Raw panel reports authoritative Raw capture
+completeness. The panel badge and surface accessible name identify both the
+evidence source and completeness, and a requested Map fails closed to Raw when
+either Artifact lacks a non-empty supported Projection. Evidence Overview keeps
+Raw and Projection completeness in separate columns rather than collapsing them
+into one Artifact-level status.
+
+In paired Map mode, each side composes the same single-Artifact
+`PlanNodeInspector` behind an independent collapsible evidence tray. The tray
+shows only captured Projection fields for that side: native kind and label,
+attributes, exact metric value/unit/mode/scope/aggregation/partition/labels,
+and Artifact-scoped node and Artifact references. Projection completeness is
+shown separately from Raw capture completeness. A truncated Projection is not
+completed by parsing Raw text, and absent observations are not synthesized as
+zero. Each side also composes the same bounded Captured Projection path
+navigator. Tray expansion, path navigation, Map selection, and scroll remain
+Artifact-local.
+
+Side-by-side placement creates no cross-phase Projection Node Reference,
+Comparison Alignment, or Derived Comparison Result. Equal native labels,
+ordinal paths, visual positions, metric names, and units do not prove operator
+identity or metric comparability. Missing observations are unavailable rather
+than zero, and Raw remains authoritative for each side.
+
+This behavior creates no backend state and makes no additional native call.
+`run_query` remains the only query/Plan command; closing the view or replacing
+the latest Run discards the Phase Pair. Cross-Run and cross-engine Plan
+Comparison, persistence, linked navigation, and semantic deltas are deferred.
 
 ## Capacity and performance limits
 
@@ -210,25 +789,86 @@ graphical DAG exists.
 | --- | ---: | --- |
 | Default native metadata page | 100 items | Stable default for command callers |
 | Maximum native metadata page | 500 items | Bound IPC response size |
+| Physical Pages scanned per Column Chunk | 100,000 | Bound one Page-inventory header scan before any returned-page slicing |
+| Decoded Page header | 64 KiB | Bound compact-Thrift header reads for one physical Page |
+| Offset Index data retained per Session | 16 MiB declared aggregate | Permit bounded Page-row mapping; larger or failed loads remain unavailable with a warning |
+| Default / maximum inline-data preview | 50 / 100 rows | Bound one current-scope read and frontend page |
+| Inline-preview leaf columns | 64 | Bound wide file, Schema-field, and Row Group projection |
+| Schema-field `fieldPath` input | 4,096 characters | Reject an oversized native selection key before schema matching |
+| Inline-preview formatted cell | 4,096 characters | Bound one displayed value |
+| Inline-preview response accounting | approximately 2 MiB | Stop retained rows early and report `byteLimited`; not a hard serialized IPC ceiling |
+| Parquet inspection warnings | 16 per response | Bound repeated Page/preview diagnostics |
+| Open local Workspace Roots | 8 | Bound process-local discovery scopes |
+| Default / maximum Workspace entry page | 100 / 500 items | Bound each discovery response and continuation step |
+| Raw directory entries inspected per scan | 10,000 | Bound synchronous filesystem enumeration work; exceeding the cap marks the listing truncated |
+| Discoverable entries retained per native directory | 5,000 | Bound one sorted directory listing after filtering |
+| Cached directory listings per native Root | 256 | Bound lazy directory state retained in one Root generation |
+| Cached discovery entries per native Root | 20,000 | Bound opaque Entry records retained in one Root generation |
+| Active opaque Cursors per native Root | 1,024 | Bound continuation state; oldest cursors are evicted and every consumed cursor is removed |
+| Frontend entries per parent / Root | 500 / 2,000 | Bound the Explorer projection below the larger native safety limits |
+| Visible Workspace Panes | 2 | Current presentation cap; the recursive Split Tree is not a fixed pair |
 | Frontend Row Group page | 100 items | Bound UI state and rendering |
 | Frontend Column Chunk page | 100 items | Preserve complete navigation for wide schemas |
+| Frontend physical Page page | 100 items | Bound Page inventory state and rendering |
 | Retained result rows | 500 | Bound WebView result state |
 | Retained batch descriptors | 64 | Bound WebView Arrow evidence |
 | Formatted result cell | 4,096 characters | Bound individual JSON values |
+| DataFusion Plan Artifacts per Run | 4 | Bound the currently captured native phases |
+| Native Raw text per Plan Artifact | 1,048,576 UTF-8 bytes | Bound each authoritative transport capture; truncation remains explicit |
+| Projection nodes per Plan Artifact | 2,048 | Bound Map/Profile structure |
+| Projection edges per Plan Artifact | 4,096 | Bound graph relationships |
+| Plan Map overview search bins | 64 | Bound visible-search navigation marks; viewport and selection each use one constant-size indicator |
+| Attributes / Run Metrics per node | 16 / 64 | Bound node detail and profile evidence |
+| Metric labels | 16 per Run Metric | Bound native metric dimensions |
+| Node kind / node label | 256 / 4,096 UTF-8 bytes | Bound native operator display fields |
+| Attribute name / value | 128 / 4,096 UTF-8 bytes | Bound native property fields |
+| Run Metric name / value | 256 / 512 UTF-8 bytes | Bound native metric fields |
+| Run Metric label name / value | 128 / 512 UTF-8 bytes | Bound native metric dimensions |
+| Plan warning collection | 16 per scope | Bound repeated truncation diagnostics |
 
-Tables and plan lines use viewport virtualization. Query work itself is not
-bounded by these UI limits: DataFusion still scans, computes, and drains the
-complete result. There is currently no timeout, cancellation, memory budget,
-spill budget, scanned-byte budget, or total IPC response-byte budget. Complete
-schema and plan text, SQL, metadata strings, and result width can exceed the
-collection bounds in the table above.
+Workspace discovery pages are retained lazily, while Root refresh discards the
+prior generation. A directory scan that cannot inspect or retain its complete
+eligible listing returns `truncated: true`; paging does not remove that warning.
+The caps bound counts, not the byte size of names, display paths, or one complete
+response. There is no watcher and no guarantee that an already returned listing
+still matches the filesystem; activation revalidates the selected candidate.
+
+Tables, Map operators, Profile observations, and Raw Plan lines use viewport
+virtualization. Inline preview has independent row, projection, cell, and local
+response-accounting limits, while one Page-inventory request may still scan up
+to its full 100,000-header cap before slicing the returned page. Query work
+itself is not bounded by these UI limits: DataFusion still scans, computes, and
+drains the complete result. There is currently no query timeout, cancellation,
+memory budget, spill budget, scanned-byte budget, or total IPC response-byte
+budget. Plan Artifact text, Plan Projections, and inline preview have their own
+local capture limits, but complete schema text, SQL, metadata strings,
+Workspace display strings, and result width can still exceed the collection
+bounds in the table above.
+
+There is not yet an explicit maximum number of open Inspection Sessions. Every
+Session retains one complete parsed Parquet footer, and may retain up to 16 MiB
+of declared Offset Index contents, plus bounded frontend pages. Opening many
+Tabs can therefore grow memory even though at most two Panes are visible. This
+is documented architectural debt, not an
+implicit unlimited-capacity promise.
 
 ## Error model
 
-The frontend displays the latest command error in a dismissible banner. A
-failed command does not create a stored failed Run. Backend errors include
-context for selection, parsing, registration, planning, execution, and value
+The frontend displays command errors without changing unrelated Sessions. A
+failed query attempt remains on the owning Session's Query route, does not
+create a stored failed Run, and does not erase that Session's prior successful
+Latest Run. A failed or unavailable inline preview remains File-route inspection
+state and likewise cannot mutate Latest Run. Backend errors include Session
+context for lookup, revision validation, selection, Page-header scanning,
+row-range qualification, parsing, registration, planning, execution, and value
 formatting failures.
+
+Workspace discovery failures remain scoped to the requested Root collection.
+The reducer rejects stale completions by Root, parent, request ID, Cursor, and
+generation. A removed Root ignores later completions, and removal never closes
+or rewrites Sessions. Activation failures do not create a Tab. An Entry or
+Cursor from a prior Root generation is rejected instead of being resolved by a
+display path.
 
 Error strings cross the interface as evidence and are not localized. They must
 not include credentials or unrelated machine state.
@@ -236,8 +876,33 @@ not include credentials or unrelated machine state.
 ## Security and capability model
 
 The current trust model is one trusted local user. Tauri grants the default core
-capability and file-open dialog. There is no arbitrary path command, network
-client, shell command, authentication, or persistence interface.
+capability, main-window-only start-dragging, and the open dialog used for both
+files and folders. A Root path may enter native state only through
+`pick_local_workspace_root`; the WebView receives
+display strings but can invoke enumeration or activation only with opaque Root,
+Entry, and Cursor references. When scanning a directory or activating a
+candidate, native code revalidates that it remains canonical, non-symlinked,
+and beneath the authorized Root. `open_latest_revision` similarly accepts an
+opaque Session ID and may reuse only the canonical path already retained for
+that Session. Page inventory and inline preview also accept only an opaque
+Session ID plus validated structural ordinals or a typed Parquet scope; the
+WebView cannot supply byte offsets or a replacement path. There is no arbitrary
+WebView path command, broad filesystem capability, network client, shell
+command, authentication, watcher, or persistence interface.
+
+Those containment and stamp checks are path-based, not descriptor-relative.
+The filesystem can therefore change between validation and `read_dir` or file
+open, including the opens used for Page scanning and inline preview; the
+prototype does not eliminate that TOCTOU race and assumes the trusted local
+user is not racing authorized paths. A production implementation must
+traverse and open components with descriptor-relative no-follow semantics and
+derive containment, type, and stamp from the same opened descriptors. Until
+then, race-free Root containment is a release blocker rather than an
+implemented guarantee.
+
+Plan Phase Pair only re-renders evidence already held by the WebView. It adds
+no Tauri command, filesystem or network access, native retention, or stored Run
+state.
 
 The development configuration has `csp: null` and bundling disabled. These are
 release blockers, not recommended production settings. See
@@ -249,16 +914,24 @@ Future features should deepen existing modules or introduce one deliberate seam
 when a second production adapter actually exists:
 
 - **Directory datasets:** define source membership, schema reconciliation,
-  partition discovery, and revision identity before changing the picker.
+  partition discovery, and revision identity before promoting discovery entries
+  into one logical source.
 - **Remote inspection:** choose whether native code reads the remote source or
   consumes an external collector protocol; update the threat model before
   exposing remote content.
 - **Saved Runs:** define an immutable, versioned snapshot bound to a source
-  revision before adding storage.
-- **Structured plans:** retain raw plan text and add stable node identity,
-  parent/child edges, typed metrics, and version compatibility.
+  revision and owning Inspection Session before adding storage.
+- **Large Plan Artifacts:** introduce paged native-Artifact reading only when
+  measured payloads or Run history justify an artifact store and cursor
+  protocol.
+- **Semantic Plan Comparison:** require fixed Comparison Anchors, evidenced
+  node alignments, qualified Run Metric compatibility, and explicit coverage
+  before adding cross-Run or cross-engine deltas and linked navigation.
 - **Deep Arrow inspection:** keep arrays native and expose paged structural
   descriptors instead of copying full buffers into the WebView.
+- **Encoded Parquet Page inspection:** keep dictionary, index, and encoded data
+  payload parsing behind the Parquet-native inspection module; do not infer
+  logical rows from value counts or generalize a cross-format Page contract.
 
 Do not create empty pass-through layers for hypothetical variants. A new seam
 must reduce caller knowledge, concentrate behavior, and be testable through its
@@ -266,18 +939,30 @@ interface.
 
 ## Known architectural debt
 
-- Most native implementation remains in one `lib.rs`; substantial growth needs
-  focused Rust modules behind the existing command interface.
+- Most native metadata implementation remains in one `lib.rs`; query execution,
+  Plan evidence, and Workspace Root discovery are the first behaviors moved
+  behind focused modules.
 - JavaScript version is `0.0.0` while Rust/Tauri version is `0.1.0`.
-- There is no frontend unit, end-to-end, accessibility, or CI test layer.
+- Frontend model and SSR presentation-module tests exist; browser end-to-end,
+  automated accessibility, and CI test layers do not.
 - There is no cancellation or resource-control interface.
-- There is no total IPC payload budget for schema, plans, SQL, metadata strings,
-  or wide results.
+- The in-memory native Session registry has no explicit open-Session or total
+  retained-footer memory limit.
+- Workspace discovery has explicit per-Root and global Root count limits, but no
+  watcher, persisted Root configuration, or aggregate byte budget for retained
+  names and display paths.
+- There is no total IPC payload budget for complete schema, SQL, metadata
+  strings, or wide results. Plan evidence has local capture limits but does not
+  make the complete `QueryResult` byte-bounded.
+- Inline preview has an approximate 2 MiB accounting budget, not a hard
+  serialized-message limit, and physical Page paging still rescans up to the
+  per-Column-Chunk header cap for each request.
 - There is no CSP, packaging pipeline, signing, notarization, updater, public
   security contact, or selected license.
 
 ## Related documents
 
+- [Domain glossary](../CONTEXT.md)
 - [Product Map](PRODUCT_MAP.md)
 - [Architecture decision records](../DESIGN_DECISION.md)
 - [Contributing](../CONTRIBUTING.md)

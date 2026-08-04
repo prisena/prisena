@@ -1,0 +1,706 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  InspectorWorkbench,
+  nextFileTabIndex,
+} from "../src/components/InspectorWorkbench";
+import { I18nProvider } from "../src/i18n";
+import {
+  makeMockColumnChunks,
+  makeMockParquetPages,
+  mockOverview,
+  mockQueryResult,
+  mockRowGroups,
+} from "../src/mockData";
+import { ThemeProvider } from "../src/theme";
+import type {
+  InspectionRoute,
+  InspectionSessionBinding,
+  InspectionTabBinding,
+  InspectorActions,
+  InspectorData,
+  InspectorUiState,
+  InspectorWorkspaceActions,
+  WorkspacePaneBinding,
+  WorkspaceRootBinding,
+  WorkspaceSplitNode,
+} from "../src/types";
+
+Object.defineProperty(globalThis, "window", {
+  configurable: true,
+  value: {
+    matchMedia: () => ({
+      matches: true,
+      addEventListener() {},
+      removeEventListener() {},
+    }),
+  },
+});
+
+const actions: InspectorActions = {
+  async pickFile() {},
+  selectSection() {},
+  async loadRowGroupPage() {},
+  async selectRowGroup() {},
+  async loadColumnChunkPage() {},
+  selectColumn() {},
+  async loadParquetPagePage() {},
+  selectParquetPage() {},
+  async loadPreview() {},
+  dismissPreview() {},
+  updateQueryDraft() {},
+  async runQuery() {},
+};
+
+const workspaceActions: InspectorWorkspaceActions = {
+  async openFile() {},
+  async pickWorkspaceRoot() {},
+  async loadWorkspaceEntries() {},
+  async activateWorkspaceEntry() {},
+  async removeWorkspaceRoot() { return true; },
+  activatePane() {},
+  activateTab() {},
+  async closeTab() {},
+  moveTab() {},
+  moveTabToNewColumn() {},
+  async openLatestRevision() {},
+  navigate() {},
+  setSplitRatio() {},
+};
+
+describe("Inspector Workbench shell", () => {
+  test("renders an empty workspace without inventing a File Tab", () => {
+    const pane: WorkspacePaneBinding = {
+      id: "pane-1",
+      tabs: [],
+      activeTabId: null,
+      activeSession: null,
+    };
+    const markup = renderWorkbench([pane], { kind: "pane", paneId: pane.id });
+
+    expect(markup).toContain("Open a file to begin inspecting");
+    expect(markup).toContain('data-tauri-drag-region="deep"');
+    expect(markup).toContain('class="app-chrome__native-controls"');
+    expect(markup).not.toContain('class="traffic-lights"');
+    expect(markup).toContain('class="open-source-menu ');
+    expect(markup).toContain("Parquet file");
+    expect(markup).toContain("Additional file types are outside this prototype.");
+    expect(markup).not.toContain("Open Parquet…");
+    expect(markup).toContain('role="tablist"');
+    expect(markup).not.toContain('role="tab"');
+    expect(markup).not.toContain('role="tabpanel"');
+  });
+
+  test("renders bounded Workspace discovery separately from File Tabs", () => {
+    const pane: WorkspacePaneBinding = {
+      id: "pane-1",
+      tabs: [],
+      activeTabId: null,
+      activeSession: null,
+    };
+    const root: WorkspaceRootBinding = {
+      kind: "localDirectory",
+      rootId: "opaque-root",
+      displayName: "Data",
+      displayPath: "/Users/test/Data",
+      entries: {
+        status: "loaded",
+        truncated: false,
+        error: null,
+        items: [{
+          entryId: "opaque-entry",
+          kind: "parquetCandidate",
+          name: "events.parquet",
+          relativeDisplayPath: "events.parquet",
+          children: null,
+        }],
+      },
+    };
+    const markup = renderWorkbench(
+      [pane],
+      { kind: "pane", paneId: pane.id },
+      pane.id,
+      null,
+      [root],
+    );
+
+    expect(markup).toContain('class="workspace-explorer');
+    expect(markup).toContain("/Users/test/Data");
+    expect(markup).toContain("events.parquet");
+    expect(markup).not.toContain("opaque-entry");
+    expect(markup).not.toContain('role="tab"');
+  });
+
+  test("keeps File Tabs local to one workspace column", () => {
+    const first = session("session-a", { root: "file", file: { page: "row-groups" } });
+    const second = session("session-b", { root: "query" }, null, 2);
+    const pane: WorkspacePaneBinding = {
+      id: "pane-1",
+      tabs: [first.tab, second.tab],
+      activeTabId: second.tab.sessionId,
+      activeSession: second,
+    };
+    const markup = renderWorkbench([pane], { kind: "pane", paneId: pane.id });
+
+    expect(markup.match(/role="tab"/g)).toHaveLength(2);
+    expect(markup.match(/role="tablist"/g)).toHaveLength(1);
+    expect(markup.match(/role="tabpanel"/g)).toHaveLength(1);
+    expect(markup).toContain('aria-label="Files in workspace column 1"');
+    expect(markup.match(/aria-keyshortcuts="ArrowLeft ArrowRight Home End"/g)).toHaveLength(2);
+    expect(markup).toContain("File size");
+    expect(markup).toContain("#2");
+    expect(markup).toContain(">File</button>");
+    expect(markup).toContain(">Query</button>");
+    expect(markup).toContain(">Latest Run</span>");
+    expect(markup).toContain('class="inspection-session-outline"');
+    expect(markup).toContain('aria-label="Structural path"');
+    expect(markup).not.toContain("session-root-nav");
+    expect(markup).not.toContain("side-navigator");
+    expect(markup).not.toContain("Pane 1");
+  });
+
+  test("renders two independent columns with their own tablists and one layout separator", () => {
+    const leftSession = session(
+      "session-left",
+      { root: "file", file: { page: "schema" } },
+    );
+    const rightSession = session(
+      "session-right",
+      { root: "run", page: "summary" },
+      mockQueryResult,
+    );
+    const panes: WorkspacePaneBinding[] = [
+      pane("pane-1", leftSession),
+      pane("pane-2", rightSession),
+    ];
+    const layout: WorkspaceSplitNode = {
+      kind: "split",
+      id: "split-1",
+      orientation: "vertical",
+      ratio: 50,
+      first: { kind: "pane", paneId: "pane-1" },
+      second: { kind: "pane", paneId: "pane-2" },
+    };
+    const markup = renderWorkbench(panes, layout, "pane-2");
+
+    expect(markup.match(/role="tablist"/g)).toHaveLength(2);
+    expect(markup.match(/role="tab"/g)).toHaveLength(2);
+    expect(markup.match(/role="tabpanel"/g)).toHaveLength(2);
+    expect(markup.match(/role="region"/g)).toHaveLength(2);
+    expect(markup.match(/class="workspace-split-divider[^"]*"/g)).toHaveLength(1);
+    expect(markup.match(/class="inspection-session-outline"/g)).toHaveLength(2);
+    expect(markup).toContain('id="inspection-outline-pane-1"');
+    expect(markup).toContain('id="inspection-outline-pane-2"');
+    expect(markup).toContain('aria-controls="inspection-outline-pane-1"');
+    expect(markup).toContain('aria-controls="inspection-outline-pane-2"');
+    expect(markup).toContain('aria-label="Workspace column 1"');
+    expect(markup).toContain('aria-label="Workspace column 2"');
+    expect(markup).toContain("Latest successful Run");
+    expect(markup).toContain("panel--metadata");
+    expect(markup).toContain("storage-type-tag");
+    expect(markup).not.toContain(">Compare<");
+  });
+
+  test("assigns one scroll owner for flow, fill, and stacked inspection routes", () => {
+    const overviewMarkup = renderWorkbench(
+      [pane("pane-overview", session("session-overview", {
+        root: "file",
+        file: { page: "overview" },
+      }))],
+      { kind: "pane", paneId: "pane-overview" },
+    );
+    const resultsMarkup = renderWorkbench(
+      [pane("pane-results", session(
+        "session-results",
+        { root: "run", page: "results" },
+        mockQueryResult,
+      ))],
+      { kind: "pane", paneId: "pane-results" },
+    );
+    const rowGroupMarkup = renderWorkbench(
+      [pane("pane-row-group", session("session-row-group", {
+        root: "file",
+        file: { page: "row-group", rowGroup: 12 },
+      }))],
+      { kind: "pane", paneId: "pane-row-group" },
+    );
+
+    expect(overviewMarkup).toContain('class="session-page-scroll is-flow"');
+    expect(resultsMarkup).toContain('class="session-page-scroll is-fill"');
+    expect(resultsMarkup).toContain('class="virtual-table is-fill"');
+    expect(rowGroupMarkup).toContain('class="session-page-scroll is-stack-fill"');
+  });
+
+  test("keeps Latest Run visible but unavailable before a successful execution", () => {
+    const current = session("session-empty-run", { root: "query" });
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const outline = markup.match(
+      /<nav id="inspection-outline-pane-1"[\s\S]*?<\/nav>/,
+    )?.[0];
+
+    expect(outline).toBeDefined();
+    expect(outline).toContain("Latest Run");
+    expect(outline).toContain('data-available="false"');
+    expect(outline).toContain('aria-disabled="true"');
+    expect(outline).not.toContain("Summary");
+    expect(outline).not.toContain("Plans");
+  });
+
+  test("labels Query as single-file and maps data to the active file Revision", () => {
+    const current = session("session-single-file-query", { root: "query" });
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const binding = markup.match(
+      /<div class="query-source-binding"[\s\S]*?<\/div>/,
+    )?.[0];
+
+    expect(markup).toContain('role="heading" aria-level="2">Single-file query</span>');
+    expect(binding).toBeDefined();
+    expect(binding).toContain("Table binding");
+    expect(binding).toContain("<code>data</code>");
+    expect(binding).toContain(mockOverview.sourceName);
+    expect(binding).toContain("Current file Revision");
+    expect(binding).toContain(
+      `aria-label="Table data represents the current file ${mockOverview.sourceName}"`,
+    );
+  });
+
+  test("projects only the active Schema field ancestry into the Pane Outline", () => {
+    const current = session("session-schema-field", {
+      root: "file",
+      file: { page: "schema-field", fieldId: "pickup_location.borough" },
+    });
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const outline = markup.match(
+      /<nav id="inspection-outline-pane-1"[\s\S]*?<\/nav>/,
+    )?.[0];
+
+    expect(outline).toBeDefined();
+    expect(outline).toContain("pickup_location");
+    expect(outline).toContain('aria-current="location">borough</button>');
+    expect(outline).not.toContain("tip_amount");
+  });
+
+  test("shows only the current loaded Row Group and Column Chunk chain", () => {
+    const current = session("session-column", {
+      root: "file",
+      file: { page: "column-chunk", rowGroup: 12, column: 9 },
+    });
+    current.data.rowGroups = [mockRowGroups[12]];
+    current.data.columnChunks = {
+      12: {
+        offset: 0,
+        limit: 100,
+        total: 12,
+        items: makeMockColumnChunks(12),
+      },
+    };
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const outline = markup.match(
+      /<nav id="inspection-outline-pane-1"[\s\S]*?<\/nav>/,
+    )?.[0];
+
+    expect(outline).toBeDefined();
+    expect(outline).toContain("Row Group #12");
+    expect(outline).toContain(
+      'aria-current="location">pickup_location.borough</button>',
+    );
+    expect(outline).not.toContain("vendor_id");
+  });
+
+  test("does not invent a Column Chunk path before that page is loaded", () => {
+    const current = session("session-column-loading", {
+      root: "file",
+      file: { page: "column-chunk", rowGroup: 12, column: 9 },
+    });
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const outline = markup.match(
+      /<nav id="inspection-outline-pane-1"[\s\S]*?<\/nav>/,
+    )?.[0];
+
+    expect(outline).toBeDefined();
+    expect(outline).toContain('aria-current="location">Column Chunk #9</button>');
+    expect(outline).not.toContain("pickup_location.borough");
+  });
+
+  test("derives breadcrumbs from the current structural route", () => {
+    const current = session("session-rg", {
+      root: "file",
+      file: { page: "row-group", rowGroup: 12 },
+    });
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = markup.match(/<nav class="structural-breadcrumbs"[\s\S]*?<\/nav>/)?.[0];
+
+    expect(breadcrumbs).toBeDefined();
+    expect(breadcrumbs).toContain(mockOverview.sourceName);
+    expect(breadcrumbs).toContain("Row Groups");
+    expect(breadcrumbs).toContain("Row Group #12");
+    expect(breadcrumbs).toContain('aria-current="page"');
+  });
+
+  test("keeps Schema sorting sibling-aware instead of flattening the structure", () => {
+    const current = session("session-schema-sort", {
+      root: "file",
+      file: { page: "schema" },
+    });
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+
+    expect(markup).toContain('aria-label="Sort sibling fields by Field / path"');
+    expect(markup).not.toContain('aria-label="Sort current window by Field / path"');
+    expect(markup).toContain('class="panel__collapse-trigger"');
+    expect(markup).toContain('aria-expanded="true"');
+    expect(markup).toContain('aria-controls=');
+  });
+
+  test("gives every standard panel header the shared disclosure contract", () => {
+    const current = session("session-panel-disclosures", {
+      root: "file",
+      file: { page: "row-group", rowGroup: 0 },
+    });
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const headerCount = markup.match(/class="panel__header(?: |")/g)?.length ?? 0;
+    const disclosureCount = markup.match(/data-panel-disclosure="true"/g)?.length ?? 0;
+
+    expect(headerCount).toBeGreaterThan(0);
+    expect(disclosureCount).toBe(headerCount);
+    expect(markup.match(/aria-expanded="true"/g)?.length ?? 0).toBeGreaterThanOrEqual(headerCount);
+    for (const bodyId of [...markup.matchAll(/data-panel-disclosure="true"[^>]*aria-controls="([^"]+)"/g)].map((match) => match[1])) {
+      expect(markup).toContain(`id="${bodyId}"`);
+    }
+  });
+
+  test("offers one inline current-data action at every Parquet structure level", () => {
+    const routes: InspectionRoute[] = [
+      { root: "file", file: { page: "overview" } },
+      { root: "file", file: { page: "schema" } },
+      {
+        root: "file",
+        file: { page: "schema-field", fieldId: "pickup_location.borough" },
+      },
+      { root: "file", file: { page: "row-groups" } },
+      { root: "file", file: { page: "row-group", rowGroup: 0 } },
+      {
+        root: "file",
+        file: { page: "column-chunk", rowGroup: 0, column: 0 },
+      },
+      {
+        root: "file",
+        file: { page: "page", rowGroup: 0, column: 0, parquetPage: 1 },
+      },
+    ];
+
+    routes.forEach((route, index) => {
+      const current = session(`session-scope-${index}`, route);
+      const markup = renderWorkbench(
+        [pane(`pane-scope-${index}`, current)],
+        { kind: "pane", paneId: `pane-scope-${index}` },
+      );
+
+      expect(markup.match(/Query current data/g)).toHaveLength(1);
+      expect(markup).toContain("Read a bounded data window below");
+      if (index === 0) {
+        const previewButton = markup.match(
+          /<button type="button" class="parquet-preview-button"[\s\S]*?<\/button>/,
+        )?.[0];
+        expect(previewButton).toContain("<svg");
+        expect(previewButton).not.toContain("▦");
+      }
+    });
+
+    const loading = session("session-scope-loading", routes[0]);
+    loading.ui.busy = "preview";
+    const loadingMarkup = renderWorkbench(
+      [pane("pane-scope-loading", loading)],
+      { kind: "pane", paneId: "pane-scope-loading" },
+    );
+    expect(loadingMarkup).toContain('class="spinner"');
+    expect(loadingMarkup).toContain("Querying…");
+  });
+
+  test("drills from a Column Chunk into physical Dictionary and Data Pages", () => {
+    const current = session("session-pages", {
+      root: "file",
+      file: { page: "column-chunk", rowGroup: 0, column: 6 },
+    });
+    const chunks = makeMockColumnChunks(0);
+    const pages = makeMockParquetPages(0, 6);
+    current.data.rowGroups = [mockRowGroups[0]];
+    current.data.columnChunks = {
+      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+    };
+    current.data.pages = {
+      "0:6": {
+        rowGroup: 0,
+        column: 6,
+        offset: 0,
+        limit: 100,
+        total: pages.length,
+        items: pages,
+        warnings: [],
+      },
+    };
+
+    const markup = renderWorkbench(
+      [pane("pane-pages", current)],
+      { kind: "pane", paneId: "pane-pages" },
+    );
+
+    expect(markup).toContain("Physical Pages");
+    expect(markup).toContain("panel--metadata");
+    expect(markup).toContain("storage-encoding-tag");
+    expect(markup).toContain("Dictionary Page");
+    expect(markup).toContain("Data Page V1");
+    expect(markup).toContain('aria-label="Open physical Page 0"');
+  });
+
+  test("shows native Page ancestry and paginated data below the Page details", () => {
+    const current = session("session-page-preview", {
+      root: "file",
+      file: { page: "page", rowGroup: 0, column: 6, parquetPage: 1 },
+    });
+    const chunks = makeMockColumnChunks(0);
+    const pages = makeMockParquetPages(0, 6);
+    current.data.rowGroups = [mockRowGroups[0]];
+    current.data.columnChunks = {
+      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+    };
+    current.data.pages = {
+      "0:6": {
+        rowGroup: 0,
+        column: 6,
+        offset: 0,
+        limit: 100,
+        total: pages.length,
+        items: pages,
+        warnings: [],
+      },
+    };
+    current.data.preview = {
+      scopeKey: "page:0:6:1",
+      requestId: "preview-page-1",
+      loading: false,
+      error: null,
+      data: {
+        kind: "rows",
+        evidenceOrigin: "native",
+        semantics: "pageRows",
+        offset: 0,
+        limit: 2,
+        total: 4,
+        columns: [{ name: "vendor_id", type: "Int32" }],
+        rows: [[1], [2]],
+        capturedLeafColumns: 1,
+        totalLeafColumns: 1,
+        byteLimited: false,
+        rowRangeSource: "offsetIndex",
+        warnings: [],
+      },
+    };
+
+    const markup = renderWorkbench(
+      [pane("pane-page-preview", current)],
+      { kind: "pane", paneId: "pane-page-preview" },
+    );
+    const breadcrumbs = markup.match(
+      /<nav class="structural-breadcrumbs"[\s\S]*?<\/nav>/,
+    )?.[0];
+    const outline = markup.match(
+      /<nav id="inspection-outline-pane-page-preview"[\s\S]*?<\/nav>/,
+    )?.[0];
+
+    expect(breadcrumbs).toContain("Row Group #0");
+    expect(breadcrumbs).toContain("Data Page V1");
+    expect(outline).toContain("Page #1 · Data Page V1");
+    expect(markup).toContain("Page identity");
+    expect(markup).toContain("Current data");
+    expect(markup).toContain("panel--data");
+    expect(markup).toContain(">Data</span>");
+    expect(markup).toContain("Inline inspection only · does not create a Run or Plan");
+    expect(markup).toContain('aria-label="Next current-data page"');
+    expect(markup.indexOf("Page identity")).toBeLessThan(markup.indexOf("Current data"));
+  });
+
+  test("implements local roving keyboard navigation for File Tabs", () => {
+    expect(nextFileTabIndex("ArrowLeft", 0, 3)).toBe(2);
+    expect(nextFileTabIndex("ArrowRight", 2, 3)).toBe(0);
+    expect(nextFileTabIndex("Home", 2, 3)).toBe(0);
+    expect(nextFileTabIndex("End", 0, 3)).toBe(2);
+    expect(nextFileTabIndex("Enter", 1, 3)).toBeNull();
+  });
+
+  test("disables closing the Session whose query is running", () => {
+    const current = session("session-running", { root: "query" });
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      current.tab.sessionId,
+    );
+    const closeButton = markup.match(
+      /<button type="button" class="pane-file-tab__close"[\s\S]*?<\/button>/,
+    )?.[0];
+
+    expect(closeButton).toBeDefined();
+    expect(closeButton).toContain("disabled");
+    expect(closeButton).toContain("Wait for the current file read or query");
+  });
+
+  test("disables source-opening controls while a query is running", () => {
+    const current = session("session-running", { root: "query" });
+    const root: WorkspaceRootBinding = {
+      kind: "localDirectory",
+      rootId: "opaque-root",
+      displayName: "Data",
+      displayPath: "/Users/test/Data",
+      entries: {
+        status: "loaded",
+        truncated: false,
+        error: null,
+        items: [{
+          entryId: "opaque-entry",
+          kind: "parquetCandidate",
+          name: "events.parquet",
+          relativeDisplayPath: "events.parquet",
+          children: null,
+        }],
+      },
+    };
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      current.tab.sessionId,
+      [root],
+    );
+    const openFileMenu = markup.match(
+      /<details class="open-source-menu is-disabled"[\s\S]*?<\/details>/,
+    )?.[0];
+    const addRootButton = markup.match(
+      /<button id="workspace-add-root-button"[\s\S]*?<\/button>/,
+    )?.[0];
+    const explorerFileButton = markup.match(
+      /<button type="button" class="workspace-explorer-entry is-file"[\s\S]*?<\/button>/,
+    )?.[0];
+
+    expect(openFileMenu).toContain('aria-disabled="true"');
+    expect(openFileMenu).toContain("disabled");
+    expect(addRootButton).toContain("disabled");
+    expect(explorerFileButton).toContain("disabled");
+    expect(explorerFileButton).toContain('draggable="false"');
+  });
+});
+
+function renderWorkbench(
+  panes: WorkspacePaneBinding[],
+  layout: WorkspaceSplitNode,
+  activePaneId = panes[0]?.id ?? "pane-1",
+  runningSessionId: string | null = null,
+  workspaceRoots: WorkspaceRootBinding[] = [],
+) {
+  return renderToStaticMarkup(
+    <I18nProvider locale="en">
+      <ThemeProvider>
+        <InspectorWorkbench
+          workspaceRoots={workspaceRoots}
+          panes={panes}
+          layout={layout}
+          activePaneId={activePaneId}
+          opening={false}
+          runningSessionId={runningSessionId}
+          error={null}
+          workspaceActions={workspaceActions}
+        />
+      </ThemeProvider>
+    </I18nProvider>,
+  );
+}
+
+function pane(id: string, current: InspectionSessionBinding): WorkspacePaneBinding {
+  return {
+    id,
+    tabs: [current.tab],
+    activeTabId: current.tab.sessionId,
+    activeSession: current,
+  };
+}
+
+function session(
+  sessionId: string,
+  route: InspectionRoute,
+  query: InspectorData["query"] = null,
+  duplicateOrdinal = 1,
+): InspectionSessionBinding {
+  const tab: InspectionTabBinding = {
+    sessionId,
+    sourceName: mockOverview.sourceName,
+    sourcePath: mockOverview.sourcePath,
+    sourceRevision: mockOverview.sourceRevision,
+    fileSize: mockOverview.fileSize,
+    modifiedAt: mockOverview.modifiedAt,
+    openedAt: mockOverview.modifiedAt,
+    duplicateOrdinal,
+  };
+  const ui: InspectorUiState = {
+    activeSection: route.root === "query"
+      ? "query"
+      : route.root === "run"
+        ? "plan"
+        : route.file.page === "schema" || route.file.page === "schema-field"
+          ? "schema"
+          : route.file.page === "overview"
+            ? "overview"
+            : "row-groups",
+    selectedRowGroup: route.root === "file"
+      && (
+        route.file.page === "row-group"
+        || route.file.page === "column-chunk"
+        || route.file.page === "page"
+      )
+      ? route.file.rowGroup
+      : null,
+    selectedColumn: null,
+    queryDraft: "SELECT * FROM data LIMIT 10",
+    busy: null,
+    error: null,
+  };
+  return {
+    tab,
+    route,
+    data: {
+      overview: mockOverview,
+      rowGroups: [],
+      rowGroupOffset: 0,
+      rowGroupLimit: 100,
+      rowGroupTotal: mockOverview.rowGroupCount,
+      columnChunks: {},
+      pages: {},
+      preview: null,
+      query,
+    },
+    ui,
+    actions,
+  };
+}

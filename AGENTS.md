@@ -5,23 +5,6 @@ the complete project-specific guide. The repository lives directly under the
 owner's `~/Source` directory and does not inherit instructions from an enclosing
 source repository.
 
-## Agent skills
-
-### Issue tracker
-
-Issues and PRDs are tracked in GitHub Issues for `prisena/prisena`. See
-`docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Triage uses the five canonical labels without overrides. See
-`docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Domain documentation uses a single-context layout. See
-`docs/agents/domain.md`.
-
 ## Repository scope
 
 - This directory is an independent Git repository under `~/Source`.
@@ -36,20 +19,56 @@ Domain documentation uses a single-context layout. See
 - The application currently targets macOS only.
 - Do not commit or push unless the user explicitly requests it.
 
+## Agent skills
+
+### Issue tracker
+
+Issues and PRDs are tracked in GitHub Issues for `prisena/prisena`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Use the five canonical triage labels with their default names. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Use a single-context layout with `CONTEXT.md` at the repository root and architecture decisions under `docs/decisions/`. See `docs/agents/domain.md`.
+
 ## Product scope
 
-The current product is a local, single-file inspection prototype:
+The current implementation is a local, multi-Session inspection prototype. Its
+automated and Browser Mock gates pass; native file selection and the complete
+Tauri GUI workflow remain pending manual sign-off:
 
-1. Open one local `.parquet` or `.pq` file.
-2. Inspect its footer, schema, Row Groups, and Column Chunks.
-3. Register it in DataFusion as the fixed read-only table `data`.
-4. Fully execute one query at a time.
-5. Display logical, physical, and terminal-metrics plans, a bounded result
-   preview, and bounded Arrow batch summaries.
+1. Add up to eight user-authorized local-directory Workspace Roots through the
+   native folder picker. Discover directories and `.parquet` / `.pq` candidates
+   through bounded, lazy pages addressed only by opaque Root, Entry, and Cursor
+   references.
+2. Open local `.parquet` or `.pq` files as independent, revision-bound
+   Inspection Sessions. Picker-open adds a File Tab; ordinary Explorer
+   activation focuses an already-open exact Revision or opens it; explicit
+   fresh actions always create a new Session.
+3. Navigate each Session through File, Query, and Latest Run roots with a
+   Structural Breadcrumb. Inspect Parquet footer, schema, Row Groups, and Column
+   Chunks down to physical Pages through format-native routes. Every Parquet
+   structure route may show an independently paged inline current-data preview
+   below its evidence without creating a Query Run or Plan.
+4. Arrange Pane-local File Tabs in a recursive Split Tree with at most two
+   visible Panes. Moving a Tab performs no native reread; an empty Pane
+   contracts.
+5. Open Latest Revision as a new Session for the stored canonical path. Copy a
+   SQL draft and newly validated presentation route, but never copy the Latest
+   Run or revision-scoped Node References.
+6. Register each Session's unchanged path in DataFusion as the fixed read-only
+   table `data`. Fully execute only one query at a time across the process; keep
+   each Session's Latest successful Run independent.
+7. Display engine-native Plan Artifacts through typed Map/Profile projections
+   and authoritative Raw evidence, plus a bounded result preview and bounded
+   Arrow batch summaries.
 
-Directory datasets, remote sources, saved Run history, query cancellation,
-graphical plan DAGs, packaging, signing, and settings persistence are out of
-scope until a recorded product decision adds them.
+Directory datasets, remote sources, a third visible Pane, saved Session or Run
+history, semantic Comparison, query cancellation, packaging, signing, and
+settings persistence are out of scope until a recorded product decision adds
+them.
 
 Never describe the repository as production-ready or as an official Apache
 project. Keep prototype limitations visible in user and developer documentation.
@@ -61,10 +80,16 @@ Use these terms consistently in architecture work: **module**, **interface**,
 
 | Module | Interface or seam | Responsibility |
 | --- | --- | --- |
-| Workbench state | `InspectorData` and `InspectorActions` in `src/types.ts` | Own one in-memory UI session and user actions |
+| Workspace state | Workspace bindings/actions in `src/types.ts` and the reducer under `src/workbench/` | Own Root order/generations/lazy entry pages, Session collection, recursive Split Tree, Pane-local Tab order/activation, and stale-completion guards |
+| Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, Inspection Route, Structural Breadcrumb, bounded metadata and inline-preview state, SQL draft, and Latest Run |
 | Source adapter | `inspectorApi` in `src/api.ts` | Normalize either Tauri command payloads or browser mock payloads |
-| Native inspection | Four registered Tauri commands in `src-tauri/src/lib.rs` | Own file access, metadata paging, query execution, and evidence capture |
+| Native Workspace Root registry | Four commands backed by `src-tauri/src/workspace_root.rs` | Own authorized local-directory Roots, bounded lazy enumeration, opaque references, generation invalidation, candidate activation, and discovery-only removal |
+| Native Session registry | Eight Session-scoped commands in `src-tauri/src/lib.rs` | Own Session creation/lookup/close, stored-path refresh, stamp validation, metadata/Page/inline-data paging, query execution, and evidence capture |
+| Native Parquet inspection | `get_parquet_pages` and `preview_parquet_data` behind `src-tauri/src/parquet_inspection.rs` | Own bounded physical Page-header scanning, Page-row evidence qualification, projected value decoding, and explicit unavailable results without creating a Run |
+| Native command façade | Twelve explicitly registered commands in `src-tauri/src/lib.rs` | Expose only four Workspace discovery/activation operations and eight Session-scoped inspection/execution operations |
+| Native Execution Run | `execute_datafusion_run` in `src-tauri/src/execution_run.rs` | Own planning, the exact executed physical Plan, complete drain, bounded Plan evidence, results, and Arrow summaries |
 | Presentation | `src/components/` | Render typed state without inventing evidence |
+| Plan presentation | `PlanPane` under `src/components/plan/` | Render supported Map/Profile/Raw views while retaining native Plan semantics |
 | Theme and language | `src/theme/` and `src/i18n/` | Own semantic appearance and static UI copy |
 
 Keep interfaces small and put complexity behind them. Do not introduce a
@@ -80,31 +105,97 @@ that a production remote seam exists.
   evidence from a real Parquet file or DataFusion execution.
 - The Tauri backend owns native file access, Parquet metadata, DataFusion
   execution, Arrow arrays, and in-memory native state.
+- A local Workspace Root is discovery only. It owns no File Tab, Inspection
+  Session, Revision, Run, route, or evidence, and it is not a directory-backed
+  dataset.
+- Only `pick_local_workspace_root` may introduce a Root path. The WebView may
+  enumerate or activate through opaque process-local Root, Entry, and Cursor
+  references; never add an arbitrary WebView path command as a shortcut.
+- Root-level listing without a Cursor is refresh: it starts a new generation and
+  invalidates that Root's prior entries and cursors. Removing a Root releases
+  discovery only and never closes a Tab or Session.
+- Ordinary Explorer activation is `focusOrOpen` for an exact canonical path and
+  file stamp. Explicit fresh, fresh-to-side, and Explorer drag-to-Pane actions
+  always read a new Session. Existing Tab drag remains layout-only with no read.
+- Preserve native Workspace bounds: 8 Roots; page default 100 and maximum 500;
+  10,000 raw scan entries and 5,000 retained entries per directory; 256 cached
+  directories, 20,000 cached entries, and 1,024 active cursors per Root.
+- Current Workspace containment and stamp checks are path-based. Do not claim
+  descriptor-bound or TOCTOU-safe containment; concurrent path replacement is
+  a documented prototype limitation and release blocker until the native layer
+  uses descriptor-relative no-follow traversal/opening.
+- Every native metadata or query call identifies one opaque process-local
+  Inspection Session. The WebView never chooses a Session by path.
+- `pick_parquet` creates a new Session. `open_latest_revision` can reuse only an
+  existing Session's stored canonical path and also creates a new Session.
+  `close_inspection_session` releases only the named Session.
+- A File Tab owns its Session's Revision, Inspection Route, metadata state, SQL
+  draft, and Latest successful Run. Equal paths or Revisions do not imply shared
+  frontend or native Session state.
+- Pane owns only layout and Tab order/activation. Tab movement performs no
+  native I/O; ordinary side-by-side layout creates no Comparison semantics.
 - Do not transfer unbounded result row sets or full Arrow arrays into the
   WebView. Transfer count-limited summaries or paged windows.
-- Row Groups and Column Chunks remain paged. The backend caps a requested page
-  at 500 items; the UI currently requests 100.
+- Row Groups, Column Chunks, and physical Page inventories remain paged. The
+  backend caps a requested metadata page at 500 items; the UI currently requests
+  100. Page scanning additionally caps one Column Chunk at 100,000 physical
+  Pages and one decoded header at 64 KiB.
+- `ordinal` identifies physical order among every Page in one Column Chunk;
+  optional `dataPageOrdinal` counts only Data Page V1/V2. Neither is stable
+  across Target Revisions. The WebView may submit validated structural ordinals
+  but never file offsets or byte ranges.
+- Inline current-data preview is Session-, Revision-, route-, and scope-local
+  inspection state. It creates no Run ID or Plan, does not enter Query, and never
+  replaces Latest Run. Metadata paging and preview paging remain independent.
+- Inline preview defaults to 50 and caps at 100 rows, at most 64 leaf columns,
+  4,096 characters per cell, and an approximately 2 MiB response-accounting
+  budget. `byteLimited` is explicit; this is not a hard serialized IPC ceiling.
+  Retain at most 16 warnings and summarize omitted observations. Limit a
+  Schema-field `fieldPath` input to 4,096 characters. If projected column
+  metadata alone exceeds the budget, return explicit unavailable evidence
+  instead of an empty-looking row page.
+- Page-scoped preview is available only when native evidence supplies a
+  trustworthy logical row range. Dictionary and Index Pages are not rows;
+  nested/repeated Data Page V1 values without usable Offset Index evidence must
+  return unavailable rather than being presented as logical rows.
 - Query output is fully drained so total rows, total output batches, and
   terminal metrics are real.
+- Native Plan Artifact text is authoritative evidence. Plan Projections are
+  versioned, derived, replaceable, and generated from typed native objects;
+  frontend code must not parse Raw text to invent topology.
+- Projection node references are scoped to one Artifact and Projection version.
+  They do not assert identity across Plan Phases, Execution Runs, or engines.
 - The WebView retains at most 500 result rows and 64 batch summaries. A cell is
   truncated to 4,096 characters. Limit changes require tests and documentation.
 - Only one query executes at a time.
+- A successful query replaces only its owning Session's Latest Run and enters
+  `Latest Run / Summary`. A failed query stays in Query and preserves that
+  Session's prior successful Run.
 - SQL remains read-only. Preserve `SQLOptions` protections against DDL, DML,
   and non-query statements.
-- Every metadata and query command rejects a selected file whose size or
-  modification time changed after opening.
-- A source revision is an identity derived from canonical path, size, and
+- Every later native metadata or query I/O rejects a Session whose path size or
+  modification time changed after opening. Cached evidence may remain visible
+  with its old Revision label; do not silently refresh, relabel, or claim a byte
+  snapshot.
+- A Target Revision is an identity derived from canonical path, size, and
   modification time. Do not describe it as a content digest.
 - Column/Offset index and Bloom-filter contracts reserve distinct `Loaded`,
-  `NotLoaded`, and `NotPresent` states. The current native implementation emits
-  only `NotLoaded` or `NotPresent`; do not claim content was loaded.
+  `NotLoaded`, and `NotPresent` states. Column Index and Bloom Filter currently
+  emit only `NotLoaded` or `NotPresent`. Offset Index may be `Loaded` when its
+  declared aggregate data is no more than 16 MiB for that Session and loading
+  succeeds; its retained locations support Page-row mapping but do not imply a
+  dedicated index-content view.
 - External Parquet Column Chunk files are not followed by this prototype.
 - Query result rows use row- and cell-limited JSON over the Tauri interface. Do
   not label the current transport as Arrow IPC or as having a total byte cap.
 - Current collection limits bound item counts and individual result cells, not
-  total response bytes. Schema text, plan text, SQL, metadata strings, and
-  result width still need an overall payload budget; do not claim a hard IPC
-  byte bound.
+  total response bytes. Plan evidence has its own documented per-field and
+  per-collection limits, but schema text, SQL, metadata strings, result width,
+  and the complete `QueryResult` still need an overall payload budget; do not
+  claim a hard IPC byte bound.
+- The Session registry currently has no explicit open-Session or aggregate
+  retained-footer memory cap. Do not imply that the two-visible-Pane limit bounds
+  the number or memory cost of open File Tabs.
 - Keep the Tauri command and capability surface minimal. New commands must be
   registered explicitly and receive only the permissions they need.
 - Do not add network access, shell/process execution, broad filesystem access,
@@ -123,18 +214,29 @@ that a production remote seam exists.
   stall the async runtime.
 - Preserve the exact executed physical-plan `Arc` when collecting terminal
   metrics. A separately rebuilt plan is not equivalent evidence.
+- Keep Page-header scanning and inline value decoding behind the focused
+  `parquet_inspection` module. Do not turn format-native Page semantics into a
+  generic cross-format structure interface without a second real adapter.
+- The private Page-header scanner currently uses the deprecated Parquet 58.4
+  `format::PageHeader` API with `thrift 0.17`; parquet-rs plans removal in 59.
+  Replace and revalidate the private scanner on upgrade without leaking its
+  header representation through either command contract.
 - Keep the Tauri command facade small. Move substantial new parsing or query
   behavior into focused modules rather than indefinitely growing `lib.rs`.
-- Add or update Rust tests for metadata parsing, paging, execution semantics,
-  bounded capture, and serialization contracts.
+- Add or update Rust tests for Workspace enumeration/activation bounds,
+  metadata and physical Page parsing, Page/inline-data paging and limits,
+  unavailable row mapping, execution semantics, bounded capture, and
+  serialization contracts.
 
 ## Frontend conventions
 
 - Keep TypeScript strict and avoid `any`.
 - Keep shared frontend contracts in `src/types.ts`.
 - Keep `src/mockData.ts` structurally compatible with normalized native data.
-- Use React function components and hooks. Keep state ownership in `App.tsx`
-  unless a deeper module clearly improves locality.
+- Use React function components and hooks. Keep orchestration in `App.tsx`, but
+  keep Workspace/Split Tree/Inspection Session transitions behind the focused
+  reducer module under `src/workbench/` so presentation cannot recreate
+  ownership rules.
 - Put all static React UI copy in the typed catalog under `src/i18n/`.
 - Do not translate or rewrite source paths, schema values, plans, metrics,
   warnings, or backend errors that are inspection evidence.
@@ -142,7 +244,7 @@ that a production remote seam exists.
 - Use semantic CSS tokens. Accent colors must remain separate from success,
   warning, evidence, and coverage semantics.
 - New appearance behavior must work in system, light, and dark modes.
-- Large tables and plan text must retain paging or virtualization.
+- Large tables and Raw plan text must retain paging or virtualization.
 - Preserve keyboard access, visible focus, meaningful labels, and appropriate
   ARIA metadata when changing interactive controls.
 
@@ -202,14 +304,42 @@ changes the canonical fixture.
 
 Native smoke workflow:
 
-1. Open `test-data/prisena-demo.parquet`.
-2. Visit Overview, Schema, Row Groups, and Columns.
-3. Page through metadata where applicable.
-4. Execute a read-only query against `data`.
-5. Confirm logical, physical, and terminal-metrics plans.
-6. Confirm result totals, bounded preview rows, total batch count, and Arrow
+1. Add the repository's `test-data` directory as a local Workspace Root. Expand
+   its lazy listing, verify only directories and `.parquet` / `.pq` candidates
+   appear, and exercise continuation or a bounded large-directory fixture when
+   discovery limits change.
+2. Activate `prisena-demo.parquet`; verify ordinary activation focuses its exact
+   open Revision, while fresh and fresh-to-side activation create independent
+   File Tabs and native Session IDs. Dragging an Explorer entry must fresh-read;
+   dragging an existing Tab must not.
+3. Refresh the Root and verify old discovery references become stale without
+   refreshing an open Tab. Remove the Root and confirm every open Tab remains
+   usable.
+4. Open `test-data/prisena-demo.parquet` again through the direct file picker and
+   confirm another independent File Tab and native Session ID coexist.
+5. Visit File / Overview, Schema, Row Groups, Column Chunks, and physical Pages
+   through each Session's Structural Breadcrumb. Confirm the Page view keeps the
+   physical `ordinal` distinct from `dataPageOrdinal`.
+6. Page through Row Group, Column Chunk, Page, and inline current-data
+   collections and verify their offsets do not interfere or leak between
+   Sessions. Exercise **Query current data** at file, Schema field, Row Group,
+   Column Chunk, and Page scope; confirm it stays below File evidence, creates no
+   Run or Plan, and leaves Latest Run unchanged. Exercise an unavailable Page
+   mapping as well as a readable Data Page.
+7. Move a Tab to a second Pane without rereading; verify an empty Pane
+   contracts. Open Latest Revision and verify a new Session copies draft plus a
+   valid route but no Run.
+8. Mutate only a disposable copy and verify old cached evidence remains visible
+   while later native metadata, Page, inline-preview, or query I/O rejects the
+   old stamp.
+9. Execute a read-only query against `data`; verify success replaces only that
+   Session's Latest Run and failure preserves it.
+10. Confirm every native Plan Phase and exercise Map, Profile, and Raw views.
+   Verify terminal metrics appear on the executed physical Artifact.
+11. Confirm result totals, bounded preview rows, total batch count, and Arrow
    batch summaries.
-7. Check for WebView console errors.
+12. Close Tabs and confirm only their native Sessions are released. Check for
+   WebView console errors.
 
 For layout or theme changes, inspect the normal `1440 x 920` window and the
 minimum `1080 x 700` window in both light and dark modes.
