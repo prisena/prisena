@@ -134,6 +134,24 @@
   --accent-button-bottom: #2469aa;
   --accent-button-border: #448cce;
   --focus-ring: rgba(98, 167, 246, .68);
+
+  --product-mark-tile-start: #17366c;
+  --product-mark-tile-mid: #091d46;
+  --product-mark-tile-end: #030a1c;
+  --product-mark-rim-start: #ccecff;
+  --product-mark-rim-mid: #6ca7ff;
+  --product-mark-rim-end: #020817;
+  --product-mark-ambient-start: #435cff;
+  --product-mark-ambient-mid: #087ee8;
+  --product-mark-glass-blue: #43bfff;
+  --product-mark-glass-blue-highlight: #e3faff;
+  --product-mark-glass-violet: #aa7aff;
+  --product-mark-glass-violet-highlight: #f1e8ff;
+  --product-mark-glass-teal: #4ee5c9;
+  --product-mark-glass-teal-highlight: #e4fff9;
+  --product-mark-lens: #56c8ff;
+  --product-mark-lens-highlight: #e7fcff;
+  --product-mark-shadow: rgba(0, 5, 18, .42);
 }
 
 [data-theme="light"] {
@@ -267,6 +285,24 @@
   --accent-button-bottom: #1769aa;
   --accent-button-border: #12609c;
   --focus-ring: rgba(23, 105, 170, .48);
+
+  --product-mark-tile-start: #f7fcff;
+  --product-mark-tile-mid: #c8dcef;
+  --product-mark-tile-end: #7898bd;
+  --product-mark-rim-start: #ffffff;
+  --product-mark-rim-mid: #d9ecff;
+  --product-mark-rim-end: #55779e;
+  --product-mark-ambient-start: #7768ff;
+  --product-mark-ambient-mid: #1e91e5;
+  --product-mark-glass-blue: #168bd8;
+  --product-mark-glass-blue-highlight: #f7fdff;
+  --product-mark-glass-violet: #8354db;
+  --product-mark-glass-violet-highlight: #fff7ff;
+  --product-mark-glass-teal: #139f91;
+  --product-mark-glass-teal-highlight: #f2fffc;
+  --product-mark-lens: #178fce;
+  --product-mark-lens-highlight: #f4feff;
+  --product-mark-shadow: rgba(48, 76, 108, .25);
 }
 
 [data-accent="cyan"] {
@@ -341,7 +377,8 @@ code, .is-number, .plan-code, .sql-editor, .source-path { font-family: "SFMono-R
 .app-chrome__identity { display: flex; align-items: center; gap: 10px; min-width: 290px; pointer-events: none; user-select: none; }
 .app-chrome__identity > div { display: flex; align-items: baseline; gap: 9px; }
 .app-chrome__identity strong { font-size: 12px; letter-spacing: .01em; white-space: nowrap; }
-.product-mark { display: grid; place-items: center; width: 25px; height: 25px; color: var(--accent-icon-fg); background: var(--accent-icon-bg); border: 1px solid var(--accent-icon-border); border-radius: 6px; font-weight: 750; font-size: 10px; }
+.product-mark { display: grid; place-items: center; flex: 0 0 auto; width: 29px; height: 29px; border-radius: 8px; filter: drop-shadow(0 3px 6px var(--product-mark-shadow)); }
+.product-mark__svg { display: block; width: 100%; height: 100%; overflow: visible; fill: none; stroke: none; stroke-width: 0; }
 .prototype-label { color: var(--text-faint); font-size: 8px; font-weight: 700; letter-spacing: .11em; }
 .app-chrome__source { justify-self: center; min-width: 0; max-width: 520px; display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--text-secondary); font-size: 12px; pointer-events: none; user-select: none; }
 .source-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--status-success); box-shadow: 0 0 0 3px var(--status-success-soft); }

@@ -21,6 +21,7 @@ import { AppearanceMenu } from "./AppearanceMenu";
 export { Panel } from "./Panel";
 import { Panel } from "./Panel";
 import { PlanPane } from "./plan/PlanPane";
+import { PrisenaMark } from "./PrisenaMark";
 import { SqlEditor } from "./SqlEditor";
 import {
   CompressionRatioIndicator,
@@ -70,7 +71,7 @@ export function AppChrome({
     >
       <div className="app-chrome__native-controls" aria-hidden="true" />
       <div className="app-chrome__identity">
-        <span className="product-mark">P</span>
+        <PrisenaMark />
         <div>
           <strong>{t("app.title")}</strong>
           <span className="prototype-label">{t("app.prototypeLabel")}</span>
