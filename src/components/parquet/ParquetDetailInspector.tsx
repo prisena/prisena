@@ -13,6 +13,10 @@ import {
   StorageEncodingTag,
   StorageTypeTag,
 } from "../StorageSemantics";
+import {
+  CompressionRatioIndicator,
+  SortingDirectionLabel,
+} from "../StorageEvidenceSemantics";
 
 /**
  * Concrete Parquet presentation module. It renders only evidence already
@@ -32,7 +36,7 @@ export function ParquetDetailInspector({
   );
 
   if (ui.activeSection === "columns" && ui.selectedColumn) {
-    return <ColumnChunkDetails chunk={ui.selectedColumn} actions={actions} />;
+    return <ColumnChunkDetails chunk={ui.selectedColumn} />;
   }
   if (
     (ui.activeSection === "row-groups" || ui.activeSection === "columns")
@@ -51,20 +55,13 @@ export function ParquetDetailInspector({
 
 export function ColumnChunkDetails({
   chunk,
-  actions,
   embedded = false,
 }: {
   chunk: ColumnChunk;
-  actions: InspectorActions;
   embedded?: boolean;
 }) {
   const { formats, t } = useI18n();
   const Surface = embedded ? "section" : "aside";
-  const backToRowGroup = () => {
-    void actions.selectRowGroup(chunk.rowGroup);
-    actions.selectSection("row-groups");
-  };
-
   return (
     <Surface className={`detail-inspector parquet-detail-inspector ${embedded ? "is-page" : ""}`}>
       <InspectorHeader
@@ -118,7 +115,12 @@ export function ColumnChunkDetails({
           [t("inspector.uncompressed"), formats.bytes(chunk.uncompressedBytes)],
           [
             t("inspector.compression"),
-            formats.ratio(chunk.uncompressedBytes, chunk.compressedBytes),
+            <CompressionRatioIndicator
+              ratio={chunk.compressedBytes === 0
+                ? null
+                : chunk.uncompressedBytes / chunk.compressedBytes}
+              value={formats.ratio(chunk.uncompressedBytes, chunk.compressedBytes)}
+            />,
           ],
           [t("inspector.dataOffset"), formats.bytes(chunk.dataOffset)],
         ]}
@@ -141,11 +143,6 @@ export function ColumnChunkDetails({
           ],
         ]}
       />
-      <div className="detail-inspector__actions">
-        <button type="button" onClick={backToRowGroup}>
-          {t("inspector.backToRowGroup", { rowGroup: chunk.rowGroup })}
-        </button>
-      </div>
       <EvidencePath
         items={[
           t("evidence.parquetFooter"),
@@ -185,7 +182,7 @@ export function RowGroupDetails({
           [
             t("inspector.sorting"),
             group.sortKey
-              ? <EvidenceCode value={group.sortKey} />
+              ? <SortingDirectionLabel value={group.sortKey} />
               : t("inspector.notReported"),
           ],
         ]}
@@ -198,7 +195,12 @@ export function RowGroupDetails({
           [t("inspector.uncompressed"), formats.bytes(group.uncompressedBytes)],
           [
             t("inspector.compression"),
-            formats.ratio(group.uncompressedBytes, group.compressedBytes),
+            <CompressionRatioIndicator
+              ratio={group.compressedBytes === 0
+                ? null
+                : group.uncompressedBytes / group.compressedBytes}
+              value={formats.ratio(group.uncompressedBytes, group.compressedBytes)}
+            />,
           ],
           [t("inspector.totalByteSize"), formats.bytes(group.totalByteSize)],
           [t("inspector.fileOffset"), formats.bytes(group.offset)],

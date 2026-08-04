@@ -592,6 +592,16 @@ function normalizeParquetPreview(
     }
     return row;
   });
+  const rowGroupOrdinals = requiredArray(
+    raw.rowGroupOrdinals,
+    "preview Row Group ordinals",
+  ).map((ordinal) => requiredNonNegativeInteger(
+    ordinal,
+    "preview Row Group ordinal",
+  ));
+  if (rowGroupOrdinals.length !== rows.length) {
+    throw new Error("Native Parquet preview Row Group evidence does not match its rows");
+  }
   const rowRangeSource = raw.rowRangeSource === null
     || raw.rowRangeSource === undefined
     ? undefined
@@ -654,6 +664,7 @@ function normalizeParquetPreview(
     total,
     columns,
     rows,
+    rowGroupOrdinals,
     capturedLeafColumns,
     totalLeafColumns,
     byteLimited: raw.byteLimited === true,

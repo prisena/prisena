@@ -46,9 +46,18 @@ export function PlanNodeInspector({
         {node.attributes.length > 0 ? (
           <dl className="plan-node-attributes">
             {node.attributes.map((attribute, index) => (
-              <div key={`${attribute.name}-${index}`}>
+              <div
+                className={attribute.name === "outputSchema" ? "is-output-schema" : undefined}
+                key={`${attribute.name}-${index}`}
+              >
                 <dt>{attribute.name}</dt>
-                <dd title={attribute.value}>{attribute.value}</dd>
+                {attribute.name === "outputSchema" ? (
+                  <dd title={attribute.value}>
+                    <pre>{attribute.value}</pre>
+                  </dd>
+                ) : (
+                  <dd title={attribute.value}>{attribute.value}</dd>
+                )}
               </div>
             ))}
           </dl>

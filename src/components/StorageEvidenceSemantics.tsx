@@ -1,5 +1,6 @@
 export type CompressionRatioBand =
   | "unavailable"
+  | "below-one"
   | "low"
   | "moderate"
   | "elevated"
@@ -12,6 +13,7 @@ export type CompressionRatioBand =
  */
 export function compressionRatioBand(ratio: number | null): CompressionRatioBand {
   if (ratio === null || !Number.isFinite(ratio) || ratio <= 0) return "unavailable";
+  if (ratio < 1) return "below-one";
   if (ratio < 1.5) return "low";
   if (ratio < 3) return "moderate";
   if (ratio < 6) return "elevated";
@@ -40,8 +42,16 @@ export function CompressionRatioIndicator({
 }
 
 export function SortingDirectionLabel({ value }: { value: string }) {
-  const match = /^(.*?)(\s+)(ASC|DESC)$/.exec(value);
-  if (!match || !match[1]) {
+  const keys = value.split(/\s*,\s*/).map((entry) => {
+    const match = /^(.*?)\s+(ASC|DESC)(?:\s+NULLS\s+(FIRST|LAST))?$/.exec(entry);
+    if (!match || !match[1]) return null;
+    return {
+      field: match[1],
+      direction: match[2] as "ASC" | "DESC",
+      nullPlacement: match[3] as "FIRST" | "LAST" | undefined,
+    };
+  });
+  if (keys.some((key) => key === null)) {
     return (
       <code className="sorting-direction-label__raw" title={value}>
         {value}
@@ -49,19 +59,31 @@ export function SortingDirectionLabel({ value }: { value: string }) {
     );
   }
 
-  const field = match[1];
-  const direction = match[3] as "ASC" | "DESC";
   return (
     <span className="sorting-direction-label" title={value}>
       <span className="visually-hidden">{value}</span>
       <span className="sorting-direction-label__visual" aria-hidden="true">
-        <code className="sorting-direction-label__field">{field}</code>
-        <span
-          className={`sorting-direction-label__direction is-${direction.toLowerCase()}`}
-        >
-          <SortDirectionGlyph direction={direction} />
-          <span>{direction}</span>
-        </span>
+        {keys.map((key, index) => key && (
+          <span className="sorting-direction-label__key" key={`${key.field}-${index}`}>
+            {index > 0 && <span className="sorting-direction-label__separator">,</span>}
+            <code className="sorting-direction-label__field">{key.field}</code>
+            <span
+              className={`sorting-direction-label__direction is-${key.direction.toLowerCase()}`}
+            >
+              <SortDirectionGlyph direction={key.direction} />
+              <span>{key.direction}</span>
+            </span>
+            {key.nullPlacement && (
+              <span
+                className={`sorting-direction-label__nulls is-${key.nullPlacement.toLowerCase()}`}
+                title={`NULLS ${key.nullPlacement}`}
+              >
+                <NullPlacementGlyph placement={key.nullPlacement} />
+                <span>{key.nullPlacement}</span>
+              </span>
+            )}
+          </span>
+        ))}
       </span>
     </span>
   );
@@ -73,6 +95,17 @@ function SortDirectionGlyph({ direction }: { direction: "ASC" | "DESC" }) {
       {direction === "ASC"
         ? <path d="M6 10V2m0 0L3.25 4.75M6 2l2.75 2.75" />
         : <path d="M6 2v8m0 0l-2.75-2.75M6 10l2.75-2.75" />}
+    </svg>
+  );
+}
+
+function NullPlacementGlyph({ placement }: { placement: "FIRST" | "LAST" }) {
+  const nullY = placement === "FIRST" ? 2.5 : 9.5;
+  const valueY = placement === "FIRST" ? 8 : 4;
+  return (
+    <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
+      <circle cx="3" cy={nullY} r="1.35" />
+      <path d={`M6 ${valueY}h4M6 ${valueY + 2}h3`} />
     </svg>
   );
 }

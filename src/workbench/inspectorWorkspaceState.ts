@@ -1,4 +1,4 @@
-import { defaultSql } from "../mockData";
+import { defaultQueryForSchema } from "../queryDraft";
 import type {
   ColumnChunk,
   ColumnChunkPage,
@@ -326,7 +326,8 @@ export function createInspectorWorkspaceState(
     session: {
       overview: initialData.overview,
       openedAt: initialData.overview.modifiedAt,
-      queryDraft: initialData.query?.sql ?? defaultSql,
+      queryDraft: initialData.query?.sql
+        ?? defaultQueryForSchema(initialData.overview.schema),
       latestRun: initialData.query,
       metadata: {
         rowGroups: initialData.rowGroups,
@@ -1350,7 +1351,7 @@ function openSession(
     queryDraft: action.session.queryDraft
       ?? copied?.queryDraft
       ?? latestRun?.sql
-      ?? defaultSql,
+      ?? defaultQueryForSchema(action.session.overview.schema),
     latestRun,
     preview: null,
     pageRequest: null,

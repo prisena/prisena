@@ -155,6 +155,8 @@ export interface ParquetRowsPreview {
   total: number;
   columns: ResultColumn[];
   rows: Array<Array<string | number | boolean | null>>;
+  /** Native Row Group ownership for each retained row; not a projected data column. */
+  rowGroupOrdinals: number[];
   capturedLeafColumns: number;
   totalLeafColumns: number;
   byteLimited: boolean;
@@ -564,6 +566,7 @@ export interface InspectorWorkspaceActions {
 }
 
 export interface WorkbenchProps {
+  browserPreview?: boolean;
   workspaceRoots: WorkspaceRootBinding[];
   panes: WorkspacePaneBinding[];
   layout: WorkspaceSplitNode;

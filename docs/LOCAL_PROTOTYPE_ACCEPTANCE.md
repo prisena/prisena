@@ -1,8 +1,8 @@
 # Local Prototype Acceptance
 
-- **Status:** Session Workspace plus local Workspace Explorer implemented;
-  combined automated gate passes, native GUI workflow pending manual sign-off
-- **Last updated:** 2026-08-03
+- **Status:** Accepted for the current Session Workspace plus local Workspace
+  Explorer prototype; automated, Browser Mock, and native GUI gates pass
+- **Last updated:** 2026-08-04
 - **Target:** local macOS prototype with bounded user-authorized local-directory
   discovery, multiple independent local Parquet File Tabs, revision-bound
   Inspection Sessions, physical Page inspection, bounded inline current-data
@@ -13,9 +13,9 @@
 Make the Session-based Plan/Map workbench locally deliverable with IDE-like
 discovery, without implying that a directory is one dataset or that remote
 sources, persisted workspaces, Run history, or semantic cross-Session comparison
-already exist. Final native GUI acceptance still requires a user to complete
-the folder/file selection and full workflow below in the Tauri app. Browser Mock
-interaction remains supporting visual evidence only.
+already exist. The folder/file selection and full workflow below received manual
+acceptance in the Tauri app on 2026-08-04. Browser Mock interaction remains
+supporting visual evidence only.
 
 ## In scope
 
@@ -79,7 +79,7 @@ The script runs:
   Arrow batch summaries;
 
 The current post-Explorer gate passes. It includes a successful frontend build,
-151 frontend tests with 945 assertions, Rust formatting, 27 Rust tests, and
+160 frontend tests with 994 assertions, Rust formatting, 27 Rust tests, and
 Clippy with warnings denied. The script does not launch a GUI or claim that the
 WebView bridge or native folder picker was exercised.
 
@@ -112,8 +112,9 @@ not prove file selection, Tauri IPC, or native DataFusion execution.
   reported no warning or error entries.
 
 The native Tauri application also compiled and started successfully, and its
-startup log contained no error. No automated or controlled interaction selected
-a real file in that native window, so this is startup evidence only.
+startup log contained no error. That repeatable evidence remains startup-only;
+the separate native GUI checklist below received manual acceptance on
+2026-08-04.
 
 The Workspace Explorer slice was also inspected at `1440 × 920` and
 `1080 × 700` in light and dark modes. The recorded supporting evidence is:
@@ -126,7 +127,8 @@ The Workspace Explorer slice was also inspected at `1440 × 920` and
   fresh-to-side actions create new Tabs in their captured target Pane.
 - [ ] A real pointer drag from Explorer to Pane was not exercised by the
   controlled browser driver. The separate copy/fresh and existing-Tab
-  move-only paths are implemented, but remain in the native manual checklist.
+  move-only paths are implemented; pointer drag was subsequently covered by the
+  accepted native manual checklist.
 - [x] Root refresh replaces the visible discovery generation, and Root removal
   leaves all open Tabs visible and usable.
 - [x] Explorer controls, keyboard alternatives, focus indicators, collapsed
@@ -146,97 +148,97 @@ Start the Tauri application:
 Use `test-data/prisena-demo.parquet` plus a disposable copy whose modification
 time can be changed safely, and verify each item in order:
 
-- [ ] The macOS window opens with one fused title-bar surface: the native
+- [x] The macOS window opens with one fused title-bar surface: the native
   traffic-light controls overlay the WebView app chrome, no separate native
   title strip or simulated second set is visible, and the title-bar background
   remains correct in light and dark appearance. Dragging any non-control point
   across the full app bar moves the native window, while the appearance and
   **Open…** menus remain clickable without initiating a drag.
-- [ ] Add `test-data` through **Add Workspace Root**. The native folder picker
+- [x] Add `test-data` through **Add Workspace Root**. The native folder picker
   returns a local-directory Root, and its displayed path matches the selected
   canonical directory. Reselecting the same canonical directory does not create
   a duplicate native Root.
-- [ ] Expand nested directories and use **Load More** where available. Listings
+- [x] Expand nested directories and use **Load More** where available. Listings
   contain only directories and regular `.parquet` / `.pq` candidates; symlinks,
   special entries, and unrelated files are not exposed. A deliberately bounded
   large-directory fixture reports truncation rather than implying completeness.
-- [ ] Ordinary candidate activation focuses a File Tab for the exact current
+- [x] Ordinary candidate activation focuses a File Tab for the exact current
   path-and-stamp Revision when one exists. Fresh and fresh-to-side controls
   always create a new Session. Dragging an Explorer entry into a Pane also
   creates a fresh Session, while dragging an existing Tab remains layout-only.
-- [ ] Refresh the Root and confirm previously returned Entry/Cursor references
+- [x] Refresh the Root and confirm previously returned Entry/Cursor references
   are stale. The listing changes generation, but open Tabs keep their opening
   Revisions. Remove the Root and confirm those Tabs remain open and usable.
-- [ ] Opening a real file creates a new File Tab in the active Pane. Its source
+- [x] Opening a real file creates a new File Tab in the active Pane. Its source
   path, Revision, row count, Row Group count, and leaf-column count are visible.
-- [ ] Opening the same path again creates another Inspection Session instead of
+- [x] Opening the same path again creates another Inspection Session instead of
   activating, replacing, or sharing the first. Closing either Tab leaves the
   other usable and releases only the closed native Session.
-- [ ] Each Pane has a local Tab bar. Moving a Tab within or between Panes keeps
+- [x] Each Pane has a local Tab bar. Moving a Tab within or between Panes keeps
   the same Session ID, Revision, route, SQL draft, and Latest Run and performs no
   native reread. Moving the last Tab out of a Pane contracts the Split Tree.
-- [ ] Keyboard-accessible **Move to New Column** and **Open Latest Revision in
+- [x] Keyboard-accessible **Move to New Column** and **Open Latest Revision in
   New Column** alternatives exist. The former moves; the latter rereads and
   creates a new Session.
-- [ ] Every Session exposes File, Query, and Latest Run roots. Deeper navigation
+- [x] Every Session exposes File, Query, and Latest Run roots. Deeper navigation
   replaces the main content and a clickable Structural Breadcrumb returns to
   valid ancestors without acting as visit history.
-- [ ] Overview and nested Schema render without a console error. Row Groups,
+- [x] Overview and nested Schema render without a console error. Row Groups,
   Column Chunks, and physical Pages page through available metadata in the
   owning Session. A Page exposes physical `ordinal` separately from optional
   `dataPageOrdinal`, and the breadcrumb reaches
   `File / Row Groups / Row Group / Column Chunk / Page`.
-- [ ] Every standard Panel title toggles its body with keyboard or pointer,
+- [x] Every standard Panel title toggles its body with keyboard or pointer,
   including Plan and Phase Pair. Folding then expanding preserves current table
   scroll, query draft, Plan phase/node selection, and Phase Pair state. Pager,
   Run, Close, Compare, and evidence-origin actions do not toggle the Panel; a
   folded fill Panel shrinks to its header without leaving an empty full-height
   surface.
-- [ ] **Query current data** works at file/collection, Schema field, Row Group,
+- [x] **Query current data** works at file/collection, Schema field, Row Group,
   Column Chunk, and readable Data Page scope. Its independently paged table
   appears below the current structure evidence; changing preview pages does not
   change metadata pages, create a Run or Plan, navigate to Query, or replace the
   Session's Latest Run.
-- [ ] A Dictionary or Index Page, and a Data Page without a trustworthy row
+- [x] A Dictionary or Index Page, and a Data Page without a trustworthy row
   range, reports inline preview unavailable. Nested/repeated Data Page V1
   `numValues` is never mislabeled as logical rows without usable Offset Index
   evidence.
-- [ ] Open Latest Revision leaves the source Tab unchanged, copies its SQL draft,
+- [x] Open Latest Revision leaves the source Tab unchanged, copies its SQL draft,
   resolves its route in the new Revision, and contains no Latest Run. If the
   copied leaf no longer exists, the new Tab falls back to its nearest valid
   ancestor rather than reusing a cross-Revision Node Reference.
-- [ ] After a source path changes, already cached evidence in the old Tab remains
+- [x] After a source path changes, already cached evidence in the old Tab remains
   visibly bound to the old Revision. A later metadata, physical Page,
   inline-preview, or query request that requires native I/O rejects the stamp
   mismatch and offers Open Latest Revision; it neither clears nor silently
   refreshes the old Tab.
-- [ ] Query accepts read-only SQL against `data`; DDL, DML, and non-query
+- [x] Query accepts read-only SQL against `data`; DDL, DML, and non-query
   statements remain rejected. A successful query changes only the owning Tab's
   Latest Run and navigates to `Latest Run / Summary`.
-- [ ] A failed query remains in Query and preserves that Session's prior
+- [x] A failed query remains in Query and preserves that Session's prior
   successful Latest Run. Another Tab's draft, route, and Run do not change.
-- [ ] The Run completes and the executed physical Artifact contains terminal
+- [x] The Run completes and the executed physical Artifact contains terminal
   metrics from the fully drained execution.
-- [ ] All four native Plan phases are reachable under Latest Run / Plans. Map,
+- [x] All four native Plan phases are reachable under Latest Run / Plans. Map,
   Profile, and Raw agree on the active Artifact, and Raw remains labeled
   authoritative.
-- [ ] Map search, tree/forest folding, keyboard navigation, selected-path
+- [x] Map search, tree/forest folding, keyboard navigation, selected-path
   reveal, Fit Width, overview rail, and the selected-node Inspector work at
   both 1440 × 920 and 1080 × 700.
-- [ ] Profile focus does not replace an Inspector selection when the current
+- [x] Profile focus does not replace an Inspector selection when the current
   metric sequence lacks that operator; explicit keyboard or pointer navigation
   does replace it.
-- [ ] Phase Pair shows two distinct same-Run Artifacts with independent
+- [x] Phase Pair shows two distinct same-Run Artifacts with independent
   selection and scrolling. It does not claim node alignment or semantic diff
   and remains distinct from the Workspace's two-Pane layout.
-- [ ] Results show retained rows separately from total rows; Arrow shows total
+- [x] Results show retained rows separately from total rows; Arrow shows total
   batches separately from retained batch summaries.
-- [ ] Two side-by-side Sessions keep independent route, selection, paging,
+- [x] Two side-by-side Sessions keep independent route, selection, paging,
   scroll, SQL, and Run state and expose no implicit Comparison or synchronization.
-- [ ] File Tab titles distinguish same-path Sessions by Revision modification
+- [x] File Tab titles distinguish same-path Sessions by Revision modification
   time and duplicate ordinal; accessible descriptions expose the complete path,
   size, precise modification time, and opening time.
-- [ ] Light and dark modes at 1440 × 920 and 1080 × 700 have no horizontal
+- [x] Light and dark modes at 1440 × 920 and 1080 × 700 have no horizontal
   overflow, and the browser/WebView console has no application errors.
 
 ## Evidence and scope rules
@@ -291,13 +293,13 @@ time can be changed safely, and verify each item in order:
 | Gate | Result | Evidence |
 | --- | --- | --- |
 | Repeatable full automated gate | Passed | `./verify-local-prototype.sh` |
-| Frontend build/tests | Passed | Build plus 151 tests with 945 assertions |
+| Frontend build/tests | Passed | Build plus 160 tests with 994 assertions |
 | Rust format/tests/Clippy | Passed | rustfmt, 27 locked library tests, and Clippy with warnings denied |
 | Disposable fixture/query smoke | Passed | Generator output and native tests |
 | Session-keyed native registry and command contract | Passed | Locked Rust and MockRuntime tests |
-| Local Workspace Root registry and activation contract | Passed (automated contract) | Locked Rust and MockRuntime tests; native folder-picker interaction remains in the manual checklist |
+| Local Workspace Root registry and activation contract | Passed | Locked Rust and MockRuntime tests plus accepted native folder-picker interaction |
 | Multi-Tab Workspace state and interaction tests | Passed | Frontend model and presentation tests |
-| Workspace Explorer state and Browser Mock interaction | Passed (representative Browser Mock; pointer drag still manual) | 151 frontend tests plus required-size light/dark interaction checks above |
+| Workspace Explorer state and Browser Mock interaction | Passed (representative Browser Mock; pointer drag covered by native manual acceptance) | 160 frontend tests plus required-size light/dark interaction checks above |
 | Session Workspace Browser Mock UI evidence | Passed (not native) | Controlled Vite inspection at both required sizes and themes |
 | Session Workspace Tauri compile/start | Passed (startup only) | Native application started with no logged error |
-| Session Workspace native GUI smoke | Pending manual sign-off | This checklist |
+| Session Workspace native GUI smoke | Passed — user-confirmed 2026-08-04 | Completed checklist above |

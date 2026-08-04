@@ -19,6 +19,7 @@ import {
   compilePlanMap,
   derivePlanMapOverview,
   derivePlanMap,
+  formatPlanMetricDisplayValue,
   formatPlanMetricExactValue,
   planMapAncestorIds,
   planMapMetricPreview,
@@ -1117,6 +1118,7 @@ function PlanMapMetricObservation({
   const additionalObservationCount = preview.observationCount - 1 - (preview.outputRows ? 1 : 0);
   const labels = metric.labels.map((label) => `${label.name}=${label.value}`).join(" · ");
   const outputRowsMetric = preview.outputRows?.metric ?? null;
+  const displayMetric = formatPlanMetricDisplayValue(metric);
 
   return (
     <span
@@ -1138,8 +1140,8 @@ function PlanMapMetricObservation({
       data-plan-output-rows-observation-index={preview.outputRows?.observationIndex}
     >
       <strong className="plan-map-node__metric-value">
-        <code title={metric.value}>{formatPlanMetricExactValue(metric.value)}</code>
-        <small>{metric.unit}</small>
+        <code title={`${metric.value} ${metric.unit}`}>{displayMetric.value}</code>
+        <small>{displayMetric.unit}</small>
       </strong>
       <span className="plan-map-node__metric-context">
         <small>{metric.name}</small>

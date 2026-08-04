@@ -352,7 +352,31 @@ describe("Inspector Workbench shell", () => {
     expect(breadcrumbs).toContain(mockOverview.sourceName);
     expect(breadcrumbs).toContain("Row Groups");
     expect(breadcrumbs).toContain("Row Group #12");
+    expect(breadcrumbs).toContain('class="is-tone-file"');
+    expect(breadcrumbs).toContain('class="is-tone-row-group"');
     expect(breadcrumbs).toContain('aria-current="page"');
+  });
+
+  test("presents Column Chunks as physical columns instead of table rows", () => {
+    const current = session("session-column-shelves", {
+      root: "file",
+      file: { page: "row-group", rowGroup: 0 },
+    });
+    const chunks = makeMockColumnChunks(0);
+    current.data.rowGroups = [mockRowGroups[0]];
+    current.data.columnChunks = {
+      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+    };
+
+    const markup = renderWorkbench(
+      [pane("pane-column-shelves", current)],
+      { kind: "pane", paneId: "pane-column-shelves" },
+    );
+
+    expect(markup).toContain('class="column-chunk-grid"');
+    expect(markup).toContain('class="column-chunk-card ');
+    expect(markup).toContain("COLUMN #0");
+    expect(markup).toContain('aria-label="Open column chunk vendor_id"');
   });
 
   test("keeps Schema sorting sibling-aware instead of flattening the structure", () => {
@@ -512,6 +536,7 @@ describe("Inspector Workbench shell", () => {
         total: 4,
         columns: [{ name: "vendor_id", type: "Int32" }],
         rows: [[1], [2]],
+        rowGroupOrdinals: [0, 0],
         capturedLeafColumns: 1,
         totalLeafColumns: 1,
         byteLimited: false,
@@ -541,6 +566,115 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("Inline inspection only · does not create a Run or Plan");
     expect(markup).toContain('aria-label="Next current-data page"');
     expect(markup.indexOf("Page identity")).toBeLessThan(markup.indexOf("Current data"));
+  });
+
+  test("shows Row Group identity only on the Row Groups collection preview", () => {
+    const collection = session("session-row-groups-preview", {
+      root: "file",
+      file: { page: "row-groups" },
+    });
+    collection.data.preview = {
+      scopeKey: "file",
+      requestId: "preview-row-groups",
+      loading: false,
+      error: null,
+      data: {
+        kind: "rows",
+        evidenceOrigin: "native",
+        semantics: "logicalRows",
+        offset: 0,
+        limit: 2,
+        total: 2,
+        columns: [
+          { name: "vendor_id", type: "Int32" },
+          { name: "pickup_at", type: "Timestamp(Microsecond, UTC)" },
+        ],
+        rows: [[1, "2025-01-01T00:00:00Z"], [2, "2025-01-01T00:01:00Z"]],
+        rowGroupOrdinals: [11, 12],
+        capturedLeafColumns: 2,
+        totalLeafColumns: 2,
+        byteLimited: false,
+        warnings: [],
+      },
+    };
+
+    const collectionMarkup = renderWorkbench(
+      [pane("pane-row-groups-preview", collection)],
+      { kind: "pane", paneId: "pane-row-groups-preview" },
+    );
+    const collectionPreview = collectionMarkup.slice(collectionMarkup.indexOf("Current data"));
+
+    expect(collectionPreview).toContain('aria-label="Open Row Group #11 metadata"');
+    expect(collectionPreview).toContain('aria-label="Open Row Group #12 metadata"');
+    expect(collectionPreview.indexOf(">RG<")).toBeLessThan(
+      collectionPreview.indexOf(">vendor_id<"),
+    );
+
+    const detail = session("session-row-group-preview", {
+      root: "file",
+      file: { page: "row-group", rowGroup: 12 },
+    });
+    detail.data.rowGroups = [mockRowGroups[12]];
+    detail.data.preview = {
+      ...collection.data.preview,
+      scopeKey: "row-group:12",
+      requestId: "preview-row-group-12",
+      data: collection.data.preview.data
+        ? { ...collection.data.preview.data, rowGroupOrdinals: [12, 12] }
+        : null,
+    };
+    const detailMarkup = renderWorkbench(
+      [pane("pane-row-group-preview", detail)],
+      { kind: "pane", paneId: "pane-row-group-preview" },
+    );
+    const detailPreview = detailMarkup.slice(detailMarkup.indexOf("Current data"));
+
+    expect(detailPreview).not.toContain('aria-label="Open Row Group #12 metadata"');
+    expect(detailPreview).not.toContain(">RG<");
+  });
+
+  test("renders Column Chunk data as one ordered value vector", () => {
+    const current = session("session-column-vector", {
+      root: "file",
+      file: { page: "column-chunk", rowGroup: 0, column: 6 },
+    });
+    const chunks = makeMockColumnChunks(0);
+    current.data.rowGroups = [mockRowGroups[0]];
+    current.data.columnChunks = {
+      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+    };
+    current.data.preview = {
+      scopeKey: "column:0:6",
+      requestId: "preview-column-6",
+      loading: false,
+      error: null,
+      data: {
+        kind: "rows",
+        evidenceOrigin: "native",
+        semantics: "columnValues",
+        offset: 64,
+        limit: 2,
+        total: 100,
+        columns: [{ name: chunks[6].path, type: chunks[6].logicalType }],
+        rows: [["Cash"], ["Credit card"]],
+        rowGroupOrdinals: [0, 0],
+        capturedLeafColumns: 1,
+        totalLeafColumns: 1,
+        byteLimited: false,
+        warnings: [],
+      },
+    };
+
+    const markup = renderWorkbench(
+      [pane("pane-column-vector", current)],
+      { kind: "pane", paneId: "pane-column-vector" },
+    );
+
+    expect(markup).toContain('class="column-value-vector ');
+    expect(markup).toContain('aria-label="Open Row Group #0 metadata"');
+    expect(markup).toContain("Values in this Column Chunk");
+    expect(markup).toContain("Value offset 64");
+    expect(markup).toContain("Credit card");
   });
 
   test("implements local roving keyboard navigation for File Tabs", () => {

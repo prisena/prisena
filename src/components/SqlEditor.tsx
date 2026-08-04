@@ -1,6 +1,7 @@
 import {
   useMemo,
   useRef,
+  type HTMLAttributes,
   type UIEvent,
 } from "react";
 
@@ -277,5 +278,27 @@ export function SqlEditor({
         />
       </div>
     </div>
+  );
+}
+
+export function SqlHighlightedCode({
+  value,
+  className,
+  ...props
+}: {
+  value: string;
+  className?: string;
+} & Omit<HTMLAttributes<HTMLElement>, "children">) {
+  const tokens = useMemo(() => tokenizeSql(value), [value]);
+  return (
+    <pre className={className} {...props}>
+      {tokens.map((token, index) => token.kind === "whitespace"
+        ? token.value
+        : (
+            <span key={`${index}-${token.kind}`} className={`sql-token sql-token--${token.kind}`}>
+              {token.value}
+            </span>
+          ))}
+    </pre>
   );
 }

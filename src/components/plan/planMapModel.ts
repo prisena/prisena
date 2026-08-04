@@ -429,6 +429,22 @@ export function formatPlanMetricExactValue(value: string) {
   return `${sign}${integer.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${fraction}${exponent}`;
 }
 
+export function formatPlanMetricDisplayValue(metric: Pick<RunMetric, "value" | "unit">) {
+  if (metric.unit !== "nanoseconds") {
+    return { value: formatPlanMetricExactValue(metric.value), unit: metric.unit };
+  }
+  const match = /^([+-]?)(\d+)$/.exec(metric.value);
+  if (!match) return { value: metric.value, unit: metric.unit };
+  const [, sign, digits] = match;
+  const padded = digits.padStart(7, "0");
+  const integer = padded.slice(0, -6).replace(/^0+(?=\d)/, "");
+  const fraction = padded.slice(-6).replace(/0+$/, "");
+  return {
+    value: `${sign}${integer}${fraction ? `.${fraction}` : ""}`,
+    unit: "ms",
+  };
+}
+
 export function calculatePlanMapWindow({
   itemCount,
   scrollTop,

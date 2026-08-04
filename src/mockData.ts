@@ -14,6 +14,7 @@ import type {
   WorkspaceEntry,
   WorkspaceRoot,
 } from "./types";
+import { defaultQueryForSchema } from "./queryDraft";
 
 const schema: SchemaField[] = [
   {
@@ -278,7 +279,13 @@ export const mockRowGroups: RowGroup[] = Array.from({ length: 320 }, (_, ordinal
     totalByteSize: compressedBytes + 8_192,
     indexCoverage: ordinal % 17 === 0 ? 0.92 : 1,
     bloomCoverage: 0,
-    sortKey: "pickup_at ASC",
+    sortKey: ordinal % 4 === 0
+      ? "pickup_at ASC NULLS LAST"
+      : ordinal % 4 === 1
+        ? "pickup_at DESC NULLS FIRST"
+        : ordinal % 4 === 2
+          ? "pickup_at ASC NULLS FIRST"
+          : "pickup_at DESC NULLS LAST",
   };
 });
 
@@ -447,6 +454,9 @@ export function makeMockParquetPreview(
     const row = groupBase + baseRow + start + relative;
     return selectedLeaves.map((leaf) => mockPreviewValue(leaf.path, row));
   });
+  const rowGroupOrdinals = scope.kind === "file" || scope.kind === "schemaField"
+    ? mockPreviewRowGroupOrdinals(start, rows.length, overview.rowGroupCount)
+    : Array.from({ length: rows.length }, () => scope.rowGroup);
   const semantics = scope.kind === "columnChunk"
     ? "columnValues" as const
     : scope.kind === "page"
@@ -461,6 +471,7 @@ export function makeMockParquetPreview(
     total,
     columns,
     rows,
+    rowGroupOrdinals,
     capturedLeafColumns: selectedLeaves.length,
     totalLeafColumns: scope.kind === "file" || scope.kind === "rowGroup"
       ? allLeaves.length
@@ -469,6 +480,27 @@ export function makeMockParquetPreview(
     rowRangeSource: page?.rowRangeSource,
     warnings: ["Browser preview uses illustrative values, not a local Parquet read."],
   };
+}
+
+function mockPreviewRowGroupOrdinals(
+  start: number,
+  count: number,
+  rowGroupCount: number,
+): number[] {
+  const end = start + count;
+  let cursor = 0;
+  const ordinals: number[] = [];
+  for (const group of mockRowGroups.slice(0, rowGroupCount)) {
+    const groupEnd = cursor + group.rows;
+    const overlap = Math.max(0, Math.min(end, groupEnd) - Math.max(start, cursor));
+    for (let index = 0; index < overlap; index += 1) ordinals.push(group.ordinal);
+    cursor = groupEnd;
+    if (cursor >= end) break;
+  }
+  if (ordinals.length !== count) {
+    throw new Error("Browser mock could not map preview rows to Row Groups");
+  }
+  return ordinals;
 }
 
 function flattenMockSchema(fields: SchemaField[], prefix = "") {
@@ -537,7 +569,9 @@ const batches: ArrowBatchSummary[] = Array.from({ length: 12 }, (_, index) => ({
   layoutSignature: index % 5 === 0 ? "layout·dict-v2" : "layout·plain-v1",
 }));
 
-export const defaultSql = `SELECT
+export const defaultSql = defaultQueryForSchema(mockOverview.schema);
+
+const mockExecutedSql = `SELECT
   pickup_location.borough AS borough,
   date_trunc('day', pickup_at) AS pickup_day,
   count(*) AS trips,
@@ -604,14 +638,25 @@ const physicalNodeKinds = [
 
 const elapsedNanoseconds = [3_800_000, 12_400_000, 600_000, 89_200_000, 5_200_000, 18_700_000, 228_100_000, 76_300_000, 1_370_000_000];
 const outputRows = [1_200, 1_200, 1_200, 1_200, 38_104, 38_104, 38_104, 128_420_916, 128_420_916];
+const mockOutputSchema = `root
+ |-- borough: utf8 (nullable = true)
+ |-- pickup_day: timestamp[μs, tz=UTC] (nullable = true)
+ |-- trips: int64 (nullable = false)
+ |-- avg_distance: float64 (nullable = true)
+ |-- fare_p95: float64 (nullable = true)`;
 
 function physicalNodes(withMetrics: boolean): MockPlanNode[] {
   return physicalNodeKinds.map((nativeKind, index) => ({
     nativeKind,
     nativeLabel: index === 8 ? `${nativeKind} · data` : nativeKind,
-    attributes: index === 8
-      ? [{ name: "file_type", value: "parquet" }, { name: "file_groups", value: "8 groups · 320 files" }]
-      : [],
+    attributes: [
+      { name: "inputCount", value: index === 8 ? "0" : "1" },
+      { name: "outputFieldCount", value: "5" },
+      { name: "outputSchema", value: mockOutputSchema },
+      ...(index === 8
+        ? [{ name: "file_type", value: "parquet" }, { name: "file_groups", value: "8 groups · 320 files" }]
+        : []),
+    ],
     metrics: withMetrics
       ? [
           { name: index === 5 ? "repartition_time" : "elapsed_compute", value: String(elapsedNanoseconds[index]), unit: "nanoseconds", mode: "actual", scope: "operator", aggregation: "engineDefined", labels: [] },
@@ -711,7 +756,7 @@ export const mockQueryResult: QueryResult = {
   runId: "run · 01JQ4Q7B",
   status: "completed",
   durationMs: 1_842,
-  sql: defaultSql,
+  sql: mockExecutedSql,
   planEvidence: mockPlanEvidence,
   columns: [
     { name: "borough", type: "Utf8" },

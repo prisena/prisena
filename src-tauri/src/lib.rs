@@ -805,9 +805,14 @@ fn row_group_summary(
         sorting
             .iter()
             .map(|column| {
+                let field = usize::try_from(column.column_idx)
+                    .ok()
+                    .and_then(|index| columns.get(index))
+                    .map(|metadata| metadata.column_path().string())
+                    .unwrap_or_else(|| format!("column#{}", column.column_idx));
                 format!(
-                    "column#{} {} NULLS {}",
-                    column.column_idx,
+                    "{} {} NULLS {}",
+                    field,
                     if column.descending { "DESC" } else { "ASC" },
                     if column.nulls_first { "FIRST" } else { "LAST" }
                 )
@@ -1080,6 +1085,10 @@ mod tests {
         assert_eq!(summary.ordinal, 0);
         assert!(summary.rows > 0);
         assert!(summary.columns > 0);
+        assert_eq!(
+            summary.sort_key.as_deref(),
+            Some("pickup_at ASC NULLS LAST")
+        );
 
         let chunk = column_chunk_summary(0, 0, group.column(0), true);
         assert_eq!(chunk.row_group, 0);
@@ -1209,6 +1218,16 @@ mod tests {
         assert_eq!(file["offset"], 5_995);
         assert_eq!(file["limit"], 100);
         assert_eq!(file["rows"].as_array().unwrap().len(), 5);
+        assert_eq!(
+            file["rowGroupOrdinals"],
+            serde_json::json!([11, 11, 11, 11, 11])
+        );
+
+        let row_group_boundary = preview(ParquetPreviewScope::File, 495, 10);
+        assert_eq!(
+            row_group_boundary["rowGroupOrdinals"],
+            serde_json::json!([0, 0, 0, 0, 0, 1, 1, 1, 1, 1])
+        );
 
         let default_window = preview(ParquetPreviewScope::File, 0, 0);
         assert_eq!(default_window["limit"], 50);
@@ -1228,6 +1247,10 @@ mod tests {
         let row_group = preview(ParquetPreviewScope::RowGroup { row_group: 11 }, 495, 20);
         assert_eq!(row_group["total"], 500);
         assert_eq!(row_group["rows"].as_array().unwrap().len(), 5);
+        assert_eq!(
+            row_group["rowGroupOrdinals"],
+            serde_json::json!([11, 11, 11, 11, 11])
+        );
 
         let column = preview(
             ParquetPreviewScope::ColumnChunk {
@@ -1240,6 +1263,7 @@ mod tests {
         assert_eq!(column["semantics"], "columnValues");
         assert_eq!(column["total"], 500);
         assert_eq!(column["rows"].as_array().unwrap().len(), 2);
+        assert_eq!(column["rowGroupOrdinals"], serde_json::json!([0, 0]));
 
         let metadata_page = parquet_inspection::get_parquet_pages(&current, 0, 0, 0, usize::MAX)
             .expect("Page metadata should load");

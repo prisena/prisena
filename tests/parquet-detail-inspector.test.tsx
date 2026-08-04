@@ -81,7 +81,9 @@ describe("ParquetDetailInspector", () => {
     expect(markup).toContain("Total byte size");
     expect(markup).toContain("Index coverage");
     expect(markup).toContain("Bloom coverage");
-    expect(markup).toContain("pickup_at ASC");
+    expect(markup).toContain("pickup_at ASC NULLS LAST");
+    expect(markup).toContain("sorting-direction-label__direction is-asc");
+    expect(markup).toContain("sorting-direction-label__nulls is-last");
     expect(markup).toContain(">Inspect column chunks</button>");
     expect(markup).not.toContain("More inspector actions");
     expect(evidencePath(markup)).not.toContain("<button");
@@ -104,7 +106,8 @@ describe("ParquetDetailInspector", () => {
     expect(markup).toContain("Bloom filter");
     expect(markup.match(/availability--notloaded/g)).toHaveLength(2);
     expect(markup.match(/availability--notpresent/g)).toHaveLength(1);
-    expect(markup).toContain(">Back to Row Group #0</button>");
+    expect(markup).toContain("compression-ratio-indicator");
+    expect(markup).not.toContain("Back to Row Group");
     expect(evidencePath(markup)).not.toContain("<button");
   });
 

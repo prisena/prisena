@@ -1,7 +1,10 @@
 import {
   Fragment,
+  useEffect,
   useMemo,
+  useRef,
   useState,
+  type RefObject,
   type ReactNode,
 } from "react";
 import { useI18n, type MessageKey } from "../i18n";
@@ -53,12 +56,14 @@ const sections: Array<{ key: SectionKey; shortKey: MessageKey }> = [
 export function AppChrome({
   overview,
   busy,
+  browserPreview = false,
   disabled = busy,
   onOpen,
   compact = false,
 }: {
   overview: FileOverview | null;
   busy: boolean;
+  browserPreview?: boolean;
   disabled?: boolean;
   onOpen(): void;
   compact?: boolean;
@@ -83,6 +88,11 @@ export function AppChrome({
           {overview?.sourceName ?? t("app.noSourceSelected")}
         </span>
         {overview && <Tag tone="neutral">{t("app.guarded")}</Tag>}
+        {browserPreview && (
+          <span title={t("app.browserPreviewHelp")}>
+            <Tag tone="warning">{t("app.browserPreview")}</Tag>
+          </span>
+        )}
       </div>
       <div className="app-chrome__actions">
         <AppearanceMenu />
@@ -322,8 +332,23 @@ export function SchemaTree({
               {expanded.has(item.field.id) ? "⌄" : "›"}
             </button>
           ) : <span className="disclosure is-leaf">·</span>}
-          <span className="field-symbol">{item.hasChildren ? "G" : "F"}</span>
-          <span>{item.field.name}</span>
+          {onOpenField ? (
+            <button
+              type="button"
+              className="table-drill-link schema-field__open"
+              aria-label={t("schema.openField", { path: item.path })}
+              onClick={() => onOpenField(item.field, item.path)}
+            >
+              <span className="field-symbol">{item.hasChildren ? "G" : "F"}</span>
+              <span>{item.field.name}</span>
+              <i aria-hidden="true">›</i>
+            </button>
+          ) : (
+            <>
+              <span className="field-symbol">{item.hasChildren ? "G" : "F"}</span>
+              <span>{item.field.name}</span>
+            </>
+          )}
         </div>
       ),
     },
@@ -347,9 +372,6 @@ export function SchemaTree({
         rowKey={(item) => item.field.id}
         hierarchicalSort={{ parentKey: (item) => item.parentId }}
         selectedKey={selectedFieldId ?? null}
-        onSelect={onOpenField
-          ? (item) => onOpenField(item.field, item.path)
-          : undefined}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
         height={height}
@@ -397,7 +419,7 @@ export function RowGroupTable({
 }) {
   const { formats, t } = useI18n();
   const columns: VirtualColumn<RowGroup>[] = [
-    { key: "ordinal", label: t("rowGroups.ordinal"), width: "64px", minWidth: 56, maxWidth: 100, align: "end", sortValue: (row) => row.ordinal, accessibilityLabel: t("rowGroups.ordinal"), render: (row) => <code>#{row.ordinal}</code> },
+    { key: "ordinal", label: t("rowGroups.ordinal"), width: "92px", minWidth: 78, maxWidth: 140, sortValue: (row) => row.ordinal, accessibilityLabel: t("rowGroups.ordinal"), render: (row) => <button type="button" className="table-drill-link" aria-label={t("rowGroups.open", { rowGroup: row.ordinal })} onClick={() => void actions.selectRowGroup(row.ordinal)}><code>#{row.ordinal}</code><i aria-hidden="true">›</i></button> },
     { key: "rows", label: t("rowGroups.rows"), width: "116px", minWidth: 88, maxWidth: 180, align: "end", sortValue: (row) => row.rows, accessibilityLabel: t("rowGroups.rows"), render: (row) => formats.number(row.rows) },
     { key: "compressed", label: t("rowGroups.compressed"), width: "112px", minWidth: 92, maxWidth: 180, align: "end", sortValue: (row) => row.compressedBytes, accessibilityLabel: t("rowGroups.compressed"), render: (row) => formats.bytes(row.compressedBytes) },
     { key: "uncompressed", label: t("rowGroups.uncompressed"), width: "120px", minWidth: 96, maxWidth: 190, align: "end", sortValue: (row) => row.uncompressedBytes, accessibilityLabel: t("rowGroups.uncompressed"), render: (row) => formats.bytes(row.uncompressedBytes) },
@@ -442,7 +464,6 @@ export function RowGroupTable({
         rows={data.rowGroups}
         rowKey={(row) => row.ordinal}
         selectedKey={ui.selectedRowGroup}
-        onSelect={(row) => void actions.selectRowGroup(row.ordinal)}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
         height={height}
@@ -472,17 +493,11 @@ export function ColumnChunkTable({
   const rows = page?.items ?? [];
   const first = !page || page.total === 0 ? 0 : page.offset + 1;
   const last = page ? Math.min(page.offset + page.items.length, page.total) : 0;
-  const columns: VirtualColumn<ColumnChunk>[] = [
-    { key: "path", label: t("columns.path"), width: "240px", minWidth: 170, maxWidth: 420, grow: 2, sortValue: (row) => row.path, accessibilityLabel: t("columns.path"), render: (row) => <span className="path-cell"><span className="field-symbol">F</span>{row.path}</span> },
-    { key: "type", label: t("columns.physicalLogical"), width: "220px", minWidth: 150, maxWidth: 360, sortValue: (row) => `${row.physicalType}\u0000${row.logicalType}`, accessibilityLabel: t("columns.physicalLogical"), render: (row) => <StorageTypePair physical={row.physicalType} logical={row.logicalType} /> },
-    { key: "codec", label: t("columns.codec"), width: "90px", minWidth: 76, maxWidth: 160, sortValue: (row) => row.codec, accessibilityLabel: t("columns.codec"), render: (row) => <StorageCodecTag codec={row.codec} /> },
-    { key: "values", label: t("columns.values"), width: "112px", minWidth: 84, maxWidth: 180, align: "end", sortValue: (row) => row.values, accessibilityLabel: t("columns.values"), render: (row) => formats.number(row.values) },
-    { key: "compressed", label: t("columns.compressed"), width: "112px", minWidth: 90, maxWidth: 180, align: "end", sortValue: (row) => row.compressedBytes, accessibilityLabel: t("columns.compressed"), render: (row) => formats.bytes(row.compressedBytes) },
-    { key: "ratio", label: t("columns.ratio"), width: "78px", minWidth: 66, maxWidth: 130, align: "end", sortValue: (row) => row.compressedBytes === 0 ? null : row.uncompressedBytes / row.compressedBytes, accessibilityLabel: t("columns.ratio"), render: (row) => <CompressionRatioIndicator ratio={row.compressedBytes === 0 ? null : row.uncompressedBytes / row.compressedBytes} value={formats.ratio(row.uncompressedBytes, row.compressedBytes)} /> },
-    { key: "stats", label: t("columns.minMax"), width: "250px", minWidth: 170, maxWidth: 360, grow: 1, sortValue: (row) => row.min, accessibilityLabel: t("columns.minMax"), render: (row) => <span className="stats-range"><span>{row.min}</span><i>…</i><span>{row.max}</span></span> },
-    { key: "index", label: t("columns.index"), width: "108px", minWidth: 92, maxWidth: 180, sortValue: (row) => row.columnIndex, accessibilityLabel: t("columns.index"), render: (row) => <Availability value={row.columnIndex} /> },
-    { key: "offset", label: t("columns.dataOffset"), width: "116px", minWidth: 92, maxWidth: 180, align: "end", sortValue: (row) => row.dataOffset, accessibilityLabel: t("columns.dataOffset"), render: (row) => formats.bytes(row.dataOffset) },
-  ];
+  const collectionRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const collection = collectionRef.current;
+    if (collection && scrollTop !== undefined) collection.scrollTop = scrollTop;
+  }, [scrollTop]);
   return (
     <Panel
       title={t("columns.title")}
@@ -522,20 +537,84 @@ export function ColumnChunkTable({
         </Fragment>
       }
     >
-      <VirtualTable
-        ariaLabel={t("columns.ariaLabel", { rowGroup })}
-        columns={columns}
+      <ColumnChunkCards
         rows={rows}
-        rowKey={(row) => `${row.rowGroup}-${row.ordinal}`}
-        selectedKey={ui.selectedColumn ? `${ui.selectedColumn.rowGroup}-${ui.selectedColumn.ordinal}` : null}
-        onSelect={actions.selectColumn}
-        scrollTop={scrollTop}
-        onScrollTopChange={onScrollTopChange}
+        selected={ui.selectedColumn}
         height={height}
-        emptyLabel={t("columns.empty")}
+        collectionRef={collectionRef}
+        onScrollTopChange={onScrollTopChange}
+        onOpen={actions.selectColumn}
       />
     </Panel>
   );
+}
+
+function ColumnChunkCards({
+  rows,
+  selected,
+  height,
+  collectionRef,
+  onScrollTopChange,
+  onOpen,
+}: ColumnChunkCardsProps) {
+  const { formats, t } = useI18n();
+  return (
+    <div
+      ref={collectionRef}
+      className="column-chunk-grid"
+      role="list"
+      aria-label={t("columns.ariaLabel", { rowGroup: rows[0]?.rowGroup ?? 0 })}
+      style={collectionHeightStyle(height)}
+      onScroll={(event) => onScrollTopChange?.(event.currentTarget.scrollTop)}
+    >
+      {rows.map((chunk) => (
+        <article
+          role="listitem"
+          className={`column-chunk-card ${sameColumnChunk(selected, chunk) ? "is-selected" : ""}`}
+          key={`${chunk.rowGroup}-${chunk.ordinal}`}
+        >
+          <header>
+            <span>{t("columns.columnOrdinal", { column: chunk.ordinal })}</span>
+            <button type="button" onClick={() => onOpen(chunk)} aria-label={t("columns.open", { path: chunk.path })}>
+              <span className="field-symbol">F</span><strong>{chunk.path}</strong><i aria-hidden="true">›</i>
+            </button>
+          </header>
+          <div className="column-chunk-card__type">
+            <StorageTypePair physical={chunk.physicalType} logical={chunk.logicalType} />
+          </div>
+          <dl>
+            <div><dt>{t("columns.values")}</dt><dd>{formats.number(chunk.values)}</dd></div>
+            <div><dt>{t("columns.codec")}</dt><dd><StorageCodecTag codec={chunk.codec} /></dd></div>
+            <div><dt>{t("columns.compressed")}</dt><dd>{formats.bytes(chunk.compressedBytes)}</dd></div>
+            <div><dt>{t("columns.ratio")}</dt><dd><CompressionRatioIndicator ratio={chunk.compressedBytes === 0 ? null : chunk.uncompressedBytes / chunk.compressedBytes} value={formats.ratio(chunk.uncompressedBytes, chunk.compressedBytes)} /></dd></div>
+          </dl>
+          <div className="column-chunk-card__range"><span>{chunk.min}</span><i>…</i><span>{chunk.max}</span></div>
+          <footer>
+            <span><small>{t("columns.index")}</small><Availability value={chunk.columnIndex} /></span>
+            <span><small>{t("columns.dataOffset")}</small><code>{formats.bytes(chunk.dataOffset)}</code></span>
+          </footer>
+        </article>
+      ))}
+      {rows.length === 0 && <div className="empty-table">{t("columns.empty")}</div>}
+    </div>
+  );
+}
+
+interface ColumnChunkCardsProps {
+  rows: ColumnChunk[];
+  selected: ColumnChunk | null;
+  height: ViewportHeight;
+  collectionRef: RefObject<HTMLDivElement | null>;
+  onScrollTopChange?(scrollTop: number): void;
+  onOpen(chunk: ColumnChunk): void;
+}
+
+function collectionHeightStyle(height: ViewportHeight) {
+  return height === "fill" ? undefined : { height };
+}
+
+function sameColumnChunk(left: ColumnChunk | null, right: ColumnChunk) {
+  return left?.rowGroup === right.rowGroup && left.ordinal === right.ordinal;
 }
 
 export function QueryEditor({

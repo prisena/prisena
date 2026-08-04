@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { inspectorApi } from "../src/api";
-import { mockOverview } from "../src/mockData";
+import { mockOverview, mockRowGroups } from "../src/mockData";
 
 const sessionId = mockOverview.sessionId;
 
@@ -44,6 +44,8 @@ describe("Parquet inspection browser adapter", () => {
     expect(preview.offset).toBe(50);
     expect(preview.limit).toBe(25);
     expect(preview.rows).toHaveLength(25);
+    expect(preview.rowGroupOrdinals).toHaveLength(25);
+    expect(preview.rowGroupOrdinals.every((ordinal) => ordinal === 0)).toBe(true);
     expect(preview.columns.map((column) => column.name)).toEqual([
       "payment.type",
       "payment.tip_amount",
@@ -90,6 +92,21 @@ describe("Parquet inspection browser adapter", () => {
     expect(preview.offset).toBe(mockOverview.rowCount);
     expect(preview.limit).toBe(100);
     expect(preview.rows).toEqual([]);
+    expect(preview.rowGroupOrdinals).toEqual([]);
+  });
+
+  test("identifies every preview row's native Row Group across a boundary", async () => {
+    const boundary = mockRowGroups[0]?.rows ?? 0;
+    const preview = await inspectorApi.previewParquetData(
+      sessionId,
+      { kind: "file" },
+      boundary - 2,
+      4,
+    );
+
+    expect(preview.kind).toBe("rows");
+    if (preview.kind !== "rows") throw new Error("Expected row preview");
+    expect(preview.rowGroupOrdinals).toEqual([0, 0, 1, 1]);
   });
 
   test("rejects unknown Sessions and invalid structural coordinates", async () => {

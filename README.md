@@ -76,7 +76,7 @@ two Panes are visible, and their side-by-side layout has no Comparison semantics
 
 The automated gate and Browser Mock interaction checks pass. The native app also
 compiles and starts without a logged error. Real native file selection and the
-complete GUI workflow remain pending manual sign-off in
+complete GUI workflow received manual acceptance on 2026-08-04; the record is in
 [Local Prototype Acceptance](docs/LOCAL_PROTOTYPE_ACCEPTANCE.md).
 
 ## Why this exists
@@ -150,7 +150,9 @@ bun run tauri dev
    physical Pages; the Structural Breadcrumb shows the current ancestor path.
    At any Parquet structure level, **Query current data** opens a separately
    paged inline preview below the current evidence. It does not create a Run or
-   Plan and does not replace Latest Run. Narrow Panes expose the same Outline
+   Plan and does not replace Latest Run. On the Row Groups collection, the
+   preview's first `RG` column opens the owning Row Group; inside one Row Group,
+   that redundant column is omitted. Narrow Panes expose the same Outline
    from the **Outline** button instead of compressing the evidence view. Every
    standard evidence Panel, including Plan and Phase Pair, has an initially
    expanded title disclosure; folding it preserves the mounted view and its
@@ -160,7 +162,9 @@ bun run tauri dev
    rereading it, or use **Open Latest Revision to Right** to create a new Session
    with a copied draft and valid route but no copied Run. Side-by-side Panes are
    independent layout, not a Comparison mode.
-5. Query the file using the fixed table name `data`.
+5. Query the file using the fixed table name `data`. A fresh Session starts with
+   a wildcard-free draft that explicitly projects every top-level field reported
+   by the Parquet schema in metadata order.
 6. Inspect native Plan phases through Map, Profile, and Raw views. Map search
    matches only the typed native kind and label of captured operators without
    filtering topology. In a tree or forest, a visible collapsed branch reports
@@ -183,8 +187,10 @@ bun run tauri dev
    bounded overview rail locates the viewport, selection, and visible search
    results in the current Map order without interpreting them as topology or
    cost. Each Map card previews one preferred captured metric observation using
-   its exact raw value, native unit, scope/partition, and remaining-observation
-   count. Exact decimal text is visually digit-grouped without numeric coercion;
+   its native scope/partition and remaining-observation count. Nanosecond time
+   observations are human-scaled to milliseconds on the compact card while the
+   exact raw value and native unit remain available in its evidence attributes,
+   tooltip, and Inspector. Other exact decimal text is visually digit-grouped without numeric coercion;
    when a separate captured `output_rows` observation exists, it is shown as a
    second native observation rather than merged into a total. The complete
    qualifiers remain available in the card description and selected-node
@@ -276,14 +282,15 @@ detail-module semantics; real Parquet metadata and physical Page inventory;
 read-only SQL rejection; command-state execution through terminal metrics;
 registered Tauri MockRuntime IPC command payloads; bounded inline data and Run
 result previews; bounded Plan serialization; and metadata paging boundaries.
-The current repeatable gate passes: frontend build, 151 frontend tests with 945
+The current repeatable gate passes: frontend build, 160 frontend tests with 994
 assertions, Rust formatting, 27 Rust tests, and Clippy with warnings denied. It
 covers the Session-keyed and Workspace Root registries, multi-Tab ownership,
 bounded discovery and activation, Open Latest behavior, Tab movement, close
 lifecycle, native command contracts, and existing evidence limits.
 There are no automated browser accessibility tests or CI workflow yet. Native
-file selection and the WebView bridge therefore still require a manual smoke
-test; the complete local delivery gate is documented in
+file selection and the WebView bridge remain a manual smoke gate; the current
+prototype received manual acceptance on 2026-08-04. The complete local delivery
+gate is documented in
 [Local Prototype Acceptance](docs/LOCAL_PROTOTYPE_ACCEPTANCE.md) and the
 repeatable checks are available through `./verify-local-prototype.sh`.
 
@@ -303,8 +310,9 @@ plans, metrics, warnings, and backend errors remain untranslated evidence.
 
 ## Current limitations
 
-- Real native file selection and the complete Tauri GUI workflow still require
-  manual sign-off; automated and Browser Mock gates do not prove that workflow.
+- Native file selection and the complete Tauri GUI workflow are manually rather
+  than automatically verified. The current prototype is accepted, but future
+  cross-stack changes must rerun that smoke gate.
 - The native Session registry has no explicit open-Session or aggregate retained
   footer-memory limit yet.
 - Workspace Roots are process-local discovery scopes with bounded, on-demand

@@ -45,6 +45,21 @@ const firstColumnPage: ColumnChunkPage = {
 };
 
 describe("Inspector Workspace state", () => {
+  test("synthesizes a fresh query draft from top-level Parquet metadata", () => {
+    const state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-schema-query", "2026-08-01T09:00:00Z")),
+    );
+    const draft = getSessionState(state, "session-schema-query")?.queryDraft;
+
+    expect(draft).toStartWith("SELECT\n");
+    expect(draft).toContain('  "vendor_id",');
+    expect(draft).toContain('  "pickup_at",');
+    expect(draft).toContain('  "payment",');
+    expect(draft).toEndWith("\nFROM data");
+    expect(draft).not.toContain("SELECT *");
+  });
+
   test("opens every file read as a distinct Session Tab, even for one revision", () => {
     let state = createInspectorWorkspaceState();
     state = reduce(
@@ -271,6 +286,7 @@ describe("Inspector Workspace state", () => {
       total: 500,
       columns: [{ name: "id", type: "Int64" }],
       rows: [[50], [51]],
+      rowGroupOrdinals: [0, 0],
       capturedLeafColumns: 1,
       totalLeafColumns: 1,
       byteLimited: false,
@@ -548,6 +564,7 @@ describe("Inspector Workspace state", () => {
       total: 1,
       columns: [{ name: "id", type: "Int64" }],
       rows: [[1]],
+      rowGroupOrdinals: [0],
       capturedLeafColumns: 1,
       totalLeafColumns: 1,
       byteLimited: false,

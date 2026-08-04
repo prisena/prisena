@@ -36,8 +36,8 @@ Use a single-context layout with `CONTEXT.md` at the repository root and archite
 ## Product scope
 
 The current implementation is a local, multi-Session inspection prototype. Its
-automated and Browser Mock gates pass; native file selection and the complete
-Tauri GUI workflow remain pending manual sign-off:
+automated and Browser Mock gates pass, and native file selection plus the
+complete Tauri GUI workflow received manual acceptance on 2026-08-04:
 
 1. Add up to eight user-authorized local-directory Workspace Roots through the
    native folder picker. Discover directories and `.parquet` / `.pq` candidates

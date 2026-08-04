@@ -12,6 +12,7 @@ import {
   compilePlanMap,
   derivePlanMap,
   derivePlanMapOverview,
+  formatPlanMetricDisplayValue,
   formatPlanMetricExactValue,
   planMapAncestorIds,
   planMapMetricPreview,
@@ -59,6 +60,9 @@ describe("Plan Map model", () => {
     expect(formatPlanMetricExactValue(captured.value)).toBe("9,007,199,254,740,993");
     expect(formatPlanMetricExactValue("-12400000.50")).toBe("-12,400,000.50");
     expect(formatPlanMetricExactValue("native:ready/unknown")).toBe("native:ready/unknown");
+    expect(formatPlanMetricDisplayValue({ value: "3800000", unit: "nanoseconds" })).toEqual({ value: "3.8", unit: "ms" });
+    expect(formatPlanMetricDisplayValue({ value: "42", unit: "nanoseconds" })).toEqual({ value: "0.000042", unit: "ms" });
+    expect(formatPlanMetricDisplayValue({ value: "not-reported", unit: "nanoseconds" })).toEqual({ value: "not-reported", unit: "nanoseconds" });
   });
 
   test("keeps the existing unit preference and capture-order tie break", () => {

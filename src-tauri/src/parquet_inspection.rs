@@ -139,6 +139,7 @@ pub(super) enum ParquetDataPreview {
         total: u64,
         columns: Vec<PreviewColumn>,
         rows: Vec<Vec<Value>>,
+        row_group_ordinals: Vec<usize>,
         captured_leaf_columns: usize,
         total_leaf_columns: usize,
         byte_limited: bool,
@@ -173,6 +174,7 @@ pub(super) struct PreviewColumn {
 #[derive(Debug)]
 struct PreviewReadPlan {
     row_groups: Option<Vec<usize>>,
+    source_row_group: Option<usize>,
     leaf_columns: Vec<usize>,
     captured_leaf_columns: usize,
     total_leaf_columns: usize,
@@ -316,6 +318,13 @@ pub(super) fn preview_parquet_data(
         });
     };
     let mut rows = Vec::with_capacity(reader_limit);
+    let mut row_group_ordinals = Vec::with_capacity(reader_limit);
+    let planned_row_group_ordinals = preview_row_group_ordinals(
+        &current.metadata,
+        plan.source_row_group,
+        start,
+        reader_limit,
+    )?;
     let mut byte_limited = false;
 
     'batches: for batch in &mut reader {
@@ -339,12 +348,22 @@ pub(super) fn preview_parquet_data(
                 .map_err(|error| format!("Could not size Parquet preview row: {error}"))?
                 .len()
                 .saturating_add(1);
-            if budget.saturating_add(row_bytes) > MAX_PREVIEW_RESPONSE_BYTES {
+            let row_group_ordinal =
+                *planned_row_group_ordinals.get(rows.len()).ok_or_else(|| {
+                    "Could not map a retained Parquet preview row to its Row Group".to_string()
+                })?;
+            let row_group_bytes = serde_json::to_vec(&row_group_ordinal)
+                .map_err(|error| format!("Could not size Parquet Row Group evidence: {error}"))?
+                .len()
+                .saturating_add(1);
+            let retained_bytes = row_bytes.saturating_add(row_group_bytes);
+            if budget.saturating_add(retained_bytes) > MAX_PREVIEW_RESPONSE_BYTES {
                 byte_limited = true;
                 break 'batches;
             }
-            budget = budget.saturating_add(row_bytes);
+            budget = budget.saturating_add(retained_bytes);
             rows.push(row);
+            row_group_ordinals.push(row_group_ordinal);
         }
     }
 
@@ -357,12 +376,57 @@ pub(super) fn preview_parquet_data(
         total: plan.scope_rows,
         columns,
         rows,
+        row_group_ordinals,
         captured_leaf_columns: plan.captured_leaf_columns,
         total_leaf_columns: plan.total_leaf_columns,
         byte_limited,
         row_range_source: plan.row_range_source,
         warnings: plan.warnings,
     })
+}
+
+fn preview_row_group_ordinals(
+    metadata: &ParquetMetaData,
+    source_row_group: Option<usize>,
+    start: u64,
+    count: usize,
+) -> CommandResult<Vec<usize>> {
+    if let Some(row_group) = source_row_group {
+        row_group_metadata(metadata, row_group)?;
+        return Ok(vec![row_group; count]);
+    }
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+
+    let count = u64::try_from(count)
+        .map_err(|_| "The requested Row Group evidence window is too large".to_string())?;
+    let end = start
+        .checked_add(count)
+        .ok_or_else(|| "The requested Row Group evidence window overflows".to_string())?;
+    let mut cursor = 0_u64;
+    let mut ordinals = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
+    for (ordinal, group) in metadata.row_groups().iter().enumerate() {
+        let group_end = cursor.saturating_add(nonnegative_i64(group.num_rows()));
+        let overlap_start = start.max(cursor);
+        let overlap_end = end.min(group_end);
+        if overlap_start < overlap_end {
+            let overlap = usize::try_from(overlap_end - overlap_start).map_err(|_| {
+                "The retained Row Group evidence window is too large for this platform".to_string()
+            })?;
+            ordinals.extend(std::iter::repeat_n(ordinal, overlap));
+        }
+        cursor = group_end;
+        if cursor >= end {
+            break;
+        }
+    }
+    if ordinals.len() != usize::try_from(count).unwrap_or(usize::MAX) {
+        return Err(
+            "Parquet footer row counts could not map every preview row to a Row Group".to_string(),
+        );
+    }
+    Ok(ordinals)
 }
 
 fn preview_metadata_budget(columns: &[PreviewColumn]) -> CommandResult<Option<usize>> {
@@ -439,6 +503,7 @@ fn build_preview_plan(
             let group = row_group_metadata(metadata, *row_group)?;
             PreviewReadPlan {
                 row_groups: Some(vec![*row_group]),
+                source_row_group: Some(*row_group),
                 leaf_columns: bounded_leaf_columns(&all_leaf_columns),
                 captured_leaf_columns: all_leaf_columns.len().min(MAX_PREVIEW_LEAF_COLUMNS),
                 total_leaf_columns: all_leaf_columns.len(),
@@ -455,6 +520,7 @@ fn build_preview_plan(
             reject_external_column_chunk(chunk, *row_group, *column)?;
             PreviewReadPlan {
                 row_groups: Some(vec![*row_group]),
+                source_row_group: Some(*row_group),
                 leaf_columns: vec![*column],
                 captured_leaf_columns: 1,
                 total_leaf_columns: 1,
@@ -504,6 +570,7 @@ fn build_preview_plan(
             }
             PreviewReadPlan {
                 row_groups: Some(vec![*row_group]),
+                source_row_group: Some(*row_group),
                 leaf_columns: vec![*column],
                 captured_leaf_columns: 1,
                 total_leaf_columns: 1,
@@ -527,6 +594,7 @@ impl PreviewReadPlan {
     ) -> Self {
         Self {
             row_groups: None,
+            source_row_group: None,
             captured_leaf_columns: leaf_columns.len(),
             leaf_columns,
             total_leaf_columns,

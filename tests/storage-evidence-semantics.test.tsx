@@ -10,6 +10,8 @@ describe("storage evidence semantics", () => {
   test("uses stable neutral observation bands at their exact boundaries", () => {
     expect(compressionRatioBand(null)).toBe("unavailable");
     expect(compressionRatioBand(Number.NaN)).toBe("unavailable");
+    expect(compressionRatioBand(0.99)).toBe("below-one");
+    expect(compressionRatioBand(1)).toBe("low");
     expect(compressionRatioBand(1.49)).toBe("low");
     expect(compressionRatioBand(1.5)).toBe("moderate");
     expect(compressionRatioBand(2.99)).toBe("moderate");
@@ -48,14 +50,24 @@ describe("storage evidence semantics", () => {
     expect(markup).toContain("<svg");
   });
 
-  test("renders unrecognized sorting evidence verbatim without an invented icon", () => {
-    const value = "pickup_at ASC NULLS LAST";
+  test("renders all native direction and null-placement combinations", () => {
+    const value = "pickup_at ASC NULLS LAST, vendor_id DESC NULLS FIRST";
     const markup = renderToStaticMarkup(<SortingDirectionLabel value={value} />);
 
     expect(markup).toContain(`title="${value}"`);
+    expect(markup).toContain("is-asc");
+    expect(markup).toContain("is-desc");
+    expect(markup).toContain("is-last");
+    expect(markup).toContain("is-first");
+    expect(markup).toContain("NULLS LAST");
+    expect(markup).toContain("NULLS FIRST");
+  });
+
+  test("renders unrecognized sorting evidence verbatim without an invented icon", () => {
+    const value = "engine-specific ordering";
+    const markup = renderToStaticMarkup(<SortingDirectionLabel value={value} />);
+
     expect(markup).toContain(`>${value}</code>`);
     expect(markup).not.toContain("<svg");
-    expect(markup).not.toContain("is-asc");
-    expect(markup).not.toContain("is-desc");
   });
 });

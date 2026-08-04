@@ -1,13 +1,13 @@
 # Architecture
 
-- **Status:** Describes the implemented Session Workspace in prototype `0.1.0`;
-  automated and Browser Mock gates pass, native GUI workflow sign-off is manual
-- **Last updated:** 2026-08-03
+- **Status:** Describes the accepted Session Workspace in prototype `0.1.0`;
+  automated, Browser Mock, and manually signed-off native GUI gates pass
+- **Last updated:** 2026-08-04
 
 This document defines the current runtime architecture and its interfaces. The
 Session Workspace is implemented and has passing automated and Browser Mock
-evidence. Native compilation and startup also pass, but real native file
-selection and the full GUI workflow remain pending manual sign-off.
+evidence. Native compilation and startup also pass, and real native file
+selection plus the full GUI workflow received manual acceptance on 2026-08-04.
 
 ## System context
 
@@ -220,6 +220,14 @@ Each Inspection Session independently owns:
 - one SQL draft; and
 - zero or one Latest Run, meaning the most recent successful Execution Run in
   that Session.
+
+A fresh Session derives its initial SQL draft from that Revision's top-level
+Parquet schema: every field is emitted as an explicitly quoted projection in
+metadata order, followed by `FROM data`. This avoids wildcard projection while
+preserving nested top-level values as DataFusion columns. If metadata reports no
+fields, the draft falls back to a zero-row constant projection. **Open Latest
+Revision** still copies the source Session's edited draft instead of regenerating
+it.
 
 The three root routes are `File`, `Query`, and `Latest Run`. `File` contains
 Overview, Schema, Row Groups, Row Group, Column Chunk, and physical Page paths
@@ -522,6 +530,14 @@ queryable after mutation.
 rows; a Column Chunk returns values for one leaf column; and a physical Page
 returns its column values only for an evidenced logical row range. The response
 records those semantics separately from any Page row-range evidence source.
+Every retained row carries a parallel `rowGroupOrdinals` entry derived from the
+native footer and selected scope; it is structural evidence, not a projected
+Parquet data column. The Row Groups collection route presents that evidence as
+the first, drillable `RG` column so a mixed window can enter the owning Row
+Group. A single Row Group route omits the redundant navigation column. Column
+Chunk metadata is presented as one card per physical leaf, and its inline data
+is rendered as an ordered one-column value vector rather than as independent
+records.
 
 A preview defaults to 50 and caps at 100 rows. File/field/Row Group projection
 retains at most 64 Parquet leaf columns. Null remains JSON null; every non-null
@@ -572,6 +588,10 @@ typed DataFusion `LogicalPlan` and `ExecutionPlan` objects. Presentation never
 parses indentation or operator labels to invent topology. Projection node
 references are scoped to one Artifact and Projection version; matching paths
 do not assert identity across phases or Runs.
+The `outputSchema` node attribute is formatted by the Rust projection from the
+typed DataFusion/Arrow schema as a bounded tree showing field names, native
+types, nested structure, and nullability; the WebView preserves that structure
+without parsing Rust `Debug` output.
 
 The planned and executed physical evidence is captured from the same
 `Arc<dyn ExecutionPlan>` that is passed to execution. Output is completely

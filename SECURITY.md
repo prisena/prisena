@@ -51,9 +51,10 @@ WebView title bar. No other window mutation permission is granted.
 The file/folder pickers, canonicalization, bounded Workspace discovery,
 read-only SQL, evidence limits, revision stamp guard, opaque reference routing,
 Open Latest, Root removal, and explicit Session close are implemented. Their
-automated native and MockRuntime checks cover the non-picker contracts. The real
-native pickers and complete GUI workflow still require manual sign-off; Browser
-Mock evidence does not prove those native interactions.
+automated native and MockRuntime checks cover the non-picker contracts. The
+current native pickers and complete GUI workflow received manual acceptance on
+2026-08-04. Browser Mock evidence alone does not prove those native
+interactions, so future cross-stack changes must rerun the manual smoke gate.
 
 - Native file and folder pickers are the only interfaces that introduce new
   filesystem paths. Open Latest Revision accepts a Session ID and can reuse only

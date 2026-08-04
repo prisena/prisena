@@ -18,6 +18,7 @@ const storageTokenNames = [
   "codec-brotli",
   "codec-lz4",
   "codec-plain",
+  "ratio-below-one",
   "ratio-low",
   "ratio-moderate",
   "ratio-elevated",

@@ -3,6 +3,8 @@ export const en = {
   "app.prototypeLabel": "THROWAWAY PROTOTYPE",
   "app.noSourceSelected": "No source selected",
   "app.guarded": "guarded",
+  "app.browserPreview": "Browser mock",
+  "app.browserPreviewHelp": "Real Parquet access is available only in the Tauri app launched with ./run-prototype.sh.",
   "app.open": "Open",
   "app.replace": "Replace",
   "app.openParquet": "Open Parquet…",
@@ -129,6 +131,7 @@ export const en = {
   "file.childFieldsSummary": "{count} direct children",
   "schema.expandField": "Expand {path}",
   "schema.collapseField": "Collapse {path}",
+  "schema.openField": "Open schema field {path}",
 
   "run.emptyTitle": "No completed Execution Run",
   "run.emptyMessage": "Execute a read-only query to capture Plans, Results, and Arrow batch evidence.",
@@ -209,6 +212,7 @@ export const en = {
   "rowGroups.previousPage": "Previous row group page",
   "rowGroups.nextPage": "Next row group page",
   "rowGroups.ariaLabel": "Parquet row groups",
+  "rowGroups.open": "Open Row Group #{rowGroup}",
 
   "columns.title": "Column chunks",
   "columns.subtitle": "Row Group #{rowGroup} · {count} physical leaves",
@@ -227,6 +231,8 @@ export const en = {
   "columns.nextPage": "Next column chunk page",
   "columns.empty": "Select a row group to inspect its column chunks",
   "columns.ariaLabel": "Column chunks for row group {rowGroup}",
+  "columns.open": "Open column chunk {path}",
+  "columns.columnOrdinal": "COLUMN #{column}",
 
   "pages.title": "Physical Pages",
   "pages.pageRange": "{first}–{last} of {total} physical Pages",
@@ -295,6 +301,10 @@ export const en = {
   "preview.close": "Close current data preview",
   "preview.previousPage": "Previous current-data page",
   "preview.nextPage": "Next current-data page",
+  "preview.rowGroup": "RG",
+  "preview.openRowGroup": "Open Row Group #{rowGroup} metadata",
+  "preview.columnValues": "Values in this Column Chunk",
+  "preview.valueOrdinal": "Value offset",
   "preview.range": "{first}–{last} of {total} · {semantics}",
   "preview.pagerRange": "{first}–{last} / {total}",
   "preview.semanticsLogicalRows": "logical rows",
@@ -603,7 +613,6 @@ export const en = {
   "inspector.revisionScope": "Path, size & modification time",
   "inspector.parquetFooterEvidence": "Observed from Parquet footer",
   "inspector.inspectColumnChunks": "Inspect column chunks",
-  "inspector.backToRowGroup": "Back to Row Group #{rowGroup}",
 
   "evidence.title": "EVIDENCE PATH · ONE HOP AT A TIME",
   "evidence.sourceRevision": "Source Revision",

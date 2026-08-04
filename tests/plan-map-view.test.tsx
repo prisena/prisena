@@ -132,7 +132,8 @@ describe("PlanMapView", () => {
     expect(markup).toContain('data-plan-output-rows-value="9007199254740993"');
     expect(markup).toContain('data-plan-output-rows-unit="rows"');
     expect(markup).toContain('data-plan-output-rows-observation-index="3"');
-    expect(markup).toContain("12,400,000");
+    expect(markup).toContain(">12.4</code>");
+    expect(markup).toContain(">ms</small>");
     expect(markup).toContain("9,007,199,254,740,993");
     expect(markup).toContain("Captured metric observation preview 5 of 5");
     expect(markup).toContain("Captured metric observation preview 4 of 5");
@@ -143,7 +144,6 @@ describe("PlanMapView", () => {
     expect(markup).toContain("labels stage=input");
     expect(markup).toContain("+3 captured");
     expect(markup).toContain("output_rows: 9007199254740993 rows");
-    expect(markup).not.toContain("12.4 milliseconds");
     expect(markup).not.toContain("9007199254740992");
   });
 });

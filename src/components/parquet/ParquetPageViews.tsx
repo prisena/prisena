@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type MouseEvent, type ReactNode } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type {
   InspectionPreviewState,
@@ -238,7 +238,6 @@ export function ParquetPageTable({
         selectedKey={page && selectedOrdinal !== null && selectedOrdinal !== undefined
           ? `${page.rowGroup}-${page.column}-${selectedOrdinal}`
           : null}
-        onSelect={actions.selectParquetPage}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
         height={height}
@@ -256,11 +255,13 @@ export function ParquetInlinePreview({
   scope,
   actions,
   height = 300,
+  showRowGroupColumn = false,
 }: {
   state: InspectionPreviewState;
   scope: ParquetPreviewScope;
   actions: InspectorActions;
   height?: ViewportHeight;
+  showRowGroupColumn?: boolean;
 }) {
   const { formats, t } = useI18n();
   const data = state.data;
@@ -328,7 +329,7 @@ export function ParquetInlinePreview({
 
   const first = data.total === 0 ? 0 : data.offset + 1;
   const last = Math.min(data.offset + data.rows.length, data.total);
-  const columns: VirtualColumn<ParquetRowsPreview["rows"][number]>[] =
+  const dataColumns: VirtualColumn<ParquetRowsPreview["rows"][number]>[] =
     data.columns.map((column, columnIndex) => ({
       key: `${columnIndex}-${column.name}`,
       label: (
@@ -345,6 +346,35 @@ export function ParquetInlinePreview({
       accessibilityLabel: column.name,
       render: (row) => formatPreviewCell(row[columnIndex], formats.number),
     }));
+  const columns: VirtualColumn<ParquetRowsPreview["rows"][number]>[] =
+    showRowGroupColumn
+      ? [
+          {
+            key: "row-group",
+            label: t("preview.rowGroup"),
+            width: "82px",
+            minWidth: 74,
+            maxWidth: 112,
+            accessibilityLabel: t("preview.rowGroup"),
+            render: (_, index) => {
+              const rowGroup = data.rowGroupOrdinals[index];
+              if (rowGroup === undefined) return null;
+              return (
+                <button
+                  type="button"
+                  className="table-drill-link"
+                  aria-label={t("preview.openRowGroup", { rowGroup })}
+                  onClick={(event) => openRowGroupMetadata(event, rowGroup, actions)}
+                >
+                  <code>#{rowGroup}</code>
+                  <i aria-hidden="true">›</i>
+                </button>
+              );
+            },
+          },
+          ...dataColumns,
+        ]
+      : dataColumns;
   const semanticsKey: Record<ParquetRowsPreview["semantics"], MessageKey> = {
     logicalRows: "preview.semanticsLogicalRows",
     columnValues: "preview.semanticsColumnValues",
@@ -414,17 +444,83 @@ export function ParquetInlinePreview({
         )}
         {data.byteLimited && <Tag tone="warning">{t("preview.byteLimited")}</Tag>}
       </div>
-      <VirtualTable
-        ariaLabel={t("preview.ariaLabel")}
-        columns={columns}
-        rows={data.rows}
-        rowKey={(_, index) => data.offset + index}
-        height={height}
-        emptyLabel={t("preview.empty")}
-      />
+      {data.semantics === "columnValues" && scope.kind === "columnChunk" ? (
+        <ColumnValueVector
+          data={data}
+          rowGroup={scope.rowGroup}
+          actions={actions}
+          height={height}
+        />
+      ) : (
+        <VirtualTable
+          ariaLabel={t("preview.ariaLabel")}
+          columns={columns}
+          rows={data.rows}
+          rowKey={(_, index) => data.offset + index}
+          height={height}
+          emptyLabel={t("preview.empty")}
+        />
+      )}
       {data.warnings.length > 0 && <EvidenceWarnings warnings={data.warnings} />}
     </Panel>
   );
+}
+
+function ColumnValueVector({
+  data,
+  rowGroup,
+  actions,
+  height,
+}: {
+  data: ParquetRowsPreview;
+  rowGroup: number;
+  actions: InspectorActions;
+  height: ViewportHeight;
+}) {
+  const { formats, t } = useI18n();
+  const column = data.columns[0];
+  return (
+    <section
+      className={`column-value-vector ${height === "fill" ? "is-fill" : ""}`}
+      style={height === "fill" ? undefined : { height }}
+      aria-label={t("preview.columnValues")}
+    >
+      <header>
+        <button
+          type="button"
+          className="table-drill-link column-value-vector__rg"
+          aria-label={t("preview.openRowGroup", { rowGroup })}
+          onClick={(event) => openRowGroupMetadata(event, rowGroup, actions)}
+        >
+          <code>RG #{rowGroup}</code><i aria-hidden="true">›</i>
+        </button>
+        <div>
+          <span>{t("preview.columnValues")}</span>
+          <strong>{column?.name ?? "—"}</strong>
+          <code>{column?.type ?? "—"}</code>
+        </div>
+      </header>
+      <ol>
+        {data.rows.map((row, index) => (
+          <li key={data.offset + index}>
+            <span>{t("preview.valueOrdinal")} {formats.number(data.offset + index)}</span>
+            <code>{formatPreviewCell(row[0], formats.number)}</code>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function openRowGroupMetadata(
+  event: MouseEvent<HTMLButtonElement>,
+  rowGroup: number,
+  actions: InspectorActions,
+) {
+  const scrollOwner = event.currentTarget.closest<HTMLElement>(".session-page-scroll");
+  actions.dismissPreview();
+  void actions.selectRowGroup(rowGroup);
+  requestAnimationFrame(() => scrollOwner?.scrollTo({ top: 0 }));
 }
 
 function PageRowRange({ page }: { page: ParquetPage }) {

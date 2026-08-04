@@ -1,8 +1,8 @@
 # Product Map
 
-- **Status:** Current for the implemented Session Workspace in prototype
-  `0.1.0`; native GUI workflow sign-off remains manual
-- **Last updated:** 2026-08-03
+- **Status:** Current and accepted for the implemented Session Workspace in
+  prototype `0.1.0`; native GUI workflow sign-off recorded 2026-08-04
+- **Last updated:** 2026-08-04
 - **Scope:** macOS, bounded local-directory discovery, local Parquet files,
   in-memory revision-bound Inspection Sessions, physical Page inspection with
   bounded inline data preview, and at most two visible Panes
@@ -131,7 +131,9 @@ file rows, a Schema field projects its leaf columns, Row Group and Column Chunk
 routes narrow that scope, and a Page route returns rows only when native evidence
 provides a trustworthy Page-to-row range. Dictionary or Index Pages and Data
 Pages without such a mapping report preview unavailable instead of presenting
-encoded values as rows.
+encoded values as rows. Native preview rows retain their Row Group ownership;
+the Row Groups collection exposes it as a drillable first column, while an
+individual Row Group view omits that redundant column.
 
 Opening through the picker always adds a new Session in the active Pane; it does
 not replace or deduplicate another Tab. Opening the same path twice is valid.
@@ -156,12 +158,12 @@ Plan Phase Pair remains a focused same-Run presentation under Latest Run /
 Plans. ADR-0008's Twin Canvas remains independent from Workspace splitting and
 does not infer cross-phase identity.
 
-The repeatable local gate passes: frontend build, 151 frontend tests with 945
+The repeatable local gate passes: frontend build, 160 frontend tests with 994
 assertions, Rust formatting, 27 Rust tests, Clippy with warnings denied, fixture
 and native command smoke. Browser Mock inspection passes at `1440 × 920` and
 `1080 × 700` in light and dark modes with no console warning or error. The
-native app compiles and starts without a logged error, but native file selection
-and the complete GUI workflow still require manual sign-off.
+native app compiles and starts without a logged error. Native file selection and
+the complete GUI workflow received manual acceptance on 2026-08-04.
 
 ### Accepted next ownership model — partially implemented
 
@@ -378,8 +380,8 @@ history or persistence.
 ### Implemented Session Workspace: revision-bound File Tabs
 
 These capabilities are implemented. Their automated and Browser Mock gates
-pass; real native file selection and the full GUI workflow remain pending manual
-sign-off:
+pass, and the real native file-selection and full GUI workflow received manual
+acceptance on 2026-08-04:
 
 - a native registry containing several independent local Parquet Inspection
   Sessions addressed by opaque Session ID;
@@ -461,7 +463,8 @@ stable production interface or compatibility promise exists for it.
 
 The implemented Session Workspace must keep all of the following true. Current
 automated and Browser Mock evidence covers the state model and presentation;
-native file selection and the full GUI workflow remain pending manual sign-off:
+native file selection and the full GUI workflow received manual acceptance on
+2026-08-04:
 
 The executable checklist and sign-off record live in
 [Local Prototype Acceptance](LOCAL_PROTOTYPE_ACCEPTANCE.md).

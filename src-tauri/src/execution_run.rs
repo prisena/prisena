@@ -10,8 +10,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use datafusion::arrow::array::Array;
+use datafusion::arrow::datatypes::SchemaRef;
 use datafusion::arrow::util::display::array_value_to_string;
-use datafusion::common::tree_node::TreeNodeRecursion;
+use datafusion::common::{DFSchema, tree_node::TreeNodeRecursion};
 use datafusion::dataframe::DataFrame;
 use datafusion::logical_expr::LogicalPlan;
 use datafusion::physical_plan::metrics::MetricValue;
@@ -816,7 +817,7 @@ fn logical_attributes(
     push_attribute(
         &mut attributes,
         "outputSchema",
-        format!("{:?}", plan.schema()),
+        plan.schema().tree_string().to_string(),
         build,
         limits,
     );
@@ -853,11 +854,17 @@ fn physical_attributes(
     push_attribute(
         &mut attributes,
         "outputSchema",
-        format!("{:?}", plan.schema()),
+        physical_schema_text(plan.schema()),
         build,
         limits,
     );
     attributes
+}
+
+fn physical_schema_text(schema: SchemaRef) -> String {
+    DFSchema::try_from(schema.clone())
+        .map(|schema| schema.tree_string().to_string())
+        .unwrap_or_else(|_| format!("{schema:?}"))
 }
 
 fn push_attribute(
@@ -1239,6 +1246,15 @@ mod tests {
             artifacts[0]["projections"][0]["schema"]["name"],
             "prisena.operator-graph"
         );
+        let output_schema = artifacts[0]["projections"][0]["nodes"][0]["attributes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|attribute| attribute["name"] == "outputSchema")
+            .and_then(|attribute| attribute["value"].as_str())
+            .expect("every projected node should capture an output schema");
+        assert!(output_schema.starts_with("root\n"));
+        assert!(output_schema.contains("value: int64"));
     }
 
     #[tokio::test]

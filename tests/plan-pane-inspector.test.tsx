@@ -19,6 +19,15 @@ describe("single-Artifact Plan Inspector disclosure", () => {
     expect(markup).toContain("plan-pane__artifact");
   });
 
+  test("preserves typed output schema structure in the selected node Inspector", () => {
+    const markup = renderPlan(mockQueryResult);
+
+    expect(markup).toContain("is-output-schema");
+    expect(markup).toContain("outputSchema");
+    expect(markup).toContain("|-- borough: utf8 (nullable = true)");
+    expect(markup).toContain("<pre>");
+  });
+
   test("keeps the unavailable Plan body mounted behind the same disclosure contract", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">

@@ -731,6 +731,7 @@ export function App() {
   return (
     <div className="prototype-root">
       <InspectorWorkbench
+        browserPreview={browser}
         workspaceRoots={workspaceRoots}
         panes={panes}
         layout={workspace.layout}

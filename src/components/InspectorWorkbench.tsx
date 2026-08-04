@@ -45,6 +45,7 @@ import {
   SectionTitle,
   Tag,
 } from "./InspectorViews";
+import { SqlHighlightedCode } from "./SqlEditor";
 import {
   ColumnChunkDetails,
   ParquetPageDetails,
@@ -72,6 +73,7 @@ export function InspectorWorkbench({
   opening,
   runningSessionId,
   error,
+  browserPreview = false,
   workspaceActions,
 }: WorkbenchProps) {
   const { t } = useI18n();
@@ -106,6 +108,7 @@ export function InspectorWorkbench({
       <AppChrome
         overview={activeSession?.data.overview ?? null}
         busy={opening}
+        browserPreview={browserPreview}
         disabled={sourceOpenBlocked}
         onOpen={() => void workspaceActions.openFile()}
       />
@@ -449,25 +452,11 @@ function WorkspacePane({
       )}
       {session ? (
         <div
-          className={`inspection-session-surface ${outlineOpen ? "is-outline-open" : ""}`}
+          className={`inspection-session-surface ${inspectionLevelClass(session.route)} ${outlineOpen ? "is-outline-open" : ""}`}
           id={panelId(session.tab.sessionId)}
           role="tabpanel"
           aria-labelledby={tabId(session.tab.sessionId)}
         >
-          <SessionNavigation
-            session={session}
-            opening={opening}
-            runningSessionId={runningSessionId}
-            outlineId={outlineElementId}
-            outlineOpen={outlineOpen}
-            outlineToggleRef={outlineToggleRef}
-            onToggleOutline={toggleOutline}
-            onNavigate={(route) => {
-              setOutlineOpen(false);
-              onNavigate(session.tab.sessionId, route);
-            }}
-            onOpenLatest={(target) => onOpenLatest(session.tab.sessionId, target)}
-          />
           <div className="inspection-session-workarea">
             <InspectionSessionOutline
               id={outlineElementId}
@@ -494,6 +483,20 @@ function WorkspacePane({
               }}
               onFocusLeave={() => setOutlineOpen(false)}
               onNavigate={navigateFromOutline}
+            />
+            <SessionNavigation
+              session={session}
+              opening={opening}
+              runningSessionId={runningSessionId}
+              outlineId={outlineElementId}
+              outlineOpen={outlineOpen}
+              outlineToggleRef={outlineToggleRef}
+              onToggleOutline={toggleOutline}
+              onNavigate={(route) => {
+                setOutlineOpen(false);
+                onNavigate(session.tab.sessionId, route);
+              }}
+              onOpenLatest={(target) => onOpenLatest(session.tab.sessionId, target)}
             />
             <button
               type="button"
@@ -690,6 +693,7 @@ function SessionNavigation({
 interface BreadcrumbItem {
   key: string;
   label: string;
+  tone: "file" | "schema" | "row-group" | "column-chunk" | "page" | "query" | "run";
   route?: InspectionRoute;
 }
 
@@ -711,9 +715,18 @@ function Breadcrumbs({
             <li key={item.key}>
               {index > 0 && <span aria-hidden="true">›</span>}
               {current || !item.route ? (
-                <span aria-current={current ? "page" : undefined}>{item.label}</span>
+                <span
+                  className={`is-tone-${item.tone}`}
+                  aria-current={current ? "page" : undefined}
+                >
+                  {item.label}
+                </span>
               ) : (
-                <button type="button" onClick={() => onNavigate(item.route!)}>
+                <button
+                  type="button"
+                  className={`is-tone-${item.tone}`}
+                  onClick={() => onNavigate(item.route!)}
+                >
                   {item.label}
                 </button>
               )}
@@ -907,7 +920,7 @@ function SessionRouteView({
         if (page.page === "column-chunk") {
           routeContent = (
             <div className="native-detail-page is-column-page-stack">
-              <ColumnChunkDetails chunk={column} actions={actions} embedded />
+              <ColumnChunkDetails chunk={column} embedded />
               <ParquetPageTable
                 page={pages}
                 ui={ui}
@@ -945,6 +958,7 @@ function SessionRouteView({
       preview={data.preview}
       ui={ui}
       actions={actions}
+      showRowGroupColumn={page.page === "row-groups"}
     >
       {routeContent}
     </ParquetRoutePage>
@@ -957,6 +971,7 @@ function ParquetRoutePage({
   preview,
   ui,
   actions,
+  showRowGroupColumn,
   children,
 }: {
   sessionId: string;
@@ -964,6 +979,7 @@ function ParquetRoutePage({
   preview: InspectionSessionBinding["data"]["preview"];
   ui: InspectionSessionBinding["ui"];
   actions: InspectionSessionBinding["actions"];
+  showRowGroupColumn: boolean;
   children: React.ReactNode;
 }) {
   const { t } = useI18n();
@@ -998,6 +1014,7 @@ function ParquetRoutePage({
             scope={scope}
             actions={actions}
             height={300}
+            showRowGroupColumn={showRowGroupColumn}
           />
         </div>
       )}
@@ -1183,7 +1200,7 @@ function RunSummary({
           <RunKpi label={t("run.batches")} value={formats.number(query.totalBatches)} />
           <RunKpi label={t("run.artifacts")} value={formats.number(query.planEvidence.artifacts.length)} />
         </div>
-        <pre className="run-sql-evidence">{query.sql}</pre>
+        <SqlHighlightedCode className="run-sql-evidence" value={query.sql} />
       </Panel>
       <div className="run-destination-grid">
         {destinations.map((item) => (
@@ -1205,6 +1222,19 @@ function RunSummary({
 
 function RunKpi({ label, value }: { label: string; value: string }) {
   return <div><span>{label}</span><strong>{value}</strong></div>;
+}
+
+function inspectionLevelClass(route: InspectionRoute) {
+  if (route.root !== "file") return `is-level-${route.root}`;
+  switch (route.file.page) {
+    case "overview": return "is-level-file";
+    case "schema":
+    case "schema-field": return "is-level-schema";
+    case "row-groups":
+    case "row-group": return "is-level-row-group";
+    case "column-chunk": return "is-level-column-chunk";
+    case "page": return "is-level-page";
+  }
 }
 
 function MissingRoute({ message }: { message: string }) {
@@ -1288,45 +1318,46 @@ function breadcrumbItems(
 ): BreadcrumbItem[] {
   const fileRoot: InspectionRoute = { root: "file", file: { page: "overview" } };
   const items: BreadcrumbItem[] = [
-    { key: "source", label: session.tab.sourceName, route: fileRoot },
+    { key: "source", label: session.tab.sourceName, tone: "file", route: fileRoot },
   ];
   const route = session.route;
   if (route.root === "query") {
-    return [...items, { key: "query", label: t("workspace.rootQuery") }];
+    return [...items, { key: "query", label: t("workspace.rootQuery"), tone: "query" }];
   }
   if (route.root === "run") {
     const runRoot: InspectionRoute = { root: "run", page: "summary" };
-    items.push({ key: "run", label: t("workspace.rootLatestRun"), route: runRoot });
+    items.push({ key: "run", label: t("workspace.rootLatestRun"), tone: "run", route: runRoot });
     if (route.page !== "summary") {
       const labels = {
         plans: t("nav.plans"),
         results: t("nav.results"),
         arrow: t("nav.arrow"),
       };
-      items.push({ key: route.page, label: labels[route.page] });
+      items.push({ key: route.page, label: labels[route.page], tone: "run" });
     }
     return items;
   }
   const file = route.file;
   if (file.page === "overview") {
-    items.push({ key: "overview", label: t("nav.overview") });
+    items.push({ key: "overview", label: t("nav.overview"), tone: "file" });
     return items;
   }
   if (file.page === "schema" || file.page === "schema-field") {
     const schemaRoute: InspectionRoute = { root: "file", file: { page: "schema" } };
-    items.push({ key: "schema", label: t("nav.schema"), route: schemaRoute });
+    items.push({ key: "schema", label: t("nav.schema"), tone: "schema", route: schemaRoute });
     if (file.page === "schema-field") {
       const trace = findSchemaTrace(session.data.overview?.schema ?? [], file.fieldId) ?? [];
       trace.forEach((field) => items.push({
         key: `field:${field.id}`,
         label: field.name,
+        tone: "schema",
         route: { root: "file", file: { page: "schema-field", fieldId: field.id } },
       }));
     }
     return items;
   }
   const groupsRoute: InspectionRoute = { root: "file", file: { page: "row-groups" } };
-  items.push({ key: "row-groups", label: t("nav.rowGroups"), route: groupsRoute });
+  items.push({ key: "row-groups", label: t("nav.rowGroups"), tone: "row-group", route: groupsRoute });
   if (
     file.page === "row-group"
     || file.page === "column-chunk"
@@ -1339,6 +1370,7 @@ function breadcrumbItems(
     items.push({
       key: `rg:${file.rowGroup}`,
       label: t("inspector.rowGroup", { rowGroup: file.rowGroup }),
+      tone: "row-group",
       route: groupRoute,
     });
     if (file.page === "column-chunk" || file.page === "page") {
@@ -1356,6 +1388,7 @@ function breadcrumbItems(
       items.push({
         key: `column:${file.column}`,
         label: column?.path ?? t("pages.columnOrdinal", { column: file.column }),
+        tone: "column-chunk",
         route: columnRoute,
       });
       if (file.page === "page") {
@@ -1364,6 +1397,7 @@ function breadcrumbItems(
         ]?.items.find((item) => item.ordinal === file.parquetPage);
         items.push({
           key: `page:${file.parquetPage}`,
+          tone: "page",
           label: parquetPage
             ? t("pages.pageBreadcrumb", {
                 ordinal: file.parquetPage,
