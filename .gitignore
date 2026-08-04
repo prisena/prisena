@@ -1,6 +1,7 @@
 # Binary data, images, archives, and compiled artifacts
 *.parquet
 *.pq
+!/test-data/prisena-demo.parquet
 *.png
 !docs/assets/prisena-optical-layer-concept.png
 *.jpg

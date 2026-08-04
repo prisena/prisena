@@ -10,6 +10,15 @@ export function createFormatters(locale: string) {
       maximumFractionDigits: digits,
     }),
   );
+  const time = new Intl.DateTimeFormat(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  const dateTime = new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "medium",
+  });
 
   const decimal = (value: number, digits = 2) => fixed[Math.min(2, Math.max(0, digits))].format(value);
   const number = (value: number) => integer.format(value);
@@ -30,6 +39,14 @@ export function createFormatters(locale: string) {
     if (!denominator) return "—";
     return `${decimal(numerator / denominator, 2)}×`;
   };
+  const sourceTime = (value: string) => {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? value : time.format(parsed);
+  };
+  const sourceDateTime = (value: string) => {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? value : dateTime.format(parsed);
+  };
 
   return {
     number,
@@ -38,6 +55,8 @@ export function createFormatters(locale: string) {
     bytes,
     duration,
     ratio,
+    sourceTime,
+    sourceDateTime,
   };
 }
 

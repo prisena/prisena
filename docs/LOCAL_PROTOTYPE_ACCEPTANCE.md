@@ -1,0 +1,305 @@
+# Local Prototype Acceptance
+
+- **Status:** Accepted for the current Session Workspace plus local Workspace
+  Explorer prototype; automated, Browser Mock, and native GUI gates pass
+- **Last updated:** 2026-08-04
+- **Target:** local macOS prototype with bounded user-authorized local-directory
+  discovery, multiple independent local Parquet File Tabs, revision-bound
+  Inspection Sessions, physical Page inspection, bounded inline current-data
+  preview, Session-local Latest Runs, and at most two visible Panes
+
+## Goal
+
+Make the Session-based Plan/Map workbench locally deliverable with IDE-like
+discovery, without implying that a directory is one dataset or that remote
+sources, persisted workspaces, Run history, or semantic cross-Session comparison
+already exist. The folder/file selection and full workflow below received manual
+acceptance in the Tauri app on 2026-08-04. Browser Mock interaction remains
+supporting visual evidence only.
+
+## In scope
+
+- Open several independent local `.parquet` or `.pq` Inspection Sessions,
+  including more than one File Tab for the same path.
+- Add up to eight user-authorized local-directory Workspace Roots through the
+  native folder picker, then lazily discover bounded pages of directories and
+  regular `.parquet` / `.pq` candidates.
+- Refresh or remove discovery Roots without refreshing, relabeling, or closing
+  already-open File Tabs.
+- Use ordinary Explorer activation to focus an already-open exact Revision or
+  open one; use explicit fresh, fresh-to-side, or drag-to-Pane activation to
+  create a new independent Session.
+- Navigate each Session through File, Query, and Latest Run roots plus a
+  Structural Breadcrumb.
+- Inspect file Overview, nested Schema, paged Row Groups, paged Column Chunks,
+  and paged physical Pages using Parquet-native hierarchy.
+- Query current data at every Parquet structure level and inspect its bounded,
+  independently paged result below the current evidence without creating a Run
+  or Plan or replacing Latest Run.
+- Run read-only SQL against the fixed table `data`; retain at most the latest
+  successful Execution Run in each Session.
+- Open Latest Revision as a new Session without changing the source Tab.
+- Move File Tabs between at most two visible Panes without rereading them, and
+  contract the layout when a Pane becomes empty.
+- Inspect unoptimized logical, optimized logical, planned physical, and
+  executed physical Plan Artifacts through Map, Profile, and Raw.
+- Use same-Run Evidence Overview → Twin Canvas Phase Pair with independent
+  Artifact state and no semantic alignment.
+- Inspect bounded result rows and Arrow batch summaries.
+- Use system, light, and dark appearance modes at the supported desktop window
+  sizes.
+
+## Automated gate
+
+Run the repeatable gate from the repository root:
+
+```bash
+./verify-local-prototype.sh
+```
+
+The script runs:
+
+- TypeScript build and all frontend tests;
+- Rust formatting, locked library tests, and Clippy with warnings denied;
+- disposable Parquet generation with the native metadata and default SQL smoke;
+- a Tauri MockRuntime IPC smoke that invokes the Session-keyed metadata,
+  physical Page, inline-preview, and query commands through the registered
+  handler, checks camelCase payloads, and covers independent Session coexistence
+  and close;
+- native Workspace Root tests for filtering, symlink/containment rejection,
+  generation and Cursor invalidation, paging and cache limits, exact
+  path-and-stamp focus-or-open, fresh activation, non-cascading removal, and
+  camelCase MockRuntime IPC for list/activate/remove;
+- frontend Workspace discovery tests for generation replacement, lazy child
+  pages, continuation, stale-completion rejection, removal without Tab closure,
+  deterministic focus-or-open placement, and fresh placement captured before
+  asynchronous completion;
+- a native fixture execution smoke through the command's stateful execution
+  path that captures all four Plan phases, terminal metrics, bounded rows, and
+  Arrow batch summaries;
+
+The current post-Explorer gate passes. It includes a successful frontend build,
+160 frontend tests with 994 assertions, Rust formatting, 27 Rust tests, and
+Clippy with warnings denied. The script does not launch a GUI or claim that the
+WebView bridge or native folder picker was exercised.
+
+## Supporting Browser Mock UI evidence (not native verification)
+
+The implemented Session Workspace Vite surface was inspected through the
+controlled browser at both `1440 × 920` and `1080 × 700`, in light and dark
+modes. This is the Browser Mock path and is supporting UI evidence only; it does
+not prove file selection, Tauri IPC, or native DataFusion execution.
+
+- Both sizes rendered without horizontal overflow.
+- Ordinary Open added a new independent File Tab instead of replacing the
+  active Session.
+- Independent Tabs retained independent Session state. Open Latest Revision to
+  the right created a new Session without copying the Run.
+- Submitting a Session-local Browser Mock query populated only that Session's
+  Run and navigated to Latest Run / Summary.
+- File hierarchy and Structural Breadcrumb navigation remained Session-local.
+- Tab movement preserved the Session, and moving the final Tab out of a Pane
+  contracted the empty Split Tree leaf.
+- Map exposed typed tree semantics, keyboard traversal, search plus Enter
+  navigation, collapsed-branch hidden-match summaries, Captured Projection
+  path navigation, Fit Width, and selected-node evidence.
+- Profile exposed one labeled, focusable listbox with option position/size
+  semantics; Arrow Down moved the explicit selection.
+- Phase Pair opened its Evidence Overview and Twin Canvas; Artifact A and B
+  kept independent selected nodes and the surface stated that no node/metric
+  alignment was inferred.
+- Light and Dark modes changed the Session Workspace theme. The browser console
+  reported no warning or error entries.
+
+The native Tauri application also compiled and started successfully, and its
+startup log contained no error. That repeatable evidence remains startup-only;
+the separate native GUI checklist below received manual acceptance on
+2026-08-04.
+
+The Workspace Explorer slice was also inspected at `1440 × 920` and
+`1080 × 700` in light and dark modes. The recorded supporting evidence is:
+
+- [x] The Explorer remains a sibling of the Split Tree and never duplicates the
+  Pane-local Open Tabs list.
+- [x] Root discovery, lazy directory expansion, the bounded collection state
+  surfaces, and minimum-window containment render without window overflow.
+- [x] Ordinary activation focuses an exact open Revision; fresh and
+  fresh-to-side actions create new Tabs in their captured target Pane.
+- [ ] A real pointer drag from Explorer to Pane was not exercised by the
+  controlled browser driver. The separate copy/fresh and existing-Tab
+  move-only paths are implemented; pointer drag was subsequently covered by the
+  accepted native manual checklist.
+- [x] Root refresh replaces the visible discovery generation, and Root removal
+  leaves all open Tabs visible and usable.
+- [x] Explorer controls, keyboard alternatives, focus indicators, collapsed
+  activity rail, and light/dark appearance remain usable with no console warning
+  or error.
+- [x] Query execution visibly disables Add Root, Explorer activation/drag, and
+  direct file-open controls instead of silently ignoring those actions.
+
+## Native GUI smoke gate
+
+Start the Tauri application:
+
+```bash
+./run-prototype.sh
+```
+
+Use `test-data/prisena-demo.parquet` plus a disposable copy whose modification
+time can be changed safely, and verify each item in order:
+
+- [x] The macOS window opens with one fused title-bar surface: the native
+  traffic-light controls overlay the WebView app chrome, no separate native
+  title strip or simulated second set is visible, and the title-bar background
+  remains correct in light and dark appearance. Dragging any non-control point
+  across the full app bar moves the native window, while the appearance and
+  **Open…** menus remain clickable without initiating a drag.
+- [x] Add `test-data` through **Add Workspace Root**. The native folder picker
+  returns a local-directory Root, and its displayed path matches the selected
+  canonical directory. Reselecting the same canonical directory does not create
+  a duplicate native Root.
+- [x] Expand nested directories and use **Load More** where available. Listings
+  contain only directories and regular `.parquet` / `.pq` candidates; symlinks,
+  special entries, and unrelated files are not exposed. A deliberately bounded
+  large-directory fixture reports truncation rather than implying completeness.
+- [x] Ordinary candidate activation focuses a File Tab for the exact current
+  path-and-stamp Revision when one exists. Fresh and fresh-to-side controls
+  always create a new Session. Dragging an Explorer entry into a Pane also
+  creates a fresh Session, while dragging an existing Tab remains layout-only.
+- [x] Refresh the Root and confirm previously returned Entry/Cursor references
+  are stale. The listing changes generation, but open Tabs keep their opening
+  Revisions. Remove the Root and confirm those Tabs remain open and usable.
+- [x] Opening a real file creates a new File Tab in the active Pane. Its source
+  path, Revision, row count, Row Group count, and leaf-column count are visible.
+- [x] Opening the same path again creates another Inspection Session instead of
+  activating, replacing, or sharing the first. Closing either Tab leaves the
+  other usable and releases only the closed native Session.
+- [x] Each Pane has a local Tab bar. Moving a Tab within or between Panes keeps
+  the same Session ID, Revision, route, SQL draft, and Latest Run and performs no
+  native reread. Moving the last Tab out of a Pane contracts the Split Tree.
+- [x] Keyboard-accessible **Move to New Column** and **Open Latest Revision in
+  New Column** alternatives exist. The former moves; the latter rereads and
+  creates a new Session.
+- [x] Every Session exposes File, Query, and Latest Run roots. Deeper navigation
+  replaces the main content and a clickable Structural Breadcrumb returns to
+  valid ancestors without acting as visit history.
+- [x] Overview and nested Schema render without a console error. Row Groups,
+  Column Chunks, and physical Pages page through available metadata in the
+  owning Session. A Page exposes physical `ordinal` separately from optional
+  `dataPageOrdinal`, and the breadcrumb reaches
+  `File / Row Groups / Row Group / Column Chunk / Page`.
+- [x] Every standard Panel title toggles its body with keyboard or pointer,
+  including Plan and Phase Pair. Folding then expanding preserves current table
+  scroll, query draft, Plan phase/node selection, and Phase Pair state. Pager,
+  Run, Close, Compare, and evidence-origin actions do not toggle the Panel; a
+  folded fill Panel shrinks to its header without leaving an empty full-height
+  surface.
+- [x] **Query current data** works at file/collection, Schema field, Row Group,
+  Column Chunk, and readable Data Page scope. Its independently paged table
+  appears below the current structure evidence; changing preview pages does not
+  change metadata pages, create a Run or Plan, navigate to Query, or replace the
+  Session's Latest Run.
+- [x] A Dictionary or Index Page, and a Data Page without a trustworthy row
+  range, reports inline preview unavailable. Nested/repeated Data Page V1
+  `numValues` is never mislabeled as logical rows without usable Offset Index
+  evidence.
+- [x] Open Latest Revision leaves the source Tab unchanged, copies its SQL draft,
+  resolves its route in the new Revision, and contains no Latest Run. If the
+  copied leaf no longer exists, the new Tab falls back to its nearest valid
+  ancestor rather than reusing a cross-Revision Node Reference.
+- [x] After a source path changes, already cached evidence in the old Tab remains
+  visibly bound to the old Revision. A later metadata, physical Page,
+  inline-preview, or query request that requires native I/O rejects the stamp
+  mismatch and offers Open Latest Revision; it neither clears nor silently
+  refreshes the old Tab.
+- [x] Query accepts read-only SQL against `data`; DDL, DML, and non-query
+  statements remain rejected. A successful query changes only the owning Tab's
+  Latest Run and navigates to `Latest Run / Summary`.
+- [x] A failed query remains in Query and preserves that Session's prior
+  successful Latest Run. Another Tab's draft, route, and Run do not change.
+- [x] The Run completes and the executed physical Artifact contains terminal
+  metrics from the fully drained execution.
+- [x] All four native Plan phases are reachable under Latest Run / Plans. Map,
+  Profile, and Raw agree on the active Artifact, and Raw remains labeled
+  authoritative.
+- [x] Map search, tree/forest folding, keyboard navigation, selected-path
+  reveal, Fit Width, overview rail, and the selected-node Inspector work at
+  both 1440 × 920 and 1080 × 700.
+- [x] Profile focus does not replace an Inspector selection when the current
+  metric sequence lacks that operator; explicit keyboard or pointer navigation
+  does replace it.
+- [x] Phase Pair shows two distinct same-Run Artifacts with independent
+  selection and scrolling. It does not claim node alignment or semantic diff
+  and remains distinct from the Workspace's two-Pane layout.
+- [x] Results show retained rows separately from total rows; Arrow shows total
+  batches separately from retained batch summaries.
+- [x] Two side-by-side Sessions keep independent route, selection, paging,
+  scroll, SQL, and Run state and expose no implicit Comparison or synchronization.
+- [x] File Tab titles distinguish same-path Sessions by Revision modification
+  time and duplicate ordinal; accessible descriptions expose the complete path,
+  size, precise modification time, and opening time.
+- [x] Light and dark modes at 1440 × 920 and 1080 × 700 have no horizontal
+  overflow, and the browser/WebView console has no application errors.
+
+## Evidence and scope rules
+
+- Browser-only Vite preview is visual development data, not native verification.
+- A Workspace Root and Explorer are discovery only. They own no File Tab,
+  Inspection Session, Revision, Run, route, or evidence, and browsing several
+  candidates does not define a directory-backed dataset.
+- Root, Entry, and Cursor identifiers are opaque process-local references. The
+  WebView must never replace them with a submitted filesystem path.
+- Root refresh invalidates one discovery generation; Root removal is
+  non-cascading and never refreshes or closes an Inspection Session.
+- Plan Projection nodes and edges are typed, bounded, Artifact-scoped evidence;
+  the frontend does not parse Raw text to invent topology.
+- Map cards preview one preferred exact captured metric observation and may show
+  one separately captured `output_rows` observation. They do not aggregate
+  either value, invent a cost percentage, or infer cross-phase equivalence.
+- A Map is unavailable when its Projection is unavailable; the UI fails closed
+  to Raw rather than claiming that Raw capture is a complete Projection.
+- A new Run or leaving Plans clears ephemeral Artifact-local selection and
+  representation memory.
+- A File Tab and Inspection Session are one ownership unit. Equal paths or
+  Revisions do not authorize shared route, SQL, cached pages, or Run state.
+- Moving a File Tab is layout-only. Aside from choosing the same path again in
+  the picker, Open Latest Revision is the explicit same-path reread action, and
+  it always creates a new Session.
+- Cached evidence keeps its opening Revision. A stamp mismatch rejects later
+  native I/O rather than relabeling cached evidence as current.
+- Inline current-data preview is Session- and Revision-scoped File inspection,
+  not a Query or Execution Run. It has no Run ID or Plan and cannot replace
+  Latest Run.
+- Physical Page `ordinal` counts every Page in one Column Chunk;
+  `dataPageOrdinal` counts only Data Page V1/V2. Values become Page rows only
+  when the reported row-range evidence supports that interpretation.
+
+## Explicitly outside this delivery
+
+- A third visible Pane, persisted Workspace layouts, persisted File Tabs, or
+  reopening Sessions after process exit.
+- Persisted Workspace Roots, filesystem watching, directory-backed datasets,
+  remote files, cloud/object-store/lakehouse sessions, database adapters, or
+  network access.
+- Cross-Session or cross-Run semantic Plan comparison and linked navigation.
+- Query cancellation, timeout, arbitrary resource budgets, or packaging,
+  signing, and notarization.
+- Dedicated Column Index, Offset Index-location, and Bloom-filter content views,
+  plus decoded dictionary/index or raw encoded Data Page payload inspection
+  beyond the implemented Page-header inventory and bounded logical preview.
+
+## Sign-off record
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Repeatable full automated gate | Passed | `./verify-local-prototype.sh` |
+| Frontend build/tests | Passed | Build plus 160 tests with 994 assertions |
+| Rust format/tests/Clippy | Passed | rustfmt, 27 locked library tests, and Clippy with warnings denied |
+| Disposable fixture/query smoke | Passed | Generator output and native tests |
+| Session-keyed native registry and command contract | Passed | Locked Rust and MockRuntime tests |
+| Local Workspace Root registry and activation contract | Passed | Locked Rust and MockRuntime tests plus accepted native folder-picker interaction |
+| Multi-Tab Workspace state and interaction tests | Passed | Frontend model and presentation tests |
+| Workspace Explorer state and Browser Mock interaction | Passed (representative Browser Mock; pointer drag covered by native manual acceptance) | 160 frontend tests plus required-size light/dark interaction checks above |
+| Session Workspace Browser Mock UI evidence | Passed (not native) | Controlled Vite inspection at both required sizes and themes |
+| Session Workspace Tauri compile/start | Passed (startup only) | Native application started with no logged error |
+| Session Workspace native GUI smoke | Passed — user-confirmed 2026-08-04 | Completed checklist above |

@@ -3,14 +3,34 @@
 This index replaces the prototype's original one-page UI decision note. Its
 decision and rationale are preserved in ADR-0002.
 
-Accepted records:
+Decision records:
 
 - [ADR-0001: Use Tauri with a Rust-native data implementation](docs/decisions/0001-tauri-rust-react.md)
 - [ADR-0002: Use the Inspector Workbench interaction model](docs/decisions/0002-inspector-workbench.md)
+  — navigation topology partially superseded by
+  [ADR-0010](docs/decisions/0010-revision-bound-inspection-sessions.md)
 - [ADR-0003: Depend on published DataFusion releases](docs/decisions/0003-published-datafusion-release.md)
 - [ADR-0004: Use Prisena as the product name](docs/decisions/0004-prisena-product-name.md)
 - [ADR-0005: Align the technical identity with Prisena](docs/decisions/0005-prisena-technical-identity.md)
 - [ADR-0006: Keep brand exploration in GitHub Issues](docs/decisions/0006-brand-exploration-in-github-issues.md)
+- [ADR-0007: Preserve native Plan Artifacts and derive versioned projections](docs/decisions/0007-native-plan-artifacts-and-derived-projections.md)
+- [ADR-0008: Use a same-Run Plan Phase Pair for side-by-side inspection](docs/decisions/0008-same-run-plan-phase-pair.md)
+- [ADR-0009: Use a tabs-first Workspace and make Comparison explicit](docs/decisions/0009-tabs-first-workspace-and-explicit-comparison.md)
+  — Session/Pane ownership and Comparison Studio direction partially superseded
+  by [ADR-0010](docs/decisions/0010-revision-bound-inspection-sessions.md), and
+  its Inspection-only Tab role by
+  [ADR-0013](docs/decisions/0013-use-pane-local-tabs-for-inspection-and-query.md)
+- [ADR-0010: Bind each File Tab to a revision-scoped Inspection Session](docs/decisions/0010-revision-bound-inspection-sessions.md)
+  — Query ownership is superseded by
+  [ADR-0011](docs/decisions/0011-separate-structure-inspection-and-query-analysis.md),
+  while its implemented runtime remains documented until migration
+- [ADR-0011: Separate structure inspection from query analysis](docs/decisions/0011-separate-structure-inspection-and-query-analysis.md)
+  — Current Run replacement semantics are refined by
+  [ADR-0013](docs/decisions/0013-use-pane-local-tabs-for-inspection-and-query.md)
+- [ADR-0012: Use Open Sessions with tabless inspection Panes](docs/decisions/0012-use-open-sessions-with-tabless-inspection-panes.md)
+  — superseded before implementation by
+  [ADR-0013](docs/decisions/0013-use-pane-local-tabs-for-inspection-and-query.md)
+- [ADR-0013: Use pane-local Tabs for independent inspection and query work](docs/decisions/0013-use-pane-local-tabs-for-inspection-and-query.md)
 
 ## Record policy
 

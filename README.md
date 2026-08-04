@@ -1,7 +1,7 @@
 # Prisena
 
-Prisena is a local-first macOS data-engineering workbench for examining a
-Parquet file, executing read-only SQL with Apache DataFusion, and inspecting
+Prisena is a local-first macOS data-engineering workbench for examining local
+Parquet files, executing read-only SQL with Apache DataFusion, and inspecting
 the resulting plans and Arrow batch summaries.
 
 > [!IMPORTANT]
@@ -23,17 +23,61 @@ the image is the 1024px rendered brand foundation.
 | Area | Current state |
 | --- | --- |
 | Platform | macOS development build |
-| Sources | One local `.parquet` or `.pq` file |
-| Parquet inspection | Footer overview, nested schema, paged Row Groups, paged Column Chunks |
+| Sources | User-authorized local-directory Workspace Roots discover `.parquet` and `.pq` candidates; every opened file is still an independent revision-bound Inspection Session |
+| Workspace | One discovery-only Workspace Explorer beside a recursive Split Tree with at most two visible Panes; each Pane has local File Tabs, and each active Tab has its own Outline and Breadcrumb |
+| Parquet inspection | Footer overview, nested schema, paged Row Groups, Column Chunks, and physical Pages, plus a bounded inline current-data preview at every structure level |
 | DataFusion | Read-only SQL against the fixed table name `data` |
-| Plans | Unoptimized/optimized logical, physical, and terminal-metrics text |
+| Plans | Native phases with searchable, foldable, virtualized Map views, bounded Captured Projection path navigation, and a bounded overview rail; qualified captured native-metric Profile sequences; Raw views; and a same-Run Evidence Overview → Twin Canvas Phase Pair |
 | Results | Fully drained execution with a bounded 500-row preview |
 | Arrow | Total output batch count and up to 64 batch summaries |
-| Persistence | In-memory session only |
+| Persistence | In-memory Roots and Sessions only; no persisted Workspace, Tab, Revision, or Run history |
 | Distribution | No packaged, signed, or notarized application |
 
 See [Product Map](docs/PRODUCT_MAP.md) for the complete current/deferred
 capability map and [Architecture](docs/ARCHITECTURE.md) for runtime contracts.
+
+### Session Workspace
+
+[ADR-0010](docs/decisions/0010-revision-bound-inspection-sessions.md) replaces
+the shared-Document Split view with revision-bound Inspection Sessions:
+
+```text
+Workspace
+├── Workspace Explorer
+│   └── local-directory Roots / lazy discovery pages
+└── recursive Split Tree
+    └── Pane-local File Tabs
+        └── one Inspection Session per Tab
+            ├── Pane-local Outline + Structural Breadcrumb
+            └── current Session routes
+                ├── File / native structure
+                ├── Query
+                └── Latest Run / Summary / Plans / Results / Arrow
+```
+
+[ADR-0015](docs/decisions/0015-add-parquet-page-inspection-and-inline-data-preview.md)
+extends the File hierarchy through physical Page and defines its bounded inline
+current-data preview as inspection state rather than Query/Run state.
+
+The Explorer is a discovery surface, not an Open Tabs list. A local Root is
+introduced only through the native folder picker, and its directories and
+Parquet candidates are listed lazily through opaque process-local Root, Entry,
+and Cursor references. Ordinary activation focuses an already-open Session for
+the candidate's exact current Revision or opens one; **Open Again**, **Open to
+Side**, and Explorer drag-to-Pane perform a fresh read. Refresh replaces that
+Root's discovery generation, while removing the Root leaves every opened Tab
+and its evidence unchanged. There is no filesystem watcher or Root persistence.
+
+Each File Tab owns one fixed Revision, route and Structural Breadcrumb, SQL
+draft, cached structure/data pages, and Latest successful Run. Picker-open adds a Session;
+ordinary Tab movement performs no reread; Open Latest Revision creates another
+Session, copies draft plus a newly validated route, and copies no Run. At most
+two Panes are visible, and their side-by-side layout has no Comparison semantics.
+
+The automated gate and Browser Mock interaction checks pass. The native app also
+compiles and starts without a logged error. Real native file selection and the
+complete GUI workflow received manual acceptance on 2026-08-04; the record is in
+[Local Prototype Acceptance](docs/LOCAL_PROTOTYPE_ACCEPTANCE.md).
 
 ## Why this exists
 
@@ -43,17 +87,19 @@ way to move through this investigation path:
 ```text
 local Parquet file
   -> footer and schema
-  -> Row Group and Column Chunk metadata
+  -> Row Group, Column Chunk, and physical Page evidence
+  -> bounded current-scope data preview where row mapping is trustworthy
   -> DataFusion SQL and plans
   -> limited result preview and Arrow batch evidence
 ```
 
 The Rust backend owns file access, Parquet parsing, DataFusion execution, and
-Arrow arrays. The WebView receives count-bounded metadata pages, row- and
-cell-bounded result previews, and count-bounded batch descriptors. Complete
-schema and plan text also cross this interface and do not yet have a total-byte
-ceiling. A normal browser build uses mock data for visual development; only the
-Tauri application reads real files and runs DataFusion.
+Arrow arrays. The WebView receives count-bounded metadata pages, a separately
+bounded inline structure preview, row- and cell-bounded Run result previews,
+and count-bounded batch descriptors. Complete schema and plan text also cross
+this interface and do not yet have a total-byte ceiling. A normal browser build
+uses mock data for visual development; only the Tauri application reads real
+files and runs DataFusion.
 
 ## Requirements
 
@@ -91,17 +137,108 @@ bun run tauri dev
 
 ## Use the workbench
 
-1. Select **Open Parquet…**.
-2. Choose one local `.parquet` or `.pq` file.
-3. Inspect Overview, Schema, Row Groups, and Columns.
-4. Query the file using the fixed table name `data`.
-5. Inspect logical, physical, and terminal-metrics plans.
-6. Inspect the bounded result window and Arrow batch summaries.
+1. Select **Add Workspace Root** in the Workspace Explorer and authorize a local
+   directory. Expand directories to load bounded pages of `.parquet` and `.pq`
+   candidates. The title-bar **Open…** menu exposes Parquet as the currently
+   available local file type; additional formats remain explicitly unavailable
+   in this prototype.
+2. Activate a candidate to focus its already-open exact Revision or create a
+   File Tab. Use **Open Again**, **Open to Side**, or drag the candidate into a
+   Pane when a fresh independent Session is required.
+3. Use the active Tab's Outline to move between File, Query, and Latest Run.
+   Under File, move through Overview, Schema, Row Groups, Column Chunks, and
+   physical Pages; the Structural Breadcrumb shows the current ancestor path.
+   At any Parquet structure level, **Query current data** opens a separately
+   paged inline preview below the current evidence. It does not create a Run or
+   Plan and does not replace Latest Run. On the Row Groups collection, the
+   preview's first `RG` column opens the owning Row Group; inside one Row Group,
+   that redundant column is omitted. Narrow Panes expose the same Outline
+   from the **Outline** button instead of compressing the evidence view. Every
+   standard evidence Panel, including Plan and Phase Pair, has an initially
+   expanded title disclosure; folding it preserves the mounted view and its
+   current selection, scroll, and draft state while leaving header actions
+   independently usable.
+4. Open another file to add a Tab, move an existing Tab to a second Pane without
+   rereading it, or use **Open Latest Revision to Right** to create a new Session
+   with a copied draft and valid route but no copied Run. Side-by-side Panes are
+   independent layout, not a Comparison mode.
+5. Query the file using the fixed table name `data`. A fresh Session starts with
+   a wildcard-free draft that explicitly projects every top-level field reported
+   by the Parquet schema in metadata order.
+6. Inspect native Plan phases through Map, Profile, and Raw views. Map search
+   matches only the typed native kind and label of captured operators without
+   filtering topology. In a tree or forest, a visible collapsed branch reports
+   captured matching descendants hidden inside it; each hidden match belongs
+   only to its nearest visible collapsed ancestor, while a match on that
+   ancestor remains a direct card match. **Next** or **Previous** expands the
+   captured path before selecting a hidden result. Narrow Map panes keep a
+   compact search marker at the card's leading edge when the full match badge
+   lies beyond the horizontal viewport. Tree-shaped
+   projections also show captured input-edge connectors and the selected
+   root-to-operator path, plus a bounded Captured Projection path navigator,
+   branch folding, keyboard traversal, and Fit Width. Selecting an ancestor in
+   that navigator reveals and selects it in the same Artifact's Map. Every
+   change to the current selection uses the same vertical and horizontal
+   reveal: a card that fits is brought fully into view by the nearest scroll,
+   while an overwide card keeps its logical leading edge at an approximately
+   14-pixel gutter so the operator identity remains visible. Manual horizontal
+   scrolling is not continuously pulled back; selection or layout changes such
+   as scale, folding, or viewport size can reveal the current node again. A
+   bounded overview rail locates the viewport, selection, and visible search
+   results in the current Map order without interpreting them as topology or
+   cost. Each Map card previews one preferred captured metric observation using
+   its native scope/partition and remaining-observation count. Nanosecond time
+   observations are human-scaled to milliseconds on the compact card while the
+   exact raw value and native unit remain available in its evidence attributes,
+   tooltip, and Inspector. Other exact decimal text is visually digit-grouped without numeric coercion;
+   when a separate captured `output_rows` observation exists, it is shown as a
+   second native observation rather than merged into a total. The complete
+   qualifiers remain available in the card description and selected-node
+   Inspector.
+   Profile keeps native metric scope, partition, aggregation, and labels in its
+   sequence identity; it defaults to Plan order and displays exact values even
+   when a safe relative scale is unavailable. During one continuous visit to
+   Plans, each Artifact remembers its own selected operator across Map, Profile,
+   and Raw round trips;
+   Raw keeps that anchor latent, and returning to an Artifact restores only its
+   exact Artifact-local node reference. Each Artifact also remembers its own
+   available Map/Profile/Raw representation; a first visit uses Profile when
+   metrics exist, otherwise Map when a Projection exists, then Raw. Merely
+   focusing a Profile sequence that does not report the selected operator moves
+   only a non-selecting keyboard cursor to the first captured observation and
+   leaves that operator anchored; only explicit observation navigation changes
+   it.
+   This does not match nodes across phases, and view-local search, folding,
+   scale, metric, sort, and scroll state may reset when a view is remounted. In
+   a single Artifact, Map and Profile share
+   a toolbar control that can hide the selected-operator
+   Inspector to release horizontal space—or the lower Inspector row in a
+   narrow Pane—without remounting the active view. Raw and Phase Pair keep
+   their existing evidence layouts, and a new Run restores the Inspector's
+   expanded default and clears remembered operator and representation state.
+   Leaving Plans also ends this ephemeral Plan-surface state; returning starts
+   from the Artifact defaults.
+7. Open the same Execution Run's Evidence Overview and place two distinct Plan
+   Artifacts in the Twin Canvas for side-by-side inspection. Raw capture and
+   derived Projection completeness remain separate: Map panels label Projection
+   coverage, while Raw panels label authoritative capture coverage and replace
+   an unavailable Map without implying that its Projection was complete. Each
+   Map keeps an independent, collapsible selected-operator evidence tray with
+   captured native attributes, exact metric fields, and Artifact-scoped
+   references.
+8. Inspect the bounded result window and Arrow batch summaries.
+
+Refreshing a Workspace Root rereads its discovery listing and invalidates old
+Entry and Cursor references; it does not refresh an open Inspection Session.
+Removing a Root likewise removes only the discovery scope and never closes a
+File Tab.
 
 Queries are fully drained so `totalRows`, `totalBatches`, and terminal metrics
-describe the completed output stream. Only one query runs at a time. If the
-selected file's size or modification time changes, subsequent inspection and
-query commands fail until the file is reopened.
+describe the completed output stream. Only one query runs at a time. If a
+Session's path changes, the old Tab remains visible with its
+cached revision-scoped evidence. Any later native metadata I/O or query still
+validates the path stamp and may fail; **Open Latest Revision** creates a new Tab
+instead of relabeling or clearing the old one.
 
 ## Demo Parquet file
 
@@ -129,6 +266,7 @@ Run the complete automated verification set from the repository root:
 
 ```bash
 bun run build
+bun run test:frontend
 
 cd src-tauri
 cargo fmt --all -- --check
@@ -136,16 +274,33 @@ cargo test --lib --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
 
-Current automated coverage includes real Parquet metadata, DataFusion execution
-through terminal metrics, and metadata paging boundaries. There are no
-frontend unit tests, automated accessibility tests, or CI workflow yet. Native
-file selection and the WebView bridge therefore still require a manual smoke
-test; see [Contributing](CONTRIBUTING.md#verification-matrix).
+Current automated coverage includes the pure Plan Map, Metric Profile, and
+Workspace state models; typed Plan Map connector rendering; Metric Profile
+listbox/option accessibility semantics; Artifact-local Phase Pair node-evidence
+rendering; Pane-local Outline projection, Workbench shell and Parquet
+detail-module semantics; real Parquet metadata and physical Page inventory;
+read-only SQL rejection; command-state execution through terminal metrics;
+registered Tauri MockRuntime IPC command payloads; bounded inline data and Run
+result previews; bounded Plan serialization; and metadata paging boundaries.
+The current repeatable gate passes: frontend build, 160 frontend tests with 994
+assertions, Rust formatting, 27 Rust tests, and Clippy with warnings denied. It
+covers the Session-keyed and Workspace Root registries, multi-Tab ownership,
+bounded discovery and activation, Open Latest behavior, Tab movement, close
+lifecycle, native command contracts, and existing evidence limits.
+There are no automated browser accessibility tests or CI workflow yet. Native
+file selection and the WebView bridge remain a manual smoke gate; the current
+prototype received manual acceptance on 2026-08-04. The complete local delivery
+gate is documented in
+[Local Prototype Acceptance](docs/LOCAL_PROTOTYPE_ACCEPTANCE.md) and the
+repeatable checks are available through `./verify-local-prototype.sh`.
 
 ## Appearance and language
 
-The title-bar appearance menu provides system, light, and dark color modes plus
-blue, cyan, violet, and amber accents. Theme state is session-only. Semantic
+The native macOS traffic lights overlay the WebView title surface. The full
+`AppChrome` subtree is a Tauri deep drag region; interactive toolbar controls
+remain excluded by Tauri's hit testing. The title-bar appearance menu provides system, light,
+and dark color modes plus blue, cyan, violet, and amber accents. Theme state is
+session-only. Semantic
 status and evidence colors are intentionally separate from accent colors.
 
 All static UI copy comes from the typed English catalog. The i18n module owns
@@ -155,18 +310,62 @@ plans, metrics, warnings, and backend errors remain untranslated evidence.
 
 ## Current limitations
 
-- Directory datasets and remote sources are not implemented.
+- Native file selection and the complete Tauri GUI workflow are manually rather
+  than automatically verified. The current prototype is accepted, but future
+  cross-stack changes must rerun that smoke gate.
+- The native Session registry has no explicit open-Session or aggregate retained
+  footer-memory limit yet.
+- Workspace Roots are process-local discovery scopes with bounded, on-demand
+  directory listings. They have no watcher, persistence, or dataset semantics.
+- Workspace containment checks are path-based and do not eliminate a
+  time-of-check/time-of-use race if another process mutates an authorized path
+  during enumeration or activation. Descriptor-relative no-follow opening is a
+  release blocker before treating Root containment as a production guarantee.
+- Directory-backed datasets and remote, lakehouse, database, or object-store
+  source adapters are not implemented.
 - Run history, settings persistence, query cancellation, and timeouts are not
   implemented.
-- Column/Offset indexes and Bloom filters report footer-declared availability;
-  their contents and individual Data Pages are not decoded.
-- Plans are virtualized text, not a structured or graphical DAG.
+- Physical Page headers are inventoried, and Page-scoped logical values are
+  previewed only when a trustworthy row range is available. `ordinal` counts
+  every physical Page, while `dataPageOrdinal` counts only Data Page V1/V2.
+  Dictionary and Index Pages are not rows, and nested/repeated Data Page V1
+  values are not labeled as rows without usable Offset Index evidence.
+- Offset Index locations may be retained under a per-Session bound for Page-row
+  mapping. Column Index and Bloom-filter contents, dictionary/index payloads,
+  and raw encoded Data Page payloads are not exposed.
+- Plan Projection node references are scoped to one Artifact and do not claim
+  identity across phases, Runs, or engines.
+- Map branch folding is available only when a Projection is a tree or forest;
+  general graphs are flattened into a searchable, virtualized ordered list
+  without ambiguous hierarchy, folding, an invented connector tree, or a
+  canonical parent path. The Captured Projection path is derived only from
+  typed captured edges and is labeled as truncated when its source Projection
+  is truncated; it does not reconstruct missing topology from Raw text. Hidden
+  search summaries likewise count only captured/retained matching descendants,
+  never a native total, and are not produced for general graphs.
+- The Map overview rail uses at most 64 visible-search bins plus one viewport
+  and one selected-operator indicator over the current visible Map order. It is
+  not a topology, hot-path, cost, or cross-Artifact alignment view.
+- A Map card shows one preferred exact captured metric observation and, when
+  separately captured, one `output_rows` observation. Neither is aggregated or
+  inferred as a total. The primary presentation-only unit preference is
+  nanoseconds, then bytes, then rows, with capture order as the tie-break;
+  Profile and the selected-node Inspector retain the complete observation set.
+- Plan Phase Pair is limited to two Artifacts from the same Execution Run. It
+  exposes only each side's captured Projection evidence and does not align
+  nodes, compare Run Metrics, synchronize selections or scroll, or produce a
+  semantic diff. Cross-Run and cross-engine comparison remain deferred.
+- Native Plan text can be explicitly truncated at its capture limit; lossless
+  paged Plan Artifact reading is not implemented.
 - Arrow inspection is batch-level; Array and Buffer trees are not exposed.
 - Query rows cross the Tauri interface as JSON with row and cell limits, not
   Arrow IPC. Result width and total response bytes are not capped yet.
-- Complete schema and plan payloads have no total response-byte ceiling.
+- Complete schema, SQL, metadata strings, result width, and the overall
+  response still have no total-byte ceiling. Plan evidence has separate local
+  capture limits. Inline preview has an approximately 2 MiB local accounting
+  budget, but that is not a hard serialized IPC-message ceiling.
 - External Parquet Column Chunk files are reported but not followed.
-- The source revision guard uses canonical path, file size, and modification
+- The Target Revision guard uses canonical path, file size, and modification
   time; it is not a content hash.
 - Tauri bundling is disabled and the development configuration has no CSP.
 
@@ -180,15 +379,20 @@ waiting behind hidden flags.
 |-- src/                         React/TypeScript WebView
 |   |-- api.ts                   frontend/native adapter seam
 |   |-- types.ts                 shared frontend contracts
-|   |-- components/              workbench views and virtualization
+|   |-- components/              workbench plus concrete Parquet and Plan View Modules
+|   |-- workbench/               in-memory Workspace and Inspection Session state models
 |   |-- i18n/                    typed English catalog and formatters
 |   `-- theme/                   mode and accent state
 |-- src-tauri/
-|   |-- src/lib.rs               Tauri commands and native implementation
+|   |-- src/lib.rs               Tauri command façade and metadata implementation
+|   |-- src/execution_run.rs     DataFusion execution and Plan evidence capture
+|   |-- src/parquet_inspection.rs bounded physical Page and inline-data inspection
+|   |-- src/workspace_root.rs    bounded local Workspace discovery registry
 |   |-- examples/                reproducible Parquet fixture generator
 |   `-- capabilities/            minimal Tauri permissions
 |-- test-data/                   tracked reproducible fixture
-|-- docs/assets/                visual concept reference and editable design asset
+|-- tests/                       frontend model and SSR presentation-module tests
+|-- docs/assets/                 visual concept reference and editable design asset
 |-- docs/                        architecture, product map, and decisions
 |-- AGENTS.md                    project instructions for coding agents
 |-- CONTRIBUTING.md              development and review workflow
@@ -198,6 +402,7 @@ waiting behind hidden flags.
 
 ## Documentation
 
+- [Domain glossary](CONTEXT.md)
 - [Product Map](docs/PRODUCT_MAP.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Architecture decision records](DESIGN_DECISION.md)

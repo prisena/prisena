@@ -1,0 +1,42 @@
+import { useI18n } from "../../i18n";
+import type { PlanArtifact } from "../../types";
+import { VirtualLines, type ViewportHeight } from "../VirtualTable";
+
+export function PlanRawView({
+  artifact,
+  height,
+}: {
+  artifact: PlanArtifact;
+  height: ViewportHeight;
+}) {
+  const { formats, t } = useI18n();
+  return (
+    <section
+      className={`plan-raw-view${height === "fill" ? " is-fill" : ""}`}
+      role="region"
+      aria-label={t("plan.rawAria", { phase: artifact.phase.nativeName })}
+    >
+      <div className="plan-raw-view__meta">
+        <span className="plan-evidence-badge plan-evidence-badge--authoritative">
+          <i />
+          {t("plan.rawAuthoritative")}
+        </span>
+        <span>{artifact.raw.mediaType}</span>
+        <span>
+          {t("plan.rawBytes", {
+            captured: formats.bytes(artifact.raw.capturedBytes),
+            original: formats.bytes(artifact.raw.originalBytes),
+          })}
+        </span>
+        {artifact.raw.completeness === "truncated" && (
+          <strong>{t("plan.truncatedEvidence")}</strong>
+        )}
+      </div>
+      <VirtualLines
+        text={artifact.raw.text}
+        height={height}
+        ariaLabel={t("plan.rawViewportAria", { phase: artifact.phase.nativeName })}
+      />
+    </section>
+  );
+}

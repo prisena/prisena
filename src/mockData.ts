@@ -2,10 +2,19 @@ import type {
   ArrowBatchSummary,
   ColumnChunk,
   FileOverview,
+  PlanArtifact,
+  PlanEvidence,
+  PlanProjectionNode,
+  ParquetDataPreview,
+  ParquetPage,
+  ParquetPreviewScope,
   QueryResult,
   RowGroup,
   SchemaField,
+  WorkspaceEntry,
+  WorkspaceRoot,
 } from "./types";
+import { defaultQueryForSchema } from "./queryDraft";
 
 const schema: SchemaField[] = [
   {
@@ -126,6 +135,14 @@ const schema: SchemaField[] = [
       },
     ],
   },
+  {
+    id: "trip_id",
+    name: "trip_id",
+    logicalType: "UInt64",
+    physicalType: "INT64",
+    repetition: "REQUIRED",
+    fieldId: 15,
+  },
 ];
 
 export const mockOverview: FileOverview = {
@@ -151,6 +168,99 @@ export const mockOverview: FileOverview = {
   warnings: ["Bloom filters are not present in 12/12 leaf columns"],
 };
 
+/** Browser-only discovery fixture. IDs are intentionally unrelated to paths. */
+export const mockWorkspaceRoot: WorkspaceRoot = {
+  kind: "localDirectory",
+  rootId: "mock-root-7dd4",
+  displayName: "Data",
+  displayPath: "/Users/you/Data",
+};
+
+export const mockWorkspaceRootEntries: WorkspaceEntry[] = [
+  {
+    entryId: "mock-entry-candidate-a19f",
+    kind: "parquetCandidate",
+    name: mockOverview.sourceName,
+    relativeDisplayPath: mockOverview.sourceName,
+  },
+  {
+    entryId: "mock-entry-directory-18b2",
+    kind: "directory",
+    name: "reference",
+    relativeDisplayPath: "reference",
+  },
+  {
+    entryId: "mock-entry-directory-83ea",
+    kind: "directory",
+    name: "archive",
+    relativeDisplayPath: "archive",
+  },
+];
+
+export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
+  "mock-entry-directory-18b2": [
+    {
+      entryId: "mock-entry-candidate-b460",
+      parentEntryId: "mock-entry-directory-18b2",
+      kind: "parquetCandidate",
+      name: "taxi_zone_lookup.parquet",
+      relativeDisplayPath: "reference/taxi_zone_lookup.parquet",
+    },
+  ],
+  "mock-entry-directory-83ea": [
+    {
+      entryId: "mock-entry-directory-c048",
+      parentEntryId: "mock-entry-directory-83ea",
+      kind: "directory",
+      name: "2025",
+      relativeDisplayPath: "archive/2025",
+    },
+  ],
+  "mock-entry-directory-c048": [
+    {
+      entryId: "mock-entry-candidate-fb31",
+      parentEntryId: "mock-entry-directory-c048",
+      kind: "parquetCandidate",
+      name: "green_tripdata_2025-12.parquet",
+      relativeDisplayPath: "archive/2025/green_tripdata_2025-12.parquet",
+    },
+  ],
+};
+
+export const mockWorkspaceOverviewByEntry: Record<string, FileOverview> = {
+  "mock-entry-candidate-a19f": mockOverview,
+  "mock-entry-candidate-b460": {
+    ...mockOverview,
+    sessionId: "mock-template-zones",
+    sourceName: "taxi_zone_lookup.parquet",
+    sourcePath: "/Users/you/Data/reference/taxi_zone_lookup.parquet",
+    sourceRevision: "rev · zones:11a2",
+    fileSize: 54_812,
+    rowCount: 265,
+    rowGroupCount: 1,
+    compressedBytes: 48_107,
+    uncompressedBytes: 61_842,
+    footerBytes: 2_804,
+    modifiedAt: "2026-07-27 09:15:32",
+    warnings: [],
+  },
+  "mock-entry-candidate-fb31": {
+    ...mockOverview,
+    sessionId: "mock-template-green",
+    sourceName: "green_tripdata_2025-12.parquet",
+    sourcePath: "/Users/you/Data/archive/2025/green_tripdata_2025-12.parquet",
+    sourceRevision: "rev · green:91e0",
+    fileSize: 1_842_117_902,
+    rowCount: 24_810_712,
+    rowGroupCount: 64,
+    compressedBytes: 1_831_482_210,
+    uncompressedBytes: 5_902_116_003,
+    footerBytes: 116_420,
+    modifiedAt: "2026-07-20 12:04:18",
+    warnings: ["Bloom filters are not present in 12/12 leaf columns"],
+  },
+};
+
 function wave(index: number, base: number, spread: number) {
   return Math.round(base + Math.sin(index * 0.73) * spread + (index % 7) * spread * 0.11);
 }
@@ -169,7 +279,13 @@ export const mockRowGroups: RowGroup[] = Array.from({ length: 320 }, (_, ordinal
     totalByteSize: compressedBytes + 8_192,
     indexCoverage: ordinal % 17 === 0 ? 0.92 : 1,
     bloomCoverage: 0,
-    sortKey: "pickup_at ASC",
+    sortKey: ordinal % 4 === 0
+      ? "pickup_at ASC NULLS LAST"
+      : ordinal % 4 === 1
+        ? "pickup_at DESC NULLS FIRST"
+        : ordinal % 4 === 2
+          ? "pickup_at ASC NULLS FIRST"
+          : "pickup_at DESC NULLS LAST",
   };
 });
 
@@ -217,6 +333,203 @@ export function makeMockColumnChunks(rowGroup: number): ColumnChunk[] {
   });
 }
 
+export function makeMockParquetPages(
+  rowGroup: number,
+  column: number,
+): ParquetPage[] {
+  const chunk = makeMockColumnChunks(rowGroup)[column]
+    ?? makeMockColumnChunks(rowGroup)[0];
+  const group = mockRowGroups[rowGroup] ?? mockRowGroups[0];
+  const rowsPerPage = 64_000;
+  const dataPages = Math.max(1, Math.ceil(group.rows / rowsPerPage));
+  const dictionaryBytes = chunk.encodings.includes("RLE_DICTIONARY") ? 5_120 : 0;
+  const dictionary: ParquetPage[] = dictionaryBytes > 0
+    ? [{
+        rowGroup,
+        column,
+        ordinal: 0,
+        kind: "dictionary",
+        encoding: "PLAIN",
+        offset: Math.max(0, chunk.dataOffset - dictionaryBytes - 38),
+        headerBytes: 38,
+        compressedBytes: dictionaryBytes,
+        uncompressedBytes: dictionaryBytes * 2,
+        numValues: 4,
+        rowRangeSource: "unknown",
+        previewAvailable: false,
+        previewUnavailableReason: "A Dictionary Page stores encoding entries, not source rows.",
+      }]
+    : [];
+  const compressedPerPage = Math.max(1, Math.floor(chunk.compressedBytes / dataPages));
+  const uncompressedPerPage = Math.max(1, Math.floor(chunk.uncompressedBytes / dataPages));
+  return [
+    ...dictionary,
+    ...Array.from({ length: dataPages }, (_, dataPageOrdinal) => {
+      const firstRowIndex = dataPageOrdinal * rowsPerPage;
+      const rowCount = Math.min(rowsPerPage, group.rows - firstRowIndex);
+      const ordinal = dictionary.length + dataPageOrdinal;
+      return {
+        rowGroup,
+        column,
+        ordinal,
+        dataPageOrdinal,
+        kind: dataPageOrdinal % 3 === 2 ? "dataPageV2" as const : "dataPageV1" as const,
+        encoding: chunk.encodings.includes("RLE_DICTIONARY")
+          ? "RLE_DICTIONARY"
+          : "PLAIN",
+        offset: chunk.dataOffset + dataPageOrdinal * (compressedPerPage + 42),
+        headerBytes: 42,
+        compressedBytes: compressedPerPage,
+        uncompressedBytes: uncompressedPerPage,
+        numValues: rowCount + (chunk.path.includes("route") ? Math.floor(rowCount * 0.7) : 0),
+        numRows: dataPageOrdinal % 3 === 2 ? rowCount : undefined,
+        numNulls: chunk.nullCount
+          ? Math.floor(chunk.nullCount / dataPages)
+          : 0,
+        firstRowIndex,
+        rowCount,
+        rowRangeSource: "offsetIndex" as const,
+        previewAvailable: true,
+      };
+    }),
+  ];
+}
+
+export function makeMockParquetPreview(
+  scope: ParquetPreviewScope,
+  offset: number,
+  limit: number,
+  overview: FileOverview = mockOverview,
+): ParquetDataPreview {
+  if (scope.kind === "page") {
+    const page = makeMockParquetPages(scope.rowGroup, scope.column)
+      .find((item) => item.ordinal === scope.page);
+    if (!page?.previewAvailable || page.rowCount === undefined) {
+      return {
+        kind: "unavailable",
+        evidenceOrigin: "browserMock",
+        code: "pageHasNoLogicalRows",
+        message: page?.previewUnavailableReason
+          ?? "This mock Page cannot be mapped to logical rows.",
+        warnings: ["Browser preview uses illustrative Page evidence."],
+      };
+    }
+  }
+
+  const group = scope.kind === "rowGroup"
+    || scope.kind === "columnChunk"
+    || scope.kind === "page"
+    ? mockRowGroups[scope.rowGroup] ?? mockRowGroups[0]
+    : null;
+  const page = scope.kind === "page"
+    ? makeMockParquetPages(scope.rowGroup, scope.column)
+      .find((item) => item.ordinal === scope.page)
+    : null;
+  const total = page?.rowCount ?? group?.rows ?? overview.rowCount;
+  const start = Math.min(Math.max(0, offset), total);
+  const end = Math.min(total, start + Math.max(1, limit));
+  const allLeaves = flattenMockSchema(schema);
+  const selectedLeaves = scope.kind === "schemaField"
+    ? allLeaves.filter((leaf) => (
+        leaf.path === scope.fieldPath
+        || leaf.path.startsWith(`${scope.fieldPath}.`)
+      ))
+    : scope.kind === "columnChunk" || scope.kind === "page"
+      ? [allLeaves[scope.column] ?? allLeaves[0]]
+      : allLeaves.slice(0, 64);
+  if (selectedLeaves.length === 0) {
+    throw new Error(`Mock schema field path \`${scope.kind === "schemaField" ? scope.fieldPath : ""}\` does not exist`);
+  }
+  const columns = selectedLeaves.map((leaf) => ({
+    name: leaf.path,
+    type: leaf.field.logicalType,
+  }));
+  const baseRow = page?.firstRowIndex ?? 0;
+  const groupBase = scope.kind === "rowGroup"
+    || scope.kind === "columnChunk"
+    || scope.kind === "page"
+    ? scope.rowGroup * (mockRowGroups[scope.rowGroup]?.rows ?? 0)
+    : 0;
+  const rows = Array.from({ length: end - start }, (_, relative) => {
+    const row = groupBase + baseRow + start + relative;
+    return selectedLeaves.map((leaf) => mockPreviewValue(leaf.path, row));
+  });
+  const rowGroupOrdinals = scope.kind === "file" || scope.kind === "schemaField"
+    ? mockPreviewRowGroupOrdinals(start, rows.length, overview.rowGroupCount)
+    : Array.from({ length: rows.length }, () => scope.rowGroup);
+  const semantics = scope.kind === "columnChunk"
+    ? "columnValues" as const
+    : scope.kind === "page"
+      ? "pageRows" as const
+      : "logicalRows" as const;
+  return {
+    kind: "rows",
+    evidenceOrigin: "browserMock",
+    semantics,
+    offset: start,
+    limit: Math.max(1, limit),
+    total,
+    columns,
+    rows,
+    rowGroupOrdinals,
+    capturedLeafColumns: selectedLeaves.length,
+    totalLeafColumns: scope.kind === "file" || scope.kind === "rowGroup"
+      ? allLeaves.length
+      : selectedLeaves.length,
+    byteLimited: false,
+    rowRangeSource: page?.rowRangeSource,
+    warnings: ["Browser preview uses illustrative values, not a local Parquet read."],
+  };
+}
+
+function mockPreviewRowGroupOrdinals(
+  start: number,
+  count: number,
+  rowGroupCount: number,
+): number[] {
+  const end = start + count;
+  let cursor = 0;
+  const ordinals: number[] = [];
+  for (const group of mockRowGroups.slice(0, rowGroupCount)) {
+    const groupEnd = cursor + group.rows;
+    const overlap = Math.max(0, Math.min(end, groupEnd) - Math.max(start, cursor));
+    for (let index = 0; index < overlap; index += 1) ordinals.push(group.ordinal);
+    cursor = groupEnd;
+    if (cursor >= end) break;
+  }
+  if (ordinals.length !== count) {
+    throw new Error("Browser mock could not map preview rows to Row Groups");
+  }
+  return ordinals;
+}
+
+function flattenMockSchema(fields: SchemaField[], prefix = "") {
+  const leaves: Array<{ field: SchemaField; path: string }> = [];
+  for (const field of fields) {
+    const path = prefix ? `${prefix}.${field.name}` : field.name;
+    if (field.children?.length) {
+      leaves.push(...flattenMockSchema(field.children, path));
+    } else {
+      leaves.push({ field, path });
+    }
+  }
+  return leaves;
+}
+
+function mockPreviewValue(path: string, row: number): string | number | boolean | null {
+  if (path.includes("pickup_at") || path.includes("dropoff_at")) {
+    return `2025-01-${String(1 + (row % 28)).padStart(2, "0")}T${String(row % 24).padStart(2, "0")}:00:00Z`;
+  }
+  if (path.includes("borough")) return boroughs[row % boroughs.length];
+  if (path.includes("payment.type")) return ["card", "cash", "wallet", "corporate"][row % 4];
+  if (path.includes("route")) return `[local, ${row % 3 === 0 ? "express" : "bridge"}]`;
+  if (path.includes("distance")) return (0.4 + (row % 900) / 10).toFixed(1);
+  if (path.includes("amount") || path.includes("tip")) return (3.5 + (row % 500) / 8).toFixed(2);
+  if (path.includes("airport")) return row % 7 === 0;
+  if (path.includes("note") && row % 11 === 0) return null;
+  return row % 10_000;
+}
+
 function minFor(path: string, group: number) {
   if (path.includes("pickup_at")) return `2025-01-${String(1 + (group % 28)).padStart(2, "0")} 00:00:02Z`;
   if (path.includes("distance")) return "0.0";
@@ -256,7 +569,9 @@ const batches: ArrowBatchSummary[] = Array.from({ length: 12 }, (_, index) => ({
   layoutSignature: index % 5 === 0 ? "layout·dict-v2" : "layout·plain-v1",
 }));
 
-export const defaultSql = `SELECT
+export const defaultSql = defaultQueryForSchema(mockOverview.schema);
+
+const mockExecutedSql = `SELECT
   pickup_location.borough AS borough,
   date_trunc('day', pickup_at) AS pickup_day,
   count(*) AS trips,
@@ -268,17 +583,18 @@ WHERE pickup_at >= timestamp '2025-01-01'
 GROUP BY 1, 2
 ORDER BY trips DESC`;
 
-export const mockQueryResult: QueryResult = {
-  runId: "run · 01JQ4Q7B",
-  status: "completed",
-  durationMs: 1_842,
-  sql: defaultSql,
-  logicalPlan: `Sort: count(*) DESC NULLS FIRST
-  Projection: pickup_location.borough AS borough, date_trunc(Utf8(\"day\"), pickup_at) AS pickup_day, count(*) AS trips, avg(trip_distance) AS avg_distance, approx_percentile_cont(fare_amount, Float64(0.95)) AS fare_p95
-    Aggregate: groupBy=[[pickup_location.borough, date_trunc(Utf8(\"day\"), pickup_at)]], aggr=[[count(*), avg(trip_distance), approx_percentile_cont(fare_amount, Float64(0.95))]]
-      Filter: pickup_at >= TimestampMicrosecond(1735689600000000, Some(\"UTC\")) AND pickup_at < TimestampMicrosecond(1738368000000000, Some(\"UTC\"))
-        TableScan: data projection=[pickup_at, trip_distance, fare_amount, pickup_location.borough]`,
-  physicalPlan: `SortPreservingMergeExec: [trips@3 DESC], fetch=None
+const mockUnoptimizedLogicalPlan = `Sort: count(*) DESC NULLS FIRST
+  Aggregate: groupBy=[[pickup_location.borough, date_trunc(Utf8("day"), pickup_at)]], aggr=[[count(*), avg(trip_distance), approx_percentile_cont(fare_amount, Float64(0.95))]]
+    Filter: pickup_at >= TimestampMicrosecond(1735689600000000, Some("UTC")) AND pickup_at < TimestampMicrosecond(1738368000000000, Some("UTC"))
+      TableScan: data`;
+
+const mockLogicalPlan = `Sort: count(*) DESC NULLS FIRST
+  Projection: pickup_location.borough AS borough, date_trunc(Utf8("day"), pickup_at) AS pickup_day, count(*) AS trips, avg(trip_distance) AS avg_distance, approx_percentile_cont(fare_amount, Float64(0.95)) AS fare_p95
+    Aggregate: groupBy=[[pickup_location.borough, date_trunc(Utf8("day"), pickup_at)]], aggr=[[count(*), avg(trip_distance), approx_percentile_cont(fare_amount, Float64(0.95))]]
+      Filter: pickup_at >= TimestampMicrosecond(1735689600000000, Some("UTC")) AND pickup_at < TimestampMicrosecond(1738368000000000, Some("UTC"))
+        TableScan: data projection=[pickup_at, trip_distance, fare_amount, pickup_location.borough]`;
+
+const mockPhysicalPlan = `SortPreservingMergeExec: [trips@3 DESC], fetch=None
   SortExec: expr=[trips@3 DESC], preserve_partitioning=true
     ProjectionExec: expr=[borough@0, pickup_day@1, count(*)@2 AS trips, avg(trip_distance)@3 AS avg_distance, approx_percentile_cont(fare_amount)@4 AS fare_p95]
       AggregateExec: mode=FinalPartitioned, gby=[borough@0, pickup_day@1]
@@ -286,8 +602,9 @@ export const mockQueryResult: QueryResult = {
           RepartitionExec: partitioning=Hash([borough@0, pickup_day@1], 8), input_partitions=8
             AggregateExec: mode=Partial, gby=[borough@3, date_trunc(day, pickup_at@0)]
               FilterExec: pickup_at@0 >= 1735689600000000 AND pickup_at@0 < 1738368000000000
-                DataSourceExec: file_groups={8 groups: 320 files}, projection=[pickup_at, trip_distance, fare_amount, pickup_location.borough], file_type=parquet`,
-  metricsPlan: `SortPreservingMergeExec  output_rows=1,200  elapsed_compute=3.8ms
+                DataSourceExec: file_groups={8 groups: 320 files}, projection=[pickup_at, trip_distance, fare_amount, pickup_location.borough], file_type=parquet`;
+
+const mockMetricsPlan = `SortPreservingMergeExec  output_rows=1,200  elapsed_compute=3.8ms
   SortExec                 output_rows=1,200  spill_count=0  elapsed_compute=12.4ms
     ProjectionExec         output_rows=1,200  elapsed_compute=0.6ms
       AggregateExec        output_rows=1,200  peak_mem=6.4MiB  elapsed_compute=89.2ms
@@ -295,7 +612,152 @@ export const mockQueryResult: QueryResult = {
           RepartitionExec  output_rows=38,104  send_time=18.7ms
             AggregateExec  output_rows=38,104  peak_mem=42.8MiB  elapsed_compute=228.1ms
               FilterExec   input_rows=128,420,916  output_rows=128,420,916  elapsed_compute=76.3ms
-                DataSourceExec output_rows=128,420,916  bytes_scanned=9.14GiB  row_groups_pruned=0/320  elapsed_compute=1.37s`,
+                DataSourceExec output_rows=128,420,916  bytes_scanned=9.14GiB  row_groups_pruned=0/320  elapsed_compute=1.37s`;
+
+type MockPlanNode = Omit<PlanProjectionNode, "id">;
+
+const logicalNodes: MockPlanNode[] = [
+  { nativeKind: "Sort", nativeLabel: "Sort · count(*) DESC", attributes: [{ name: "nulls", value: "FIRST" }], metrics: [] },
+  { nativeKind: "Projection", nativeLabel: "Projection · five result expressions", attributes: [{ name: "expressions", value: "5" }], metrics: [] },
+  { nativeKind: "Aggregate", nativeLabel: "Aggregate · borough, pickup_day", attributes: [{ name: "groups", value: "2" }], metrics: [] },
+  { nativeKind: "Filter", nativeLabel: "Filter · January 2025", attributes: [{ name: "predicate", value: "pickup_at >= 2025-01-01 AND pickup_at < 2025-02-01" }], metrics: [] },
+  { nativeKind: "TableScan", nativeLabel: "TableScan · data", attributes: [{ name: "projection", value: "pickup_at, trip_distance, fare_amount, pickup_location.borough" }], metrics: [] },
+];
+
+const physicalNodeKinds = [
+  "SortPreservingMergeExec",
+  "SortExec",
+  "ProjectionExec",
+  "AggregateExec",
+  "CoalesceBatchesExec",
+  "RepartitionExec",
+  "AggregateExec",
+  "FilterExec",
+  "DataSourceExec",
+] as const;
+
+const elapsedNanoseconds = [3_800_000, 12_400_000, 600_000, 89_200_000, 5_200_000, 18_700_000, 228_100_000, 76_300_000, 1_370_000_000];
+const outputRows = [1_200, 1_200, 1_200, 1_200, 38_104, 38_104, 38_104, 128_420_916, 128_420_916];
+const mockOutputSchema = `root
+ |-- borough: utf8 (nullable = true)
+ |-- pickup_day: timestamp[μs, tz=UTC] (nullable = true)
+ |-- trips: int64 (nullable = false)
+ |-- avg_distance: float64 (nullable = true)
+ |-- fare_p95: float64 (nullable = true)`;
+
+function physicalNodes(withMetrics: boolean): MockPlanNode[] {
+  return physicalNodeKinds.map((nativeKind, index) => ({
+    nativeKind,
+    nativeLabel: index === 8 ? `${nativeKind} · data` : nativeKind,
+    attributes: [
+      { name: "inputCount", value: index === 8 ? "0" : "1" },
+      { name: "outputFieldCount", value: "5" },
+      { name: "outputSchema", value: mockOutputSchema },
+      ...(index === 8
+        ? [{ name: "file_type", value: "parquet" }, { name: "file_groups", value: "8 groups · 320 files" }]
+        : []),
+    ],
+    metrics: withMetrics
+      ? [
+          { name: index === 5 ? "repartition_time" : "elapsed_compute", value: String(elapsedNanoseconds[index]), unit: "nanoseconds", mode: "actual", scope: "operator", aggregation: "engineDefined", labels: [] },
+          { name: "output_rows", value: String(outputRows[index]), unit: "rows", mode: "actual", scope: "operator", aggregation: "engineDefined", labels: [] },
+          ...(index === 8
+            ? [{ name: "bytes_scanned", value: "9814000000", unit: "bytes" as const, mode: "actual" as const, scope: "operator" as const, aggregation: "engineDefined" as const, labels: [] }]
+            : []),
+        ]
+      : [],
+  }));
+}
+
+function mockPlanArtifact({
+  artifactId,
+  nativeId,
+  nativeName,
+  order,
+  family,
+  raw,
+  nodes,
+  executionBinding = "planOnly",
+}: {
+  artifactId: string;
+  nativeId: string;
+  nativeName: string;
+  order: number;
+  family: "logical" | "physical" | "runtime";
+  raw: string;
+  nodes: MockPlanNode[];
+  executionBinding?: "planOnly" | "sameExecutionInstance";
+}): PlanArtifact {
+  const projectedNodes = nodes.map((node, index) => ({ ...node, id: `${artifactId}/node/${index}` }));
+  const bytes = new TextEncoder().encode(raw).byteLength;
+  return {
+    artifactId,
+    phase: { nativeId, nativeName, order, family },
+    executionBinding,
+    availability: "available",
+    raw: {
+      mediaType: "text/plain",
+      text: raw,
+      authoritative: true,
+      completeness: "complete",
+      originalBytes: bytes,
+      capturedBytes: bytes,
+    },
+    projections: [{
+      schema: { name: "prisena.operator-graph", version: 1 },
+      derivedFrom: artifactId,
+      completeness: "complete",
+      roots: projectedNodes.length > 0 ? [projectedNodes[0].id] : [],
+      nodes: projectedNodes,
+      edges: projectedNodes.slice(1).map((node, index) => ({
+        source: projectedNodes[index].id,
+        target: node.id,
+        kind: "input",
+      })),
+      warnings: [],
+    }],
+    warnings: [],
+  };
+}
+
+const mockPlanEvidence: PlanEvidence = {
+  schemaVersion: 1,
+  origin: "browserMock",
+  contract: "structured",
+  producer: { namespace: "datafusion", engineVersion: "54.1.0" },
+  limits: {
+    maxArtifacts: 4,
+    maxRawBytes: 1_048_576,
+    maxNodes: 2_048,
+    maxEdges: 4_096,
+    maxNodeKindBytes: 256,
+    maxNodeLabelBytes: 4_096,
+    maxAttributesPerNode: 16,
+    maxAttributeNameBytes: 128,
+    maxAttributeValueBytes: 4_096,
+    maxMetricsPerNode: 64,
+    maxMetricNameBytes: 256,
+    maxMetricValueBytes: 512,
+    maxMetricLabels: 16,
+    maxMetricLabelNameBytes: 128,
+    maxMetricLabelValueBytes: 512,
+    maxWarningsPerScope: 16,
+  },
+  artifacts: [
+    mockPlanArtifact({ artifactId: "mock.logical.unoptimized", nativeId: "logical.unoptimized", nativeName: "Unoptimized logical", order: 0, family: "logical", raw: mockUnoptimizedLogicalPlan, nodes: logicalNodes.filter((node) => node.nativeKind !== "Projection") }),
+    mockPlanArtifact({ artifactId: "mock.logical.optimized", nativeId: "logical.optimized", nativeName: "Optimized logical", order: 1, family: "logical", raw: mockLogicalPlan, nodes: logicalNodes }),
+    mockPlanArtifact({ artifactId: "mock.physical.planned", nativeId: "physical.planned", nativeName: "Physical planned", order: 2, family: "physical", raw: mockPhysicalPlan, nodes: physicalNodes(false) }),
+    mockPlanArtifact({ artifactId: "mock.physical.executed", nativeId: "physical.executed", nativeName: "Physical executed", order: 3, family: "runtime", raw: mockMetricsPlan, nodes: physicalNodes(true), executionBinding: "sameExecutionInstance" }),
+  ],
+  warnings: [],
+};
+
+export const mockQueryResult: QueryResult = {
+  runId: "run · 01JQ4Q7B",
+  status: "completed",
+  durationMs: 1_842,
+  sql: mockExecutedSql,
+  planEvidence: mockPlanEvidence,
   columns: [
     { name: "borough", type: "Utf8" },
     { name: "pickup_day", type: "Timestamp(μs, UTC)" },
@@ -310,5 +772,8 @@ export const mockQueryResult: QueryResult = {
 };
 
 export function mockDelay<T>(value: T, milliseconds = 220): Promise<T> {
-  return new Promise((resolve) => window.setTimeout(() => resolve(value), milliseconds));
+  return new Promise((resolve) => globalThis.setTimeout(
+    () => resolve(value),
+    milliseconds,
+  ));
 }
