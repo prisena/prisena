@@ -8,6 +8,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { useI18n } from "../../i18n";
+import { useObservedSize } from "../../shared/useObservedSize";
 import type { PlanProjection } from "../../types";
 import {
   createMetricProfileModel,
@@ -51,9 +52,11 @@ export function MetricProfileView({
   } | null>(null);
   const [activeObservationId, setActiveObservationId] = useState<string | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
-  const [viewportHeight, setViewportHeight] = useState(240);
   const metricSearchRef = useRef<HTMLInputElement | null>(null);
   const observationListRef = useRef<HTMLDivElement | null>(null);
+  const viewportHeight = useObservedSize(observationListRef, {
+    fallback: { width: 0, height: 240 },
+  }).height;
   const scrollFrameRef = useRef<number | null>(null);
   const pendingScrollTopRef = useRef(0);
   const revealSelectionKeyRef = useRef("");
@@ -63,16 +66,6 @@ export function MetricProfileView({
       setMetricId(profile.metricKeys[0]?.id ?? "");
     }
   }, [metricId, profile]);
-
-  useEffect(() => {
-    const list = observationListRef.current;
-    if (!list) return;
-    const updateHeight = () => setViewportHeight(list.clientHeight);
-    updateHeight();
-    const observer = new ResizeObserver(updateHeight);
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, []);
 
   useEffect(() => () => {
     if (scrollFrameRef.current !== null) cancelAnimationFrame(scrollFrameRef.current);

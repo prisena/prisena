@@ -17,24 +17,36 @@ import type {
 } from "../src/types";
 import {
   createInspectorWorkspaceState,
-  findSessionPaneId,
-  findWorkspaceActivationSession,
-  getLeafPaneIds,
-  getPaneState,
-  getSessionState,
   inspectorWorkspaceReducer,
+  type InspectorWorkspaceAction,
+} from "../src/workbench/workspaceReducer";
+import {
   normalizeInspectionRoute,
+  routeForLatestRevision,
+} from "../src/workbench/inspectionRoute";
+import {
+  getLeafPaneIds,
+  splitPaneNode,
+} from "../src/workbench/layoutTree";
+import {
   parquetPageCollectionKey,
   parquetPreviewScopeKey,
+} from "../src/workbench/previewScope";
+import {
+  findSessionPaneId,
+  findWorkspaceActivationSession,
+  getTabState,
+  getPaneState,
+  getSessionState,
   projectSessionState,
   projectWorkspaceRootBindings,
   resolveWorkspaceEntryPlacement,
-  routeForLatestRevision,
-  splitPaneNode,
-  type InspectionSessionSeed,
-  type InspectorWorkspaceAction,
-  type InspectorWorkspaceState,
-} from "../src/workbench/inspectorWorkspaceState";
+  sessionTabReferenceCount,
+} from "../src/workbench/workspaceSelectors";
+import type {
+  InspectionSessionSeed,
+  InspectorWorkspaceState,
+} from "../src/workbench/workspaceState";
 
 const firstChunks = makeMockColumnChunks(0);
 const firstColumnPage: ColumnChunkPage = {
@@ -60,7 +72,7 @@ describe("Inspector Workspace state", () => {
     expect(draft).not.toContain("SELECT *");
   });
 
-  test("opens every file read as a distinct Session Tab, even for one revision", () => {
+  test("opens every file read as a distinct Session and File Tab, even for one revision", () => {
     let state = createInspectorWorkspaceState();
     state = reduce(
       state,
@@ -81,6 +93,126 @@ describe("Inspector Workspace state", () => {
     );
   });
 
+  test("navigates every file structure depth inside the same File Tab", () => {
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      {
+        type: "tab/navigate",
+        sourceTabId: "session-a",
+        route: { root: "file", file: { page: "schema" } },
+      },
+    );
+    expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
+    expect(getTabState(state, "session-a")?.route).toEqual({
+      root: "file",
+      file: { page: "schema" },
+    });
+    state = reduce(
+      state,
+      {
+        type: "tab/navigate",
+        sourceTabId: "session-a",
+        route: { root: "file", file: { page: "row-group", rowGroup: 0 } },
+      },
+      {
+        type: "tab/navigate",
+        sourceTabId: "session-a",
+        route: {
+          root: "file",
+          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+        },
+      },
+      {
+        type: "tab/navigate",
+        sourceTabId: "session-a",
+        route: {
+          root: "file",
+          file: { page: "page", rowGroup: 0, column: 0, parquetPage: 2 },
+        },
+      },
+    );
+    expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
+    expect(getTabState(state, "session-a")?.route).toEqual({
+      root: "file",
+      file: { page: "page", rowGroup: 0, column: 0, parquetPage: 2 },
+    });
+    expect(sessionTabReferenceCount(state, "session-a")).toBe(1);
+    expect(state.nextTabOrdinal).toBe(1);
+  });
+
+  test("switches File and Query routes without duplicating the File Tab", () => {
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      {
+        type: "tab/navigate",
+        sourceTabId: "session-a",
+        route: { root: "file", file: { page: "schema" } },
+      },
+      {
+        type: "tab/navigate",
+        sourceTabId: "session-a",
+        route: { root: "query" },
+      },
+    );
+    expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
+    expect(getTabState(state, "session-a")?.route).toEqual({ root: "query" });
+
+    state = reduce(state, {
+      type: "tab/navigate",
+      sourceTabId: "session-a",
+      route: { root: "file", file: { page: "schema" } },
+    });
+    expect(getPaneState(state, "pane-1")?.activeTabId).toBe("session-a");
+    expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
+  });
+
+  test("releases a Session only after its File and Run Tabs both close", () => {
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      { type: "run/started", sessionId: "session-a", tabId: "session-a" },
+      {
+        type: "run/succeeded",
+        sessionId: "session-a",
+        tabId: "session-a",
+        query: run("run-a"),
+      },
+      { type: "tab/close", tabId: "session-a" },
+    );
+    expect(getSessionState(state, "session-a")).not.toBeNull();
+    expect(getTabState(state, "run-tab-1")).not.toBeNull();
+
+    state = reduce(state, { type: "tab/close", tabId: "run-tab-1" });
+    expect(getSessionState(state, "session-a")).toBeNull();
+    expect(sessionTabReferenceCount(state, "session-a")).toBe(0);
+  });
+
+  test("moves a Run Tab without cloning its Session", () => {
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      opened(seed("session-b", "2026-08-01T10:01:00Z")),
+      { type: "run/started", sessionId: "session-a", tabId: "session-a" },
+      {
+        type: "run/succeeded",
+        sessionId: "session-a",
+        tabId: "session-a",
+        query: run("run-a"),
+      },
+    );
+    const sessionBeforeMove = getSessionState(state, "session-a");
+    state = reduce(state, {
+      type: "tab/move-to-new-column",
+      tabId: "run-tab-1",
+    });
+    expect(findSessionPaneId(state, "session-a")).toBe("pane-1");
+    expect(getPaneState(state, "pane-2")?.tabIds).toEqual(["run-tab-1"]);
+    expect(getSessionState(state, "session-a")).toBe(sessionBeforeMove);
+    expect(Object.keys(state.sessions)).toHaveLength(2);
+  });
+
   test("opens Latest Revision independently, copying draft and a valid route but not Run or metadata", () => {
     const sourceRoute: InspectionRoute = {
       root: "file",
@@ -92,7 +224,7 @@ describe("Inspector Workspace state", () => {
         latestRun: run("run-old"),
         metadata: metadata(),
       })),
-      { type: "session/navigate", sessionId: "session-old", route: sourceRoute },
+      { type: "tab/navigate", sourceTabId: "session-old", route: sourceRoute },
       {
         type: "session/set-query-draft",
         sessionId: "session-old",
@@ -112,7 +244,10 @@ describe("Inspector Workspace state", () => {
     expect(oldSession?.latestRun?.runId).toBe("run-old");
     expect(newSession?.latestRun).toBeNull();
     expect(newSession?.queryDraft).toBe("SELECT count(*) FROM data");
-    expect(newSession?.route).toEqual({ root: "file", file: { page: "row-groups" } });
+    expect(getTabState(state, "session-new")?.route).toEqual({
+      root: "file",
+      file: { page: "row-groups" },
+    });
     expect(newSession?.metadata.rowGroups).toEqual([]);
     expect(newSession?.scrollByRoute).toEqual({});
     expect(findSessionPaneId(state, "session-old")).toBe("pane-1");
@@ -252,7 +387,7 @@ describe("Inspector Workspace state", () => {
 
     state = reduce(
       state,
-      { type: "tab/close", sessionId: "session-a" },
+      { type: "tab/close", tabId: "session-a" },
       { type: "metadata/row-groups-loaded", sessionId: "session-a", page },
     );
     expect(getSessionState(state, "session-a")).toBeNull();
@@ -297,8 +432,8 @@ describe("Inspector Workspace state", () => {
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       opened(seed("session-b", "2026-08-01T10:01:00Z")),
       {
-        type: "session/navigate",
-        sessionId: "session-a",
+        type: "tab/navigate",
+        sourceTabId: "session-a",
         route: {
           root: "file",
           file: { page: "column-chunk", rowGroup: 0, column: 0 },
@@ -307,6 +442,10 @@ describe("Inspector Workspace state", () => {
       {
         type: "metadata/pages-started",
         sessionId: "session-a",
+        route: {
+          root: "file",
+          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+        },
         requestId: "pages-a",
         rowGroup: 0,
         column: 0,
@@ -321,12 +460,14 @@ describe("Inspector Workspace state", () => {
       {
         type: "preview/started",
         sessionId: "session-a",
+        tabId: "session-a",
         requestId,
         scopeKey,
       },
       {
         type: "preview/loaded",
         sessionId: "session-a",
+        tabId: "session-a",
         requestId,
         scopeKey,
         data: preview,
@@ -336,12 +477,12 @@ describe("Inspector Workspace state", () => {
     expect(getSessionState(state, "session-a")?.metadata.pages[
       parquetPageCollectionKey(0, 0)
     ]?.items).toEqual(items);
-    expect(getSessionState(state, "session-a")?.preview?.data).toEqual(preview);
+    expect(getTabState(state, "session-a")?.preview?.data).toEqual(preview);
     expect(getSessionState(state, "session-b")?.metadata.pages).toEqual({});
-    expect(getSessionState(state, "session-b")?.preview).toBeNull();
+    expect(getTabState(state, "session-b")?.preview).toBeNull();
   });
 
-  test("finishes a Page request after navigation without retaining stale evidence", () => {
+  test("drops Page request evidence after the File Tab navigates away", () => {
     const items = makeMockParquetPages(0, 0);
     const page = {
       rowGroup: 0,
@@ -356,8 +497,8 @@ describe("Inspector Workspace state", () => {
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       {
-        type: "session/navigate",
-        sessionId: "session-a",
+        type: "tab/navigate",
+        sourceTabId: "session-a",
         route: {
           root: "file",
           file: { page: "column-chunk", rowGroup: 0, column: 0 },
@@ -366,14 +507,18 @@ describe("Inspector Workspace state", () => {
       {
         type: "metadata/pages-started",
         sessionId: "session-a",
+        route: {
+          root: "file",
+          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+        },
         requestId: "pages-late",
         rowGroup: 0,
         column: 0,
         offset: 0,
       },
       {
-        type: "session/navigate",
-        sessionId: "session-a",
+        type: "tab/navigate",
+        sourceTabId: "session-a",
         route: { root: "file", file: { page: "schema" } },
       },
       {
@@ -386,7 +531,9 @@ describe("Inspector Workspace state", () => {
 
     expect(getSessionState(state, "session-a")?.busy).toBeNull();
     expect(getSessionState(state, "session-a")?.pageRequest).toBeNull();
-    expect(getSessionState(state, "session-a")?.metadata.pages).toEqual({});
+    expect(getSessionState(state, "session-a")?.metadata.pages[
+      parquetPageCollectionKey(0, 0)
+    ]).toBeUndefined();
   });
 
   test("keeps only the newest Page request completion for a Session", () => {
@@ -414,8 +561,8 @@ describe("Inspector Workspace state", () => {
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       {
-        type: "session/navigate",
-        sessionId: "session-a",
+        type: "tab/navigate",
+        sourceTabId: "session-a",
         route: {
           root: "file",
           file: { page: "column-chunk", rowGroup: 0, column: 1 },
@@ -424,6 +571,10 @@ describe("Inspector Workspace state", () => {
       {
         type: "metadata/pages-started",
         sessionId: "session-a",
+        route: {
+          root: "file",
+          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+        },
         requestId: "pages-old",
         rowGroup: 0,
         column: 0,
@@ -432,6 +583,10 @@ describe("Inspector Workspace state", () => {
       {
         type: "metadata/pages-started",
         sessionId: "session-a",
+        route: {
+          root: "file",
+          file: { page: "column-chunk", rowGroup: 0, column: 1 },
+        },
         requestId: "pages-new",
         rowGroup: 0,
         column: 1,
@@ -467,8 +622,8 @@ describe("Inspector Workspace state", () => {
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       {
-        type: "session/navigate",
-        sessionId: "session-a",
+        type: "tab/navigate",
+        sourceTabId: "session-a",
         route: {
           root: "file",
           file: { page: "column-chunk", rowGroup: 0, column: 1 },
@@ -477,6 +632,10 @@ describe("Inspector Workspace state", () => {
       {
         type: "metadata/pages-started",
         sessionId: "session-a",
+        route: {
+          root: "file",
+          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+        },
         requestId: "pages-old",
         rowGroup: 0,
         column: 0,
@@ -485,6 +644,10 @@ describe("Inspector Workspace state", () => {
       {
         type: "metadata/pages-started",
         sessionId: "session-a",
+        route: {
+          root: "file",
+          file: { page: "column-chunk", rowGroup: 0, column: 1 },
+        },
         requestId: "pages-new",
         rowGroup: 0,
         column: 1,
@@ -511,7 +674,7 @@ describe("Inspector Workspace state", () => {
     expect(getSessionState(state, "session-a")?.error).toBe("current failure");
   });
 
-  test("drops an inline preview when navigation changes and ignores its late result", () => {
+  test("clears route-local preview and ignores its late completion after navigation", () => {
     const scopeKey = parquetPreviewScopeKey({ kind: "file" });
     const requestId = "preview-late";
     const latePreview = {
@@ -527,28 +690,30 @@ describe("Inspector Workspace state", () => {
       {
         type: "preview/started",
         sessionId: "session-a",
+        tabId: "session-a",
         requestId,
         scopeKey,
       },
       {
-        type: "session/navigate",
-        sessionId: "session-a",
-        route: { root: "file", file: { page: "schema" } },
+        type: "tab/navigate",
+        sourceTabId: "session-a",
+        route: { root: "file", file: { page: "row-group", rowGroup: 0 } },
       },
       {
         type: "preview/loaded",
         sessionId: "session-a",
+        tabId: "session-a",
         requestId,
         scopeKey,
         data: latePreview,
       },
     );
 
-    expect(getSessionState(state, "session-a")?.route).toEqual({
+    expect(getTabState(state, "session-a")?.route).toEqual({
       root: "file",
-      file: { page: "schema" },
+      file: { page: "row-group", rowGroup: 0 },
     });
-    expect(getSessionState(state, "session-a")?.preview).toBeNull();
+    expect(getTabState(state, "session-a")?.preview).toBeNull();
     expect(getSessionState(state, "session-a")?.busy).toBeNull();
   });
 
@@ -576,12 +741,14 @@ describe("Inspector Workspace state", () => {
       {
         type: "preview/started",
         sessionId: "session-a",
+        tabId: "session-a",
         requestId: "preview-current",
         scopeKey,
       },
       {
         type: "preview/loaded",
         sessionId: "session-a",
+        tabId: "session-a",
         requestId: "preview-current",
         scopeKey,
         data: preview,
@@ -589,7 +756,7 @@ describe("Inspector Workspace state", () => {
     );
 
     expect(getSessionState(state, "session-a")?.latestRun).toBe(latestRun);
-    expect(getSessionState(state, "session-a")?.route).toEqual({
+    expect(getTabState(state, "session-a")?.route).toEqual({
       root: "file",
       file: { page: "overview" },
     });
@@ -604,34 +771,121 @@ describe("Inspector Workspace state", () => {
       opened(seed("session-b", "2026-08-01T10:01:00Z", {
         latestRun: run("run-b"),
       })),
-      { type: "run/started", sessionId: "session-a" },
-      { type: "run/succeeded", sessionId: "session-a", query: run("run-a-new") },
+      {
+        type: "tab/navigate",
+        sourceTabId: "session-a",
+        route: { root: "query" },
+      },
+      { type: "run/started", sessionId: "session-a", tabId: "session-a" },
+      {
+        type: "run/succeeded",
+        sessionId: "session-a",
+        tabId: "session-a",
+        query: run("run-a-new"),
+      },
     );
 
     expect(getSessionState(state, "session-a")?.latestRun?.runId).toBe("run-a-new");
-    expect(getSessionState(state, "session-a")?.route).toEqual({
+    expect(getTabState(state, "session-a")?.route).toEqual({ root: "query" });
+    expect(getTabState(state, "run-tab-1")?.route).toEqual({
       root: "run",
       page: "summary",
     });
+    expect(getTabState(state, "run-tab-1")?.kind).toBe("run");
+    expect(projectSessionState(state, "run-tab-1")?.data.query?.runId).toBe(
+      "run-a-new",
+    );
     expect(getSessionState(state, "session-b")?.latestRun?.runId).toBe("run-b");
     expect(state.runningSessionId).toBeNull();
 
     state = reduce(
       state,
-      { type: "run/started", sessionId: "session-a" },
-      { type: "run/failed", sessionId: "session-a", error: "SQL planning failed" },
+      {
+        type: "tab/navigate",
+        sourceTabId: "session-a",
+        route: { root: "query" },
+      },
+      { type: "run/started", sessionId: "session-a", tabId: "session-a" },
+      {
+        type: "run/succeeded",
+        sessionId: "session-a",
+        tabId: "session-a",
+        query: run("run-a-without-summary"),
+      },
     );
-    expect(getSessionState(state, "session-a")?.latestRun?.runId).toBe("run-a-new");
-    expect(getSessionState(state, "session-a")?.route).toEqual({ root: "query" });
+    expect(getSessionState(state, "session-a")?.latestRun?.runId).toBe(
+      "run-a-without-summary",
+    );
+    expect(getPaneState(state, "pane-1")?.activeTabId).toBe("run-tab-2");
+    expect(getPaneState(state, "pane-1")?.tabIds).toEqual([
+      "session-a",
+      "session-b",
+      "run-tab-1",
+      "run-tab-2",
+    ]);
+    expect(projectSessionState(state, "run-tab-1")?.data.query?.runId).toBe(
+      "run-a-new",
+    );
+    expect(projectSessionState(state, "run-tab-2")?.data.query?.runId).toBe(
+      "run-a-without-summary",
+    );
+
+    state = reduce(
+      state,
+      {
+        type: "tab/navigate",
+        sourceTabId: "run-tab-1",
+        route: { root: "run", page: "plans" },
+      },
+      {
+        type: "tab/navigate",
+        sourceTabId: "session-a",
+        route: { root: "run", page: "results" },
+      },
+    );
+    expect(getTabState(state, "run-tab-1")?.route).toEqual({
+      root: "run",
+      page: "plans",
+    });
+    expect(getTabState(state, "run-tab-2")?.route).toEqual({
+      root: "run",
+      page: "summary",
+    });
+    expect(getPaneState(state, "pane-1")?.tabIds).toHaveLength(4);
+    expect(getPaneState(state, "pane-1")?.activeTabId).toBe("run-tab-1");
+
+    state = reduce(
+      state,
+      { type: "run/started", sessionId: "session-a", tabId: "session-a" },
+      {
+        type: "run/failed",
+        sessionId: "session-a",
+        tabId: "session-a",
+        error: "SQL planning failed",
+      },
+    );
+    expect(getSessionState(state, "session-a")?.latestRun?.runId).toBe(
+      "run-a-without-summary",
+    );
     expect(getSessionState(state, "session-a")?.error).toBe("SQL planning failed");
+    expect(getSessionState(state, "session-a")?.errorCategory).toBe("query");
+    expect(projectSessionState(state, "session-a")?.tab.hasError).toBe(true);
+
+    state = reduce(state, {
+      type: "session/dismiss-error",
+      sessionId: "session-a",
+    });
+    expect(getSessionState(state, "session-a")?.error).toBeNull();
+    expect(getSessionState(state, "session-a")?.errorCategory).toBeNull();
+    expect(projectSessionState(state, "session-a")?.tab.hasError).toBe(false);
   });
 
   test("keeps a running Session open until its query reaches a terminal state", () => {
     let state = reduce(
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
-      { type: "run/started", sessionId: "session-a" },
-      { type: "tab/close", sessionId: "session-a" },
+      { type: "run/started", sessionId: "session-a", tabId: "session-a" },
+      { type: "tab/close", tabId: "session-a" },
     );
 
     expect(getSessionState(state, "session-a")).not.toBeNull();
@@ -639,9 +893,21 @@ describe("Inspector Workspace state", () => {
 
     state = reduce(
       state,
-      { type: "run/succeeded", sessionId: "session-a", query: run("run-a") },
-      { type: "tab/close", sessionId: "session-a" },
+      {
+        type: "run/succeeded",
+        sessionId: "session-a",
+        tabId: "session-a",
+        query: run("run-a"),
+      },
+      { type: "tab/close", tabId: "session-a" },
     );
+    expect(getSessionState(state, "session-a")).not.toBeNull();
+    expect(getTabState(state, "run-tab-1")?.route).toEqual({
+      root: "run",
+      page: "summary",
+    });
+
+    state = reduce(state, { type: "tab/close", tabId: "run-tab-1" });
     expect(getSessionState(state, "session-a")).toBeNull();
     expect(state.runningSessionId).toBeNull();
   });
@@ -653,7 +919,7 @@ describe("Inspector Workspace state", () => {
       opened(seed("session-b", "2026-08-01T10:01:00Z", {
         latestRun: run("run-b"),
       })),
-      { type: "tab/move-to-new-column", sessionId: "session-b" },
+      { type: "tab/move-to-new-column", tabId: "session-b" },
     );
     const before = getSessionState(state, "session-b");
     const targetPaneId = findSessionPaneId(state, "session-b");
@@ -662,7 +928,7 @@ describe("Inspector Workspace state", () => {
 
     state = reduce(state, {
       type: "tab/move",
-      sessionId: "session-b",
+      tabId: "session-b",
       targetPaneId: "pane-1",
       targetIndex: 0,
     });
@@ -678,13 +944,13 @@ describe("Inspector Workspace state", () => {
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       opened(seed("session-b", "2026-08-01T10:01:00Z")),
-      { type: "tab/move-to-new-column", sessionId: "session-b" },
-      { type: "tab/close", sessionId: "session-a" },
+      { type: "tab/move-to-new-column", tabId: "session-b" },
+      { type: "tab/close", tabId: "session-a" },
     );
     expect(state.layout).toEqual({ kind: "pane", paneId: "pane-2" });
     expect(Object.keys(state.panes)).toEqual(["pane-2"]);
 
-    state = reduce(state, { type: "tab/close", sessionId: "session-b" });
+    state = reduce(state, { type: "tab/close", tabId: "session-b" });
     expect(state.layout).toEqual({ kind: "pane", paneId: "pane-2" });
     expect(getPaneState(state, "pane-2")?.tabIds).toEqual([]);
     expect(getPaneState(state, "pane-2")?.activeTabId).toBeNull();
@@ -696,8 +962,8 @@ describe("Inspector Workspace state", () => {
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       opened(seed("session-b", "2026-08-01T10:01:00Z")),
       opened(seed("session-c", "2026-08-01T10:02:00Z")),
-      { type: "tab/move-to-new-column", sessionId: "session-b" },
-      { type: "tab/move-to-new-column", sessionId: "session-c" },
+      { type: "tab/move-to-new-column", tabId: "session-b" },
+      { type: "tab/move-to-new-column", tabId: "session-c" },
     );
     expect(getLeafPaneIds(state.layout)).toHaveLength(2);
     expect(findSessionPaneId(state, "session-c")).toBe("pane-1");
@@ -719,7 +985,7 @@ describe("Inspector Workspace state", () => {
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       opened(seed("session-b", "2026-08-01T10:01:00Z")),
-      { type: "tab/move-to-new-column", sessionId: "session-b" },
+      { type: "tab/move-to-new-column", tabId: "session-b" },
     );
     const splitId = state.layout.kind === "split" ? state.layout.id : "missing";
     state = reduce(
@@ -743,7 +1009,7 @@ describe("Inspector Workspace state", () => {
 
     expect(projectedA?.data.overview?.sessionId).toBe("session-a");
     expect(projectedA?.tab.fileSize).toBe(mockOverview.fileSize);
-    expect(projectedA?.data.query?.runId).toBe("run-a");
+    expect(projectedA?.data.query).toBeNull();
     expect(projectedA?.data.rowGroups).toHaveLength(mockRowGroups.slice(0, 100).length);
     expect(projectedB?.data.overview?.sessionId).toBe("session-b");
     expect(projectedB?.data.query).toBeNull();
@@ -822,7 +1088,7 @@ describe("Inspector Workspace state", () => {
     expect(entries?.nextCursor).toBeUndefined();
   });
 
-  test("removing a Workspace Root rejects late pages without closing Tabs", () => {
+  test("removing a Workspace Root rejects late pages without closing open Tabs", () => {
     let state = reduce(
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
@@ -903,7 +1169,7 @@ describe("Inspector Workspace state", () => {
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       opened(seed("session-b", "2026-08-01T10:01:00Z")),
       opened(seed("session-c", "2026-08-01T10:02:00Z")),
-      { type: "tab/move-to-new-column", sessionId: "session-b" },
+      { type: "tab/move-to-new-column", tabId: "session-b" },
     );
     const revision = mockOverview.sourceRevision;
 
@@ -912,14 +1178,22 @@ describe("Inspector Workspace state", () => {
       ["session-c", "session-b", "session-a"],
       revision,
       "pane-2",
-    )).toEqual({ paneId: "pane-2", sessionId: "session-b" });
+    )).toEqual({
+      paneId: "pane-2",
+      tabId: "session-b",
+      sessionId: "session-b",
+    });
     expect(findWorkspaceActivationSession(
       state,
       ["session-c", "session-b", "session-a"],
       revision,
       "pane-2",
       new Set(["session-b"]),
-    )).toEqual({ paneId: "pane-1", sessionId: "session-a" });
+    )).toEqual({
+      paneId: "pane-1",
+      tabId: "session-a",
+      sessionId: "session-a",
+    });
     expect(findWorkspaceActivationSession(
       state,
       ["session-b"],
@@ -943,7 +1217,7 @@ describe("Inspector Workspace state", () => {
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       opened(seed("session-b", "2026-08-01T10:01:00Z")),
-      { type: "tab/move-to-new-column", sessionId: "session-b" },
+      { type: "tab/move-to-new-column", tabId: "session-b" },
       { type: "pane/activate", paneId: "pane-2" },
       {
         ...opened(seed("session-c", "2026-08-01T10:02:00Z")),
@@ -956,7 +1230,7 @@ describe("Inspector Workspace state", () => {
 
     state = reduce(
       state,
-      { type: "tab/close", sessionId: "session-b" },
+      { type: "tab/close", tabId: "session-b" },
       {
         ...opened(seed("session-d", "2026-08-01T10:03:00Z")),
         placement: { kind: "pane", paneId: "pane-2" },

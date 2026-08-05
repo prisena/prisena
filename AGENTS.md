@@ -36,32 +36,37 @@ Use a single-context layout with `CONTEXT.md` at the repository root and archite
 ## Product scope
 
 The current implementation is a local, multi-Session inspection prototype. Its
-automated and Browser Mock gates pass, and native file selection plus the
-complete Tauri GUI workflow received manual acceptance on 2026-08-04:
+automated and Browser Mock gates pass. Native file selection plus the
+pre-ADR-0018 Tauri GUI workflow received manual acceptance on 2026-08-04; the
+File/Run Tab lifecycle requires a separate native manual recheck:
 
 1. Add up to eight user-authorized local-directory Workspace Roots through the
    native folder picker. Discover directories and `.parquet` / `.pq` candidates
    through bounded, lazy pages addressed only by opaque Root, Entry, and Cursor
    references.
 2. Open local `.parquet` or `.pq` files as independent, revision-bound
-   Inspection Sessions. Picker-open adds a File Tab; ordinary Explorer
-   activation focuses an already-open exact Revision or opens it; explicit
-   fresh actions always create a new Session.
-3. Navigate each Session through File, Query, and Latest Run roots with a
+   Inspection Sessions and File Tabs. Picker-open adds a File Tab; ordinary
+   Explorer activation focuses an already-open exact Revision or opens it;
+   explicit fresh actions always create a new Session and File Tab.
+3. Navigate each File Tab in place through File structure and Query with a
    Structural Breadcrumb. Inspect Parquet footer, schema, Row Groups, and Column
-   Chunks down to physical Pages through format-native routes. Every Parquet
-   structure route may show an independently paged inline current-data preview
-   below its evidence without creating a Query Run or Plan.
-4. Arrange Pane-local File Tabs in a recursive Split Tree with at most two
-   visible Panes. Moving a Tab performs no native reread; an empty Pane
+   Chunks down to physical Pages through format-native routes without creating
+   route-level Tabs. Every Parquet structure route may show an independently
+   paged inline current-data preview below its evidence without creating a Query
+   Run or Plan.
+4. Create one immutable Run Tab for every successful query and navigate that
+   Tab in place through Summary, Plans, Results, and Arrow. Later Runs never
+   rewrite older open Run Tabs.
+5. Arrange Pane-local File and Run Tabs in a recursive Split Tree with at most
+   two visible Panes. Moving a Tab performs no native reread; an empty Pane
    contracts.
-5. Open Latest Revision as a new Session for the stored canonical path. Copy a
-   SQL draft and newly validated presentation route, but never copy the Latest
-   Run or revision-scoped Node References.
-6. Register each Session's unchanged path in DataFusion as the fixed read-only
+6. Open Latest Revision as a new Session and File Tab for the stored canonical
+   path. Copy a SQL draft and newly validated File route, but never copy the
+   Latest Run or revision-scoped Node References.
+7. Register each Session's unchanged path in DataFusion as the fixed read-only
    table `data`. Fully execute only one query at a time across the process; keep
    each Session's Latest successful Run independent.
-7. Display engine-native Plan Artifacts through typed Map/Profile projections
+8. Display engine-native Plan Artifacts through typed Map/Profile projections
    and authoritative Raw evidence, plus a bounded result preview and bounded
    Arrow batch summaries.
 
@@ -80,8 +85,9 @@ Use these terms consistently in architecture work: **module**, **interface**,
 
 | Module | Interface or seam | Responsibility |
 | --- | --- | --- |
-| Workspace state | Workspace bindings/actions in `src/types.ts` and the reducer under `src/workbench/` | Own Root order/generations/lazy entry pages, Session collection, recursive Split Tree, Pane-local Tab order/activation, and stale-completion guards |
-| Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, Inspection Route, Structural Breadcrumb, bounded metadata and inline-preview state, SQL draft, and Latest Run |
+| Workspace state | Workspace bindings/actions in `src/types.ts` and the reducer under `src/workbench/` | Own Root order/generations/lazy entry pages, Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, and stale-completion guards |
+| Workbench Tab state | Discriminated File/Run Tab bindings and reducer state under `src/workbench/` | Let a File Tab own one mutable File-or-Query Route and route-local inline preview; let a Run Tab own one immutable successful Run snapshot and mutable Run Route |
+| Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest Run pointer, and native lifetime until its final File/Run Tab closes |
 | Source adapter | `inspectorApi` in `src/api.ts` | Normalize either Tauri command payloads or browser mock payloads |
 | Native Workspace Root registry | Four commands backed by `src-tauri/src/workspace_root.rs` | Own authorized local-directory Roots, bounded lazy enumeration, opaque references, generation invalidation, candidate activation, and discovery-only removal |
 | Native Session registry | Eight Session-scoped commands in `src-tauri/src/lib.rs` | Own Session creation/lookup/close, stored-path refresh, stamp validation, metadata/Page/inline-data paging, query execution, and evidence capture |
@@ -105,7 +111,7 @@ that a production remote seam exists.
   evidence from a real Parquet file or DataFusion execution.
 - The Tauri backend owns native file access, Parquet metadata, DataFusion
   execution, Arrow arrays, and in-memory native state.
-- A local Workspace Root is discovery only. It owns no File Tab, Inspection
+- A local Workspace Root is discovery only. It owns no Tab, Inspection
   Session, Revision, Run, route, or evidence, and it is not a directory-backed
   dataset.
 - Only `pick_local_workspace_root` may introduce a Root path. The WebView may
@@ -129,11 +135,19 @@ that a production remote seam exists.
 - `pick_parquet` creates a new Session. `open_latest_revision` can reuse only an
   existing Session's stored canonical path and also creates a new Session.
   `close_inspection_session` releases only the named Session.
-- A File Tab owns its Session's Revision, Inspection Route, metadata state, SQL
-  draft, and Latest successful Run. Equal paths or Revisions do not imply shared
-  frontend or native Session state.
-- Pane owns only layout and Tab order/activation. Tab movement performs no
-  native I/O; ordinary side-by-side layout creates no Comparison semantics.
+- A File Tab references one Session and owns one mutable File-or-Query Route
+  plus route-local inline-preview state. Structure and Query navigation mutate
+  that Route in place and never create route-level Tabs.
+- A successful query appends one Run Tab whose bounded `QueryResult` snapshot
+  stays immutable while its Summary/Plans/Results/Arrow Route changes in place.
+  Later successful Runs never rewrite older open Run Tabs.
+- The Session owns its Revision, cached metadata evidence, SQL draft, and Latest
+  successful Run pointer, but no durable presentation Route. Equal paths or
+  Revisions do not imply shared frontend or native Session state.
+- Each Pane owns one ordered group of File and Run Tabs, its active Tab, and
+  layout position. Closing a Tab releases the native Session only after its
+  final File/Run Tab reference closes. Tab movement performs no native I/O;
+  ordinary side-by-side layout creates no Comparison semantics.
 - Do not transfer unbounded result row sets or full Arrow arrays into the
   WebView. Transfer count-limited summaries or paged windows.
 - Row Groups, Column Chunks, and physical Page inventories remain paged. The
@@ -144,7 +158,7 @@ that a production remote seam exists.
   optional `dataPageOrdinal` counts only Data Page V1/V2. Neither is stable
   across Target Revisions. The WebView may submit validated structural ordinals
   but never file offsets or byte ranges.
-- Inline current-data preview is Session-, Revision-, route-, and scope-local
+- Inline current-data preview is File-Tab-, Session-, Revision-, route-, and scope-local
   inspection state. It creates no Run ID or Plan, does not enter Query, and never
   replaces Latest Run. Metadata paging and preview paging remain independent.
 - Inline preview defaults to 50 and caps at 100 rows, at most 64 leaf columns,
@@ -168,9 +182,10 @@ that a production remote seam exists.
 - The WebView retains at most 500 result rows and 64 batch summaries. A cell is
   truncated to 4,096 characters. Limit changes require tests and documentation.
 - Only one query executes at a time.
-- A successful query replaces only its owning Session's Latest Run and enters
-  `Latest Run / Summary`. A failed query stays in Query and preserves that
-  Session's prior successful Run.
+- A successful query replaces only its owning Session's Latest Run pointer,
+  leaves the File Tab in Query, and appends a new Run Tab at Summary. A failed
+  query stays in Query and preserves the Session's prior successful Run and all
+  older Run Tabs.
 - SQL remains read-only. Preserve `SQLOptions` protections against DDL, DML,
   and non-query statements.
 - Every later native metadata or query I/O rejects a Session whose path size or
@@ -195,7 +210,7 @@ that a production remote seam exists.
   claim a hard IPC byte bound.
 - The Session registry currently has no explicit open-Session or aggregate
   retained-footer memory cap. Do not imply that the two-visible-Pane limit bounds
-  the number or memory cost of open File Tabs.
+  the number or memory cost of open Tabs or Sessions.
 - Keep the Tauri command and capability surface minimal. New commands must be
   registered explicitly and receive only the permissions they need.
 - Do not add network access, shell/process execution, broad filesystem access,
@@ -313,7 +328,7 @@ Native smoke workflow:
    File Tabs and native Session IDs. Dragging an Explorer entry must fresh-read;
    dragging an existing Tab must not.
 3. Refresh the Root and verify old discovery references become stale without
-   refreshing an open Tab. Remove the Root and confirm every open Tab remains
+   refreshing an open File Tab. Remove the Root and confirm every open Tab remains
    usable.
 4. Open `test-data/prisena-demo.parquet` again through the direct file picker and
    confirm another independent File Tab and native Session ID coexist.
@@ -326,20 +341,26 @@ Native smoke workflow:
    Column Chunk, and Page scope; confirm it stays below File evidence, creates no
    Run or Plan, and leaves Latest Run unchanged. Exercise an unavailable Page
    mapping as well as a readable Data Page.
-7. Move a Tab to a second Pane without rereading; verify an empty Pane
-   contracts. Open Latest Revision and verify a new Session copies draft plus a
-   valid route but no Run.
+7. Navigate from Overview through Schema, Row Groups, Column Chunks, and
+   physical Pages and verify the source filename remains one File Tab while the
+   Structural Breadcrumb returns to valid ancestors. Enter Query in the same
+   File Tab. Reorder and move Tabs to a second Pane without rereading; verify an
+   empty Pane contracts. Open Latest Revision and verify a new Session copies
+   draft plus a valid File route but no Run.
 8. Mutate only a disposable copy and verify old cached evidence remains visible
    while later native metadata, Page, inline-preview, or query I/O rejects the
    old stamp.
 9. Execute a read-only query against `data`; verify success replaces only that
-   Session's Latest Run and failure preserves it.
+   Session's Latest Run pointer, leaves the File Tab in Query, and creates an
+   immutable Run Tab. Execute again and verify the older Run Tab is unchanged;
+   verify failure preserves prior successful evidence and remains in Query.
 10. Confirm every native Plan Phase and exercise Map, Profile, and Raw views.
    Verify terminal metrics appear on the executed physical Artifact.
 11. Confirm result totals, bounded preview rows, total batch count, and Arrow
    batch summaries.
-12. Close Tabs and confirm only their native Sessions are released. Check for
-   WebView console errors.
+12. Close a non-final File/Run Tab and confirm its Session remains; close the
+    final referencing Tab and confirm only then that its native Session is
+    released. Check for WebView console errors.
 
 For layout or theme changes, inspect the normal `1440 x 920` window and the
 minimum `1080 x 700` window in both light and dark modes.

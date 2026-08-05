@@ -1,5 +1,6 @@
-import { Fragment, type MouseEvent, type ReactNode } from "react";
+import { Fragment, type MouseEvent } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
+import { pageWindow } from "../../shared/paging";
 import type {
   InspectionPreviewState,
   InspectorActions,
@@ -10,6 +11,9 @@ import type {
   ParquetRowsPreview,
 } from "../../types";
 import { Panel, Spinner, Tag } from "../InspectorViews";
+import { EvidenceCellValue } from "../EvidenceCellValue";
+import { Pager } from "../Pager";
+import { TABLE_HEIGHT } from "../tableGeometry";
 import { StorageEncodingTag } from "../StorageSemantics";
 import {
   VirtualTable,
@@ -26,7 +30,7 @@ export function ParquetPageTable({
   selectedOrdinal,
   ui,
   actions,
-  height = 320,
+  height = TABLE_HEIGHT.parquetPages,
   scrollTop,
   onScrollTopChange,
 }: {
@@ -40,8 +44,14 @@ export function ParquetPageTable({
 }) {
   const { formats, t } = useI18n();
   const items = page?.items ?? [];
-  const first = !page || page.total === 0 ? 0 : page.offset + 1;
-  const last = page ? Math.min(page.offset + page.items.length, page.total) : 0;
+  const window = page
+    ? pageWindow({
+        offset: page.offset,
+        limit: page.limit,
+        total: page.total,
+        itemCount: page.items.length,
+      })
+    : null;
   const columns: VirtualColumn<ParquetPage>[] = [
     {
       key: "ordinal",
@@ -180,8 +190,8 @@ export function ParquetPageTable({
       title={t("pages.title")}
       subtitle={page
         ? t("pages.pageRange", {
-            first: formats.number(first),
-            last: formats.number(last),
+            first: formats.number(window?.first ?? 0),
+            last: formats.number(window?.last ?? 0),
             total: formats.number(page.total),
           })
         : t("pages.reading")}
@@ -194,35 +204,20 @@ export function ParquetPageTable({
             <span className="loading-label"><Spinner /> {t("pages.reading")}</span>
           )}
           {page && page.total > page.limit && (
-            <div className="pager">
-              <button
-                type="button"
-                aria-label={t("pages.previousPage")}
-                disabled={page.offset === 0 || ui.busy === "pages"}
-                onClick={() => void actions.loadParquetPagePage(
-                  page.rowGroup,
-                  page.column,
-                  Math.max(0, page.offset - page.limit),
-                )}
-              >
-                ‹
-              </button>
-              <span>
-                {Math.floor(page.offset / page.limit) + 1} / {Math.max(1, Math.ceil(page.total / page.limit))}
-              </span>
-              <button
-                type="button"
-                aria-label={t("pages.nextPage")}
-                disabled={last >= page.total || ui.busy === "pages"}
-                onClick={() => void actions.loadParquetPagePage(
-                  page.rowGroup,
-                  page.column,
-                  page.offset + page.limit,
-                )}
-              >
-                ›
-              </button>
-            </div>
+            <Pager
+              offset={page.offset}
+              limit={page.limit}
+              total={page.total}
+              itemCount={page.items.length}
+              disabled={ui.busy === "pages"}
+              previousLabel={t("pages.previousPage")}
+              nextLabel={t("pages.nextPage")}
+              onPageChange={(offset) => void actions.loadParquetPagePage(
+                page.rowGroup,
+                page.column,
+                offset,
+              )}
+            />
           )}
         </Fragment>
       }
@@ -254,7 +249,7 @@ export function ParquetInlinePreview({
   state,
   scope,
   actions,
-  height = 300,
+  height = TABLE_HEIGHT.inlinePreview,
   showRowGroupColumn = false,
 }: {
   state: InspectionPreviewState;
@@ -291,7 +286,11 @@ export function ParquetInlinePreview({
         surface="data"
         actions={<ClosePreviewButton onClose={actions.dismissPreview} />}
       >
-        <div className="parquet-inline-preview__state is-error" role="alert">
+        <div
+          className="parquet-inline-preview__state is-error"
+          role="alert"
+          data-error-category="preview"
+        >
           <strong>{t("preview.failed")}</strong>
           <span>{state.error}</span>
         </div>
@@ -327,8 +326,13 @@ export function ParquetInlinePreview({
     );
   }
 
-  const first = data.total === 0 ? 0 : data.offset + 1;
-  const last = Math.min(data.offset + data.rows.length, data.total);
+  const window = pageWindow({
+    offset: data.offset,
+    limit: data.limit,
+    total: data.total,
+    itemCount: data.rows.length,
+    nextOffset: data.offset + data.rows.length,
+  });
   const dataColumns: VirtualColumn<ParquetRowsPreview["rows"][number]>[] =
     data.columns.map((column, columnIndex) => ({
       key: `${columnIndex}-${column.name}`,
@@ -344,7 +348,9 @@ export function ParquetInlinePreview({
       grow: columnIndex === 0 ? 1 : undefined,
       sortValue: (row) => row[columnIndex],
       accessibilityLabel: column.name,
-      render: (row) => formatPreviewCell(row[columnIndex], formats.number),
+      render: (row) => (
+        <EvidenceCellValue value={row[columnIndex]} formatNumber={formats.number} />
+      ),
     }));
   const columns: VirtualColumn<ParquetRowsPreview["rows"][number]>[] =
     showRowGroupColumn
@@ -385,8 +391,8 @@ export function ParquetInlinePreview({
     <Panel
       title={t("preview.title")}
       subtitle={t("preview.range", {
-        first: formats.number(first),
-        last: formats.number(last),
+        first: formats.number(window.first),
+        last: formats.number(window.last),
         total: formats.number(data.total),
         semantics: t(semanticsKey[data.semantics]),
       })}
@@ -396,37 +402,21 @@ export function ParquetInlinePreview({
       actions={
         <Fragment>
           <OriginTag origin={data.evidenceOrigin} />
-          <div className="pager">
-            <button
-              type="button"
-              aria-label={t("preview.previousPage")}
-              disabled={data.offset === 0}
-              onClick={() => void actions.loadPreview(
-                scope,
-                Math.max(0, data.offset - data.limit),
-              )}
-            >
-              ‹
-            </button>
-            <span>
-              {t("preview.pagerRange", {
-                first: formats.number(first),
-                last: formats.number(last),
-                total: formats.number(data.total),
-              })}
-            </span>
-            <button
-              type="button"
-              aria-label={t("preview.nextPage")}
-              disabled={last >= data.total || data.rows.length === 0}
-              onClick={() => void actions.loadPreview(
-                scope,
-                data.offset + data.rows.length,
-              )}
-            >
-              ›
-            </button>
-          </div>
+          <Pager
+            offset={data.offset}
+            limit={data.limit}
+            total={data.total}
+            itemCount={data.rows.length}
+            nextOffset={data.offset + data.rows.length}
+            previousLabel={t("preview.previousPage")}
+            nextLabel={t("preview.nextPage")}
+            rangeLabel={t("preview.pagerRange", {
+              first: formats.number(window.first),
+              last: formats.number(window.last),
+              total: formats.number(data.total),
+            })}
+            onPageChange={(offset) => void actions.loadPreview(scope, offset)}
+          />
           <ClosePreviewButton onClose={actions.dismissPreview} />
         </Fragment>
       }
@@ -504,7 +494,9 @@ function ColumnValueVector({
         {data.rows.map((row, index) => (
           <li key={data.offset + index}>
             <span>{t("preview.valueOrdinal")} {formats.number(data.offset + index)}</span>
-            <code>{formatPreviewCell(row[0], formats.number)}</code>
+            <code>
+              <EvidenceCellValue value={row[0]} formatNumber={formats.number} />
+            </code>
           </li>
         ))}
       </ol>
@@ -579,14 +571,4 @@ function EvidenceWarnings({ warnings }: { warnings: string[] }) {
       </ul>
     </details>
   );
-}
-
-function formatPreviewCell(
-  value: string | number | boolean | null | undefined,
-  formatNumber: (value: number) => string,
-): ReactNode {
-  if (value === null) return <span className="null-value">NULL</span>;
-  if (value === undefined) return "—";
-  if (typeof value === "number") return formatNumber(value);
-  return String(value);
 }

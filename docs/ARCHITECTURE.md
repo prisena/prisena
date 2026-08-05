@@ -1,13 +1,17 @@
 # Architecture
 
-- **Status:** Describes the accepted Session Workspace in prototype `0.1.0`;
-  automated, Browser Mock, and manually signed-off native GUI gates pass
-- **Last updated:** 2026-08-04
+- **Status:** Describes the accepted File/Run Tab Session Workspace in
+  prototype `0.1.0`; automated and Browser Mock gates pass. The 2026-08-04
+  native GUI sign-off predates the current Tab lifecycle and does not verify that
+  newer UI slice.
+- **Last updated:** 2026-08-05
 
 This document defines the current runtime architecture and its interfaces. The
-Session Workspace is implemented and has passing automated and Browser Mock
-evidence. Native compilation and startup also pass, and real native file
-selection plus the full GUI workflow received manual acceptance on 2026-08-04.
+File/Run Tab Session Workspace is implemented and has passing automated and
+Browser Mock evidence. Native compilation and startup previously passed, and
+real native file selection plus the pre-ADR-0018 GUI workflow received manual
+acceptance on 2026-08-04. The current Tab lifecycle remains a distinct native
+manual acceptance boundary.
 
 ## System context
 
@@ -55,17 +59,20 @@ to the implementation.
 
 | Module | Interface | Implementation responsibility |
 | --- | --- | --- |
-| Workspace state | Workspace bindings/actions in `src/types.ts` and reducer state under `src/workbench/` | Own Root order, generations, bounded lazy entry pages, stale discovery completions, the Session collection, recursive Split Tree, Pane-local File Tab order/activation, global query serialization state, and errors |
-| Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, Inspection Route, Structural Breadcrumb, bounded metadata and inline-data pages, selection/scroll state, SQL draft, and Latest Run |
+| Workspace state | Workspace bindings/actions in `src/types.ts`, `workspaceActions.ts`, and reducer modules under `src/workbench/` | Own Root order, generations, bounded lazy entry pages, stale discovery completions, File/Run Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, global query serialization state, and categorized errors |
+| Workbench Tab state | Discriminated `InspectionTabBinding` plus reducer Tab state under `src/workbench/` | Bind a File Tab to one Session and mutable File-or-Query Route, or bind a Run Tab to one immutable `QueryResult` snapshot and mutable Run Route; own route-local inline preview only for File Tabs |
+| Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest successful Run, async request guards, and native lifetime until its final File/Run Tab closes; own no durable presentation Route |
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |
 | Native Workspace Root registry | Four discovery commands backed by `src-tauri/src/workspace_root.rs` | Own up to eight authorized local-directory Roots, opaque references, generation-scoped lazy listings, activation validation, and bounded discovery caches |
 | Native Session registry | Session-scoped commands in `src-tauri/src/lib.rs` | Create, look up, stamp-validate, and close revision-bound local Parquet Sessions |
 | Native Parquet inspection | `pick_parquet`, `open_latest_revision`, `close_inspection_session`, `get_row_groups`, `get_column_chunks`, `get_parquet_pages`, `preview_parquet_data` | File identity, footer metadata, bounded physical Page inventory, revision-scoped inline-data paging, and explicit unavailable evidence |
 | Native Execution Run | `execute_datafusion_run` behind `run_query` | Own logical and physical planning, the exact executed plan instance, complete drain, result capture, native Plan Artifacts, and derived Plan Projections |
-| Presentation | Typed props under `src/components/` | Render tables, evidence, details, and query controls without inventing or rewriting native evidence |
+| Presentation | Scoped Workbench projections plus typed leaf props under `src/components/` | Render tables, evidence, details, and query controls without inventing or rewriting native evidence |
+| Workbench projection | `WorkbenchProjectionProvider`, `WorkbenchPaneProjectionProvider`, and `createWorkspacePaneBindingsProjector` | Distribute reducer-owned layout, Pane, and action projections without owning transitions; preserve unchanged Pane identities so unrelated Session changes do not invalidate their presentation subtrees |
 | Workspace Explorer | `WorkspaceExplorer` receives projected Root bindings and Workspace actions | Render discovery outside the Split Tree, own only expansion/disclosure state, and dispatch focus/open/fresh/refresh/remove actions without owning Tabs or evidence |
-| Pane-local Session Outline | `InspectionSessionOutline` receives one active `InspectionSessionBinding` and typed navigation callback | Purely project the implemented File, Query, and available Latest Run route hierarchy; expand only the current evidence-backed structural chain and own no route or evidence |
-| Parquet detail presentation | `ParquetDetailInspector` plus Page and inline-preview views | Select the route-relevant file, Row Group, Column Chunk, or physical Page view; render only native evidence; and keep inline preview distinct from Query/Run presentation |
+| Pane-local Tab Outline | `InspectionSessionOutline` receives one active `InspectionSessionBinding` and typed Tab navigation callback | Project the File/Query hierarchy for a File Tab or Summary/Plans/Results/Arrow for one Run Tab; expand only its current evidence-backed chain and own no Tab, route, or evidence |
+| Tab drag adapter | `WorkspaceTabDnd` around `@dnd-kit/react` and `@dnd-kit/dom` | Own only transient pointer activation, sortable geometry, drop targeting, and the drag overlay; dispatch one reducer-owned reorder/move intent and never own Tab or Session lifetime |
+| Parquet detail presentation | `parquetModel.ts`, `ParquetDetailInspector`, plus Page and inline-preview views | Derive compression, coverage, and typed Page labels without React; select route-relevant evidence; and keep inline preview distinct from Query/Run presentation |
 | Plan presentation | `PlanPane` | Enumerate native Plan Phases and render supported Map, Profile, and Raw View Modules with Raw fallback |
 | Plan Phase Pair | `PlanComparePane` behind `PlanPane` | Present two Plan Artifacts from one Execution Run through Evidence Overview → Twin Canvas without semantic alignment |
 | Theme | `ThemeProvider` / `useTheme` | Resolve system/light/dark mode and accent tokens for this session |
@@ -76,7 +83,55 @@ Tauri responses as `unknown`, supplies defaults, and converts them into the
 frontend contracts in `src/types.ts`. Presentation code does not call Tauri
 directly.
 
-The Workspace, Inspection Session, and native Session registry rows describe
+`App.tsx` remains the reducer host and composition root. `useInspectionSessionIO`
+owns bounded metadata/preview request orchestration and stale-completion guards;
+`useWorkspaceSources` owns Root discovery, file opening/refresh, Tab close, and
+final-reference native Session release. The Workbench
+projection module is an in-process presentation seam only: it structurally
+shares unchanged Pane bindings, distributes stable Workspace actions by scope,
+and owns no Root, Tab, Session, Route, Run, or Split transition. Entry-drag
+state and scroll memory remain presentation-local and never become a second
+durable state source.
+
+The reducer boundary under `src/workbench/` is split by responsibility:
+`workspaceState.ts` defines the internal state shape and bounded collection
+defaults; `workspaceActions.ts` defines the closed action union;
+`workspaceRootReducer.ts` owns Root generation, cursor, and frontend-retention
+bounds; `workspaceReducer.ts` owns Session, Tab, metadata, preview, query, and
+layout transitions; `workspaceSelectors.ts` projects read-only Pane, Session, Tab, and Root
+bindings; and the pure `inspectionRoute.ts`, `layoutTree.ts`, and
+`previewScope.ts` modules own their respective algebras. The former
+`inspectorWorkspaceState.ts` path is only a compatibility barrel. None of these
+in-process seams creates a second owner for Workspace state.
+
+Frontend errors retain backend text without translation or rewriting. Reducer
+state adds a lightweight `InspectorErrorCategory` for Workspace discovery,
+source opening, metadata, preview, query, and Session lifecycle ownership.
+Inactive Session failures remain visible on their File/Run Tabs; the active
+owner exposes dismissal, while retry uses the original bounded operation.
+
+Shared presentation primitives centralize paging math and controls, observed
+element size, evidence-cell rendering, table geometry/overscan, and spacing/type
+scales. Plan Map geometry remains in its Plan model/view configuration rather
+than leaking into generic table code.
+
+`useWorkspaceReducer` exposes the reducer through a synchronous admission
+interface. It applies the same pure transition to the current state reference
+before enqueueing React's update and returns whether the reducer accepted the
+action. Source-open and query callbacks therefore start native work only after
+the reducer accepts `workspace/open-started` or `run/started`; there is no
+separate mutable open/query guard with competing ownership.
+
+`InspectorWorkbench` is the shell and recursive Split/Pane composer. It delegates
+the Pane navigation frame to `PaneNavigation`, the active File/Query/Run Route
+to `SessionRoute`, and pointer/keyboard resize behavior to `WorkspaceDivider`.
+Those modules expose presentation interfaces and dispatch typed actions through
+the Workbench projection seam; they do not recreate reducer ownership rules.
+Schema ancestry shared by the Pane Outline, Structural Breadcrumb, and
+Schema-field Route is derived once by the pure `findSchemaTrace` selector under
+`src/workbench/`.
+
+The Workspace, Workbench Tab, Inspection Session, and native Session registry rows describe
 the implemented interface. Their automated and Browser Mock gates pass; native
 GUI interaction remains a separate manual acceptance boundary.
 
@@ -105,11 +160,14 @@ Page encodings retain their exact evidence text and receive only derived visual
 families. Success, warning, evidence-origin, accent, Metadata, and Data colors
 remain independent semantic tokens.
 
-### Implemented Workspace discovery and Pane-local Outline
+### Implemented Workspace discovery and File/Run Tab navigation
 
 [ADR-0014](decisions/0014-use-workspace-roots-and-tab-local-navigation.md)
 accepts Workspace Roots, a Workspace Explorer, and a Pane-local Tab Outline.
-The implemented local slice keeps those modules deliberately narrow:
+[ADR-0018](decisions/0018-bind-tabs-to-files-and-runs.md) supersedes the
+route-per-Page model from ADR-0016/ADR-0017: File Tabs bind Sessions, Run Tabs
+bind successful execution snapshots, and depth remains in-Tab Route state. The
+implemented local slice keeps those modules deliberately narrow:
 
 - the native folder picker is the only interface that introduces a Root path;
 - `workspace_root.rs` retains canonical authorized directory paths and returns
@@ -123,17 +181,22 @@ The implemented local slice keeps those modules deliberately narrow:
   request IDs, and stale-completion rejection, while Explorer expansion remains
   component-local presentation state;
 - ordinary candidate activation resolves the candidate's current canonical path
-  and file stamp, then focuses a matching open Session or creates one; explicit
-  fresh, fresh-to-side, and Explorer drag actions create a new Session; and
+  and file stamp, then focuses a matching File Tab or creates a File Tab for a
+  new Session; explicit fresh, fresh-to-side, and Explorer drag actions create
+  a new Session and File Tab; and
 - Root removal releases only discovery state. It never closes an Inspection
-  Session or mutates a File Tab.
+  Session or mutates a Tab.
 
-Each Pane also renders a pure Outline projection for its active Inspection
-Session alongside the existing Structural Breadcrumb. The Outline uses typed
-routes, exposes only the current evidence-backed Schema-field, Row Group,
-loaded Column Chunk, or physical Page chain, and becomes an overlay for narrow
-Panes. Its overlay visibility and focus behavior are presentation state; the
-reducer continues to own the route.
+Each Pane owns one ordered group of File and Run Tabs and its active Tab. File
+structure and Query navigation mutate the File Tab's Route in place. A
+successful query creates a Run Tab; Summary, Plans, Results, and Arrow mutate
+that Run Tab's Route in place. The 42-pixel Tab row and 24-pixel
+Structural Breadcrumb form one 66-pixel navigation frame. The Outline projects
+the active Tab's typed route, exposes only the evidence-backed Schema-field,
+Row Group, loaded Column Chunk, physical Page, or Run chain, and becomes an
+overlay for narrow Panes. Its overlay visibility and focus behavior are
+presentation state; the reducer remains the sole authority for Tabs, routes,
+Run snapshots, Pane membership, and final-reference Session cleanup.
 
 This slice adds no arbitrary-path command, filesystem watcher, Workspace
 persistence, directory-backed dataset, or production remote, object-store,
@@ -143,6 +206,20 @@ query registration. Browser Mock Roots remain visual-development data and are
 not native filesystem evidence.
 
 ## Dependency policy
+
+The production Workbench pins `@dnd-kit/react` and `@dnd-kit/dom` at `0.5.0`
+behind the single `WorkspaceTabDnd` adapter. They provide pointer activation,
+collision geometry, sortable movement, and the drag overlay only. The reducer
+owns every durable Tab, order, Pane, Split Tree, and Session
+lifetime transition; no dnd-kit state is serialized or treated as a domain
+contract. A five-pixel pointer activation threshold preserves Tab click
+behavior. Keyboard activation and reorder remain explicit
+Prisena interactions, so native WKWebView, trackpad, touch, cancel, and richer
+screen-reader announcement parity remain future acceptance work.
+
+Prisena does not depend on the Code-OSS Workbench. VS Code documentation and
+source are behavioral references only; importing that application subsystem
+would introduce a conflicting editor/service ownership model.
 
 `src-tauri/Cargo.toml` targets the published crates.io DataFusion `54.1.0`
 release with Cargo's compatible `54.x` requirement. The committed application
@@ -173,7 +250,7 @@ independently navigated view over that same Document. The native GUI checklist
 for that baseline remained pending. It uses a fixed primary/secondary layout
 and is being replaced rather than extended as a second state model.
 
-### Current Session Workspace
+### Current File/Run Tab Session Workspace
 
 The Rust `AppState` uses:
 
@@ -190,15 +267,18 @@ native memory until the Session closes. When the footer declares no more than
 locations to support evidence-qualified Page row ranges. Row Group, Column
 Chunk, physical Page, and inline-data paging bound individual IPC collections;
 they do not perform a partial footer read. The registry does not deduplicate
-equal paths or Revisions because each File Tab represents an independent
+equal paths or Revisions because every native open creates an independent
 Inspection Session.
 
-The React Workspace owns a Session collection and a recursive Split
-Tree. A leaf Pane owns only its File Tab IDs, Tab order, active Tab, and layout
+The React Workspace owns separate discriminated Tab and Session collections
+plus a recursive Split Tree. A File Tab references one Session and owns one
+File-or-Query Route plus route-local inline-preview state. A Run Tab references
+that Session, retains one immutable bounded `QueryResult` snapshot, and owns one
+Run Route. A leaf Pane owns only its ordered Tab IDs, active Tab, and layout
 position. The current product exposes no more than two visible Pane leaves, but
 the data model is not a fixed pair. Moving or reordering a Tab updates only
-layout references. When the last Tab leaves a Pane, the empty Split Tree leaf is
-removed and its parent contracts.
+layout references. When the last Tab leaves a Pane, the empty
+Split Tree leaf is removed and its parent contracts.
 
 The React Workspace separately owns ordered Workspace Root state. Every Root
 tracks its current discovery generation and lazy collection state by parent
@@ -214,12 +294,21 @@ not reducer state and disappear when the component unmounts.
 Each Inspection Session independently owns:
 
 - the normalized overview and one fixed Target Revision;
-- one Inspection Route and its Structural Breadcrumb;
-- bounded Row Group, Column Chunk, physical Page, and inline-data pages,
-  selection, reveal, and scroll state;
+- bounded Row Group, Column Chunk, and physical Page evidence plus request
+  guards and route-keyed scroll memory;
 - one SQL draft; and
 - zero or one Latest Run, meaning the most recent successful Execution Run in
   that Session.
+
+Each File Tab independently owns:
+
+- one File-or-Query Route and its Structural Breadcrumb projection;
+- its bounded inline-data preview state.
+
+Each Run Tab independently owns one immutable successful `QueryResult` snapshot
+and one Run Route through Summary, Plans, Results, or Arrow. Closing one Tab
+removes only that reference; the frontend calls `close_inspection_session` and
+removes the Session only when its final File or Run Tab closes successfully.
 
 A fresh Session derives its initial SQL draft from that Revision's top-level
 Parquet schema: every field is emitted as an explicitly quoted projection in
@@ -229,39 +318,41 @@ fields, the draft falls back to a zero-row constant projection. **Open Latest
 Revision** still copies the source Session's edited draft instead of regenerating
 it.
 
-The three root routes are `File`, `Query`, and `Latest Run`. `File` contains
+The File Tab routes are `File` and `Query`. `File` contains
 Overview, Schema, Row Groups, Row Group, Column Chunk, and physical Page paths
-using Parquet's native vocabulary. `Latest Run` contains Summary, Plans,
-Results, and Arrow.
-Selecting deeper evidence replaces the Session's main content while the
-Structural Breadcrumb exposes its route ancestors. The breadcrumb is not
-back/forward history and does not assert that route tokens identify the same
+using Parquet's native vocabulary. A Run Tab contains Summary, Plans, Results,
+and Arrow. Selecting deeper evidence mutates the owning Tab's Route in place,
+while the active Tab's Structural Breadcrumb exposes its route ancestors. The
+breadcrumb is not back/forward history and does not assert that route tokens identify the same
 native object across Revisions.
 
 Every implemented Parquet structure route can request a bounded inline data
 preview below its current evidence. Preview offset, limit, loading, and error
 state are independent from structure-metadata paging. The preview belongs to
-the exact Session, Revision, route, and typed Parquet scope. It is neither a
+the exact File Tab, Session, Revision, route, and typed Parquet scope. It is neither a
 Query route nor an Execution Run: it creates no Run ID or Plan Artifact, does
 not acquire or replace Latest Run, and does not navigate away from File.
 
-A successful query replaces only the initiating Session's Latest Run and moves
-that Session to `Latest Run / Summary`. A failed query leaves the user in Query,
-preserves the prior successful Run, and reports the attempt error. The global
-native mutex still permits only one active query at a time, but it does not make
-Run evidence shared.
+A successful query replaces only the initiating Session's Latest Run pointer,
+leaves the initiating File Tab in Query, and appends a Run Tab whose
+`QueryResult` snapshot cannot be replaced by later Runs. A failed query keeps
+the File Tab in Query, preserves the prior successful Run and every open Run
+Tab, and reports the attempt error. The global native mutex still permits only
+one active query at a time, but it does not make Run evidence shared.
 
-Opening through the picker adds a new Session to the active Pane even when its
-path or Revision already appears elsewhere. **Open Latest Revision** asks the
+Opening through the picker adds a new Session and File Tab to the active Pane
+even when its path or Revision already appears elsewhere. **Open Latest
+Revision** asks the
 native registry to reread the source Session's stored canonical path and create
-another Session. The frontend copies the SQL draft and re-resolves the source
-Inspection Route against the new Revision, falling back to the nearest valid
-ancestor. A physical Page route falls back to its Column Chunk because Page
+another Session and File Tab. The frontend copies the SQL draft and
+re-resolves the source File Tab's Route against the new Revision,
+falling back to the nearest valid ancestor. A physical Page route falls back to its Column Chunk because Page
 ordinals and row-range evidence must be enumerated again in the new Revision;
 it does not copy the Latest Run, inline preview, or any revision-scoped Node
 Reference.
-Ordinary Tab drag moves the existing Session without native I/O. Closing its
-File Tab removes frontend state and explicitly releases the native Session.
+Ordinary Tab drag moves the existing File or Run Tab without native I/O or
+Session recreation. Closing a non-final Tab reference performs no native close; a
+final-reference close remains visible until native release succeeds.
 
 The Workspace exposes actions such as **Open to Right** and **Move to New
 Column** rather than requiring users to learn the internal term Pane. A second
@@ -270,13 +361,13 @@ selection, scrolling, SQL, or Run state and does not create Comparison
 Participants or semantic delta evidence.
 
 The Parquet inspection presentation is a concrete format-native module, not a
-generic storage-object seam. Its interface receives one active Inspection
-Session's existing `InspectorData`, `InspectorUiState`, and scoped actions. The
-implementation selects detail context from that Session's Inspection Route so a
+generic storage-object seam. Its interface receives one active File Tab's
+projected `InspectorData`, `InspectorUiState`, and scoped actions. The
+implementation selects detail context from that Tab's File Route so a
 latent Row Group, Column Chunk, or Page selection cannot replace a shallower
 route's evidence. It renders only normalized Parquet fields already present in
 the frontend contract. Evidence paths are observed/declared context; controls
-dispatch only Session-scoped navigation or inline-preview actions.
+dispatch in-Tab navigation or File-Tab/Session-scoped evidence actions.
 
 The implemented slice remains local and in memory. It has no semantic
 Comparison, linked navigation, third visible Pane, layout persistence, Root or
@@ -284,10 +375,10 @@ source persistence, filesystem watcher, directory-backed dataset, remote
 source, or second production format Adapter.
 
 The Plan View Module may additionally hold one transient Plan Phase Pair for
-one Session's Latest Run: its Evidence Overview/Twin Canvas stage, two distinct
-Artifact IDs, shared Map/Raw mode, independent artifact-local selections, and
-the adjustable split position. It stores no duplicate Plan evidence and is
-discarded when the Run changes or the view closes.
+the active Run Tab's immutable Run snapshot: its Evidence Overview/Twin Canvas
+stage, two distinct Artifact IDs, shared Map/Raw mode, independent
+artifact-local selections, and the adjustable split position. It stores no
+duplicate Plan evidence and is discarded when the view closes.
 
 All Root, discovery, Session, layout, and Run state disappears when the process
 exits.
@@ -322,15 +413,15 @@ sequenceDiagram
     N->>F: read footer
     N->>N: create Inspection Session
     N-->>W: opened FileOverview
-    W->>W: add root-level File Tab to captured target Pane
+    W->>W: add File Tab to captured target Pane
   end
 ```
 
 `fresh` activation skips existing-Session focus and always creates a new
-Inspection Session. The frontend captures the target Pane before the async
+Inspection Session and File Tab. The frontend captures the target Pane before the async
 request so focus changes cannot redirect completion. Opening to the other
 column and dropping an Explorer entry into a Pane always request `fresh`.
-Dragging an existing File Tab uses a different payload and only changes layout.
+Dragging an existing Tab uses a different payload and only changes layout.
 
 A root-level list without Cursor is also the refresh operation. It increments
 the Root generation and invalidates all previous Entry and Cursor references;
@@ -362,12 +453,12 @@ sequenceDiagram
   N-->>W: bounded ColumnChunkPage
 ```
 
-Every successful picker choice adds a Session; it never replaces or activates
-an existing same-path Tab by inference. The WebView cannot pass an arbitrary
+Every successful picker choice adds a Session and File Tab; it never replaces
+or activates an existing same-path File Tab by inference. The WebView cannot pass an arbitrary
 path to a native command. The picker introduces a new path, while
 `open_latest_revision(sessionId)` may reuse only the canonical path already
 held by an existing native Session. `close_inspection_session(sessionId)`
-releases that native state after the File Tab closes.
+releases that native state only after its final File or Run Tab reference closes.
 
 Opening Latest creates the native Session first. Only after it succeeds does the
 frontend copy the source SQL draft and attempt to resolve the source
@@ -441,8 +532,8 @@ sequenceDiagram
   N->>D: capture terminal metrics from executed Arc
   N->>N: publish executed Artifact + typed Run Metrics
   N-->>W: QueryResult with PlanEvidence, limited collections, and true totals
-  W->>W: replace only this Session's Latest Run
-  W->>W: navigate to Latest Run / Summary
+  W->>W: replace only this Session's Latest Run pointer
+  W->>W: append immutable Run Tab at Summary
 ```
 
 A fresh `SessionContext` is created for every query. The fixed table name is
@@ -552,8 +643,8 @@ dropped. These values are diagnostic and potentially lossy, not a typed export
 or the contents of an Execution Run.
 
 An inline preview has no Run ID, SQL, Plan evidence, batch summaries, or Run
-lifecycle. Failure or unavailability changes only the owning Session's preview
-state and never removes or replaces its Latest Run.
+lifecycle. Failure or unavailability changes only the owning Page's preview
+state and never removes or replaces its Session's Latest Run.
 
 ### Query result
 
@@ -868,14 +959,15 @@ bounds in the table above.
 There is not yet an explicit maximum number of open Inspection Sessions. Every
 Session retains one complete parsed Parquet footer, and may retain up to 16 MiB
 of declared Offset Index contents, plus bounded frontend pages. Opening many
-Tabs can therefore grow memory even though at most two Panes are visible. This
+Sessions and Pages can therefore grow memory even though at most two Panes are
+visible. This
 is documented architectural debt, not an
 implicit unlimited-capacity promise.
 
 ## Error model
 
 The frontend displays command errors without changing unrelated Sessions. A
-failed query attempt remains on the owning Session's Query route, does not
+failed query attempt remains on the initiating File Tab's Query route, does not
 create a stored failed Run, and does not erase that Session's prior successful
 Latest Run. A failed or unavailable inline preview remains File-route inspection
 state and likewise cannot mutate Latest Run. Backend errors include Session
@@ -886,7 +978,7 @@ formatting failures.
 Workspace discovery failures remain scoped to the requested Root collection.
 The reducer rejects stale completions by Root, parent, request ID, Cursor, and
 generation. A removed Root ignores later completions, and removal never closes
-or rewrites Sessions. Activation failures do not create a Tab. An Entry or
+or rewrites Pages or Sessions. Activation failures do not create a Page. An Entry or
 Cursor from a prior Root generation is rejected instead of being resolved by a
 display path.
 

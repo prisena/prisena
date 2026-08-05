@@ -8,6 +8,14 @@ export type SectionKey =
   | "results"
   | "arrow";
 
+export type InspectorErrorCategory =
+  | "workspaceDiscovery"
+  | "sourceOpen"
+  | "metadata"
+  | "preview"
+  | "query"
+  | "sessionLifecycle";
+
 export interface SchemaField {
   id: string;
   name: string;
@@ -407,6 +415,7 @@ export interface InspectorUiState {
     | "query"
     | null;
   error: string | null;
+  errorCategory: InspectorErrorCategory | null;
 }
 
 export type PaneId = string;
@@ -501,7 +510,7 @@ export type InspectionRoute =
   | { root: "query" }
   | { root: "run"; page: RunRoutePage };
 
-export interface InspectionTabBinding {
+export interface InspectionSessionReference {
   sessionId: string;
   sourceName: string;
   sourcePath: string;
@@ -511,6 +520,25 @@ export interface InspectionTabBinding {
   openedAt: string;
   duplicateOrdinal: number;
 }
+
+export type FileTabRoute = Exclude<InspectionRoute, { root: "run" }>;
+export type RunTabRoute = Extract<InspectionRoute, { root: "run" }>;
+
+export type InspectionTabBinding = InspectionSessionReference & {
+  hasError: boolean;
+} & (
+  | {
+      tabId: string;
+      kind: "file";
+      route: FileTabRoute;
+    }
+  | {
+      tabId: string;
+      kind: "run";
+      route: RunTabRoute;
+      runId: string;
+    }
+);
 
 export interface InspectionSessionBinding {
   tab: InspectionTabBinding;
@@ -553,15 +581,16 @@ export interface InspectorWorkspaceActions {
   ): Promise<void>;
   removeWorkspaceRoot(rootId: string): Promise<boolean>;
   activatePane(paneId: PaneId): void;
-  activateTab(paneId: PaneId, sessionId: string): void;
-  closeTab(sessionId: string): Promise<void>;
-  moveTab(sessionId: string, targetPaneId: PaneId, targetIndex?: number): void;
-  moveTabToNewColumn(sessionId: string): void;
+  activateTab(paneId: PaneId, tabId: string): void;
+  closeTab(tabId: string): Promise<void>;
+  moveTab(tabId: string, targetPaneId: PaneId, targetIndex?: number): void;
+  moveTabToNewColumn(tabId: string): void;
   openLatestRevision(
-    sessionId: string,
+    tabId: string,
     target: "current" | "other-column",
   ): Promise<void>;
-  navigate(sessionId: string, route: InspectionRoute): void;
+  dismissError(sessionId?: string): void;
+  navigate(tabId: string, route: InspectionRoute): void;
   setSplitRatio(splitId: string, ratio: number): void;
 }
 
@@ -574,5 +603,6 @@ export interface WorkbenchProps {
   opening: boolean;
   runningSessionId: string | null;
   error: string | null;
+  errorCategory: InspectorErrorCategory | null;
   workspaceActions: InspectorWorkspaceActions;
 }

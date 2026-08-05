@@ -9,6 +9,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { useI18n } from "../../i18n";
+import { clamp } from "../../shared/math";
 import {
   CollapsiblePanelHeader,
   usePanelDisclosure,
@@ -819,8 +820,4 @@ function formatBinding(
   return artifact.executionBinding === "sameExecutionInstance"
     ? t("plan.sameExecutionInstance")
     : t("plan.planOnly");
-}
-
-function clamp(value: number, minimum: number, maximum: number) {
-  return Math.min(maximum, Math.max(minimum, value));
 }

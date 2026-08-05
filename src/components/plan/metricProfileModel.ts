@@ -5,6 +5,7 @@ import type {
   PlanProjectionNode,
   RunMetric,
 } from "../../types";
+import { clamp } from "../../shared/math";
 import { orderPlanNodes } from "./planModel";
 
 export type MetricProfileSort = "planOrder" | "valueDescending";
@@ -580,8 +581,4 @@ function emptyFrame(sort: MetricProfileSort): MetricProfileFrame {
       pageDown: null,
     },
   };
-}
-
-function clamp(value: number, minimum: number, maximum: number) {
-  return Math.min(maximum, Math.max(minimum, value));
 }

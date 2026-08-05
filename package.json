@@ -7,12 +7,17 @@
     "dev": "vite",
     "prototype:sidebar": "vite --open '/sidebar-workbench-prototype.html?variant=A'",
     "prototype:workbench": "vite --open '/mature-workbench-prototype.html?variant=A'",
+    "prototype:plan-map": "vite --open '/plan-map-prototype.html?variant=A'",
+    "prototype:workbench-projection": "vite --open '/workbench-projection-prototype.html?variant=A'",
+    "prototype:workbench-tabs": "vite --open '/workbench-tab-management-prototype.html?variant=B'",
     "build": "tsc -b && vite build",
     "test:frontend": "bun test tests",
     "preview": "vite preview",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@dnd-kit/dom": "0.5.0",
+    "@dnd-kit/react": "0.5.0",
     "@tauri-apps/api": "^2.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

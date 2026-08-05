@@ -1,5 +1,10 @@
 # Mature Tauri/React workbench prototype
 
+> Decision: deferred. Comparison and Evidence Observatory remain outside the
+> current product scope. Archive when its observations enter a future
+> Comparison ADR, or delete it if that milestone is dropped; do not evolve it
+> alongside the File/Run Workbench.
+
 This throwaway, browser-only prototype asks whether format-native Inspection
 Documents can move from tabs-first inspection into explicit Comparison and
 evidence observation without losing native focus or silently rebinding Plan

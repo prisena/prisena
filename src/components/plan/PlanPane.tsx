@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useI18n } from "../../i18n";
+import { TABLE_HEIGHT } from "../tableGeometry";
 import {
   CollapsiblePanelHeader,
   usePanelDisclosure,
@@ -35,7 +36,7 @@ import {
 
 export function PlanPane({
   query,
-  height = 420,
+  height = TABLE_HEIGHT.plan,
 }: {
   query: QueryResult | null;
   height?: ViewportHeight;

@@ -7,7 +7,14 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { clamp } from "../shared/math";
+import { useObservedSize } from "../shared/useObservedSize";
 import { useI18n } from "../i18n";
+import {
+  TABLE_HEIGHT,
+  VIRTUAL_LINES_OVERSCAN,
+  VIRTUAL_TABLE_OVERSCAN,
+} from "./tableGeometry";
 import {
   orderVirtualRows,
   type VirtualHierarchicalSort,
@@ -49,6 +56,7 @@ interface VirtualTableProps<T> {
   onSelect?(item: T): void;
   emptyLabel?: string;
   ariaLabel: string;
+  /** Restores a remembered position; live virtualization still follows the viewport locally. */
   scrollTop?: number;
   onScrollTopChange?(scrollTop: number): void;
 }
@@ -58,36 +66,40 @@ export function VirtualTable<T>({
   rows,
   rowKey,
   hierarchicalSort,
-  height = 308,
+  height = TABLE_HEIGHT.virtual,
   rowHeight = 32,
   selectedKey,
   onSelect,
   emptyLabel,
   ariaLabel,
-  scrollTop: controlledScrollTop,
+  scrollTop: restoredScrollTop,
   onScrollTopChange,
 }: VirtualTableProps<T>) {
   const { formats, t } = useI18n();
-  const [internalScrollTop, setInternalScrollTop] = useState(0);
+  const [internalScrollTop, setInternalScrollTop] = useState(
+    () => restoredScrollTop ?? 0,
+  );
   const [sort, setSort] = useState<SortState | null>(null);
   const [focusedRowKey, setFocusedRowKey] = useState<string | number | null>(null);
   const [manualWidths, setManualWidths] = useState<Record<string, number>>({});
   const viewportRef = useRef<HTMLDivElement>(null);
   const horizontalRef = useRef<HTMLDivElement>(null);
   const resizeRef = useRef<ResizeGesture | null>(null);
+  const columnContractRef = useRef<VirtualColumnContract[]>([]);
   const fillsContainer = height === "fill";
-  const columnContractKey = columns.map((column) => {
-    const bounds = columnBounds(column);
-    return `${column.key}:${bounds.min}:${bounds.max}:${bounds.initial}:${column.grow ?? 0}:${Boolean(column.sortValue)}`;
-  }).join("|");
-  const viewportHeight = useObservedHeight(
-    viewportRef,
-    fillsContainer,
-    typeof height === "number" ? height : 308,
-  );
-  const availableWidth = useObservedWidth(horizontalRef);
-  const scrollTop = controlledScrollTop ?? internalScrollTop;
+  const viewportHeight = useObservedSize(viewportRef, {
+    enabled: fillsContainer,
+    fallback: {
+      width: 0,
+      height: typeof height === "number" ? height : TABLE_HEIGHT.virtual,
+    },
+  }).height;
+  const availableWidth = useObservedSize(horizontalRef).width;
+  const scrollTop = internalScrollTop;
   useEffect(() => {
+    const nextContract = columns.map(columnContract);
+    if (sameColumnContracts(columnContractRef.current, nextContract)) return;
+    columnContractRef.current = nextContract;
     const byKey = new Map(columns.map((column) => [column.key, column]));
     setManualWidths((current) => {
       const next: Record<string, number> = {};
@@ -106,14 +118,17 @@ export function VirtualTable<T>({
       return changed ? next : current;
     });
     setSort((current) => current && !byKey.get(current.key)?.sortValue ? null : current);
-  }, [columnContractKey]);
+  });
   useLayoutEffect(() => {
-    if (controlledScrollTop === undefined || !viewportRef.current) return;
-    if (viewportRef.current.scrollTop !== controlledScrollTop) {
-      viewportRef.current.scrollTop = controlledScrollTop;
+    if (restoredScrollTop === undefined || !viewportRef.current) return;
+    if (viewportRef.current.scrollTop !== restoredScrollTop) {
+      viewportRef.current.scrollTop = restoredScrollTop;
     }
-  }, [controlledScrollTop]);
-  const overscan = 7;
+    setInternalScrollTop((current) => (
+      current === restoredScrollTop ? current : restoredScrollTop
+    ));
+  }, [restoredScrollTop]);
+  const overscan = VIRTUAL_TABLE_OVERSCAN;
   const start = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
   const visibleCount = Math.ceil(viewportHeight / rowHeight) + overscan * 2;
   const activeSortColumn = sort
@@ -148,7 +163,7 @@ export function VirtualTable<T>({
 
   const resetScroll = () => {
     if (viewportRef.current) viewportRef.current.scrollTop = 0;
-    if (controlledScrollTop === undefined) setInternalScrollTop(0);
+    setInternalScrollTop(0);
     onScrollTopChange?.(0);
   };
 
@@ -294,7 +309,7 @@ export function VirtualTable<T>({
             style={{ height: fillsContainer ? undefined : height }}
             onScroll={(event) => {
               const next = event.currentTarget.scrollTop;
-              if (controlledScrollTop === undefined) setInternalScrollTop(next);
+              setInternalScrollTop(next);
               onScrollTopChange?.(next);
             }}
           >
@@ -389,6 +404,42 @@ const DEFAULT_MIN_COLUMN_WIDTH = 56;
 const DEFAULT_MAX_COLUMN_WIDTH = 640;
 const DEFAULT_COLUMN_WIDTH = 140;
 
+interface VirtualColumnContract {
+  key: string;
+  minimum: number;
+  maximum: number;
+  initial: number;
+  grow: number;
+  sortable: boolean;
+}
+
+function columnContract<T>(column: VirtualColumn<T>): VirtualColumnContract {
+  const bounds = columnBounds(column);
+  return {
+    key: column.key,
+    minimum: bounds.min,
+    maximum: bounds.max,
+    initial: bounds.initial,
+    grow: column.grow ?? 0,
+    sortable: Boolean(column.sortValue),
+  };
+}
+
+function sameColumnContracts(
+  left: readonly VirtualColumnContract[],
+  right: readonly VirtualColumnContract[],
+): boolean {
+  return left.length === right.length && left.every((column, index) => {
+    const candidate = right[index];
+    return column.key === candidate.key
+      && column.minimum === candidate.minimum
+      && column.maximum === candidate.maximum
+      && column.initial === candidate.initial
+      && column.grow === candidate.grow
+      && column.sortable === candidate.sortable;
+  });
+}
+
 function isInteractiveDescendant(currentTarget: HTMLElement, target: EventTarget) {
   if (target === currentTarget) return false;
   const element = target as HTMLElement;
@@ -452,10 +503,6 @@ function resolveColumnWidths<T>(
   };
 }
 
-function clamp(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value));
-}
-
 interface VirtualLinesProps {
   text: string;
   ariaLabel: string;
@@ -463,18 +510,26 @@ interface VirtualLinesProps {
   rowHeight?: number;
 }
 
-export function VirtualLines({ text, ariaLabel, height = 310, rowHeight = 24 }: VirtualLinesProps) {
+export function VirtualLines({ text, ariaLabel, height = TABLE_HEIGHT.rawLines, rowHeight = 24 }: VirtualLinesProps) {
   const lines = useMemo(() => text.split("\n"), [text]);
   const [scrollTop, setScrollTop] = useState(0);
   const viewportRef = useRef<HTMLDivElement>(null);
   const fillsContainer = height === "fill";
-  const viewportHeight = useObservedHeight(
-    viewportRef,
-    fillsContainer,
-    typeof height === "number" ? height : 310,
+  const viewportHeight = useObservedSize(viewportRef, {
+    enabled: fillsContainer,
+    fallback: {
+      width: 0,
+      height: typeof height === "number" ? height : TABLE_HEIGHT.rawLines,
+    },
+  }).height;
+  const start = Math.max(
+    0,
+    Math.floor(scrollTop / rowHeight) - VIRTUAL_LINES_OVERSCAN,
   );
-  const start = Math.max(0, Math.floor(scrollTop / rowHeight) - 8);
-  const end = Math.min(lines.length, start + Math.ceil(viewportHeight / rowHeight) + 16);
+  const end = Math.min(
+    lines.length,
+    start + Math.ceil(viewportHeight / rowHeight) + VIRTUAL_LINES_OVERSCAN * 2,
+  );
 
   return (
     <div
@@ -512,48 +567,4 @@ export function VirtualLines({ text, ariaLabel, height = 310, rowHeight = 24 }: 
       </div>
     </div>
   );
-}
-
-function useObservedHeight(
-  ref: { current: HTMLDivElement | null },
-  enabled: boolean,
-  fallback: number,
-) {
-  const [height, setHeight] = useState(fallback);
-
-  useLayoutEffect(() => {
-    if (!enabled || !ref.current) return;
-    const element = ref.current;
-    const update = () => {
-      const next = Math.max(1, Math.round(element.clientHeight));
-      setHeight((current) => current === next ? current : next);
-    };
-    update();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(update);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [enabled, ref]);
-
-  return enabled ? height : fallback;
-}
-
-function useObservedWidth(ref: { current: HTMLDivElement | null }) {
-  const [width, setWidth] = useState(0);
-
-  useLayoutEffect(() => {
-    if (!ref.current) return;
-    const element = ref.current;
-    const update = () => {
-      const next = Math.max(0, Math.round(element.clientWidth));
-      setWidth((current) => current === next ? current : next);
-    };
-    update();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(update);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-
-  return width;
 }

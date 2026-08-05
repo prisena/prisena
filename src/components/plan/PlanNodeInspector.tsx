@@ -1,6 +1,7 @@
 import { useI18n } from "../../i18n";
 import type { PlanArtifact, PlanProjectionNode } from "../../types";
 import { dataFusionPresentationTone } from "./planModel";
+import { OperatorGlyph } from "./PlanMapGlyphs";
 
 export function PlanNodeInspector({
   artifact,
@@ -126,15 +127,5 @@ export function PlanNodeInspector({
         <code title={artifact.artifactId}>{artifact.artifactId}</code>
       </footer>
     </aside>
-  );
-}
-
-function OperatorGlyph() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <rect x="2.5" y="2.5" width="11" height="4" rx="1" />
-      <rect x="2.5" y="9.5" width="11" height="4" rx="1" />
-      <path d="M8 6.5v3" />
-    </svg>
   );
 }

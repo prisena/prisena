@@ -31,6 +31,15 @@ Decision records:
   — superseded before implementation by
   [ADR-0013](docs/decisions/0013-use-pane-local-tabs-for-inspection-and-query.md)
 - [ADR-0013: Use pane-local Tabs for independent inspection and query work](docs/decisions/0013-use-pane-local-tabs-for-inspection-and-query.md)
+- [ADR-0014: Use Workspace Roots and Tab-local navigation](docs/decisions/0014-use-workspace-roots-and-tab-local-navigation.md)
+- [ADR-0015: Add Parquet Page inspection and inline data preview](docs/decisions/0015-add-parquet-page-inspection-and-inline-data-preview.md)
+- [ADR-0016: Use page-managed Tabs](docs/decisions/0016-use-page-managed-tabs.md)
+  — superseded by [ADR-0018](docs/decisions/0018-bind-tabs-to-files-and-runs.md)
+- [ADR-0017: Use uniform Page Tabs](docs/decisions/0017-use-uniform-page-tabs.md)
+  — superseded by [ADR-0018](docs/decisions/0018-bind-tabs-to-files-and-runs.md)
+- [ADR-0018: Bind Tabs to Files and Execution Runs](docs/decisions/0018-bind-tabs-to-files-and-runs.md)
+- [ADR-0019: Defer Workspace and source persistence](docs/decisions/0019-defer-workspace-persistence.md)
+- [ADR-0020: Keep the current prototype English-only](docs/decisions/0020-keep-the-prototype-english-only.md)
 
 ## Record policy
 

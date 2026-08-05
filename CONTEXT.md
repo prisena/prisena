@@ -5,7 +5,7 @@ Prisena is an environment for examining data-storage structure and query evidenc
 ## Language
 
 **Workspace**:
-The active environment containing typed Workspace Roots, open Tabs, and their presentation arrangement.
+The active environment containing typed Workspace Roots, open File and Run Tabs, and their presentation arrangement.
 _Avoid_: Session, project, canvas
 
 **Workspace Root**:
@@ -21,31 +21,27 @@ The Workspace layout whose leaves are Panes. It expresses presentation geometry 
 _Avoid_: Comparison tree, source hierarchy
 
 **Pane**:
-A Split Tree leaf that owns one local Tab Group, focus, and layout position but no Inspection Session, Query Context, Revision, Route, Run, or evidence.
+A Split Tree leaf that owns one local Workbench Tab Group, focus, and layout position but no Inspection Session, Query Context, Revision, Route, Run, or evidence.
 _Avoid_: Inspection Session, Query Context, comparison participant
 
-**Tab Group**:
-One Pane's ordered collection of Inspection and Query Tabs together with its active Tab.
-_Avoid_: Open Sessions, source list, Pane Assignment
+**Workbench Tab Group**:
+One Pane's ordered collection of File Tabs and Run Tabs together with its active Tab. It has no Pinned/Preview partition.
+_Avoid_: Open Sessions, source list, Pane Assignment, Page Tab Group
 
-**Tab**:
-The highest visible work item and lifecycle surface inside a Pane, specialized as either an Inspection Tab or Query Tab. Moving it changes only layout; closing it ends only its owned context.
-_Avoid_: Pane, route, generic view
+**File Tab**:
+The stable Pane-local work item for one revision-bound Inspection Session. It owns one mutable File-or-Query Route and route-local inline-preview state; navigating through Overview, Schema, Row Groups, Column Chunks, or physical Pages changes this Route in place and never creates another Tab.
+_Avoid_: structure Page Tab, route Tab, Inspection Session
 
-**Inspection Tab**:
-A Tab that owns exactly one revision-bound Inspection Session and its format-native structure navigation.
-_Avoid_: Query Tab, file query, shared source tab
-
-**Query Tab**:
-A Tab that owns exactly one independent Query Context, including its editable query state and Current Run.
-_Avoid_: Inspection Tab, Run Tab, global query
+**Run Tab**:
+The stable Pane-local work item for one successful Execution Run. It retains that Run's immutable frontend evidence snapshot and owns one mutable Run Route through Summary, Plans, Results, or Arrow; a later successful query creates another Run Tab and never rewrites this one.
+_Avoid_: Latest Run pointer, Query editor Tab, route Tab
 
 **Inspection Session**:
-One independently opened Inspection Target bound once to one Target Revision. It owns format-native structure navigation and cached inspection evidence, and owns no SQL draft or Execution Run.
+One independently opened Inspection Target bound once to one Target Revision. It owns cached inspection evidence, one SQL draft, and the Latest successful Run pointer but no durable presentation Route. Its File Tab and any retained Run Tabs may reference it until the final Tab closes.
 _Avoid_: Inspection Document, Execution Run, shared source session
 
 **Query Context**:
-One independent query-analysis scope that owns a SQL draft, explicit Table Bindings, a Query Route, and at most one Current Run. It may bind several Target Revisions and is never owned by an Inspection Session.
+An accepted-next query-analysis scope that would own a SQL draft, explicit Table Bindings, and at most one Current Run across several Target Revisions. The implemented single-file Query remains Session-scoped and creates immutable Run Tabs after success.
 _Avoid_: File query, global query, Execution Run
 
 **Table Binding**:
@@ -60,20 +56,20 @@ _Avoid_: File, source
 The scheme-qualified identity of the exact target state that was observed, with its scope and guarantees kept explicit.
 _Avoid_: Content digest, source version
 
-**Inspection Route**:
-One Inspection Session's current presentation path through its format-native structure. A route is not evidence identity, query navigation, or browser history.
-_Avoid_: Global destination, Node Reference, visit history
+**File-or-Query Route**:
+One File Tab's current presentation path through either its Session's format-native File structure or its SQL Query editor. The Route changes inside the File Tab and is not evidence identity or browser history.
+_Avoid_: structure Tab, Global destination, Node Reference, visit history
 
-**Query Route**:
-One Query Context's current presentation path from its Query root into its Current Run, Plans, Results, or Arrow Batch evidence. It does not identify an Inspection Target or Structure Node.
-_Avoid_: Inspection Route, global destination, Run history
+**Run Route**:
+One Run Tab's current presentation path through Summary, Plans, Results, or Arrow Batch evidence for that Tab's exact Execution Run snapshot.
+_Avoid_: Latest Run pointer, File Route, Run history
 
 **Structural Breadcrumb**:
-The clickable rendering of the active Tab's Inspection Route or Query Route ancestors. It expresses the current hierarchy, not the order in which pages were visited.
+The clickable rendering of the active File Tab's File-or-Query Route or active Run Tab's Run Route ancestors. It expresses the current hierarchy, not the order in which destinations were visited.
 _Avoid_: Browser history, canonical native ancestry
 
 **Tab Outline**:
-The Pane-local projection of its active Tab's structural hierarchy, presented beneath that Pane's Tab Group. It dispatches route navigation but owns no Tab, Route, Revision, Run, or evidence; a narrow Pane may present the same Outline as an overlay without changing ownership.
+The Pane-local projection of its active Tab's hierarchy, presented beneath that Pane's Workbench Tab Group. A File Tab projects only File and Query; a Run Tab projects only Summary, Plans, Results, and Arrow. It dispatches in-Tab navigation but owns no Tab, Route, Revision, Run, or evidence; a narrow Pane may present the same Outline as an overlay without changing ownership.
 _Avoid_: Global Context Navigator, Open Tabs, Workspace Explorer, lifecycle surface
 
 **Current Run**:
@@ -138,7 +134,7 @@ _Avoid_: Live diff, refreshed result set
 
 **Execution Run**:
 One accepted planning or execution attempt and its evidence, bound to the exact Target Revisions it used. Its identity and Run Input freeze when it starts, and its evidence becomes immutable in a terminal state beneath its owning Query Context.
-_Avoid_: Inspection Session, Query Tab, query result
+_Avoid_: Inspection Session, Run Tab, query result
 
 **Run Input**:
 The immutable SQL, execution options, and Target Bindings frozen when an Execution Run is accepted.
@@ -261,7 +257,7 @@ One Inspection Session's primary selected Node Reference together with the Struc
 _Avoid_: Global selection, selected row
 
 **Session Navigation State**:
-The revision-scoped Inspection Route, Structure View, expansion, paging, selection, reveal, and scroll state owned independently by one Inspection Session.
+The revision-scoped File-or-Query Route, Structure View, expansion, paging, selection, reveal, and scroll state projected through one File Tab over an Inspection Session.
 _Avoid_: Global navigation state, persisted evidence
 
 **Structure Drag Reference**:

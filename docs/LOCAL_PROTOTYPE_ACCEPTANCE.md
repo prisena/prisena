@@ -1,12 +1,13 @@
 # Local Prototype Acceptance
 
-- **Status:** Accepted for the current Session Workspace plus local Workspace
-  Explorer prototype; automated, Browser Mock, and native GUI gates pass
-- **Last updated:** 2026-08-04
+- **Status:** Accepted for the 2026-08-04 pre-ADR-0018 Session Workspace and
+  Workspace Explorer. The 2026-08-05 File/Run Tab lifecycle passes automated
+  and Browser Mock gates; its native manual recheck is recorded separately.
+- **Last updated:** 2026-08-05
 - **Target:** local macOS prototype with bounded user-authorized local-directory
-  discovery, multiple independent local Parquet File Tabs, revision-bound
-  Inspection Sessions, physical Page inspection, bounded inline current-data
-  preview, Session-local Latest Runs, and at most two visible Panes
+  discovery, File/Run Tab-managed revision-bound Inspection Sessions, physical
+  Page inspection, bounded inline current-data preview, Session-local Latest Runs,
+  and at most two visible Panes
 
 ## Goal
 
@@ -17,20 +18,44 @@ already exist. The folder/file selection and full workflow below received manual
 acceptance in the Tauri app on 2026-08-04. Browser Mock interaction remains
 supporting visual evidence only.
 
+## 2026-08-05 File/Run Tab delta
+
+[ADR-0018](decisions/0018-bind-tabs-to-files-and-runs.md) supersedes the
+route-per-Page model in ADR-0016/ADR-0017. The following delta is implemented:
+
+- one ordered group of File and Run Tabs per Pane;
+- one File Tab per opened Session, with every File/Query depth navigated in
+  place through its Outline and Structural Breadcrumb;
+- one immutable frontend Run snapshot per successful Run Tab, with
+  Summary/Plans/Results/Arrow navigated in place;
+- five-pixel drag activation, same-Pane reorder, cross-Pane move, and right-edge
+  second-Pane creation;
+- File-Tab-owned routes and inline preview state, plus final-reference lifetime
+  shared with that Session's Run Tabs;
+- final-reference-only native Session release in the frontend orchestration;
+- a 42-pixel Tab row plus a smaller 24-pixel Structural Breadcrumb inside
+  one 66-pixel Pane navigation frame; and
+- responsive light/dark rendering at `1440 × 920` and `1080 × 700`, with no
+  Browser Mock console errors.
+
+This delta is not yet native-accepted. In particular, WKWebView pointer/trackpad
+drag, final-reference native close failure behavior, and real-file workflow
+continuity remain for the owner's manual Tauri recheck.
+
 ## In scope
 
 - Open several independent local `.parquet` or `.pq` Inspection Sessions,
-  including more than one File Tab for the same path.
+  including more than one File Tab and Session for the same path.
 - Add up to eight user-authorized local-directory Workspace Roots through the
   native folder picker, then lazily discover bounded pages of directories and
   regular `.parquet` / `.pq` candidates.
 - Refresh or remove discovery Roots without refreshing, relabeling, or closing
-  already-open File Tabs.
+  already-open Tabs or Sessions.
 - Use ordinary Explorer activation to focus an already-open exact Revision or
   open one; use explicit fresh, fresh-to-side, or drag-to-Pane activation to
   create a new independent Session.
-- Navigate each Session through File, Query, and Latest Run roots plus a
-  Structural Breadcrumb.
+- Navigate each File Tab through File and Query without creating route Tabs;
+  the File Tab never projects Latest Run navigation or prior Run evidence.
 - Inspect file Overview, nested Schema, paged Row Groups, paged Column Chunks,
   and paged physical Pages using Parquet-native hierarchy.
 - Query current data at every Parquet structure level and inspect its bounded,
@@ -38,9 +63,10 @@ supporting visual evidence only.
   or Plan or replacing Latest Run.
 - Run read-only SQL against the fixed table `data`; retain at most the latest
   successful Execution Run in each Session.
-- Open Latest Revision as a new Session without changing the source Tab.
-- Move File Tabs between at most two visible Panes without rereading them, and
-  contract the layout when a Pane becomes empty.
+- Open Latest Revision as a new Session and File Tab without changing the source
+  Tab.
+- Move File and Run Tabs between at most two visible Panes without rereading
+  them, and contract the layout when a Pane becomes empty.
 - Inspect unoptimized logical, optimized logical, planned physical, and
   executed physical Plan Artifacts through Map, Profile, and Raw.
 - Use same-Run Evidence Overview → Twin Canvas Phase Pair with independent
@@ -79,13 +105,42 @@ The script runs:
   Arrow batch summaries;
 
 The current post-Explorer gate passes. It includes a successful frontend build,
-160 frontend tests with 994 assertions, Rust formatting, 27 Rust tests, and
+176 frontend tests with 1,073 assertions, Rust formatting, 27 Rust tests, and
 Clippy with warnings denied. The script does not launch a GUI or claim that the
 WebView bridge or native folder picker was exercised.
 
-## Supporting Browser Mock UI evidence (not native verification)
+## 2026-08-05 ADR-0018 Browser Mock evidence (not native verification)
 
-The implemented Session Workspace Vite surface was inspected through the
+The File/Run Tab Workbench was inspected through the controlled Browser Mock at
+`1440 × 920` and `1080 × 700` in light and dark modes:
+
+- both sizes occupied exactly the viewport with no page-level horizontal or
+  vertical overflow;
+- every Pane kept a 42-pixel Tab row above a 24-pixel Structural Breadcrumb in
+  one 66-pixel navigation frame;
+- Overview → Row Groups → Row Group 0 → `vendor_id` → physical Page 0 retained
+  exactly the same filename File Tab while the Breadcrumb exposed every valid
+  ancestor;
+- Breadcrumb navigation returned to Row Group 0, and Query replaced the File
+  Tab content in place without changing the Tab count;
+- successful Browser Mock execution left the File Tab at Query and appended a
+  new Run Tab; the older Run Tab retained its own Results route and 1,200-row
+  bounded evidence;
+- returning to the File Tab exposed only File and Query, with no Latest Run
+  branch or prior Run summary;
+- each Run Tab exposed only Summary, Plans, Results, and Arrow in its Outline;
+  Run-route changes did not create more Workbench Tabs;
+- pointer drag created a second Pane for a Run Tab, moving it back contracted
+  the empty Pane, and neither operation reread or reran evidence; and
+- the clean interaction page reported no console warning or error.
+
+This evidence proves only the Browser Mock state and presentation path. It does
+not exercise native file selection, WKWebView pointer behavior, Tauri IPC, or
+DataFusion execution.
+
+## 2026-08-04 pre-ADR-0018 Browser Mock evidence (not native verification)
+
+The then-current File Tab Session Workspace Vite surface was inspected through the
 controlled browser at both `1440 × 920` and `1080 × 700`, in light and dark
 modes. This is the Browser Mock path and is supporting UI evidence only; it does
 not prove file selection, Tauri IPC, or native DataFusion execution.
@@ -196,7 +251,7 @@ time can be changed safely, and verify each item in order:
   surface.
 - [x] **Query current data** works at file/collection, Schema field, Row Group,
   Column Chunk, and readable Data Page scope. Its independently paged table
-  appears below the current structure evidence; changing preview pages does not
+  appears below the current structure evidence; changing inline-preview result pages does not
   change metadata pages, create a Run or Plan, navigate to Query, or replace the
   Session's Latest Run.
 - [x] A Dictionary or Index Page, and a Data Page without a trustworthy row
@@ -244,7 +299,7 @@ time can be changed safely, and verify each item in order:
 ## Evidence and scope rules
 
 - Browser-only Vite preview is visual development data, not native verification.
-- A Workspace Root and Explorer are discovery only. They own no File Tab,
+- A Workspace Root and Explorer are discovery only. They own no Tab,
   Inspection Session, Revision, Run, route, or evidence, and browsing several
   candidates does not define a directory-backed dataset.
 - Root, Entry, and Cursor identifiers are opaque process-local references. The
@@ -260,14 +315,16 @@ time can be changed safely, and verify each item in order:
   to Raw rather than claiming that Raw capture is a complete Projection.
 - A new Run or leaving Plans clears ephemeral Artifact-local selection and
   representation memory.
-- A File Tab and Inspection Session are one ownership unit. Equal paths or
-  Revisions do not authorize shared route, SQL, cached pages, or Run state.
-- Moving a File Tab is layout-only. Aside from choosing the same path again in
+- A File Tab owns its File-or-Query Route and inline-preview state while binding
+  one Session. Each Run Tab owns one immutable successful Run snapshot. Equal
+  paths or Revisions do not
+  authorize shared Session, SQL, cached evidence, or Run state.
+- Moving a Tab is layout-only. Aside from choosing the same path again in
   the picker, Open Latest Revision is the explicit same-path reread action, and
   it always creates a new Session.
 - Cached evidence keeps its opening Revision. A stamp mismatch rejects later
   native I/O rather than relabeling cached evidence as current.
-- Inline current-data preview is Session- and Revision-scoped File inspection,
+- Inline current-data preview is File-Tab-, Session-, and Revision-scoped inspection,
   not a Query or Execution Run. It has no Run ID or Plan and cannot replace
   Latest Run.
 - Physical Page `ordinal` counts every Page in one Column Chunk;
@@ -276,7 +333,7 @@ time can be changed safely, and verify each item in order:
 
 ## Explicitly outside this delivery
 
-- A third visible Pane, persisted Workspace layouts, persisted File Tabs, or
+- A third visible Pane, persisted Workspace layouts, persisted Tabs, or
   reopening Sessions after process exit.
 - Persisted Workspace Roots, filesystem watching, directory-backed datasets,
   remote files, cloud/object-store/lakehouse sessions, database adapters, or
@@ -293,13 +350,15 @@ time can be changed safely, and verify each item in order:
 | Gate | Result | Evidence |
 | --- | --- | --- |
 | Repeatable full automated gate | Passed | `./verify-local-prototype.sh` |
-| Frontend build/tests | Passed | Build plus 160 tests with 994 assertions |
+| Frontend build/tests | Passed | Build plus 176 tests |
 | Rust format/tests/Clippy | Passed | rustfmt, 27 locked library tests, and Clippy with warnings denied |
 | Disposable fixture/query smoke | Passed | Generator output and native tests |
 | Session-keyed native registry and command contract | Passed | Locked Rust and MockRuntime tests |
 | Local Workspace Root registry and activation contract | Passed | Locked Rust and MockRuntime tests plus accepted native folder-picker interaction |
-| Multi-Tab Workspace state and interaction tests | Passed | Frontend model and presentation tests |
-| Workspace Explorer state and Browser Mock interaction | Passed (representative Browser Mock; pointer drag covered by native manual acceptance) | 160 frontend tests plus required-size light/dark interaction checks above |
+| File/Run Tab Workspace state and interaction tests | Passed | Frontend model and presentation tests |
+| Workspace Explorer state and Browser Mock interaction | Passed (representative Browser Mock; historical pointer drag covered by the 2026-08-04 native acceptance) | 176 frontend tests plus required-size light/dark interaction checks above |
 | Session Workspace Browser Mock UI evidence | Passed (not native) | Controlled Vite inspection at both required sizes and themes |
 | Session Workspace Tauri compile/start | Passed (startup only) | Native application started with no logged error |
 | Session Workspace native GUI smoke | Passed — user-confirmed 2026-08-04 | Completed checklist above |
+| ADR-0018 File/Run Tab Browser Mock UI | Passed (not native) | In-Tab file depth, Query, immutable old/new Run Tabs, pointer-created second Pane and contraction, plus `1440 × 920` and `1080 × 700` light/dark checks with a clean console |
+| ADR-0018 File/Run Tab native GUI smoke | Pending owner recheck | Browser Mock evidence must not substitute for WKWebView/native verification |
