@@ -656,6 +656,7 @@ export function QueryEditor({
   compact = false,
   error = null,
   errorCategory = null,
+  unavailableReason = null,
 }: {
   sessionId: string;
   query: QueryResult | null;
@@ -668,6 +669,12 @@ export function QueryEditor({
   compact?: boolean;
   error?: string | null;
   errorCategory?: InspectorErrorCategory | null;
+  /**
+   * Why this target cannot be read at all. It is a property of what was
+   * opened, known before any SQL is written, so it disables the run control
+   * instead of waiting to fail one query.
+   */
+  unavailableReason?: string | null;
 }) {
   const { formats, t } = useI18n();
   const sourceLabel = sourceName?.trim() || t("query.currentFile");
@@ -678,7 +685,12 @@ export function QueryEditor({
       subtitle={t("query.subtitle")}
       className="query-editor-panel"
       actions={
-        <button className="run-button" disabled={busy || !sql.trim()} onClick={() => void onRun(sql)}>
+        <button
+          className="run-button"
+          disabled={busy || !sql.trim() || Boolean(unavailableReason)}
+          title={unavailableReason ?? undefined}
+          onClick={() => void onRun(sql)}
+        >
           {busy ? <Spinner /> : <PlayGlyph />} {busy ? t("query.running") : t("query.runObserve")}
         </button>
       }
@@ -696,6 +708,9 @@ export function QueryEditor({
           <small>{t("query.currentFileRevision")}</small>
         </span>
       </div>
+      {unavailableReason && (
+        <div className="query-error" role="note">{unavailableReason}</div>
+      )}
       <SqlEditor
         documentId={sessionId}
         ariaLabel={t("query.ariaLabel")}

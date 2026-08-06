@@ -168,6 +168,10 @@ function SessionRouteView({
         schema={data.targetKind === "parquetFile" ? (data.overview?.schema ?? []) : []}
         error={ui.error}
         errorCategory={ui.errorCategory}
+        unavailableReason={data.targetKind === "paimonTable"
+          && data.overview?.query.status === "disabled"
+          ? data.overview.query.reason
+          : null}
         onSqlChange={actions.updateQueryDraft}
         onRun={actions.runQuery}
       />
