@@ -2509,4 +2509,134 @@ mod tests {
             "only plain data-file names may reach an available drill-in"
         );
     }
+
+    #[tokio::test]
+    async fn paimon_commands_round_trip_camel_case_payloads_over_ipc() {
+        let state = AppState::default();
+        let overview = insert_paimon_session(&state, "pk_dv").await;
+        let session_id = overview.session_id().to_string();
+
+        let app = mock_builder()
+            .manage(state)
+            .invoke_handler(tauri::generate_handler![
+                get_paimon_manifests,
+                get_paimon_manifest_entries,
+                preview_paimon_file_rows,
+                open_paimon_data_file_as_target,
+                get_row_groups,
+                run_query
+            ])
+            .build(mock_context(noop_assets()))
+            .expect("mock Tauri app should build");
+        let webview = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+            .build()
+            .expect("mock Tauri WebView should build");
+
+        let request = |cmd: &str, body: serde_json::Value| InvokeRequest {
+            cmd: cmd.to_string(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().expect("test URL should parse"),
+            body: InvokeBody::Json(body),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        };
+        let call = |cmd: &str, body: serde_json::Value| {
+            get_ipc_response(&webview, request(cmd, body))
+                .unwrap_or_else(|error| panic!("{cmd} should succeed: {error}"))
+                .deserialize::<serde_json::Value>()
+                .unwrap_or_else(|error| panic!("{cmd} should deserialize: {error}"))
+        };
+
+        let manifests = call(
+            "get_paimon_manifests",
+            json!({ "sessionId": session_id, "offset": 0, "limit": 100 }),
+        );
+        assert!(manifests["total"].as_u64().unwrap() > 0);
+        assert!(manifests["items"][0].get("fileName").is_some());
+        assert!(manifests["items"][0].get("file_name").is_none());
+
+        // Find a manifest that actually records entries, then a Parquet data
+        // file inside it that the validated walk authorized.
+        let mut file_reference = None;
+        for manifest in manifests["items"].as_array().unwrap() {
+            let entries = call(
+                "get_paimon_manifest_entries",
+                json!({
+                    "sessionId": session_id,
+                    "manifest": manifest["reference"],
+                    "offset": 0,
+                    "limit": 100
+                }),
+            );
+            assert_eq!(entries["manifest"], manifest["reference"]);
+            if let Some(reference) = entries["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find_map(|entry| entry["drillIn"]["fileReference"].as_str())
+            {
+                file_reference = Some(reference.to_string());
+                break;
+            }
+        }
+        let file_reference = file_reference.expect("a Parquet data file should offer drill-in");
+
+        let rows = call(
+            "preview_paimon_file_rows",
+            json!({
+                "sessionId": session_id,
+                "fileReference": file_reference,
+                "offset": 0,
+                "limit": 5
+            }),
+        );
+        assert_eq!(rows["kind"], "rows");
+        assert_eq!(rows["semantics"], "physicalFileRows");
+        let columns: Vec<String> = rows["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|column| column["name"].as_str().unwrap().to_string())
+            .collect();
+        // Physical File Rows show the file's own columns, system columns
+        // included. Hiding them would be hiding evidence; the label is what
+        // stops them being read as the table's rows.
+        assert!(
+            columns.iter().any(|name| name.starts_with('_')),
+            "a primary-key data file carries Paimon system columns: {columns:?}"
+        );
+
+        // The same Parquet structure command serves the nested data file.
+        let nested = call(
+            "get_row_groups",
+            json!({
+                "sessionId": session_id,
+                "fileReference": file_reference,
+                "offset": 0,
+                "limit": 10
+            }),
+        );
+        assert!(nested["total"].as_u64().unwrap() >= 1);
+
+        let standalone = call(
+            "open_paimon_data_file_as_target",
+            json!({ "sessionId": session_id, "fileReference": file_reference }),
+        );
+        assert_eq!(standalone["targetKind"], "parquetFile");
+        assert_ne!(standalone["sessionId"], serde_json::json!(session_id));
+
+        // Query returns the table's merged rows, which the physical file rows
+        // above deliberately do not.
+        let result = call(
+            "run_query",
+            json!({
+                "sessionId": session_id,
+                "sql": "SELECT id, name FROM data ORDER BY id",
+                "previewRows": 50
+            }),
+        );
+        assert_eq!(result["status"], "completed");
+        assert_eq!(result["totalRows"], 3);
+    }
 }
