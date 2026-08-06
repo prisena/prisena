@@ -1,0 +1,96 @@
+# ADR-0024: Source Paimon structure evidence from the validated walk
+
+- **Status:** Accepted
+- **Date:** 2026-08-06
+- **Relates to:** ADR-0007 (native artifacts and derived projections), ADR-0011
+  (structure inspection separate from query analysis), ADR-0022 (adoption of the
+  Paimon crates), ADR-0023 (open-time containment)
+- **Supersedes:** nothing
+- **Scope:** Where Paimon structure evidence comes from, how its provenance is
+  labelled, and what happens when a file cannot be parsed. The route hierarchy
+  that displays this evidence, and the Session lifetime that caches it, are
+  decided separately.
+
+## Context
+
+Paimon structure evidence could come from the adopted crate's typed API
+(`SnapshotManager`, `ManifestList::read`, `Manifest::read`, `DataFileMeta`) or
+from hand-parsed snapshot and schema JSON plus hand-decoded manifest Avro.
+
+Two existing positions bear on the choice. The implemented Parquet path already
+uses a library's typed metadata API and hand-parses only what the library does
+not expose, namely physical page headers. ADR-0007 separately establishes that
+engine-native artifacts are authoritative evidence while typed projections are
+derived, versioned, and replaceable.
+
+Paimon's files are not uniform in this respect. Snapshot and schema files are
+JSON, so their own text is meaningful evidence a person can read. Manifest and
+manifest-list files are Avro, where the raw bytes carry no meaning to a reader;
+what exists is records as decoded by some decoder.
+
+ADR-0023 additionally requires walking the pinned snapshot's manifests at open
+time to validate every path the crate could later open. That walk reads exactly
+the data structure evidence needs.
+
+## Decision
+
+- **Use the crate's typed API as the structure evidence source**, and retain the
+  snapshot and schema JSON text as authoritative raw evidence alongside the typed
+  values. Hand-decoding Avro is rejected for the same reason ADR-0022 rejected
+  hand-rolling the read path.
+- **Label decoder provenance.** Manifest-derived evidence records that it was
+  decoded by the adopted crate at its pinned version. It is not presented as raw
+  evidence, because no human-meaningful raw form exists for it, and the label
+  changes if the decoder ever does.
+- **Degrade rather than refuse to open.** A snapshot or schema whose typed
+  parsing fails still shows its JSON text. A manifest that fails to decode
+  becomes an explicit unavailable state on that part of the structure rather than
+  a failed open. Inspecting a damaged or unusual table is a purpose of the tool,
+  not an error case. Query is unaffected by this leniency: a manifest that cannot
+  be decoded cannot be validated, so ADR-0023's whole-table refusal applies.
+- **The validated walk is the evidence walk.** One traversal both validates paths
+  and produces structure evidence, so evidence can only describe entries that
+  passed validation. This makes ADR-0023's containment a property of construction
+  rather than a rule someone must remember to apply.
+- **Scan-planning evidence is a separate axis.** The crate's scan trace and its
+  pruning counters describe what one scan planned, not what the table is. It
+  belongs with query evidence and is deferred; folding it into structure routes
+  would blur exactly the separation ADR-0011 established.
+- **Do not declare a direct Avro dependency.** The crate decodes manifests, so
+  nothing requires Prisena to depend on an Avro library itself. Revisit only if
+  raw manifest container evidence is later wanted.
+
+## Consequences
+
+- Structure evidence carries an explicit provenance distinction: JSON text is
+  the file's own, manifest records are decoder output at a stated version.
+- Displaying evidence that failed validation becomes impossible by construction,
+  not merely forbidden.
+- Contracts need explicit unavailable states for an undecodable manifest and for
+  a snapshot or schema that parsed only as text. These are inputs to the route
+  and seam decisions.
+- Bounds on the walk, and how long its result is retained, belong with the
+  Session lifetime decision.
+- If the crate rejects a future snapshot or schema version outright, the table
+  still opens far enough to show what the file says, which is the behaviour an
+  inspection tool owes its user.
+
+## Alternatives considered
+
+### Hand-parse everything
+
+Rejected. It would duplicate Avro container and record decoding for no gain the
+provenance label does not already provide, and it repeats the reimplementation
+risk ADR-0022 declined.
+
+### Use the typed API only, with no raw text retained
+
+Rejected. It would make the tool's view of a snapshot or schema exactly as
+complete as the crate's model of it, and no more, which fails precisely when a
+file is unusual enough to be worth inspecting.
+
+### Treat decoded manifest records as raw evidence
+
+Rejected. Raw evidence means the artifact as the source produced it. Calling
+decoder output raw would misstate provenance in a product whose first principle
+is that evidence is labelled for what it is.

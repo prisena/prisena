@@ -455,7 +455,9 @@ These items are candidates, not accepted commitments:
 
 The repository intentionally does not implement these capabilities yet:
 
-- directory-backed Parquet datasets;
+- directory-backed datasets assembled from loose files. ADR-0021 separately
+  decides that a self-describing table directory, currently Apache Paimon only,
+  is one Inspection Target rather than such a dataset;
 - remote files, remote sessions, or remote metrics ingestion;
 - a third visible Pane, persisted Workspace layout, persisted Tabs, or
   reopening a prior process's Sessions;
@@ -532,7 +534,7 @@ The following decisions should be made only when their milestone begins:
 | Large Plan reading | Add an artifact store and cursor protocol only after measured need | The latest-Run prototype currently returns bounded evidence in `run_query` |
 | Open Session capacity | Measure retained footer and WebView state, then choose an explicit cap | The Session registry removes the singleton's implicit memory bound but current evidence does not justify a guessed limit |
 | Semantic Plan comparison | Add explicit capabilities, anchors, alignments, metric rules, and coverage | Same-Run Phase Pair deliberately provides layout without equivalence claims |
-| Directory-backed dataset | One logical dataset with explicit file membership | Discovery alone does not define partition membership or schema reconciliation |
+| Directory-backed dataset (loose files) | One logical dataset with explicit file membership | Discovery alone does not define partition membership or schema reconciliation. ADR-0021 does not settle this row; it decides self-describing table directories, whose formats define membership themselves |
 | Remote source | Native remote adapter or external collector protocol | Security and deployment topology must be selected together |
 | Saved Run | Immutable run snapshot with owning Query Context and Target Bindings | Persistence format should follow proven investigation behavior |
 | Distribution license | Explicit owner-selected license | This is a legal decision, not an implementation default |
@@ -541,6 +543,9 @@ ADR-0019 has already decided the adjacent persistence question for this
 milestone: theme, layout, Tabs, and recent sources remain process-local until a
 versioned native restoration and authorization contract is accepted. ADR-0020
 likewise records English-only UI copy as the current explicit language scope.
+ADR-0021 records that an Apache Paimon table directory is one Inspection Target,
+which leaves the loose-file row above open and grants no other table format
+eligibility.
 
 ## Product principles
 

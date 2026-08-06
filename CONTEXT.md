@@ -49,8 +49,12 @@ The association in one Query Context from a SQL-visible relation name to one exa
 _Avoid_: Active file, selected tab, inferred catalog entry
 
 **Inspection Target**:
-A typed, resolved subject of inspection. An Inspection Session, rather than the Target itself, binds one observed Target Revision.
+A typed, resolved subject of inspection, rooted at either one file or one self-describing directory. An Inspection Session, rather than the Target itself, binds one observed Target Revision.
 _Avoid_: File, source
+
+**Table Format Target**:
+An Inspection Target whose resolved subject is a self-describing table directory, one whose own metadata defines its member files, partitioning, schema history, and committed revisions. The table is the subject; a file reached beneath it is not thereby the same Target as that file opened on its own.
+_Avoid_: Directory-backed dataset, Workspace Root, folder
 
 **Target Revision**:
 The scheme-qualified identity of the exact target state that was observed, with its scope and guarantees kept explicit.

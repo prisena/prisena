@@ -16,6 +16,13 @@ source repository.
   release. `src-tauri/Cargo.lock` fixes the exact resolved application graph.
   Do not replace this dependency with a local path or Git revision without an
   explicit dependency-policy decision.
+- ADR-0022 accepts `paimon` and `paimon-datafusion` `0.3` for the planned Paimon
+  slice, keeps DataFusion at `54.1.0`, and keeps the crates' default features.
+  Adoption is conditional: those crates follow manifest-supplied file paths
+  without confinement, so no release may claim Paimon support until the
+  containment gate exists. Prisena additionally constructs no REST catalog, no
+  REST environment, and no cloud-backed `FileIO`, and calls no vector-search,
+  hybrid-search, full-text, or index-build builder.
 - The application currently targets macOS only.
 - Do not commit or push unless the user explicitly requests it.
 
@@ -220,7 +227,8 @@ that a production remote seam exists.
 
 ## Backend conventions
 
-- Rust edition is 2024; the minimum Rust version is 1.88.
+- Rust edition is 2024; the minimum Rust version is 1.88. ADR-0022 raises it to
+  1.91 when the Paimon crates land.
 - Format with rustfmt and treat every Clippy warning as an error.
 - Tauri payload structs use `serde(rename_all = "camelCase")`.
 - Return contextual, actionable errors for user-controlled inputs. Do not panic
