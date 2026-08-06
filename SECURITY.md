@@ -268,7 +268,8 @@ for:
 - hostile/corrupt Parquet tests and fuzzing strategy;
 - Paimon support: no release may claim it unless the open-time containment
   gate exists; that gate is implemented and covered by adversarial fixtures,
-  but the wider Paimon feature, including its frontend, is not yet finished;
+  and the first slice it gates is now implemented end to end, but the symlink
+  and denial-of-service limitations recorded above still apply to it;
 - `.app` bundling, entitlements, signing, notarization, and update integrity;
 - a private vulnerability-reporting channel;
 - privacy and telemetry policy, even if the policy remains “no telemetry.”

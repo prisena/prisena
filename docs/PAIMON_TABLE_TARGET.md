@@ -1,6 +1,9 @@
 # Paimon Table Target specification
 
-- **Status:** Implementation-ready specification. Nothing here is implemented.
+- **Status:** Implemented, starting at commit `93761c5` (`git log --oneline
+  93761c5^..`). The frontend, Rust, and adversarial-fixture gates of section 11
+  pass. This document remains the record of what was specified and is not
+  rewritten to narrate the implementation.
 - **Date:** 2026-08-07
 - **Decisions assembled:** ADR-0021 through ADR-0028
 - **Supporting evidence:** `docs/research/paimon-rust-crate-capabilities.md`,
