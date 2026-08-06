@@ -2389,4 +2389,102 @@ mod tests {
         );
         assert!(error.contains("not a Paimon table"), "{error}");
     }
+
+    /// The containment gate is a release blocker, so its rejection paths are
+    /// exercised against real tables rather than only asserted in prose.
+    #[tokio::test]
+    async fn a_table_naming_a_path_outside_itself_opens_but_cannot_be_queried() {
+        for (fixture, scope, needle) in [
+            (
+                "adversarial_manifest_list",
+                "manifestList",
+                "../../../../../../../../etc/passwd",
+            ),
+            ("adversarial_manifest_name", "manifest", "../"),
+            ("adversarial_data_file", "dataFile", "/etc/passwd"),
+        ] {
+            let session = open_fixture_table(fixture).await;
+            let json = overview_json(&session);
+
+            // Inspecting a damaged or hostile table is a purpose of the tool,
+            // so the open succeeds and the structure degrades.
+            assert_eq!(
+                json["containment"]["status"], "rejected",
+                "{fixture} should be rejected"
+            );
+            assert_eq!(json["query"]["status"], "disabled", "{fixture}");
+            assert!(
+                json["query"]["reason"]
+                    .as_str()
+                    .unwrap()
+                    .contains("outside its own directory"),
+                "{fixture}: {}",
+                json["query"]["reason"]
+            );
+
+            let rejections = json["containment"]["rejections"]
+                .as_array()
+                .expect("rejections should be an array");
+            assert!(
+                !rejections.is_empty(),
+                "{fixture} should list what it refused"
+            );
+            let matching = rejections
+                .iter()
+                .find(|rejection| rejection["scope"] == scope)
+                .unwrap_or_else(|| panic!("{fixture} should reject at scope {scope}"));
+            // The rejected path is shown verbatim: the reader needs to see what
+            // the table actually asked for.
+            assert!(
+                matching["rejectedPath"].as_str().unwrap().contains(needle),
+                "{fixture}: {}",
+                matching["rejectedPath"]
+            );
+
+            // Excluding the offending files and querying the rest is never
+            // offered, because that returns quietly wrong rows.
+            let blocked = session
+                .queryable()
+                .expect_err("a containment violation withholds the whole table");
+            assert!(
+                blocked.contains("cannot be read as a whole"),
+                "{fixture}: {blocked}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_contained_violation_disables_the_run_rather_than_failing_one_query() {
+        let state = AppState::default();
+        let overview = insert_paimon_session(&state, "adversarial_data_file").await;
+
+        let error = expect_error(
+            run_query_inner(&state, overview.session_id(), "SELECT 1".to_string(), 5).await,
+            "a containment-violating table must not execute SQL",
+        );
+        assert!(error.contains("cannot be read as a whole"), "{error}");
+        // The reason names the table, not the statement: this is a property of
+        // what was opened, known before any SQL was written.
+        assert!(!error.contains("SQL planning failed"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_rejected_entry_offers_no_drill_in_reference() {
+        let session = open_fixture_table("adversarial_data_file").await;
+        let manifests = session.manifests_page(0, 100);
+        let entries = manifest_entries_of(&session, &manifests);
+
+        let rejected = entries
+            .iter()
+            .find(|entry| entry["drillIn"]["status"] == "rejected")
+            .expect("the patched entry should report a rejected drill-in");
+        assert!(rejected["drillIn"].get("fileReference").is_none());
+        assert!(
+            entries
+                .iter()
+                .all(|entry| entry["drillIn"]["status"] != "available"
+                    || entry["fileName"].as_str().unwrap().starts_with("data-")),
+            "only plain data-file names may reach an available drill-in"
+        );
+    }
 }
