@@ -5,6 +5,7 @@ import {
   type ThemeAccent,
   type ThemeMode,
 } from "../theme";
+import { Popover } from "./overlays/Popover";
 
 const modes: Array<{ value: ThemeMode; label: MessageKey }> = [
   { value: "system", label: "appearance.system" },
@@ -24,14 +25,20 @@ export function AppearanceMenu() {
   const { mode, resolvedMode, accent, setMode, setAccent } = useTheme();
 
   return (
-    <details className="appearance-menu">
-      <summary
-        aria-label={t("appearance.ariaLabel")}
-        title={`${t("appearance.title")} · ${t(`appearance.${mode}` as MessageKey)}`}
+    <div className="appearance-menu">
+      <Popover
+        ariaLabel={t("appearance.ariaLabel")}
+        contentClassName="appearance-popover"
+        trigger={(
+          <button
+            type="button"
+            aria-label={t("appearance.ariaLabel")}
+            title={`${t("appearance.title")} · ${t(`appearance.${mode}` as MessageKey)}`}
+          >
+            <AppearanceGlyph mode={resolvedMode} />
+          </button>
+        )}
       >
-        <AppearanceGlyph mode={resolvedMode} />
-      </summary>
-      <div className="appearance-popover">
         <div className="appearance-popover__header">
           <strong>{t("appearance.title")}</strong>
           <span>{t("appearance.sessionOnly")}</span>
@@ -72,8 +79,8 @@ export function AppearanceMenu() {
           <span>{t("appearance.language")}</span>
           <strong>{t("appearance.english")}</strong>
         </div>
-      </div>
-    </details>
+      </Popover>
+    </div>
   );
 }
 

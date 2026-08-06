@@ -186,7 +186,10 @@ export type ParquetDataPreview =
 
 export interface InspectionPreviewState {
   requestId: string;
+  scope: ParquetPreviewScope;
   scopeKey: string;
+  offset: number;
+  limit: number;
   data: ParquetDataPreview | null;
   loading: boolean;
   error: string | null;
@@ -478,6 +481,7 @@ export interface WorkspaceEntryBinding extends WorkspaceEntry {
 }
 
 export interface WorkspaceRootBinding extends WorkspaceRoot {
+  removing: boolean;
   entries: WorkspaceEntryCollectionBinding;
 }
 
@@ -526,6 +530,7 @@ export type RunTabRoute = Extract<InspectionRoute, { root: "run" }>;
 
 export type InspectionTabBinding = InspectionSessionReference & {
   hasError: boolean;
+  closing: boolean;
 } & (
   | {
       tabId: string;

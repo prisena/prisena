@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { inspectorApi, isTauri } from "./api";
 import {
   makeMockColumnChunks,
@@ -18,6 +18,10 @@ import type {
   SectionKey,
 } from "./types";
 import { InspectorWorkbench } from "./components/InspectorWorkbench";
+import {
+  preloadSqlEditor,
+  releaseSqlEditorDocument,
+} from "./components/sql-editor/LazyCodeMirrorEditor";
 import { parquetPageCollectionKey } from "./workbench/previewScope";
 import {
   getTabState,
@@ -74,8 +78,17 @@ const initialData: InspectorData = {
 
 export function App() {
   const { workspace, workspaceRef, dispatch } = useWorkspaceReducer(initialData);
-  const closingSessionIdsRef = useRef(new Set<string>());
-  const closingSessionTasksRef = useRef(new Map<string, Promise<void>>());
+  const retainedSqlSessionIdsRef = useRef(new Set(Object.keys(workspace.sessions)));
+  useEffect(() => {
+    preloadSqlEditor();
+  }, []);
+  useEffect(() => {
+    const currentSessionIds = new Set(Object.keys(workspace.sessions));
+    for (const sessionId of retainedSqlSessionIdsRef.current) {
+      if (!currentSessionIds.has(sessionId)) releaseSqlEditorDocument(sessionId);
+    }
+    retainedSqlSessionIdsRef.current = currentSessionIds;
+  }, [workspace.sessions]);
   const {
     loadRowGroupPage,
     loadColumnChunkPage,
@@ -83,12 +96,9 @@ export function App() {
     loadPreview,
     ensureRouteData,
     initializeSession,
-    discardSessionRequests,
-    discardPreviewRequest,
   } = useInspectionSessionIO({
     workspaceRef,
     dispatch,
-    closingSessionIdsRef,
   });
   const {
     loadWorkspaceEntries,
@@ -101,17 +111,14 @@ export function App() {
   } = useWorkspaceSources({
     workspaceRef,
     dispatch,
-    closingSessionIdsRef,
-    closingSessionTasksRef,
     initializeSession,
-    discardSessionRequests,
   });
 
   const navigate = useCallback((tabId: string, route: InspectionRoute) => {
     const snapshot = workspaceRef.current;
     if (snapshot.opening) return;
     const tab = getTabState(snapshot, tabId);
-    if (!tab || closingSessionIdsRef.current.has(tab.sessionId)) return;
+    if (!tab) return;
     const sessionId = tab.sessionId;
     if (!getSessionState(snapshot, sessionId)) return;
     dispatch({ type: "tab/navigate", sourceTabId: tabId, route });
@@ -168,7 +175,7 @@ export function App() {
     sql: string,
   ) => {
     const session = getSessionState(workspaceRef.current, sessionId);
-    if (!session || closingSessionIdsRef.current.has(sessionId)) return;
+    if (!session || session.closeRequest) return;
     if (!dispatch({ type: "run/started", sessionId, tabId })) return;
     try {
       const query = await inspectorApi.runQuery(sessionId, sql);
@@ -221,7 +228,6 @@ export function App() {
       return loadPreview(sessionId, tabId, scope, offset);
     },
     dismissPreview() {
-      discardPreviewRequest(sessionId);
       dispatch({ type: "preview/dismissed", sessionId, tabId });
     },
     updateQueryDraft(sql) {

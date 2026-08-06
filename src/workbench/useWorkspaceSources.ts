@@ -21,19 +21,14 @@ import type { WorkspaceDispatch } from "./useWorkspaceReducer";
 export function useWorkspaceSources({
   workspaceRef,
   dispatch,
-  closingSessionIdsRef,
-  closingSessionTasksRef,
   initializeSession,
-  discardSessionRequests,
 }: {
   workspaceRef: RefObject<InspectorWorkspaceState>;
   dispatch: WorkspaceDispatch;
-  closingSessionIdsRef: RefObject<Set<string>>;
-  closingSessionTasksRef: RefObject<Map<string, Promise<void>>>;
   initializeSession(sessionId: string, route: InspectionRoute): Promise<void>;
-  discardSessionRequests(sessionId: string): void;
 }) {
-  const removingWorkspaceRootIdsRef = useRef(new Set<string>());
+  const workspaceRootRemovalSequenceRef = useRef(0);
+  const sessionCloseSequenceRef = useRef(0);
   const workspaceEntryRequestSequenceRef = useRef(0);
 
   const loadWorkspaceEntries = useCallback(async (
@@ -91,30 +86,34 @@ export function useWorkspaceSources({
   }, [dispatch, loadWorkspaceEntries]);
 
   const removeWorkspaceRoot = useCallback(async (rootId: string) => {
-    if (removingWorkspaceRootIdsRef.current.has(rootId)) return false;
-    removingWorkspaceRootIdsRef.current.add(rootId);
+    workspaceRootRemovalSequenceRef.current += 1;
+    const requestId = `workspace-root-removal-${workspaceRootRemovalSequenceRef.current}`;
+    if (!dispatch({
+      type: "workspace-root/removal-started",
+      rootId,
+      requestId,
+    })) return false;
     try {
       const removed = await inspectorApi.removeWorkspaceRoot(rootId);
       if (!removed) {
         dispatch({
-          type: "workspace/set-error",
+          type: "workspace-root/removal-failed",
+          rootId,
+          requestId,
           error: "Workspace Root was already unavailable",
-          category: "workspaceDiscovery",
         });
         return false;
       }
-      dispatch({ type: "workspace-root/removed", rootId });
-      dispatch({ type: "workspace/set-error", error: null });
+      dispatch({ type: "workspace-root/removal-succeeded", rootId, requestId });
       return true;
     } catch (error) {
       dispatch({
-        type: "workspace/set-error",
+        type: "workspace-root/removal-failed",
+        rootId,
+        requestId,
         error: errorMessage(error),
-        category: "workspaceDiscovery",
       });
       return false;
-    } finally {
-      removingWorkspaceRootIdsRef.current.delete(rootId);
     }
   }, [dispatch]);
 
@@ -146,15 +145,11 @@ export function useWorkspaceSources({
           activation.sessionIds,
           activation.sourceRevision,
           targetPaneId,
-          closingSessionIdsRef.current,
         );
         if (target) {
-          const availableSessionIds = activation.sessionIds.filter(
-            (sessionId) => !closingSessionIdsRef.current.has(sessionId),
-          );
           dispatch({
             type: "workspace-entry/focus-existing",
-            sessionIds: availableSessionIds,
+            sessionIds: activation.sessionIds,
             sourceRevision: activation.sourceRevision,
             preferredPaneId: targetPaneId,
           });
@@ -186,7 +181,6 @@ export function useWorkspaceSources({
       dispatch({ type: "workspace/open-failed", error: errorMessage(error) });
     }
   }, [
-    closingSessionIdsRef,
     dispatch,
     initializeSession,
     workspaceRef,
@@ -228,7 +222,7 @@ export function useWorkspaceSources({
     if (!sourceTab) return;
     const sourceSessionId = sourceTab.sessionId;
     const source = getSessionState(workspaceRef.current, sourceSessionId);
-    if (!source || closingSessionIdsRef.current.has(sourceSessionId)) return;
+    if (!source || source.closeRequest) return;
     const originPaneId = fixedPaneId(
       workspaceRef.current,
       findTabPaneId(workspaceRef.current, sourceTabId)
@@ -257,7 +251,6 @@ export function useWorkspaceSources({
       dispatch({ type: "workspace/open-failed", error: errorMessage(error) });
     }
   }, [
-    closingSessionIdsRef,
     dispatch,
     initializeSession,
     workspaceRef,
@@ -271,33 +264,38 @@ export function useWorkspaceSources({
     if (
       snapshot.opening
       || snapshot.runningSessionId === sessionId
-      || closingSessionIdsRef.current.has(sessionId)
       || !getSessionState(snapshot, sessionId)
     ) return;
     if (sessionTabReferenceCount(snapshot, sessionId) > 1) {
       dispatch({ type: "tab/close", tabId });
       return;
     }
-    discardSessionRequests(sessionId);
+    sessionCloseSequenceRef.current += 1;
+    const requestId = `session-close-${sessionCloseSequenceRef.current}`;
+    if (!dispatch({
+      type: "session/close-started",
+      sessionId,
+      tabId,
+      requestId,
+    })) return;
     try {
-      await closeInspectionSessionOnce(
+      await inspectorApi.closeInspectionSession(sessionId);
+      dispatch({
+        type: "session/close-succeeded",
         sessionId,
-        closingSessionIdsRef.current,
-        closingSessionTasksRef.current,
-      );
-      dispatch({ type: "workspace/set-error", error: null });
-      dispatch({ type: "tab/close", tabId });
+        tabId,
+        requestId,
+      });
     } catch (error) {
       dispatch({
-        type: "workspace/set-error",
+        type: "session/close-failed",
+        sessionId,
+        tabId,
+        requestId,
         error: errorMessage(error),
-        category: "sessionLifecycle",
       });
     }
   }, [
-    closingSessionIdsRef,
-    closingSessionTasksRef,
-    discardSessionRequests,
     dispatch,
     workspaceRef,
   ]);
@@ -320,22 +318,4 @@ function fixedPaneId(
   return workspace.panes[preferredPaneId]
     ? preferredPaneId
     : getLeafPaneIds(workspace.layout)[0];
-}
-
-function closeInspectionSessionOnce(
-  sessionId: string,
-  closingSessionIds: Set<string>,
-  closingSessionTasks: Map<string, Promise<void>>,
-): Promise<void> {
-  const existing = closingSessionTasks.get(sessionId);
-  if (existing) return existing;
-  closingSessionIds.add(sessionId);
-  const task = inspectorApi.closeInspectionSession(sessionId)
-    .then(() => undefined)
-    .finally(() => {
-      closingSessionIds.delete(sessionId);
-      closingSessionTasks.delete(sessionId);
-    });
-  closingSessionTasks.set(sessionId, task);
-  return task;
 }

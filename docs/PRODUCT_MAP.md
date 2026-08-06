@@ -4,7 +4,7 @@
   Workspace in prototype `0.1.0`; automated and Browser Mock gates pass. The
   2026-08-04 native GUI sign-off predates the current Tab lifecycle and must not be
   treated as native acceptance of that newer UI slice.
-- **Last updated:** 2026-08-05
+- **Last updated:** 2026-08-06
 - **Scope:** macOS, bounded local-directory discovery, local Parquet files,
   in-memory revision-bound Inspection Sessions, physical Page inspection with
   bounded inline data preview, and at most two visible Panes
@@ -101,7 +101,9 @@ durable presentation Route.
 Structure and Query navigation mutate the File Tab in place. Run evidence
 navigation mutates its Run Tab in place. Only a file open or successful query
 creates a Tab. The Pane navigation frame visibly separates the 42-pixel Tab row
-from the smaller 24-pixel Structural Breadcrumb below it.
+from the smaller 24-pixel Structural Breadcrumb below it. A Pane-local overflow
+Menu lists all of that Pane's File and Run Tabs without creating another Tab
+owner or changing drag/reorder semantics.
 
 The accepted page map is hierarchical rather than eight permanent peer tabs.
 [ADR-0015](decisions/0015-add-parquet-page-inspection-and-inline-data-preview.md)
@@ -115,7 +117,7 @@ preview outside Query/Run ownership:
 | File | Row Groups / Row Group | How is the file divided? | Paged size, rows, offsets, sorting, index/Bloom coverage, and layered native detail |
 | File | Row Group / Column Chunk | How is one Row Group's leaf data encoded? | Paged type, codec, encodings, values, stats, offsets, and three distinct auxiliary-structure states |
 | File | Row Group / Column Chunk / Page | What physical Pages make up this Column Chunk? | Paged physical/data-page ordinals, kind, encoding, byte sizes and offsets, value counts, and evidence-qualified row ranges |
-| Query | Query | What read-only SQL should execute for this Revision? | Session-local SQL editor and attempt error |
+| Query | Query | What read-only SQL should execute for this Revision? | Session-local reducer draft, deferred preloaded CodeMirror state, Schema and bounded draft-context completion for `data`, VS Code semantic colors, and attempt error |
 | Run Tab | Summary | What completed in this exact successful execution? | Duration, row count, batch count, and evidence entry points |
 | Run Tab | Plans / phase / view | What did DataFusion plan and observe? | Four native Plan Artifacts, Map/Profile/Raw, and same-Run Phase Pair |
 | Run Tab | Results | What output values can be sampled? | Up to 500 formatted rows plus true total rows |
@@ -169,7 +171,7 @@ Plan Phase Pair remains a focused same-Run presentation inside one Run Tab's
 Plans route. ADR-0008's Twin Canvas remains independent from Workspace
 splitting and does not infer cross-phase identity.
 
-The repeatable local gate passes: frontend build and 176 frontend tests. The
+The repeatable local gate passes: frontend build and 193 frontend tests. The
 existing Rust gate records 27 tests, formatting, and
 Clippy with warnings denied. Browser Mock inspection passes at `1440 × 920` and
 `1080 × 700` in light and dark modes with no console warning or error. File/Run

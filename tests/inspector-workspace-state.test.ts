@@ -184,9 +184,80 @@ describe("Inspector Workspace state", () => {
     expect(getSessionState(state, "session-a")).not.toBeNull();
     expect(getTabState(state, "run-tab-1")).not.toBeNull();
 
-    state = reduce(state, { type: "tab/close", tabId: "run-tab-1" });
+    state = reduce(state, ...closeFinal("session-a", "run-tab-1", "close-run-a"));
     expect(getSessionState(state, "session-a")).toBeNull();
     expect(sessionTabReferenceCount(state, "session-a")).toBe(0);
+  });
+
+  test("retains and tombstones the final Tab until native Session close settles", () => {
+    const scope = { kind: "file" as const };
+    const scopeKey = parquetPreviewScopeKey(scope);
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      {
+        type: "preview/started",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "preview-before-close",
+        scope,
+        scopeKey,
+        offset: 0,
+        limit: 50,
+      },
+      {
+        type: "session/close-started",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "close-a",
+      },
+    );
+
+    expect(getSessionState(state, "session-a")?.closeRequest?.requestId)
+      .toBe("close-a");
+    expect(getTabState(state, "session-a")?.preview).toBeNull();
+    expect(projectSessionState(state, "session-a")?.tab.closing).toBe(true);
+    expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
+
+    const routeBefore = getTabState(state, "session-a")?.route;
+    state = reduce(
+      state,
+      {
+        type: "tab/navigate",
+        sourceTabId: "session-a",
+        route: { root: "query" },
+      },
+      { type: "run/started", sessionId: "session-a", tabId: "session-a" },
+      {
+        type: "session/close-failed",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "stale-close",
+        error: "stale failure",
+      },
+    );
+    expect(getTabState(state, "session-a")?.route).toEqual(routeBefore);
+    expect(state.runningSessionId).toBeNull();
+    expect(projectSessionState(state, "session-a")?.tab.closing).toBe(true);
+
+    state = reduce(state, {
+      type: "session/close-failed",
+      sessionId: "session-a",
+      tabId: "session-a",
+      requestId: "close-a",
+      error: "native close failed",
+    });
+    expect(projectSessionState(state, "session-a")?.tab.closing).toBe(false);
+    expect(getSessionState(state, "session-a")?.error).toBe("native close failed");
+    expect(getSessionState(state, "session-a")?.errorCategory)
+      .toBe("sessionLifecycle");
+
+    state = reduce(
+      state,
+      ...closeFinal("session-a", "session-a", "close-a-retry"),
+    );
+    expect(getSessionState(state, "session-a")).toBeNull();
+    expect(getPaneState(state, "pane-1")?.tabIds).toEqual([]);
   });
 
   test("moves a Run Tab without cloning its Session", () => {
@@ -360,8 +431,19 @@ describe("Inspector Workspace state", () => {
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       opened(seed("session-b", "2026-08-01T10:01:00Z")),
-      { type: "metadata/row-groups-started", sessionId: "session-a" },
-      { type: "metadata/row-groups-loaded", sessionId: "session-a", page },
+      {
+        type: "metadata/row-groups-started",
+        sessionId: "session-a",
+        requestId: "rows-a",
+        offset: 100,
+        limit: 100,
+      },
+      {
+        type: "metadata/row-groups-loaded",
+        sessionId: "session-a",
+        requestId: "rows-a",
+        page,
+      },
       {
         type: "session/set-scroll",
         sessionId: "session-a",
@@ -370,9 +452,20 @@ describe("Inspector Workspace state", () => {
         left: 18,
       },
       {
-        type: "session/request-failed",
+        type: "metadata/column-chunks-started",
         sessionId: "session-b",
-        busy: "columns",
+        requestId: "columns-b",
+        rowGroup: 0,
+        offset: 0,
+        limit: 100,
+      },
+      {
+        type: "metadata/column-chunks-failed",
+        sessionId: "session-b",
+        requestId: "columns-b",
+        rowGroup: 0,
+        offset: 0,
+        limit: 100,
         error: "Could not read columns",
       },
     );
@@ -387,11 +480,133 @@ describe("Inspector Workspace state", () => {
 
     state = reduce(
       state,
-      { type: "tab/close", tabId: "session-a" },
-      { type: "metadata/row-groups-loaded", sessionId: "session-a", page },
+      ...closeFinal("session-a", "session-a", "close-session-a"),
+      {
+        type: "metadata/row-groups-loaded",
+        sessionId: "session-a",
+        requestId: "rows-a",
+        page,
+      },
     );
     expect(getSessionState(state, "session-a")).toBeNull();
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-b"]);
+  });
+
+  test("admits one metadata target and ignores reverse-order Row Group completions", () => {
+    const firstPage = {
+      items: [{ ...mockRowGroups[0], ordinal: 0 }],
+      offset: 0,
+      limit: 100,
+      total: 201,
+    };
+    const secondPage = {
+      items: [{ ...mockRowGroups[0], ordinal: 100 }],
+      offset: 100,
+      limit: 100,
+      total: 201,
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      {
+        type: "metadata/row-groups-started",
+        sessionId: "session-a",
+        requestId: "rows-old",
+        offset: 0,
+        limit: 100,
+      },
+    );
+    const duplicate = inspectorWorkspaceReducer(state, {
+      type: "metadata/row-groups-started",
+      sessionId: "session-a",
+      requestId: "rows-duplicate",
+      offset: 0,
+      limit: 100,
+    });
+    expect(duplicate).toBe(state);
+
+    state = reduce(
+      state,
+      {
+        type: "metadata/row-groups-started",
+        sessionId: "session-a",
+        requestId: "rows-new",
+        offset: 100,
+        limit: 100,
+      },
+      {
+        type: "metadata/row-groups-loaded",
+        sessionId: "session-a",
+        requestId: "rows-old",
+        page: firstPage,
+      },
+    );
+    expect(getSessionState(state, "session-a")?.pendingMetadata?.requestId)
+      .toBe("rows-new");
+    expect(getSessionState(state, "session-a")?.metadata.rowGroups).toEqual([]);
+
+    state = reduce(state, {
+      type: "metadata/row-groups-loaded",
+      sessionId: "session-a",
+      requestId: "rows-new",
+      page: secondPage,
+    });
+    expect(getSessionState(state, "session-a")?.pendingMetadata).toBeNull();
+    expect(getSessionState(state, "session-a")?.metadata.rowGroupOffset).toBe(100);
+  });
+
+  test("ignores reverse-order Column Chunk success and failure", () => {
+    const newerPage = { ...firstColumnPage, offset: 100 };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      {
+        type: "metadata/column-chunks-started",
+        sessionId: "session-a",
+        requestId: "columns-old",
+        rowGroup: 0,
+        offset: 0,
+        limit: 100,
+      },
+      {
+        type: "metadata/column-chunks-started",
+        sessionId: "session-a",
+        requestId: "columns-new",
+        rowGroup: 0,
+        offset: 100,
+        limit: 100,
+      },
+      {
+        type: "metadata/column-chunks-failed",
+        sessionId: "session-a",
+        requestId: "columns-old",
+        rowGroup: 0,
+        offset: 0,
+        limit: 100,
+        error: "stale failure",
+      },
+      {
+        type: "metadata/column-chunks-loaded",
+        sessionId: "session-a",
+        requestId: "columns-old",
+        rowGroup: 0,
+        page: firstColumnPage,
+      },
+    );
+    expect(getSessionState(state, "session-a")?.pendingMetadata?.requestId)
+      .toBe("columns-new");
+    expect(getSessionState(state, "session-a")?.error).toBeNull();
+    expect(getSessionState(state, "session-a")?.metadata.columnChunks).toEqual({});
+
+    state = reduce(state, {
+      type: "metadata/column-chunks-loaded",
+      sessionId: "session-a",
+      requestId: "columns-new",
+      rowGroup: 0,
+      page: newerPage,
+    });
+    expect(getSessionState(state, "session-a")?.metadata.columnChunks[0])
+      .toEqual(newerPage);
   });
 
   test("keeps physical Page windows and inline preview paging Session-local", () => {
@@ -450,11 +665,16 @@ describe("Inspector Workspace state", () => {
         rowGroup: 0,
         column: 0,
         offset: 0,
+        limit: 100,
       },
       {
         type: "metadata/pages-loaded",
         sessionId: "session-a",
         requestId: "pages-a",
+        route: {
+          root: "file",
+          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+        },
         page,
       },
       {
@@ -462,14 +682,20 @@ describe("Inspector Workspace state", () => {
         sessionId: "session-a",
         tabId: "session-a",
         requestId,
+        scope,
         scopeKey,
+        offset: 50,
+        limit: 50,
       },
       {
         type: "preview/loaded",
         sessionId: "session-a",
         tabId: "session-a",
         requestId,
+        scope,
         scopeKey,
+        offset: 50,
+        limit: 50,
         data: preview,
       },
     );
@@ -515,6 +741,7 @@ describe("Inspector Workspace state", () => {
         rowGroup: 0,
         column: 0,
         offset: 0,
+        limit: 100,
       },
       {
         type: "tab/navigate",
@@ -525,12 +752,15 @@ describe("Inspector Workspace state", () => {
         type: "metadata/pages-loaded",
         sessionId: "session-a",
         requestId: "pages-late",
+        route: {
+          root: "file",
+          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+        },
         page,
       },
     );
 
-    expect(getSessionState(state, "session-a")?.busy).toBeNull();
-    expect(getSessionState(state, "session-a")?.pageRequest).toBeNull();
+    expect(getSessionState(state, "session-a")?.pendingMetadata).toBeNull();
     expect(getSessionState(state, "session-a")?.metadata.pages[
       parquetPageCollectionKey(0, 0)
     ]).toBeUndefined();
@@ -579,6 +809,7 @@ describe("Inspector Workspace state", () => {
         rowGroup: 0,
         column: 0,
         offset: 0,
+        limit: 100,
       },
       {
         type: "metadata/pages-started",
@@ -591,17 +822,22 @@ describe("Inspector Workspace state", () => {
         rowGroup: 0,
         column: 1,
         offset: 0,
+        limit: 100,
       },
       {
         type: "metadata/pages-loaded",
         sessionId: "session-a",
         requestId: "pages-old",
+        route: {
+          root: "file",
+          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+        },
         page: oldPage,
       },
     );
 
-    expect(getSessionState(state, "session-a")?.busy).toBe("pages");
-    expect(getSessionState(state, "session-a")?.pageRequest?.requestId)
+    expect(projectSessionState(state, "session-a")?.ui.busy).toBe("pages");
+    expect(getSessionState(state, "session-a")?.pendingMetadata?.requestId)
       .toBe("pages-new");
     expect(getSessionState(state, "session-a")?.metadata.pages).toEqual({});
 
@@ -609,9 +845,13 @@ describe("Inspector Workspace state", () => {
       type: "metadata/pages-loaded",
       sessionId: "session-a",
       requestId: "pages-new",
+      route: {
+        root: "file",
+        file: { page: "column-chunk", rowGroup: 0, column: 1 },
+      },
       page: newPage,
     });
-    expect(getSessionState(state, "session-a")?.busy).toBeNull();
+    expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
     expect(getSessionState(state, "session-a")?.metadata.pages[
       parquetPageCollectionKey(0, 1)
     ]).toEqual(newPage);
@@ -640,6 +880,7 @@ describe("Inspector Workspace state", () => {
         rowGroup: 0,
         column: 0,
         offset: 0,
+        limit: 100,
       },
       {
         type: "metadata/pages-started",
@@ -652,30 +893,48 @@ describe("Inspector Workspace state", () => {
         rowGroup: 0,
         column: 1,
         offset: 0,
+        limit: 100,
       },
       {
         type: "metadata/pages-failed",
         sessionId: "session-a",
         requestId: "pages-old",
+        route: {
+          root: "file",
+          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+        },
+        rowGroup: 0,
+        column: 0,
+        offset: 0,
+        limit: 100,
         error: "old failure",
       },
     );
 
-    expect(getSessionState(state, "session-a")?.busy).toBe("pages");
+    expect(projectSessionState(state, "session-a")?.ui.busy).toBe("pages");
     expect(getSessionState(state, "session-a")?.error).toBeNull();
 
     state = reduce(state, {
       type: "metadata/pages-failed",
       sessionId: "session-a",
       requestId: "pages-new",
+      route: {
+        root: "file",
+        file: { page: "column-chunk", rowGroup: 0, column: 1 },
+      },
+      rowGroup: 0,
+      column: 1,
+      offset: 0,
+      limit: 100,
       error: "current failure",
     });
-    expect(getSessionState(state, "session-a")?.busy).toBeNull();
+    expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
     expect(getSessionState(state, "session-a")?.error).toBe("current failure");
   });
 
   test("clears route-local preview and ignores its late completion after navigation", () => {
-    const scopeKey = parquetPreviewScopeKey({ kind: "file" });
+    const scope = { kind: "file" as const };
+    const scopeKey = parquetPreviewScopeKey(scope);
     const requestId = "preview-late";
     const latePreview = {
       kind: "unavailable" as const,
@@ -692,7 +951,10 @@ describe("Inspector Workspace state", () => {
         sessionId: "session-a",
         tabId: "session-a",
         requestId,
+        scope,
         scopeKey,
+        offset: 0,
+        limit: 50,
       },
       {
         type: "tab/navigate",
@@ -704,7 +966,10 @@ describe("Inspector Workspace state", () => {
         sessionId: "session-a",
         tabId: "session-a",
         requestId,
+        scope,
         scopeKey,
+        offset: 0,
+        limit: 50,
         data: latePreview,
       },
     );
@@ -714,11 +979,93 @@ describe("Inspector Workspace state", () => {
       file: { page: "row-group", rowGroup: 0 },
     });
     expect(getTabState(state, "session-a")?.preview).toBeNull();
-    expect(getSessionState(state, "session-a")?.busy).toBeNull();
+    expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
+  });
+
+  test("admits Preview paging in the File Tab and ignores stale terminals", () => {
+    const scope = { kind: "file" as const };
+    const scopeKey = parquetPreviewScopeKey(scope);
+    const staleData = {
+      kind: "unavailable" as const,
+      evidenceOrigin: "native" as const,
+      code: "stale",
+      message: "stale preview",
+      warnings: [],
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      {
+        type: "preview/started",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "preview-old",
+        scope,
+        scopeKey,
+        offset: 0,
+        limit: 50,
+      },
+    );
+    const duplicate = inspectorWorkspaceReducer(state, {
+      type: "preview/started",
+      sessionId: "session-a",
+      tabId: "session-a",
+      requestId: "preview-duplicate",
+      scope,
+      scopeKey,
+      offset: 0,
+      limit: 50,
+    });
+    expect(duplicate).toBe(state);
+
+    state = reduce(
+      state,
+      {
+        type: "preview/started",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "preview-new",
+        scope,
+        scopeKey,
+        offset: 50,
+        limit: 50,
+      },
+      {
+        type: "preview/loaded",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "preview-old",
+        scope,
+        scopeKey,
+        offset: 0,
+        limit: 50,
+        data: staleData,
+      },
+    );
+    expect(getTabState(state, "session-a")?.preview?.requestId)
+      .toBe("preview-new");
+    expect(getTabState(state, "session-a")?.preview?.data).toBeNull();
+    expect(projectSessionState(state, "session-a")?.ui.busy).toBe("preview");
+
+    state = reduce(state, {
+      type: "preview/failed",
+      sessionId: "session-a",
+      tabId: "session-a",
+      requestId: "preview-new",
+      scope,
+      scopeKey,
+      offset: 50,
+      limit: 50,
+      error: "current failure",
+    });
+    expect(getTabState(state, "session-a")?.preview?.error)
+      .toBe("current failure");
+    expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
   });
 
   test("inline preview never replaces the Session's Latest Run", () => {
-    const scopeKey = parquetPreviewScopeKey({ kind: "file" });
+    const scope = { kind: "file" as const };
+    const scopeKey = parquetPreviewScopeKey(scope);
     const latestRun = run("run-before-preview");
     const preview = {
       kind: "rows" as const,
@@ -743,14 +1090,20 @@ describe("Inspector Workspace state", () => {
         sessionId: "session-a",
         tabId: "session-a",
         requestId: "preview-current",
+        scope,
         scopeKey,
+        offset: 0,
+        limit: 50,
       },
       {
         type: "preview/loaded",
         sessionId: "session-a",
         tabId: "session-a",
         requestId: "preview-current",
+        scope,
         scopeKey,
+        offset: 0,
+        limit: 50,
         data: preview,
       },
     );
@@ -907,7 +1260,7 @@ describe("Inspector Workspace state", () => {
       page: "summary",
     });
 
-    state = reduce(state, { type: "tab/close", tabId: "run-tab-1" });
+    state = reduce(state, ...closeFinal("session-a", "run-tab-1", "close-run-a"));
     expect(getSessionState(state, "session-a")).toBeNull();
     expect(state.runningSessionId).toBeNull();
   });
@@ -945,12 +1298,12 @@ describe("Inspector Workspace state", () => {
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       opened(seed("session-b", "2026-08-01T10:01:00Z")),
       { type: "tab/move-to-new-column", tabId: "session-b" },
-      { type: "tab/close", tabId: "session-a" },
+      ...closeFinal("session-a", "session-a", "close-session-a"),
     );
     expect(state.layout).toEqual({ kind: "pane", paneId: "pane-2" });
     expect(Object.keys(state.panes)).toEqual(["pane-2"]);
 
-    state = reduce(state, { type: "tab/close", tabId: "session-b" });
+    state = reduce(state, ...closeFinal("session-b", "session-b", "close-session-b"));
     expect(state.layout).toEqual({ kind: "pane", paneId: "pane-2" });
     expect(getPaneState(state, "pane-2")?.tabIds).toEqual([]);
     expect(getPaneState(state, "pane-2")?.activeTabId).toBeNull();
@@ -1094,13 +1447,61 @@ describe("Inspector Workspace state", () => {
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       { type: "workspace-root/added", root: workspaceRoot },
       entryLoadStarted("request-late"),
-      { type: "workspace-root/removed", rootId: workspaceRoot.rootId },
+      {
+        type: "workspace-root/removal-started",
+        rootId: workspaceRoot.rootId,
+        requestId: "remove-root",
+      },
       entryLoadSucceeded("request-late", workspacePage(1, [])),
     );
+
+    expect(projectWorkspaceRootBindings(state)[0]?.removing).toBe(true);
+    expect(projectWorkspaceRootBindings(state)[0]?.entries.status).toBe("idle");
+    expect(inspectorWorkspaceReducer(state, {
+      type: "workspace-root/removal-started",
+      rootId: workspaceRoot.rootId,
+      requestId: "remove-duplicate",
+    })).toBe(state);
+
+    state = reduce(state, {
+      type: "workspace-root/removal-succeeded",
+      rootId: workspaceRoot.rootId,
+      requestId: "remove-root",
+    });
 
     expect(projectWorkspaceRootBindings(state)).toEqual([]);
     expect(getSessionState(state, "session-a")).not.toBeNull();
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
+  });
+
+  test("restores a Workspace Root after matching removal failure", () => {
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      { type: "workspace-root/added", root: workspaceRoot },
+      {
+        type: "workspace-root/removal-started",
+        rootId: workspaceRoot.rootId,
+        requestId: "remove-root",
+      },
+      {
+        type: "workspace-root/removal-failed",
+        rootId: workspaceRoot.rootId,
+        requestId: "remove-stale",
+        error: "stale failure",
+      },
+    );
+    expect(projectWorkspaceRootBindings(state)[0]?.removing).toBe(true);
+    expect(state.error).toBeNull();
+
+    state = reduce(state, {
+      type: "workspace-root/removal-failed",
+      rootId: workspaceRoot.rootId,
+      requestId: "remove-root",
+      error: "native removal failed",
+    });
+    expect(projectWorkspaceRootBindings(state)[0]?.removing).toBe(false);
+    expect(state.error).toBe("native removal failed");
+    expect(state.errorCategory).toBe("workspaceDiscovery");
   });
 
   test("a root refresh atomically replaces previously loaded lazy children", () => {
@@ -1230,7 +1631,7 @@ describe("Inspector Workspace state", () => {
 
     state = reduce(
       state,
-      { type: "tab/close", tabId: "session-b" },
+      ...closeFinal("session-b", "session-b", "close-session-b"),
       {
         ...opened(seed("session-d", "2026-08-01T10:03:00Z")),
         placement: { kind: "pane", paneId: "pane-2" },
@@ -1268,6 +1669,17 @@ function opened(
     placement,
     copyFromSessionId,
   };
+}
+
+function closeFinal(
+  sessionId: string,
+  tabId: string,
+  requestId: string,
+): [InspectorWorkspaceAction, InspectorWorkspaceAction] {
+  return [
+    { type: "session/close-started", sessionId, tabId, requestId },
+    { type: "session/close-succeeded", sessionId, tabId, requestId },
+  ];
 }
 
 function seed(

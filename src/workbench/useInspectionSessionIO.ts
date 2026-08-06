@@ -5,9 +5,8 @@ import type { InspectionRoute, ParquetPreviewScope } from "../types";
 import {
   parquetPageCollectionKey,
   parquetPreviewScopeKey,
-  parquetPreviewScopeKeyForRoute,
 } from "./previewScope";
-import { getSessionState, getTabState } from "./workspaceSelectors";
+import { getSessionState } from "./workspaceSelectors";
 import type { InspectorWorkspaceState } from "./workspaceState";
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
 import {
@@ -20,56 +19,65 @@ import {
 export function useInspectionSessionIO({
   workspaceRef,
   dispatch,
-  closingSessionIdsRef,
 }: {
   workspaceRef: RefObject<InspectorWorkspaceState>;
   dispatch: WorkspaceDispatch;
-  closingSessionIdsRef: RefObject<Set<string>>;
 }) {
-  const pageRequestSequenceRef = useRef(0);
-  const pageRequestsBySessionRef = useRef(new Map<
-    string,
-    { requestId: string; targetKey: string }
-  >());
+  const metadataRequestSequenceRef = useRef(0);
   const previewRequestSequenceRef = useRef(0);
-  const previewingSessionIdsRef = useRef(new Map<string, string>());
-
-  const failSessionRequest = useCallback((
-    sessionId: string,
-    busy: "row-groups" | "columns",
-    error: unknown,
-  ) => {
-    dispatch({
-      type: "session/request-failed",
-      sessionId,
-      busy,
-      error: errorMessage(error),
-    });
-  }, [dispatch]);
 
   const loadRowGroupPage = useCallback(async (
     sessionId: string,
     offset: number,
   ) => {
-    dispatch({ type: "metadata/row-groups-started", sessionId });
+    metadataRequestSequenceRef.current += 1;
+    const requestId = `metadata-${metadataRequestSequenceRef.current}`;
+    if (!dispatch({
+      type: "metadata/row-groups-started",
+      sessionId,
+      requestId,
+      offset,
+      limit: ROW_GROUP_PAGE_SIZE,
+    })) return;
     try {
       const page = await inspectorApi.getRowGroups(
         sessionId,
         offset,
         ROW_GROUP_PAGE_SIZE,
       );
-      dispatch({ type: "metadata/row-groups-loaded", sessionId, page });
+      dispatch({
+        type: "metadata/row-groups-loaded",
+        sessionId,
+        requestId,
+        page,
+      });
     } catch (error) {
-      failSessionRequest(sessionId, "row-groups", error);
+      dispatch({
+        type: "metadata/row-groups-failed",
+        sessionId,
+        requestId,
+        offset,
+        limit: ROW_GROUP_PAGE_SIZE,
+        error: errorMessage(error),
+      });
     }
-  }, [dispatch, failSessionRequest]);
+  }, [dispatch]);
 
   const loadColumnChunkPage = useCallback(async (
     sessionId: string,
     rowGroup: number,
     offset: number,
   ) => {
-    dispatch({ type: "metadata/column-chunks-started", sessionId });
+    metadataRequestSequenceRef.current += 1;
+    const requestId = `metadata-${metadataRequestSequenceRef.current}`;
+    if (!dispatch({
+      type: "metadata/column-chunks-started",
+      sessionId,
+      requestId,
+      rowGroup,
+      offset,
+      limit: COLUMN_CHUNK_PAGE_SIZE,
+    })) return;
     try {
       const page = await inspectorApi.getColumnChunks(
         sessionId,
@@ -80,13 +88,22 @@ export function useInspectionSessionIO({
       dispatch({
         type: "metadata/column-chunks-loaded",
         sessionId,
+        requestId,
         rowGroup,
         page,
       });
     } catch (error) {
-      failSessionRequest(sessionId, "columns", error);
+      dispatch({
+        type: "metadata/column-chunks-failed",
+        sessionId,
+        requestId,
+        rowGroup,
+        offset,
+        limit: COLUMN_CHUNK_PAGE_SIZE,
+        error: errorMessage(error),
+      });
     }
-  }, [dispatch, failSessionRequest]);
+  }, [dispatch]);
 
   const loadParquetPagePage = useCallback(async (
     sessionId: string,
@@ -97,15 +114,10 @@ export function useInspectionSessionIO({
   ) => {
     if (
       !getSessionState(workspaceRef.current, sessionId)
-      || closingSessionIdsRef.current.has(sessionId)
     ) return;
-    const targetKey = `${rowGroup}:${column}:${offset}`;
-    const activeRequest = pageRequestsBySessionRef.current.get(sessionId);
-    if (activeRequest?.targetKey === targetKey) return;
-    pageRequestSequenceRef.current += 1;
-    const requestId = `pages-${pageRequestSequenceRef.current}`;
-    pageRequestsBySessionRef.current.set(sessionId, { requestId, targetKey });
-    dispatch({
+    metadataRequestSequenceRef.current += 1;
+    const requestId = `metadata-${metadataRequestSequenceRef.current}`;
+    if (!dispatch({
       type: "metadata/pages-started",
       sessionId,
       route,
@@ -113,7 +125,8 @@ export function useInspectionSessionIO({
       rowGroup,
       column,
       offset,
-    });
+      limit: PARQUET_PAGE_SIZE,
+    })) return;
     try {
       const page = await inspectorApi.getParquetPages(
         sessionId,
@@ -122,22 +135,27 @@ export function useInspectionSessionIO({
         offset,
         PARQUET_PAGE_SIZE,
       );
-      dispatch({ type: "metadata/pages-loaded", sessionId, requestId, page });
+      dispatch({
+        type: "metadata/pages-loaded",
+        sessionId,
+        requestId,
+        route,
+        page,
+      });
     } catch (error) {
       dispatch({
         type: "metadata/pages-failed",
         sessionId,
         requestId,
+        route,
+        rowGroup,
+        column,
+        offset,
+        limit: PARQUET_PAGE_SIZE,
         error: errorMessage(error),
       });
-    } finally {
-      if (
-        pageRequestsBySessionRef.current.get(sessionId)?.requestId === requestId
-      ) {
-        pageRequestsBySessionRef.current.delete(sessionId);
-      }
     }
-  }, [closingSessionIdsRef, dispatch, workspaceRef]);
+  }, [dispatch, workspaceRef]);
 
   const loadPreview = useCallback(async (
     sessionId: string,
@@ -145,22 +163,19 @@ export function useInspectionSessionIO({
     scope: ParquetPreviewScope,
     offset: number,
   ) => {
-    const snapshot = workspaceRef.current;
-    const session = getSessionState(snapshot, sessionId);
-    const tab = getTabState(snapshot, tabId);
     const scopeKey = parquetPreviewScopeKey(scope);
-    if (
-      !session
-      || tab?.sessionId !== sessionId
-      || snapshot.runningSessionId !== null
-      || session.busy !== null
-      || previewingSessionIdsRef.current.has(sessionId)
-      || parquetPreviewScopeKeyForRoute(tab.route) !== scopeKey
-    ) return;
     previewRequestSequenceRef.current += 1;
     const requestId = `preview-${previewRequestSequenceRef.current}`;
-    previewingSessionIdsRef.current.set(sessionId, requestId);
-    dispatch({ type: "preview/started", sessionId, tabId, requestId, scopeKey });
+    if (!dispatch({
+      type: "preview/started",
+      sessionId,
+      tabId,
+      requestId,
+      scope,
+      scopeKey,
+      offset,
+      limit: INLINE_PREVIEW_PAGE_SIZE,
+    })) return;
     try {
       const data = await inspectorApi.previewParquetData(
         sessionId,
@@ -173,7 +188,10 @@ export function useInspectionSessionIO({
         sessionId,
         tabId,
         requestId,
+        scope,
         scopeKey,
+        offset,
+        limit: INLINE_PREVIEW_PAGE_SIZE,
         data,
       });
     } catch (error) {
@@ -182,13 +200,12 @@ export function useInspectionSessionIO({
         sessionId,
         tabId,
         requestId,
+        scope,
         scopeKey,
+        offset,
+        limit: INLINE_PREVIEW_PAGE_SIZE,
         error: errorMessage(error),
       });
-    } finally {
-      if (previewingSessionIdsRef.current.get(sessionId) === requestId) {
-        previewingSessionIdsRef.current.delete(sessionId);
-      }
     }
   }, [dispatch, workspaceRef]);
 
@@ -213,7 +230,12 @@ export function useInspectionSessionIO({
     if (!groupLoaded) {
       await loadRowGroupPage(sessionId, offset);
       session = getSessionState(workspaceRef.current, sessionId);
-      if (!session) return;
+      if (
+        !session
+        || !session.metadata.rowGroups.some(
+          (group) => group.ordinal === fileRoute.rowGroup,
+        )
+      ) return;
     }
     if (!session.metadata.columnChunks[fileRoute.rowGroup]) {
       const columnOffset = fileRoute.page === "column-chunk"
@@ -222,6 +244,8 @@ export function useInspectionSessionIO({
           * COLUMN_CHUNK_PAGE_SIZE
         : 0;
       await loadColumnChunkPage(sessionId, fileRoute.rowGroup, columnOffset);
+      if (!getSessionState(workspaceRef.current, sessionId)
+        ?.metadata.columnChunks[fileRoute.rowGroup]) return;
     }
     if (fileRoute.page === "column-chunk" || fileRoute.page === "page") {
       const pageKey = parquetPageCollectionKey(
@@ -290,15 +314,6 @@ export function useInspectionSessionIO({
     }
   }, [loadColumnChunkPage, loadParquetPagePage, loadRowGroupPage]);
 
-  const discardSessionRequests = useCallback((sessionId: string) => {
-    pageRequestsBySessionRef.current.delete(sessionId);
-    previewingSessionIdsRef.current.delete(sessionId);
-  }, []);
-
-  const discardPreviewRequest = useCallback((sessionId: string) => {
-    previewingSessionIdsRef.current.delete(sessionId);
-  }, []);
-
   return {
     loadRowGroupPage,
     loadColumnChunkPage,
@@ -306,7 +321,5 @@ export function useInspectionSessionIO({
     loadPreview,
     ensureRouteData,
     initializeSession,
-    discardSessionRequests,
-    discardPreviewRequest,
   };
 }

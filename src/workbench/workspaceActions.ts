@@ -4,17 +4,14 @@ import type {
   InspectorErrorCategory,
   PaneId,
   ParquetDataPreview,
+  ParquetPreviewScope,
   ParquetPagePage,
   QueryResult,
   RowGroup,
   WorkspaceEntryPage,
   WorkspaceRoot,
 } from "../types";
-import type {
-  InspectionSessionBusy,
-  InspectionSessionSeed,
-  SessionOpenPlacement,
-} from "./workspaceState";
+import type { InspectionSessionSeed, SessionOpenPlacement } from "./workspaceState";
 
 export type InspectorWorkspaceAction =
   | { type: "workspace/open-started" }
@@ -27,6 +24,25 @@ export type InspectorWorkspaceAction =
     }
   | { type: "session/dismiss-error"; sessionId: string }
   | {
+      type: "session/close-started";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+    }
+  | {
+      type: "session/close-succeeded";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+    }
+  | {
+      type: "session/close-failed";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      error: string;
+    }
+  | {
       type: "session/opened";
       session: InspectionSessionSeed;
       placement: SessionOpenPlacement;
@@ -34,7 +50,22 @@ export type InspectorWorkspaceAction =
       copyFromSessionId?: string;
     }
   | { type: "workspace-root/added"; root: WorkspaceRoot }
-  | { type: "workspace-root/removed"; rootId: string }
+  | {
+      type: "workspace-root/removal-started";
+      rootId: string;
+      requestId: string;
+    }
+  | {
+      type: "workspace-root/removal-succeeded";
+      rootId: string;
+      requestId: string;
+    }
+  | {
+      type: "workspace-root/removal-failed";
+      rootId: string;
+      requestId: string;
+      error: string;
+    }
   | {
       type: "workspace-entry/load-started";
       rootId: string;
@@ -74,18 +105,50 @@ export type InspectorWorkspaceAction =
       top: number;
       left: number;
     }
-  | { type: "metadata/row-groups-started"; sessionId: string }
+  | {
+      type: "metadata/row-groups-started";
+      sessionId: string;
+      requestId: string;
+      offset: number;
+      limit: number;
+    }
   | {
       type: "metadata/row-groups-loaded";
       sessionId: string;
+      requestId: string;
       page: { items: RowGroup[]; offset: number; limit: number; total: number };
     }
-  | { type: "metadata/column-chunks-started"; sessionId: string }
+  | {
+      type: "metadata/row-groups-failed";
+      sessionId: string;
+      requestId: string;
+      offset: number;
+      limit: number;
+      error: string;
+    }
+  | {
+      type: "metadata/column-chunks-started";
+      sessionId: string;
+      requestId: string;
+      rowGroup: number;
+      offset: number;
+      limit: number;
+    }
   | {
       type: "metadata/column-chunks-loaded";
       sessionId: string;
+      requestId: string;
       rowGroup: number;
       page: ColumnChunkPage;
+    }
+  | {
+      type: "metadata/column-chunks-failed";
+      sessionId: string;
+      requestId: string;
+      rowGroup: number;
+      offset: number;
+      limit: number;
+      error: string;
     }
   | {
       type: "metadata/pages-started";
@@ -95,17 +158,24 @@ export type InspectorWorkspaceAction =
       rowGroup: number;
       column: number;
       offset: number;
+      limit: number;
     }
   | {
       type: "metadata/pages-loaded";
       sessionId: string;
       requestId: string;
+      route: InspectionRoute;
       page: ParquetPagePage;
     }
   | {
       type: "metadata/pages-failed";
       sessionId: string;
       requestId: string;
+      route: InspectionRoute;
+      rowGroup: number;
+      column: number;
+      offset: number;
+      limit: number;
       error: string;
     }
   | {
@@ -113,14 +183,20 @@ export type InspectorWorkspaceAction =
       sessionId: string;
       tabId: string;
       requestId: string;
+      scope: ParquetPreviewScope;
       scopeKey: string;
+      offset: number;
+      limit: number;
     }
   | {
       type: "preview/loaded";
       sessionId: string;
       tabId: string;
       requestId: string;
+      scope: ParquetPreviewScope;
       scopeKey: string;
+      offset: number;
+      limit: number;
       data: ParquetDataPreview;
     }
   | {
@@ -128,16 +204,13 @@ export type InspectorWorkspaceAction =
       sessionId: string;
       tabId: string;
       requestId: string;
+      scope: ParquetPreviewScope;
       scopeKey: string;
+      offset: number;
+      limit: number;
       error: string;
     }
   | { type: "preview/dismissed"; sessionId: string; tabId: string }
-  | {
-      type: "session/request-failed";
-      sessionId: string;
-      busy: Extract<InspectionSessionBusy, "row-groups" | "columns">;
-      error: string;
-    }
   | { type: "run/started"; sessionId: string; tabId: string }
   | {
       type: "run/succeeded";

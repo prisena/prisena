@@ -35,10 +35,26 @@ function samePaneBinding(
   left: WorkspacePaneBinding,
   right: WorkspacePaneBinding,
 ): boolean {
-  return left.id === right.id
-    && left.activeTabId === right.activeTabId
-    && sameTabList(left.tabs, right.tabs)
-    && sameSessionBinding(left.activeSession, right.activeSession);
+  const {
+    id: leftId,
+    tabs: leftTabs,
+    activeTabId: leftActiveTabId,
+    activeSession: leftActiveSession,
+    ...leftRemaining
+  } = left;
+  const {
+    id: rightId,
+    tabs: rightTabs,
+    activeTabId: rightActiveTabId,
+    activeSession: rightActiveSession,
+    ...rightRemaining
+  } = right;
+  assertNoRemainingFields(leftRemaining);
+  assertNoRemainingFields(rightRemaining);
+  return leftId === rightId
+    && leftActiveTabId === rightActiveTabId
+    && sameTabList(leftTabs, rightTabs)
+    && sameSessionBinding(leftActiveSession, rightActiveSession);
 }
 
 function sameTabList(
@@ -53,22 +69,107 @@ function sameTabBinding(
   left: InspectionTabBinding,
   right: InspectionTabBinding,
 ): boolean {
-  if (
-    left.kind !== right.kind
-    || left.tabId !== right.tabId
-    || left.sessionId !== right.sessionId
-    || left.sourceName !== right.sourceName
-    || left.sourcePath !== right.sourcePath
-    || left.sourceRevision !== right.sourceRevision
-    || left.fileSize !== right.fileSize
-    || left.modifiedAt !== right.modifiedAt
-    || left.openedAt !== right.openedAt
-    || left.duplicateOrdinal !== right.duplicateOrdinal
-    || left.hasError !== right.hasError
-    || left.route !== right.route
-  ) return false;
-  return left.kind === "file"
-    || (right.kind === "run" && left.runId === right.runId);
+  if (left.kind === "file") {
+    if (right.kind !== "file") return false;
+    const {
+      sessionId: leftSessionId,
+      sourceName: leftSourceName,
+      sourcePath: leftSourcePath,
+      sourceRevision: leftSourceRevision,
+      fileSize: leftFileSize,
+      modifiedAt: leftModifiedAt,
+      openedAt: leftOpenedAt,
+      duplicateOrdinal: leftDuplicateOrdinal,
+      hasError: leftHasError,
+      closing: leftClosing,
+      tabId: leftTabId,
+      kind: leftKind,
+      route: leftRoute,
+      ...leftRemaining
+    } = left;
+    const {
+      sessionId: rightSessionId,
+      sourceName: rightSourceName,
+      sourcePath: rightSourcePath,
+      sourceRevision: rightSourceRevision,
+      fileSize: rightFileSize,
+      modifiedAt: rightModifiedAt,
+      openedAt: rightOpenedAt,
+      duplicateOrdinal: rightDuplicateOrdinal,
+      hasError: rightHasError,
+      closing: rightClosing,
+      tabId: rightTabId,
+      kind: rightKind,
+      route: rightRoute,
+      ...rightRemaining
+    } = right;
+    assertNoRemainingFields(leftRemaining);
+    assertNoRemainingFields(rightRemaining);
+    return leftSessionId === rightSessionId
+      && leftSourceName === rightSourceName
+      && leftSourcePath === rightSourcePath
+      && leftSourceRevision === rightSourceRevision
+      && leftFileSize === rightFileSize
+      && leftModifiedAt === rightModifiedAt
+      && leftOpenedAt === rightOpenedAt
+      && leftDuplicateOrdinal === rightDuplicateOrdinal
+      && leftHasError === rightHasError
+      && leftClosing === rightClosing
+      && leftTabId === rightTabId
+      && leftKind === rightKind
+      && leftRoute === rightRoute;
+  }
+  if (right.kind !== "run") return false;
+  const {
+    sessionId: leftSessionId,
+    sourceName: leftSourceName,
+    sourcePath: leftSourcePath,
+    sourceRevision: leftSourceRevision,
+    fileSize: leftFileSize,
+    modifiedAt: leftModifiedAt,
+    openedAt: leftOpenedAt,
+    duplicateOrdinal: leftDuplicateOrdinal,
+    hasError: leftHasError,
+    closing: leftClosing,
+    tabId: leftTabId,
+    kind: leftKind,
+    route: leftRoute,
+    runId: leftRunId,
+    ...leftRemaining
+  } = left;
+  const {
+    sessionId: rightSessionId,
+    sourceName: rightSourceName,
+    sourcePath: rightSourcePath,
+    sourceRevision: rightSourceRevision,
+    fileSize: rightFileSize,
+    modifiedAt: rightModifiedAt,
+    openedAt: rightOpenedAt,
+    duplicateOrdinal: rightDuplicateOrdinal,
+    hasError: rightHasError,
+    closing: rightClosing,
+    tabId: rightTabId,
+    kind: rightKind,
+    route: rightRoute,
+    runId: rightRunId,
+    ...rightRemaining
+  } = right;
+  assertNoRemainingFields(leftRemaining);
+  assertNoRemainingFields(rightRemaining);
+  return leftSessionId === rightSessionId
+    && leftSourceName === rightSourceName
+    && leftSourcePath === rightSourcePath
+    && leftSourceRevision === rightSourceRevision
+    && leftFileSize === rightFileSize
+    && leftModifiedAt === rightModifiedAt
+    && leftOpenedAt === rightOpenedAt
+    && leftDuplicateOrdinal === rightDuplicateOrdinal
+    && leftHasError === rightHasError
+    && leftClosing === rightClosing
+    && leftTabId === rightTabId
+    && leftKind === rightKind
+    && leftRoute === rightRoute
+    && leftRunId === rightRunId;
 }
 
 function sameSessionBinding(
@@ -76,22 +177,110 @@ function sameSessionBinding(
   right: InspectionSessionBinding | null,
 ): boolean {
   if (!left || !right) return left === right;
-  return sameTabBinding(left.tab, right.tab)
-    && left.route === right.route
-    && left.data.overview === right.data.overview
-    && left.data.rowGroups === right.data.rowGroups
-    && left.data.rowGroupOffset === right.data.rowGroupOffset
-    && left.data.rowGroupLimit === right.data.rowGroupLimit
-    && left.data.rowGroupTotal === right.data.rowGroupTotal
-    && left.data.columnChunks === right.data.columnChunks
-    && left.data.pages === right.data.pages
-    && left.data.preview === right.data.preview
-    && left.data.query === right.data.query
-    && left.ui.activeSection === right.ui.activeSection
-    && left.ui.selectedRowGroup === right.ui.selectedRowGroup
-    && left.ui.selectedColumn === right.ui.selectedColumn
-    && left.ui.queryDraft === right.ui.queryDraft
-    && left.ui.busy === right.ui.busy
-    && left.ui.error === right.ui.error
-    && left.ui.errorCategory === right.ui.errorCategory;
+  const {
+    tab: leftTab,
+    route: leftRoute,
+    data: leftData,
+    ui: leftUi,
+    actions: leftActions,
+    ...leftRemaining
+  } = left;
+  const {
+    tab: rightTab,
+    route: rightRoute,
+    data: rightData,
+    ui: rightUi,
+    actions: rightActions,
+    ...rightRemaining
+  } = right;
+  assertNoRemainingFields(leftRemaining);
+  assertNoRemainingFields(rightRemaining);
+  // Action objects are operational wiring. The projector instance owns the
+  // factory, so newly allocated action objects are intentionally ignored.
+  void leftActions;
+  void rightActions;
+  return sameTabBinding(leftTab, rightTab)
+    && leftRoute === rightRoute
+    && sameInspectorData(leftData, rightData)
+    && sameInspectorUiState(leftUi, rightUi);
+}
+
+function sameInspectorData(
+  left: InspectionSessionBinding["data"],
+  right: InspectionSessionBinding["data"],
+): boolean {
+  const {
+    overview: leftOverview,
+    rowGroups: leftRowGroups,
+    rowGroupOffset: leftRowGroupOffset,
+    rowGroupLimit: leftRowGroupLimit,
+    rowGroupTotal: leftRowGroupTotal,
+    columnChunks: leftColumnChunks,
+    pages: leftPages,
+    preview: leftPreview,
+    query: leftQuery,
+    ...leftRemaining
+  } = left;
+  const {
+    overview: rightOverview,
+    rowGroups: rightRowGroups,
+    rowGroupOffset: rightRowGroupOffset,
+    rowGroupLimit: rightRowGroupLimit,
+    rowGroupTotal: rightRowGroupTotal,
+    columnChunks: rightColumnChunks,
+    pages: rightPages,
+    preview: rightPreview,
+    query: rightQuery,
+    ...rightRemaining
+  } = right;
+  assertNoRemainingFields(leftRemaining);
+  assertNoRemainingFields(rightRemaining);
+  return leftOverview === rightOverview
+    && leftRowGroups === rightRowGroups
+    && leftRowGroupOffset === rightRowGroupOffset
+    && leftRowGroupLimit === rightRowGroupLimit
+    && leftRowGroupTotal === rightRowGroupTotal
+    && leftColumnChunks === rightColumnChunks
+    && leftPages === rightPages
+    && leftPreview === rightPreview
+    && leftQuery === rightQuery;
+}
+
+function sameInspectorUiState(
+  left: InspectionSessionBinding["ui"],
+  right: InspectionSessionBinding["ui"],
+): boolean {
+  const {
+    activeSection: leftActiveSection,
+    selectedRowGroup: leftSelectedRowGroup,
+    selectedColumn: leftSelectedColumn,
+    queryDraft: leftQueryDraft,
+    busy: leftBusy,
+    error: leftError,
+    errorCategory: leftErrorCategory,
+    ...leftRemaining
+  } = left;
+  const {
+    activeSection: rightActiveSection,
+    selectedRowGroup: rightSelectedRowGroup,
+    selectedColumn: rightSelectedColumn,
+    queryDraft: rightQueryDraft,
+    busy: rightBusy,
+    error: rightError,
+    errorCategory: rightErrorCategory,
+    ...rightRemaining
+  } = right;
+  assertNoRemainingFields(leftRemaining);
+  assertNoRemainingFields(rightRemaining);
+  return leftActiveSection === rightActiveSection
+    && leftSelectedRowGroup === rightSelectedRowGroup
+    && leftSelectedColumn === rightSelectedColumn
+    && leftQueryDraft === rightQueryDraft
+    && leftBusy === rightBusy
+    && leftError === rightError
+    && leftErrorCategory === rightErrorCategory;
+}
+
+function assertNoRemainingFields(value: Record<PropertyKey, never>): void {
+  void value;
 }

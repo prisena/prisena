@@ -19,6 +19,7 @@ import {
   createEmptyWorkspaceEntryCollection,
   workspaceCollectionKey,
   type InspectionSessionState,
+  type InspectionSessionBusy,
   type InspectionTabState,
   type InspectorPaneState,
   type InspectorWorkspaceState,
@@ -70,6 +71,7 @@ export function projectWorkspaceRootBindings(
     .filter((root): root is WorkspaceRootState => Boolean(root))
     .map((root) => ({
       ...root.root,
+      removing: root.removalRequestId !== null,
       entries: projectWorkspaceEntryCollection(root, undefined, new Set()),
     }));
 }
@@ -105,6 +107,7 @@ export function findWorkspaceActivationSession(
         && activeTab.kind === "file"
         && candidates.has(activeTab.sessionId)
         && activeSession?.overview.sourceRevision === sourceRevision
+        && activeSession.closeRequest === null
       ) {
         return { paneId, tabId: activeTab.id, sessionId: activeTab.sessionId };
       }
@@ -117,6 +120,7 @@ export function findWorkspaceActivationSession(
         tab.kind === "file"
         && candidates.has(tab.sessionId)
         && session?.overview.sourceRevision === sourceRevision
+        && session.closeRequest === null
       ) {
         return { paneId, tabId, sessionId: tab.sessionId };
       }
@@ -211,7 +215,7 @@ export function projectSessionState(
       selectedRowGroup,
       selectedColumn,
       queryDraft: session.queryDraft,
-      busy: session.busy,
+      busy: inspectionSessionBusy(state, tabId),
       error: session.error,
       errorCategory: session.errorCategory,
     },
@@ -269,7 +273,40 @@ export function workspaceBusy(
 ): InspectorUiState["busy"] {
   if (state.opening) return "opening";
   if (state.runningSessionId) return "query";
-  return getActiveSessionState(state)?.busy ?? null;
+  const pane = state.panes[state.activePaneId];
+  return pane?.activeTabId
+    ? inspectionSessionBusy(state, pane.activeTabId)
+    : null;
+}
+
+export function inspectionSessionBusy(
+  state: InspectorWorkspaceState,
+  tabId: string,
+): InspectionSessionBusy {
+  const tab = state.tabs[tabId];
+  if (!tab) return null;
+  if (state.runningSessionId === tab.sessionId) return "query";
+  const request = state.sessions[tab.sessionId]?.pendingMetadata;
+  if (request?.kind === "rowGroups") return "row-groups";
+  if (request?.kind === "columnChunks") return "columns";
+  if (request?.kind === "pages") return "pages";
+  return tab.kind === "file" && tab.preview?.loading ? "preview" : null;
+}
+
+export function sessionHasPendingActivity(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+): boolean {
+  if (state.runningSessionId === sessionId) return true;
+  if (
+    state.sessions[sessionId]?.pendingMetadata
+    || state.sessions[sessionId]?.closeRequest
+  ) return true;
+  return Object.values(state.tabs).some(
+    (tab) => tab.sessionId === sessionId
+      && tab.kind === "file"
+      && tab.preview?.loading,
+  );
 }
 
 export function projectInspectionSessionReference(
@@ -293,10 +330,12 @@ export function projectInspectionTab(
 ): InspectionTabBinding {
   const reference = projectInspectionSessionReference(session);
   const hasError = session.error !== null;
+  const closing = session.closeRequest !== null;
   return tab.kind === "file"
     ? {
         ...reference,
         hasError,
+        closing,
         tabId: tab.id,
         kind: "file",
         route: tab.route,
@@ -304,6 +343,7 @@ export function projectInspectionTab(
     : {
         ...reference,
         hasError,
+        closing,
         tabId: tab.id,
         kind: "run",
         route: tab.route,

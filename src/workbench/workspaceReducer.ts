@@ -25,8 +25,11 @@ import {
 import {
   findSessionPaneId,
   findTabPaneId,
+  sessionHasPendingActivity,
+  sessionTabReferenceCount,
 } from "./workspaceSelectors";
 import {
+  type InspectionMetadataRequest,
   type InspectionSessionMetadataState,
   type InspectionSessionState,
   type InspectionTabState,
@@ -39,7 +42,9 @@ import {
   failWorkspaceEntryLoad,
   finishWorkspaceEntryLoad,
   focusExistingWorkspaceSession,
-  removeWorkspaceRoot,
+  failWorkspaceRootRemoval,
+  finishWorkspaceRootRemoval,
+  startWorkspaceRootRemoval,
   startWorkspaceEntryLoad,
 } from "./workspaceRootReducer";
 
@@ -129,10 +134,41 @@ export function inspectorWorkspaceReducer(
         error: null,
         errorCategory: null,
       }));
+    case "session/close-started":
+      return startSessionClose(state, action);
+    case "session/close-succeeded": {
+      const session = state.sessions[action.sessionId];
+      if (
+        session?.closeRequest?.requestId !== action.requestId
+        || session.closeRequest.tabId !== action.tabId
+      ) return state;
+      return closeWorkspaceTab(state, action.tabId);
+    }
+    case "session/close-failed":
+      return updateSession(state, action.sessionId, (session) => (
+        session.closeRequest?.requestId === action.requestId
+          && session.closeRequest.tabId === action.tabId
+          ? {
+              ...session,
+              closeRequest: null,
+              error: action.error,
+              errorCategory: "sessionLifecycle",
+            }
+          : session
+      ));
     case "workspace-root/added":
       return addWorkspaceRoot(state, action.root);
-    case "workspace-root/removed":
-      return removeWorkspaceRoot(state, action.rootId);
+    case "workspace-root/removal-started":
+      return startWorkspaceRootRemoval(state, action.rootId, action.requestId);
+    case "workspace-root/removal-succeeded":
+      return finishWorkspaceRootRemoval(state, action.rootId, action.requestId);
+    case "workspace-root/removal-failed":
+      return failWorkspaceRootRemoval(
+        state,
+        action.rootId,
+        action.requestId,
+        action.error,
+      );
     case "workspace-entry/load-started":
       return startWorkspaceEntryLoad(state, action);
     case "workspace-entry/load-succeeded":
@@ -157,6 +193,7 @@ export function inspectorWorkspaceReducer(
     case "tab/navigate":
       return navigateWorkspaceTab(state, action.sourceTabId, action.route);
     case "session/set-query-draft":
+      if (state.sessions[action.sessionId]?.closeRequest) return state;
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
         queryDraft: action.sql,
@@ -173,70 +210,119 @@ export function inspectorWorkspaceReducer(
         },
       }));
     case "metadata/row-groups-started":
-      return updateSession(state, action.sessionId, (session) => ({
-        ...session,
-        pageRequest: null,
-        busy: "row-groups",
-        error: null,
-        errorCategory: null,
-      }));
+      return startMetadataRequest(state, action.sessionId, {
+        kind: "rowGroups",
+        requestId: action.requestId,
+        offset: action.offset,
+        limit: action.limit,
+      });
     case "metadata/row-groups-loaded":
-      return updateSession(state, action.sessionId, (session) => ({
-        ...session,
-        busy: session.busy === "row-groups" ? null : session.busy,
-        error: null,
-        errorCategory: null,
-        metadata: {
-          rowGroups: action.page.items,
-          rowGroupOffset: action.page.offset,
-          rowGroupLimit: action.page.limit,
-          rowGroupTotal: action.page.total,
-          columnChunks: {},
-          pages: {},
-        },
-        pageRequest: null,
-      }));
-    case "metadata/column-chunks-started":
-      return updateSession(state, action.sessionId, (session) => ({
-        ...session,
-        pageRequest: null,
-        busy: "columns",
-        error: null,
-        errorCategory: null,
-      }));
-    case "metadata/column-chunks-loaded":
-      return updateSession(state, action.sessionId, (session) => ({
-        ...session,
-        busy: session.busy === "columns" ? null : session.busy,
-        error: null,
-        errorCategory: null,
-        metadata: {
-          ...session.metadata,
-          columnChunks: { [action.rowGroup]: action.page },
-          pages: {},
-        },
-        pageRequest: null,
-      }));
-    case "metadata/pages-started":
-      return updateSession(state, action.sessionId, (session) => ({
-        ...session,
-        pageRequest: {
+      return updateSession(state, action.sessionId, (session) => {
+        if (!metadataRequestMatches(session.pendingMetadata, {
+          kind: "rowGroups",
           requestId: action.requestId,
-          route: action.route,
-          rowGroup: action.rowGroup,
-          column: action.column,
+          offset: action.page.offset,
+          limit: action.page.limit,
+        })) return session;
+        return {
+          ...session,
+          pendingMetadata: null,
+          error: null,
+          errorCategory: null,
+          metadata: {
+            rowGroups: action.page.items,
+            rowGroupOffset: action.page.offset,
+            rowGroupLimit: action.page.limit,
+            rowGroupTotal: action.page.total,
+            columnChunks: {},
+            pages: {},
+          },
+        };
+      });
+    case "metadata/row-groups-failed":
+      return updateSession(state, action.sessionId, (session) => (
+        metadataRequestMatches(session.pendingMetadata, {
+          kind: "rowGroups",
+          requestId: action.requestId,
           offset: action.offset,
-        },
-        busy: "pages",
-        error: null,
-        errorCategory: null,
-      }));
+          limit: action.limit,
+        })
+          ? {
+              ...session,
+              pendingMetadata: null,
+              error: action.error,
+              errorCategory: "metadata",
+            }
+          : session
+      ));
+    case "metadata/column-chunks-started":
+      return startMetadataRequest(state, action.sessionId, {
+        kind: "columnChunks",
+        requestId: action.requestId,
+        rowGroup: action.rowGroup,
+        offset: action.offset,
+        limit: action.limit,
+      });
+    case "metadata/column-chunks-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        if (!metadataRequestMatches(session.pendingMetadata, {
+          kind: "columnChunks",
+          requestId: action.requestId,
+          rowGroup: action.rowGroup,
+          offset: action.page.offset,
+          limit: action.page.limit,
+        })) return session;
+        return {
+          ...session,
+          pendingMetadata: null,
+          error: null,
+          errorCategory: null,
+          metadata: {
+            ...session.metadata,
+            columnChunks: { [action.rowGroup]: action.page },
+            pages: {},
+          },
+        };
+      });
+    case "metadata/column-chunks-failed":
+      return updateSession(state, action.sessionId, (session) => (
+        metadataRequestMatches(session.pendingMetadata, {
+          kind: "columnChunks",
+          requestId: action.requestId,
+          rowGroup: action.rowGroup,
+          offset: action.offset,
+          limit: action.limit,
+        })
+          ? {
+              ...session,
+              pendingMetadata: null,
+              error: action.error,
+              errorCategory: "metadata",
+            }
+          : session
+      ));
+    case "metadata/pages-started":
+      return startMetadataRequest(state, action.sessionId, {
+        kind: "pages",
+        requestId: action.requestId,
+        route: action.route,
+        rowGroup: action.rowGroup,
+        column: action.column,
+        offset: action.offset,
+        limit: action.limit,
+      });
     case "metadata/pages-loaded":
       return updateSession(state, action.sessionId, (session) => {
-        const request = session.pageRequest;
-        if (!request || request.requestId !== action.requestId) return session;
-        const responseMatchesRequest = request.rowGroup === action.page.rowGroup
-          && request.column === action.page.column;
+        const request = session.pendingMetadata;
+        if (!metadataRequestMatches(request, {
+          kind: "pages",
+          requestId: action.requestId,
+          route: action.route,
+          rowGroup: action.page.rowGroup,
+          column: action.page.column,
+          offset: action.page.offset,
+          limit: action.page.limit,
+        })) return session;
         const route = request.route;
         const routeIsOpen = Object.values(state.tabs).some(
           (tab) => tab.sessionId === action.sessionId
@@ -254,15 +340,13 @@ export function inspectorWorkspaceReducer(
           );
         }
         const retainWindow = routeIsOpen
-          && responseMatchesRequest
           && isCurrentColumn
           && containsCurrentPage;
         return {
           ...session,
-          busy: session.busy === "pages" ? null : session.busy,
-          pageRequest: null,
-          error: responseMatchesRequest ? null : session.error,
-          errorCategory: responseMatchesRequest ? null : session.errorCategory,
+          pendingMetadata: null,
+          error: null,
+          errorCategory: null,
           metadata: retainWindow
             ? {
                 ...session.metadata,
@@ -278,16 +362,23 @@ export function inspectorWorkspaceReducer(
       });
     case "metadata/pages-failed":
       return updateSession(state, action.sessionId, (session) => {
-        const request = session.pageRequest;
-        if (!request || request.requestId !== action.requestId) return session;
+        const request = session.pendingMetadata;
+        if (!metadataRequestMatches(request, {
+          kind: "pages",
+          requestId: action.requestId,
+          route: action.route,
+          rowGroup: action.rowGroup,
+          column: action.column,
+          offset: action.offset,
+          limit: action.limit,
+        })) return session;
         const routeIsOpen = Object.values(state.tabs).some(
           (tab) => tab.sessionId === action.sessionId
             && inspectionRouteKey(tab.route) === inspectionRouteKey(request.route),
         );
         return {
           ...session,
-          busy: session.busy === "pages" ? null : session.busy,
-          pageRequest: null,
+          pendingMetadata: null,
           error: routeIsOpen && pageRequestMatchesRoute(
             request,
             request.route,
@@ -306,13 +397,16 @@ export function inspectorWorkspaceReducer(
       if (
         state.tabs[action.tabId]?.sessionId !== action.sessionId
         || state.tabs[action.tabId].kind !== "file"
+        || state.runningSessionId !== null
+        || state.sessions[action.sessionId]?.pendingMetadata !== null
+        || state.sessions[action.sessionId]?.closeRequest !== null
         || parquetPreviewScopeKeyForRoute(state.tabs[action.tabId].route)
           !== action.scopeKey
+        || previewRequestHasTarget(state.tabs[action.tabId].preview, action)
       ) return state;
       return updateTab(
         updateSession(state, action.sessionId, (session) => ({
           ...session,
-          busy: "preview",
           error: null,
           errorCategory: null,
         })),
@@ -321,7 +415,10 @@ export function inspectorWorkspaceReducer(
           ...tab,
           preview: {
             requestId: action.requestId,
+            scope: action.scope,
             scopeKey: action.scopeKey,
+            offset: action.offset,
+            limit: action.limit,
             data: null,
             loading: true,
             error: null,
@@ -332,20 +429,21 @@ export function inspectorWorkspaceReducer(
       if (
         state.tabs[action.tabId]?.sessionId !== action.sessionId
         || state.tabs[action.tabId].kind !== "file"
-        || state.tabs[action.tabId].preview?.scopeKey !== action.scopeKey
-        || state.tabs[action.tabId].preview?.requestId !== action.requestId
+        || !previewRequestMatches(state.tabs[action.tabId].preview, action)
       ) return state;
       return updateTab(
         updateSession(state, action.sessionId, (session) => ({
           ...session,
-          busy: session.busy === "preview" ? null : session.busy,
         })),
         action.tabId,
         (tab) => tab.kind === "file" ? ({
           ...tab,
           preview: {
             requestId: action.requestId,
+            scope: action.scope,
             scopeKey: action.scopeKey,
+            offset: action.offset,
+            limit: action.limit,
             data: action.data,
             loading: false,
             error: null,
@@ -356,20 +454,21 @@ export function inspectorWorkspaceReducer(
       if (
         state.tabs[action.tabId]?.sessionId !== action.sessionId
         || state.tabs[action.tabId].kind !== "file"
-        || state.tabs[action.tabId].preview?.scopeKey !== action.scopeKey
-        || state.tabs[action.tabId].preview?.requestId !== action.requestId
+        || !previewRequestMatches(state.tabs[action.tabId].preview, action)
       ) return state;
       return updateTab(
         updateSession(state, action.sessionId, (session) => ({
           ...session,
-          busy: session.busy === "preview" ? null : session.busy,
         })),
         action.tabId,
         (tab) => tab.kind === "file" ? ({
           ...tab,
           preview: {
             requestId: action.requestId,
+            scope: action.scope,
             scopeKey: action.scopeKey,
+            offset: action.offset,
+            limit: action.limit,
             data: null,
             loading: false,
             error: action.error,
@@ -382,22 +481,10 @@ export function inspectorWorkspaceReducer(
         || state.tabs[action.tabId].kind !== "file"
       ) return state;
       return updateTab(
-        updateSession(state, action.sessionId, (session) => ({
-          ...session,
-          busy: session.busy === "preview" ? null : session.busy,
-        })),
+        state,
         action.tabId,
         (tab) => ({ ...tab, preview: null }),
       );
-    case "session/request-failed":
-      return updateSession(state, action.sessionId, (session) => ({
-        ...session,
-        busy: session.busy === action.busy ? null : session.busy,
-        error: action.error,
-        errorCategory: action.busy === "row-groups" || action.busy === "columns"
-          ? "metadata"
-          : session.errorCategory,
-      }));
     case "run/started": {
       if (
         state.tabs[action.tabId]?.sessionId !== action.sessionId
@@ -408,14 +495,14 @@ export function inspectorWorkspaceReducer(
         state.opening
         || state.runningSessionId !== null
         || !session
-        || session.busy !== null
+        || session.closeRequest !== null
+        || sessionHasPendingActivity(state, action.sessionId)
       ) return state;
       return updateSession(
         { ...state, runningSessionId: action.sessionId },
         action.sessionId,
         (session) => ({
           ...session,
-          busy: "query",
           error: null,
           errorCategory: null,
         }),
@@ -429,7 +516,6 @@ export function inspectorWorkspaceReducer(
         (session) => ({
           ...session,
           latestRun: action.query,
-          busy: null,
           error: null,
           errorCategory: null,
         }),
@@ -443,7 +529,6 @@ export function inspectorWorkspaceReducer(
         action.sessionId,
         (session) => ({
           ...session,
-          busy: null,
           error: action.error,
           errorCategory: "query",
         }),
@@ -451,6 +536,7 @@ export function inspectorWorkspaceReducer(
         ? { ...tab, route: { root: "query" }, preview: null }
         : tab);
     case "tab/move":
+      if (state.sessions[state.tabs[action.tabId]?.sessionId]?.closeRequest) return state;
       return moveExistingTab(
         state,
         action.tabId,
@@ -458,11 +544,14 @@ export function inspectorWorkspaceReducer(
         action.targetIndex,
       );
     case "tab/move-to-new-column":
+      if (state.sessions[state.tabs[action.tabId]?.sessionId]?.closeRequest) return state;
       return moveTabToNewColumn(state, action.tabId);
     case "tab/close": {
       const tab = state.tabs[action.tabId];
       if (!tab) return state;
       return state.runningSessionId === tab.sessionId
+        || state.sessions[tab.sessionId]?.closeRequest !== null
+        || sessionTabReferenceCount(state, tab.sessionId) <= 1
         ? state
         : closeWorkspaceTab(state, action.tabId);
     }
@@ -500,8 +589,8 @@ function openSession(
       ?? latestRun?.sql
       ?? defaultQueryForSchema(action.session.overview.schema),
     latestRun,
-    pageRequest: null,
-    busy: null,
+    pendingMetadata: null,
+    closeRequest: null,
     error: null,
     errorCategory: null,
     openedAt: action.session.openedAt,
@@ -642,7 +731,7 @@ function navigateWorkspaceTab(
 ): InspectorWorkspaceState {
   const sourceTab = state.tabs[sourceTabId];
   const session = sourceTab ? state.sessions[sourceTab.sessionId] : null;
-  if (!sourceTab || !session) return state;
+  if (!sourceTab || !session || session.closeRequest) return state;
 
   if (requestedRoute.root === "run") {
     if (sourceTab.kind === "run") {
@@ -666,10 +755,14 @@ function navigateWorkspaceTab(
     route,
     preview: previousScope === nextScope ? fileTab.preview : null,
   });
-  return previousScope !== nextScope && session.busy === "preview"
+  const pending = session.pendingMetadata;
+  return pending?.kind === "pages"
+      && inspectionRouteKey(pending.route) !== inspectionRouteKey(route)
     ? updateSession(navigated, session.id, (current) => ({
         ...current,
-        busy: current.busy === "preview" ? null : current.busy,
+        pendingMetadata: current.pendingMetadata?.kind === "pages"
+          ? null
+          : current.pendingMetadata,
       }))
     : navigated;
 }
@@ -835,16 +928,10 @@ function closeWorkspaceTab(
   const source = state.panes[sourcePaneId];
   const sourceIndex = source.tabIds.indexOf(tabId);
   const tabIds = source.tabIds.filter((id) => id !== tabId);
-  const ready = tab.preview?.loading
-    ? updateSession(state, tab.sessionId, (session) => ({
-        ...session,
-        busy: session.busy === "preview" ? null : session.busy,
-      }))
-    : state;
   return contractEmptyPanes(removeTabRecord({
-    ...ready,
+    ...state,
     panes: {
-      ...ready.panes,
+      ...state.panes,
       [sourcePaneId]: {
         ...source,
         tabIds,
@@ -1009,13 +1096,123 @@ function emptyMetadata(): InspectionSessionMetadataState {
 }
 
 function pageRequestMatchesRoute(
-  request: NonNullable<InspectionSessionState["pageRequest"]>,
+  request: Extract<InspectionMetadataRequest, { kind: "pages" }>,
   route: InspectionRoute,
 ): boolean {
   return route.root === "file"
     && (route.file.page === "column-chunk" || route.file.page === "page")
     && route.file.rowGroup === request.rowGroup
     && route.file.column === request.column;
+}
+
+function startMetadataRequest(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+  request: InspectionMetadataRequest,
+): InspectorWorkspaceState {
+  const session = state.sessions[sessionId];
+  if (
+    !session
+    || session.closeRequest !== null
+    || state.runningSessionId === sessionId
+    || Object.values(state.tabs).some(
+      (tab) => tab.sessionId === sessionId
+        && tab.kind === "file"
+        && tab.preview?.loading,
+    )
+    || sameMetadataTarget(session.pendingMetadata, request)
+  ) return state;
+  return updateSession(state, sessionId, (current) => ({
+    ...current,
+    pendingMetadata: request,
+    error: null,
+    errorCategory: null,
+  }));
+}
+
+function startSessionClose(
+  state: InspectorWorkspaceState,
+  action: Extract<InspectorWorkspaceAction, { type: "session/close-started" }>,
+): InspectorWorkspaceState {
+  const tab = state.tabs[action.tabId];
+  const session = state.sessions[action.sessionId];
+  if (
+    !tab
+    || tab.sessionId !== action.sessionId
+    || !session
+    || session.closeRequest !== null
+    || state.opening
+    || state.runningSessionId === action.sessionId
+    || sessionTabReferenceCount(state, action.sessionId) !== 1
+  ) return state;
+  const withoutPreview = updateTab(state, action.tabId, (current) => (
+    current.kind === "file" ? { ...current, preview: null } : current
+  ));
+  return updateSession(withoutPreview, action.sessionId, (current) => ({
+    ...current,
+    pendingMetadata: null,
+    closeRequest: { requestId: action.requestId, tabId: action.tabId },
+    error: null,
+    errorCategory: null,
+  }));
+}
+
+function metadataRequestMatches<Request extends InspectionMetadataRequest>(
+  current: InspectionMetadataRequest | null,
+  terminal: Request,
+): current is Request {
+  return current?.requestId === terminal.requestId
+    && sameMetadataTarget(current, terminal);
+}
+
+function sameMetadataTarget(
+  left: InspectionMetadataRequest | null,
+  right: InspectionMetadataRequest,
+): boolean {
+  if (!left || left.kind !== right.kind) return false;
+  switch (left.kind) {
+    case "rowGroups":
+      return right.kind === "rowGroups"
+        && left.offset === right.offset
+        && left.limit === right.limit;
+    case "columnChunks":
+      return right.kind === "columnChunks"
+        && left.rowGroup === right.rowGroup
+        && left.offset === right.offset
+        && left.limit === right.limit;
+    case "pages":
+      return right.kind === "pages"
+        && inspectionRouteKey(left.route) === inspectionRouteKey(right.route)
+        && left.rowGroup === right.rowGroup
+        && left.column === right.column
+        && left.offset === right.offset
+        && left.limit === right.limit;
+  }
+}
+
+type PreviewRequestAction = Extract<
+  InspectorWorkspaceAction,
+  { type: "preview/started" | "preview/loaded" | "preview/failed" }
+>;
+
+function previewRequestHasTarget(
+  current: InspectorData["preview"],
+  target: PreviewRequestAction,
+): boolean {
+  return current?.loading === true
+    && current.scopeKey === target.scopeKey
+    && current.offset === target.offset
+    && current.limit === target.limit;
+}
+
+function previewRequestMatches(
+  current: InspectorData["preview"],
+  terminal: PreviewRequestAction,
+): boolean {
+  return current?.requestId === terminal.requestId
+    && current.scopeKey === terminal.scopeKey
+    && current.offset === terminal.offset
+    && current.limit === terminal.limit;
 }
 
 function nextActiveTab(

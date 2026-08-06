@@ -9,6 +9,10 @@ import type {
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
 import { parquetPageKindLabel } from "../parquet/ParquetDetailInspector";
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+} from "../overlays/DropdownMenu";
 import { SortableWorkspaceTab } from "../WorkspaceTabDnd";
 import {
   useWorkbenchActions,
@@ -55,7 +59,7 @@ export const PaneNavigation = memo(function PaneNavigation({
               tabs={pane.tabs}
               index={index}
               active={tab.tabId === pane.activeTabId}
-              closeDisabled={opening || tab.sessionId === runningSessionId}
+              closeDisabled={opening || tab.closing || tab.sessionId === runningSessionId}
               paneId={pane.id}
               onActivate={() => workspaceActions.activateTab(pane.id, tab.tabId)}
               onMove={(targetIndex) => (
@@ -68,6 +72,38 @@ export const PaneNavigation = memo(function PaneNavigation({
         </div>
         {session && (
           <div className="pane-tab-bar__actions">
+            {pane.tabs.length > 1 && (
+              <DropdownMenu
+                label={t("workspace.allTabsAria", { column: paneIndex + 1 })}
+                contentClassName="pane-tab-overflow"
+                trigger={(
+                  <button
+                    type="button"
+                    className="pane-tab-overflow__trigger"
+                    aria-label={t("workspace.allTabs")}
+                    title={t("workspace.allTabs")}
+                  >
+                    ⋯
+                  </button>
+                )}
+              >
+                {pane.tabs.map((tab) => {
+                  const title = workbenchTabTitle(tab, t);
+                  const active = tab.tabId === pane.activeTabId;
+                  return (
+                    <DropdownMenuItem
+                      key={tab.tabId}
+                      className={`pane-tab-overflow__item${active ? " is-active" : ""}`}
+                      onSelect={() => workspaceActions.activateTab(pane.id, tab.tabId)}
+                    >
+                      <span aria-hidden="true">{tabGlyph(tab)}</span>
+                      <strong>{title}</strong>
+                      {active && <i aria-hidden="true">✓</i>}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenu>
+            )}
             {paneCount === 1 && pane.tabs.length > 1 ? (
               <button
                 type="button"

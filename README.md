@@ -297,7 +297,7 @@ detail-module semantics; real Parquet metadata and physical Page inventory;
 read-only SQL rejection; command-state execution through terminal metrics;
 registered Tauri MockRuntime IPC command payloads; bounded inline data and Run
 result previews; bounded Plan serialization; and metadata paging boundaries.
-The current repeatable gate passes: frontend build, 176 frontend tests with 1,073
+The current repeatable gate passes: frontend build, 193 frontend tests with 1,151
 assertions, Rust formatting, 27 Rust tests, and Clippy with warnings denied. It
 covers the Session-keyed and Workspace Root registries, File/Run Tab ownership,
 bounded discovery and activation, Open Latest behavior, Tab movement, close
@@ -314,10 +314,22 @@ repeatable checks are available through `./verify-local-prototype.sh`.
 
 The native macOS traffic lights overlay the WebView title surface. The full
 `AppChrome` subtree is a Tauri deep drag region; interactive toolbar controls
-remain excluded by Tauri's hit testing. The title-bar appearance menu provides system, light,
-and dark color modes plus blue, cyan, violet, and amber accents. Theme state is
+remain excluded by Tauri's hit testing. The title-bar Open Source Menu,
+Appearance Popover, and Pane Tab overflow Menu use narrowly wrapped Radix
+overlay behavior for keyboard navigation, collision positioning, dismissal, and
+focus restoration. The Appearance Popover provides system, light, and dark
+color modes plus blue, cyan, violet, and amber accents. Theme state is
 session-only. Semantic
 status and evidence colors are intentionally separate from accent colors.
+
+The Workbench preloads a deferred CodeMirror 6 chunk after its first paint so
+the first Query Route does not swap through the former editor. The reducer-owned
+Session SQL draft remains authoritative; CodeMirror retains only Session-scoped
+selection, scroll, and undo state and offers syntax-aware Schema completion for
+the fixed table `data` plus bounded identifiers from the current draft. SQL
+highlighting uses VS Code Light+/Dark+ semantic colors. Typing or `Ctrl+Space`
+opens matching candidates; Tab accepts the selected candidate only while that
+list is open. Successful Runs capture SQL text rather than editor state.
 
 All static UI copy comes from the typed English catalog. The i18n module owns
 interpolation, document language, and locale-aware number, byte, and duration

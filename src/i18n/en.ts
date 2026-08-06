@@ -44,6 +44,8 @@ export const en = {
   "workspace.resizePanes": "Resize panes",
   "workspace.columnAria": "Workspace column {column}",
   "workspace.columnTabsAria": "File and Run tabs in workspace column {column}",
+  "workspace.allTabs": "Show all tabs",
+  "workspace.allTabsAria": "Open tabs in workspace column {column}",
   "workspace.dropTabInColumn": "Move tab to workspace column {column}",
   "workspace.moveToNewColumn": "Move to New Column",
   "workspace.moveToOtherColumn": "Move to Other Column",

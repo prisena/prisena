@@ -19,16 +19,16 @@ import { findSchemaTrace } from "../../workbench/schemaTrace";
 import {
   ArrowPanel,
   ColumnChunkTable,
-  DefinitionRows,
   OverviewPanel,
-  Panel,
-  PlayGlyph,
   QueryEditor,
   ResultTable,
   RowGroupTable,
   SchemaTree,
-  Tag,
 } from "../InspectorViews";
+import { Panel } from "../Panel";
+import { DefinitionRows } from "../primitives/DefinitionRows";
+import { PlayGlyph } from "../primitives/PlayGlyph";
+import { Tag } from "../primitives/Tag";
 import { SqlHighlightedCode } from "../SqlEditor";
 import { StorageTypeTag } from "../StorageSemantics";
 import {
@@ -138,10 +138,12 @@ function SessionRouteView({
   if (route.root === "query") {
     return (
       <QueryEditor
+        sessionId={sessionReference.sessionId}
         query={null}
         sql={ui.queryDraft}
         busy={ui.busy === "query" || queryBlocked}
         sourceName={sessionReference.sourceName}
+        schema={data.overview?.schema ?? []}
         error={ui.error}
         errorCategory={ui.errorCategory}
         onSqlChange={actions.updateQueryDraft}

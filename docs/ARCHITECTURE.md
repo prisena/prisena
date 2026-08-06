@@ -4,7 +4,7 @@
   prototype `0.1.0`; automated and Browser Mock gates pass. The 2026-08-04
   native GUI sign-off predates the current Tab lifecycle and does not verify that
   newer UI slice.
-- **Last updated:** 2026-08-05
+- **Last updated:** 2026-08-06
 
 This document defines the current runtime architecture and its interfaces. The
 File/Run Tab Session Workspace is implemented and has passing automated and
@@ -84,9 +84,11 @@ frontend contracts in `src/types.ts`. Presentation code does not call Tauri
 directly.
 
 `App.tsx` remains the reducer host and composition root. `useInspectionSessionIO`
-owns bounded metadata/preview request orchestration and stale-completion guards;
-`useWorkspaceSources` owns Root discovery, file opening/refresh, Tab close, and
-final-reference native Session release. The Workbench
+generates monotonic request IDs and executes only reducer-admitted bounded
+metadata/preview effects; `useWorkspaceSources` does the same for Root discovery,
+Root removal, file opening/refresh, and final-reference native Session release.
+Typed reducer pending state is the sole admission, invalidation, and completion
+authority; the hooks retain no parallel request `Map` or `Set`. The Workbench
 projection module is an in-process presentation seam only: it structurally
 shares unchanged Pane bindings, distributes stable Workspace actions by scope,
 and owns no Root, Tab, Session, Route, Run, or Split transition. Entry-drag
@@ -112,8 +114,25 @@ owner exposes dismissal, while retry uses the original bounded operation.
 
 Shared presentation primitives centralize paging math and controls, observed
 element size, evidence-cell rendering, table geometry/overscan, and spacing/type
-scales. Plan Map geometry remains in its Plan model/view configuration rather
-than leaking into generic table code.
+scales. Static React primitives live under `src/components/primitives`; pure
+class-name and keyboard-index helpers live under `src/shared`; Workbench errors
+and Plan evidence badges remain feature-local. `InspectorViews` exports feature
+views only and is not a primitive barrel. Plan Map geometry remains in its Plan
+model/view configuration rather than leaking into generic table code.
+
+Selectable `VirtualTable` instances expose one composite `grid` focus target.
+Arrow, Home, End, Page Up, and Page Down move an `aria-activedescendant` cursor
+without changing reducer selection; Enter or Space commits the active Row, and
+pointer activation focuses and commits it. Offscreen keyboard targets are
+scrolled into the mounted virtual window before becoming the active descendant.
+Embedded buttons and links retain their native keyboard behavior.
+
+`src/components/overlays/` is the only Radix seam. It wraps the exactly pinned
+Dropdown Menu and Popover packages while Prisena owns semantic tokens, copy,
+and feature actions. Open Source and Pane Tab overflow are menus; Appearance is
+a non-modal popover dialog. The adapters own Portal positioning, collision
+handling, Escape/outside dismissal, and focus restoration without becoming a
+second theme or Workbench state owner.
 
 `useWorkspaceReducer` exposes the reducer through a synchronous admission
 interface. It applies the same pure transition to the current state reference
@@ -221,6 +240,14 @@ Prisena does not depend on the Code-OSS Workbench. VS Code documentation and
 source are behavioral references only; importing that application subsystem
 would introduce a conflicting editor/service ownership model.
 
+The production WebView pins `@radix-ui/react-dropdown-menu` `2.1.24` and
+`@radix-ui/react-popover` `1.1.23` behind the overlay adapters. It also pins the
+eight directly imported CodeMirror/Lezer packages and preloads them through one
+deferred chunk after the first Workbench paint. The current editor chunk is
+127.15 KiB gzip against
+the accepted 130 KiB budget. Neither dependency family adds network, Worker,
+filesystem, native-command, persistence, or evidence semantics.
+
 `src-tauri/Cargo.toml` targets the published crates.io DataFusion `54.1.0`
 release with Cargo's compatible `54.x` requirement. The committed application
 lockfile currently resolves exactly DataFusion `54.1.0` and Arrow/Parquet
@@ -283,7 +310,10 @@ Split Tree leaf is removed and its parent contracts.
 The React Workspace separately owns ordered Workspace Root state. Every Root
 tracks its current discovery generation and lazy collection state by parent
 Entry reference: load status, retained entries, continuation Cursor, truncation,
-error, and request identity. Root-level refresh replaces the complete retained
+error, and request identity. Root removal first records a correlated pending
+request, invalidates enumeration requests, and keeps the Root visible but
+disabled. Only matching native success removes discovery state; matching
+failure restores the Root without touching open Tabs or Sessions. Root-level refresh replaces the complete retained
 tree. A directory refresh replaces that directory's retained descendants.
 Completions for superseded requests, older generations, or removed Roots are
 ignored. The frontend retains at most 500 entries for one parent and 2,000
@@ -294,21 +324,42 @@ not reducer state and disappear when the component unmounts.
 Each Inspection Session independently owns:
 
 - the normalized overview and one fixed Target Revision;
-- bounded Row Group, Column Chunk, and physical Page evidence plus request
-  guards and route-keyed scroll memory;
+- bounded Row Group, Column Chunk, and physical Page evidence plus one
+  discriminated pending-metadata request and route-keyed scroll memory;
 - one SQL draft; and
 - zero or one Latest Run, meaning the most recent successful Execution Run in
   that Session.
 
+The reducer SQL draft is authoritative. Query presentation imports CodeMirror
+through a deferred chunk preloaded after the first Workbench paint, avoiding a
+legacy-editor-to-CodeMirror swap on first Query entry. The adapter keys
+transient selection, scroll, and undo state by opaque Session ID, rebuilds from
+the reducer whenever retained text differs, and projects only Parquet Schema
+leaf paths into syntax-aware completion for the fixed table `data` and adds at
+most 128 identifiers from the current draft. Quoted identifiers retain
+identifier semantics, and highlighting uses VS Code Light+/Dark+ semantic
+colors. A Run owns captured SQL
+text, never an editor document. Typing or `Ctrl+Space` opens completions, and a
+conditional Tab binding accepts the selected completion only while the list is
+open; otherwise it returns control to normal focus navigation. When a Session disappears after matching final
+native close success, `App.tsx` releases the transient editor state; a failed
+close keeps it. Suspense retains only a geometry-matched, read-only loading
+shell for unusually slow chunk startup; it never renders the former editor.
+
 Each File Tab independently owns:
 
 - one File-or-Query Route and its Structural Breadcrumb projection;
-- its bounded inline-data preview state.
+- its bounded inline-data preview state, including correlated typed scope,
+  offset, limit, request ID, and terminal evidence or error.
 
 Each Run Tab independently owns one immutable successful `QueryResult` snapshot
 and one Run Route through Summary, Plans, Results, or Arrow. Closing one Tab
 removes only that reference; the frontend calls `close_inspection_session` and
 removes the Session only when its final File or Run Tab closes successfully.
+Final close first tombstones the Session in reducer state, invalidates metadata
+and Preview requests, retains cached evidence and the final Tab as non-interactive,
+then removes state only for the matching native success. Failure clears the
+tombstone and exposes a Session-lifecycle error.
 
 A fresh Session derives its initial SQL draft from that Revision's top-level
 Parquet schema: every field is emitted as an explicitly quoted projection in

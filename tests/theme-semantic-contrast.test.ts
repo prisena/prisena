@@ -30,9 +30,18 @@ const storageTokenNames = [
 describe("semantic theme contrast", () => {
   test("keeps SQL comments readable in both code themes", () => {
     for (const tokens of [darkTokens, lightTokens]) {
-      expect(contrast(tokens["syntax-comment"], tokens["surface-code"]))
+      expect(contrast(tokens["sql-syntax-comment"], tokens["surface-code"]))
         .toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  test("uses the VS Code Light+ and Dark+ SQL semantic palettes", () => {
+    expect(sqlPalette(darkTokens)).toEqual([
+      "#569cd6", "#9cdcfe", "#ce9178", "#b5cea8", "#6a9955", "#d4d4d4", "#d4d4d4",
+    ]);
+    expect(sqlPalette(lightTokens)).toEqual([
+      "#0000ff", "#001080", "#a31515", "#098658", "#008000", "#000000", "#000000",
+    ]);
   });
 
   test("keeps small storage tags readable on table and inspector surfaces", () => {
@@ -47,6 +56,11 @@ describe("semantic theme contrast", () => {
     }
   });
 });
+
+function sqlPalette(tokens: Record<string, string>) {
+  return ["keyword", "identifier", "string", "number", "comment", "operator", "punctuation"]
+    .map((role) => tokens[`sql-syntax-${role}`]);
+}
 
 function readThemeTokens(selector: string) {
   const marker = `${selector} {`;

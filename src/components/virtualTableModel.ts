@@ -16,6 +16,34 @@ export interface IndexedVirtualRow<T> {
   sourceIndex: number;
 }
 
+export function nextVirtualRowIndex(
+  currentIndex: number,
+  key: string,
+  itemCount: number,
+  pageSize: number,
+): number | null {
+  if (itemCount <= 0) return null;
+  const lastIndex = itemCount - 1;
+  const boundedCurrent = Math.max(0, Math.min(lastIndex, currentIndex));
+  const boundedPageSize = Math.max(1, pageSize);
+  switch (key) {
+    case "ArrowUp":
+      return Math.max(0, boundedCurrent - 1);
+    case "ArrowDown":
+      return Math.min(lastIndex, boundedCurrent + 1);
+    case "PageUp":
+      return Math.max(0, boundedCurrent - boundedPageSize);
+    case "PageDown":
+      return Math.min(lastIndex, boundedCurrent + boundedPageSize);
+    case "Home":
+      return 0;
+    case "End":
+      return lastIndex;
+    default:
+      return null;
+  }
+}
+
 /**
  * Orders one already-bounded row window. Hierarchical mode sorts only siblings,
  * then emits every parent immediately before its recursively ordered subtree.

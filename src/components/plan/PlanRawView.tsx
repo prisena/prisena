@@ -1,6 +1,7 @@
 import { useI18n } from "../../i18n";
 import type { PlanArtifact } from "../../types";
 import { VirtualLines, type ViewportHeight } from "../VirtualTable";
+import { PlanEvidenceBadge } from "./PlanEvidenceBadge";
 
 export function PlanRawView({
   artifact,
@@ -17,10 +18,9 @@ export function PlanRawView({
       aria-label={t("plan.rawAria", { phase: artifact.phase.nativeName })}
     >
       <div className="plan-raw-view__meta">
-        <span className="plan-evidence-badge plan-evidence-badge--authoritative">
-          <i />
+        <PlanEvidenceBadge provenance="authoritative">
           {t("plan.rawAuthoritative")}
-        </span>
+        </PlanEvidenceBadge>
         <span>{artifact.raw.mediaType}</span>
         <span>
           {t("plan.rawBytes", {

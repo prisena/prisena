@@ -2,8 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   SqlEditor,
+  SqlEditorLoadingShell,
+  sqlCompletionFields,
   tokenizeSql,
 } from "../src/components/SqlEditor";
+import { preloadSqlEditor } from "../src/components/sql-editor/LazyCodeMirrorEditor";
+import { sqlCompletionAcceptanceKeymap } from "../src/components/sql-editor/SessionCodeMirrorEditor";
+import { sqlDocumentCompletions } from "../src/components/sql-editor/sqlCompletionModel";
 
 describe("SQL editor", () => {
   test("tokenizes SQL for presentation without changing the submitted draft", () => {
@@ -25,24 +30,77 @@ describe("SQL editor", () => {
     expect(tokens).toContainEqual({ kind: "string", value: "$tag$drop <b>$tag$" });
   });
 
-  test("keeps the textarea as the accessible input and escapes highlighted content", () => {
+  test("keeps CodeMirror geometry without flashing the legacy editor while the chunk loads", () => {
     const markup = renderToStaticMarkup(
-      <SqlEditor
+      <SqlEditorLoadingShell
         ariaLabel="SQL query"
         value={"SELECT '<script>'\nFROM data\n-- bounded"}
+      />,
+    );
+
+    expect(markup).toContain('class="sql-editor sql-editor--codemirror sql-editor--loading"');
+    expect(markup).toContain('aria-label="SQL query"');
+    expect(markup).toContain('aria-busy="true"');
+    expect(markup).not.toContain("<textarea");
+    expect(markup).not.toContain("sql-editor__highlight");
+    expect(markup.match(/<span>[123]<\/span>/g)).toHaveLength(3);
+  });
+
+  test("renders the final editor synchronously after Workbench preloading", async () => {
+    await preloadSqlEditor();
+    const markup = renderToStaticMarkup(
+      <SqlEditor
+        documentId="session-a"
+        ariaLabel="SQL query"
+        value="SELECT * FROM data"
+        completionFields={["vendor_id"]}
         onChange={() => {}}
       />,
     );
 
-    expect(markup).toContain("<textarea");
-    expect(markup).toContain('aria-label="SQL query"');
-    expect(markup).toContain('spellCheck="false"');
-    expect(markup).toContain('class="sql-editor__highlight" aria-hidden="true"');
-    expect(markup).toContain('class="sql-token sql-token--keyword">SELECT</span>');
-    expect(markup).toContain('class="sql-token sql-token--identifier">data</span>');
-    expect(markup).toContain('class="sql-token sql-token--comment">-- bounded</span>');
-    expect(markup).toContain("&lt;script&gt;");
-    expect(markup).not.toContain("<script>");
-    expect(markup.match(/<span>[123]<\/span>/g)).toHaveLength(3);
+    expect(markup).toContain('data-sql-document="session-a"');
+    expect(markup).not.toContain("sql-editor--loading");
+  });
+
+  test("projects only leaf Schema paths into completion", () => {
+    expect(sqlCompletionFields([
+      {
+        id: "group",
+        name: "trip",
+        logicalType: "STRUCT",
+        physicalType: "GROUP",
+        repetition: "REQUIRED",
+        children: [{
+          id: "fare",
+          name: "fare_amount",
+          logicalType: "DOUBLE",
+          physicalType: "DOUBLE",
+          repetition: "OPTIONAL",
+        }],
+      },
+      {
+        id: "vendor",
+        name: "vendor_id",
+        logicalType: "INT64",
+        physicalType: "INT64",
+        repetition: "REQUIRED",
+      },
+    ])).toEqual(["trip.fare_amount", "vendor_id"]);
+  });
+
+  test("offers bounded identifiers from the current SQL document", () => {
+    expect(sqlDocumentCompletions(
+      'SELECT "vendor_id" AS vendor, fare_amount FROM data WHERE ven',
+      ["vendor_id", "fare_amount", "pickup_location.borough"],
+    )).toEqual([
+      { label: "data", type: "variable" },
+      { label: "ven", type: "variable" },
+      { label: "vendor", type: "variable" },
+    ]);
+  });
+
+  test("binds Tab to accepting an open completion without trapping ordinary focus", () => {
+    expect(sqlCompletionAcceptanceKeymap).toHaveLength(1);
+    expect(sqlCompletionAcceptanceKeymap[0]?.key).toBe("Tab");
   });
 });

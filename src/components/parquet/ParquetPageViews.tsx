@@ -10,9 +10,12 @@ import type {
   ParquetPreviewScope,
   ParquetRowsPreview,
 } from "../../types";
-import { Panel, Spinner, Tag } from "../InspectorViews";
 import { EvidenceCellValue } from "../EvidenceCellValue";
+import { Panel } from "../Panel";
 import { Pager } from "../Pager";
+import { DrillLink } from "../primitives/DrillLink";
+import { Spinner } from "../primitives/Spinner";
+import { Tag } from "../primitives/Tag";
 import { TABLE_HEIGHT } from "../tableGeometry";
 import { StorageEncodingTag } from "../StorageSemantics";
 import {
@@ -233,6 +236,7 @@ export function ParquetPageTable({
         selectedKey={page && selectedOrdinal !== null && selectedOrdinal !== undefined
           ? `${page.rowGroup}-${page.column}-${selectedOrdinal}`
           : null}
+        onSelect={actions.selectParquetPage}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
         height={height}
@@ -366,15 +370,12 @@ export function ParquetInlinePreview({
               const rowGroup = data.rowGroupOrdinals[index];
               if (rowGroup === undefined) return null;
               return (
-                <button
-                  type="button"
-                  className="table-drill-link"
+                <DrillLink
                   aria-label={t("preview.openRowGroup", { rowGroup })}
                   onClick={(event) => openRowGroupMetadata(event, rowGroup, actions)}
                 >
                   <code>#{rowGroup}</code>
-                  <i aria-hidden="true">›</i>
-                </button>
+                </DrillLink>
               );
             },
           },
@@ -476,14 +477,13 @@ function ColumnValueVector({
       aria-label={t("preview.columnValues")}
     >
       <header>
-        <button
-          type="button"
-          className="table-drill-link column-value-vector__rg"
+        <DrillLink
+          className="column-value-vector__rg"
           aria-label={t("preview.openRowGroup", { rowGroup })}
           onClick={(event) => openRowGroupMetadata(event, rowGroup, actions)}
         >
-          <code>RG #{rowGroup}</code><i aria-hidden="true">›</i>
-        </button>
+          <code>RG #{rowGroup}</code>
+        </DrillLink>
         <div>
           <span>{t("preview.columnValues")}</span>
           <strong>{column?.name ?? "—"}</strong>

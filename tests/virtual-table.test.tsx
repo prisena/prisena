@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { VirtualTable, type VirtualColumn } from "../src/components/VirtualTable";
+import { nextVirtualRowIndex } from "../src/components/virtualTableModel";
 import { I18nProvider } from "../src/i18n";
 
 interface Row {
@@ -73,7 +74,7 @@ describe("VirtualTable column interface", () => {
     expect(markup).not.toContain("1fr");
   });
 
-  test("makes selectable rows a roving keyboard target", () => {
+  test("makes selectable rows one focus-then-commit composite grid", () => {
     const columns: VirtualColumn<Row>[] = [{
       key: "name",
       label: "Name",
@@ -95,9 +96,29 @@ describe("VirtualTable column interface", () => {
       </I18nProvider>,
     );
 
-    expect(markup.match(/role="row" aria-rowindex="[23]" aria-selected="false" tabindex="-1"/g)).toHaveLength(1);
-    expect(markup.match(/role="row" aria-rowindex="[23]" aria-selected="true" tabindex="0"/g)).toHaveLength(1);
+    expect(markup).toContain('role="grid" aria-label="Selectable rows"');
+    expect(markup).toContain('aria-activedescendant=');
+    expect(markup).toContain('tabindex="0"');
+    expect(markup.match(/role="row" aria-rowindex="[23]" aria-selected="false"/g)).toHaveLength(1);
+    expect(markup.match(/role="row" aria-rowindex="[23]" aria-selected="true"/g)).toHaveLength(1);
+    expect(markup).not.toMatch(/role="row"[^>]*tabindex=/);
+    expect(markup.match(/role="gridcell"/g)).toHaveLength(2);
     expect(markup.match(/<button type="button">/g)).toHaveLength(2);
+  });
+});
+
+describe("VirtualTable row navigation", () => {
+  test("moves focus without wrapping and pages by the visible row count", () => {
+    expect(nextVirtualRowIndex(4, "ArrowUp", 20, 5)).toBe(3);
+    expect(nextVirtualRowIndex(4, "ArrowDown", 20, 5)).toBe(5);
+    expect(nextVirtualRowIndex(4, "PageUp", 20, 5)).toBe(0);
+    expect(nextVirtualRowIndex(4, "PageDown", 20, 5)).toBe(9);
+    expect(nextVirtualRowIndex(4, "Home", 20, 5)).toBe(0);
+    expect(nextVirtualRowIndex(4, "End", 20, 5)).toBe(19);
+    expect(nextVirtualRowIndex(0, "ArrowUp", 20, 5)).toBe(0);
+    expect(nextVirtualRowIndex(19, "ArrowDown", 20, 5)).toBe(19);
+    expect(nextVirtualRowIndex(4, "Enter", 20, 5)).toBeNull();
+    expect(nextVirtualRowIndex(0, "ArrowDown", 0, 5)).toBeNull();
   });
 });
 

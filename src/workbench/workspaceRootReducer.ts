@@ -36,6 +36,7 @@ export function addWorkspaceRoot(
       ...state.workspaceRoots,
       [root.rootId]: {
         root: { ...root },
+        removalRequestId: null,
         generation: null,
         collections: {},
       },
@@ -47,17 +48,62 @@ export function addWorkspaceRoot(
   };
 }
 
-export function removeWorkspaceRoot(
+export function startWorkspaceRootRemoval(
   state: InspectorWorkspaceState,
   rootId: string,
+  requestId: string,
 ): InspectorWorkspaceState {
-  if (!state.workspaceRoots[rootId]) return state;
+  const root = state.workspaceRoots[rootId];
+  if (!root || root.removalRequestId !== null) return state;
+  return updateWorkspaceRoot(state, rootId, {
+    ...root,
+    removalRequestId: requestId,
+    collections: Object.fromEntries(
+      Object.entries(root.collections).map(([key, collection]) => [
+        key,
+        {
+          ...collection,
+          status: collection.status === "loading"
+            ? (collection.items.length > 0 ? "loaded" : "idle")
+            : collection.status,
+          requestId: null,
+          requestedCursor: null,
+        },
+      ]),
+    ),
+  });
+}
+
+export function finishWorkspaceRootRemoval(
+  state: InspectorWorkspaceState,
+  rootId: string,
+  requestId: string,
+): InspectorWorkspaceState {
+  if (state.workspaceRoots[rootId]?.removalRequestId !== requestId) return state;
   const workspaceRoots = { ...state.workspaceRoots };
   delete workspaceRoots[rootId];
   return {
     ...state,
     workspaceRoots,
     workspaceRootOrder: state.workspaceRootOrder.filter((id) => id !== rootId),
+  };
+}
+
+export function failWorkspaceRootRemoval(
+  state: InspectorWorkspaceState,
+  rootId: string,
+  requestId: string,
+  error: string,
+): InspectorWorkspaceState {
+  const root = state.workspaceRoots[rootId];
+  if (root?.removalRequestId !== requestId) return state;
+  return {
+    ...updateWorkspaceRoot(state, rootId, {
+      ...root,
+      removalRequestId: null,
+    }),
+    error,
+    errorCategory: "workspaceDiscovery",
   };
 }
 
@@ -69,7 +115,7 @@ export function startWorkspaceEntryLoad(
   >,
 ): InspectorWorkspaceState {
   const root = state.workspaceRoots[action.rootId];
-  if (!root) return state;
+  if (!root || root.removalRequestId !== null) return state;
   const key = workspaceCollectionKey(action.parentEntryId);
   const previous = root.collections[key]
     ?? createEmptyWorkspaceEntryCollection();
@@ -107,6 +153,7 @@ export function finishWorkspaceEntryLoad(
   const root = state.workspaceRoots[action.rootId];
   if (
     !root
+    || root.removalRequestId !== null
     || action.page.rootId !== action.rootId
     || action.page.parentEntryId !== action.parentEntryId
   ) return state;
@@ -184,7 +231,7 @@ export function failWorkspaceEntryLoad(
   >,
 ): InspectorWorkspaceState {
   const root = state.workspaceRoots[action.rootId];
-  if (!root) return state;
+  if (!root || root.removalRequestId !== null) return state;
   const key = workspaceCollectionKey(action.parentEntryId);
   const collection = root.collections[key];
   if (!collection || collection.requestId !== action.requestId) return state;

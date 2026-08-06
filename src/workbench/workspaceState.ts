@@ -42,21 +42,40 @@ export type InspectionSessionBusy =
   | "query"
   | null;
 
+export type InspectionMetadataRequest =
+  | {
+      kind: "rowGroups";
+      requestId: string;
+      offset: number;
+      limit: number;
+    }
+  | {
+      kind: "columnChunks";
+      requestId: string;
+      rowGroup: number;
+      offset: number;
+      limit: number;
+    }
+  | {
+      kind: "pages";
+      requestId: string;
+      route: InspectionRoute;
+      rowGroup: number;
+      column: number;
+      offset: number;
+      limit: number;
+    };
+
 export interface InspectionSessionState {
   id: string;
   overview: FileOverview;
   metadata: InspectionSessionMetadataState;
   queryDraft: string;
   latestRun: QueryResult | null;
-  /** Identifies the only Page inventory request allowed to mutate this Session. */
-  pageRequest: {
-    requestId: string;
-    route: InspectionRoute;
-    rowGroup: number;
-    column: number;
-    offset: number;
-  } | null;
-  busy: InspectionSessionBusy;
+  /** Sole admission and completion authority for Session metadata effects. */
+  pendingMetadata: InspectionMetadataRequest | null;
+  /** Retains the final Tab until the matching native close succeeds. */
+  closeRequest: { requestId: string; tabId: string } | null;
   error: string | null;
   errorCategory: InspectorErrorCategory | null;
   openedAt: string;
@@ -102,6 +121,7 @@ export interface WorkspaceEntryCollectionState {
 
 export interface WorkspaceRootState {
   root: WorkspaceRoot;
+  removalRequestId: string | null;
   generation: number | null;
   collections: Record<string, WorkspaceEntryCollectionState>;
 }

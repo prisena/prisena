@@ -29,9 +29,8 @@ import { InspectionSessionOutline } from "./InspectionSessionOutline";
 import { WorkspaceExplorer } from "./WorkspaceExplorer";
 import {
   AppChrome,
-  ErrorBanner,
-  FolderGlyph,
 } from "./InspectorViews";
+import { FolderGlyph } from "./primitives/FolderGlyph";
 import {
   parquetPageKindLabel,
 } from "./parquet/ParquetDetailInspector";
@@ -50,6 +49,7 @@ import {
   workbenchTabTitle,
 } from "./workbench/PaneNavigation";
 import { SessionRoute } from "./workbench/SessionRoute";
+import { ErrorBanner } from "./workbench/ErrorBanner";
 import { WorkspaceDivider } from "./workbench/WorkspaceDivider";
 
 interface WorkspaceEntryDragProjection {

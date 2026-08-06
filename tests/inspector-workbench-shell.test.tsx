@@ -84,8 +84,9 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('class="app-chrome__native-controls"');
     expect(markup).not.toContain('class="traffic-lights"');
     expect(markup).toContain('class="open-source-menu ');
-    expect(markup).toContain("Parquet file");
-    expect(markup).toContain("Additional file types are outside this prototype.");
+    expect(markup).toContain('aria-haspopup="menu"');
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).toContain('aria-haspopup="dialog"');
     expect(markup).not.toContain("Open Parquet…");
     expect(markup).toContain('role="tablist"');
     expect(markup).not.toContain('role="tab"');
@@ -147,6 +148,8 @@ describe("Inspector Workbench shell", () => {
     expect(markup.match(/role="tablist"/g)).toHaveLength(1);
     expect(markup.match(/role="tabpanel"/g)).toHaveLength(1);
     expect(markup).toContain('aria-label="File and Run tabs in workspace column 1"');
+    expect(markup).toContain('aria-label="Show all tabs"');
+    expect(markup).toContain('aria-haspopup="menu"');
     expect(markup.match(/aria-keyshortcuts="[^"]*Alt\+Shift\+ArrowLeft[^"]*"/g)).toHaveLength(2);
     expect(markup).not.toContain("PINNED");
     expect(markup).not.toContain("PREVIEW");
@@ -760,7 +763,7 @@ describe("Inspector Workbench shell", () => {
       [root],
     );
     const openFileMenu = markup.match(
-      /<details class="open-source-menu is-disabled"[\s\S]*?<\/details>/,
+      /<div class="open-source-menu is-disabled">[\s\S]*?<\/button><\/div>/,
     )?.[0];
     const addRootButton = markup.match(
       /<button id="workspace-add-root-button"[\s\S]*?<\/button>/,
@@ -769,8 +772,7 @@ describe("Inspector Workbench shell", () => {
       /<button type="button" class="workspace-explorer-entry is-file"[\s\S]*?<\/button>/,
     )?.[0];
 
-    expect(openFileMenu).toContain('aria-disabled="true"');
-    expect(openFileMenu).toContain("disabled");
+    expect(openFileMenu).toContain('disabled=""');
     expect(addRootButton).toContain("disabled");
     expect(explorerFileButton).toContain("disabled");
     expect(explorerFileButton).toContain('draggable="false"');

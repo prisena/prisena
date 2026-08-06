@@ -1,0 +1,231 @@
+import { useEffect, useRef } from "react";
+import {
+  acceptCompletion,
+  autocompletion,
+  closeBrackets,
+  closeBracketsKeymap,
+  completionKeymap,
+  ifNotIn,
+  type CompletionSource,
+} from "@codemirror/autocomplete";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import {
+  bracketMatching,
+  HighlightStyle,
+  syntaxHighlighting,
+} from "@codemirror/language";
+import {
+  keywordCompletionSource,
+  schemaCompletionSource,
+  sql,
+  StandardSQL,
+  type SQLConfig,
+} from "@codemirror/lang-sql";
+import { searchKeymap } from "@codemirror/search";
+import { Annotation, EditorState } from "@codemirror/state";
+import { styleTags, tags } from "@lezer/highlight";
+import {
+  EditorView,
+  highlightActiveLine,
+  keymap,
+  lineNumbers,
+  placeholder,
+  type KeyBinding,
+} from "@codemirror/view";
+import { sqlDocumentCompletions } from "./sqlCompletionModel";
+
+export interface SessionCodeMirrorEditorProps {
+  documentId: string;
+  value: string;
+  ariaLabel: string;
+  completionFields: readonly string[];
+  compact?: boolean;
+  onChange(value: string): void;
+}
+
+const documents = new Map<string, EditorState>();
+const callbacks = new Map<string, (value: string) => void>();
+const releasedDocuments = new Set<string>();
+const externalDraftSync = Annotation.define<boolean>();
+const PrisenaSQL = StandardSQL.configureLanguage({
+  props: [styleTags({ QuotedIdentifier: tags.variableName })],
+}, "PrisenaSQL");
+
+export const sqlCompletionAcceptanceKeymap: readonly KeyBinding[] = [
+  { key: "Tab", run: acceptCompletion },
+];
+
+export function releaseCodeMirrorDocument(documentId: string) {
+  documents.delete(documentId);
+  callbacks.delete(documentId);
+  releasedDocuments.add(documentId);
+}
+
+export function SessionCodeMirrorEditor({
+  documentId,
+  value,
+  ariaLabel,
+  completionFields,
+  compact = false,
+  onChange,
+}: SessionCodeMirrorEditorProps) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    // React Strict Mode may run setup → cleanup → setup without another render.
+    // Re-register here so the restored EditorState always reaches the reducer.
+    callbacks.set(documentId, (next) => onChangeRef.current(next));
+    const wasReleased = releasedDocuments.delete(documentId);
+    const retained = wasReleased ? undefined : documents.get(documentId);
+    const initial = retained?.doc.toString() === value
+      ? retained
+      : EditorState.create({
+          doc: value,
+          extensions: editorExtensions(documentId, ariaLabel, completionFields),
+        });
+    const view = new EditorView({ state: initial, parent: host });
+    viewRef.current = view;
+    return () => {
+      if (releasedDocuments.has(documentId)) documents.delete(documentId);
+      else documents.set(documentId, view.state);
+      callbacks.delete(documentId);
+      view.destroy();
+      viewRef.current = null;
+    };
+  }, [ariaLabel, completionFields, documentId]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || view.state.doc.toString() === value) return;
+    view.dispatch({
+      annotations: externalDraftSync.of(true),
+      changes: { from: 0, to: view.state.doc.length, insert: value },
+    });
+  }, [value]);
+
+  return (
+    <div
+      className={`sql-editor sql-editor--codemirror${compact ? " is-compact" : ""}`}
+      ref={hostRef}
+      data-sql-document={documentId}
+    />
+  );
+}
+
+function editorExtensions(
+  documentId: string,
+  ariaLabel: string,
+  completionFields: readonly string[],
+) {
+  const sqlConfig: SQLConfig = {
+    dialect: PrisenaSQL,
+    schema: { data: [...completionFields] },
+    defaultTable: "data",
+    upperCaseKeywords: true,
+  };
+  const documentCompletionSource: CompletionSource = ifNotIn(
+    ["String", "LineComment", "BlockComment"],
+    (context) => {
+      const word = context.matchBefore(/[\p{L}\p{N}_$]*$/u);
+      if (!context.explicit && (!word || word.from === word.to)) return null;
+      return {
+        from: word?.from ?? context.pos,
+        options: sqlDocumentCompletions(context.state.doc.toString(), completionFields)
+          .filter((completion) => completion.label !== word?.text),
+        validFor: /^[\p{L}\p{N}_$]*$/u,
+      };
+    },
+  );
+  return [
+    lineNumbers(),
+    highlightActiveLine(),
+    history(),
+    bracketMatching(),
+    closeBrackets(),
+    autocompletion({
+      activateOnTyping: true,
+      activateOnTypingDelay: 75,
+      maxRenderedOptions: 80,
+      override: [
+        schemaCompletionSource(sqlConfig),
+        keywordCompletionSource(PrisenaSQL, true),
+        documentCompletionSource,
+      ],
+    }),
+    syntaxHighlighting(vscodeSqlHighlightStyle),
+    sql(sqlConfig),
+    keymap.of([
+      ...sqlCompletionAcceptanceKeymap,
+      ...closeBracketsKeymap,
+      ...defaultKeymap,
+      ...searchKeymap,
+      ...historyKeymap,
+      ...completionKeymap,
+    ]),
+    placeholder("SELECT * FROM data LIMIT 100"),
+    EditorView.contentAttributes.of({
+      "aria-label": ariaLabel,
+      autocapitalize: "off",
+      autocomplete: "off",
+      autocorrect: "off",
+      spellcheck: "false",
+    }),
+    EditorView.lineWrapping,
+    EditorView.updateListener.of((update) => {
+      if (
+        update.docChanged
+        && !update.transactions.some((transaction) => (
+          transaction.annotation(externalDraftSync)
+        ))
+      ) {
+        callbacks.get(documentId)?.(update.state.doc.toString());
+      }
+    }),
+    EditorView.theme({
+      "&": {
+        height: "100%",
+        color: "var(--text-code)",
+        backgroundColor: "var(--surface-code)",
+      },
+      ".cm-content": {
+        caretColor: "var(--accent)",
+        fontFamily: "SFMono-Regular, Menlo, monospace",
+        fontSize: "10.5px",
+        lineHeight: "19px",
+      },
+      ".cm-cursor": { borderLeftColor: "var(--accent)" },
+      ".cm-gutters": {
+        color: "var(--syntax-line-number)",
+        backgroundColor: "var(--surface-header)",
+        borderRightColor: "var(--border-subtle)",
+        fontSize: "9px",
+      },
+      ".cm-activeLine, .cm-activeLineGutter": {
+        backgroundColor: "color-mix(in srgb, var(--accent-soft) 72%, transparent)",
+      },
+      ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
+        backgroundColor: "var(--selection-row)",
+      },
+      ".cm-scroller": { overflow: "auto" },
+      "&.cm-focused": {
+        outline: "2px solid var(--focus-ring)",
+        outlineOffset: "-2px",
+      },
+    }),
+  ];
+}
+
+const vscodeSqlHighlightStyle = HighlightStyle.define([
+  { tag: tags.keyword, color: "var(--sql-syntax-keyword)" },
+  { tag: [tags.name, tags.variableName, tags.propertyName, tags.typeName], color: "var(--sql-syntax-identifier)" },
+  { tag: [tags.string, tags.character, tags.attributeValue], color: "var(--sql-syntax-string)" },
+  { tag: [tags.number, tags.bool, tags.null], color: "var(--sql-syntax-number)" },
+  { tag: [tags.lineComment, tags.blockComment, tags.comment], color: "var(--sql-syntax-comment)", fontStyle: "italic" },
+  { tag: [tags.operator, tags.operatorKeyword], color: "var(--sql-syntax-operator)" },
+  { tag: [tags.punctuation, tags.separator, tags.bracket], color: "var(--sql-syntax-punctuation)" },
+]);
