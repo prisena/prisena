@@ -1,0 +1,341 @@
+import { describe, expect, test } from "bun:test";
+import type {
+  InspectionRoute,
+  PaimonManifestEntry,
+  PaimonTableOverview,
+} from "../src/types";
+import {
+  addressedFileReference,
+  addressedParquetPage,
+  inspectionRouteKey,
+  normalizeInspectionRoute,
+  paimonRoute,
+  parquetRoute,
+  routeToParquetLevel,
+} from "../src/workbench/inspectionRoute";
+import {
+  createInspectorWorkspaceState,
+  inspectorWorkspaceReducer,
+  type InspectorWorkspaceAction,
+} from "../src/workbench/workspaceReducer";
+import { projectSessionState } from "../src/workbench/workspaceSelectors";
+
+function paimonOverview(
+  overrides: Partial<PaimonTableOverview> = {},
+): PaimonTableOverview {
+  return {
+    targetKind: "paimonTable",
+    sessionId: "session-paimon-1",
+    sourceName: "pk_mor",
+    sourcePath: "/tmp/warehouse/fx.db/pk_mor",
+    sourceRevision: "main@snapshot-4·schema-0",
+    fileSize: 4_096,
+    modifiedAt: "2026-08-07T00:00:00.000Z",
+    warnings: [],
+    branch: "main",
+    snapshotId: 4,
+    schemaId: 0,
+    commitKind: "APPEND",
+    manifestCount: 3,
+    manifestEntryCount: 7,
+    dataFileCount: 5,
+    indexFileCount: 0,
+    primaryKeys: ["id"],
+    partitionKeys: [],
+    fields: [],
+    options: [],
+    containment: {
+      status: "clean",
+      validatedEntries: 7,
+      validatedBytes: 2_048,
+      truncatedRejections: false,
+      rejections: [],
+    },
+    query: { status: "enabled" },
+    ...overrides,
+  };
+}
+
+function entry(overrides: Partial<PaimonManifestEntry> = {}): PaimonManifestEntry {
+  return {
+    ordinal: 0,
+    kind: "add",
+    bucket: 0,
+    totalBuckets: 1,
+    level: 0,
+    fileName: "data-abc-0.parquet",
+    fileFormat: "parquet",
+    fileSize: 1_024,
+    rowCount: 3,
+    minSequenceNumber: 0,
+    maxSequenceNumber: 2,
+    schemaId: 0,
+    partitionBinaryRow: "",
+    partitionBytes: 0,
+    drillIn: { status: "available", fileReference: "df-0" },
+    ...overrides,
+  };
+}
+
+const dataFileRoute = (
+  within: Parameters<typeof routeToParquetLevel>[1] | null = null,
+): InspectionRoute => ({
+  root: "file",
+  file: paimonRoute({
+    page: "data-file",
+    manifest: "mf-1",
+    entry: 0,
+    fileReference: "df-0",
+    within,
+  }),
+});
+
+describe("Paimon route identity", () => {
+  test("a nested Parquet level does not collide with a standalone one", () => {
+    const standalone = inspectionRouteKey({
+      root: "file",
+      file: parquetRoute({ page: "row-group", rowGroup: 2 }),
+    });
+    const nested = inspectionRouteKey(
+      dataFileRoute({ page: "row-group", rowGroup: 2 }),
+    );
+    expect(standalone).not.toBe(nested);
+    // Distinct keys are what keep scroll memory and in-flight metadata windows
+    // from bleeding between two different subjects.
+    expect(nested).toContain("mf-1");
+  });
+
+  test("each Paimon page has its own key", () => {
+    const keys = (["overview", "snapshot", "schema", "manifests"] as const).map(
+      (page) => inspectionRouteKey({ root: "file", file: paimonRoute({ page }) }),
+    );
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe("addressing the file a Route reads through", () => {
+  test("a Paimon data-file Route carries its walk-minted reference", () => {
+    expect(addressedFileReference(dataFileRoute())).toBe("df-0");
+  });
+
+  test("a Parquet Route addresses the Session's own file, so it has none", () => {
+    expect(addressedFileReference({
+      root: "file",
+      file: parquetRoute({ page: "row-groups" }),
+    })).toBeUndefined();
+  });
+
+  test("a Paimon Route above the data file addresses no file at all", () => {
+    expect(addressedFileReference({
+      root: "file",
+      file: paimonRoute({ page: "manifests" }),
+    })).toBeUndefined();
+    expect(addressedParquetPage({
+      root: "file",
+      file: paimonRoute({ page: "manifests" }),
+    })).toBeNull();
+  });
+
+  test("an entry the walk refused carries no reference", () => {
+    const refused = entry({
+      drillIn: { status: "rejected", reason: "outside the table directory" },
+    });
+    expect(refused.drillIn).not.toHaveProperty("fileReference");
+  });
+});
+
+describe("navigating one level deeper", () => {
+  test("keeps the Paimon data-file context instead of replacing it", () => {
+    const next = routeToParquetLevel(dataFileRoute(), {
+      page: "row-group",
+      rowGroup: 3,
+    });
+    expect(next.root).toBe("file");
+    if (next.root !== "file" || next.file.kind !== "paimonTable") {
+      throw new Error("navigating inside a table must stay a Paimon Route");
+    }
+    const page = next.file.page;
+    expect(page.page).toBe("data-file");
+    if (page.page !== "data-file") throw new Error("unreachable");
+    expect(page.manifest).toBe("mf-1");
+    expect(page.fileReference).toBe("df-0");
+    expect(page.within).toEqual({ page: "row-group", rowGroup: 3 });
+  });
+
+  test("addresses the Session's own file for a Parquet Route", () => {
+    const next = routeToParquetLevel(
+      { root: "file", file: parquetRoute({ page: "row-groups" }) },
+      { page: "row-group", rowGroup: 3 },
+    );
+    expect(next).toEqual({
+      root: "file",
+      file: parquetRoute({ page: "row-group", rowGroup: 3 }),
+    });
+  });
+});
+
+describe("normalizing a Paimon Route against the bound snapshot", () => {
+  test("a table with no snapshot cannot reach a manifest Route", () => {
+    const overview = paimonOverview({ snapshotId: undefined });
+    for (const page of ["snapshot", "manifests"] as const) {
+      expect(normalizeInspectionRoute(
+        { root: "file", file: paimonRoute({ page }) },
+        overview,
+        null,
+      )).toEqual({ root: "file", file: paimonRoute({ page: "overview" }) });
+    }
+  });
+
+  test("a bound snapshot leaves those Routes alone", () => {
+    const route: InspectionRoute = {
+      root: "file",
+      file: paimonRoute({ page: "manifests" }),
+    };
+    expect(normalizeInspectionRoute(route, paimonOverview(), null)).toBe(route);
+  });
+
+  test("a Parquet-shaped Route on a Paimon target falls back to Overview", () => {
+    expect(normalizeInspectionRoute(
+      { root: "file", file: parquetRoute({ page: "row-groups" }) },
+      paimonOverview(),
+      null,
+    )).toEqual({ root: "file", file: paimonRoute({ page: "overview" }) });
+  });
+});
+
+describe("the manifest window's request identity", () => {
+  function openedSession() {
+    const state = createInspectorWorkspaceState();
+    return inspectorWorkspaceReducer(state, {
+      type: "session/opened",
+      placement: { kind: "pane", paneId: state.activePaneId },
+      session: {
+        overview: paimonOverview(),
+        openedAt: "2026-08-07T00:00:00.000Z",
+        route: { root: "file", file: paimonRoute({ page: "manifests" }) },
+      },
+    } satisfies InspectorWorkspaceAction);
+  }
+
+  const page = {
+    offset: 0,
+    limit: 100,
+    total: 1,
+    items: [
+      {
+        reference: "mf-1",
+        fileName: "manifest-abc-0",
+        role: "delta" as const,
+        observedFileSize: 512,
+        entryCount: 1,
+        entries: { status: "decoded" as const },
+      },
+    ],
+  };
+
+  test("a response whose request was superseded is discarded", () => {
+    let state = openedSession();
+    state = inspectorWorkspaceReducer(state, {
+      type: "metadata/manifests-started",
+      sessionId: "session-paimon-1",
+      requestId: "metadata-1",
+      offset: 0,
+      limit: 100,
+    });
+    state = inspectorWorkspaceReducer(state, {
+      type: "metadata/manifests-started",
+      sessionId: "session-paimon-1",
+      requestId: "metadata-2",
+      offset: 100,
+      limit: 100,
+    });
+    // The first request's response arrives late. Accepting it would show a
+    // window the reader has already navigated away from.
+    state = inspectorWorkspaceReducer(state, {
+      type: "metadata/manifests-loaded",
+      sessionId: "session-paimon-1",
+      requestId: "metadata-1",
+      page,
+    });
+    expect(state.sessions["session-paimon-1"]?.metadata.manifests).toBeNull();
+  });
+
+  test("the matching response lands and clears the pending request", () => {
+    let state = openedSession();
+    state = inspectorWorkspaceReducer(state, {
+      type: "metadata/manifests-started",
+      sessionId: "session-paimon-1",
+      requestId: "metadata-1",
+      offset: 0,
+      limit: 100,
+    });
+    state = inspectorWorkspaceReducer(state, {
+      type: "metadata/manifests-loaded",
+      sessionId: "session-paimon-1",
+      requestId: "metadata-1",
+      page,
+    });
+    const session = state.sessions["session-paimon-1"];
+    expect(session?.metadata.manifests?.items).toHaveLength(1);
+    expect(session?.pendingMetadata).toBeNull();
+  });
+
+  test("a manifest's entries are keyed by that manifest", () => {
+    let state = openedSession();
+    state = inspectorWorkspaceReducer(state, {
+      type: "metadata/manifest-entries-started",
+      sessionId: "session-paimon-1",
+      requestId: "metadata-3",
+      manifest: "mf-1",
+      offset: 0,
+      limit: 100,
+    });
+    state = inspectorWorkspaceReducer(state, {
+      type: "metadata/manifest-entries-loaded",
+      sessionId: "session-paimon-1",
+      requestId: "metadata-3",
+      manifest: "mf-1",
+      page: {
+        manifest: "mf-1",
+        manifestFileName: "manifest-abc-0",
+        offset: 0,
+        limit: 100,
+        total: 1,
+        items: [entry()],
+        entries: { status: "decoded" },
+      },
+    });
+    const entries = state.sessions["session-paimon-1"]?.metadata.manifestEntries;
+    expect(entries?.["mf-1"]?.items).toHaveLength(1);
+    expect(entries?.["mf-2"]).toBeUndefined();
+  });
+});
+
+describe("projecting a Paimon Session", () => {
+  test("nested Parquet levels appear only once a Route drills into a file", () => {
+    const state = createInspectorWorkspaceState();
+    const opened = inspectorWorkspaceReducer(state, {
+      type: "session/opened",
+      placement: { kind: "pane", paneId: state.activePaneId },
+      session: {
+        overview: paimonOverview(),
+        openedAt: "2026-08-07T00:00:00.000Z",
+        route: { root: "file", file: paimonRoute({ page: "manifests" }) },
+      },
+    });
+    const tabId = Object.keys(opened.tabs)[0]!;
+    const atManifests = projectSessionState(opened, tabId);
+    expect(atManifests?.data.targetKind).toBe("paimonTable");
+    if (atManifests?.data.targetKind !== "paimonTable") throw new Error("unreachable");
+    expect(atManifests.data.nested).toBeNull();
+
+    const drilled = inspectorWorkspaceReducer(opened, {
+      type: "tab/navigate",
+      sourceTabId: tabId,
+      route: dataFileRoute({ page: "row-groups" }),
+    });
+    const atDataFile = projectSessionState(drilled, tabId);
+    if (atDataFile?.data.targetKind !== "paimonTable") throw new Error("unreachable");
+    expect(atDataFile.data.nested).not.toBeNull();
+  });
+});
