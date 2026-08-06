@@ -283,3 +283,7 @@ _Avoid_: Physical column tree, storage hierarchy
 **Physical Structure**:
 The evidenced organization of stored data, encodings, indexes, streams, ranges, and material resources.
 _Avoid_: Logical schema, field model
+
+**Physical File Rows**:
+The rows as one data file stores them, before any table-level merge, delete-marker application, deletion-vector masking, or schema-evolution mapping, and including whatever system columns the format writes. They are evidence about that file, not the rows of the target that contains it.
+_Avoid_: Table rows, current data, query results
