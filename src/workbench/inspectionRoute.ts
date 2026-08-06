@@ -1,24 +1,39 @@
 import type {
   FileOverview,
+  FileRoute,
   FileTabRoute,
   InspectionRoute,
+  ParquetFileRoute,
   QueryResult,
+  SchemaField,
 } from "../types";
+
+/** Wraps a Parquet page as a Parquet-kind File Route. */
+export function parquetRoute(page: ParquetFileRoute): FileRoute {
+  return { kind: "parquetFile", page };
+}
+
+/** The Parquet page inside a File Route, or null when the Route is Paimon-kind. */
+export function parquetRoutePage(route: FileRoute): ParquetFileRoute | null {
+  return route.kind === "parquetFile" ? route.page : null;
+}
 
 export function inspectionRouteKey(route: InspectionRoute): string {
   if (route.root === "query") return "query";
   if (route.root === "run") return `run/${route.page}`;
-  switch (route.file.page) {
+  const filePage = parquetRoutePage(route.file);
+  if (!filePage) return `file/${route.file.kind}`;
+  switch (filePage.page) {
     case "schema-field":
-      return `file/schema/${route.file.fieldId}`;
+      return `file/schema/${filePage.fieldId}`;
     case "row-group":
-      return `file/row-groups/${route.file.rowGroup}`;
+      return `file/row-groups/${filePage.rowGroup}`;
     case "column-chunk":
-      return `file/row-groups/${route.file.rowGroup}/columns/${route.file.column}`;
+      return `file/row-groups/${filePage.rowGroup}/columns/${filePage.column}`;
     case "page":
-      return `file/row-groups/${route.file.rowGroup}/columns/${route.file.column}/pages/${route.file.parquetPage}`;
+      return `file/row-groups/${filePage.rowGroup}/columns/${filePage.column}/pages/${filePage.parquetPage}`;
     default:
-      return `file/${route.file.page}`;
+      return `file/${filePage.page}`;
   }
 }
 
@@ -29,46 +44,58 @@ export function normalizeInspectionRoute(
 ): InspectionRoute {
   if (route.root === "query") return route;
   if (route.root === "run") return latestRun ? route : { root: "query" };
+  // Route normalization against Parquet-shaped metadata (Schema, Row Group and
+  // leaf Column counts) only applies to a Parquet File Route. A Paimon Table
+  // Route has no equivalent normalization here yet, so it passes through.
+  if (overview.targetKind !== "parquetFile") return route;
+  const filePage = parquetRoutePage(route.file);
+  if (!filePage) return route;
 
-  switch (route.file.page) {
+  switch (filePage.page) {
     case "schema-field":
-      return schemaContainsField(overview.schema, route.file.fieldId)
+      return schemaContainsField(overview.schema, filePage.fieldId)
         ? route
-        : { root: "file", file: { page: "schema" } };
+        : { root: "file", file: parquetRoute({ page: "schema" }) };
     case "row-group":
-      return validOrdinal(route.file.rowGroup, overview.rowGroupCount)
+      return validOrdinal(filePage.rowGroup, overview.rowGroupCount)
         ? route
-        : { root: "file", file: { page: "row-groups" } };
+        : { root: "file", file: parquetRoute({ page: "row-groups" }) };
     case "column-chunk":
-      if (!validOrdinal(route.file.rowGroup, overview.rowGroupCount)) {
-        return { root: "file", file: { page: "row-groups" } };
+      if (!validOrdinal(filePage.rowGroup, overview.rowGroupCount)) {
+        return { root: "file", file: parquetRoute({ page: "row-groups" }) };
       }
-      return validOrdinal(route.file.column, overview.leafColumnCount)
+      return validOrdinal(filePage.column, overview.leafColumnCount)
         ? route
         : {
             root: "file",
-            file: { page: "row-group", rowGroup: route.file.rowGroup },
+            file: parquetRoute({
+              page: "row-group",
+              rowGroup: filePage.rowGroup,
+            }),
           };
     case "page":
-      if (!validOrdinal(route.file.rowGroup, overview.rowGroupCount)) {
-        return { root: "file", file: { page: "row-groups" } };
+      if (!validOrdinal(filePage.rowGroup, overview.rowGroupCount)) {
+        return { root: "file", file: parquetRoute({ page: "row-groups" }) };
       }
-      if (!validOrdinal(route.file.column, overview.leafColumnCount)) {
+      if (!validOrdinal(filePage.column, overview.leafColumnCount)) {
         return {
           root: "file",
-          file: { page: "row-group", rowGroup: route.file.rowGroup },
+          file: parquetRoute({
+            page: "row-group",
+            rowGroup: filePage.rowGroup,
+          }),
         };
       }
-      return Number.isSafeInteger(route.file.parquetPage)
-        && route.file.parquetPage >= 0
+      return Number.isSafeInteger(filePage.parquetPage)
+        && filePage.parquetPage >= 0
         ? route
         : {
             root: "file",
-            file: {
+            file: parquetRoute({
               page: "column-chunk",
-              rowGroup: route.file.rowGroup,
-              column: route.file.column,
-            },
+              rowGroup: filePage.rowGroup,
+              column: filePage.column,
+            }),
           };
     default:
       return route;
@@ -91,21 +118,24 @@ export function routeForLatestRevision(
   sourceRoute: InspectionRoute,
   overview: FileOverview,
 ): InspectionRoute {
-  if (sourceRoute.root === "file" && sourceRoute.file.page === "page") {
+  const sourceFilePage = sourceRoute.root === "file"
+    ? parquetRoutePage(sourceRoute.file)
+    : null;
+  if (sourceFilePage && sourceFilePage.page === "page") {
     return normalizeInspectionRoute({
       root: "file",
-      file: {
+      file: parquetRoute({
         page: "column-chunk",
-        rowGroup: sourceRoute.file.rowGroup,
-        column: sourceRoute.file.column,
-      },
+        rowGroup: sourceFilePage.rowGroup,
+        column: sourceFilePage.column,
+      }),
     }, overview, null);
   }
   return normalizeInspectionRoute(sourceRoute, overview, null);
 }
 
 function schemaContainsField(
-  fields: FileOverview["schema"],
+  fields: SchemaField[],
   fieldId: string,
 ): boolean {
   return fields.some(

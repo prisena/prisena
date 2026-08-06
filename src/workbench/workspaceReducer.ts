@@ -6,11 +6,14 @@ import type {
   PaneId,
   QueryResult,
   RunTabRoute,
+  SchemaField,
   WorkspaceSplitNode,
 } from "../types";
 import {
   inspectionRouteKey,
   normalizeFileTabRoute,
+  parquetRoute,
+  parquetRoutePage,
 } from "./inspectionRoute";
 import {
   getLeafPaneIds,
@@ -79,7 +82,11 @@ export function createInspectorWorkspaceState(
     nextSplitOrdinal: 1,
     nextTabOrdinal: 1,
   };
-  if (!initialData?.overview) return empty;
+  // Seeding initial Workspace state from an Inspector Data snapshot is only
+  // implemented for a Parquet target; a Paimon snapshot falls back to empty.
+  if (!initialData?.overview || initialData.targetKind !== "parquetFile") {
+    return empty;
+  }
 
   const opened = openSession(empty, {
     type: "session/opened",
@@ -328,13 +335,16 @@ export function inspectorWorkspaceReducer(
           (tab) => tab.sessionId === action.sessionId
             && inspectionRouteKey(tab.route) === inspectionRouteKey(route),
         );
-        const isCurrentColumn = route.root === "file"
-          && (route.file.page === "column-chunk" || route.file.page === "page")
-          && route.file.rowGroup === action.page.rowGroup
-          && route.file.column === action.page.column;
+        const routeFilePage = route.root === "file"
+          ? parquetRoutePage(route.file)
+          : null;
+        const isCurrentColumn = routeFilePage !== null
+          && (routeFilePage.page === "column-chunk" || routeFilePage.page === "page")
+          && routeFilePage.rowGroup === action.page.rowGroup
+          && routeFilePage.column === action.page.column;
         let containsCurrentPage = true;
-        if (route.root === "file" && route.file.page === "page") {
-          const currentPage = route.file.parquetPage;
+        if (routeFilePage !== null && routeFilePage.page === "page") {
+          const currentPage = routeFilePage.parquetPage;
           containsCurrentPage = action.page.items.some(
             (page) => page.ordinal === currentPage,
           );
@@ -579,7 +589,7 @@ function openSession(
   const copiedFileTab = copied ? preferredFileTabForSession(state, copied.id) : null;
   const candidateRoute = action.session.route
     ?? copiedFileTab?.route
-    ?? { root: "file", file: { page: "overview" } };
+    ?? { root: "file", file: parquetRoute({ page: "overview" }) };
   const session: InspectionSessionState = {
     id: sessionId,
     overview: cloneOverview(action.session.overview),
@@ -587,7 +597,9 @@ function openSession(
     queryDraft: action.session.queryDraft
       ?? copied?.queryDraft
       ?? latestRun?.sql
-      ?? defaultQueryForSchema(action.session.overview.schema),
+      ?? (action.session.overview.targetKind === "parquetFile"
+        ? defaultQueryForSchema(action.session.overview.schema)
+        : ""),
     latestRun,
     pendingMetadata: null,
     closeRequest: null,
@@ -1048,15 +1060,18 @@ function nextDuplicateOrdinal(
 }
 
 function cloneOverview(overview: FileOverview): FileOverview {
-  return {
-    ...overview,
-    codecSummary: [...overview.codecSummary],
-    schema: overview.schema.map(cloneSchemaField),
-    warnings: [...overview.warnings],
-  };
+  if (overview.targetKind === "parquetFile") {
+    return {
+      ...overview,
+      codecSummary: [...overview.codecSummary],
+      schema: overview.schema.map(cloneSchemaField),
+      warnings: [...overview.warnings],
+    };
+  }
+  return { ...overview, warnings: [...overview.warnings] };
 }
 
-function cloneSchemaField(field: FileOverview["schema"][number]): FileOverview["schema"][number] {
+function cloneSchemaField(field: SchemaField): SchemaField {
   return {
     ...field,
     children: field.children?.map(cloneSchemaField),
@@ -1099,10 +1114,12 @@ function pageRequestMatchesRoute(
   request: Extract<InspectionMetadataRequest, { kind: "pages" }>,
   route: InspectionRoute,
 ): boolean {
-  return route.root === "file"
-    && (route.file.page === "column-chunk" || route.file.page === "page")
-    && route.file.rowGroup === request.rowGroup
-    && route.file.column === request.column;
+  if (route.root !== "file") return false;
+  const filePage = parquetRoutePage(route.file);
+  return filePage !== null
+    && (filePage.page === "column-chunk" || filePage.page === "page")
+    && filePage.rowGroup === request.rowGroup
+    && filePage.column === request.column;
 }
 
 function startMetadataRequest(

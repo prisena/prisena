@@ -9,11 +9,17 @@ import { useI18n } from "../../i18n";
 import type {
   InspectionRoute,
   InspectionSessionBinding,
+  ParquetFileOverview,
+  ParquetFileRoute,
   ParquetPreviewScope,
   QueryResult,
   SchemaField,
 } from "../../types";
-import { inspectionRouteKey } from "../../workbench/inspectionRoute";
+import {
+  inspectionRouteKey,
+  parquetRoute,
+  parquetRoutePage,
+} from "../../workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
 import {
@@ -110,10 +116,12 @@ function routeHeightMode(
   if (previewOpen && route.root === "file") return "flow";
   if (route.root === "query") return "fill";
   if (route.root === "run") return route.page === "summary" ? "flow" : "fill";
-  if (route.file.page === "schema" || route.file.page === "row-groups") {
+  const filePage = parquetRoutePage(route.file);
+  if (!filePage) return "flow";
+  if (filePage.page === "schema" || filePage.page === "row-groups") {
     return "fill";
   }
-  if (route.file.page === "row-group" || route.file.page === "column-chunk") {
+  if (filePage.page === "row-group" || filePage.page === "column-chunk") {
     return "stack-fill";
   }
   return "flow";
@@ -143,7 +151,7 @@ function SessionRouteView({
         sql={ui.queryDraft}
         busy={ui.busy === "query" || queryBlocked}
         sourceName={sessionReference.sourceName}
-        schema={data.overview?.schema ?? []}
+        schema={data.targetKind === "parquetFile" ? (data.overview?.schema ?? []) : []}
         error={ui.error}
         errorCategory={ui.errorCategory}
         onSqlChange={actions.updateQueryDraft}
@@ -160,7 +168,11 @@ function SessionRouteView({
     return <ArrowPanel query={data.query} height="fill" />;
   }
 
-  const page = route.file;
+  // The structural File Route page below is only implemented for a Parquet
+  // target; a Paimon Table Route (not yet reachable) renders nothing here.
+  if (data.targetKind !== "parquetFile") return null;
+  const page = parquetRoutePage(route.file);
+  if (!page) return null;
   const overview = data.overview;
   if (!overview) return null;
   const previewOpen = data.preview !== null;
@@ -183,7 +195,7 @@ function SessionRouteView({
         onScrollTopChange={rememberTableScroll}
         onOpenField={(field) => onNavigate({
           root: "file",
-          file: { page: "schema-field", fieldId: field.id },
+          file: parquetRoute({ page: "schema-field", fieldId: field.id }),
         })}
       />
     );
@@ -343,7 +355,7 @@ function ParquetRoutePage({
 }
 
 function parquetPreviewScopeForRoute(
-  route: Extract<InspectionRoute, { root: "file" }>["file"],
+  route: ParquetFileRoute,
 ): ParquetPreviewScope | null {
   switch (route.page) {
     case "overview":
@@ -374,7 +386,7 @@ function StructureEntrypoints({
   overview,
   onNavigate,
 }: {
-  overview: NonNullable<InspectionSessionBinding["data"]["overview"]>;
+  overview: ParquetFileOverview;
   onNavigate(route: InspectionRoute): void;
 }) {
   const { formats, t } = useI18n();
@@ -390,7 +402,10 @@ function StructureEntrypoints({
       <div className="structure-entrypoints__grid">
         <button
           type="button"
-          onClick={() => onNavigate({ root: "file", file: { page: "schema" } })}
+          onClick={() => onNavigate({
+            root: "file",
+            file: parquetRoute({ page: "schema" }),
+          })}
         >
           <span aria-hidden="true">⌘</span>
           <strong>{t("nav.schema")}</strong>
@@ -403,7 +418,7 @@ function StructureEntrypoints({
           type="button"
           onClick={() => onNavigate({
             root: "file",
-            file: { page: "row-groups" },
+            file: parquetRoute({ page: "row-groups" }),
           })}
         >
           <span aria-hidden="true">▤</span>
@@ -462,7 +477,7 @@ function SchemaFieldPage({
                 key={child.id}
                 onClick={() => onNavigate({
                   root: "file",
-                  file: { page: "schema-field", fieldId: child.id },
+                  file: parquetRoute({ page: "schema-field", fieldId: child.id }),
                 })}
               >
                 <span>{child.name}</span>

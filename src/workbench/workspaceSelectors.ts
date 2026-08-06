@@ -14,6 +14,7 @@ import type {
   WorkspacePaneBinding,
   WorkspaceRootBinding,
 } from "../types";
+import { parquetRoutePage } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
 import {
   createEmptyWorkspaceEntryCollection,
@@ -196,20 +197,36 @@ export function projectSessionState(
   if (!tab || !session) return null;
   const selectedRowGroup = selectedRowGroupFromRoute(tab.route);
   const selectedColumn = selectedColumnFromRoute(session, tab.route);
+  const preview = tab.kind === "file" ? tab.preview : null;
+  const query = tab.kind === "run" ? tab.run : null;
+  // Every Session opened today targets a Parquet file; the Paimon branch has
+  // no manifest/nested state to project yet, so it reports empty windows.
+  const data: InspectorData = session.overview.targetKind === "parquetFile"
+    ? {
+        targetKind: "parquetFile",
+        overview: session.overview,
+        rowGroups: session.metadata.rowGroups,
+        rowGroupOffset: session.metadata.rowGroupOffset,
+        rowGroupLimit: session.metadata.rowGroupLimit,
+        rowGroupTotal: session.metadata.rowGroupTotal,
+        columnChunks: session.metadata.columnChunks,
+        pages: session.metadata.pages,
+        preview,
+        query,
+      }
+    : {
+        targetKind: "paimonTable",
+        overview: session.overview,
+        manifests: null,
+        manifestEntries: {},
+        nested: null,
+        preview,
+        query,
+      };
   return {
     tab: projectInspectionTab(tab, session),
     route: tab.route,
-    data: {
-      overview: session.overview,
-      rowGroups: session.metadata.rowGroups,
-      rowGroupOffset: session.metadata.rowGroupOffset,
-      rowGroupLimit: session.metadata.rowGroupLimit,
-      rowGroupTotal: session.metadata.rowGroupTotal,
-      columnChunks: session.metadata.columnChunks,
-      pages: session.metadata.pages,
-      preview: tab.kind === "file" ? tab.preview : null,
-      query: tab.kind === "run" ? tab.run : null,
-    },
+    data,
     ui: {
       activeSection: sectionFromRoute(tab.route),
       selectedRowGroup,
@@ -389,7 +406,11 @@ function sectionFromRoute(route: InspectionRoute): SectionKey {
     if (route.page === "arrow") return "arrow";
     return "plan";
   }
-  switch (route.file.page) {
+  // Section derivation is only implemented for a Parquet File Route; a Paimon
+  // Table Route (not yet reachable) lands on the same default as no route.
+  const filePage = parquetRoutePage(route.file);
+  if (!filePage) return "overview";
+  switch (filePage.page) {
     case "overview":
       return "overview";
     case "schema":
@@ -406,12 +427,14 @@ function sectionFromRoute(route: InspectionRoute): SectionKey {
 
 function selectedRowGroupFromRoute(route: InspectionRoute): number | null {
   if (route.root !== "file") return null;
+  const filePage = parquetRoutePage(route.file);
   if (
-    route.file.page === "row-group"
-    || route.file.page === "column-chunk"
-    || route.file.page === "page"
+    filePage
+    && (filePage.page === "row-group"
+      || filePage.page === "column-chunk"
+      || filePage.page === "page")
   ) {
-    return route.file.rowGroup;
+    return filePage.rowGroup;
   }
   return null;
 }
@@ -420,13 +443,13 @@ function selectedColumnFromRoute(
   session: InspectionSessionState,
   route: InspectionRoute,
 ): ColumnChunk | null {
-  if (
-    route.root !== "file"
-    || (route.file.page !== "column-chunk" && route.file.page !== "page")
-  ) return null;
-  const fileRoute = route.file;
-  return session.metadata.columnChunks[fileRoute.rowGroup]?.items.find(
-    (column) => column.ordinal === fileRoute.column,
+  if (route.root !== "file") return null;
+  const filePage = parquetRoutePage(route.file);
+  if (!filePage || (filePage.page !== "column-chunk" && filePage.page !== "page")) {
+    return null;
+  }
+  return session.metadata.columnChunks[filePage.rowGroup]?.items.find(
+    (column) => column.ordinal === filePage.column,
   ) ?? null;
 }
 

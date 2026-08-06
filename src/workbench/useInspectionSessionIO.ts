@@ -2,6 +2,7 @@ import { useCallback, useRef, type RefObject } from "react";
 import { inspectorApi } from "../api";
 import { errorMessage } from "../shared/errors";
 import type { InspectionRoute, ParquetPreviewScope } from "../types";
+import { parquetRoutePage } from "./inspectionRoute";
 import {
   parquetPageCollectionKey,
   parquetPreviewScopeKey,
@@ -214,11 +215,14 @@ export function useInspectionSessionIO({
     route: InspectionRoute,
   ) => {
     if (route.root !== "file") return;
-    const fileRoute = route.file;
+    const fileRoute = parquetRoutePage(route.file);
     if (
-      fileRoute.page !== "row-group"
-      && fileRoute.page !== "column-chunk"
-      && fileRoute.page !== "page"
+      !fileRoute
+      || (
+        fileRoute.page !== "row-group"
+        && fileRoute.page !== "column-chunk"
+        && fileRoute.page !== "page"
+      )
     ) return;
     let session = getSessionState(workspaceRef.current, sessionId);
     if (!session) return;
@@ -274,41 +278,42 @@ export function useInspectionSessionIO({
     sessionId: string,
     route: InspectionRoute,
   ) => {
-    const rowGroup = route.root === "file"
+    const filePage = route.root === "file" ? parquetRoutePage(route.file) : null;
+    const rowGroup = filePage
       && (
-        route.file.page === "row-group"
-        || route.file.page === "column-chunk"
-        || route.file.page === "page"
+        filePage.page === "row-group"
+        || filePage.page === "column-chunk"
+        || filePage.page === "page"
       )
-      ? route.file.rowGroup
+      ? filePage.rowGroup
       : 0;
     const offset = Math.floor(rowGroup / ROW_GROUP_PAGE_SIZE)
       * ROW_GROUP_PAGE_SIZE;
     await loadRowGroupPage(sessionId, offset);
     if (
-      route.root !== "file"
+      !filePage
       || (
-        route.file.page !== "row-group"
-        && route.file.page !== "column-chunk"
-        && route.file.page !== "page"
+        filePage.page !== "row-group"
+        && filePage.page !== "column-chunk"
+        && filePage.page !== "page"
       )
     ) return;
-    const columnOffset = route.file.page === "column-chunk"
-      || route.file.page === "page"
-      ? Math.floor(route.file.column / COLUMN_CHUNK_PAGE_SIZE)
+    const columnOffset = filePage.page === "column-chunk"
+      || filePage.page === "page"
+      ? Math.floor(filePage.column / COLUMN_CHUNK_PAGE_SIZE)
         * COLUMN_CHUNK_PAGE_SIZE
       : 0;
-    await loadColumnChunkPage(sessionId, route.file.rowGroup, columnOffset);
-    if (route.file.page === "column-chunk" || route.file.page === "page") {
-      const pageOffset = route.file.page === "page"
-        ? Math.floor(route.file.parquetPage / PARQUET_PAGE_SIZE)
+    await loadColumnChunkPage(sessionId, filePage.rowGroup, columnOffset);
+    if (filePage.page === "column-chunk" || filePage.page === "page") {
+      const pageOffset = filePage.page === "page"
+        ? Math.floor(filePage.parquetPage / PARQUET_PAGE_SIZE)
           * PARQUET_PAGE_SIZE
         : 0;
       await loadParquetPagePage(
         sessionId,
         route,
-        route.file.rowGroup,
-        route.file.column,
+        filePage.rowGroup,
+        filePage.column,
         pageOffset,
       );
     }

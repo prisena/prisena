@@ -22,6 +22,7 @@ import {
   preloadSqlEditor,
   releaseSqlEditorDocument,
 } from "./components/sql-editor/LazyCodeMirrorEditor";
+import { parquetRoute, parquetRoutePage } from "./workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "./workbench/previewScope";
 import {
   getTabState,
@@ -44,6 +45,7 @@ const initialMockChunks = makeMockColumnChunks(0);
 const initialMockPages = makeMockParquetPages(0, 0);
 
 const initialData: InspectorData = {
+  targetKind: "parquetFile",
   overview: browser ? mockOverview : null,
   rowGroups: browser ? mockRowGroups.slice(0, ROW_GROUP_PAGE_SIZE) : [],
   rowGroupOffset: 0,
@@ -106,6 +108,7 @@ export function App() {
     removeWorkspaceRoot,
     activateWorkspaceEntry,
     openFile,
+    openPaimonTable,
     openLatestRevision,
     closeTab,
   } = useWorkspaceSources({
@@ -128,7 +131,7 @@ export function App() {
   const selectRowGroup = useCallback(async (tabId: string, ordinal: number) => {
     const route: InspectionRoute = {
       root: "file",
-      file: { page: "row-group", rowGroup: ordinal },
+      file: parquetRoute({ page: "row-group", rowGroup: ordinal }),
     };
     navigate(tabId, route);
   }, [navigate]);
@@ -136,11 +139,11 @@ export function App() {
   const selectColumn = useCallback((tabId: string, column: ColumnChunk) => {
     navigate(tabId, {
       root: "file",
-      file: {
+      file: parquetRoute({
         page: "column-chunk",
         rowGroup: column.rowGroup,
         column: column.ordinal,
-      },
+      }),
     });
   }, [navigate]);
 
@@ -150,12 +153,12 @@ export function App() {
   ) => {
     navigate(tabId, {
       root: "file",
-      file: {
+      file: parquetRoute({
         page: "page",
         rowGroup: page.rowGroup,
         column: page.column,
         parquetPage: page.ordinal,
-      },
+      }),
     });
   }, [navigate]);
 
@@ -199,6 +202,7 @@ export function App() {
     sessionId: string,
     tabId: string,
   ): InspectorActions => ({
+    targetKind: "parquetFile",
     pickFile: openFile,
     selectSection(section) {
       selectSection(tabId, section);
@@ -263,6 +267,7 @@ export function App() {
   );
   const workspaceActions = useMemo<InspectorWorkspaceActions>(() => ({
     openFile,
+    openPaimonTable,
     pickWorkspaceRoot,
     loadWorkspaceEntries,
     activateWorkspaceEntry,
@@ -298,6 +303,7 @@ export function App() {
     loadWorkspaceEntries,
     navigate,
     openFile,
+    openPaimonTable,
     openLatestRevision,
     pickWorkspaceRoot,
     removeWorkspaceRoot,
@@ -327,20 +333,30 @@ function routeForSection(
   section: SectionKey,
 ): InspectionRoute {
   switch (section) {
+    // "snapshot"/"manifests" have no Nav Button and are not reachable today;
+    // they land on the same Overview Route an unrecognized section would.
     case "overview":
-      return { root: "file", file: { page: "overview" } };
+    case "snapshot":
+    case "manifests":
+      return { root: "file", file: parquetRoute({ page: "overview" }) };
     case "schema":
-      return { root: "file", file: { page: "schema" } };
+      return { root: "file", file: parquetRoute({ page: "schema" }) };
     case "row-groups":
-      return { root: "file", file: { page: "row-groups" } };
+      return { root: "file", file: parquetRoute({ page: "row-groups" }) };
     case "columns": {
-      const current = route.root === "file"
-        && (route.file.page === "row-group"
-          || route.file.page === "column-chunk"
-          || route.file.page === "page")
-        ? route.file.rowGroup
+      const filePage = route.root === "file"
+        ? parquetRoutePage(route.file)
+        : null;
+      const current = filePage
+        && (filePage.page === "row-group"
+          || filePage.page === "column-chunk"
+          || filePage.page === "page")
+        ? filePage.rowGroup
         : session.metadata.rowGroups[0]?.ordinal ?? 0;
-      return { root: "file", file: { page: "row-group", rowGroup: current } };
+      return {
+        root: "file",
+        file: parquetRoute({ page: "row-group", rowGroup: current }),
+      };
     }
     case "query":
       return { root: "query" };

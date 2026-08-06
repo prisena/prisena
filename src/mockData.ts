@@ -1,7 +1,7 @@
 import type {
   ArrowBatchSummary,
   ColumnChunk,
-  FileOverview,
+  ParquetFileOverview,
   PlanArtifact,
   PlanEvidence,
   PlanProjectionNode,
@@ -145,7 +145,8 @@ const schema: SchemaField[] = [
   },
 ];
 
-export const mockOverview: FileOverview = {
+export const mockOverview: ParquetFileOverview = {
+  targetKind: "parquetFile",
   sessionId: "session_local_01",
   sourceName: "yellow_tripdata_2025-01.parquet",
   sourcePath: "/Users/you/Data/yellow_tripdata_2025-01.parquet",
@@ -227,7 +228,7 @@ export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
   ],
 };
 
-export const mockWorkspaceOverviewByEntry: Record<string, FileOverview> = {
+export const mockWorkspaceOverviewByEntry: Record<string, ParquetFileOverview> = {
   "mock-entry-candidate-a19f": mockOverview,
   "mock-entry-candidate-b460": {
     ...mockOverview,
@@ -399,7 +400,7 @@ export function makeMockParquetPreview(
   scope: ParquetPreviewScope,
   offset: number,
   limit: number,
-  overview: FileOverview = mockOverview,
+  overview: ParquetFileOverview = mockOverview,
 ): ParquetDataPreview {
   if (scope.kind === "page") {
     const page = makeMockParquetPages(scope.rowGroup, scope.column)

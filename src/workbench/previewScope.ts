@@ -1,4 +1,5 @@
 import type { InspectionRoute, ParquetPreviewScope } from "../types";
+import { parquetRoutePage } from "./inspectionRoute";
 
 export function parquetPageCollectionKey(rowGroup: number, column: number) {
   return `${rowGroup}:${column}`;
@@ -23,7 +24,9 @@ export function parquetPreviewScopeKeyForRoute(
   route: InspectionRoute,
 ): string | null {
   if (route.root !== "file") return null;
-  switch (route.file.page) {
+  const filePage = parquetRoutePage(route.file);
+  if (!filePage) return null;
+  switch (filePage.page) {
     case "overview":
     case "schema":
     case "row-groups":
@@ -31,25 +34,25 @@ export function parquetPreviewScopeKeyForRoute(
     case "schema-field":
       return parquetPreviewScopeKey({
         kind: "schemaField",
-        fieldPath: route.file.fieldId,
+        fieldPath: filePage.fieldId,
       });
     case "row-group":
       return parquetPreviewScopeKey({
         kind: "rowGroup",
-        rowGroup: route.file.rowGroup,
+        rowGroup: filePage.rowGroup,
       });
     case "column-chunk":
       return parquetPreviewScopeKey({
         kind: "columnChunk",
-        rowGroup: route.file.rowGroup,
-        column: route.file.column,
+        rowGroup: filePage.rowGroup,
+        column: filePage.column,
       });
     case "page":
       return parquetPreviewScopeKey({
         kind: "page",
-        rowGroup: route.file.rowGroup,
-        column: route.file.column,
-        page: route.file.parquetPage,
+        rowGroup: filePage.rowGroup,
+        column: filePage.column,
+        page: filePage.parquetPage,
       });
   }
 }

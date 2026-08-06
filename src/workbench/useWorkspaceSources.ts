@@ -5,7 +5,7 @@ import type {
   InspectionRoute,
   WorkspaceEntryActivationOptions,
 } from "../types";
-import { routeForLatestRevision } from "./inspectionRoute";
+import { parquetRoute, routeForLatestRevision } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
 import {
   findTabPaneId,
@@ -166,7 +166,10 @@ export function useWorkspaceSources({
       if (activation.kind !== "opened") {
         throw new Error("Fresh Workspace activation did not open a Session");
       }
-      const route: InspectionRoute = { root: "file", file: { page: "overview" } };
+      const route: InspectionRoute = {
+        root: "file",
+        file: parquetRoute({ page: "overview" }),
+      };
       dispatch({
         type: "session/opened",
         placement,
@@ -198,7 +201,10 @@ export function useWorkspaceSources({
         dispatch({ type: "workspace/open-cancelled" });
         return;
       }
-      const route: InspectionRoute = { root: "file", file: { page: "overview" } };
+      const route: InspectionRoute = {
+        root: "file",
+        file: parquetRoute({ page: "overview" }),
+      };
       dispatch({
         type: "session/opened",
         placement: { kind: "pane", paneId: targetPaneId },
@@ -213,6 +219,12 @@ export function useWorkspaceSources({
       dispatch({ type: "workspace/open-failed", error: errorMessage(error) });
     }
   }, [dispatch, initializeSession, workspaceRef]);
+
+  // Placeholder mirroring openFile's plumbing; wiring up the Paimon table
+  // picker end-to-end is not part of this migration.
+  const openPaimonTable = useCallback(async () => {
+    throw new Error("Opening a Paimon table is not wired up yet");
+  }, []);
 
   const openLatestRevision = useCallback(async (
     sourceTabId: string,
@@ -306,6 +318,7 @@ export function useWorkspaceSources({
     removeWorkspaceRoot,
     activateWorkspaceEntry,
     openFile,
+    openPaimonTable,
     openLatestRevision,
     closeTab,
   };

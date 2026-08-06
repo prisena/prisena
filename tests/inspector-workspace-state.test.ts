@@ -22,6 +22,7 @@ import {
 } from "../src/workbench/workspaceReducer";
 import {
   normalizeInspectionRoute,
+  parquetRoute,
   routeForLatestRevision,
 } from "../src/workbench/inspectionRoute";
 import {
@@ -100,27 +101,27 @@ describe("Inspector Workspace state", () => {
       {
         type: "tab/navigate",
         sourceTabId: "session-a",
-        route: { root: "file", file: { page: "schema" } },
+        route: { root: "file", file: parquetRoute({ page: "schema" }) },
       },
     );
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
     expect(getTabState(state, "session-a")?.route).toEqual({
       root: "file",
-      file: { page: "schema" },
+      file: parquetRoute({ page: "schema" }),
     });
     state = reduce(
       state,
       {
         type: "tab/navigate",
         sourceTabId: "session-a",
-        route: { root: "file", file: { page: "row-group", rowGroup: 0 } },
+        route: { root: "file", file: parquetRoute({ page: "row-group", rowGroup: 0 }) },
       },
       {
         type: "tab/navigate",
         sourceTabId: "session-a",
         route: {
           root: "file",
-          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
         },
       },
       {
@@ -128,14 +129,14 @@ describe("Inspector Workspace state", () => {
         sourceTabId: "session-a",
         route: {
           root: "file",
-          file: { page: "page", rowGroup: 0, column: 0, parquetPage: 2 },
+          file: parquetRoute({ page: "page", rowGroup: 0, column: 0, parquetPage: 2 }),
         },
       },
     );
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
     expect(getTabState(state, "session-a")?.route).toEqual({
       root: "file",
-      file: { page: "page", rowGroup: 0, column: 0, parquetPage: 2 },
+      file: parquetRoute({ page: "page", rowGroup: 0, column: 0, parquetPage: 2 }),
     });
     expect(sessionTabReferenceCount(state, "session-a")).toBe(1);
     expect(state.nextTabOrdinal).toBe(1);
@@ -148,7 +149,7 @@ describe("Inspector Workspace state", () => {
       {
         type: "tab/navigate",
         sourceTabId: "session-a",
-        route: { root: "file", file: { page: "schema" } },
+        route: { root: "file", file: parquetRoute({ page: "schema" }) },
       },
       {
         type: "tab/navigate",
@@ -162,7 +163,7 @@ describe("Inspector Workspace state", () => {
     state = reduce(state, {
       type: "tab/navigate",
       sourceTabId: "session-a",
-      route: { root: "file", file: { page: "schema" } },
+      route: { root: "file", file: parquetRoute({ page: "schema" }) },
     });
     expect(getPaneState(state, "pane-1")?.activeTabId).toBe("session-a");
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
@@ -287,7 +288,7 @@ describe("Inspector Workspace state", () => {
   test("opens Latest Revision independently, copying draft and a valid route but not Run or metadata", () => {
     const sourceRoute: InspectionRoute = {
       root: "file",
-      file: { page: "column-chunk", rowGroup: 3, column: 4 },
+      file: parquetRoute({ page: "column-chunk", rowGroup: 3, column: 4 }),
     };
     let state = reduce(
       createInspectorWorkspaceState(),
@@ -317,7 +318,7 @@ describe("Inspector Workspace state", () => {
     expect(newSession?.queryDraft).toBe("SELECT count(*) FROM data");
     expect(getTabState(state, "session-new")?.route).toEqual({
       root: "file",
-      file: { page: "row-groups" },
+      file: parquetRoute({ page: "row-groups" }),
     });
     expect(newSession?.metadata.rowGroups).toEqual([]);
     expect(newSession?.scrollByRoute).toEqual({});
@@ -347,41 +348,41 @@ describe("Inspector Workspace state", () => {
     });
 
     expect(normalizeInspectionRoute(
-      { root: "file", file: { page: "schema-field", fieldId: "missing" } },
+      { root: "file", file: parquetRoute({ page: "schema-field", fieldId: "missing" }) },
       overview,
       null,
-    )).toEqual({ root: "file", file: { page: "schema" } });
+    )).toEqual({ root: "file", file: parquetRoute({ page: "schema" }) });
     expect(normalizeInspectionRoute(
-      { root: "file", file: { page: "column-chunk", rowGroup: 1, column: 9 } },
+      { root: "file", file: parquetRoute({ page: "column-chunk", rowGroup: 1, column: 9 }) },
       overview,
       null,
-    )).toEqual({ root: "file", file: { page: "row-group", rowGroup: 1 } });
+    )).toEqual({ root: "file", file: parquetRoute({ page: "row-group", rowGroup: 1 }) });
     expect(normalizeInspectionRoute(
-      { root: "file", file: { page: "column-chunk", rowGroup: 9, column: 0 } },
+      { root: "file", file: parquetRoute({ page: "column-chunk", rowGroup: 9, column: 0 }) },
       overview,
       null,
-    )).toEqual({ root: "file", file: { page: "row-groups" } });
+    )).toEqual({ root: "file", file: parquetRoute({ page: "row-groups" }) });
     expect(normalizeInspectionRoute(
       {
         root: "file",
-        file: { page: "page", rowGroup: 1, column: 1, parquetPage: 4 },
+        file: parquetRoute({ page: "page", rowGroup: 1, column: 1, parquetPage: 4 }),
       },
       overview,
       null,
     )).toEqual({
       root: "file",
-      file: { page: "page", rowGroup: 1, column: 1, parquetPage: 4 },
+      file: parquetRoute({ page: "page", rowGroup: 1, column: 1, parquetPage: 4 }),
     });
     expect(normalizeInspectionRoute(
       {
         root: "file",
-        file: { page: "page", rowGroup: 1, column: 1, parquetPage: -1 },
+        file: parquetRoute({ page: "page", rowGroup: 1, column: 1, parquetPage: -1 }),
       },
       overview,
       null,
     )).toEqual({
       root: "file",
-      file: { page: "column-chunk", rowGroup: 1, column: 1 },
+      file: parquetRoute({ page: "column-chunk", rowGroup: 1, column: 1 }),
     });
     expect(normalizeInspectionRoute(
       { root: "run", page: "plans" },
@@ -389,12 +390,12 @@ describe("Inspector Workspace state", () => {
       null,
     )).toEqual({ root: "query" });
     expect(normalizeInspectionRoute(
-      { root: "file", file: { page: "schema-field", fieldId: "known-field" } },
+      { root: "file", file: parquetRoute({ page: "schema-field", fieldId: "known-field" }) },
       overview,
       null,
     )).toEqual({
       root: "file",
-      file: { page: "schema-field", fieldId: "known-field" },
+      file: parquetRoute({ page: "schema-field", fieldId: "known-field" }),
     });
   });
 
@@ -406,17 +407,17 @@ describe("Inspector Workspace state", () => {
 
     expect(routeForLatestRevision({
       root: "file",
-      file: { page: "page", rowGroup: 2, column: 3, parquetPage: 8 },
+      file: parquetRoute({ page: "page", rowGroup: 2, column: 3, parquetPage: 8 }),
     }, overview)).toEqual({
       root: "file",
-      file: { page: "column-chunk", rowGroup: 2, column: 3 },
+      file: parquetRoute({ page: "column-chunk", rowGroup: 2, column: 3 }),
     });
     expect(routeForLatestRevision({
       root: "file",
-      file: { page: "row-group", rowGroup: 2 },
+      file: parquetRoute({ page: "row-group", rowGroup: 2 }),
     }, overview)).toEqual({
       root: "file",
-      file: { page: "row-group", rowGroup: 2 },
+      file: parquetRoute({ page: "row-group", rowGroup: 2 }),
     });
   });
 
@@ -447,7 +448,7 @@ describe("Inspector Workspace state", () => {
       {
         type: "session/set-scroll",
         sessionId: "session-a",
-        route: { root: "file", file: { page: "row-groups" } },
+        route: { root: "file", file: parquetRoute({ page: "row-groups" }) },
         top: 240,
         left: 18,
       },
@@ -651,7 +652,7 @@ describe("Inspector Workspace state", () => {
         sourceTabId: "session-a",
         route: {
           root: "file",
-          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
         },
       },
       {
@@ -659,7 +660,7 @@ describe("Inspector Workspace state", () => {
         sessionId: "session-a",
         route: {
           root: "file",
-          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
         },
         requestId: "pages-a",
         rowGroup: 0,
@@ -673,7 +674,7 @@ describe("Inspector Workspace state", () => {
         requestId: "pages-a",
         route: {
           root: "file",
-          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
         },
         page,
       },
@@ -727,7 +728,7 @@ describe("Inspector Workspace state", () => {
         sourceTabId: "session-a",
         route: {
           root: "file",
-          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
         },
       },
       {
@@ -735,7 +736,7 @@ describe("Inspector Workspace state", () => {
         sessionId: "session-a",
         route: {
           root: "file",
-          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
         },
         requestId: "pages-late",
         rowGroup: 0,
@@ -746,7 +747,7 @@ describe("Inspector Workspace state", () => {
       {
         type: "tab/navigate",
         sourceTabId: "session-a",
-        route: { root: "file", file: { page: "schema" } },
+        route: { root: "file", file: parquetRoute({ page: "schema" }) },
       },
       {
         type: "metadata/pages-loaded",
@@ -754,7 +755,7 @@ describe("Inspector Workspace state", () => {
         requestId: "pages-late",
         route: {
           root: "file",
-          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
         },
         page,
       },
@@ -795,7 +796,7 @@ describe("Inspector Workspace state", () => {
         sourceTabId: "session-a",
         route: {
           root: "file",
-          file: { page: "column-chunk", rowGroup: 0, column: 1 },
+          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 1 }),
         },
       },
       {
@@ -803,7 +804,7 @@ describe("Inspector Workspace state", () => {
         sessionId: "session-a",
         route: {
           root: "file",
-          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
         },
         requestId: "pages-old",
         rowGroup: 0,
@@ -816,7 +817,7 @@ describe("Inspector Workspace state", () => {
         sessionId: "session-a",
         route: {
           root: "file",
-          file: { page: "column-chunk", rowGroup: 0, column: 1 },
+          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 1 }),
         },
         requestId: "pages-new",
         rowGroup: 0,
@@ -830,7 +831,7 @@ describe("Inspector Workspace state", () => {
         requestId: "pages-old",
         route: {
           root: "file",
-          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
         },
         page: oldPage,
       },
@@ -847,7 +848,7 @@ describe("Inspector Workspace state", () => {
       requestId: "pages-new",
       route: {
         root: "file",
-        file: { page: "column-chunk", rowGroup: 0, column: 1 },
+        file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 1 }),
       },
       page: newPage,
     });
@@ -866,7 +867,7 @@ describe("Inspector Workspace state", () => {
         sourceTabId: "session-a",
         route: {
           root: "file",
-          file: { page: "column-chunk", rowGroup: 0, column: 1 },
+          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 1 }),
         },
       },
       {
@@ -874,7 +875,7 @@ describe("Inspector Workspace state", () => {
         sessionId: "session-a",
         route: {
           root: "file",
-          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
         },
         requestId: "pages-old",
         rowGroup: 0,
@@ -887,7 +888,7 @@ describe("Inspector Workspace state", () => {
         sessionId: "session-a",
         route: {
           root: "file",
-          file: { page: "column-chunk", rowGroup: 0, column: 1 },
+          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 1 }),
         },
         requestId: "pages-new",
         rowGroup: 0,
@@ -901,7 +902,7 @@ describe("Inspector Workspace state", () => {
         requestId: "pages-old",
         route: {
           root: "file",
-          file: { page: "column-chunk", rowGroup: 0, column: 0 },
+          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
         },
         rowGroup: 0,
         column: 0,
@@ -920,7 +921,7 @@ describe("Inspector Workspace state", () => {
       requestId: "pages-new",
       route: {
         root: "file",
-        file: { page: "column-chunk", rowGroup: 0, column: 1 },
+        file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 1 }),
       },
       rowGroup: 0,
       column: 1,
@@ -959,7 +960,7 @@ describe("Inspector Workspace state", () => {
       {
         type: "tab/navigate",
         sourceTabId: "session-a",
-        route: { root: "file", file: { page: "row-group", rowGroup: 0 } },
+        route: { root: "file", file: parquetRoute({ page: "row-group", rowGroup: 0 }) },
       },
       {
         type: "preview/loaded",
@@ -976,7 +977,7 @@ describe("Inspector Workspace state", () => {
 
     expect(getTabState(state, "session-a")?.route).toEqual({
       root: "file",
-      file: { page: "row-group", rowGroup: 0 },
+      file: parquetRoute({ page: "row-group", rowGroup: 0 }),
     });
     expect(getTabState(state, "session-a")?.preview).toBeNull();
     expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
@@ -1111,7 +1112,7 @@ describe("Inspector Workspace state", () => {
     expect(getSessionState(state, "session-a")?.latestRun).toBe(latestRun);
     expect(getTabState(state, "session-a")?.route).toEqual({
       root: "file",
-      file: { page: "overview" },
+      file: parquetRoute({ page: "overview" }),
     });
   });
 

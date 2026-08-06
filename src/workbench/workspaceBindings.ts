@@ -209,41 +209,79 @@ function sameInspectorData(
   left: InspectionSessionBinding["data"],
   right: InspectionSessionBinding["data"],
 ): boolean {
-  const {
-    overview: leftOverview,
-    rowGroups: leftRowGroups,
-    rowGroupOffset: leftRowGroupOffset,
-    rowGroupLimit: leftRowGroupLimit,
-    rowGroupTotal: leftRowGroupTotal,
-    columnChunks: leftColumnChunks,
-    pages: leftPages,
-    preview: leftPreview,
-    query: leftQuery,
-    ...leftRemaining
-  } = left;
-  const {
-    overview: rightOverview,
-    rowGroups: rightRowGroups,
-    rowGroupOffset: rightRowGroupOffset,
-    rowGroupLimit: rightRowGroupLimit,
-    rowGroupTotal: rightRowGroupTotal,
-    columnChunks: rightColumnChunks,
-    pages: rightPages,
-    preview: rightPreview,
-    query: rightQuery,
-    ...rightRemaining
-  } = right;
-  assertNoRemainingFields(leftRemaining);
-  assertNoRemainingFields(rightRemaining);
-  return leftOverview === rightOverview
-    && leftRowGroups === rightRowGroups
-    && leftRowGroupOffset === rightRowGroupOffset
-    && leftRowGroupLimit === rightRowGroupLimit
-    && leftRowGroupTotal === rightRowGroupTotal
-    && leftColumnChunks === rightColumnChunks
-    && leftPages === rightPages
-    && leftPreview === rightPreview
-    && leftQuery === rightQuery;
+  if (left.targetKind === "parquetFile" && right.targetKind === "parquetFile") {
+    const {
+      targetKind: leftTargetKind,
+      overview: leftOverview,
+      rowGroups: leftRowGroups,
+      rowGroupOffset: leftRowGroupOffset,
+      rowGroupLimit: leftRowGroupLimit,
+      rowGroupTotal: leftRowGroupTotal,
+      columnChunks: leftColumnChunks,
+      pages: leftPages,
+      preview: leftPreview,
+      query: leftQuery,
+      ...leftRemaining
+    } = left;
+    const {
+      targetKind: rightTargetKind,
+      overview: rightOverview,
+      rowGroups: rightRowGroups,
+      rowGroupOffset: rightRowGroupOffset,
+      rowGroupLimit: rightRowGroupLimit,
+      rowGroupTotal: rightRowGroupTotal,
+      columnChunks: rightColumnChunks,
+      pages: rightPages,
+      preview: rightPreview,
+      query: rightQuery,
+      ...rightRemaining
+    } = right;
+    assertNoRemainingFields(leftRemaining);
+    assertNoRemainingFields(rightRemaining);
+    return leftTargetKind === rightTargetKind
+      && leftOverview === rightOverview
+      && leftRowGroups === rightRowGroups
+      && leftRowGroupOffset === rightRowGroupOffset
+      && leftRowGroupLimit === rightRowGroupLimit
+      && leftRowGroupTotal === rightRowGroupTotal
+      && leftColumnChunks === rightColumnChunks
+      && leftPages === rightPages
+      && leftPreview === rightPreview
+      && leftQuery === rightQuery;
+  }
+  if (left.targetKind === "paimonTable" && right.targetKind === "paimonTable") {
+    const {
+      targetKind: leftTargetKind,
+      overview: leftOverview,
+      manifests: leftManifests,
+      manifestEntries: leftManifestEntries,
+      nested: leftNested,
+      preview: leftPreview,
+      query: leftQuery,
+      ...leftRemaining
+    } = left;
+    const {
+      targetKind: rightTargetKind,
+      overview: rightOverview,
+      manifests: rightManifests,
+      manifestEntries: rightManifestEntries,
+      nested: rightNested,
+      preview: rightPreview,
+      query: rightQuery,
+      ...rightRemaining
+    } = right;
+    assertNoRemainingFields(leftRemaining);
+    assertNoRemainingFields(rightRemaining);
+    return leftTargetKind === rightTargetKind
+      && leftOverview === rightOverview
+      && leftManifests === rightManifests
+      && leftManifestEntries === rightManifestEntries
+      && leftNested === rightNested
+      && leftPreview === rightPreview
+      && leftQuery === rightQuery;
+  }
+  // Different target kinds are never the same Inspector Data.
+  return false;
 }
 
 function sameInspectorUiState(

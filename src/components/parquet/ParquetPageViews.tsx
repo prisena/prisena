@@ -386,6 +386,7 @@ export function ParquetInlinePreview({
     logicalRows: "preview.semanticsLogicalRows",
     columnValues: "preview.semanticsColumnValues",
     pageRows: "preview.semanticsPageRows",
+    physicalFileRows: "preview.semanticsPhysicalFileRows",
   };
 
   return (

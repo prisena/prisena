@@ -25,6 +25,7 @@ import type {
   WorkspaceRootBinding,
   WorkspaceSplitNode,
 } from "../src/types";
+import { parquetRoute, parquetRoutePage } from "../src/workbench/inspectionRoute";
 
 Object.defineProperty(globalThis, "window", {
   configurable: true,
@@ -38,6 +39,7 @@ Object.defineProperty(globalThis, "window", {
 });
 
 const actions: InspectorActions = {
+  targetKind: "parquetFile",
   async pickFile() {},
   selectSection() {},
   async loadRowGroupPage() {},
@@ -54,6 +56,7 @@ const actions: InspectorActions = {
 
 const workspaceActions: InspectorWorkspaceActions = {
   async openFile() {},
+  async openPaimonTable() {},
   async pickWorkspaceRoot() {},
   async loadWorkspaceEntries() {},
   async activateWorkspaceEntry() {},
@@ -134,7 +137,7 @@ describe("Inspector Workbench shell", () => {
   });
 
   test("keeps File Tab titles stable while routes change inside them", () => {
-    const first = session("session-a", { root: "file", file: { page: "row-groups" } });
+    const first = session("session-a", { root: "file", file: parquetRoute({ page: "row-groups" }) });
     const second = session("session-b", { root: "query" }, null, 2);
     const pane: WorkspacePaneBinding = {
       id: "pane-1",
@@ -191,7 +194,7 @@ describe("Inspector Workbench shell", () => {
   test("renders two independent columns with their own tablists and one layout separator", () => {
     const leftSession = session(
       "session-left",
-      { root: "file", file: { page: "schema" } },
+      { root: "file", file: parquetRoute({ page: "schema" }) },
     );
     const rightSession = session(
       "session-right",
@@ -234,7 +237,7 @@ describe("Inspector Workbench shell", () => {
     const overviewMarkup = renderWorkbench(
       [pane("pane-overview", session("session-overview", {
         root: "file",
-        file: { page: "overview" },
+        file: parquetRoute({ page: "overview" }),
       }))],
       { kind: "pane", paneId: "pane-overview" },
     );
@@ -249,7 +252,7 @@ describe("Inspector Workbench shell", () => {
     const rowGroupMarkup = renderWorkbench(
       [pane("pane-row-group", session("session-row-group", {
         root: "file",
-        file: { page: "row-group", rowGroup: 12 },
+        file: parquetRoute({ page: "row-group", rowGroup: 12 }),
       }))],
       { kind: "pane", paneId: "pane-row-group" },
     );
@@ -306,7 +309,7 @@ describe("Inspector Workbench shell", () => {
   test("projects only the active Schema field ancestry into the Pane Outline", () => {
     const current = session("session-schema-field", {
       root: "file",
-      file: { page: "schema-field", fieldId: "pickup_location.borough" },
+      file: parquetRoute({ page: "schema-field", fieldId: "pickup_location.borough" }),
     });
     const markup = renderWorkbench(
       [pane("pane-1", current)],
@@ -325,7 +328,7 @@ describe("Inspector Workbench shell", () => {
   test("shows only the current loaded Row Group and Column Chunk chain", () => {
     const current = session("session-column", {
       root: "file",
-      file: { page: "column-chunk", rowGroup: 12, column: 9 },
+      file: parquetRoute({ page: "column-chunk", rowGroup: 12, column: 9 }),
     });
     current.data.rowGroups = [mockRowGroups[12]];
     current.data.columnChunks = {
@@ -355,7 +358,7 @@ describe("Inspector Workbench shell", () => {
   test("does not invent a Column Chunk path before that page is loaded", () => {
     const current = session("session-column-loading", {
       root: "file",
-      file: { page: "column-chunk", rowGroup: 12, column: 9 },
+      file: parquetRoute({ page: "column-chunk", rowGroup: 12, column: 9 }),
     });
     const markup = renderWorkbench(
       [pane("pane-1", current)],
@@ -373,7 +376,7 @@ describe("Inspector Workbench shell", () => {
   test("derives breadcrumbs from the current structural route", () => {
     const current = session("session-rg", {
       root: "file",
-      file: { page: "row-group", rowGroup: 12 },
+      file: parquetRoute({ page: "row-group", rowGroup: 12 }),
     });
     const markup = renderWorkbench(
       [pane("pane-1", current)],
@@ -393,7 +396,7 @@ describe("Inspector Workbench shell", () => {
   test("presents Column Chunks as physical columns instead of table rows", () => {
     const current = session("session-column-shelves", {
       root: "file",
-      file: { page: "row-group", rowGroup: 0 },
+      file: parquetRoute({ page: "row-group", rowGroup: 0 }),
     });
     const chunks = makeMockColumnChunks(0);
     current.data.rowGroups = [mockRowGroups[0]];
@@ -415,7 +418,7 @@ describe("Inspector Workbench shell", () => {
   test("keeps Schema sorting sibling-aware instead of flattening the structure", () => {
     const current = session("session-schema-sort", {
       root: "file",
-      file: { page: "schema" },
+      file: parquetRoute({ page: "schema" }),
     });
     const markup = renderWorkbench(
       [pane("pane-1", current)],
@@ -432,7 +435,7 @@ describe("Inspector Workbench shell", () => {
   test("gives every standard panel header the shared disclosure contract", () => {
     const current = session("session-panel-disclosures", {
       root: "file",
-      file: { page: "row-group", rowGroup: 0 },
+      file: parquetRoute({ page: "row-group", rowGroup: 0 }),
     });
     const markup = renderWorkbench(
       [pane("pane-1", current)],
@@ -451,21 +454,21 @@ describe("Inspector Workbench shell", () => {
 
   test("offers one inline current-data action at every Parquet structure level", () => {
     const routes: InspectionRoute[] = [
-      { root: "file", file: { page: "overview" } },
-      { root: "file", file: { page: "schema" } },
+      { root: "file", file: parquetRoute({ page: "overview" }) },
+      { root: "file", file: parquetRoute({ page: "schema" }) },
       {
         root: "file",
-        file: { page: "schema-field", fieldId: "pickup_location.borough" },
+        file: parquetRoute({ page: "schema-field", fieldId: "pickup_location.borough" }),
       },
-      { root: "file", file: { page: "row-groups" } },
-      { root: "file", file: { page: "row-group", rowGroup: 0 } },
+      { root: "file", file: parquetRoute({ page: "row-groups" }) },
+      { root: "file", file: parquetRoute({ page: "row-group", rowGroup: 0 }) },
       {
         root: "file",
-        file: { page: "column-chunk", rowGroup: 0, column: 0 },
+        file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
       },
       {
         root: "file",
-        file: { page: "page", rowGroup: 0, column: 0, parquetPage: 1 },
+        file: parquetRoute({ page: "page", rowGroup: 0, column: 0, parquetPage: 1 }),
       },
     ];
 
@@ -500,7 +503,7 @@ describe("Inspector Workbench shell", () => {
   test("drills from a Column Chunk into physical Dictionary and Data Pages", () => {
     const current = session("session-pages", {
       root: "file",
-      file: { page: "column-chunk", rowGroup: 0, column: 6 },
+      file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 6 }),
     });
     const chunks = makeMockColumnChunks(0);
     const pages = makeMockParquetPages(0, 6);
@@ -536,7 +539,7 @@ describe("Inspector Workbench shell", () => {
   test("shows native Page ancestry and paginated data below the Page details", () => {
     const current = session("session-page-preview", {
       root: "file",
-      file: { page: "page", rowGroup: 0, column: 6, parquetPage: 1 },
+      file: parquetRoute({ page: "page", rowGroup: 0, column: 6, parquetPage: 1 }),
     });
     const chunks = makeMockColumnChunks(0);
     const pages = makeMockParquetPages(0, 6);
@@ -604,7 +607,7 @@ describe("Inspector Workbench shell", () => {
   test("shows Row Group identity only on the Row Groups collection preview", () => {
     const collection = session("session-row-groups-preview", {
       root: "file",
-      file: { page: "row-groups" },
+      file: parquetRoute({ page: "row-groups" }),
     });
     collection.data.preview = {
       scopeKey: "file",
@@ -645,7 +648,7 @@ describe("Inspector Workbench shell", () => {
 
     const detail = session("session-row-group-preview", {
       root: "file",
-      file: { page: "row-group", rowGroup: 12 },
+      file: parquetRoute({ page: "row-group", rowGroup: 12 }),
     });
     detail.data.rowGroups = [mockRowGroups[12]];
     detail.data.preview = {
@@ -669,7 +672,7 @@ describe("Inspector Workbench shell", () => {
   test("renders Column Chunk data as one ordered value vector", () => {
     const current = session("session-column-vector", {
       root: "file",
-      file: { page: "column-chunk", rowGroup: 0, column: 6 },
+      file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 6 }),
     });
     const chunks = makeMockColumnChunks(0);
     current.data.rowGroups = [mockRowGroups[0]];
@@ -847,23 +850,24 @@ function session(
     openedAt: mockOverview.modifiedAt,
     duplicateOrdinal,
   };
+  const filePage = route.root === "file" ? parquetRoutePage(route.file) : null;
   const ui: InspectorUiState = {
     activeSection: route.root === "query"
       ? "query"
       : route.root === "run"
         ? "plan"
-        : route.file.page === "schema" || route.file.page === "schema-field"
+        : filePage?.page === "schema" || filePage?.page === "schema-field"
           ? "schema"
-          : route.file.page === "overview"
+          : filePage?.page === "overview"
             ? "overview"
             : "row-groups",
-    selectedRowGroup: route.root === "file"
+    selectedRowGroup: filePage
       && (
-        route.file.page === "row-group"
-        || route.file.page === "column-chunk"
-        || route.file.page === "page"
+        filePage.page === "row-group"
+        || filePage.page === "column-chunk"
+        || filePage.page === "page"
       )
-      ? route.file.rowGroup
+      ? filePage.rowGroup
       : null,
     selectedColumn: null,
     queryDraft: "SELECT * FROM data LIMIT 10",
@@ -891,6 +895,7 @@ function session(
     tab,
     route,
     data: {
+      targetKind: "parquetFile",
       overview: mockOverview,
       rowGroups: [],
       rowGroupOffset: 0,

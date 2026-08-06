@@ -6,6 +6,7 @@ import type {
   InspectionTabBinding,
   PaneId,
 } from "../../types";
+import { parquetRoute, parquetRoutePage } from "../../workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
 import { parquetPageKindLabel } from "../parquet/ParquetDetailInspector";
@@ -442,7 +443,10 @@ function breadcrumbItems(
     return items;
   }
 
-  const fileRoot: InspectionRoute = { root: "file", file: { page: "overview" } };
+  const fileRoot: InspectionRoute = {
+    root: "file",
+    file: parquetRoute({ page: "overview" }),
+  };
   const items: BreadcrumbItem[] = [
     { key: "source", label: session.tab.sourceName, tone: "file", route: fileRoot },
   ];
@@ -454,13 +458,20 @@ function breadcrumbItems(
     }];
   }
   if (route.root === "run") return items;
-  const file = route.file;
+  // The structural trail below is only implemented for a Parquet File Route;
+  // a Paimon Table Route (not yet reachable) stops at the root item above.
+  if (session.data.targetKind !== "parquetFile") return items;
+  const file = parquetRoutePage(route.file);
+  if (!file) return items;
   if (file.page === "overview") {
     items.push({ key: "overview", label: t("nav.overview"), tone: "file" });
     return items;
   }
   if (file.page === "schema" || file.page === "schema-field") {
-    const schemaRoute: InspectionRoute = { root: "file", file: { page: "schema" } };
+    const schemaRoute: InspectionRoute = {
+      root: "file",
+      file: parquetRoute({ page: "schema" }),
+    };
     items.push({ key: "schema", label: t("nav.schema"), tone: "schema", route: schemaRoute });
     if (file.page === "schema-field") {
       const trace = findSchemaTrace(
@@ -471,14 +482,17 @@ function breadcrumbItems(
         key: `field:${field.id}`,
         label: field.name,
         tone: "schema",
-        route: { root: "file", file: { page: "schema-field", fieldId: field.id } },
+        route: {
+          root: "file",
+          file: parquetRoute({ page: "schema-field", fieldId: field.id }),
+        },
       }));
     }
     return items;
   }
   const groupsRoute: InspectionRoute = {
     root: "file",
-    file: { page: "row-groups" },
+    file: parquetRoute({ page: "row-groups" }),
   };
   items.push({
     key: "row-groups",
@@ -493,7 +507,7 @@ function breadcrumbItems(
   ) {
     const groupRoute: InspectionRoute = {
       root: "file",
-      file: { page: "row-group", rowGroup: file.rowGroup },
+      file: parquetRoute({ page: "row-group", rowGroup: file.rowGroup }),
     };
     items.push({
       key: `rg:${file.rowGroup}`,
@@ -507,11 +521,11 @@ function breadcrumbItems(
       );
       const columnRoute: InspectionRoute = {
         root: "file",
-        file: {
+        file: parquetRoute({
           page: "column-chunk",
           rowGroup: file.rowGroup,
           column: file.column,
-        },
+        }),
       };
       items.push({
         key: `column:${file.column}`,

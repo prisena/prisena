@@ -2020,3 +2020,19 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
   .plan-pane__inspector-toggle:focus-visible { outline-color: Highlight; }
   .plan-node-inspector:focus-visible { outline-color: Highlight; }
 }
+
+/* Paimon table target — structure evidence for a table directory */
+.containment-rejections { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+.containment-rejections > li { display: grid; gap: 5px; padding: 9px 10px; background: var(--surface-table-footer); border: 1px solid var(--border-subtle); border-left: 3px solid var(--status-warning); border-radius: 6px; }
+.containment-rejections__origin { display: flex; align-items: center; gap: 7px; color: var(--text-muted); font-size: var(--font-size-xs); }
+.containment-rejections__path { overflow-wrap: anywhere; color: var(--text-primary); font: 10px "SFMono-Regular", Menlo, monospace; }
+.containment-rejections p { margin: 0; color: var(--text-secondary); font-size: var(--font-size-xs); }
+.raw-evidence { max-height: 420px; margin: 0; padding: 10px 12px; overflow: auto; color: var(--text-primary); background: var(--surface-table-footer); border: 1px solid var(--border-subtle); border-radius: 6px; font: 10px/1.55 "SFMono-Regular", Menlo, monospace; white-space: pre; }
+.tag-row { display: inline-flex; align-items: center; gap: 5px; }
+.drill-in-state { display: grid; justify-items: start; gap: 7px; }
+.drill-in-state p { margin: 0; color: var(--text-secondary); font-size: var(--font-size-xs); }
+.ghost-button { height: 28px; display: inline-flex; align-items: center; padding: 0 11px; color: var(--accent-fg); background: var(--accent-soft); border: 1px solid var(--accent-muted); border-radius: 6px; font-size: 9px; font-weight: 680; }
+.ghost-button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-soft) 64%, var(--surface-hover)); }
+.physical-rows-notice { display: grid; gap: 4px; padding: 8px 10px; background: var(--surface-table-footer); border: 1px solid var(--border-subtle); border-left: 3px solid var(--level-column-chunk, var(--border-strong)); border-radius: 6px; }
+.physical-rows-notice strong { color: var(--text-primary); font-size: var(--font-size-xs); }
+.physical-rows-notice span { color: var(--text-secondary); font-size: var(--font-size-xs); }
