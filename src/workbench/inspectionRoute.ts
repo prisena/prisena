@@ -204,6 +204,22 @@ export function routeForLatestRevision(
   sourceRoute: InspectionRoute,
   overview: FileOverview,
 ): InspectionRoute {
+  // A manifest reference names a position in one snapshot's manifest set. The
+  // next snapshot's manifests are different objects, so carrying the reference
+  // across would show different evidence under the same Route. Landing on
+  // Overview is the honest outcome.
+  if (
+    sourceRoute.root === "file"
+    && sourceRoute.file.kind === "paimonTable"
+    && (sourceRoute.file.page.page === "manifest"
+      || sourceRoute.file.page.page === "data-file")
+  ) {
+    return normalizeInspectionRoute(
+      { root: "file", file: paimonRoute({ page: "overview" }) },
+      overview,
+      null,
+    );
+  }
   const sourceFilePage = sourceRoute.root === "file"
     ? parquetRoutePage(sourceRoute.file)
     : null;

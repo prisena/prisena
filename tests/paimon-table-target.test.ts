@@ -11,6 +11,7 @@ import {
   normalizeInspectionRoute,
   paimonRoute,
   parquetRoute,
+  routeForLatestRevision,
   routeToParquetLevel,
 } from "../src/workbench/inspectionRoute";
 import {
@@ -337,5 +338,28 @@ describe("projecting a Paimon Session", () => {
     const atDataFile = projectSessionState(drilled, tabId);
     if (atDataFile?.data.targetKind !== "paimonTable") throw new Error("unreachable");
     expect(atDataFile.data.nested).not.toBeNull();
+  });
+});
+
+describe("Open Latest Revision", () => {
+  test("drops a manifest Route rather than pointing it at a different object", () => {
+    const rebound = paimonOverview({ snapshotId: 5, sourceRevision: "main@snapshot-5·schema-0" });
+    for (const route of [
+      { root: "file", file: paimonRoute({ page: "manifest", manifest: "mf-1" }) },
+      dataFileRoute({ page: "row-group", rowGroup: 0 }),
+    ] as InspectionRoute[]) {
+      expect(routeForLatestRevision(route, rebound)).toEqual({
+        root: "file",
+        file: paimonRoute({ page: "overview" }),
+      });
+    }
+  });
+
+  test("keeps a Route that describes the table rather than one snapshot's manifests", () => {
+    const route: InspectionRoute = {
+      root: "file",
+      file: paimonRoute({ page: "schema" }),
+    };
+    expect(routeForLatestRevision(route, paimonOverview())).toBe(route);
   });
 });
