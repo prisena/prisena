@@ -254,6 +254,16 @@ lockfile currently resolves exactly DataFusion `54.1.0` and Arrow/Parquet
 `58.4.0`, all from the crates.io registry. Builds and tests require no sibling
 DataFusion source checkout.
 
+[ADR-0022](decisions/0022-adopt-the-paimon-crates-under-a-bounded-dependency-policy.md)
+adopts `paimon` and `paimon-datafusion` at `0.3` with their default features
+kept. `paimon-datafusion` requires DataFusion `^54`, so DataFusion stays at
+the pinned `54.1.0` and this adoption needed no engine upgrade. The minimum
+supported Rust version rises from 1.88 to 1.91. Trimming to a narrower
+feature set is unattainable: `paimon-datafusion` restores the default
+features through Cargo's feature unification regardless of what the
+application declares, so declaring anything narrower would be a claim the
+build cannot honor.
+
 Dependency upgrades are deliberate changes: update the manifest when selecting
 a new supported release line, update and review the lockfile, compile all
 targets, regenerate a disposable fixture, and run the native query workflow.
