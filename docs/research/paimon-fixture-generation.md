@@ -209,3 +209,99 @@ Provenance rules for the committed output, adopted from `paimon-rust`:
   matrix once the adapter reaches those features.
 - Whether pypaimon becomes a second, cross-implementation writer for
   differential testing.
+
+## Adversarial fixtures
+
+Three further tables under `test-data/paimon/` —
+`adversarial_manifest_list`, `adversarial_manifest_name`,
+`adversarial_data_file` — exist to make a containment validator reject
+them. Each is a full copy of `append_only` with exactly one path-safety
+violation injected by `test-data/paimon/build-adversarial-fixtures.py`, a
+standard-library-only Python script that deletes and rebuilds all three
+directories deterministically from the clean `append_only` source on
+every run. They are tracked rather than generated at test time for the
+same reason the clean fixtures are tracked binaries rather than
+runtime-generated ones (see "Decision summary" above): Rust and
+TypeScript tests should not need a JVM, Spark, or network access, and a
+reviewer should be able to read the exact injected bytes in a diff rather
+than trust a mutation that happens inside a test run.
+
+What each fixture violates:
+
+- `adversarial_manifest_list`: `snapshot/snapshot-2`'s `baseManifestList`
+  value is `../../../../../../../../etc/passwd` instead of a bare
+  manifest-list filename. `baseManifestListSize` is left untouched, so
+  this exercises a validator that must reject the name before it has any
+  reason to read the size.
+- `adversarial_manifest_name`: the delta manifest-list Avro file named by
+  `deltaManifestList` in `snapshot/snapshot-2` has its one `_FILE_NAME`
+  record value (normally `manifest-<uuid>-0`) replaced with a same-length
+  string built from eight `../` segments, `etc/passwd`, and `_` padding,
+  so a manifest-list entry points a manifest-file reference outside the
+  table directory.
+- `adversarial_data_file`: a `manifest/manifest-*` Avro file's one
+  data-file entry has its nested `_FILE._FILE_NAME` (normally
+  `data-<uuid>-0.parquet`) replaced with a same-length absolute path,
+  `/etc/passwd/` plus `_` padding, so a manifest entry points a data-file
+  reference outside the table's bucket directories.
+
+### Same-length in-place patching
+
+Avro Object Container Files carry no per-block checksum, only a 16-byte
+sync marker; each data block's header declares a record count and a
+post-codec byte count. Replacing a string with another of the exact same
+byte length, at the exact byte offset it occupies, changes neither
+declared value, so the block framing and the sync marker positions are
+undisturbed — the file is a valid OCF before and after, differing only in
+the bytes of the one string. This is sound whenever the touched bytes are
+genuinely present, uncompressed, in the file, which the OCF format itself
+does not guarantee — only the codec actually used for that block does.
+
+Verifying that codec assumption surfaced a wrinkle: these files declare
+`avro.codec = "zstandard"` in their header metadata, not `null`.
+Decompressing both kinds of block showed why in-place patching still
+worked for one Avro case but not the other:
+
+- The delta manifest-list block patched by `adversarial_manifest_name`
+  holds a single ~50-byte record, mostly random-looking UUID text. zstd's
+  encoder found nothing worth compressing and stored the block as a
+  literal "Raw_Block" (RFC 8878 §3.1.1.2.1) inside the zstd frame — the
+  target string sits in the file's raw bytes exactly as the null-codec
+  assumption would predict, so a direct search-and-replace applies.
+- The manifest blocks used by `adversarial_data_file` hold two full
+  manifest entries (partition, key, and value stats, sequence numbers,
+  and so on) and compress for real: the ~424-byte decompressed record
+  shrinks to 165-174 bytes, and no data-file name is present anywhere in
+  the compressed bytes (confirmed by exhaustive search, not an
+  unsuccessful grep taken on faith).
+
+For that second case the script builds a *replacement* Avro record from
+scratch instead of patching one — a minimal, schema-valid manifest entry
+(using the schema read out of the file's own OCF header) with the
+adversarial absolute path as `_FILE_NAME` and the bulky stats
+byte-arrays collapsed to empty, since a path-containment check has no
+reason to interpret them — and wraps it in a hand-built zstd frame that
+is itself a single Raw_Block, sized so the total frame is byte-identical
+to the original block's declared length. Constructing, and reading back
+for the script's own self-check, a Raw_Block needs no zstd library at
+all: it is nine bytes of fixed framing (magic, frame header descriptor,
+window descriptor, a three-byte block header) plus the content verbatim.
+The record count in that one manifest file's block header drops from 2
+to 1 as a result — the second, unrelated data-file entry is dropped
+rather than also being shrunk to fit — and nothing else in the fixture
+changes.
+
+### Limitation: `_EXTERNAL_PATH`
+
+The manifest entry schema (`_FILE._EXTERNAL_PATH`, alongside the
+`_FILE_NAME` used above) has a `["null", "string"]` union field meant to
+carry an absolute external path directly. It cannot be produced by this
+same-length-patch technique, including the record-reconstruction variant
+used for `adversarial_data_file`: the field is `null` in every real
+manifest entry Paimon writes, and setting a nullable union field from
+null to a string changes the encoded record's byte length (a null branch
+is one byte; a string branch is a length-prefixed byte string), which
+cascades into the enclosing block's byte count and therefore the file's
+total length — exactly the invariant every fixture above depends on
+holding. Covering a genuine `_EXTERNAL_PATH` violation needs a unit test
+against the validation function directly, not a byte-patched fixture.

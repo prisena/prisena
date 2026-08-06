@@ -11,6 +11,15 @@
 //! filesystem layer, so this module validates every name the pinned snapshot can
 //! cause to be opened, before the name is joined onto a directory. Do not
 //! describe it as a sandbox.
+//!
+//! One refinement worth stating, because it is easy to mistake for safety. The
+//! dependency's local storage operator is rooted at `/` and its object-store
+//! layer rejects any operation path containing `..`, so a parent-segment name
+//! happens to fail on its way through. That is incidental normalisation in a
+//! transitive dependency, not a guarantee, and it does nothing about the
+//! dangerous case: an absolute path such as `/etc/passwd` contains no `..`,
+//! resolves inside the root, and is read without complaint. The gate below is
+//! what refuses it.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -1326,6 +1335,110 @@ mod tests {
         assert!(walk.truncated_rejections);
         assert_eq!(walk.status(), ContainmentStatus::Rejected);
         assert!(walk.query_block().is_some());
+    }
+
+    fn fixture_table() -> PathBuf {
+        // Canonicalized on purpose: the dependency's local operator is rooted at
+        // `/` and rejects any operation path containing `..`, so an uncanonical
+        // fixture path fails for a reason that has nothing to do with the test.
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../test-data/paimon/append_only")
+            .canonicalize()
+            .expect("the fixture table should exist")
+    }
+
+    /// One real manifest entry from a fixture, with its data file rewritten.
+    ///
+    /// `BinaryTableStats` is `pub(crate)` even though `DataFileMeta` exposes it
+    /// publicly, so a synthetic entry cannot be built from nothing. Starting
+    /// from a real one is also the more honest test: only the field under test
+    /// differs from what the reference writer produced.
+    async fn fixture_entry(rewrite: impl FnOnce(&mut DataFileMeta)) -> ManifestEntry {
+        let table_dir = fixture_table();
+        let file_io = FileIO::from_path(table_dir.to_str().expect("fixture path is UTF-8"))
+            .and_then(|builder| builder.build())
+            .expect("fixture FileIO should build");
+        let manifest = std::fs::read_dir(table_dir.join("manifest"))
+            .expect("fixture manifests should list")
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        name.starts_with("manifest-") && !name.starts_with("manifest-list-")
+                    })
+            })
+            .expect("the fixture should hold a manifest");
+        let entries = Manifest::read(&file_io, &path_string(&manifest))
+            .await
+            .expect("the fixture manifest should decode");
+        let entry = entries.into_iter().next().expect("manifest has an entry");
+        let mut file = entry.file().clone();
+        rewrite(&mut file);
+        ManifestEntry::new(paimon::spec::FileKind::Add, Vec::new(), 0, 1, file, 2)
+    }
+
+    /// `_EXTERNAL_PATH` is the one containment violation no fixture can carry:
+    /// Paimon writes it as the null branch of a union, and switching a union
+    /// branch changes the record's encoded length, which changes the enclosing
+    /// Avro block's declared byte count. So it is covered here, against the
+    /// same function the walk calls.
+    #[tokio::test]
+    async fn an_external_path_is_a_violation_even_when_the_file_name_is_plain() {
+        let entry = fixture_entry(|file| {
+            file.file_name = "data-abc-0.parquet".to_string();
+            file.external_path = Some("/var/other/data-abc-0.parquet".to_string());
+        })
+        .await;
+        let mut walk = ValidatedWalk::of(Path::new("/tmp/table"));
+        let rendered = walk_entry(&mut walk, 0, &entry, "manifest-abc-0");
+
+        assert_eq!(walk.status(), ContainmentStatus::Rejected);
+        let rejection = walk
+            .rejections
+            .iter()
+            .find(|rejection| rejection.scope == "externalPath")
+            .expect("an external path must be rejected on its own");
+        assert_eq!(rejection.rejected_path, "/var/other/data-abc-0.parquet");
+        assert!(matches!(rendered.drill_in, DrillIn::Rejected { .. }));
+        assert!(
+            walk.data_files.is_empty(),
+            "a rejected entry must not mint a file reference"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_plain_entry_mints_a_reference_under_its_own_bucket() {
+        let entry = fixture_entry(|file| {
+            file.file_name = "data-abc-0.parquet".to_string();
+        })
+        .await;
+        let mut walk = ValidatedWalk::of(Path::new("/tmp/table"));
+        let rendered = walk_entry(&mut walk, 0, &entry, "manifest-abc-0");
+
+        assert_eq!(walk.status(), ContainmentStatus::Clean);
+        let DrillIn::Available { file_reference } = &rendered.drill_in else {
+            panic!("a plain Parquet entry should offer drill-in");
+        };
+        assert_eq!(
+            walk.data_files[file_reference].path,
+            Path::new("/tmp/table/bucket-0/data-abc-0.parquet"),
+            "the bucket directory comes from the entry's bucket number, never from a name in the file"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_traversal_in_a_data_file_name_is_rejected_before_any_join() {
+        let entry = fixture_entry(|file| {
+            file.file_name = "../../etc/passwd".to_string();
+        })
+        .await;
+        let mut walk = ValidatedWalk::of(Path::new("/tmp/table"));
+        walk_entry(&mut walk, 0, &entry, "manifest-abc-0");
+
+        assert_eq!(walk.status(), ContainmentStatus::Rejected);
+        assert!(walk.data_files.is_empty());
     }
 
     #[test]
