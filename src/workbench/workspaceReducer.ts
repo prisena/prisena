@@ -98,6 +98,7 @@ export function createInspectorWorkspaceState(
         ?? defaultQueryForSchema(initialData.overview.schema),
       latestRun: initialData.query,
       metadata: {
+        ...emptyMetadata(),
         rowGroups: initialData.rowGroups,
         rowGroupOffset: initialData.rowGroupOffset,
         rowGroupLimit: initialData.rowGroupLimit,
@@ -237,6 +238,7 @@ export function inspectorWorkspaceReducer(
           error: null,
           errorCategory: null,
           metadata: {
+            ...session.metadata,
             rowGroups: action.page.items,
             rowGroupOffset: action.page.offset,
             rowGroupLimit: action.page.limit,
@@ -251,6 +253,96 @@ export function inspectorWorkspaceReducer(
         metadataRequestMatches(session.pendingMetadata, {
           kind: "rowGroups",
           requestId: action.requestId,
+          offset: action.offset,
+          limit: action.limit,
+        })
+          ? {
+              ...session,
+              pendingMetadata: null,
+              error: action.error,
+              errorCategory: "metadata",
+            }
+          : session
+      ));
+    case "metadata/manifests-started":
+      return startMetadataRequest(state, action.sessionId, {
+        kind: "manifests",
+        requestId: action.requestId,
+        offset: action.offset,
+        limit: action.limit,
+      });
+    case "metadata/manifests-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        if (!metadataRequestMatches(session.pendingMetadata, {
+          kind: "manifests",
+          requestId: action.requestId,
+          offset: action.page.offset,
+          limit: action.page.limit,
+        })) return session;
+        return {
+          ...session,
+          pendingMetadata: null,
+          error: null,
+          errorCategory: null,
+          metadata: {
+            ...session.metadata,
+            manifests: action.page,
+            // A different manifest window can only reach different manifests,
+            // so entries cached for the previous window are unreachable.
+            manifestEntries: {},
+          },
+        };
+      });
+    case "metadata/manifests-failed":
+      return updateSession(state, action.sessionId, (session) => (
+        metadataRequestMatches(session.pendingMetadata, {
+          kind: "manifests",
+          requestId: action.requestId,
+          offset: action.offset,
+          limit: action.limit,
+        })
+          ? {
+              ...session,
+              pendingMetadata: null,
+              error: action.error,
+              errorCategory: "metadata",
+            }
+          : session
+      ));
+    case "metadata/manifest-entries-started":
+      return startMetadataRequest(state, action.sessionId, {
+        kind: "manifestEntries",
+        requestId: action.requestId,
+        manifest: action.manifest,
+        offset: action.offset,
+        limit: action.limit,
+      });
+    case "metadata/manifest-entries-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        if (!metadataRequestMatches(session.pendingMetadata, {
+          kind: "manifestEntries",
+          requestId: action.requestId,
+          manifest: action.manifest,
+          offset: action.page.offset,
+          limit: action.page.limit,
+        })) return session;
+        return {
+          ...session,
+          pendingMetadata: null,
+          error: null,
+          errorCategory: null,
+          metadata: {
+            ...session.metadata,
+            manifestEntries: { [action.manifest]: action.page },
+          },
+        };
+      });
+    case "metadata/manifest-entries-failed":
+      return updateSession(state, action.sessionId, (session) => (
+        metadataRequestMatches(session.pendingMetadata, {
+          kind: "manifestEntries",
+          requestId: action.requestId,
+          manifest: action.manifest,
           offset: action.offset,
           limit: action.limit,
         })
@@ -1107,6 +1199,8 @@ function emptyMetadata(): InspectionSessionMetadataState {
     rowGroupTotal: 0,
     columnChunks: {},
     pages: {},
+    manifests: null,
+    manifestEntries: {},
   };
 }
 
@@ -1202,6 +1296,15 @@ function sameMetadataTarget(
         && inspectionRouteKey(left.route) === inspectionRouteKey(right.route)
         && left.rowGroup === right.rowGroup
         && left.column === right.column
+        && left.offset === right.offset
+        && left.limit === right.limit;
+    case "manifests":
+      return right.kind === "manifests"
+        && left.offset === right.offset
+        && left.limit === right.limit;
+    case "manifestEntries":
+      return right.kind === "manifestEntries"
+        && left.manifest === right.manifest
         && left.offset === right.offset
         && left.limit === right.limit;
   }

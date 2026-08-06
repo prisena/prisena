@@ -593,6 +593,27 @@ async fn preview_parquet_data(
     .map_err(|error| format!("Parquet data preview worker failed: {error}"))?
 }
 
+/// Open one of a Paimon table's data files as its own standalone Parquet Target.
+///
+/// The standalone Target and the file reached inside the table are distinct
+/// Inspection Targets with independent Sessions and no asserted relationship
+/// (ADR-0025). Only a File Reference the validated walk minted can name the
+/// file, so this cannot become a way to open an arbitrary path.
+#[tauri::command]
+async fn open_paimon_data_file_as_target(
+    state: State<'_, AppState>,
+    session_id: String,
+    file_reference: String,
+) -> CommandResult<FileOverview> {
+    let subject = parquet_subject(state.inner(), &session_id, Some(&file_reference)).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let path = subject.path;
+    let opened = tauri::async_runtime::spawn_blocking(move || load_parquet(path, session_number))
+        .await
+        .map_err(|error| format!("Parquet inspection worker failed: {error}"))??;
+    Ok(insert_session(state.inner(), InspectionSession::Parquet(opened)).await)
+}
+
 #[tauri::command]
 async fn get_paimon_manifests(
     state: State<'_, AppState>,
@@ -1311,6 +1332,7 @@ pub fn run() {
             get_paimon_manifests,
             get_paimon_manifest_entries,
             preview_paimon_file_rows,
+            open_paimon_data_file_as_target,
             run_query
         ])
         .run(tauri::generate_context!())

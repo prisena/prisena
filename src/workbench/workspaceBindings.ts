@@ -2,6 +2,7 @@ import type {
   InspectionSessionBinding,
   InspectionTabBinding,
   InspectorActions,
+  TargetKind,
   WorkspacePaneBinding,
 } from "../types";
 import { projectWorkspacePaneBindings } from "./workspaceSelectors";
@@ -13,7 +14,11 @@ import type { InspectorWorkspaceState } from "./workspaceState";
  * instance, so a reused binding also keeps valid action closures.
  */
 export function createWorkspacePaneBindingsProjector(
-  actionsForTab: (sessionId: string, tabId: string) => InspectorActions,
+  actionsForTab: (
+    sessionId: string,
+    tabId: string,
+    targetKind: TargetKind,
+  ) => InspectorActions,
 ): (state: InspectorWorkspaceState) => WorkspacePaneBinding[] {
   let previous: WorkspacePaneBinding[] = [];
 

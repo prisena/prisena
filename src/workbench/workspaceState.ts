@@ -1,6 +1,8 @@
 import type {
   ColumnChunkPage,
   FileOverview,
+  PaimonManifestEntryPage,
+  PaimonManifestPage,
   FileTabRoute,
   InspectionRoute,
   InspectorErrorCategory,
@@ -32,12 +34,20 @@ export interface InspectionSessionMetadataState {
   columnChunks: Record<number, ColumnChunkPage>;
   /** Retains only the currently reachable bounded physical Page window. */
   pages: Record<string, ParquetPagePage>;
+  /**
+   * Manifests of a Paimon Session's bound snapshot, and the entries of the
+   * manifests it has opened. The Parquet windows above serve double duty as the
+   * levels of whichever data file a Paimon Session has drilled into.
+   */
+  manifests: PaimonManifestPage | null;
+  manifestEntries: Record<string, PaimonManifestEntryPage>;
 }
 
 export type InspectionSessionBusy =
   | "row-groups"
   | "columns"
   | "pages"
+  | "manifests"
   | "preview"
   | "query"
   | null;
@@ -62,6 +72,19 @@ export type InspectionMetadataRequest =
       route: InspectionRoute;
       rowGroup: number;
       column: number;
+      offset: number;
+      limit: number;
+    }
+  | {
+      kind: "manifests";
+      requestId: string;
+      offset: number;
+      limit: number;
+    }
+  | {
+      kind: "manifestEntries";
+      requestId: string;
+      manifest: string;
       offset: number;
       limit: number;
     };

@@ -162,6 +162,9 @@ function InspectorWorkbenchLayout({
         browserPreview={browserPreview}
         disabled={sourceOpenBlocked}
         onOpen={openFile}
+        onOpenPaimonTable={browserPreview
+          ? undefined
+          : () => void workspaceActions.openPaimonTable()}
       />
       <WorkspaceEntryDragContext.Provider value={dragProjection}>
         <main className="workspace-shell">

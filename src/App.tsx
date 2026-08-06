@@ -14,15 +14,25 @@ import type {
   InspectorActions,
   InspectorData,
   InspectorWorkspaceActions,
+  PaimonManifestEntry,
+  ParquetFileRoute,
   ParquetPage,
+  ParquetPreviewScope,
   SectionKey,
+  TargetKind,
 } from "./types";
 import { InspectorWorkbench } from "./components/InspectorWorkbench";
 import {
   preloadSqlEditor,
   releaseSqlEditorDocument,
 } from "./components/sql-editor/LazyCodeMirrorEditor";
-import { parquetRoute, parquetRoutePage } from "./workbench/inspectionRoute";
+import {
+  addressedFileReference,
+  paimonRoute,
+  parquetRoute,
+  parquetRoutePage,
+  routeToParquetLevel,
+} from "./workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "./workbench/previewScope";
 import {
   getTabState,
@@ -95,6 +105,8 @@ export function App() {
     loadRowGroupPage,
     loadColumnChunkPage,
     loadParquetPagePage,
+    loadManifestPage,
+    loadManifestEntryPage,
     loadPreview,
     ensureRouteData,
     initializeSession,
@@ -109,6 +121,7 @@ export function App() {
     activateWorkspaceEntry,
     openFile,
     openPaimonTable,
+    openDataFileAsTarget,
     openLatestRevision,
     closeTab,
   } = useWorkspaceSources({
@@ -128,39 +141,38 @@ export function App() {
     void ensureRouteData(sessionId, route);
   }, [ensureRouteData]);
 
-  const selectRowGroup = useCallback(async (tabId: string, ordinal: number) => {
-    const route: InspectionRoute = {
-      root: "file",
-      file: parquetRoute({ page: "row-group", rowGroup: ordinal }),
-    };
-    navigate(tabId, route);
+  const navigateToLevel = useCallback((
+    tabId: string,
+    page: ParquetFileRoute,
+  ) => {
+    const current = getTabState(workspaceRef.current, tabId)?.route;
+    if (!current) return;
+    navigate(tabId, routeToParquetLevel(current, page));
   }, [navigate]);
 
+  const selectRowGroup = useCallback(async (tabId: string, ordinal: number) => {
+    navigateToLevel(tabId, { page: "row-group", rowGroup: ordinal });
+  }, [navigateToLevel]);
+
   const selectColumn = useCallback((tabId: string, column: ColumnChunk) => {
-    navigate(tabId, {
-      root: "file",
-      file: parquetRoute({
-        page: "column-chunk",
-        rowGroup: column.rowGroup,
-        column: column.ordinal,
-      }),
+    navigateToLevel(tabId, {
+      page: "column-chunk",
+      rowGroup: column.rowGroup,
+      column: column.ordinal,
     });
-  }, [navigate]);
+  }, [navigateToLevel]);
 
   const selectParquetPage = useCallback((
     tabId: string,
     page: ParquetPage,
   ) => {
-    navigate(tabId, {
-      root: "file",
-      file: parquetRoute({
-        page: "page",
-        rowGroup: page.rowGroup,
-        column: page.column,
-        parquetPage: page.ordinal,
-      }),
+    navigateToLevel(tabId, {
+      page: "page",
+      rowGroup: page.rowGroup,
+      column: page.column,
+      parquetPage: page.ordinal,
     });
-  }, [navigate]);
+  }, [navigateToLevel]);
 
   const selectSection = useCallback((tabId: string, section: SectionKey) => {
     const tab = getTabState(workspaceRef.current, tabId);
@@ -201,56 +213,113 @@ export function App() {
   const makeSessionActions = useCallback((
     sessionId: string,
     tabId: string,
-  ): InspectorActions => ({
-    targetKind: "parquetFile",
-    pickFile: openFile,
-    selectSection(section) {
+    targetKind: TargetKind,
+  ): InspectorActions => {
+    const routeOf = () => getTabState(workspaceRef.current, tabId)?.route;
+    // A Paimon Session reads its Parquet levels through the data file its Route
+    // addresses; a Parquet Session reads its own file, and passes no reference.
+    const reference = () => {
+      const route = routeOf();
+      return route ? addressedFileReference(route) : undefined;
+    };
+    const shared = {
+    selectSection(section: SectionKey) {
       selectSection(tabId, section);
     },
-    loadRowGroupPage(offset) {
-      return loadRowGroupPage(sessionId, offset);
+    loadRowGroupPage(offset: number) {
+      return loadRowGroupPage(sessionId, offset, reference());
     },
-    selectRowGroup(ordinal) {
+    selectRowGroup(ordinal: number) {
       return selectRowGroup(tabId, ordinal);
     },
-    loadColumnChunkPage(rowGroup, offset) {
-      return loadColumnChunkPage(sessionId, rowGroup, offset);
+    loadColumnChunkPage(rowGroup: number, offset: number) {
+      return loadColumnChunkPage(sessionId, rowGroup, offset, reference());
     },
-    selectColumn(column) {
+    selectColumn(column: ColumnChunk) {
       selectColumn(tabId, column);
     },
-    loadParquetPagePage(rowGroup, column, offset) {
-      const route = getTabState(workspaceRef.current, tabId)?.route;
+    loadParquetPagePage(rowGroup: number, column: number, offset: number) {
+      const route = routeOf();
       return route
         ? loadParquetPagePage(sessionId, route, rowGroup, column, offset)
         : Promise.resolve();
     },
-    selectParquetPage(page) {
+    selectParquetPage(page: ParquetPage) {
       selectParquetPage(tabId, page);
     },
-    loadPreview(scope, offset) {
+    loadPreview(scope: ParquetPreviewScope, offset: number) {
       return loadPreview(sessionId, tabId, scope, offset);
     },
     dismissPreview() {
       dispatch({ type: "preview/dismissed", sessionId, tabId });
     },
-    updateQueryDraft(sql) {
+    updateQueryDraft(sql: string) {
       dispatch({ type: "session/set-query-draft", sessionId, sql });
     },
-    runQuery(sql) {
+    runQuery(sql: string) {
       return runQuery(sessionId, tabId, sql);
     },
-  }), [
+    };
+
+    if (targetKind === "parquetFile") {
+      return { targetKind, pickFile: openFile, ...shared };
+    }
+    return {
+      targetKind,
+      ...shared,
+      loadManifestPage(offset: number) {
+        return loadManifestPage(sessionId, offset);
+      },
+      async selectManifest(manifest: string) {
+        navigate(tabId, {
+          root: "file",
+          file: paimonRoute({ page: "manifest", manifest }),
+        });
+        await loadManifestEntryPage(sessionId, manifest, 0);
+      },
+      loadManifestEntryPage(manifest: string, offset: number) {
+        return loadManifestEntryPage(sessionId, manifest, offset);
+      },
+      async selectDataFile(manifest: string, entry: PaimonManifestEntry) {
+        // Only a walk-minted reference reaches the Route, so a rejected or
+        // not-implemented entry opens its metadata and nothing more.
+        const fileReference = entry.drillIn.status === "available"
+          ? entry.drillIn.fileReference
+          : null;
+        navigate(tabId, {
+          root: "file",
+          file: paimonRoute({
+            page: "data-file",
+            manifest,
+            entry: entry.ordinal,
+            fileReference,
+            within: null,
+          }),
+        });
+        if (fileReference) await loadRowGroupPage(sessionId, 0, fileReference);
+      },
+      openDataFileAsTarget(entry: PaimonManifestEntry) {
+        return entry.drillIn.status === "available"
+          ? openDataFileAsTarget(sessionId, entry.drillIn.fileReference)
+          : Promise.resolve();
+      },
+    };
+  }, [
     loadColumnChunkPage,
+    loadManifestEntryPage,
+    loadManifestPage,
     loadParquetPagePage,
     loadPreview,
     loadRowGroupPage,
+    navigate,
+    openDataFileAsTarget,
     openFile,
     runQuery,
     selectColumn,
     selectParquetPage,
     selectRowGroup,
     selectSection,
+    workspaceRef,
   ]);
 
   const projectPaneBindings = useMemo(

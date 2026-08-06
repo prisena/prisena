@@ -3,6 +3,7 @@ import type {
   FileRoute,
   FileTabRoute,
   InspectionRoute,
+  PaimonTableRoute,
   ParquetFileRoute,
   QueryResult,
   SchemaField,
@@ -18,23 +19,105 @@ export function parquetRoutePage(route: FileRoute): ParquetFileRoute | null {
   return route.kind === "parquetFile" ? route.page : null;
 }
 
+/** Wraps a Paimon page as a Paimon-kind File Route. */
+export function paimonRoute(page: PaimonTableRoute): FileRoute {
+  return { kind: "paimonTable", page };
+}
+
+/** The Paimon page inside a File Route, or null when the Route is Parquet-kind. */
+export function paimonRoutePage(route: FileRoute): PaimonTableRoute | null {
+  return route.kind === "paimonTable" ? route.page : null;
+}
+
+/**
+ * The Parquet levels a Route addresses, whether it is a Parquet File Route or a
+ * Paimon data-file Route that has drilled into one. This is the one place that
+ * knows the Paimon route nests the Parquet route.
+ */
+export function addressedParquetPage(
+  route: InspectionRoute,
+): ParquetFileRoute | null {
+  if (route.root !== "file") return null;
+  if (route.file.kind === "parquetFile") return route.file.page;
+  return route.file.page.page === "data-file" ? route.file.page.within : null;
+}
+
+/**
+ * The File Reference a Route's Parquet levels should be read through, or
+ * undefined when the Session's own file is the subject. Only the validated walk
+ * can have put a reference on the Route in the first place.
+ */
+export function addressedFileReference(
+  route: InspectionRoute,
+): string | undefined {
+  if (route.root !== "file" || route.file.kind !== "paimonTable") return undefined;
+  const page = route.file.page;
+  return page.page === "data-file" && page.fileReference !== null
+    ? page.fileReference
+    : undefined;
+}
+
+function paimonRouteKey(page: PaimonTableRoute): string {
+  switch (page.page) {
+    case "manifest":
+      return `file/manifests/${page.manifest}`;
+    case "data-file": {
+      const base = `file/manifests/${page.manifest}/entries/${page.entry}`;
+      if (!page.within) return base;
+      return `${base}/${parquetPageKey(page.within)}`;
+    }
+    default:
+      return `file/${page.page}`;
+  }
+}
+
+function parquetPageKey(page: ParquetFileRoute): string {
+  switch (page.page) {
+    case "schema-field":
+      return `schema/${page.fieldId}`;
+    case "row-group":
+      return `row-groups/${page.rowGroup}`;
+    case "column-chunk":
+      return `row-groups/${page.rowGroup}/columns/${page.column}`;
+    case "page":
+      return `row-groups/${page.rowGroup}/columns/${page.column}/pages/${page.parquetPage}`;
+    default:
+      return page.page;
+  }
+}
+
+/**
+ * Address a Parquet level inside whatever target the current Route describes.
+ *
+ * A Paimon Session keeps its data-file context and nests the level; a Parquet
+ * Session addresses its own file. Navigating one level deeper must never
+ * silently change which target the Route is about.
+ */
+export function routeToParquetLevel(
+  current: InspectionRoute,
+  page: ParquetFileRoute,
+): InspectionRoute {
+  if (
+    current.root === "file"
+    && current.file.kind === "paimonTable"
+    && current.file.page.page === "data-file"
+  ) {
+    return {
+      root: "file",
+      file: paimonRoute({ ...current.file.page, within: page }),
+    };
+  }
+  return { root: "file", file: parquetRoute(page) };
+}
+
 export function inspectionRouteKey(route: InspectionRoute): string {
   if (route.root === "query") return "query";
   if (route.root === "run") return `run/${route.page}`;
+  const paimonPage = paimonRoutePage(route.file);
+  if (paimonPage) return paimonRouteKey(paimonPage);
   const filePage = parquetRoutePage(route.file);
   if (!filePage) return `file/${route.file.kind}`;
-  switch (filePage.page) {
-    case "schema-field":
-      return `file/schema/${filePage.fieldId}`;
-    case "row-group":
-      return `file/row-groups/${filePage.rowGroup}`;
-    case "column-chunk":
-      return `file/row-groups/${filePage.rowGroup}/columns/${filePage.column}`;
-    case "page":
-      return `file/row-groups/${filePage.rowGroup}/columns/${filePage.column}/pages/${filePage.parquetPage}`;
-    default:
-      return `file/${filePage.page}`;
-  }
+  return `file/${parquetPageKey(filePage)}`;
 }
 
 export function normalizeInspectionRoute(
@@ -44,10 +127,13 @@ export function normalizeInspectionRoute(
 ): InspectionRoute {
   if (route.root === "query") return route;
   if (route.root === "run") return latestRun ? route : { root: "query" };
-  // Route normalization against Parquet-shaped metadata (Schema, Row Group and
-  // leaf Column counts) only applies to a Parquet File Route. A Paimon Table
-  // Route has no equivalent normalization here yet, so it passes through.
-  if (overview.targetKind !== "parquetFile") return route;
+  // A Paimon Route is normalized against the table's own facts. Its nested
+  // Parquet levels are validated when the data file is opened, not here, because
+  // the counts that would validate them belong to the data file rather than to
+  // the table.
+  if (overview.targetKind !== "parquetFile") {
+    return normalizePaimonRoute(route, overview);
+  }
   const filePage = parquetRoutePage(route.file);
   if (!filePage) return route;
 
@@ -132,6 +218,34 @@ export function routeForLatestRevision(
     }, overview, null);
   }
   return normalizeInspectionRoute(sourceRoute, overview, null);
+}
+
+/**
+ * Withhold a Route the bound snapshot cannot support, rather than showing an
+ * empty level as though it were evidence.
+ */
+function normalizePaimonRoute(
+  route: InspectionRoute,
+  overview: Extract<FileOverview, { targetKind: "paimonTable" }>,
+): InspectionRoute {
+  if (route.root !== "file") return route;
+  const page = paimonRoutePage(route.file);
+  if (!page) return { root: "file", file: paimonRoute({ page: "overview" }) };
+  const hasSnapshot = overview.snapshotId !== undefined;
+  switch (page.page) {
+    case "snapshot":
+    case "manifests":
+      return hasSnapshot
+        ? route
+        : { root: "file", file: paimonRoute({ page: "overview" }) };
+    case "manifest":
+    case "data-file":
+      return hasSnapshot && page.manifest.length > 0
+        ? route
+        : { root: "file", file: paimonRoute({ page: "overview" }) };
+    default:
+      return route;
+  }
 }
 
 function schemaContainsField(

@@ -5,7 +5,11 @@ import type {
   InspectionRoute,
   WorkspaceEntryActivationOptions,
 } from "../types";
-import { parquetRoute, routeForLatestRevision } from "./inspectionRoute";
+import {
+  paimonRoute,
+  parquetRoute,
+  routeForLatestRevision,
+} from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
 import {
   findTabPaneId,
@@ -220,11 +224,73 @@ export function useWorkspaceSources({
     }
   }, [dispatch, initializeSession, workspaceRef]);
 
-  // Placeholder mirroring openFile's plumbing; wiring up the Paimon table
-  // picker end-to-end is not part of this migration.
   const openPaimonTable = useCallback(async () => {
-    throw new Error("Opening a Paimon table is not wired up yet");
-  }, []);
+    const targetPaneId = fixedPaneId(
+      workspaceRef.current,
+      workspaceRef.current.activePaneId,
+    );
+    if (!dispatch({ type: "workspace/open-started" })) return;
+    try {
+      const picked = await inspectorApi.pickPaimonTable();
+      if (picked.canceled || !picked.file) {
+        dispatch({ type: "workspace/open-cancelled" });
+        return;
+      }
+      const route: InspectionRoute = {
+        root: "file",
+        file: paimonRoute({ page: "overview" }),
+      };
+      dispatch({
+        type: "session/opened",
+        placement: { kind: "pane", paneId: targetPaneId },
+        session: {
+          overview: picked.file,
+          openedAt: new Date().toISOString(),
+          route,
+        },
+      });
+      void initializeSession(picked.file.sessionId, route);
+    } catch (error) {
+      dispatch({ type: "workspace/open-failed", error: errorMessage(error) });
+    }
+  }, [dispatch, initializeSession, workspaceRef]);
+
+  /**
+   * Open a table's data file as its own standalone Parquet Target. The two
+   * Targets are independent; nothing is asserted about their relationship.
+   */
+  const openDataFileAsTarget = useCallback(async (
+    sessionId: string,
+    fileReference: string,
+  ) => {
+    const targetPaneId = fixedPaneId(
+      workspaceRef.current,
+      workspaceRef.current.activePaneId,
+    );
+    if (!dispatch({ type: "workspace/open-started" })) return;
+    try {
+      const overview = await inspectorApi.openPaimonDataFileAsTarget(
+        sessionId,
+        fileReference,
+      );
+      const route: InspectionRoute = {
+        root: "file",
+        file: parquetRoute({ page: "overview" }),
+      };
+      dispatch({
+        type: "session/opened",
+        placement: { kind: "pane", paneId: targetPaneId },
+        session: {
+          overview,
+          openedAt: new Date().toISOString(),
+          route,
+        },
+      });
+      void initializeSession(overview.sessionId, route);
+    } catch (error) {
+      dispatch({ type: "workspace/open-failed", error: errorMessage(error) });
+    }
+  }, [dispatch, initializeSession, workspaceRef]);
 
   const openLatestRevision = useCallback(async (
     sourceTabId: string,
@@ -319,6 +385,7 @@ export function useWorkspaceSources({
     activateWorkspaceEntry,
     openFile,
     openPaimonTable,
+    openDataFileAsTarget,
     openLatestRevision,
     closeTab,
   };

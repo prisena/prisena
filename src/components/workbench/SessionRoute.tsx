@@ -9,14 +9,19 @@ import { useI18n } from "../../i18n";
 import type {
   InspectionRoute,
   InspectionSessionBinding,
+  PaimonInspectorActions,
+  PaimonInspectorData,
   ParquetFileOverview,
   ParquetFileRoute,
+  ParquetInspectorData,
   ParquetPreviewScope,
   QueryResult,
   SchemaField,
 } from "../../types";
 import {
+  addressedParquetPage,
   inspectionRouteKey,
+  paimonRoute,
   parquetRoute,
   parquetRoutePage,
 } from "../../workbench/inspectionRoute";
@@ -46,6 +51,15 @@ import {
   ParquetInlinePreview,
   ParquetPageTable,
 } from "../parquet/ParquetPageViews";
+import {
+  ContainmentNotice,
+  PaimonDataFilePanel,
+  PaimonManifestEntryTable,
+  PaimonManifestTable,
+  PaimonOverviewPanel,
+  PaimonSchemaTable,
+  PaimonSnapshotPanel,
+} from "../paimon/PaimonStructureViews";
 import { PlanPane } from "../plan/PlanPane";
 import {
   useWorkbenchActions,
@@ -168,8 +182,18 @@ function SessionRouteView({
     return <ArrowPanel query={data.query} height="fill" />;
   }
 
-  // The structural File Route page below is only implemented for a Parquet
-  // target; a Paimon Table Route (not yet reachable) renders nothing here.
+  if (data.targetKind === "paimonTable" && actions.targetKind === "paimonTable") {
+    return (
+      <PaimonRouteView
+        session={session}
+        data={data}
+        actions={actions}
+        tableScroll={tableScroll}
+        rememberTableScroll={rememberTableScroll}
+        onNavigate={onNavigate}
+      />
+    );
+  }
   if (data.targetKind !== "parquetFile") return null;
   const page = parquetRoutePage(route.file);
   if (!page) return null;
@@ -294,6 +318,272 @@ function SessionRouteView({
     >
       {routeContent}
     </ParquetRoutePage>
+  );
+}
+
+
+/**
+ * The Paimon-native chain: overview, snapshot, schema, manifests, one manifest,
+ * one data file, and — when the validated walk authorized that file — the
+ * existing Parquet level views nested inside the same Tab.
+ */
+function PaimonRouteView({
+  session,
+  data,
+  actions,
+  tableScroll,
+  rememberTableScroll,
+  onNavigate,
+}: {
+  session: InspectionSessionBinding;
+  data: PaimonInspectorData;
+  actions: PaimonInspectorActions;
+  tableScroll: number;
+  rememberTableScroll(value: number): void;
+  onNavigate(route: InspectionRoute): void;
+}) {
+  const { t } = useI18n();
+  const { route, ui, tab: sessionReference } = session;
+  if (route.root !== "file") return null;
+  const page = route.file.kind === "paimonTable" ? route.file.page : null;
+  const overview = data.overview;
+  if (!page || !overview) return null;
+  const previewOpen = data.preview !== null;
+  const tableHeight = previewOpen ? 320 : "fill";
+
+  if (page.page === "overview") {
+    return (
+      <div className="file-overview-page">
+        <PaimonEntrypoints overview={overview} onNavigate={onNavigate} />
+        <PaimonOverviewPanel overview={overview} />
+      </div>
+    );
+  }
+  if (page.page === "snapshot") return <PaimonSnapshotPanel overview={overview} />;
+  if (page.page === "schema") {
+    return (
+      <PaimonSchemaTable
+        overview={overview}
+        height={tableHeight}
+        scrollTop={tableScroll}
+        onScrollTopChange={rememberTableScroll}
+      />
+    );
+  }
+  if (page.page === "manifests") {
+    return (
+      <div className="native-detail-page">
+        <ContainmentNotice containment={overview.containment} />
+        <PaimonManifestTable
+          data={data}
+          ui={ui}
+          actions={actions}
+          height={tableHeight}
+          scrollTop={tableScroll}
+          onScrollTopChange={rememberTableScroll}
+        />
+      </div>
+    );
+  }
+  if (page.page === "manifest") {
+    return (
+      <PaimonManifestEntryTable
+        data={data}
+        ui={ui}
+        actions={actions}
+        manifest={page.manifest}
+        height={tableHeight}
+        scrollTop={tableScroll}
+        onScrollTopChange={rememberTableScroll}
+      />
+    );
+  }
+
+  const entry = data.manifestEntries[page.manifest]?.items.find(
+    (item) => item.ordinal === page.entry,
+  );
+  if (!entry) return <MissingRoute message={t("route.readingRowGroup")} />;
+
+  // The nested levels genuinely are Parquet levels; there is no Parquet
+  // overview, because the subject is a file inside a table rather than a
+  // standalone Target.
+  const nested: ParquetInspectorData | null = data.nested
+    ? {
+        targetKind: "parquetFile",
+        overview: null,
+        ...data.nested,
+        preview: data.preview,
+        query: data.query,
+      }
+    : null;
+  const within = addressedParquetPage(route);
+
+  if (!within || !nested) {
+    return (
+      <div className="native-detail-page">
+        <PaimonDataFilePanel entry={entry} actions={actions} />
+        {nested && (
+          <RowGroupTable
+            data={nested}
+            ui={ui}
+            actions={actions}
+            height={tableHeight}
+            scrollTop={tableScroll}
+            onScrollTopChange={rememberTableScroll}
+          />
+        )}
+      </div>
+    );
+  }
+
+  if (within.page === "row-groups" || within.page === "overview") {
+    return (
+      <RowGroupTable
+        data={nested}
+        ui={ui}
+        actions={actions}
+        height={tableHeight}
+        scrollTop={tableScroll}
+        onScrollTopChange={rememberTableScroll}
+      />
+    );
+  }
+  const group = nested.rowGroups.find(
+    (item) => item.ordinal === rowGroupOf(within),
+  );
+  if (!group) return <MissingRoute message={t("route.readingRowGroup")} />;
+  if (within.page === "row-group") {
+    return (
+      <div className="native-detail-page is-table-stack">
+        <RowGroupDetails
+          group={group}
+          showColumnsAction={false}
+          actions={actions}
+          embedded
+        />
+        <ColumnChunkTable
+          data={nested}
+          ui={ui}
+          actions={actions}
+          height={tableHeight}
+          scrollTop={tableScroll}
+          onScrollTopChange={rememberTableScroll}
+        />
+      </div>
+    );
+  }
+  if (within.page === "column-chunk" || within.page === "page") {
+    const column = nested.columnChunks[within.rowGroup]?.items.find(
+      (item) => item.ordinal === within.column,
+    );
+    if (!column) return <MissingRoute message={t("route.readingColumnChunk")} />;
+    const pages = nested.pages[parquetPageCollectionKey(
+      within.rowGroup,
+      within.column,
+    )];
+    if (within.page === "column-chunk") {
+      return (
+        <div className="native-detail-page is-column-page-stack">
+          <ColumnChunkDetails chunk={column} embedded />
+          <ParquetPageTable
+            page={pages}
+            ui={ui}
+            actions={actions}
+            height={tableHeight}
+            scrollTop={tableScroll}
+            onScrollTopChange={rememberTableScroll}
+          />
+        </div>
+      );
+    }
+    const parquetPage = pages?.items.find(
+      (item) => item.ordinal === within.parquetPage,
+    );
+    return parquetPage
+      ? (
+          <div className="native-detail-page">
+            <ParquetPageDetails
+              page={parquetPage}
+              columnPath={column.path}
+              embedded
+            />
+          </div>
+        )
+      : <MissingRoute message={t("route.readingPage")} />;
+  }
+  return <PaimonDataFilePanel entry={entry} actions={actions} />;
+}
+
+function rowGroupOf(page: ParquetFileRoute): number {
+  return page.page === "row-group"
+    || page.page === "column-chunk"
+    || page.page === "page"
+    ? page.rowGroup
+    : -1;
+}
+
+function PaimonEntrypoints({
+  overview,
+  onNavigate,
+}: {
+  overview: Extract<
+    NonNullable<PaimonInspectorData["overview"]>,
+    { targetKind: "paimonTable" }
+  >;
+  onNavigate(route: InspectionRoute): void;
+}) {
+  const { formats, t } = useI18n();
+  const destinations = [
+    {
+      page: "snapshot" as const,
+      glyph: "◷",
+      label: t("paimon.snapshotTitle"),
+      detail: overview.snapshotId === undefined
+        ? t("paimon.noSnapshot")
+        : `#${formats.number(overview.snapshotId)}`,
+    },
+    {
+      page: "schema" as const,
+      glyph: "⌘",
+      label: t("paimon.schemaTitle"),
+      detail: t("file.schemaSummary", {
+        count: formats.number(overview.fields.length),
+      }),
+    },
+    {
+      page: "manifests" as const,
+      glyph: "▤",
+      label: t("paimon.manifestsTitle"),
+      detail: formats.number(overview.manifestCount),
+    },
+  ];
+  return (
+    <section
+      className="structure-entrypoints"
+      aria-labelledby="structure-entrypoints-title"
+    >
+      <div>
+        <span className="eyebrow">{t("file.nativeStructure")}</span>
+        <h2 id="structure-entrypoints-title">{t("file.browseStructure")}</h2>
+      </div>
+      <div className="structure-entrypoints__grid">
+        {destinations.map((item) => (
+          <button
+            type="button"
+            key={item.page}
+            onClick={() => onNavigate({
+              root: "file",
+              file: paimonRoute({ page: item.page }),
+            })}
+          >
+            <span aria-hidden="true">{item.glyph}</span>
+            <strong>{item.label}</strong>
+            <small>{item.detail}</small>
+            <i aria-hidden="true">›</i>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 

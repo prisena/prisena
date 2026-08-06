@@ -2,12 +2,16 @@ import { useCallback, useRef, type RefObject } from "react";
 import { inspectorApi } from "../api";
 import { errorMessage } from "../shared/errors";
 import type { InspectionRoute, ParquetPreviewScope } from "../types";
-import { parquetRoutePage } from "./inspectionRoute";
+import {
+  addressedFileReference,
+  addressedParquetPage,
+  parquetRoutePage,
+} from "./inspectionRoute";
 import {
   parquetPageCollectionKey,
   parquetPreviewScopeKey,
 } from "./previewScope";
-import { getSessionState } from "./workspaceSelectors";
+import { getSessionState, getTabState } from "./workspaceSelectors";
 import type { InspectorWorkspaceState } from "./workspaceState";
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
 import {
@@ -16,6 +20,9 @@ import {
   PARQUET_PAGE_SIZE,
   ROW_GROUP_PAGE_SIZE,
 } from "./inspectionPaging";
+
+/** Matches the backend's own manifest and entry page defaults. */
+const MANIFEST_PAGE_SIZE = 100;
 
 export function useInspectionSessionIO({
   workspaceRef,
@@ -30,6 +37,7 @@ export function useInspectionSessionIO({
   const loadRowGroupPage = useCallback(async (
     sessionId: string,
     offset: number,
+    fileReference?: string,
   ) => {
     metadataRequestSequenceRef.current += 1;
     const requestId = `metadata-${metadataRequestSequenceRef.current}`;
@@ -45,6 +53,7 @@ export function useInspectionSessionIO({
         sessionId,
         offset,
         ROW_GROUP_PAGE_SIZE,
+        fileReference,
       );
       dispatch({
         type: "metadata/row-groups-loaded",
@@ -64,10 +73,85 @@ export function useInspectionSessionIO({
     }
   }, [dispatch]);
 
+  const loadManifestPage = useCallback(async (
+    sessionId: string,
+    offset: number,
+  ) => {
+    metadataRequestSequenceRef.current += 1;
+    const requestId = `metadata-${metadataRequestSequenceRef.current}`;
+    if (!dispatch({
+      type: "metadata/manifests-started",
+      sessionId,
+      requestId,
+      offset,
+      limit: MANIFEST_PAGE_SIZE,
+    })) return;
+    try {
+      const page = await inspectorApi.getPaimonManifests(
+        sessionId,
+        offset,
+        MANIFEST_PAGE_SIZE,
+      );
+      dispatch({ type: "metadata/manifests-loaded", sessionId, requestId, page });
+    } catch (error) {
+      dispatch({
+        type: "metadata/manifests-failed",
+        sessionId,
+        requestId,
+        offset,
+        limit: MANIFEST_PAGE_SIZE,
+        error: errorMessage(error),
+      });
+    }
+  }, [dispatch]);
+
+  const loadManifestEntryPage = useCallback(async (
+    sessionId: string,
+    manifest: string,
+    offset: number,
+  ) => {
+    metadataRequestSequenceRef.current += 1;
+    const requestId = `metadata-${metadataRequestSequenceRef.current}`;
+    if (!dispatch({
+      type: "metadata/manifest-entries-started",
+      sessionId,
+      requestId,
+      manifest,
+      offset,
+      limit: MANIFEST_PAGE_SIZE,
+    })) return;
+    try {
+      const page = await inspectorApi.getPaimonManifestEntries(
+        sessionId,
+        manifest,
+        offset,
+        MANIFEST_PAGE_SIZE,
+      );
+      dispatch({
+        type: "metadata/manifest-entries-loaded",
+        sessionId,
+        requestId,
+        manifest,
+        page,
+      });
+    } catch (error) {
+      dispatch({
+        type: "metadata/manifest-entries-failed",
+        sessionId,
+        requestId,
+        manifest,
+        offset,
+        limit: MANIFEST_PAGE_SIZE,
+        error: errorMessage(error),
+      });
+    }
+  }, [dispatch]);
+
   const loadColumnChunkPage = useCallback(async (
     sessionId: string,
     rowGroup: number,
     offset: number,
+    fileReference?: string,
   ) => {
     metadataRequestSequenceRef.current += 1;
     const requestId = `metadata-${metadataRequestSequenceRef.current}`;
@@ -85,6 +169,7 @@ export function useInspectionSessionIO({
         rowGroup,
         offset,
         COLUMN_CHUNK_PAGE_SIZE,
+        fileReference,
       );
       dispatch({
         type: "metadata/column-chunks-loaded",
@@ -135,6 +220,7 @@ export function useInspectionSessionIO({
         column,
         offset,
         PARQUET_PAGE_SIZE,
+        addressedFileReference(route),
       );
       dispatch({
         type: "metadata/pages-loaded",
@@ -165,6 +251,11 @@ export function useInspectionSessionIO({
     offset: number,
   ) => {
     const scopeKey = parquetPreviewScopeKey(scope);
+    // A Paimon Session previews the data file its Route addresses, and the
+    // whole-file scope there means Physical File Rows, which are labelled as
+    // such rather than presented as the table's rows.
+    const route = getTabState(workspaceRef.current, tabId)?.route;
+    const fileReference = route ? addressedFileReference(route) : undefined;
     previewRequestSequenceRef.current += 1;
     const requestId = `preview-${previewRequestSequenceRef.current}`;
     if (!dispatch({
@@ -178,12 +269,20 @@ export function useInspectionSessionIO({
       limit: INLINE_PREVIEW_PAGE_SIZE,
     })) return;
     try {
-      const data = await inspectorApi.previewParquetData(
-        sessionId,
-        scope,
-        offset,
-        INLINE_PREVIEW_PAGE_SIZE,
-      );
+      const data = fileReference && scope.kind === "file"
+        ? await inspectorApi.previewPaimonFileRows(
+          sessionId,
+          fileReference,
+          offset,
+          INLINE_PREVIEW_PAGE_SIZE,
+        )
+        : await inspectorApi.previewParquetData(
+          sessionId,
+          scope,
+          offset,
+          INLINE_PREVIEW_PAGE_SIZE,
+          fileReference,
+        );
       dispatch({
         type: "preview/loaded",
         sessionId,
@@ -278,6 +377,16 @@ export function useInspectionSessionIO({
     sessionId: string,
     route: InspectionRoute,
   ) => {
+    // A Paimon Session's first read is its manifests; its Parquet levels only
+    // exist once a Route has drilled into a data file.
+    if (route.root === "file" && route.file.kind === "paimonTable") {
+      await loadManifestPage(sessionId, 0);
+      const page = route.file.page;
+      if (page.page === "manifest" || page.page === "data-file") {
+        await loadManifestEntryPage(sessionId, page.manifest, 0);
+      }
+      return;
+    }
     const filePage = route.root === "file" ? parquetRoutePage(route.file) : null;
     const rowGroup = filePage
       && (
@@ -317,7 +426,13 @@ export function useInspectionSessionIO({
         pageOffset,
       );
     }
-  }, [loadColumnChunkPage, loadParquetPagePage, loadRowGroupPage]);
+  }, [
+    loadColumnChunkPage,
+    loadManifestEntryPage,
+    loadManifestPage,
+    loadParquetPagePage,
+    loadRowGroupPage,
+  ]);
 
   return {
     loadRowGroupPage,
@@ -325,6 +440,8 @@ export function useInspectionSessionIO({
     loadParquetPagePage,
     loadPreview,
     ensureRouteData,
+    loadManifestPage,
+    loadManifestEntryPage,
     initializeSession,
   };
 }

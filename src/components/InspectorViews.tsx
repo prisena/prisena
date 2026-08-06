@@ -77,6 +77,7 @@ export function AppChrome({
   browserPreview = false,
   disabled = busy,
   onOpen,
+  onOpenPaimonTable,
   compact = false,
 }: {
   overview: FileOverview | null;
@@ -84,6 +85,8 @@ export function AppChrome({
   browserPreview?: boolean;
   disabled?: boolean;
   onOpen(): void;
+  /** Absent in the browser preview, which has no table-directory fixture. */
+  onOpenPaimonTable?(): void;
   compact?: boolean;
 }) {
   const { t } = useI18n();
@@ -143,6 +146,19 @@ export function AppChrome({
               <span className="open-source-popover__copy">
                 <strong>{t("app.parquetFile")}</strong>
                 <small>{t("app.parquetExtensions")}</small>
+              </span>
+              <span className="open-source-popover__state is-available">
+                {t("app.availableNow")}
+              </span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={disabled || !onOpenPaimonTable}
+              onSelect={onOpenPaimonTable}
+            >
+              <span className="open-source-popover__format-icon" aria-hidden="true">◧</span>
+              <span className="open-source-popover__copy">
+                <strong>{t("app.paimonTable")}</strong>
+                <small>{t("app.paimonDirectory")}</small>
               </span>
               <span className="open-source-popover__state is-available">
                 {t("app.availableNow")}

@@ -1785,6 +1785,26 @@ export const inspectorApi = {
     );
   },
 
+  /**
+   * Open one of a table's data files as its own standalone Parquet Target. The
+   * two Targets are independent; nothing is asserted about their relationship.
+   */
+  async openPaimonDataFileAsTarget(
+    sessionId: string,
+    fileReference: string,
+  ): Promise<FileOverview> {
+    const overview = normalizeOverview(
+      await invoke<unknown>("open_paimon_data_file_as_target", {
+        sessionId,
+        fileReference,
+      }),
+    );
+    if (!overview) {
+      throw new Error("Native session did not return a file overview");
+    }
+    return overview;
+  },
+
   async openLatestRevision(sessionId: string): Promise<FileOverview> {
     if (!isTauri()) {
       const source = browserSessions.get(sessionId);

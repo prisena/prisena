@@ -9,12 +9,16 @@ import type {
   InspectorUiState,
   PaneId,
   SectionKey,
+  TargetKind,
   WorkspaceEntryBinding,
   WorkspaceEntryCollectionBinding,
   WorkspacePaneBinding,
   WorkspaceRootBinding,
 } from "../types";
-import { parquetRoutePage } from "./inspectionRoute";
+import {
+  addressedParquetPage,
+  parquetRoutePage,
+} from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
 import {
   createEmptyWorkspaceEntryCollection,
@@ -199,8 +203,6 @@ export function projectSessionState(
   const selectedColumn = selectedColumnFromRoute(session, tab.route);
   const preview = tab.kind === "file" ? tab.preview : null;
   const query = tab.kind === "run" ? tab.run : null;
-  // Every Session opened today targets a Parquet file; the Paimon branch has
-  // no manifest/nested state to project yet, so it reports empty windows.
   const data: InspectorData = session.overview.targetKind === "parquetFile"
     ? {
         targetKind: "parquetFile",
@@ -217,9 +219,21 @@ export function projectSessionState(
     : {
         targetKind: "paimonTable",
         overview: session.overview,
-        manifests: null,
-        manifestEntries: {},
-        nested: null,
+        manifests: session.metadata.manifests,
+        manifestEntries: session.metadata.manifestEntries,
+        // The Parquet windows are the levels of whichever data file this
+        // Session has drilled into, so a Route that has not drilled in has no
+        // nested levels to show.
+        nested: addressedParquetPage(tab.route)
+          ? {
+              rowGroups: session.metadata.rowGroups,
+              rowGroupOffset: session.metadata.rowGroupOffset,
+              rowGroupLimit: session.metadata.rowGroupLimit,
+              rowGroupTotal: session.metadata.rowGroupTotal,
+              columnChunks: session.metadata.columnChunks,
+              pages: session.metadata.pages,
+            }
+          : null,
         preview,
         query,
       };
@@ -269,7 +283,11 @@ export function projectWorkspacePanes(
 
 export function projectWorkspacePaneBindings(
   state: InspectorWorkspaceState,
-  actionsForTab: (sessionId: string, tabId: string) => InspectorActions,
+  actionsForTab: (
+    sessionId: string,
+    tabId: string,
+    targetKind: TargetKind,
+  ) => InspectorActions,
 ): WorkspacePaneBinding[] {
   return projectWorkspacePanes(state).map((pane) => ({
     ...pane,
@@ -279,6 +297,7 @@ export function projectWorkspacePaneBindings(
           actions: actionsForTab(
             pane.activeSession.tab.sessionId,
             pane.activeSession.tab.tabId,
+            pane.activeSession.data.targetKind,
           ),
         } satisfies InspectionSessionBinding
       : null,
