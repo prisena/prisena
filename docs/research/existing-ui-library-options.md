@@ -1,9 +1,19 @@
 # Existing UI library options for the Prisena workbench
 
-Status: research snapshot, 2026-07-30. This note evaluates libraries; it does
-not change the implemented product scope or add dependencies.
+Status: superseded research snapshot, 2026-07-30. This note records the earlier
+survey and no longer describes the implemented dependency choice.
 
-## Recommendation
+Update: the later
+[VS Code workbench and Tab reuse study](vscode-workbench-tab-reuse.md)
+re-evaluates Dockview after the reducer became the explicit owner of Pane-local
+Tab order and the two-Pane Split Tree. ADR-0016/ADR-0017 briefly explored
+uniform Page Tabs; [ADR-0018](../decisions/0018-bind-tabs-to-files-and-runs.md)
+supersedes that identity model with File and immutable Run Tabs while retaining
+the narrower reducer-first `@dnd-kit/react` / `@dnd-kit/dom` adapter. Use the
+later study plus ADR-0018 rather than this survey's original Dockview-first
+recommendation.
+
+## Original recommendation — superseded
 
 Use a deliberately small stack:
 
@@ -25,11 +35,13 @@ Use a deliberately small stack:
    a real `NSGlassEffectView` on macOS 26+, but its transparent-window and
    `macOSPrivateApi` requirements need an explicit security and packaging review.
 
-The immediate dependency budget is therefore **Dockview plus React Aria**.
-TanStack Virtual is a focused follow-up refactor. XYFlow and `window-vibrancy`
-are gated by new contracts rather than installed speculatively.
+This Dockview-first recommendation was not adopted. Implemented Tab management
+keeps Prisena's reducer and Split Tree as the durable model and uses dnd-kit
+only for transient pointer drag mechanics. React Aria, TanStack
+Virtual, XYFlow, and `window-vibrancy` remain unevaluated or deferred for their
+separate use cases.
 
-## Decision matrix
+## Original decision matrix — superseded
 
 | Area | Candidate and current evidence | Fit for Prisena | Decision |
 | --- | --- | --- | --- |
@@ -45,7 +57,7 @@ are gated by new contracts rather than installed speculatively.
 | macOS window material | **Tauri 2 built-in window effects** expose semantic macOS materials including `Sidebar`, `HeaderView`, `UnderWindowBackground`, and `UnderPageBackground`; setting an effect requires a transparent window. [Tauri effect enum](https://docs.rs/tauri/latest/tauri/window/enum.Effect.html), [`Window::set_effects`](https://docs.rs/tauri/latest/tauri/window/struct.Window.html#method.set_effects) | This is a real platform window effect, unlike CSS `backdrop-filter`, but it applies at the native window/view layer; React tabs, buttons, and panels remain HTML. One WebView does not automatically become a hierarchy of native AppKit sidebars and toolbars. | **Use only for restrained structural material** after a native smoke test. Keep evidence surfaces opaque. |
 | macOS Liquid Glass | **`window-vibrancy` 0.8.0**, dual Apache-2.0/MIT, released July 2026 by `tauri-apps`. On macOS 26+ it exposes `apply_liquid_glass`, backed by AppKit `NSGlassEffectView`, with radius, tint, opacity, and optional WebView-content reparenting. Its Tauri setup documents a transparent window and `macOSPrivateApi: true`. [crate documentation](https://docs.rs/crate/window-vibrancy/latest), [implementation](https://docs.rs/window-vibrancy/latest/src/window_vibrancy/lib.rs.html#260-280), [Apple `NSGlassEffectView`](https://developer.apple.com/documentation/appkit/nsglasseffectview) | This is real native Liquid Glass, not a CSS imitation. It is still not a native React component library, and wrapping/reparenting the WKWebView is a cross-stack lifecycle decision. Apple recommends using glass for top-level controls and warns that making content such as a table glass muddies hierarchy. [Apple guidance](https://developer.apple.com/videos/play/wwdc2025/219/) | **Prototype behind a macOS/version guard; do not make it a base dependency yet.** Require security, packaging, resize, focus, light/dark, Reduce Transparency, and minimum-window QA. |
 
-## Minimal landing points in the current code
+## Original landing points — not adopted
 
 ### 1. Keep business state outside Dockview
 
@@ -113,7 +125,7 @@ Compare the built-in semantic window effect with `window-vibrancy` 0.8 on
 macOS 26 and 27. Reject the experiment if it requires broadening capabilities,
 breaks WebView focus/drag/resize, or cannot honor system accessibility settings.
 
-## Acceptance test for choosing Dockview over FlexLayout
+## Historical acceptance test for choosing Dockview over FlexLayout
 
 A one-screen spike is enough to make the final choice. It should prove all of
 the following in both 1440×920 and 1080×700, light and dark:

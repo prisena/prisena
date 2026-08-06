@@ -128,8 +128,8 @@ CI workflow. Do not claim those quality gates have run. Use
 [Local Prototype Acceptance](docs/LOCAL_PROTOTYPE_ACCEPTANCE.md) to distinguish
 automated checks from the required manual Tauri GUI smoke.
 
-The current repeatable gate passes with a frontend build, 151 frontend tests and
-945 assertions, Rust formatting, 27 Rust tests, and Clippy warnings denied.
+The current repeatable gate passes with a frontend build, 176 frontend tests and
+1,073 assertions, Rust formatting, 27 Rust tests, and Clippy warnings denied.
 Controlled Browser Mock checks cover the implemented Session interactions at
 both required sizes and themes without console warnings or errors. Native Tauri
 compilation and startup also pass, but real native file selection and the full

@@ -9,6 +9,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { useI18n } from "../../i18n";
+import { clamp } from "../../shared/math";
 import {
   CollapsiblePanelHeader,
   usePanelDisclosure,
@@ -21,6 +22,7 @@ import type {
   PlanProjectionNode,
 } from "../../types";
 import { PlanMapView } from "./PlanMapView";
+import { PlanEvidenceBadge } from "./PlanEvidenceBadge";
 import { PlanNodeInspector } from "./PlanNodeInspector";
 import { PlanRawView } from "./PlanRawView";
 import { operatorProjection } from "./planModel";
@@ -152,10 +154,9 @@ export function PlanComparePane({
         actionsClassName="plan-phase-pair__header-actions"
         actions={(
           <>
-          <span className={`plan-evidence-badge ${evidence.origin === "browserMock" ? "plan-evidence-badge--mock" : "plan-evidence-badge--native"}`}>
-            <i />
+          <PlanEvidenceBadge provenance={evidence.origin === "browserMock" ? "mock" : "native"}>
             {evidence.origin === "browserMock" ? t("plan.browserMock") : t("plan.nativeEvidence")}
-          </span>
+          </PlanEvidenceBadge>
           <button type="button" className="plan-phase-pair__close" onClick={onClose}>{t("plan.phasePairClose")}</button>
           </>
         )}
@@ -335,8 +336,8 @@ function PhasePairOverview({
       </div>
       <div className="plan-phase-overview__footer">
         <div>
-          <span className="plan-evidence-badge plan-evidence-badge--authoritative"><i />{t("plan.rawAuthoritative")}</span>
-          <span className="plan-evidence-badge plan-evidence-badge--derived"><i />{t("plan.derivedProjection")}</span>
+          <PlanEvidenceBadge provenance="authoritative">{t("plan.rawAuthoritative")}</PlanEvidenceBadge>
+          <PlanEvidenceBadge provenance="derived">{t("plan.derivedProjection")}</PlanEvidenceBadge>
         </div>
         <button type="button" className="primary-button" onClick={onOpen}>{t("plan.phasePairOpen")}</button>
       </div>
@@ -541,9 +542,9 @@ function PhasePairArtifactPanel({
             <option key={item.artifactId} value={item.artifactId} disabled={item.artifactId === otherArtifactId}>{item.phase.nativeName}</option>
           ))}
         </select>
-        <span className={`plan-evidence-badge plan-evidence-badge--${evidenceState.provenance} plan-evidence-badge--${evidenceState.completeness}`}>
-          <i />{evidenceStateLabel}
-        </span>
+        <PlanEvidenceBadge provenance={evidenceState.provenance} completeness={evidenceState.completeness}>
+          {evidenceStateLabel}
+        </PlanEvidenceBadge>
         <span className="plan-phase-pair__binding">{formatBinding(artifact, t)}</span>
         {warningCount > 0 && <span className="plan-phase-pair__warning-count" title={[...artifact.warnings, ...(projection?.warnings ?? [])].join("\n")}>{t("plan.phasePairWarnings", { count: warningCount })}</span>}
       </label>
@@ -658,10 +659,10 @@ export function PhasePairNodeEvidence({
             : t("plan.phasePairNoSelection")}
         </span>
         <span className="plan-phase-pair__evidence-badges">
-          <span className="plan-evidence-badge plan-evidence-badge--derived"><i />{t("plan.derivedProjection")}</span>
-          <span className={`plan-evidence-badge ${projection.completeness === "complete" ? "plan-evidence-badge--complete" : "plan-evidence-badge--truncated"}`}>
-            <i />{projection.completeness === "complete" ? t("plan.complete") : t("plan.truncated")}
-          </span>
+          <PlanEvidenceBadge provenance="derived">{t("plan.derivedProjection")}</PlanEvidenceBadge>
+          <PlanEvidenceBadge completeness={projection.completeness}>
+            {projection.completeness === "complete" ? t("plan.complete") : t("plan.truncated")}
+          </PlanEvidenceBadge>
         </span>
         <span className="plan-phase-pair__evidence-chevron" aria-hidden="true">›</span>
       </summary>
@@ -819,8 +820,4 @@ function formatBinding(
   return artifact.executionBinding === "sameExecutionInstance"
     ? t("plan.sameExecutionInstance")
     : t("plan.planOnly");
-}
-
-function clamp(value: number, minimum: number, maximum: number) {
-  return Math.min(maximum, Math.max(minimum, value));
 }

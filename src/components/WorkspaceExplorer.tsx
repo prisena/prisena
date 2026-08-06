@@ -259,13 +259,13 @@ function WorkspaceRootSection({
   const { t } = useI18n();
 
   useEffect(() => {
-    if (expanded && root.entries.status === "idle") {
+    if (expanded && !root.removing && root.entries.status === "idle") {
       void onLoadEntries(root.rootId);
     }
-  }, [expanded, onLoadEntries, root.entries.status, root.rootId]);
+  }, [expanded, onLoadEntries, root.entries.status, root.removing, root.rootId]);
 
   return (
-    <section className="workspace-explorer-root" aria-busy={root.entries.status === "loading"}>
+    <section className="workspace-explorer-root" aria-busy={root.entries.status === "loading" || root.removing}>
       <header>
         <button
           type="button"
@@ -287,7 +287,7 @@ function WorkspaceRootSection({
             type="button"
             aria-label={t("explorer.refreshRoot", { name: root.displayName })}
             title={t("explorer.refreshRoot", { name: root.displayName })}
-            disabled={root.entries.status === "loading"}
+            disabled={root.entries.status === "loading" || root.removing}
             onClick={onRefresh}
           >
             <ExplorerIcon name="refresh" />
@@ -296,6 +296,7 @@ function WorkspaceRootSection({
             type="button"
             aria-label={t("explorer.removeRoot", { name: root.displayName })}
             title={t("explorer.removeRootHelp")}
+            disabled={root.removing}
             onClick={onRemove}
           >
             <ExplorerIcon name="close" />
@@ -308,7 +309,7 @@ function WorkspaceRootSection({
             rootId={root.rootId}
             entries={root.entries.items}
             expandedDirectories={expandedDirectories}
-            opening={opening}
+            opening={opening || root.removing}
             onToggleDirectory={onToggleDirectory}
             onLoadEntries={onLoadEntries}
             onActivate={onActivate}

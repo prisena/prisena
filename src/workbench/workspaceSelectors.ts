@@ -1,0 +1,433 @@
+import type {
+  ColumnChunk,
+  InspectionRoute,
+  InspectionSessionBinding,
+  InspectionSessionReference,
+  InspectionTabBinding,
+  InspectorActions,
+  InspectorData,
+  InspectorUiState,
+  PaneId,
+  SectionKey,
+  WorkspaceEntryBinding,
+  WorkspaceEntryCollectionBinding,
+  WorkspacePaneBinding,
+  WorkspaceRootBinding,
+} from "../types";
+import { getLeafPaneIds } from "./layoutTree";
+import {
+  createEmptyWorkspaceEntryCollection,
+  workspaceCollectionKey,
+  type InspectionSessionState,
+  type InspectionSessionBusy,
+  type InspectionTabState,
+  type InspectorPaneState,
+  type InspectorWorkspaceState,
+  type SessionOpenPlacement,
+  type WorkspaceRootState,
+} from "./workspaceState";
+
+export interface ProjectedInspectionSession {
+  tab: InspectionTabBinding;
+  route: InspectionRoute;
+  data: InspectorData;
+  ui: InspectorUiState;
+}
+
+export interface ProjectedWorkspacePane {
+  id: PaneId;
+  tabs: InspectionTabBinding[];
+  activeTabId: string | null;
+  activeSession: ProjectedInspectionSession | null;
+}
+
+export function resolveWorkspaceEntryPlacement(
+  state: InspectorWorkspaceState,
+  preferredPaneId: PaneId,
+  openToSide: boolean,
+): { targetPaneId: PaneId; placement: SessionOpenPlacement } {
+  const targetPaneId = state.panes[preferredPaneId]
+    ? preferredPaneId
+    : getLeafPaneIds(state.layout)[0];
+  const placement = openToSide
+    && (state.panes[targetPaneId]?.tabIds.length ?? 0) > 0
+    ? { kind: "other-column" as const, originPaneId: targetPaneId }
+    : { kind: "pane" as const, paneId: targetPaneId };
+  return { targetPaneId, placement };
+}
+
+export function getWorkspaceRootState(
+  state: InspectorWorkspaceState,
+  rootId: string,
+): WorkspaceRootState | null {
+  return state.workspaceRoots[rootId] ?? null;
+}
+
+export function projectWorkspaceRootBindings(
+  state: InspectorWorkspaceState,
+): WorkspaceRootBinding[] {
+  return state.workspaceRootOrder
+    .map((rootId) => state.workspaceRoots[rootId])
+    .filter((root): root is WorkspaceRootState => Boolean(root))
+    .map((root) => ({
+      ...root.root,
+      removing: root.removalRequestId !== null,
+      entries: projectWorkspaceEntryCollection(root, undefined, new Set()),
+    }));
+}
+
+/**
+ * Chooses an exact-revision Session without relying on native result order.
+ * The preferred Pane wins; remaining candidates follow Split/Tab order.
+ */
+export function findWorkspaceActivationSession(
+  state: InspectorWorkspaceState,
+  sessionIds: readonly string[],
+  sourceRevision: string,
+  preferredPaneId: PaneId,
+  excludedSessionIds: ReadonlySet<string> = EMPTY_SESSION_ID_SET,
+): { paneId: PaneId; tabId: string; sessionId: string } | null {
+  const candidates = new Set(
+    sessionIds.filter((sessionId) => !excludedSessionIds.has(sessionId)),
+  );
+  const paneOrder = getLeafPaneIds(state.layout);
+  const orderedPaneIds = state.panes[preferredPaneId]
+    ? [preferredPaneId, ...paneOrder.filter((paneId) => paneId !== preferredPaneId)]
+    : paneOrder;
+  for (const paneId of orderedPaneIds) {
+    const pane = state.panes[paneId];
+    if (!pane) continue;
+    if (paneId === preferredPaneId && pane.activeTabId) {
+      const activeTab = state.tabs[pane.activeTabId];
+      const activeSession = activeTab
+        ? state.sessions[activeTab.sessionId]
+        : undefined;
+      if (
+        activeTab
+        && activeTab.kind === "file"
+        && candidates.has(activeTab.sessionId)
+        && activeSession?.overview.sourceRevision === sourceRevision
+        && activeSession.closeRequest === null
+      ) {
+        return { paneId, tabId: activeTab.id, sessionId: activeTab.sessionId };
+      }
+    }
+    for (const tabId of pane.tabIds) {
+      const tab = state.tabs[tabId];
+      if (!tab) continue;
+      const session = state.sessions[tab.sessionId];
+      if (
+        tab.kind === "file"
+        && candidates.has(tab.sessionId)
+        && session?.overview.sourceRevision === sourceRevision
+        && session.closeRequest === null
+      ) {
+        return { paneId, tabId, sessionId: tab.sessionId };
+      }
+    }
+  }
+  return null;
+}
+
+export function getSessionState(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+): InspectionSessionState | null {
+  return state.sessions[sessionId] ?? null;
+}
+
+export function getPaneState(
+  state: InspectorWorkspaceState,
+  paneId: PaneId,
+): InspectorPaneState | null {
+  return state.panes[paneId] ?? null;
+}
+
+export function getTabState(
+  state: InspectorWorkspaceState,
+  tabId: string,
+): InspectionTabState | null {
+  return state.tabs[tabId] ?? null;
+}
+
+export function findTabPaneId(
+  state: InspectorWorkspaceState,
+  tabId: string,
+): PaneId | null {
+  return getLeafPaneIds(state.layout).find(
+    (paneId) => state.panes[paneId]?.tabIds.includes(tabId),
+  ) ?? null;
+}
+
+export function findSessionPaneId(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+): PaneId | null {
+  return getLeafPaneIds(state.layout).find(
+    (paneId) => state.panes[paneId]?.tabIds.some(
+      (tabId) => state.tabs[tabId]?.sessionId === sessionId,
+    ),
+  ) ?? null;
+}
+
+export function sessionTabReferenceCount(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+): number {
+  return Object.values(state.tabs).filter(
+    (tab) => tab.sessionId === sessionId,
+  ).length;
+}
+
+export function getActiveSessionState(
+  state: InspectorWorkspaceState,
+): InspectionSessionState | null {
+  const pane = state.panes[state.activePaneId];
+  const tab = pane?.activeTabId ? state.tabs[pane.activeTabId] : null;
+  return tab ? state.sessions[tab.sessionId] ?? null : null;
+}
+
+export function projectSessionState(
+  state: InspectorWorkspaceState,
+  tabId: string,
+): ProjectedInspectionSession | null {
+  const tab = state.tabs[tabId];
+  const session = tab ? state.sessions[tab.sessionId] : null;
+  if (!tab || !session) return null;
+  const selectedRowGroup = selectedRowGroupFromRoute(tab.route);
+  const selectedColumn = selectedColumnFromRoute(session, tab.route);
+  return {
+    tab: projectInspectionTab(tab, session),
+    route: tab.route,
+    data: {
+      overview: session.overview,
+      rowGroups: session.metadata.rowGroups,
+      rowGroupOffset: session.metadata.rowGroupOffset,
+      rowGroupLimit: session.metadata.rowGroupLimit,
+      rowGroupTotal: session.metadata.rowGroupTotal,
+      columnChunks: session.metadata.columnChunks,
+      pages: session.metadata.pages,
+      preview: tab.kind === "file" ? tab.preview : null,
+      query: tab.kind === "run" ? tab.run : null,
+    },
+    ui: {
+      activeSection: sectionFromRoute(tab.route),
+      selectedRowGroup,
+      selectedColumn,
+      queryDraft: session.queryDraft,
+      busy: inspectionSessionBusy(state, tabId),
+      error: session.error,
+      errorCategory: session.errorCategory,
+    },
+  };
+}
+
+export function projectPaneState(
+  state: InspectorWorkspaceState,
+  paneId: PaneId,
+): ProjectedWorkspacePane | null {
+  const pane = state.panes[paneId];
+  if (!pane) return null;
+  return {
+    id: pane.id,
+    tabs: pane.tabIds.flatMap((tabId) => {
+      const tab = state.tabs[tabId];
+      const session = tab ? state.sessions[tab.sessionId] : null;
+      return tab && session ? [projectInspectionTab(tab, session)] : [];
+    }),
+    activeTabId: pane.activeTabId,
+    activeSession: pane.activeTabId
+      ? projectSessionState(state, pane.activeTabId)
+      : null,
+  };
+}
+
+export function projectWorkspacePanes(
+  state: InspectorWorkspaceState,
+): ProjectedWorkspacePane[] {
+  return getLeafPaneIds(state.layout)
+    .map((paneId) => projectPaneState(state, paneId))
+    .filter((pane): pane is ProjectedWorkspacePane => Boolean(pane));
+}
+
+export function projectWorkspacePaneBindings(
+  state: InspectorWorkspaceState,
+  actionsForTab: (sessionId: string, tabId: string) => InspectorActions,
+): WorkspacePaneBinding[] {
+  return projectWorkspacePanes(state).map((pane) => ({
+    ...pane,
+    activeSession: pane.activeSession
+      ? {
+          ...pane.activeSession,
+          actions: actionsForTab(
+            pane.activeSession.tab.sessionId,
+            pane.activeSession.tab.tabId,
+          ),
+        } satisfies InspectionSessionBinding
+      : null,
+  }));
+}
+
+export function workspaceBusy(
+  state: InspectorWorkspaceState,
+): InspectorUiState["busy"] {
+  if (state.opening) return "opening";
+  if (state.runningSessionId) return "query";
+  const pane = state.panes[state.activePaneId];
+  return pane?.activeTabId
+    ? inspectionSessionBusy(state, pane.activeTabId)
+    : null;
+}
+
+export function inspectionSessionBusy(
+  state: InspectorWorkspaceState,
+  tabId: string,
+): InspectionSessionBusy {
+  const tab = state.tabs[tabId];
+  if (!tab) return null;
+  if (state.runningSessionId === tab.sessionId) return "query";
+  const request = state.sessions[tab.sessionId]?.pendingMetadata;
+  if (request?.kind === "rowGroups") return "row-groups";
+  if (request?.kind === "columnChunks") return "columns";
+  if (request?.kind === "pages") return "pages";
+  return tab.kind === "file" && tab.preview?.loading ? "preview" : null;
+}
+
+export function sessionHasPendingActivity(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+): boolean {
+  if (state.runningSessionId === sessionId) return true;
+  if (
+    state.sessions[sessionId]?.pendingMetadata
+    || state.sessions[sessionId]?.closeRequest
+  ) return true;
+  return Object.values(state.tabs).some(
+    (tab) => tab.sessionId === sessionId
+      && tab.kind === "file"
+      && tab.preview?.loading,
+  );
+}
+
+export function projectInspectionSessionReference(
+  session: InspectionSessionState,
+): InspectionSessionReference {
+  return {
+    sessionId: session.id,
+    sourceName: session.overview.sourceName,
+    sourcePath: session.overview.sourcePath,
+    sourceRevision: session.overview.sourceRevision,
+    fileSize: session.overview.fileSize,
+    modifiedAt: session.overview.modifiedAt,
+    openedAt: session.openedAt,
+    duplicateOrdinal: session.duplicateOrdinal,
+  };
+}
+
+export function projectInspectionTab(
+  tab: InspectionTabState,
+  session: InspectionSessionState,
+): InspectionTabBinding {
+  const reference = projectInspectionSessionReference(session);
+  const hasError = session.error !== null;
+  const closing = session.closeRequest !== null;
+  return tab.kind === "file"
+    ? {
+        ...reference,
+        hasError,
+        closing,
+        tabId: tab.id,
+        kind: "file",
+        route: tab.route,
+      }
+    : {
+        ...reference,
+        hasError,
+        closing,
+        tabId: tab.id,
+        kind: "run",
+        route: tab.route,
+        runId: tab.run.runId,
+      };
+}
+
+function projectWorkspaceEntryCollection(
+  root: WorkspaceRootState,
+  parentEntryId: string | undefined,
+  ancestry: ReadonlySet<string>,
+): WorkspaceEntryCollectionBinding {
+  const collection = root.collections[workspaceCollectionKey(parentEntryId)]
+    ?? createEmptyWorkspaceEntryCollection();
+  return {
+    status: collection.status,
+    items: collection.items.map((entry) => {
+      const entryAncestry = new Set(ancestry);
+      entryAncestry.add(entry.entryId);
+      let children: WorkspaceEntryCollectionBinding | null = null;
+      if (entry.kind === "directory") {
+        children = ancestry.has(entry.entryId)
+          ? {
+              status: "error",
+              items: [],
+              truncated: false,
+              error: "Workspace entry cycle was rejected",
+            }
+          : projectWorkspaceEntryCollection(root, entry.entryId, entryAncestry);
+      }
+      return { ...entry, children } satisfies WorkspaceEntryBinding;
+    }),
+    nextCursor: collection.nextCursor ?? undefined,
+    truncated: collection.truncated,
+    error: collection.error,
+  };
+}
+
+function sectionFromRoute(route: InspectionRoute): SectionKey {
+  if (route.root === "query") return "query";
+  if (route.root === "run") {
+    if (route.page === "results") return "results";
+    if (route.page === "arrow") return "arrow";
+    return "plan";
+  }
+  switch (route.file.page) {
+    case "overview":
+      return "overview";
+    case "schema":
+    case "schema-field":
+      return "schema";
+    case "row-groups":
+    case "row-group":
+      return "row-groups";
+    case "column-chunk":
+    case "page":
+      return "columns";
+  }
+}
+
+function selectedRowGroupFromRoute(route: InspectionRoute): number | null {
+  if (route.root !== "file") return null;
+  if (
+    route.file.page === "row-group"
+    || route.file.page === "column-chunk"
+    || route.file.page === "page"
+  ) {
+    return route.file.rowGroup;
+  }
+  return null;
+}
+
+function selectedColumnFromRoute(
+  session: InspectionSessionState,
+  route: InspectionRoute,
+): ColumnChunk | null {
+  if (
+    route.root !== "file"
+    || (route.file.page !== "column-chunk" && route.file.page !== "page")
+  ) return null;
+  const fileRoute = route.file;
+  return session.metadata.columnChunks[fileRoute.rowGroup]?.items.find(
+    (column) => column.ordinal === fileRoute.column,
+  ) ?? null;
+}
+
+const EMPTY_SESSION_ID_SET: ReadonlySet<string> = new Set();

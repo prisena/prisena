@@ -154,6 +154,7 @@ describe("ParquetDetailInspector", () => {
       queryDraft: "SELECT * FROM data",
       busy: null,
       error: null,
+      errorCategory: null,
     };
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
@@ -190,6 +191,7 @@ function renderInspector(
     queryDraft: "SELECT * FROM data",
     busy: null,
     error: null,
+    errorCategory: null,
   };
   return renderToStaticMarkup(
     <I18nProvider locale="en">

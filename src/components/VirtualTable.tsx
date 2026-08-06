@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -7,8 +8,16 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { clamp } from "../shared/math";
+import { useObservedSize } from "../shared/useObservedSize";
 import { useI18n } from "../i18n";
 import {
+  TABLE_HEIGHT,
+  VIRTUAL_LINES_OVERSCAN,
+  VIRTUAL_TABLE_OVERSCAN,
+} from "./tableGeometry";
+import {
+  nextVirtualRowIndex,
   orderVirtualRows,
   type VirtualHierarchicalSort,
   type VirtualSortDirection,
@@ -49,6 +58,7 @@ interface VirtualTableProps<T> {
   onSelect?(item: T): void;
   emptyLabel?: string;
   ariaLabel: string;
+  /** Restores a remembered position; live virtualization still follows the viewport locally. */
   scrollTop?: number;
   onScrollTopChange?(scrollTop: number): void;
 }
@@ -58,36 +68,44 @@ export function VirtualTable<T>({
   rows,
   rowKey,
   hierarchicalSort,
-  height = 308,
+  height = TABLE_HEIGHT.virtual,
   rowHeight = 32,
   selectedKey,
   onSelect,
   emptyLabel,
   ariaLabel,
-  scrollTop: controlledScrollTop,
+  scrollTop: restoredScrollTop,
   onScrollTopChange,
 }: VirtualTableProps<T>) {
   const { formats, t } = useI18n();
-  const [internalScrollTop, setInternalScrollTop] = useState(0);
+  const [internalScrollTop, setInternalScrollTop] = useState(
+    () => restoredScrollTop ?? 0,
+  );
   const [sort, setSort] = useState<SortState | null>(null);
-  const [focusedRowKey, setFocusedRowKey] = useState<string | number | null>(null);
+  const [activeRowKey, setActiveRowKey] = useState<string | number | null>(
+    () => selectedKey ?? null,
+  );
   const [manualWidths, setManualWidths] = useState<Record<string, number>>({});
+  const tableId = useId().replaceAll(":", "");
+  const tableRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const horizontalRef = useRef<HTMLDivElement>(null);
   const resizeRef = useRef<ResizeGesture | null>(null);
+  const columnContractRef = useRef<VirtualColumnContract[]>([]);
   const fillsContainer = height === "fill";
-  const columnContractKey = columns.map((column) => {
-    const bounds = columnBounds(column);
-    return `${column.key}:${bounds.min}:${bounds.max}:${bounds.initial}:${column.grow ?? 0}:${Boolean(column.sortValue)}`;
-  }).join("|");
-  const viewportHeight = useObservedHeight(
-    viewportRef,
-    fillsContainer,
-    typeof height === "number" ? height : 308,
-  );
-  const availableWidth = useObservedWidth(horizontalRef);
-  const scrollTop = controlledScrollTop ?? internalScrollTop;
+  const viewportHeight = useObservedSize(viewportRef, {
+    enabled: fillsContainer,
+    fallback: {
+      width: 0,
+      height: typeof height === "number" ? height : TABLE_HEIGHT.virtual,
+    },
+  }).height;
+  const availableWidth = useObservedSize(horizontalRef).width;
+  const scrollTop = internalScrollTop;
   useEffect(() => {
+    const nextContract = columns.map(columnContract);
+    if (sameColumnContracts(columnContractRef.current, nextContract)) return;
+    columnContractRef.current = nextContract;
     const byKey = new Map(columns.map((column) => [column.key, column]));
     setManualWidths((current) => {
       const next: Record<string, number> = {};
@@ -106,14 +124,17 @@ export function VirtualTable<T>({
       return changed ? next : current;
     });
     setSort((current) => current && !byKey.get(current.key)?.sortValue ? null : current);
-  }, [columnContractKey]);
+  });
   useLayoutEffect(() => {
-    if (controlledScrollTop === undefined || !viewportRef.current) return;
-    if (viewportRef.current.scrollTop !== controlledScrollTop) {
-      viewportRef.current.scrollTop = controlledScrollTop;
+    if (restoredScrollTop === undefined || !viewportRef.current) return;
+    if (viewportRef.current.scrollTop !== restoredScrollTop) {
+      viewportRef.current.scrollTop = restoredScrollTop;
     }
-  }, [controlledScrollTop]);
-  const overscan = 7;
+    setInternalScrollTop((current) => (
+      current === restoredScrollTop ? current : restoredScrollTop
+    ));
+  }, [restoredScrollTop]);
+  const overscan = VIRTUAL_TABLE_OVERSCAN;
   const start = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
   const visibleCount = Math.ceil(viewportHeight / rowHeight) + overscan * 2;
   const activeSortColumn = sort
@@ -139,17 +160,74 @@ export function VirtualTable<T>({
     [availableWidth, columns, manualWidths],
   );
   const template = widths.items.map((column) => `${column.width}px`).join(" ");
-  const visibleKeys = visible.map(({ row, sourceIndex }) => rowKey(row, sourceIndex));
-  const tabbableRowKey = onSelect
-    ? visibleKeys.find((key) => key === focusedRowKey)
-      ?? visibleKeys.find((key) => key === selectedKey)
-      ?? visibleKeys[0]
+  const activeIndexHintRef = useRef(0);
+  const requestedActiveIndex = activeRowKey === null
+    ? -1
+    : orderedRows.findIndex(({ row, sourceIndex }) => (
+        rowKey(row, sourceIndex) === activeRowKey
+      ));
+  const selectedIndex = selectedKey === null || selectedKey === undefined
+    ? -1
+    : orderedRows.findIndex(({ row, sourceIndex }) => (
+        rowKey(row, sourceIndex) === selectedKey
+      ));
+  const activeIndex = orderedRows.length === 0
+    ? -1
+    : requestedActiveIndex >= 0
+      ? requestedActiveIndex
+      : selectedIndex >= 0
+        ? selectedIndex
+        : clamp(activeIndexHintRef.current, 0, orderedRows.length - 1);
+  const activeEntry = activeIndex >= 0 ? orderedRows[activeIndex] : undefined;
+  const resolvedActiveKey = activeEntry
+    ? rowKey(activeEntry.row, activeEntry.sourceIndex)
+    : null;
+  const activeRowId = activeIndex >= start && activeIndex < end
+    ? `${tableId}-row-${activeIndex}`
     : undefined;
+  activeIndexHintRef.current = Math.max(0, activeIndex);
+
+  useEffect(() => {
+    if (selectedKey === null || selectedKey === undefined) return;
+    setActiveRowKey(selectedKey);
+  }, [selectedKey]);
+
+  useEffect(() => {
+    if (activeRowKey === resolvedActiveKey) return;
+    setActiveRowKey(resolvedActiveKey);
+  }, [activeRowKey, resolvedActiveKey]);
 
   const resetScroll = () => {
     if (viewportRef.current) viewportRef.current.scrollTop = 0;
-    if (controlledScrollTop === undefined) setInternalScrollTop(0);
+    setInternalScrollTop(0);
     onScrollTopChange?.(0);
+  };
+
+  const materializeRow = (index: number) => {
+    const viewport = viewportRef.current;
+    const measuredHeight = viewport?.clientHeight || viewportHeight;
+    const rowTop = index * rowHeight;
+    const rowBottom = rowTop + rowHeight;
+    const nextScrollTop = rowTop < scrollTop
+      ? rowTop
+      : rowBottom > scrollTop + measuredHeight
+        ? Math.max(0, rowBottom - measuredHeight)
+        : scrollTop;
+    if (viewport && viewport.scrollTop !== nextScrollTop) {
+      viewport.scrollTop = nextScrollTop;
+    }
+    if (nextScrollTop !== scrollTop) {
+      setInternalScrollTop(nextScrollTop);
+      onScrollTopChange?.(nextScrollTop);
+    }
+  };
+
+  const activateRow = (index: number) => {
+    const entry = orderedRows[index];
+    if (!entry) return;
+    activeIndexHintRef.current = index;
+    setActiveRowKey(rowKey(entry.row, entry.sourceIndex));
+    materializeRow(index);
   };
 
   const toggleSort = (column: VirtualColumn<T>) => {
@@ -205,10 +283,36 @@ export function VirtualTable<T>({
   return (
     <div
       className={`virtual-table${fillsContainer ? " is-fill" : ""}`}
-      role="table"
+      ref={tableRef}
+      role={onSelect ? "grid" : "table"}
       aria-label={ariaLabel}
       aria-colcount={columns.length}
       aria-rowcount={rows.length + 1}
+      aria-activedescendant={onSelect ? activeRowId : undefined}
+      tabIndex={onSelect ? 0 : undefined}
+      onFocus={(event) => {
+        if (!onSelect || event.target !== event.currentTarget || activeIndex < 0) return;
+        materializeRow(activeIndex);
+      }}
+      onKeyDown={(event) => {
+        if (!onSelect || event.target !== event.currentTarget || activeIndex < 0) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          event.stopPropagation();
+          if (activeEntry) onSelect(activeEntry.row);
+          return;
+        }
+        const nextIndex = nextVirtualRowIndex(
+          activeIndex,
+          event.key,
+          orderedRows.length,
+          Math.max(1, Math.floor(viewportHeight / rowHeight)),
+        );
+        if (nextIndex === null) return;
+        event.preventDefault();
+        event.stopPropagation();
+        activateRow(nextIndex);
+      }}
     >
       <div className="virtual-table__horizontal" ref={horizontalRef}>
         <div
@@ -294,7 +398,7 @@ export function VirtualTable<T>({
             style={{ height: fillsContainer ? undefined : height }}
             onScroll={(event) => {
               const next = event.currentTarget.scrollTop;
-              if (controlledScrollTop === undefined) setInternalScrollTop(next);
+              setInternalScrollTop(next);
               onScrollTopChange?.(next);
             }}
           >
@@ -307,28 +411,19 @@ export function VirtualTable<T>({
                   const key = rowKey(row, sourceIndex);
                   return (
                     <div
-                      className={`virtual-table__row ${selectedKey === key ? "is-selected" : ""}`}
+                      id={`${tableId}-row-${index}`}
+                      className={`virtual-table__row ${selectedKey === key ? "is-selected" : ""} ${resolvedActiveKey === key ? "is-focused" : ""}`}
                       role="row"
                       aria-rowindex={index + 2}
                       aria-selected={selectedKey !== undefined && selectedKey !== null
                         ? selectedKey === key
                         : undefined}
-                      tabIndex={onSelect ? (key === tabbableRowKey ? 0 : -1) : undefined}
                       key={key}
-                      onFocus={(event) => {
-                        if (event.target === event.currentTarget) setFocusedRowKey(key);
-                      }}
                       onClick={(event) => {
                         if (!onSelect || isInteractiveDescendant(event.currentTarget, event.target)) return;
-                        setFocusedRowKey(key);
+                        activateRow(index);
                         onSelect(row);
-                      }}
-                      onKeyDown={(event) => {
-                        if (!onSelect || event.target !== event.currentTarget || event.repeat) return;
-                        if (event.key !== "Enter" && event.key !== " ") return;
-                        event.preventDefault();
-                        event.stopPropagation();
-                        onSelect(row);
+                        tableRef.current?.focus({ preventScroll: true });
                       }}
                       style={{
                         gridTemplateColumns: template,
@@ -339,7 +434,7 @@ export function VirtualTable<T>({
                       {columns.map((column) => (
                         <div
                           className={`virtual-table__cell ${column.align === "end" ? "is-number" : ""}`}
-                          role="cell"
+                          role={onSelect ? "gridcell" : "cell"}
                           key={column.key}
                         >
                           {column.render(row, sourceIndex)}
@@ -388,6 +483,42 @@ interface ResizeGesture {
 const DEFAULT_MIN_COLUMN_WIDTH = 56;
 const DEFAULT_MAX_COLUMN_WIDTH = 640;
 const DEFAULT_COLUMN_WIDTH = 140;
+
+interface VirtualColumnContract {
+  key: string;
+  minimum: number;
+  maximum: number;
+  initial: number;
+  grow: number;
+  sortable: boolean;
+}
+
+function columnContract<T>(column: VirtualColumn<T>): VirtualColumnContract {
+  const bounds = columnBounds(column);
+  return {
+    key: column.key,
+    minimum: bounds.min,
+    maximum: bounds.max,
+    initial: bounds.initial,
+    grow: column.grow ?? 0,
+    sortable: Boolean(column.sortValue),
+  };
+}
+
+function sameColumnContracts(
+  left: readonly VirtualColumnContract[],
+  right: readonly VirtualColumnContract[],
+): boolean {
+  return left.length === right.length && left.every((column, index) => {
+    const candidate = right[index];
+    return column.key === candidate.key
+      && column.minimum === candidate.minimum
+      && column.maximum === candidate.maximum
+      && column.initial === candidate.initial
+      && column.grow === candidate.grow
+      && column.sortable === candidate.sortable;
+  });
+}
 
 function isInteractiveDescendant(currentTarget: HTMLElement, target: EventTarget) {
   if (target === currentTarget) return false;
@@ -452,10 +583,6 @@ function resolveColumnWidths<T>(
   };
 }
 
-function clamp(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value));
-}
-
 interface VirtualLinesProps {
   text: string;
   ariaLabel: string;
@@ -463,18 +590,26 @@ interface VirtualLinesProps {
   rowHeight?: number;
 }
 
-export function VirtualLines({ text, ariaLabel, height = 310, rowHeight = 24 }: VirtualLinesProps) {
+export function VirtualLines({ text, ariaLabel, height = TABLE_HEIGHT.rawLines, rowHeight = 24 }: VirtualLinesProps) {
   const lines = useMemo(() => text.split("\n"), [text]);
   const [scrollTop, setScrollTop] = useState(0);
   const viewportRef = useRef<HTMLDivElement>(null);
   const fillsContainer = height === "fill";
-  const viewportHeight = useObservedHeight(
-    viewportRef,
-    fillsContainer,
-    typeof height === "number" ? height : 310,
+  const viewportHeight = useObservedSize(viewportRef, {
+    enabled: fillsContainer,
+    fallback: {
+      width: 0,
+      height: typeof height === "number" ? height : TABLE_HEIGHT.rawLines,
+    },
+  }).height;
+  const start = Math.max(
+    0,
+    Math.floor(scrollTop / rowHeight) - VIRTUAL_LINES_OVERSCAN,
   );
-  const start = Math.max(0, Math.floor(scrollTop / rowHeight) - 8);
-  const end = Math.min(lines.length, start + Math.ceil(viewportHeight / rowHeight) + 16);
+  const end = Math.min(
+    lines.length,
+    start + Math.ceil(viewportHeight / rowHeight) + VIRTUAL_LINES_OVERSCAN * 2,
+  );
 
   return (
     <div
@@ -512,48 +647,4 @@ export function VirtualLines({ text, ariaLabel, height = 310, rowHeight = 24 }: 
       </div>
     </div>
   );
-}
-
-function useObservedHeight(
-  ref: { current: HTMLDivElement | null },
-  enabled: boolean,
-  fallback: number,
-) {
-  const [height, setHeight] = useState(fallback);
-
-  useLayoutEffect(() => {
-    if (!enabled || !ref.current) return;
-    const element = ref.current;
-    const update = () => {
-      const next = Math.max(1, Math.round(element.clientHeight));
-      setHeight((current) => current === next ? current : next);
-    };
-    update();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(update);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [enabled, ref]);
-
-  return enabled ? height : fallback;
-}
-
-function useObservedWidth(ref: { current: HTMLDivElement | null }) {
-  const [width, setWidth] = useState(0);
-
-  useLayoutEffect(() => {
-    if (!ref.current) return;
-    const element = ref.current;
-    const update = () => {
-      const next = Math.max(0, Math.round(element.clientWidth));
-      setWidth((current) => current === next ? current : next);
-    };
-    update();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(update);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-
-  return width;
 }

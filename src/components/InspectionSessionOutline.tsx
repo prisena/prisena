@@ -6,6 +6,7 @@ import type {
   ParquetPage,
   SchemaField,
 } from "../types";
+import { findSchemaTrace } from "../workbench/schemaTrace";
 
 export interface InspectionSessionOutlineLabels {
   ariaLabel: string;
@@ -13,7 +14,7 @@ export interface InspectionSessionOutlineLabels {
   schema: string;
   rowGroups: string;
   query: string;
-  latestRun: string;
+  run: string;
   runSummary: string;
   plans: string;
   results: string;
@@ -33,7 +34,7 @@ export interface InspectionSessionOutlineProps {
 }
 
 /**
- * Projects only structural routes supported by the implemented Session model.
+ * Projects only structural routes supported by the implemented File/Run Tab model.
  * The Outline owns neither navigation state nor inspection evidence.
  */
 export function InspectionSessionOutline({
@@ -65,114 +66,114 @@ export function InspectionSessionOutline({
       }}
     >
       <ul className="inspection-session-outline__list">
-        <li className="inspection-session-outline__branch">
-          <RouteButton
-            currentRoute={route}
-            route={{ root: "file", file: { page: "overview" } }}
-            label={labels.fileOverview}
-            onNavigate={onNavigate}
-          />
-          <ul className="inspection-session-outline__list">
+        {session.tab.kind === "file" && (
+          <>
             <li className="inspection-session-outline__branch">
               <RouteButton
                 currentRoute={route}
-                route={{ root: "file", file: { page: "schema" } }}
-                label={labels.schema}
+                route={{ root: "file", file: { page: "overview" } }}
+                label={labels.fileOverview}
                 onNavigate={onNavigate}
               />
-              {schemaTrace.length > 0
-                ? renderSchemaTrace(schemaTrace, 0, route, onNavigate)
-                : null}
+              <ul className="inspection-session-outline__list">
+                <li className="inspection-session-outline__branch">
+                  <RouteButton
+                    currentRoute={route}
+                    route={{ root: "file", file: { page: "schema" } }}
+                    label={labels.schema}
+                    onNavigate={onNavigate}
+                  />
+                  {schemaTrace.length > 0
+                    ? renderSchemaTrace(schemaTrace, 0, route, onNavigate)
+                    : null}
+                </li>
+                <li className="inspection-session-outline__branch">
+                  <RouteButton
+                    currentRoute={route}
+                    route={{ root: "file", file: { page: "row-groups" } }}
+                    label={labels.rowGroups}
+                    onNavigate={onNavigate}
+                  />
+                  {rowGroup !== null ? (
+                    <ul className="inspection-session-outline__list">
+                      <li className="inspection-session-outline__branch">
+                        <RouteButton
+                          currentRoute={route}
+                          route={{
+                            root: "file",
+                            file: { page: "row-group", rowGroup },
+                          }}
+                          label={labels.rowGroup(rowGroup)}
+                          onNavigate={onNavigate}
+                        />
+                        {route.root === "file"
+                          && (
+                            route.file.page === "column-chunk"
+                            || route.file.page === "page"
+                          ) ? (
+                            <ul className="inspection-session-outline__list">
+                              <li className="inspection-session-outline__branch">
+                                <RouteButton
+                                  currentRoute={route}
+                                  route={{
+                                    root: "file",
+                                    file: {
+                                      page: "column-chunk",
+                                      rowGroup,
+                                      column: route.file.column,
+                                    },
+                                  }}
+                                  label={column?.path
+                                    ?? labels.columnChunk(route.file.column)}
+                                  onNavigate={onNavigate}
+                                />
+                                {route.file.page === "page" ? (
+                                  <ul className="inspection-session-outline__list">
+                                    <li>
+                                      <RouteButton
+                                        currentRoute={route}
+                                        route={{
+                                          root: "file",
+                                          file: {
+                                            page: "page",
+                                            rowGroup,
+                                            column: route.file.column,
+                                            parquetPage: route.file.parquetPage,
+                                          },
+                                        }}
+                                        label={labels.page(
+                                          route.file.parquetPage,
+                                          parquetPage?.kind,
+                                        )}
+                                        onNavigate={onNavigate}
+                                      />
+                                    </li>
+                                  </ul>
+                                ) : null}
+                              </li>
+                            </ul>
+                          ) : null}
+                      </li>
+                    </ul>
+                  ) : null}
+                </li>
+              </ul>
             </li>
-            <li className="inspection-session-outline__branch">
+            <li>
               <RouteButton
                 currentRoute={route}
-                route={{ root: "file", file: { page: "row-groups" } }}
-                label={labels.rowGroups}
+                route={{ root: "query" }}
+                label={labels.query}
                 onNavigate={onNavigate}
               />
-              {rowGroup !== null ? (
-                <ul className="inspection-session-outline__list">
-                  <li className="inspection-session-outline__branch">
-                    <RouteButton
-                      currentRoute={route}
-                      route={{
-                        root: "file",
-                        file: { page: "row-group", rowGroup },
-                      }}
-                      label={labels.rowGroup(rowGroup)}
-                      onNavigate={onNavigate}
-                    />
-                    {route.root === "file"
-                      && (
-                        route.file.page === "column-chunk"
-                        || route.file.page === "page"
-                      ) ? (
-                        <ul className="inspection-session-outline__list">
-                          <li className="inspection-session-outline__branch">
-                            <RouteButton
-                              currentRoute={route}
-                              route={{
-                                root: "file",
-                                file: {
-                                  page: "column-chunk",
-                                  rowGroup,
-                                  column: route.file.column,
-                                },
-                              }}
-                              label={column?.path
-                                ?? labels.columnChunk(route.file.column)}
-                              onNavigate={onNavigate}
-                            />
-                            {route.file.page === "page" ? (
-                              <ul className="inspection-session-outline__list">
-                                <li>
-                                  <RouteButton
-                                    currentRoute={route}
-                                    route={{
-                                      root: "file",
-                                      file: {
-                                        page: "page",
-                                        rowGroup,
-                                        column: route.file.column,
-                                        parquetPage: route.file.parquetPage,
-                                      },
-                                    }}
-                                    label={labels.page(
-                                      route.file.parquetPage,
-                                      parquetPage?.kind,
-                                    )}
-                                    onNavigate={onNavigate}
-                                  />
-                                </li>
-                              </ul>
-                            ) : null}
-                          </li>
-                        </ul>
-                      ) : null}
-                  </li>
-                </ul>
-              ) : null}
             </li>
-          </ul>
-        </li>
-        <li>
-          <RouteButton
-            currentRoute={route}
-            route={{ root: "query" }}
-            label={labels.query}
-            onNavigate={onNavigate}
-          />
-        </li>
-        <li className="inspection-session-outline__branch">
-          <span
-            className="inspection-session-outline__group-label"
-            data-available={session.data.query ? "true" : "false"}
-            aria-disabled={session.data.query ? undefined : true}
-          >
-            {labels.latestRun}
-          </span>
-          {session.data.query ? (
+          </>
+        )}
+        {session.tab.kind === "run" && (
+          <li className="inspection-session-outline__branch">
+            <span className="inspection-session-outline__group-label">
+              {labels.run}
+            </span>
             <ul className="inspection-session-outline__list">
               <li>
                 <RouteButton
@@ -207,8 +208,8 @@ export function InspectionSessionOutline({
                 />
               </li>
             </ul>
-          ) : null}
-        </li>
+          </li>
+        )}
       </ul>
     </nav>
   );
@@ -270,18 +271,6 @@ function currentSchemaTrace(session: InspectionSessionBinding): SchemaField[] {
   if (route.root !== "file" || route.file.page !== "schema-field") return [];
   return findSchemaTrace(session.data.overview?.schema ?? [], route.file.fieldId)
     ?? [];
-}
-
-function findSchemaTrace(
-  fields: SchemaField[],
-  fieldId: string,
-): SchemaField[] | null {
-  for (const field of fields) {
-    if (field.id === fieldId) return [field];
-    const childTrace = findSchemaTrace(field.children ?? [], fieldId);
-    if (childTrace) return [field, ...childTrace];
-  }
-  return null;
 }
 
 function currentRowGroup(route: InspectionRoute): number | null {

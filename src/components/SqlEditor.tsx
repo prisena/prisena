@@ -1,9 +1,12 @@
 import {
+  Suspense,
   useMemo,
   useRef,
   type HTMLAttributes,
   type UIEvent,
 } from "react";
+import type { SchemaField } from "../types";
+import { LazyCodeMirrorEditor } from "./sql-editor/LazyCodeMirrorEditor";
 
 export type SqlTokenKind =
   | "comment"
@@ -220,6 +223,82 @@ export function tokenizeSql(source: string): SqlToken[] {
 }
 
 export function SqlEditor({
+  documentId,
+  value,
+  ariaLabel,
+  completionFields,
+  onChange,
+  compact = false,
+}: {
+  documentId: string;
+  value: string;
+  ariaLabel: string;
+  completionFields: readonly string[];
+  onChange(value: string): void;
+  compact?: boolean;
+}) {
+  return (
+    <Suspense
+      fallback={(
+        <SqlEditorLoadingShell
+          value={value}
+          ariaLabel={ariaLabel}
+          compact={compact}
+        />
+      )}
+    >
+      <LazyCodeMirrorEditor
+        documentId={documentId}
+        value={value}
+        ariaLabel={ariaLabel}
+        completionFields={completionFields}
+        compact={compact}
+        onChange={onChange}
+      />
+    </Suspense>
+  );
+}
+
+export function SqlEditorLoadingShell({
+  value,
+  ariaLabel,
+  compact = false,
+}: {
+  value: string;
+  ariaLabel: string;
+  compact?: boolean;
+}) {
+  const lineCount = Math.max(1, value.split("\n").length);
+  return (
+    <div
+      className={`sql-editor sql-editor--codemirror sql-editor--loading${compact ? " is-compact" : ""}`}
+      role="textbox"
+      aria-label={ariaLabel}
+      aria-busy="true"
+      aria-readonly="true"
+    >
+      <div className="sql-editor-loading__gutter" aria-hidden="true">
+        {Array.from({ length: lineCount }, (_, index) => <span key={index}>{index + 1}</span>)}
+      </div>
+      <pre className="sql-editor-loading__content" aria-hidden="true">{value}</pre>
+    </div>
+  );
+}
+
+export function sqlCompletionFields(schema: readonly SchemaField[]): string[] {
+  const fields: string[] = [];
+  const visit = (items: readonly SchemaField[], prefix: string) => {
+    for (const field of items) {
+      const path = prefix ? `${prefix}.${field.name}` : field.name;
+      if (field.children?.length) visit(field.children, path);
+      else fields.push(path);
+    }
+  };
+  visit(schema, "");
+  return fields;
+}
+
+export function SqlEditorFallback({
   value,
   ariaLabel,
   onChange,

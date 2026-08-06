@@ -1,5 +1,9 @@
 # Theme and chrome boundary prototype
 
+> Decision: deferred. The production ThemeProvider and current window chrome
+> remain authoritative. Archive when a chrome ADR selects a direction, or
+> delete it if no chrome redesign milestone is scheduled.
+
 This throwaway, browser-only prototype asks which macOS window chrome boundary
 Prisena should adopt. It uses static mock evidence and does not call Tauri or an
 inspection backend.

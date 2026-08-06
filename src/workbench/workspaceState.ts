@@ -1,0 +1,181 @@
+import type {
+  ColumnChunkPage,
+  FileOverview,
+  FileTabRoute,
+  InspectionRoute,
+  InspectorErrorCategory,
+  InspectorData,
+  PaneId,
+  ParquetPagePage,
+  QueryResult,
+  RowGroup,
+  RunTabRoute,
+  WorkspaceEntry,
+  WorkspaceEntryLoadStatus,
+  WorkspaceRoot,
+  WorkspaceSplitNode,
+} from "../types";
+
+const ROOT_COLLECTION_KEY = "@root";
+
+export interface ScrollPosition {
+  top: number;
+  left: number;
+}
+
+export interface InspectionSessionMetadataState {
+  rowGroups: RowGroup[];
+  rowGroupOffset: number;
+  rowGroupLimit: number;
+  rowGroupTotal: number;
+  /** Retains only the currently reachable bounded Column Chunk page. */
+  columnChunks: Record<number, ColumnChunkPage>;
+  /** Retains only the currently reachable bounded physical Page window. */
+  pages: Record<string, ParquetPagePage>;
+}
+
+export type InspectionSessionBusy =
+  | "row-groups"
+  | "columns"
+  | "pages"
+  | "preview"
+  | "query"
+  | null;
+
+export type InspectionMetadataRequest =
+  | {
+      kind: "rowGroups";
+      requestId: string;
+      offset: number;
+      limit: number;
+    }
+  | {
+      kind: "columnChunks";
+      requestId: string;
+      rowGroup: number;
+      offset: number;
+      limit: number;
+    }
+  | {
+      kind: "pages";
+      requestId: string;
+      route: InspectionRoute;
+      rowGroup: number;
+      column: number;
+      offset: number;
+      limit: number;
+    };
+
+export interface InspectionSessionState {
+  id: string;
+  overview: FileOverview;
+  metadata: InspectionSessionMetadataState;
+  queryDraft: string;
+  latestRun: QueryResult | null;
+  /** Sole admission and completion authority for Session metadata effects. */
+  pendingMetadata: InspectionMetadataRequest | null;
+  /** Retains the final Tab until the matching native close succeeds. */
+  closeRequest: { requestId: string; tabId: string } | null;
+  error: string | null;
+  errorCategory: InspectorErrorCategory | null;
+  openedAt: string;
+  duplicateOrdinal: number;
+  scrollByRoute: Record<string, ScrollPosition>;
+}
+
+interface InspectionTabIdentity {
+  id: string;
+  sessionId: string;
+}
+
+export type InspectionTabState =
+  | (InspectionTabIdentity & {
+      kind: "file";
+      route: FileTabRoute;
+      preview: InspectorData["preview"];
+    })
+  | (InspectionTabIdentity & {
+      kind: "run";
+      route: RunTabRoute;
+      /** Immutable frontend snapshot for this one successful execution. */
+      run: QueryResult;
+      preview: null;
+    });
+
+export interface InspectorPaneState {
+  id: PaneId;
+  tabIds: string[];
+  activeTabId: string | null;
+}
+
+export interface WorkspaceEntryCollectionState {
+  status: WorkspaceEntryLoadStatus;
+  items: WorkspaceEntry[];
+  nextCursor: string | null;
+  truncated: boolean;
+  error: string | null;
+  requestId: string | null;
+  requestedCursor: string | null;
+  generation: number | null;
+}
+
+export interface WorkspaceRootState {
+  root: WorkspaceRoot;
+  removalRequestId: string | null;
+  generation: number | null;
+  collections: Record<string, WorkspaceEntryCollectionState>;
+}
+
+export interface InspectorWorkspaceState {
+  workspaceRoots: Record<string, WorkspaceRootState>;
+  workspaceRootOrder: string[];
+  sessions: Record<string, InspectionSessionState>;
+  tabs: Record<string, InspectionTabState>;
+  panes: Record<PaneId, InspectorPaneState>;
+  layout: WorkspaceSplitNode;
+  activePaneId: PaneId;
+  opening: boolean;
+  runningSessionId: string | null;
+  error: string | null;
+  errorCategory: InspectorErrorCategory | null;
+  /** Monotonic identifiers keep reducer-created layout deterministic. */
+  nextPaneOrdinal: number;
+  nextSplitOrdinal: number;
+  nextTabOrdinal: number;
+}
+
+export interface InspectionSessionSeed {
+  overview: FileOverview;
+  openedAt: string;
+  metadata?: InspectionSessionMetadataState;
+  route?: InspectionRoute;
+  queryDraft?: string;
+  latestRun?: QueryResult | null;
+}
+
+export type SessionOpenPlacement =
+  | "current"
+  | "other-column"
+  | { kind: "pane"; paneId: PaneId }
+  | { kind: "other-column"; originPaneId: PaneId };
+
+export function workspaceCollectionKey(
+  parentEntryId: string | undefined,
+): string {
+  return parentEntryId === undefined
+    ? ROOT_COLLECTION_KEY
+    : `@entry:${parentEntryId}`;
+}
+
+export function createEmptyWorkspaceEntryCollection(): WorkspaceEntryCollectionState {
+  return {
+    status: "idle",
+    items: [],
+    nextCursor: null,
+    truncated: false,
+    error: null,
+    requestId: null,
+    requestedCursor: null,
+    generation: null,
+  };
+}

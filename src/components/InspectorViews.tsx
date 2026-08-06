@@ -8,12 +8,14 @@ import {
   type ReactNode,
 } from "react";
 import { useI18n, type MessageKey } from "../i18n";
+import { pageWindow } from "../shared/paging";
 import type {
   ArrowBatchSummary,
   ColumnChunk,
   FileOverview,
   InspectorActions,
   InspectorData,
+  InspectorErrorCategory,
   InspectorUiState,
   QueryResult,
   RowGroup,
@@ -21,11 +23,25 @@ import type {
   SectionKey,
 } from "../types";
 import { AppearanceMenu } from "./AppearanceMenu";
-export { Panel } from "./Panel";
+import { EvidenceCellValue } from "./EvidenceCellValue";
 import { Panel } from "./Panel";
+import { Pager } from "./Pager";
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+} from "./overlays/DropdownMenu";
+import { compressionRatio } from "./parquet/parquetModel";
 import { PlanPane } from "./plan/PlanPane";
 import { PrisenaMark } from "./PrisenaMark";
-import { SqlEditor } from "./SqlEditor";
+import { DefinitionRows } from "./primitives/DefinitionRows";
+import { DrillLink } from "./primitives/DrillLink";
+import { FolderGlyph } from "./primitives/FolderGlyph";
+import { PlayGlyph } from "./primitives/PlayGlyph";
+import { Spinner } from "./primitives/Spinner";
+import { Tag } from "./primitives/Tag";
+import { SqlEditor, sqlCompletionFields } from "./SqlEditor";
+import { TABLE_HEIGHT } from "./tableGeometry";
 import {
   CompressionRatioIndicator,
   SortingDirectionLabel,
@@ -96,36 +112,30 @@ export function AppChrome({
       </div>
       <div className="app-chrome__actions">
         <AppearanceMenu />
-        <details className={`open-source-menu ${disabled ? "is-disabled" : ""}`}>
-          <summary
-            className="toolbar-button"
-            aria-label={t("app.openSourceMenu")}
-            aria-disabled={disabled}
-            onClick={disabled
-              ? (event) => event.preventDefault()
-              : undefined}
+        <div className={`open-source-menu ${disabled ? "is-disabled" : ""}`}>
+          <DropdownMenu
+            label={t("app.openSourceMenu")}
+            contentClassName="open-source-popover"
+            trigger={(
+              <button
+                type="button"
+                className="toolbar-button"
+                aria-label={t("app.openSourceMenu")}
+                disabled={disabled}
+              >
+                {busy ? <Spinner /> : <FolderGlyph />}
+                {compact ? t("app.open") : t("app.openSource")}
+                <MenuChevronGlyph />
+              </button>
+            )}
           >
-            {busy ? <Spinner /> : <FolderGlyph />}
-            {compact ? t("app.open") : t("app.openSource")}
-            <MenuChevronGlyph />
-          </summary>
-          <div
-            className="open-source-popover"
-            role="menu"
-            aria-label={t("app.openSourceMenu")}
-          >
-            <div className="open-source-popover__heading">
+            <DropdownMenuLabel className="open-source-popover__heading">
               <strong>{t("app.openLocalFile")}</strong>
               <span>{t("app.openLocalFileHint")}</span>
-            </div>
-            <button
-              type="button"
-              role="menuitem"
+            </DropdownMenuLabel>
+            <DropdownMenuItem
               disabled={disabled}
-              onClick={(event) => {
-                event.currentTarget.closest("details")?.removeAttribute("open");
-                onOpen();
-              }}
+              onSelect={onOpen}
             >
               <span className="open-source-popover__format-icon" aria-hidden="true">P</span>
               <span className="open-source-popover__copy">
@@ -135,11 +145,10 @@ export function AppChrome({
               <span className="open-source-popover__state is-available">
                 {t("app.availableNow")}
               </span>
-            </button>
-            <div
+            </DropdownMenuItem>
+            <DropdownMenuItem
               className="open-source-popover__future"
-              role="menuitem"
-              aria-disabled="true"
+              disabled
             >
               <span className="open-source-popover__format-icon is-future" aria-hidden="true">＋</span>
               <span className="open-source-popover__copy">
@@ -147,9 +156,9 @@ export function AppChrome({
                 <small>{t("app.futureAdapters")}</small>
               </span>
               <span className="open-source-popover__state">{t("app.planned")}</span>
-            </div>
-          </div>
-        </details>
+            </DropdownMenuItem>
+          </DropdownMenu>
+        </div>
       </div>
     </header>
   );
@@ -196,9 +205,10 @@ export function SourceHero({
 
 export function OverviewPanel({ overview }: { overview: FileOverview }) {
   const { formats, t } = useI18n();
-  const compression = overview.uncompressedBytes
-    ? overview.uncompressedBytes / Math.max(overview.compressedBytes, 1)
-    : 0;
+  const compression = compressionRatio(
+    overview.uncompressedBytes,
+    overview.compressedBytes,
+  ) ?? 0;
   return (
     <div className="overview-panel">
       <SourceHero overview={overview} onOpen={() => undefined} busy={false} />
@@ -245,9 +255,10 @@ export function OverviewPanel({ overview }: { overview: FileOverview }) {
               [
                 t("overview.compressionRatio"),
                 <CompressionRatioIndicator
-                  ratio={overview.compressedBytes === 0
-                    ? null
-                    : overview.uncompressedBytes / overview.compressedBytes}
+                  ratio={compressionRatio(
+                    overview.uncompressedBytes,
+                    overview.compressedBytes,
+                  )}
                   value={formats.ratio(overview.uncompressedBytes, overview.compressedBytes)}
                 />,
               ],
@@ -279,7 +290,7 @@ interface FlatSchemaField {
 
 export function SchemaTree({
   schema,
-  height = 380,
+  height = TABLE_HEIGHT.schema,
   selectedFieldId,
   onOpenField,
   scrollTop,
@@ -333,16 +344,14 @@ export function SchemaTree({
             </button>
           ) : <span className="disclosure is-leaf">·</span>}
           {onOpenField ? (
-            <button
-              type="button"
-              className="table-drill-link schema-field__open"
+            <DrillLink
+              className="schema-field__open"
               aria-label={t("schema.openField", { path: item.path })}
               onClick={() => onOpenField(item.field, item.path)}
             >
               <span className="field-symbol">{item.hasChildren ? "G" : "F"}</span>
               <span>{item.field.name}</span>
-              <i aria-hidden="true">›</i>
-            </button>
+            </DrillLink>
           ) : (
             <>
               <span className="field-symbol">{item.hasChildren ? "G" : "F"}</span>
@@ -372,6 +381,9 @@ export function SchemaTree({
         rowKey={(item) => item.field.id}
         hierarchicalSort={{ parentKey: (item) => item.parentId }}
         selectedKey={selectedFieldId ?? null}
+        onSelect={onOpenField
+          ? (item) => onOpenField(item.field, item.path)
+          : undefined}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
         height={height}
@@ -406,7 +418,7 @@ export function RowGroupTable({
   data,
   ui,
   actions,
-  height = 354,
+  height = TABLE_HEIGHT.parquetMetadata,
   scrollTop,
   onScrollTopChange,
 }: {
@@ -419,43 +431,40 @@ export function RowGroupTable({
 }) {
   const { formats, t } = useI18n();
   const columns: VirtualColumn<RowGroup>[] = [
-    { key: "ordinal", label: t("rowGroups.ordinal"), width: "92px", minWidth: 78, maxWidth: 140, sortValue: (row) => row.ordinal, accessibilityLabel: t("rowGroups.ordinal"), render: (row) => <button type="button" className="table-drill-link" aria-label={t("rowGroups.open", { rowGroup: row.ordinal })} onClick={() => void actions.selectRowGroup(row.ordinal)}><code>#{row.ordinal}</code><i aria-hidden="true">›</i></button> },
+    { key: "ordinal", label: t("rowGroups.ordinal"), width: "92px", minWidth: 78, maxWidth: 140, sortValue: (row) => row.ordinal, accessibilityLabel: t("rowGroups.ordinal"), render: (row) => <DrillLink aria-label={t("rowGroups.open", { rowGroup: row.ordinal })} onClick={() => void actions.selectRowGroup(row.ordinal)}><code>#{row.ordinal}</code></DrillLink> },
     { key: "rows", label: t("rowGroups.rows"), width: "116px", minWidth: 88, maxWidth: 180, align: "end", sortValue: (row) => row.rows, accessibilityLabel: t("rowGroups.rows"), render: (row) => formats.number(row.rows) },
     { key: "compressed", label: t("rowGroups.compressed"), width: "112px", minWidth: 92, maxWidth: 180, align: "end", sortValue: (row) => row.compressedBytes, accessibilityLabel: t("rowGroups.compressed"), render: (row) => formats.bytes(row.compressedBytes) },
     { key: "uncompressed", label: t("rowGroups.uncompressed"), width: "120px", minWidth: 96, maxWidth: 190, align: "end", sortValue: (row) => row.uncompressedBytes, accessibilityLabel: t("rowGroups.uncompressed"), render: (row) => formats.bytes(row.uncompressedBytes) },
-    { key: "ratio", label: t("rowGroups.ratio"), width: "80px", minWidth: 68, maxWidth: 130, align: "end", sortValue: (row) => row.compressedBytes === 0 ? null : row.uncompressedBytes / row.compressedBytes, accessibilityLabel: t("rowGroups.ratio"), render: (row) => <CompressionRatioIndicator ratio={row.compressedBytes === 0 ? null : row.uncompressedBytes / row.compressedBytes} value={formats.ratio(row.uncompressedBytes, row.compressedBytes)} /> },
+    { key: "ratio", label: t("rowGroups.ratio"), width: "80px", minWidth: 68, maxWidth: 130, align: "end", sortValue: (row) => compressionRatio(row.uncompressedBytes, row.compressedBytes), accessibilityLabel: t("rowGroups.ratio"), render: (row) => <CompressionRatioIndicator ratio={compressionRatio(row.uncompressedBytes, row.compressedBytes)} value={formats.ratio(row.uncompressedBytes, row.compressedBytes)} /> },
     { key: "offset", label: t("rowGroups.fileOffset"), width: "128px", minWidth: 96, maxWidth: 190, align: "end", sortValue: (row) => row.offset, accessibilityLabel: t("rowGroups.fileOffset"), render: (row) => formats.bytes(row.offset) },
     { key: "index", label: t("rowGroups.pageIndexes"), width: "116px", minWidth: 96, maxWidth: 190, sortValue: (row) => row.indexCoverage, accessibilityLabel: t("rowGroups.pageIndexes"), render: (row) => <Coverage value={row.indexCoverage} /> },
     { key: "bloom", label: t("rowGroups.bloom"), width: "104px", minWidth: 88, maxWidth: 180, sortValue: (row) => row.bloomCoverage, accessibilityLabel: t("rowGroups.bloom"), render: (row) => row.bloomCoverage ? <Coverage value={row.bloomCoverage} /> : <span className="muted">{t("overview.notPresent")}</span> },
     { key: "sort", label: t("rowGroups.sorting"), width: "160px", minWidth: 120, maxWidth: 320, grow: 1, sortValue: (row) => row.sortKey, accessibilityLabel: t("rowGroups.sorting"), render: (row) => row.sortKey ? <SortingDirectionLabel value={row.sortKey} /> : "—" },
   ];
-  const first = data.rowGroupTotal === 0 ? 0 : data.rowGroupOffset + 1;
-  const last = Math.min(data.rowGroupOffset + data.rowGroups.length, data.rowGroupTotal);
+  const page = pageWindow({
+    offset: data.rowGroupOffset,
+    limit: data.rowGroupLimit,
+    total: data.rowGroupTotal,
+    itemCount: data.rowGroups.length,
+  });
   return (
     <Panel
       title={t("rowGroups.title")}
-      subtitle={t("rowGroups.pageRange", { first: formats.number(first), last: formats.number(last), total: formats.number(data.rowGroupTotal) })}
+      subtitle={t("rowGroups.pageRange", { first: formats.number(page.first), last: formats.number(page.last), total: formats.number(data.rowGroupTotal) })}
       flush
       surface="metadata"
       className={height === "fill" ? "adaptive-data-panel" : ""}
       actions={
-        <div className="pager">
-          <button
-            aria-label={t("rowGroups.previousPage")}
-            disabled={data.rowGroupOffset === 0 || ui.busy === "row-groups"}
-            onClick={() => void actions.loadRowGroupPage(Math.max(0, data.rowGroupOffset - data.rowGroupLimit))}
-          >
-            ‹
-          </button>
-          <span>{Math.floor(data.rowGroupOffset / data.rowGroupLimit) + 1} / {Math.max(1, Math.ceil(data.rowGroupTotal / data.rowGroupLimit))}</span>
-          <button
-            aria-label={t("rowGroups.nextPage")}
-            disabled={last >= data.rowGroupTotal || ui.busy === "row-groups"}
-            onClick={() => void actions.loadRowGroupPage(data.rowGroupOffset + data.rowGroupLimit)}
-          >
-            ›
-          </button>
-        </div>
+        <Pager
+          offset={data.rowGroupOffset}
+          limit={data.rowGroupLimit}
+          total={data.rowGroupTotal}
+          itemCount={data.rowGroups.length}
+          disabled={ui.busy === "row-groups"}
+          previousLabel={t("rowGroups.previousPage")}
+          nextLabel={t("rowGroups.nextPage")}
+          onPageChange={(offset) => void actions.loadRowGroupPage(offset)}
+        />
       }
     >
       <VirtualTable
@@ -464,6 +473,7 @@ export function RowGroupTable({
         rows={data.rowGroups}
         rowKey={(row) => row.ordinal}
         selectedKey={ui.selectedRowGroup}
+        onSelect={(row) => void actions.selectRowGroup(row.ordinal)}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
         height={height}
@@ -476,7 +486,7 @@ export function ColumnChunkTable({
   data,
   ui,
   actions,
-  height = 354,
+  height = TABLE_HEIGHT.parquetMetadata,
   scrollTop,
   onScrollTopChange,
 }: {
@@ -491,8 +501,14 @@ export function ColumnChunkTable({
   const rowGroup = ui.selectedRowGroup ?? data.rowGroups[0]?.ordinal ?? 0;
   const page = data.columnChunks[rowGroup];
   const rows = page?.items ?? [];
-  const first = !page || page.total === 0 ? 0 : page.offset + 1;
-  const last = page ? Math.min(page.offset + page.items.length, page.total) : 0;
+  const window = page
+    ? pageWindow({
+        offset: page.offset,
+        limit: page.limit,
+        total: page.total,
+        itemCount: page.items.length,
+      })
+    : null;
   const collectionRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const collection = collectionRef.current;
@@ -504,8 +520,8 @@ export function ColumnChunkTable({
       subtitle={page
         ? t("columns.pageRange", {
             rowGroup,
-            first: formats.number(first),
-            last: formats.number(last),
+            first: formats.number(window?.first ?? 0),
+            last: formats.number(window?.last ?? 0),
             total: formats.number(page.total),
           })
         : t("columns.subtitle", { rowGroup, count: "…" })}
@@ -516,23 +532,16 @@ export function ColumnChunkTable({
         <Fragment>
           {ui.busy === "columns" && <span className="loading-label"><Spinner /> {t("columns.readingMetadata")}</span>}
           {page && page.total > page.limit && (
-            <div className="pager">
-              <button
-                aria-label={t("columns.previousPage")}
-                disabled={page.offset === 0 || ui.busy === "columns"}
-                onClick={() => void actions.loadColumnChunkPage(rowGroup, Math.max(0, page.offset - page.limit))}
-              >
-                ‹
-              </button>
-              <span>{Math.floor(page.offset / page.limit) + 1} / {Math.max(1, Math.ceil(page.total / page.limit))}</span>
-              <button
-                aria-label={t("columns.nextPage")}
-                disabled={last >= page.total || ui.busy === "columns"}
-                onClick={() => void actions.loadColumnChunkPage(rowGroup, page.offset + page.limit)}
-              >
-                ›
-              </button>
-            </div>
+            <Pager
+              offset={page.offset}
+              limit={page.limit}
+              total={page.total}
+              itemCount={page.items.length}
+              disabled={ui.busy === "columns"}
+              previousLabel={t("columns.previousPage")}
+              nextLabel={t("columns.nextPage")}
+              onPageChange={(offset) => void actions.loadColumnChunkPage(rowGroup, offset)}
+            />
           )}
         </Fragment>
       }
@@ -586,7 +595,7 @@ function ColumnChunkCards({
             <div><dt>{t("columns.values")}</dt><dd>{formats.number(chunk.values)}</dd></div>
             <div><dt>{t("columns.codec")}</dt><dd><StorageCodecTag codec={chunk.codec} /></dd></div>
             <div><dt>{t("columns.compressed")}</dt><dd>{formats.bytes(chunk.compressedBytes)}</dd></div>
-            <div><dt>{t("columns.ratio")}</dt><dd><CompressionRatioIndicator ratio={chunk.compressedBytes === 0 ? null : chunk.uncompressedBytes / chunk.compressedBytes} value={formats.ratio(chunk.uncompressedBytes, chunk.compressedBytes)} /></dd></div>
+            <div><dt>{t("columns.ratio")}</dt><dd><CompressionRatioIndicator ratio={compressionRatio(chunk.uncompressedBytes, chunk.compressedBytes)} value={formats.ratio(chunk.uncompressedBytes, chunk.compressedBytes)} /></dd></div>
           </dl>
           <div className="column-chunk-card__range"><span>{chunk.min}</span><i>…</i><span>{chunk.max}</span></div>
           <footer>
@@ -618,26 +627,33 @@ function sameColumnChunk(left: ColumnChunk | null, right: ColumnChunk) {
 }
 
 export function QueryEditor({
+  sessionId,
   query,
   sql,
   busy,
   sourceName,
+  schema,
   onSqlChange,
   onRun,
   compact = false,
   error = null,
+  errorCategory = null,
 }: {
+  sessionId: string;
   query: QueryResult | null;
   sql: string;
   busy: boolean;
   sourceName?: string;
+  schema: readonly SchemaField[];
   onSqlChange(sql: string): void;
   onRun(sql: string): Promise<void>;
   compact?: boolean;
   error?: string | null;
+  errorCategory?: InspectorErrorCategory | null;
 }) {
   const { formats, t } = useI18n();
   const sourceLabel = sourceName?.trim() || t("query.currentFile");
+  const completionFields = useMemo(() => sqlCompletionFields(schema), [schema]);
   return (
     <Panel
       title={t("query.title")}
@@ -663,12 +679,22 @@ export function QueryEditor({
         </span>
       </div>
       <SqlEditor
+        documentId={sessionId}
         ariaLabel={t("query.ariaLabel")}
         compact={compact}
         value={sql}
+        completionFields={completionFields}
         onChange={onSqlChange}
       />
-      {error && <div className="query-error" role="alert">{error}</div>}
+      {error && (
+        <div
+          className="query-error"
+          role="alert"
+          data-error-category={errorCategory ?? undefined}
+        >
+          {error}
+        </div>
+      )}
       {query && (
         <div className="run-summary">
           <span className="status-light is-complete" />
@@ -690,7 +716,7 @@ export function QueryEditor({
 
 export function ResultTable({
   query,
-  height = 340,
+  height = TABLE_HEIGHT.queryResults,
 }: {
   query: QueryResult | null;
   height?: ViewportHeight;
@@ -707,7 +733,9 @@ export function ResultTable({
     align: columnIndex > 1 ? "end" : "start",
     sortValue: (row) => row[columnIndex],
     accessibilityLabel: column.name,
-    render: (row) => formatCell(row[columnIndex], formats.number),
+    render: (row) => (
+      <EvidenceCellValue value={row[columnIndex]} formatNumber={formats.number} />
+    ),
   }));
   return (
     <Panel
@@ -729,15 +757,9 @@ export function ResultTable({
   );
 }
 
-function formatCell(value: string | number | boolean | null, formatNumber: (value: number) => string) {
-  if (value === null) return <span className="null-value">NULL</span>;
-  if (typeof value === "number") return formatNumber(value);
-  return String(value);
-}
-
 export function ArrowPanel({
   query,
-  height = 338,
+  height = TABLE_HEIGHT.arrowBatches,
 }: {
   query: QueryResult | null;
   height?: ViewportHeight;
@@ -800,10 +822,12 @@ export function SectionView({
     case "columns": return <ColumnChunkTable data={data} ui={ui} actions={actions} />;
     case "query": return (
       <QueryEditor
+        sessionId={overview.sessionId}
         query={data.query}
         sql={ui.queryDraft}
         busy={ui.busy === "query"}
         sourceName={data.overview?.sourceName}
+        schema={overview.schema}
         onSqlChange={actions.updateQueryDraft}
         onRun={actions.runQuery}
       />
@@ -881,30 +905,6 @@ export function SectionTitle({ title, subtitle }: { title: string; subtitle?: st
   return <div className="section-title"><h3>{title}</h3>{subtitle && <span>{subtitle}</span>}</div>;
 }
 
-export function DefinitionRows({ rows }: { rows: Array<[string, ReactNode]> }) {
-  return (
-    <dl className="definition-rows">
-      {rows.map(([term, value]) => (
-        <Fragment key={term}><dt>{term}</dt><dd>{value}</dd></Fragment>
-      ))}
-    </dl>
-  );
-}
-
-export function Tag({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "positive" | "accent" | "warning" }) {
-  return <span className={`tag tag--${tone}`}>{children}</span>;
-}
-
-export function Segmented({ value, items, onChange }: { value: string; items: Array<[string, string]>; onChange(value: string): void }) {
-  return <div className="segmented">{items.map(([key, label]) => <button key={key} className={value === key ? "is-active" : ""} onClick={() => onChange(key)}>{label}</button>)}</div>;
-}
-
-export function ErrorBanner({ error, onDismiss }: { error: string | null; onDismiss?(): void }) {
-  const { t } = useI18n();
-  if (!error) return null;
-  return <div className="error-banner" role="alert"><WarningGlyph /><span>{error}</span>{onDismiss && <button onClick={onDismiss}>{t("error.dismiss")}</button>}</div>;
-}
-
 function Kpi({ label, value, detail }: { label: string; value: string; detail: string }) {
   return <div className="kpi"><span>{label}</span><strong>{value}</strong><small title={detail}>{detail}</small></div>;
 }
@@ -927,24 +927,12 @@ function UnavailablePanel({ title, message }: { title: string; message: string }
   return <Panel title={title}><div className="unavailable-panel"><span>∅</span><p>{message}</p></div></Panel>;
 }
 
-export function Spinner() {
-  return <span className="spinner" aria-hidden="true" />;
-}
-
-export function FolderGlyph() {
-  return <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.25h5l1.3 1.5h6.7v6.5a1.5 1.5 0 0 1-1.5 1.5H3a1.5 1.5 0 0 1-1.5-1.5v-8Z"/><path d="M1.5 5.75v-2A1.5 1.5 0 0 1 3 2.25h3l1.3 1.5H13a1.5 1.5 0 0 1 1.5 1.5v.5"/></svg>;
-}
-
 function MenuChevronGlyph() {
   return <svg className="menu-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3 3.5-3" /></svg>;
 }
 
 function FileGlyph() {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2.5h8l4 4V21.5H6z"/><path d="M14 2.5v4h4M9 11.5h6M9 15h6M9 18.5h4"/></svg>;
-}
-
-export function PlayGlyph() {
-  return <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 2.8 8 5.2-8 5.2z"/></svg>;
 }
 
 function WarningGlyph() {

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useI18n } from "../../i18n";
+import { TABLE_HEIGHT } from "../tableGeometry";
 import {
   CollapsiblePanelHeader,
   usePanelDisclosure,
@@ -22,6 +23,7 @@ import type {
 import { MetricProfileView } from "./MetricProfileView";
 import { PlanMapView } from "./PlanMapView";
 import { PlanComparePane } from "./PlanComparePane";
+import { PlanEvidenceBadge } from "./PlanEvidenceBadge";
 import { PlanNodeInspector } from "./PlanNodeInspector";
 import { PlanRawView } from "./PlanRawView";
 import {
@@ -35,7 +37,7 @@ import {
 
 export function PlanPane({
   query,
-  height = 420,
+  height = TABLE_HEIGHT.plan,
 }: {
   query: QueryResult | null;
   height?: ViewportHeight;
@@ -199,12 +201,11 @@ function PopulatedPlanPane({
           >
             {t("plan.comparePhases")}
           </button>
-          <span className={`plan-evidence-badge ${query.planEvidence.origin === "browserMock" ? "plan-evidence-badge--mock" : "plan-evidence-badge--native"}`}>
-            <i />
+          <PlanEvidenceBadge provenance={query.planEvidence.origin === "browserMock" ? "mock" : "native"}>
             {query.planEvidence.origin === "browserMock"
               ? t("plan.browserMock")
               : t("plan.nativeEvidence")}
-          </span>
+          </PlanEvidenceBadge>
           </>
         )}
       />
@@ -294,27 +295,20 @@ function PopulatedPlanPane({
         aria-labelledby={`${paneId}-phase-${Math.max(0, activePhaseIndex)}`}
       >
       <div className="plan-pane__evidence-bar">
-        <span className="plan-evidence-badge plan-evidence-badge--authoritative">
-          <i />{t("plan.rawAuthoritative")}
-        </span>
+        <PlanEvidenceBadge provenance="authoritative">{t("plan.rawAuthoritative")}</PlanEvidenceBadge>
         {activeView !== "raw" && (
-          <span className="plan-evidence-badge plan-evidence-badge--derived">
-            <i />{t("plan.derivedProjection")}
-          </span>
+          <PlanEvidenceBadge provenance="derived">{t("plan.derivedProjection")}</PlanEvidenceBadge>
         )}
-        <span className={`plan-evidence-badge ${completeness === "complete" ? "plan-evidence-badge--complete" : "plan-evidence-badge--truncated"}`}>
-          <i />{completeness === "complete" ? t("plan.complete") : t("plan.truncated")}
-        </span>
-        <span className="plan-evidence-badge">
-          <i />
+        <PlanEvidenceBadge completeness={completeness}>
+          {completeness === "complete" ? t("plan.complete") : t("plan.truncated")}
+        </PlanEvidenceBadge>
+        <PlanEvidenceBadge>
           {artifact.executionBinding === "sameExecutionInstance"
             ? t("plan.sameExecutionInstance")
             : t("plan.planOnly")}
-        </span>
+        </PlanEvidenceBadge>
         {query.planEvidence.contract === "legacyText" && (
-          <span className="plan-evidence-badge plan-evidence-badge--legacy">
-            <i />{t("plan.legacyFallback")}
-          </span>
+          <PlanEvidenceBadge provenance="legacy">{t("plan.legacyFallback")}</PlanEvidenceBadge>
         )}
         <span className="plan-pane__view-description">
           {activeView === "raw" ? t("plan.rawDescription") : t("plan.projectionDescription")}

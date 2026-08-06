@@ -1,5 +1,10 @@
 # Pane-local Inspection / Query Tabs Prototype
 
+> Decision: partially graduated and then superseded. Workspace Explorer and
+> Pane-local layout informed production; ADR-0018 replaced the prototype's
+> Session-local Query Tab with File Tabs plus immutable successful Run Tabs.
+> Retain only until the ADR-0018 native recheck, then archive or delete it.
+
 Throwaway UI prototype for one question: **how should Prisena present
 Inspection Tabs and Query Tabs as equal top-level work items while preserving
 format-native depth, exact-Revision query evidence, and movable split Panes?**

@@ -1,0 +1,230 @@
+import type {
+  ColumnChunkPage,
+  InspectionRoute,
+  InspectorErrorCategory,
+  PaneId,
+  ParquetDataPreview,
+  ParquetPreviewScope,
+  ParquetPagePage,
+  QueryResult,
+  RowGroup,
+  WorkspaceEntryPage,
+  WorkspaceRoot,
+} from "../types";
+import type { InspectionSessionSeed, SessionOpenPlacement } from "./workspaceState";
+
+export type InspectorWorkspaceAction =
+  | { type: "workspace/open-started" }
+  | { type: "workspace/open-cancelled" }
+  | { type: "workspace/open-failed"; error: string }
+  | {
+      type: "workspace/set-error";
+      error: string | null;
+      category?: InspectorErrorCategory;
+    }
+  | { type: "session/dismiss-error"; sessionId: string }
+  | {
+      type: "session/close-started";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+    }
+  | {
+      type: "session/close-succeeded";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+    }
+  | {
+      type: "session/close-failed";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      error: string;
+    }
+  | {
+      type: "session/opened";
+      session: InspectionSessionSeed;
+      placement: SessionOpenPlacement;
+      /** Copies only draft and route; evidence and Run remain session-local. */
+      copyFromSessionId?: string;
+    }
+  | { type: "workspace-root/added"; root: WorkspaceRoot }
+  | {
+      type: "workspace-root/removal-started";
+      rootId: string;
+      requestId: string;
+    }
+  | {
+      type: "workspace-root/removal-succeeded";
+      rootId: string;
+      requestId: string;
+    }
+  | {
+      type: "workspace-root/removal-failed";
+      rootId: string;
+      requestId: string;
+      error: string;
+    }
+  | {
+      type: "workspace-entry/load-started";
+      rootId: string;
+      parentEntryId?: string;
+      cursor?: string;
+      requestId: string;
+    }
+  | {
+      type: "workspace-entry/load-succeeded";
+      rootId: string;
+      parentEntryId?: string;
+      cursor?: string;
+      requestId: string;
+      page: WorkspaceEntryPage;
+    }
+  | {
+      type: "workspace-entry/load-failed";
+      rootId: string;
+      parentEntryId?: string;
+      requestId: string;
+      error: string;
+    }
+  | {
+      type: "workspace-entry/focus-existing";
+      sessionIds: string[];
+      sourceRevision: string;
+      preferredPaneId: PaneId;
+    }
+  | { type: "pane/activate"; paneId: PaneId }
+  | { type: "tab/activate"; paneId: PaneId; tabId: string }
+  | { type: "tab/navigate"; sourceTabId: string; route: InspectionRoute }
+  | { type: "session/set-query-draft"; sessionId: string; sql: string }
+  | {
+      type: "session/set-scroll";
+      sessionId: string;
+      route: InspectionRoute;
+      top: number;
+      left: number;
+    }
+  | {
+      type: "metadata/row-groups-started";
+      sessionId: string;
+      requestId: string;
+      offset: number;
+      limit: number;
+    }
+  | {
+      type: "metadata/row-groups-loaded";
+      sessionId: string;
+      requestId: string;
+      page: { items: RowGroup[]; offset: number; limit: number; total: number };
+    }
+  | {
+      type: "metadata/row-groups-failed";
+      sessionId: string;
+      requestId: string;
+      offset: number;
+      limit: number;
+      error: string;
+    }
+  | {
+      type: "metadata/column-chunks-started";
+      sessionId: string;
+      requestId: string;
+      rowGroup: number;
+      offset: number;
+      limit: number;
+    }
+  | {
+      type: "metadata/column-chunks-loaded";
+      sessionId: string;
+      requestId: string;
+      rowGroup: number;
+      page: ColumnChunkPage;
+    }
+  | {
+      type: "metadata/column-chunks-failed";
+      sessionId: string;
+      requestId: string;
+      rowGroup: number;
+      offset: number;
+      limit: number;
+      error: string;
+    }
+  | {
+      type: "metadata/pages-started";
+      sessionId: string;
+      route: InspectionRoute;
+      requestId: string;
+      rowGroup: number;
+      column: number;
+      offset: number;
+      limit: number;
+    }
+  | {
+      type: "metadata/pages-loaded";
+      sessionId: string;
+      requestId: string;
+      route: InspectionRoute;
+      page: ParquetPagePage;
+    }
+  | {
+      type: "metadata/pages-failed";
+      sessionId: string;
+      requestId: string;
+      route: InspectionRoute;
+      rowGroup: number;
+      column: number;
+      offset: number;
+      limit: number;
+      error: string;
+    }
+  | {
+      type: "preview/started";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      scope: ParquetPreviewScope;
+      scopeKey: string;
+      offset: number;
+      limit: number;
+    }
+  | {
+      type: "preview/loaded";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      scope: ParquetPreviewScope;
+      scopeKey: string;
+      offset: number;
+      limit: number;
+      data: ParquetDataPreview;
+    }
+  | {
+      type: "preview/failed";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      scope: ParquetPreviewScope;
+      scopeKey: string;
+      offset: number;
+      limit: number;
+      error: string;
+    }
+  | { type: "preview/dismissed"; sessionId: string; tabId: string }
+  | { type: "run/started"; sessionId: string; tabId: string }
+  | {
+      type: "run/succeeded";
+      sessionId: string;
+      tabId: string;
+      query: QueryResult;
+    }
+  | { type: "run/failed"; sessionId: string; tabId: string; error: string }
+  | {
+      type: "tab/move";
+      tabId: string;
+      targetPaneId: PaneId;
+      targetIndex?: number;
+    }
+  | { type: "tab/move-to-new-column"; tabId: string }
+  | { type: "tab/close"; tabId: string }
+  | { type: "layout/set-split-ratio"; splitId: string; ratio: number };

@@ -4,10 +4,11 @@ import type {
   PlanProjectionNode,
   RunMetric,
 } from "../../types";
+import { clamp } from "../../shared/math";
 import { orderPlanNodes, type OrderedPlanNode } from "./planModel";
 
-const PLAN_MAP_CARD_WIDTH = 540;
-const PLAN_MAP_INDENT = 22;
+export const PLAN_MAP_CARD_WIDTH = 540;
+export const PLAN_MAP_INDENT = 22;
 const PLAN_MAP_HORIZONTAL_PADDING = 28;
 const PLAN_MAP_PATH_NODE_LIMIT = 5;
 const PLAN_MAP_OVERVIEW_BIN_LIMIT = 64;
@@ -671,8 +672,4 @@ function finiteOr(value: number, fallback: number) {
 
 function positiveOr(value: number, fallback: number) {
   return Number.isFinite(value) && value > 0 ? value : fallback;
-}
-
-function clamp(value: number, minimum: number, maximum: number) {
-  return Math.min(maximum, Math.max(minimum, value));
 }

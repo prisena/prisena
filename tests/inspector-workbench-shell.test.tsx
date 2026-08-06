@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   InspectorWorkbench,
-  nextFileTabIndex,
 } from "../src/components/InspectorWorkbench";
+import { nextWorkbenchTabIndex } from "../src/components/workbench/PaneNavigation";
 import { I18nProvider } from "../src/i18n";
 import {
   makeMockColumnChunks,
@@ -16,7 +16,7 @@ import { ThemeProvider } from "../src/theme";
 import type {
   InspectionRoute,
   InspectionSessionBinding,
-  InspectionTabBinding,
+  InspectionSessionReference,
   InspectorActions,
   InspectorData,
   InspectorUiState,
@@ -64,12 +64,13 @@ const workspaceActions: InspectorWorkspaceActions = {
   moveTab() {},
   moveTabToNewColumn() {},
   async openLatestRevision() {},
+  dismissError() {},
   navigate() {},
   setSplitRatio() {},
 };
 
 describe("Inspector Workbench shell", () => {
-  test("renders an empty workspace without inventing a File Tab", () => {
+  test("renders an empty workspace without inventing a Tab", () => {
     const pane: WorkspacePaneBinding = {
       id: "pane-1",
       tabs: [],
@@ -83,15 +84,16 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('class="app-chrome__native-controls"');
     expect(markup).not.toContain('class="traffic-lights"');
     expect(markup).toContain('class="open-source-menu ');
-    expect(markup).toContain("Parquet file");
-    expect(markup).toContain("Additional file types are outside this prototype.");
+    expect(markup).toContain('aria-haspopup="menu"');
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).toContain('aria-haspopup="dialog"');
     expect(markup).not.toContain("Open Parquet…");
     expect(markup).toContain('role="tablist"');
     expect(markup).not.toContain('role="tab"');
     expect(markup).not.toContain('role="tabpanel"');
   });
 
-  test("renders bounded Workspace discovery separately from File Tabs", () => {
+  test("renders bounded Workspace discovery separately from open Tabs", () => {
     const pane: WorkspacePaneBinding = {
       id: "pane-1",
       tabs: [],
@@ -131,13 +133,13 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain('role="tab"');
   });
 
-  test("keeps File Tabs local to one workspace column", () => {
+  test("keeps File Tab titles stable while routes change inside them", () => {
     const first = session("session-a", { root: "file", file: { page: "row-groups" } });
     const second = session("session-b", { root: "query" }, null, 2);
     const pane: WorkspacePaneBinding = {
       id: "pane-1",
       tabs: [first.tab, second.tab],
-      activeTabId: second.tab.sessionId,
+      activeTabId: second.tab.tabId,
       activeSession: second,
     };
     const markup = renderWorkbench([pane], { kind: "pane", paneId: pane.id });
@@ -145,18 +147,45 @@ describe("Inspector Workbench shell", () => {
     expect(markup.match(/role="tab"/g)).toHaveLength(2);
     expect(markup.match(/role="tablist"/g)).toHaveLength(1);
     expect(markup.match(/role="tabpanel"/g)).toHaveLength(1);
-    expect(markup).toContain('aria-label="Files in workspace column 1"');
-    expect(markup.match(/aria-keyshortcuts="ArrowLeft ArrowRight Home End"/g)).toHaveLength(2);
+    expect(markup).toContain('aria-label="File and Run tabs in workspace column 1"');
+    expect(markup).toContain('aria-label="Show all tabs"');
+    expect(markup).toContain('aria-haspopup="menu"');
+    expect(markup.match(/aria-keyshortcuts="[^"]*Alt\+Shift\+ArrowLeft[^"]*"/g)).toHaveLength(2);
+    expect(markup).not.toContain("PINNED");
+    expect(markup).not.toContain("PREVIEW");
     expect(markup).toContain("File size");
     expect(markup).toContain("#2");
     expect(markup).toContain(">File</button>");
     expect(markup).toContain(">Query</button>");
-    expect(markup).toContain(">Latest Run</span>");
+    expect(markup).not.toContain("Latest Run");
+    expect(markup).not.toContain(">Summary</button>");
     expect(markup).toContain('class="inspection-session-outline"');
     expect(markup).toContain('aria-label="Structural path"');
+    expect(markup).not.toContain("Query ·");
     expect(markup).not.toContain("session-root-nav");
     expect(markup).not.toContain("side-navigator");
     expect(markup).not.toContain("Pane 1");
+  });
+
+  test("renders one Run Tab whose Summary and evidence routes stay inside it", () => {
+    const current = session(
+      "run-tab-a",
+      { root: "run", page: "plans" },
+      mockQueryResult,
+    );
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+
+    expect(markup.match(/data-workspace-tab=/g)).toHaveLength(1);
+    expect(markup).toContain("Run · 01JQ4Q7B");
+    expect(markup).toContain('aria-label="Run · 01JQ4Q7B tab outline"');
+    expect(markup).toContain('aria-label="Structural path"');
+    expect(markup).toContain(">Plans</span>");
+    expect(markup).toContain(">Run</span>");
+    expect(markup).not.toContain(">File</button>");
+    expect(markup).not.toContain(">Query</button>");
   });
 
   test("renders two independent columns with their own tablists and one layout separator", () => {
@@ -195,7 +224,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-controls="inspection-outline-pane-2"');
     expect(markup).toContain('aria-label="Workspace column 1"');
     expect(markup).toContain('aria-label="Workspace column 2"');
-    expect(markup).toContain("Latest successful Run");
+    expect(markup).toContain("Execution Run");
     expect(markup).toContain("panel--metadata");
     expect(markup).toContain("storage-type-tag");
     expect(markup).not.toContain(">Compare<");
@@ -231,8 +260,12 @@ describe("Inspector Workbench shell", () => {
     expect(rowGroupMarkup).toContain('class="session-page-scroll is-stack-fill"');
   });
 
-  test("keeps Latest Run visible but unavailable before a successful execution", () => {
-    const current = session("session-empty-run", { root: "query" });
+  test("never projects Run navigation or prior Run evidence into a File Tab", () => {
+    const current = session(
+      "session-with-prior-run",
+      { root: "query" },
+      mockQueryResult,
+    );
     const markup = renderWorkbench(
       [pane("pane-1", current)],
       { kind: "pane", paneId: "pane-1" },
@@ -242,11 +275,11 @@ describe("Inspector Workbench shell", () => {
     )?.[0];
 
     expect(outline).toBeDefined();
-    expect(outline).toContain("Latest Run");
-    expect(outline).toContain('data-available="false"');
-    expect(outline).toContain('aria-disabled="true"');
+    expect(outline).not.toContain("Latest Run");
+    expect(outline).not.toContain(">Run</span>");
     expect(outline).not.toContain("Summary");
     expect(outline).not.toContain("Plans");
+    expect(markup).not.toContain(mockQueryResult.runId);
   });
 
   test("labels Query as single-file and maps data to the active file Revision", () => {
@@ -677,15 +710,15 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("Credit card");
   });
 
-  test("implements local roving keyboard navigation for File Tabs", () => {
-    expect(nextFileTabIndex("ArrowLeft", 0, 3)).toBe(2);
-    expect(nextFileTabIndex("ArrowRight", 2, 3)).toBe(0);
-    expect(nextFileTabIndex("Home", 2, 3)).toBe(0);
-    expect(nextFileTabIndex("End", 0, 3)).toBe(2);
-    expect(nextFileTabIndex("Enter", 1, 3)).toBeNull();
+  test("implements local roving keyboard navigation for Workbench Tabs", () => {
+    expect(nextWorkbenchTabIndex("ArrowLeft", 0, 3)).toBe(2);
+    expect(nextWorkbenchTabIndex("ArrowRight", 2, 3)).toBe(0);
+    expect(nextWorkbenchTabIndex("Home", 2, 3)).toBe(0);
+    expect(nextWorkbenchTabIndex("End", 0, 3)).toBe(2);
+    expect(nextWorkbenchTabIndex("Enter", 1, 3)).toBeNull();
   });
 
-  test("disables closing the Session whose query is running", () => {
+  test("disables closing a Tab whose Session query is running", () => {
     const current = session("session-running", { root: "query" });
     const markup = renderWorkbench(
       [pane("pane-1", current)],
@@ -694,12 +727,12 @@ describe("Inspector Workbench shell", () => {
       current.tab.sessionId,
     );
     const closeButton = markup.match(
-      /<button type="button" class="pane-file-tab__close"[\s\S]*?<\/button>/,
+      /<button type="button" class="workbench-tab__close"[\s\S]*?<\/button>/,
     )?.[0];
 
     expect(closeButton).toBeDefined();
     expect(closeButton).toContain("disabled");
-    expect(closeButton).toContain("Wait for the current file read or query");
+    expect(closeButton).toContain("Wait for the current read or query");
   });
 
   test("disables source-opening controls while a query is running", () => {
@@ -730,7 +763,7 @@ describe("Inspector Workbench shell", () => {
       [root],
     );
     const openFileMenu = markup.match(
-      /<details class="open-source-menu is-disabled"[\s\S]*?<\/details>/,
+      /<div class="open-source-menu is-disabled">[\s\S]*?<\/button><\/div>/,
     )?.[0];
     const addRootButton = markup.match(
       /<button id="workspace-add-root-button"[\s\S]*?<\/button>/,
@@ -739,11 +772,27 @@ describe("Inspector Workbench shell", () => {
       /<button type="button" class="workspace-explorer-entry is-file"[\s\S]*?<\/button>/,
     )?.[0];
 
-    expect(openFileMenu).toContain('aria-disabled="true"');
-    expect(openFileMenu).toContain("disabled");
+    expect(openFileMenu).toContain('disabled=""');
     expect(addRootButton).toContain("disabled");
     expect(explorerFileButton).toContain("disabled");
     expect(explorerFileButton).toContain('draggable="false"');
+  });
+
+  test("keeps categorized Session failures visible on their owning Tab", () => {
+    const current = session("session-error", { root: "query" });
+    current.ui.error = "SQL planning failed";
+    current.ui.errorCategory = "query";
+    current.tab.hasError = true;
+
+    const markup = renderWorkbench(
+      [pane("pane-error", current)],
+      { kind: "pane", paneId: "pane-error" },
+    );
+
+    expect(markup).toContain('class="workbench-tab__error"');
+    expect(markup).toContain('data-error-category="query"');
+    expect(markup).toContain("SQL planning failed");
+    expect(markup).toContain("Dismiss");
   });
 });
 
@@ -765,6 +814,7 @@ function renderWorkbench(
           opening={false}
           runningSessionId={runningSessionId}
           error={null}
+          errorCategory={null}
           workspaceActions={workspaceActions}
         />
       </ThemeProvider>
@@ -776,7 +826,7 @@ function pane(id: string, current: InspectionSessionBinding): WorkspacePaneBindi
   return {
     id,
     tabs: [current.tab],
-    activeTabId: current.tab.sessionId,
+    activeTabId: current.tab.tabId,
     activeSession: current,
   };
 }
@@ -787,7 +837,7 @@ function session(
   query: InspectorData["query"] = null,
   duplicateOrdinal = 1,
 ): InspectionSessionBinding {
-  const tab: InspectionTabBinding = {
+  const sessionReference: InspectionSessionReference = {
     sessionId,
     sourceName: mockOverview.sourceName,
     sourcePath: mockOverview.sourcePath,
@@ -819,7 +869,24 @@ function session(
     queryDraft: "SELECT * FROM data LIMIT 10",
     busy: null,
     error: null,
+    errorCategory: null,
   };
+  const tab = route.root === "run"
+    ? {
+        ...sessionReference,
+        tabId: sessionId,
+        kind: "run" as const,
+        hasError: false,
+        route,
+        runId: query?.runId ?? "run-test",
+      }
+    : {
+        ...sessionReference,
+        tabId: sessionId,
+        kind: "file" as const,
+        hasError: false,
+        route,
+      };
   return {
     tab,
     route,

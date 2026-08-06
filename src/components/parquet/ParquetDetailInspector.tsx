@@ -17,6 +17,12 @@ import {
   CompressionRatioIndicator,
   SortingDirectionLabel,
 } from "../StorageEvidenceSemantics";
+import {
+  compressionRatio,
+  formatCoverage,
+  parquetPageKindMessageKey,
+  parquetRowRangeSourceMessageKey,
+} from "./parquetModel";
 
 /**
  * Concrete Parquet presentation module. It renders only evidence already
@@ -116,9 +122,10 @@ export function ColumnChunkDetails({
           [
             t("inspector.compression"),
             <CompressionRatioIndicator
-              ratio={chunk.compressedBytes === 0
-                ? null
-                : chunk.uncompressedBytes / chunk.compressedBytes}
+              ratio={compressionRatio(
+                chunk.uncompressedBytes,
+                chunk.compressedBytes,
+              )}
               value={formats.ratio(chunk.uncompressedBytes, chunk.compressedBytes)}
             />,
           ],
@@ -196,9 +203,10 @@ export function RowGroupDetails({
           [
             t("inspector.compression"),
             <CompressionRatioIndicator
-              ratio={group.compressedBytes === 0
-                ? null
-                : group.uncompressedBytes / group.compressedBytes}
+              ratio={compressionRatio(
+                group.uncompressedBytes,
+                group.compressedBytes,
+              )}
               value={formats.ratio(group.uncompressedBytes, group.compressedBytes)}
             />,
           ],
@@ -496,33 +504,16 @@ function EvidencePath({ items }: { items: string[] }) {
   );
 }
 
-function formatCoverage(value: number) {
-  return `${Math.round(value * 100)}%`;
-}
-
 export function parquetPageKindLabel(
   kind: ParquetPage["kind"],
   t: ReturnType<typeof useI18n>["t"],
 ) {
-  const keys: Record<ParquetPage["kind"], MessageKey> = {
-    dictionary: "pages.kindDictionary",
-    dataPageV1: "pages.kindDataV1",
-    dataPageV2: "pages.kindDataV2",
-    index: "pages.kindIndex",
-    unknown: "pages.kindUnknown",
-  };
-  return t(keys[kind]);
+  return t(parquetPageKindMessageKey(kind));
 }
 
 export function parquetRowRangeSourceLabel(
   source: ParquetPage["rowRangeSource"],
   t: ReturnType<typeof useI18n>["t"],
 ) {
-  const keys: Record<ParquetPage["rowRangeSource"], MessageKey> = {
-    offsetIndex: "pages.rowSourceOffsetIndex",
-    pageHeader: "pages.rowSourcePageHeader",
-    flatValueCount: "pages.rowSourceFlatValueCount",
-    unknown: "pages.rowSourceUnknown",
-  };
-  return t(keys[source]);
+  return t(parquetRowRangeSourceMessageKey(source));
 }

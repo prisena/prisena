@@ -24,13 +24,13 @@ the image is the 1024px rendered brand foundation.
 | --- | --- |
 | Platform | macOS development build |
 | Sources | User-authorized local-directory Workspace Roots discover `.parquet` and `.pq` candidates; every opened file is still an independent revision-bound Inspection Session |
-| Workspace | One discovery-only Workspace Explorer beside a recursive Split Tree with at most two visible Panes; each Pane has local File Tabs, and each active Tab has its own Outline and Breadcrumb |
+| Workspace | One discovery-only Workspace Explorer beside a recursive Split Tree with at most two visible Panes; each Pane owns an ordered group of File and Run Tabs and projects the active Tab through its Outline and compact Breadcrumb |
 | Parquet inspection | Footer overview, nested schema, paged Row Groups, Column Chunks, and physical Pages, plus a bounded inline current-data preview at every structure level |
 | DataFusion | Read-only SQL against the fixed table name `data` |
 | Plans | Native phases with searchable, foldable, virtualized Map views, bounded Captured Projection path navigation, and a bounded overview rail; qualified captured native-metric Profile sequences; Raw views; and a same-Run Evidence Overview → Twin Canvas Phase Pair |
 | Results | Fully drained execution with a bounded 500-row preview |
 | Arrow | Total output batch count and up to 64 batch summaries |
-| Persistence | In-memory Roots and Sessions only; no persisted Workspace, Tab, Revision, or Run history |
+| Persistence | In-memory Roots, Tabs, Sessions, and open Run snapshots only; no persisted Workspace, layout, Revision, or Run history |
 | Distribution | No packaged, signed, or notarized application |
 
 See [Product Map](docs/PRODUCT_MAP.md) for the complete current/deferred
@@ -39,20 +39,22 @@ capability map and [Architecture](docs/ARCHITECTURE.md) for runtime contracts.
 ### Session Workspace
 
 [ADR-0010](docs/decisions/0010-revision-bound-inspection-sessions.md) replaces
-the shared-Document Split view with revision-bound Inspection Sessions:
+the shared-Document Split view with revision-bound Inspection Sessions, while
+[ADR-0018](docs/decisions/0018-bind-tabs-to-files-and-runs.md) binds durable
+Tabs to opened files or successful Execution Runs. ADR-0018 supersedes the
+route-per-Page ownership selected by ADR-0016/ADR-0017:
 
 ```text
 Workspace
 ├── Workspace Explorer
 │   └── local-directory Roots / lazy discovery pages
 └── recursive Split Tree
-    └── Pane-local File Tabs
-        └── one Inspection Session per Tab
-            ├── Pane-local Outline + Structural Breadcrumb
-            └── current Session routes
-                ├── File / native structure
-                ├── Query
-                └── Latest Run / Summary / Plans / Results / Arrow
+    └── Pane-local Workbench Tab Group
+        ├── File Tab → one revision-bound Inspection Session
+        │   ├── in-place File / Query route
+        │   └── Outline + 24px Structural Breadcrumb
+        └── Run Tab → one immutable successful Run snapshot
+            └── in-place Summary / Plans / Results / Arrow route
 ```
 
 [ADR-0015](docs/decisions/0015-add-parquet-page-inspection-and-inline-data-preview.md)
@@ -68,15 +70,24 @@ Side**, and Explorer drag-to-Pane perform a fresh read. Refresh replaces that
 Root's discovery generation, while removing the Root leaves every opened Tab
 and its evidence unchanged. There is no filesystem watcher or Root persistence.
 
-Each File Tab owns one fixed Revision, route and Structural Breadcrumb, SQL
-draft, cached structure/data pages, and Latest successful Run. Picker-open adds a Session;
-ordinary Tab movement performs no reread; Open Latest Revision creates another
-Session, copies draft plus a newly validated route, and copies no Run. At most
-two Panes are visible, and their side-by-side layout has no Comparison semantics.
+Each File Tab owns one mutable File-or-Query Route and route-local inline
+preview while binding one revision-bound Inspection Session. Structure
+navigation changes that Route in place; it never creates another Tab. A
+successful query leaves the File Tab at Query and creates a Run Tab holding the
+exact bounded `QueryResult` snapshot. Summary, Plans, Results, and Arrow change
+inside that Run Tab, and later Runs do not rewrite earlier Run Tabs. Picker-open
+and explicit fresh actions create a File Tab plus a new Session; ordinary Tab
+movement performs no reread. Open Latest Revision creates another Session and
+File Tab, copies draft plus a newly validated File route, and copies no Run.
+Closing a Tab releases its native Session only when it was the final File or Run
+Tab reference.
+At most two Panes are visible, and side-by-side layout has no Comparison semantics.
 
 The automated gate and Browser Mock interaction checks pass. The native app also
 compiles and starts without a logged error. Real native file selection and the
-complete GUI workflow received manual acceptance on 2026-08-04; the record is in
+pre-ADR-0018 GUI workflow received manual acceptance on 2026-08-04. The newer
+File/Run Tab, drag, and final-reference lifecycle has Browser Mock coverage but still
+needs its own native manual recheck; the record is in
 [Local Prototype Acceptance](docs/LOCAL_PROTOTYPE_ACCEPTANCE.md).
 
 ## Why this exists
@@ -143,9 +154,11 @@ bun run tauri dev
    available local file type; additional formats remain explicitly unavailable
    in this prototype.
 2. Activate a candidate to focus its already-open exact Revision or create a
-   File Tab. Use **Open Again**, **Open to Side**, or drag the candidate into a
-   Pane when a fresh independent Session is required.
-3. Use the active Tab's Outline to move between File, Query, and Latest Run.
+   File Tab. Use **Open Again**, **Open to Side**, or drag the candidate into a Pane
+   when a fresh independent Session and File Tab are required.
+3. Use the active File Tab's Outline to move between File and Query. Successful
+   executions open as separate Run Tabs; Run content is not projected back into
+   the File Tab.
    Under File, move through Overview, Schema, Row Groups, Column Chunks, and
    physical Pages; the Structural Breadcrumb shows the current ancestor path.
    At any Parquet structure level, **Query current data** opens a separately
@@ -157,14 +170,16 @@ bun run tauri dev
    standard evidence Panel, including Plan and Phase Pair, has an initially
    expanded title disclosure; folding it preserves the mounted view and its
    current selection, scroll, and draft state while leaving header actions
-   independently usable.
-4. Open another file to add a Tab, move an existing Tab to a second Pane without
+   independently usable. File structure navigation changes only the active
+   File Tab's route; the Tab strip does not grow while drilling down.
+4. Open another file to add a File Tab, move an existing File or Run Tab to a second Pane without
    rereading it, or use **Open Latest Revision to Right** to create a new Session
    with a copied draft and valid route but no copied Run. Side-by-side Panes are
    independent layout, not a Comparison mode.
 5. Query the file using the fixed table name `data`. A fresh Session starts with
    a wildcard-free draft that explicitly projects every top-level field reported
-   by the Parquet schema in metadata order.
+   by the Parquet schema in metadata order. Each successful execution adds a
+   Run Tab; Summary, Plans, Results, and Arrow remain destinations inside it.
 6. Inspect native Plan phases through Map, Profile, and Raw views. Map search
    matches only the typed native kind and label of captured operators without
    filtering topology. In a tree or forest, a visible collapsed branch reports
@@ -231,13 +246,13 @@ bun run tauri dev
 Refreshing a Workspace Root rereads its discovery listing and invalidates old
 Entry and Cursor references; it does not refresh an open Inspection Session.
 Removing a Root likewise removes only the discovery scope and never closes a
-File Tab.
+Tab or Session.
 
 Queries are fully drained so `totalRows`, `totalBatches`, and terminal metrics
 describe the completed output stream. Only one query runs at a time. If a
-Session's path changes, the old Tab remains visible with its
+Session's path changes, its File and Run Tabs remain visible with their
 cached revision-scoped evidence. Any later native metadata I/O or query still
-validates the path stamp and may fail; **Open Latest Revision** creates a new Tab
+validates the path stamp and may fail; **Open Latest Revision** creates a new File Tab
 instead of relabeling or clearing the old one.
 
 ## Demo Parquet file
@@ -282,14 +297,15 @@ detail-module semantics; real Parquet metadata and physical Page inventory;
 read-only SQL rejection; command-state execution through terminal metrics;
 registered Tauri MockRuntime IPC command payloads; bounded inline data and Run
 result previews; bounded Plan serialization; and metadata paging boundaries.
-The current repeatable gate passes: frontend build, 160 frontend tests with 994
+The current repeatable gate passes: frontend build, 193 frontend tests with 1,151
 assertions, Rust formatting, 27 Rust tests, and Clippy with warnings denied. It
-covers the Session-keyed and Workspace Root registries, multi-Tab ownership,
+covers the Session-keyed and Workspace Root registries, File/Run Tab ownership,
 bounded discovery and activation, Open Latest behavior, Tab movement, close
 lifecycle, native command contracts, and existing evidence limits.
 There are no automated browser accessibility tests or CI workflow yet. Native
-file selection and the WebView bridge remain a manual smoke gate; the current
-prototype received manual acceptance on 2026-08-04. The complete local delivery
+file selection and the WebView bridge remain a manual smoke gate; the
+pre-ADR-0018 workflow received manual acceptance on 2026-08-04, while the
+File/Run Tab lifecycle still needs a native recheck. The complete local delivery
 gate is documented in
 [Local Prototype Acceptance](docs/LOCAL_PROTOTYPE_ACCEPTANCE.md) and the
 repeatable checks are available through `./verify-local-prototype.sh`.
@@ -298,15 +314,31 @@ repeatable checks are available through `./verify-local-prototype.sh`.
 
 The native macOS traffic lights overlay the WebView title surface. The full
 `AppChrome` subtree is a Tauri deep drag region; interactive toolbar controls
-remain excluded by Tauri's hit testing. The title-bar appearance menu provides system, light,
-and dark color modes plus blue, cyan, violet, and amber accents. Theme state is
+remain excluded by Tauri's hit testing. The title-bar Open Source Menu,
+Appearance Popover, and Pane Tab overflow Menu use narrowly wrapped Radix
+overlay behavior for keyboard navigation, collision positioning, dismissal, and
+focus restoration. The Appearance Popover provides system, light, and dark
+color modes plus blue, cyan, violet, and amber accents. Theme state is
 session-only. Semantic
 status and evidence colors are intentionally separate from accent colors.
+
+The Workbench preloads a deferred CodeMirror 6 chunk after its first paint so
+the first Query Route does not swap through the former editor. The reducer-owned
+Session SQL draft remains authoritative; CodeMirror retains only Session-scoped
+selection, scroll, and undo state and offers syntax-aware Schema completion for
+the fixed table `data` plus bounded identifiers from the current draft. SQL
+highlighting uses VS Code Light+/Dark+ semantic colors. Typing or `Ctrl+Space`
+opens matching candidates; Tab accepts the selected candidate only while that
+list is open. Successful Runs capture SQL text rather than editor state.
 
 All static UI copy comes from the typed English catalog. The i18n module owns
 interpolation, document language, and locale-aware number, byte, and duration
 formatting. English is the only catalog today. Raw source paths, Parquet values,
 plans, metrics, warnings, and backend errors remain untranslated evidence.
+ADR-0020 records this as an explicit prototype contract rather than incomplete
+multilingual support. ADR-0019 likewise keeps theme, layout, and recent-source
+persistence deferred until one versioned, security-reviewed settings seam
+exists.
 
 ## Current limitations
 
@@ -380,7 +412,7 @@ waiting behind hidden flags.
 |   |-- api.ts                   frontend/native adapter seam
 |   |-- types.ts                 shared frontend contracts
 |   |-- components/              workbench plus concrete Parquet and Plan View Modules
-|   |-- workbench/               in-memory Workspace and Inspection Session state models
+|   |-- workbench/               reducer, state, selectors, Route, Split Tree, and projection seams
 |   |-- i18n/                    typed English catalog and formatters
 |   `-- theme/                   mode and accent state
 |-- src-tauri/
