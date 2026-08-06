@@ -642,8 +642,6 @@ export const en = {
   "error.dismiss": "Dismiss",
 
   "app.paimonTable": "Paimon table",
-  "app.paimonTableHint": "Choose a Paimon table directory.",
-  "app.openPaimonTable": "Open Paimon table…",
   "app.paimonDirectory": "Table directory",
 
   "paimon.snapshot": "Snapshot",

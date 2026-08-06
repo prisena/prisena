@@ -1,4 +1,4 @@
-import { useI18n } from "../../i18n";
+import { useI18n, type MessageKey } from "../../i18n";
 import { Panel } from "../Panel";
 import { Pager } from "../Pager";
 import { SectionTitle } from "../InspectorViews";
@@ -17,6 +17,7 @@ import type {
   PaimonInspectorData,
   PaimonManifest,
   PaimonManifestEntry,
+  PaimonManifestRole,
   PaimonTableOverview,
   InspectorUiState,
 } from "../../types";
@@ -303,6 +304,12 @@ export function PaimonManifestTable({
   const { formats, t } = useI18n();
   const page = data.manifests;
   const items = page?.items ?? [];
+  const roleLabel: Record<PaimonManifestRole, MessageKey> = {
+    base: "paimon.role.base",
+    delta: "paimon.role.delta",
+    changelog: "paimon.role.changelog",
+    index: "paimon.role.index",
+  };
   const columns: VirtualColumn<PaimonManifest>[] = [
     { key: "name", label: t("paimon.manifestFile"), width: "300px", minWidth: 180, maxWidth: 560, grow: 1, sortValue: (row) => row.fileName, accessibilityLabel: t("paimon.manifestFile"), render: (row) => (
       <DrillLink
@@ -312,7 +319,7 @@ export function PaimonManifestTable({
         <code>{row.fileName}</code>
       </DrillLink>
     ) },
-    { key: "role", label: t("paimon.manifestRole"), width: "112px", minWidth: 88, maxWidth: 160, sortValue: (row) => row.role, accessibilityLabel: t("paimon.manifestRole"), render: (row) => <Tag tone={row.role === "index" ? "neutral" : "accent"}>{t(`paimon.role.${row.role}` as never)}</Tag> },
+    { key: "role", label: t("paimon.manifestRole"), width: "112px", minWidth: 88, maxWidth: 160, sortValue: (row) => row.role, accessibilityLabel: t("paimon.manifestRole"), render: (row) => <Tag tone={row.role === "index" ? "neutral" : "accent"}>{t(roleLabel[row.role])}</Tag> },
     { key: "entries", label: t("paimon.manifestEntries"), width: "108px", minWidth: 88, maxWidth: 160, align: "end", sortValue: (row) => row.entryCount, accessibilityLabel: t("paimon.manifestEntries"), render: (row) => row.entries.status === "decoded" ? formats.number(row.entryCount) : <Tag tone="warning">{t("paimon.undecoded")}</Tag> },
     { key: "added", label: t("paimon.manifestAdded"), width: "104px", minWidth: 84, maxWidth: 150, align: "end", sortValue: (row) => row.numAddedFiles ?? -1, accessibilityLabel: t("paimon.manifestAdded"), render: (row) => row.numAddedFiles === undefined ? "—" : formats.number(row.numAddedFiles) },
     { key: "deleted", label: t("paimon.manifestDeleted"), width: "104px", minWidth: 84, maxWidth: 150, align: "end", sortValue: (row) => row.numDeletedFiles ?? -1, accessibilityLabel: t("paimon.manifestDeleted"), render: (row) => row.numDeletedFiles === undefined ? "—" : formats.number(row.numDeletedFiles) },
