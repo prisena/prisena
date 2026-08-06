@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thrift::protocol::TCompactInputProtocol;
 
-use super::{CommandResult, CurrentFile, ensure_unchanged, truncate_chars};
+use super::{CommandResult, ParquetSubject, ensure_unchanged, truncate_chars};
 
 const DEFAULT_PAGE_METADATA_LIMIT: usize = 100;
 const MAX_PAGE_METADATA_LIMIT: usize = 500;
@@ -161,6 +161,10 @@ pub(super) enum PreviewSemantics {
     LogicalRows,
     ColumnValues,
     PageRows,
+    /// The rows as one Paimon data file stores them, before merge, delete-marker
+    /// application, deletion-vector masking, or schema-evolution mapping, and
+    /// including Paimon system columns. Evidence about the file, not the table.
+    PhysicalFileRows,
 }
 
 #[derive(Debug, Serialize)]
@@ -219,7 +223,7 @@ impl BoundedWarnings {
 }
 
 pub(super) fn get_parquet_pages(
-    current: &CurrentFile,
+    current: &ParquetSubject,
     row_group: usize,
     column: usize,
     offset: usize,
@@ -244,8 +248,26 @@ pub(super) fn get_parquet_pages(
     })
 }
 
+/// Inline preview of one Paimon data file.
+///
+/// This is the same read as the whole-file Parquet preview; only its label
+/// differs, because the rows mean something different here. Reusing one
+/// implementation keeps one preview contract rather than two (ADR-0025).
+pub(super) fn preview_physical_file_rows(
+    current: &ParquetSubject,
+    offset: usize,
+    requested_limit: usize,
+) -> CommandResult<ParquetDataPreview> {
+    let mut preview =
+        preview_parquet_data(current, ParquetPreviewScope::File, offset, requested_limit)?;
+    if let ParquetDataPreview::Rows { semantics, .. } = &mut preview {
+        *semantics = PreviewSemantics::PhysicalFileRows;
+    }
+    Ok(preview)
+}
+
 pub(super) fn preview_parquet_data(
-    current: &CurrentFile,
+    current: &ParquetSubject,
     scope: ParquetPreviewScope,
     offset: usize,
     requested_limit: usize,
@@ -447,7 +469,7 @@ enum PreviewPlanOutcome {
 }
 
 fn build_preview_plan(
-    current: &CurrentFile,
+    current: &ParquetSubject,
     scope: &ParquetPreviewScope,
 ) -> CommandResult<PreviewPlanOutcome> {
     let metadata = current.metadata.as_ref();
@@ -627,7 +649,7 @@ fn leaf_projection_warnings(total_leaf_columns: usize) -> Vec<String> {
 
 #[allow(deprecated)]
 fn scan_column_chunk_pages(
-    current: &CurrentFile,
+    current: &ParquetSubject,
     row_group: usize,
     column: usize,
 ) -> CommandResult<(Vec<ParquetPage>, Vec<String>)> {

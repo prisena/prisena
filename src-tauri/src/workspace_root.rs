@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::RwLock;
 
 use super::{
-    AppState, CommandResult, FileOverview, FileStamp, file_stamp, insert_session, load_parquet,
-    make_scoped_id, source_revision,
+    AppState, CommandResult, FileOverview, FileStamp, InspectionSession, file_stamp,
+    insert_session, load_parquet, make_scoped_id, source_revision,
 };
 
 pub(super) const MAX_WORKSPACE_ROOTS: usize = 8;
@@ -164,7 +164,7 @@ impl std::fmt::Debug for WorkspaceEntryActivation {
                 .finish(),
             Self::Opened { overview } => formatter
                 .debug_struct("Opened")
-                .field("session_id", &overview.session_id)
+                .field("session_id", &overview.session_id())
                 .finish(),
         }
     }
@@ -406,8 +406,14 @@ pub(super) async fn activate_workspace_entry_inner(
             .read()
             .await
             .iter()
-            .filter(|(_, current)| {
-                current.path == validated.path && current.stamp == validated.stamp
+            .filter(|(_, session)| match session {
+                InspectionSession::Parquet(parquet) => {
+                    parquet.subject.path == validated.path
+                        && parquet.subject.stamp == validated.stamp
+                }
+                // A Paimon table Session that happens to contain this file is a
+                // different Inspection Target, not this one (ADR-0021).
+                InspectionSession::Paimon(_) => false,
             })
             .map(|(session_id, _)| session_id.clone())
             .collect::<Vec<_>>();
@@ -429,13 +435,13 @@ pub(super) async fn activate_workspace_entry_inner(
         .await
         .map_err(|error| format!("Parquet inspection worker failed: {error}"))??;
     ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
-    if current.path != snapshot.entry_path {
+    if current.subject.path != snapshot.entry_path {
         return Err(
             "The Workspace file resolved to a different location while it was being opened. Try again."
                 .to_string(),
         );
     }
-    let overview = insert_session(state, current).await;
+    let overview = insert_session(state, InspectionSession::Parquet(current)).await;
     Ok(WorkspaceEntryActivation::Opened {
         overview: Box::new(overview),
     })
@@ -1131,8 +1137,8 @@ mod tests {
                 session_ids,
                 source_revision,
             } => {
-                assert_eq!(session_ids, vec![first_overview.session_id.clone()]);
-                assert_eq!(source_revision, first_overview.source_revision);
+                assert_eq!(session_ids, vec![first_overview.session_id().to_string()]);
+                assert_eq!(source_revision, first_overview.source_revision());
             }
             WorkspaceEntryActivation::Opened { .. } => {
                 panic!("focus-or-open should reuse exact revision")
@@ -1148,16 +1154,16 @@ mod tests {
         .await
         .expect("fresh activation should always open");
         let second_session_id = match second {
-            WorkspaceEntryActivation::Opened { overview } => overview.session_id,
+            WorkspaceEntryActivation::Opened { overview } => overview.session_id().to_string(),
             WorkspaceEntryActivation::Existing { .. } => panic!("fresh activation must open"),
         };
-        assert_ne!(second_session_id, first_overview.session_id);
+        assert_ne!(second_session_id, first_overview.session_id());
         assert_eq!(state.sessions.read().await.len(), 2);
 
         assert!(remove_workspace_root_inner(&state.workspace_roots, &root.root_id).await);
         assert!(!remove_workspace_root_inner(&state.workspace_roots, &root.root_id).await);
         assert!(
-            inspection_session(&state, &first_overview.session_id)
+            inspection_session(&state, first_overview.session_id())
                 .await
                 .is_ok()
         );
