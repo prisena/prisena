@@ -340,6 +340,10 @@ struct WalkedManifest {
 #[derive(Debug, Default)]
 struct ValidatedWalk {
     table_dir: PathBuf,
+    /// A partitioned table's data files live one level deeper, under escaped
+    /// `key=value` segments this slice does not compute, so their layout is not
+    /// resolvable here even though the table opens, walks, and queries.
+    partitioned: bool,
     manifests: Vec<WalkedManifest>,
     by_reference: BTreeMap<String, usize>,
     data_files: BTreeMap<String, WalkedDataFile>,
@@ -354,9 +358,10 @@ struct ValidatedWalk {
 }
 
 impl ValidatedWalk {
-    fn of(table_dir: &Path) -> Self {
+    fn of(table_dir: &Path, partitioned: bool) -> Self {
         Self {
             table_dir: table_dir.to_path_buf(),
+            partitioned,
             ..Self::default()
         }
     }
@@ -608,7 +613,15 @@ pub(super) async fn open_paimon_table(
     ];
 
     let walk = match snapshot.as_ref() {
-        Some(snapshot) => walk_snapshot(&file_io, &table_dir, snapshot).await,
+        Some(snapshot) => {
+            walk_snapshot(
+                &file_io,
+                &table_dir,
+                snapshot,
+                !schema.partition_keys().is_empty(),
+            )
+            .await
+        }
         None => ValidatedWalk::default(),
     };
 
@@ -732,8 +745,13 @@ fn schema_path(table_dir: &Path, schema_id: i64) -> PathBuf {
     table_dir.join("schema").join(format!("schema-{schema_id}"))
 }
 
-async fn walk_snapshot(file_io: &FileIO, table_dir: &Path, snapshot: &Snapshot) -> ValidatedWalk {
-    let mut walk = ValidatedWalk::of(table_dir);
+async fn walk_snapshot(
+    file_io: &FileIO,
+    table_dir: &Path,
+    snapshot: &Snapshot,
+    partitioned: bool,
+) -> ValidatedWalk {
+    let mut walk = ValidatedWalk::of(table_dir, partitioned);
     let manifest_dir = table_dir.join("manifest");
     let origin = format!("snapshot {}", snapshot.id());
 
@@ -921,6 +939,14 @@ fn walk_entry(
             reason: "This entry names a path outside the table directory, so it is not opened."
                 .to_string(),
         }
+    } else if walk.partitioned {
+        // Offering drill-in and then failing to find the file would be a broken
+        // promise; an explicit unavailable state is the honest answer.
+        DrillIn::NotImplemented {
+            reason:
+                "Opening a data file inside a partitioned table is not implemented in this slice."
+                    .to_string(),
+        }
     } else if format == DataFileFormat::Parquet {
         let reference = mint_reference("df", walk.data_files.len());
         walk.data_files.insert(
@@ -974,8 +1000,9 @@ fn entry_kind_and_bucket(entry: &ManifestEntry) -> (&'static str, i32) {
 /// segments. Those segments are produced by the dependency from partition
 /// values with `/`, `\` and `%` percent-escaped and always carry a `key=`
 /// prefix, so a partition value cannot introduce a separator or a bare parent
-/// segment. Drill-in resolves only unpartitioned layouts in this slice; a
-/// partitioned table still opens, queries, and shows structure.
+/// segment. This slice does not compute them, so a partitioned table's entries
+/// report drill-in as not implemented rather than minting a reference that
+/// could not be resolved.
 fn bucket_dir(walk: &ValidatedWalk, bucket: i32) -> PathBuf {
     walk.table_dir.join(format!("bucket-{bucket}"))
 }
@@ -1391,7 +1418,7 @@ mod tests {
             file.external_path = Some("/var/other/data-abc-0.parquet".to_string());
         })
         .await;
-        let mut walk = ValidatedWalk::of(Path::new("/tmp/table"));
+        let mut walk = ValidatedWalk::of(Path::new("/tmp/table"), false);
         let rendered = walk_entry(&mut walk, 0, &entry, "manifest-abc-0");
 
         assert_eq!(walk.status(), ContainmentStatus::Rejected);
@@ -1414,7 +1441,7 @@ mod tests {
             file.file_name = "data-abc-0.parquet".to_string();
         })
         .await;
-        let mut walk = ValidatedWalk::of(Path::new("/tmp/table"));
+        let mut walk = ValidatedWalk::of(Path::new("/tmp/table"), false);
         let rendered = walk_entry(&mut walk, 0, &entry, "manifest-abc-0");
 
         assert_eq!(walk.status(), ContainmentStatus::Clean);
@@ -1429,12 +1456,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_partitioned_table_reports_drill_in_as_not_implemented() {
+        let entry = fixture_entry(|file| {
+            file.file_name = "data-abc-0.parquet".to_string();
+        })
+        .await;
+        let mut walk = ValidatedWalk::of(Path::new("/tmp/table"), true);
+        let rendered = walk_entry(&mut walk, 0, &entry, "manifest-abc-0");
+
+        // The name is fine; the layout is what this slice cannot resolve. The
+        // table still opens and queries, so this is a capability gap on one
+        // axis, not a rejection.
+        assert_eq!(walk.status(), ContainmentStatus::Clean);
+        let DrillIn::NotImplemented { reason } = &rendered.drill_in else {
+            panic!("a partitioned table must not mint a reference it cannot resolve");
+        };
+        assert!(reason.contains("not implemented in this slice"), "{reason}");
+        assert!(walk.data_files.is_empty());
+    }
+
+    #[tokio::test]
     async fn a_traversal_in_a_data_file_name_is_rejected_before_any_join() {
         let entry = fixture_entry(|file| {
             file.file_name = "../../etc/passwd".to_string();
         })
         .await;
-        let mut walk = ValidatedWalk::of(Path::new("/tmp/table"));
+        let mut walk = ValidatedWalk::of(Path::new("/tmp/table"), false);
         walk_entry(&mut walk, 0, &entry, "manifest-abc-0");
 
         assert_eq!(walk.status(), ContainmentStatus::Rejected);
