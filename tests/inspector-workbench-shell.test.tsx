@@ -1034,6 +1034,74 @@ describe("Paimon table breadcrumbs", () => {
   });
 });
 
+describe("Paimon session outline", () => {
+  test("carries the native levels and Query, which every File Tab has", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        { root: "file", file: paimonRoute({ page: "manifests" }) },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const outline = markup.match(
+      /<nav[^>]*class="inspection-session-outline[\s\S]*?<\/nav>/,
+    )?.[0];
+    expect(outline).toBeDefined();
+    expect(outline).toContain(">File</button>");
+    expect(outline).toContain(">Snapshot</button>");
+    expect(outline).toContain(">Schema</button>");
+    expect(outline).toContain(">Manifests</button>");
+    // Query is not a Parquet-only destination; a Paimon table is queried the
+    // same way, and its outline has to be able to get there.
+    expect(outline).toContain(">Query</button>");
+    expect(outline).not.toContain(">Row Groups</button>");
+  });
+
+  test("descends to the manifest and data file the Route has reached", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        {
+          root: "file",
+          file: paimonRoute({
+            page: "data-file",
+            manifest: "mf-1",
+            entry: 0,
+            fileReference: "df-0",
+            within: null,
+          }),
+        },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const outline = markup.match(
+      /<nav[^>]*class="inspection-session-outline[\s\S]*?<\/nav>/,
+    )?.[0];
+    expect(outline).toContain("manifest-abc-0");
+    expect(outline).toContain("data-abc-0.parquet");
+  });
+
+  test("hides Snapshot and Manifests when the table has none", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        { root: "file", file: paimonRoute({ page: "overview" }) },
+        { snapshotId: undefined },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const outline = markup.match(
+      /<nav[^>]*class="inspection-session-outline[\s\S]*?<\/nav>/,
+    )?.[0];
+    // Offering a destination the bound snapshot cannot support would be a
+    // navigation promise the table cannot keep.
+    expect(outline).not.toContain(">Snapshot</button>");
+    expect(outline).not.toContain(">Manifests</button>");
+    expect(outline).toContain(">Schema</button>");
+    expect(outline).toContain(">Query</button>");
+  });
+});
+
 function extractBreadcrumbs(markup: string): string {
   const match = markup.match(/<nav class="structural-breadcrumbs"[\s\S]*?<\/nav>/);
   expect(match).toBeDefined();
@@ -1094,7 +1162,9 @@ const paimonActions: PaimonInspectorActions = {
 function paimonSession(
   sessionId: string,
   route: InspectionRoute,
+  overviewOverrides: Partial<PaimonTableOverview> = {},
 ): InspectionSessionBinding {
+  const overview: PaimonTableOverview = { ...paimonOverview, ...overviewOverrides };
   const sessionReference: InspectionSessionReference = {
     sessionId,
     sourceName: paimonOverview.sourceName,
@@ -1155,7 +1225,7 @@ function paimonSession(
   };
   const data: PaimonInspectorData = {
     targetKind: "paimonTable",
-    overview: paimonOverview,
+    overview,
     manifests,
     manifestEntries,
     nested: {

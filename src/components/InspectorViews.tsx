@@ -649,7 +649,7 @@ export function QueryEditor({
   sql,
   busy,
   sourceName,
-  schema,
+  completionFields,
   onSqlChange,
   onRun,
   compact = false,
@@ -662,7 +662,8 @@ export function QueryEditor({
   sql: string;
   busy: boolean;
   sourceName?: string;
-  schema: readonly SchemaField[];
+  /** Column paths this target's query surface exposes, for completion. */
+  completionFields: readonly string[];
   onSqlChange(sql: string): void;
   onRun(sql: string): Promise<void>;
   compact?: boolean;
@@ -677,7 +678,6 @@ export function QueryEditor({
 }) {
   const { formats, t } = useI18n();
   const sourceLabel = sourceName?.trim() || t("query.currentFile");
-  const completionFields = useMemo(() => sqlCompletionFields(schema), [schema]);
   return (
     <Panel
       title={t("query.title")}
@@ -864,7 +864,7 @@ export function SectionView({
         sql={ui.queryDraft}
         busy={ui.busy === "query"}
         sourceName={data.overview?.sourceName}
-        schema={overview.schema}
+        completionFields={sqlCompletionFields(overview.schema)}
         onSqlChange={actions.updateQueryDraft}
         onRun={actions.runQuery}
       />

@@ -1,4 +1,4 @@
-import { defaultQueryForSchema } from "../queryDraft";
+import { defaultQueryForOverview } from "../queryDraft";
 import type {
   FileOverview,
   InspectionRoute,
@@ -95,7 +95,7 @@ export function createInspectorWorkspaceState(
       overview: initialData.overview,
       openedAt: initialData.overview.modifiedAt,
       queryDraft: initialData.query?.sql
-        ?? defaultQueryForSchema(initialData.overview.schema),
+        ?? defaultQueryForOverview(initialData.overview),
       latestRun: initialData.query,
       metadata: {
         ...emptyMetadata(),
@@ -689,9 +689,7 @@ function openSession(
     queryDraft: action.session.queryDraft
       ?? copied?.queryDraft
       ?? latestRun?.sql
-      ?? (action.session.overview.targetKind === "parquetFile"
-        ? defaultQueryForSchema(action.session.overview.schema)
-        : ""),
+      ?? defaultQueryForOverview(action.session.overview),
     latestRun,
     pendingMetadata: null,
     closeRequest: null,

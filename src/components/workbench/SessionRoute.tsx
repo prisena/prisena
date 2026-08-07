@@ -41,7 +41,7 @@ import { Panel } from "../Panel";
 import { DefinitionRows } from "../primitives/DefinitionRows";
 import { PlayGlyph } from "../primitives/PlayGlyph";
 import { Tag } from "../primitives/Tag";
-import { SqlHighlightedCode } from "../SqlEditor";
+import { SqlHighlightedCode, sqlCompletionFields } from "../SqlEditor";
 import { StorageTypeTag } from "../StorageSemantics";
 import {
   ColumnChunkDetails,
@@ -167,7 +167,7 @@ function SessionRouteView({
         sql={ui.queryDraft}
         busy={ui.busy === "query" || queryBlocked}
         sourceName={sessionReference.sourceName}
-        schema={data.targetKind === "parquetFile" ? (data.overview?.schema ?? []) : []}
+        completionFields={queryCompletionFields(data)}
         error={ui.error}
         errorCategory={ui.errorCategory}
         unavailableReason={data.targetKind === "paimonTable"
@@ -646,6 +646,14 @@ function PaimonEntrypoints({
       </div>
     </section>
   );
+}
+
+/** The column paths a target's query surface exposes, for SQL completion. */
+function queryCompletionFields(data: InspectionSessionBinding["data"]): string[] {
+  if (data.targetKind === "parquetFile") {
+    return sqlCompletionFields(data.overview?.schema ?? []);
+  }
+  return data.overview?.fields.map((field) => field.name) ?? [];
 }
 
 function ParquetRoutePage({

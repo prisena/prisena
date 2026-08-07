@@ -178,15 +178,17 @@ export function InspectionSessionOutline({
                 </li>
               </ul>
             </li>
-            <li>
-              <RouteButton
-                currentRoute={route}
-                route={{ root: "query" }}
-                label={labels.query}
-                onNavigate={onNavigate}
-              />
-            </li>
           </>
+        )}
+        {session.tab.kind === "file" && (
+          <li>
+            <RouteButton
+              currentRoute={route}
+              route={{ root: "query" }}
+              label={labels.query}
+              onNavigate={onNavigate}
+            />
+          </li>
         )}
         {session.tab.kind === "run" && (
           <li className="inspection-session-outline__branch">
