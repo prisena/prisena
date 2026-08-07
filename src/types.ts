@@ -853,7 +853,7 @@ export interface InspectorWorkspaceActions {
 
 export interface WorkbenchProps {
   browserPreview?: boolean;
-  workspaceRoots: WorkspaceRootBinding[];
+  workspaceRoot: WorkspaceRootBinding | null;
   panes: WorkspacePaneBinding[];
   layout: WorkspaceSplitNode;
   activePaneId: PaneId;

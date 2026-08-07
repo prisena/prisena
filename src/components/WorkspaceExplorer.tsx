@@ -1,7 +1,6 @@
 import {
   useEffect,
   useId,
-  useRef,
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -20,7 +19,8 @@ import {
 type EntryOpenMode = "focusOrOpen" | "fresh";
 
 interface WorkspaceExplorerProps {
-  roots: WorkspaceRootBinding[];
+  /** One Root at a time; opening a folder replaces whichever one is open. */
+  root: WorkspaceRootBinding | null;
   activePaneId: PaneId;
   opening: boolean;
   /** The source path of every open Tab, across every Pane. */
@@ -48,7 +48,7 @@ interface WorkspaceExplorerProps {
 }
 
 export function WorkspaceExplorer({
-  roots,
+  root,
   activePaneId,
   opening,
   openSourcePaths,
@@ -61,40 +61,20 @@ export function WorkspaceExplorer({
   onEntryDragEnd,
 }: WorkspaceExplorerProps) {
   const { t } = useI18n();
-  const [panelOpen, setPanelOpen] = useState(true);
-  const [expandedRoots, setExpandedRoots] = useState<ReadonlySet<string>>(
-    () => new Set(roots.map((root) => root.rootId)),
-  );
+  const [rootExpanded, setRootExpanded] = useState(true);
   const [expandedDirectories, setExpandedDirectories] = useState<
     ReadonlySet<string>
   >(() => new Set());
-  const knownRootIds = useRef(new Set(roots.map((root) => root.rootId)));
   const [announcement, setAnnouncement] = useState("");
+  const rootId = root?.rootId ?? null;
 
+  // A different Root is a different tree: nothing about which directories
+  // were open under the previous one carries over, and the new one arrives
+  // expanded because the user just chose it.
   useEffect(() => {
-    const currentRootIds = new Set(roots.map((root) => root.rootId));
-    const previousRootIds = knownRootIds.current;
-    setExpandedRoots((current) => {
-      const next = new Set(
-        [...current].filter((rootId) => currentRootIds.has(rootId)),
-      );
-      for (const rootId of currentRootIds) {
-        if (!previousRootIds.has(rootId)) next.add(rootId);
-      }
-      return sameSet(current, next) ? current : next;
-    });
-    setExpandedDirectories((current) => {
-      const next = new Set(
-        [...current].filter((key) => currentRootIds.has(rootIdFromDirectoryKey(key))),
-      );
-      return sameSet(current, next) ? current : next;
-    });
-    knownRootIds.current = currentRootIds;
-  }, [roots]);
-
-  const toggleRoot = (rootId: string) => {
-    setExpandedRoots((current) => toggleSetMember(current, rootId));
-  };
+    setRootExpanded(true);
+    setExpandedDirectories((current) => (current.size === 0 ? current : new Set()));
+  }, [rootId]);
 
   const toggleDirectory = (rootId: string, entry: WorkspaceEntryBinding) => {
     const key = directoryKey(rootId, entry.entryId);
@@ -125,114 +105,77 @@ export function WorkspaceExplorer({
     void onLoadEntries(rootId);
   };
 
-  const removeRoot = async (root: WorkspaceRootBinding) => {
-    const removed = await onRemoveRoot(root.rootId);
+  const removeRoot = async (target: WorkspaceRootBinding) => {
+    const removed = await onRemoveRoot(target.rootId);
     if (!removed) {
-      setAnnouncement(t("explorer.rootRemoveFailed", { name: root.displayName }));
+      setAnnouncement(t("explorer.rootRemoveFailed", { name: target.displayName }));
       return;
     }
-    setAnnouncement(t("explorer.rootRemoved", { name: root.displayName }));
+    setAnnouncement(t("explorer.rootRemoved", { name: target.displayName }));
     window.requestAnimationFrame(() => {
-      document.getElementById("workspace-add-root-button")?.focus();
+      document.getElementById("workspace-open-folder-button")?.focus();
     });
   };
 
   return (
-    <aside
-      className={`workspace-explorer ${panelOpen ? "is-open" : "is-collapsed"}`}
-      aria-label={t("explorer.ariaLabel")}
-    >
-      <nav className="workspace-activity-rail" aria-label={t("explorer.activitiesAria")}>
+    <aside className="workspace-explorer" aria-label={t("explorer.ariaLabel")}>
+      <header className="workspace-explorer__heading">
+        <div>
+          <span>{t("explorer.kicker")}</span>
+          <strong>{t("explorer.title")}</strong>
+        </div>
         <button
+          id="workspace-open-folder-button"
           type="button"
-          className="is-active"
-          aria-label={panelOpen ? t("explorer.hide") : t("explorer.show")}
-          aria-controls="workspace-explorer-panel"
-          aria-expanded={panelOpen}
-          aria-pressed={panelOpen}
-          onClick={() => setPanelOpen((current) => !current)}
+          aria-label={t("explorer.openFolder")}
+          title={root ? t("explorer.replaceFolderHelp") : t("explorer.openFolder")}
+          disabled={opening}
+          onClick={() => void onAddRoot()}
         >
-          <ExplorerIcon name="files" />
+          <ExplorerIcon name="folderOpen" />
         </button>
-      </nav>
-      {panelOpen && (
-        <div className="workspace-explorer__panel" id="workspace-explorer-panel">
-          <header className="workspace-explorer__heading">
-            <div>
-              <span>{t("explorer.kicker")}</span>
-              <strong>{t("explorer.title")}</strong>
-            </div>
+      </header>
+      <div className="workspace-explorer__roots">
+        {root ? (
+          <WorkspaceRootSection
+            root={root}
+            expanded={rootExpanded}
+            expandedDirectories={expandedDirectories}
+            opening={opening}
+            openSourcePaths={openSourcePaths}
+            activeSourcePaths={activeSourcePaths}
+            onToggle={() => setRootExpanded((current) => !current)}
+            onToggleDirectory={(entry) => toggleDirectory(root.rootId, entry)}
+            onLoadEntries={onLoadEntries}
+            onActivate={(entryId, mode, openToSide) => (
+              activate(root.rootId, entryId, mode, openToSide)
+            )}
+            onRefresh={() => refreshRoot(root.rootId)}
+            onRemove={() => void removeRoot(root)}
+            onEntryDragStart={onEntryDragStart}
+            onEntryDragEnd={onEntryDragEnd}
+          />
+        ) : (
+          <div className="workspace-explorer__empty">
+            <ExplorerIcon name="folder" />
+            <strong>{t("explorer.emptyTitle")}</strong>
+            <p>{t("explorer.emptyMessage")}</p>
             <button
-              id="workspace-add-root-button"
               type="button"
-              aria-label={t("explorer.addRoot")}
-              title={t("explorer.addRoot")}
               disabled={opening}
               onClick={() => void onAddRoot()}
             >
-              <ExplorerIcon name="plus" />
+              <ExplorerIcon name="folderOpen" />
+              {t("explorer.openFolder")}
             </button>
-          </header>
-          <div className="workspace-explorer__roots">
-            {roots.length === 0 ? (
-              <div className="workspace-explorer__empty">
-                <ExplorerIcon name="folder" />
-                <strong>{t("explorer.emptyTitle")}</strong>
-                <p>{t("explorer.emptyMessage")}</p>
-                <button
-                  type="button"
-                  disabled={opening}
-                  onClick={() => void onAddRoot()}
-                >
-                  <ExplorerIcon name="plus" />
-                  {t("explorer.addRoot")}
-                </button>
-              </div>
-            ) : (
-              roots.map((root) => (
-                <WorkspaceRootSection
-                  key={root.rootId}
-                  root={root}
-                  expanded={expandedRoots.has(root.rootId)}
-                  expandedDirectories={expandedDirectories}
-                  opening={opening}
-                  openSourcePaths={openSourcePaths}
-                  activeSourcePaths={activeSourcePaths}
-                  onToggle={() => toggleRoot(root.rootId)}
-                  onToggleDirectory={(entry) => toggleDirectory(root.rootId, entry)}
-                  onLoadEntries={onLoadEntries}
-                  onActivate={(entryId, mode, openToSide) => (
-                    activate(root.rootId, entryId, mode, openToSide)
-                  )}
-                  onRefresh={() => refreshRoot(root.rootId)}
-                  onRemove={() => void removeRoot(root)}
-                  onEntryDragStart={onEntryDragStart}
-                  onEntryDragEnd={onEntryDragEnd}
-                />
-              ))
-            )}
-            {roots.length > 0 && (
-              <button
-                type="button"
-                className="workspace-explorer__add-root"
-                disabled={opening}
-                onClick={() => void onAddRoot()}
-              >
-                <ExplorerIcon name="plus" />
-                <span>
-                  <strong>{t("explorer.addRoot")}</strong>
-                  <small>{t("explorer.addRootHelp")}</small>
-                </span>
-              </button>
-            )}
           </div>
-          <footer className="workspace-explorer__footer">
-            <span>{t("explorer.discoveryOnly")}</span>
-            <small>{t("explorer.revisionHelp")}</small>
-          </footer>
-          <span className="visually-hidden" aria-live="polite">{announcement}</span>
-        </div>
-      )}
+        )}
+      </div>
+      <footer className="workspace-explorer__footer">
+        <span>{t("explorer.discoveryOnly")}</span>
+        <small>{t("explorer.revisionHelp")}</small>
+      </footer>
+      <span className="visually-hidden" aria-live="polite">{announcement}</span>
     </aside>
   );
 }
@@ -733,9 +676,8 @@ type ExplorerIconName =
   | "columns"
   | "duplicate"
   | "file"
-  | "files"
   | "folder"
-  | "plus"
+  | "folderOpen"
   | "refresh";
 
 function ExplorerIcon({ name }: { name: ExplorerIconName }) {
@@ -746,9 +688,8 @@ function ExplorerIcon({ name }: { name: ExplorerIconName }) {
     columns: "M2.5 3.5h11v9h-11zm5.5 0v9",
     duplicate: "M5 5h7v7H5zm-2 4V3h6",
     file: "M4 2.5h5l3 3v8H4zm5 0v3h3",
-    files: "M3 2.5h6l3 3v8H3zm6 0v3h3M5 7.5h5M5 10h5",
     folder: "M2.5 4.5h4l1.2 1.5h5.8v6.5h-11z",
-    plus: "M8 3.5v9M3.5 8h9",
+    folderOpen: "M2.5 12V4.5h4l1.2 1.5h5.3v1.5M2.5 12l2-5h10l-2 5z",
     refresh: "M12.5 5V2.8l-1.4 1.4A5 5 0 1 0 13 9M12.5 2.8H10",
   };
   return (
@@ -772,10 +713,6 @@ function toggleSetMember(current: ReadonlySet<string>, value: string) {
   if (next.has(value)) next.delete(value);
   else next.add(value);
   return next;
-}
-
-function sameSet(left: ReadonlySet<string>, right: ReadonlySet<string>) {
-  return left.size === right.size && [...left].every((value) => right.has(value));
 }
 
 function explorerDepthStyle(depth: number) {

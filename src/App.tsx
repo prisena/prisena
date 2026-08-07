@@ -37,7 +37,7 @@ import { parquetPageCollectionKey } from "./workbench/previewScope";
 import {
   getTabState,
   getSessionState,
-  projectWorkspaceRootBindings,
+  projectWorkspaceRootBinding,
 } from "./workbench/workspaceSelectors";
 import type { InspectionSessionState } from "./workbench/workspaceState";
 import { createWorkspacePaneBindingsProjector } from "./workbench/workspaceBindings";
@@ -330,8 +330,8 @@ export function App() {
     () => projectPaneBindings(workspace),
     [projectPaneBindings, workspace],
   );
-  const workspaceRoots = useMemo(
-    () => projectWorkspaceRootBindings(workspace),
+  const workspaceRoot = useMemo(
+    () => projectWorkspaceRootBinding(workspace),
     [workspace],
   );
   const workspaceActions = useMemo<InspectorWorkspaceActions>(() => ({
@@ -382,7 +382,7 @@ export function App() {
     <div className="prototype-root">
       <InspectorWorkbench
         browserPreview={browser}
-        workspaceRoots={workspaceRoots}
+        workspaceRoot={workspaceRoot}
         panes={panes}
         layout={workspace.layout}
         activePaneId={workspace.activePaneId}

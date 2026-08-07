@@ -423,8 +423,8 @@ separate native manual recheck:
 
 - a native registry containing several independent local Parquet Inspection
   Sessions addressed by opaque Session ID;
-- a bounded process-local registry of at most eight user-authorized local
-  Workspace Roots, addressed with opaque Root, Entry, and Cursor references;
+- a bounded process-local registry holding the one user-authorized local
+  Workspace Root, addressed with opaque Root, Entry, and Cursor references;
 - a discovery-only Workspace Explorer outside the Split Tree, with lazy
   directory pages, Root refresh, continuation loading, and explicit Root
   removal that never closes an Inspection Session;

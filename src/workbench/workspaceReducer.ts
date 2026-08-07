@@ -61,8 +61,7 @@ export function createInspectorWorkspaceState(
   initialData?: InspectorData,
 ): InspectorWorkspaceState {
   const empty: InspectorWorkspaceState = {
-    workspaceRoots: {},
-    workspaceRootOrder: [],
+    workspaceRoot: null,
     sessions: {},
     tabs: {},
     panes: {

@@ -17,7 +17,6 @@ use super::{
     insert_session, load_parquet, make_scoped_id, source_revision,
 };
 
-pub(super) const MAX_WORKSPACE_ROOTS: usize = 8;
 pub(super) const DEFAULT_WORKSPACE_PAGE_LIMIT: usize = 100;
 pub(super) const MAX_WORKSPACE_PAGE_LIMIT: usize = 500;
 pub(super) const MAX_DIRECTORY_SCAN_ENTRIES: usize = 10_000;
@@ -237,11 +236,12 @@ pub(super) async fn register_local_workspace_root(
     {
         return Ok(existing);
     }
-    if registry.roots.len() >= MAX_WORKSPACE_ROOTS {
-        return Err(format!(
-            "At most {MAX_WORKSPACE_ROOTS} local Workspace Roots can be open in this prototype. Remove one before adding another."
-        ));
-    }
+
+    // One Root is open at a time, so a new one supersedes it. The references
+    // the outgoing Root minted stop resolving, which is the same thing that
+    // happens when it is closed outright — open Sessions hold their own file
+    // handles and keep working either way.
+    registry.roots.clear();
 
     let root_id = allocate_reference(&mut registry, "workspace-root")?;
     let summary = LocalWorkspaceRoot {
@@ -992,26 +992,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn root_registration_deduplicates_and_enforces_the_cap() {
+    async fn registering_a_root_replaces_the_one_already_open() {
         let state = AppState::default();
-        let mut directories = Vec::new();
-        for ordinal in 0..=MAX_WORKSPACE_ROOTS {
-            directories.push(TestDirectory::new(&format!("cap-{ordinal}")));
-        }
+        let first_directory = TestDirectory::new("root-first");
+        let second_directory = TestDirectory::new("root-second");
 
-        let first = add_test_root(&state, &directories[0].path).await;
-        let duplicate = add_test_root(&state, &directories[0].path).await;
-        assert_eq!(first.root_id, duplicate.root_id);
-        for directory in directories.iter().take(MAX_WORKSPACE_ROOTS).skip(1) {
-            add_test_root(&state, &directory.path).await;
-        }
-        let (path, name) =
-            prepare_local_workspace_root(directories[MAX_WORKSPACE_ROOTS].path.clone())
-                .expect("extra root should still validate");
-        let error = register_local_workspace_root(&state.workspace_roots, path, name)
+        let first = add_test_root(&state, &first_directory.path).await;
+        let duplicate = add_test_root(&state, &first_directory.path).await;
+        assert_eq!(
+            first.root_id, duplicate.root_id,
+            "re-opening the same folder should keep its Root"
+        );
+
+        let second = add_test_root(&state, &second_directory.path).await;
+        assert_ne!(first.root_id, second.root_id);
+        assert_eq!(
+            state.workspace_roots.read().await.roots.len(),
+            1,
+            "only the newly opened Root should remain"
+        );
+        let error = list_workspace_entries_inner(&state, &first.root_id, None, None, None)
             .await
-            .expect_err("root cap should reject an extra root");
-        assert!(error.contains(&MAX_WORKSPACE_ROOTS.to_string()));
+            .expect_err("the superseded Root should no longer resolve");
+        assert!(error.contains(&first.root_id));
     }
 
     #[tokio::test]
@@ -1153,7 +1156,6 @@ mod tests {
             .expect_err("a symlink cannot become a Workspace Root");
         assert!(root_link_error.contains("regular local directory"));
         let first_root = add_test_root(&state, &first_directory.path).await;
-        let second_root = add_test_root(&state, &second_directory.path).await;
         let page = list_root(&state, &first_root.root_id, 100).await;
         assert_eq!(
             page.items
@@ -1173,6 +1175,10 @@ mod tests {
             .iter()
             .find(|item| item.kind == WorkspaceEntryKind::ParquetCandidate)
             .expect("candidate should be listed");
+
+        // Opening a different folder supersedes the first, and the references
+        // it minted must not resolve against the Root that replaced it.
+        let second_root = add_test_root(&state, &second_directory.path).await;
         let error = activate_workspace_entry_inner(
             &state,
             &second_root.root_id,

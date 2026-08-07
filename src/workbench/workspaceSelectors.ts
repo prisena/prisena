@@ -66,20 +66,20 @@ export function getWorkspaceRootState(
   state: InspectorWorkspaceState,
   rootId: string,
 ): WorkspaceRootState | null {
-  return state.workspaceRoots[rootId] ?? null;
+  const root = state.workspaceRoot;
+  return root && root.root.rootId === rootId ? root : null;
 }
 
-export function projectWorkspaceRootBindings(
+export function projectWorkspaceRootBinding(
   state: InspectorWorkspaceState,
-): WorkspaceRootBinding[] {
-  return state.workspaceRootOrder
-    .map((rootId) => state.workspaceRoots[rootId])
-    .filter((root): root is WorkspaceRootState => Boolean(root))
-    .map((root) => ({
-      ...root.root,
-      removing: root.removalRequestId !== null,
-      entries: projectWorkspaceEntryCollection(root, undefined, new Set()),
-    }));
+): WorkspaceRootBinding | null {
+  const root = state.workspaceRoot;
+  if (!root) return null;
+  return {
+    ...root.root,
+    removing: root.removalRequestId !== null,
+    entries: projectWorkspaceEntryCollection(root, undefined, new Set()),
+  };
 }
 
 /**

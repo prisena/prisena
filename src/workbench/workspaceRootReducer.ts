@@ -12,36 +12,28 @@ import type { InspectorWorkspaceAction } from "./workspaceActions";
 const MAX_WORKSPACE_ENTRIES_PER_PARENT = 500;
 const MAX_WORKSPACE_ENTRIES_PER_ROOT = 2_000;
 
+/**
+ * Opening a folder replaces whichever Root is open, so the Explorer always
+ * shows exactly one. Re-opening the Root already there keeps its loaded tree
+ * rather than discarding a listing the user can still see.
+ */
 export function addWorkspaceRoot(
   state: InspectorWorkspaceState,
   root: WorkspaceRoot,
 ): InspectorWorkspaceState {
   if (!root.rootId) return state;
-  const current = state.workspaceRoots[root.rootId];
-  if (current) {
-    return {
-      ...state,
-      workspaceRoots: {
-        ...state.workspaceRoots,
-        [root.rootId]: { ...current, root: { ...root } },
-      },
-      opening: false,
-      error: null,
-      errorCategory: null,
-    };
-  }
+  const current = state.workspaceRoot;
+  const retained = current?.root.rootId === root.rootId;
   return {
     ...state,
-    workspaceRoots: {
-      ...state.workspaceRoots,
-      [root.rootId]: {
-        root: { ...root },
-        removalRequestId: null,
-        generation: null,
-        collections: {},
-      },
-    },
-    workspaceRootOrder: [...state.workspaceRootOrder, root.rootId],
+    workspaceRoot: retained
+      ? { ...current, root: { ...root } }
+      : {
+          root: { ...root },
+          removalRequestId: null,
+          generation: null,
+          collections: {},
+        },
     opening: false,
     error: null,
     errorCategory: null,
@@ -53,7 +45,7 @@ export function startWorkspaceRootRemoval(
   rootId: string,
   requestId: string,
 ): InspectorWorkspaceState {
-  const root = state.workspaceRoots[rootId];
+  const root = rootMatching(state, rootId);
   if (!root || root.removalRequestId !== null) return state;
   return updateWorkspaceRoot(state, rootId, {
     ...root,
@@ -79,14 +71,8 @@ export function finishWorkspaceRootRemoval(
   rootId: string,
   requestId: string,
 ): InspectorWorkspaceState {
-  if (state.workspaceRoots[rootId]?.removalRequestId !== requestId) return state;
-  const workspaceRoots = { ...state.workspaceRoots };
-  delete workspaceRoots[rootId];
-  return {
-    ...state,
-    workspaceRoots,
-    workspaceRootOrder: state.workspaceRootOrder.filter((id) => id !== rootId),
-  };
+  if (rootMatching(state, rootId)?.removalRequestId !== requestId) return state;
+  return { ...state, workspaceRoot: null };
 }
 
 export function failWorkspaceRootRemoval(
@@ -95,7 +81,7 @@ export function failWorkspaceRootRemoval(
   requestId: string,
   error: string,
 ): InspectorWorkspaceState {
-  const root = state.workspaceRoots[rootId];
+  const root = rootMatching(state, rootId);
   if (root?.removalRequestId !== requestId) return state;
   return {
     ...updateWorkspaceRoot(state, rootId, {
@@ -114,7 +100,7 @@ export function startWorkspaceEntryLoad(
     { type: "workspace-entry/load-started" }
   >,
 ): InspectorWorkspaceState {
-  const root = state.workspaceRoots[action.rootId];
+  const root = rootMatching(state, action.rootId);
   if (!root || root.removalRequestId !== null) return state;
   const key = workspaceCollectionKey(action.parentEntryId);
   const previous = root.collections[key]
@@ -150,7 +136,7 @@ export function finishWorkspaceEntryLoad(
     { type: "workspace-entry/load-succeeded" }
   >,
 ): InspectorWorkspaceState {
-  const root = state.workspaceRoots[action.rootId];
+  const root = rootMatching(state, action.rootId);
   if (
     !root
     || root.removalRequestId !== null
@@ -230,7 +216,7 @@ export function failWorkspaceEntryLoad(
     { type: "workspace-entry/load-failed" }
   >,
 ): InspectorWorkspaceState {
-  const root = state.workspaceRoots[action.rootId];
+  const root = rootMatching(state, action.rootId);
   if (!root || root.removalRequestId !== null) return state;
   const key = workspaceCollectionKey(action.parentEntryId);
   const collection = root.collections[key];
@@ -274,15 +260,22 @@ export function focusExistingWorkspaceSession(
   };
 }
 
+/** The open Root, but only when it is the one the action names. */
+function rootMatching(
+  state: InspectorWorkspaceState,
+  rootId: string,
+): WorkspaceRootState | null {
+  const root = state.workspaceRoot;
+  return root && root.root.rootId === rootId ? root : null;
+}
+
 function updateWorkspaceRoot(
   state: InspectorWorkspaceState,
   rootId: string,
   root: WorkspaceRootState,
 ): InspectorWorkspaceState {
-  return {
-    ...state,
-    workspaceRoots: { ...state.workspaceRoots, [rootId]: root },
-  };
+  if (state.workspaceRoot?.root.rootId !== rootId) return state;
+  return { ...state, workspaceRoot: root };
 }
 
 function appendUniqueWorkspaceEntries(

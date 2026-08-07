@@ -64,7 +64,7 @@ to the implementation.
 | Workbench Tab state | Discriminated `InspectionTabBinding` plus reducer Tab state under `src/workbench/` | Bind a File Tab to one Session and mutable File-or-Query Route, or bind a Run Tab to one immutable `QueryResult` snapshot and mutable Run Route; own route-local inline preview only for File Tabs |
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest successful Run, async request guards, and native lifetime until its final File/Run Tab closes; own no durable presentation Route |
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |
-| Native Workspace Root registry | Four discovery commands backed by `src-tauri/src/workspace_root.rs` | Own up to eight authorized local-directory Roots, opaque references, generation-scoped lazy listings, activation validation, and bounded discovery caches |
+| Native Workspace Root registry | Four discovery commands backed by `src-tauri/src/workspace_root.rs` | Own the one authorized local-directory Root, opaque references, generation-scoped lazy listings, activation validation, and bounded discovery caches |
 | Native Session registry | Session-scoped commands in `src-tauri/src/lib.rs` | Create, look up, dispatch by target kind, stamp- or snapshot-validate, and close revision-bound Parquet or Paimon Inspection Sessions |
 | Native Parquet inspection | `pick_parquet`, `open_latest_revision`, `close_inspection_session`, `get_row_groups`, `get_column_chunks`, `get_parquet_pages`, `preview_parquet_data` | File identity, footer metadata, bounded physical Page inventory, revision-scoped inline-data paging, and explicit unavailable evidence |
 | Native Paimon table inspection | `pick_paimon_table`, `get_paimon_manifests`, `get_paimon_manifest_entries`, `preview_paimon_file_rows`, `open_paimon_data_file_as_target` behind `src-tauri/src/paimon_table.rs` | Probe a directory, read its latest schema and snapshot, perform the one validated walk that both enforces open-time containment and produces structure evidence, pin the bound snapshot, and mint the opaque File Reference that is the only way to name a data file for Parquet drill-in |
@@ -660,7 +660,7 @@ minted by a Paimon Session's validated walk, and any other value is rejected.
 
 | Command | Input | Output | Ordering and failure behavior |
 | --- | --- | --- | --- |
-| `pick_local_workspace_root` | None | `{ canceled, root? }`, where Root contains `kind`, opaque `rootId`, `displayName`, and `displayPath` | Opens the native folder picker; validates and canonicalizes a regular non-symlink directory; reselecting the same canonical directory returns its existing Root; at most eight Roots are retained |
+| `pick_local_workspace_root` | None | `{ canceled, root? }`, where Root contains `kind`, opaque `rootId`, `displayName`, and `displayPath` | Opens the native folder picker; validates and canonicalizes a regular non-symlink directory; reselecting the same canonical directory returns its existing Root; any other directory replaces it, and the superseded Root's references stop resolving |
 | `list_workspace_entries` | `rootId`, optional opaque `parentEntryId`, optional opaque `cursor`, optional `limit` | `{ rootId, parentEntryId?, generation, items, nextCursor?, truncated }` | A root-level request without Cursor starts a new generation; a directory is scanned lazily once per generation; Cursors are single-use and generation/parent scoped; limit defaults to 100 and clamps to 500 |
 | `activate_workspace_entry` | `rootId`, opaque `entryId`, `mode: focusOrOpen | fresh` | `{ kind: existing, sessionIds, sourceRevision }` or `{ kind: opened, overview }` | Revalidates the authorized Root and regular Parquet candidate. `focusOrOpen` returns exact path-and-stamp Session matches when present; `fresh` always reads and creates a Session |
 | `remove_workspace_root` | `rootId` | `boolean` | Removes only the Root and its discovery caches; does not close Sessions created from its entries |
@@ -1073,7 +1073,7 @@ Comparison, persistence, linked navigation, and semantic deltas are deferred.
 | Inline-preview formatted cell | 4,096 characters | Bound one displayed value |
 | Inline-preview response accounting | approximately 2 MiB | Stop retained rows early and report `byteLimited`; not a hard serialized IPC ceiling |
 | Parquet inspection warnings | 16 per response | Bound repeated Page/preview diagnostics |
-| Open local Workspace Roots | 8 | Bound process-local discovery scopes |
+| Open local Workspace Roots | 1 | Opening a folder replaces the one already open |
 | Default / maximum Workspace entry page | 100 / 500 items | Bound each discovery response and continuation step |
 | Raw directory entries inspected per scan | 10,000 | Bound synchronous filesystem enumeration work; exceeding the cap marks the listing truncated |
 | Discoverable entries retained per native directory | 5,000 | Bound one sorted directory listing after filtering |

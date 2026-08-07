@@ -40,7 +40,7 @@ import {
   getPaneState,
   getSessionState,
   projectSessionState,
-  projectWorkspaceRootBindings,
+  projectWorkspaceRootBinding,
   resolveWorkspaceEntryPlacement,
   sessionTabReferenceCount,
 } from "../src/workbench/workspaceSelectors";
@@ -1387,8 +1387,8 @@ describe("Inspector Workspace state", () => {
       ),
     );
 
-    expect(projectWorkspaceRootBindings(state)[0]?.entries.status).toBe("loading");
-    expect(projectWorkspaceRootBindings(state)[0]?.entries.items).toEqual([]);
+    expect(projectWorkspaceRootBinding(state)?.entries.status).toBe("loading");
+    expect(projectWorkspaceRootBinding(state)?.entries.items).toEqual([]);
 
     state = reduce(state, entryLoadSucceeded(
       "request-new",
@@ -1399,7 +1399,7 @@ describe("Inspector Workspace state", () => {
         relativeDisplayPath: "current.parquet",
       }]),
     ));
-    const entries = projectWorkspaceRootBindings(state)[0]?.entries;
+    const entries = projectWorkspaceRootBinding(state)?.entries;
     expect(entries?.status).toBe("loaded");
     expect(entries?.items.map((entry) => entry.entryId)).toEqual(["current-entry"]);
   });
@@ -1434,12 +1434,63 @@ describe("Inspector Workspace state", () => {
       ),
     );
 
-    const entries = projectWorkspaceRootBindings(state)[0]?.entries;
+    const entries = projectWorkspaceRootBinding(state)?.entries;
     expect(entries?.items.map((entry) => entry.entryId)).toEqual([
       "entry-a",
       "entry-b",
     ]);
     expect(entries?.nextCursor).toBeUndefined();
+  });
+
+  test("opening a folder replaces the Workspace Root without closing open Tabs", () => {
+    const otherRoot: WorkspaceRoot = {
+      kind: "localDirectory",
+      rootId: "root-b",
+      displayName: "Archive",
+      displayPath: "/Archive",
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      { type: "workspace-root/added", root: workspaceRoot },
+      entryLoadStarted("request-a"),
+      entryLoadSucceeded("request-a", workspacePage(1, [{
+        entryId: "entry-a",
+        kind: "parquetCandidate",
+        name: "a.parquet",
+        relativeDisplayPath: "a.parquet",
+      }])),
+    );
+
+    expect(projectWorkspaceRootBinding(state)?.entries.items).toHaveLength(1);
+
+    state = reduce(state, { type: "workspace-root/added", root: otherRoot });
+
+    // The new Root supersedes the old one outright: its tree is gone, not
+    // merged, and the Tabs opened from it stay open because a Tab owns its
+    // own Revision rather than borrowing the Root's.
+    expect(projectWorkspaceRootBinding(state)?.rootId).toBe("root-b");
+    expect(projectWorkspaceRootBinding(state)?.entries.items).toEqual([]);
+    expect(getSessionState(state, "session-a")).not.toBeNull();
+    expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
+  });
+
+  test("re-opening the Root already open keeps the tree it already listed", () => {
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      { type: "workspace-root/added", root: workspaceRoot },
+      entryLoadStarted("request-a"),
+      entryLoadSucceeded("request-a", workspacePage(1, [{
+        entryId: "entry-a",
+        kind: "parquetCandidate",
+        name: "a.parquet",
+        relativeDisplayPath: "a.parquet",
+      }])),
+    );
+
+    state = reduce(state, { type: "workspace-root/added", root: workspaceRoot });
+
+    expect(projectWorkspaceRootBinding(state)?.entries.items).toHaveLength(1);
   });
 
   test("removing a Workspace Root rejects late pages without closing open Tabs", () => {
@@ -1456,8 +1507,8 @@ describe("Inspector Workspace state", () => {
       entryLoadSucceeded("request-late", workspacePage(1, [])),
     );
 
-    expect(projectWorkspaceRootBindings(state)[0]?.removing).toBe(true);
-    expect(projectWorkspaceRootBindings(state)[0]?.entries.status).toBe("idle");
+    expect(projectWorkspaceRootBinding(state)?.removing).toBe(true);
+    expect(projectWorkspaceRootBinding(state)?.entries.status).toBe("idle");
     expect(inspectorWorkspaceReducer(state, {
       type: "workspace-root/removal-started",
       rootId: workspaceRoot.rootId,
@@ -1470,7 +1521,7 @@ describe("Inspector Workspace state", () => {
       requestId: "remove-root",
     });
 
-    expect(projectWorkspaceRootBindings(state)).toEqual([]);
+    expect(projectWorkspaceRootBinding(state)).toBeNull();
     expect(getSessionState(state, "session-a")).not.toBeNull();
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
   });
@@ -1491,7 +1542,7 @@ describe("Inspector Workspace state", () => {
         error: "stale failure",
       },
     );
-    expect(projectWorkspaceRootBindings(state)[0]?.removing).toBe(true);
+    expect(projectWorkspaceRootBinding(state)?.removing).toBe(true);
     expect(state.error).toBeNull();
 
     state = reduce(state, {
@@ -1500,7 +1551,7 @@ describe("Inspector Workspace state", () => {
       requestId: "remove-root",
       error: "native removal failed",
     });
-    expect(projectWorkspaceRootBindings(state)[0]?.removing).toBe(false);
+    expect(projectWorkspaceRootBinding(state)?.removing).toBe(false);
     expect(state.error).toBe("native removal failed");
     expect(state.errorCategory).toBe("workspaceDiscovery");
   });
@@ -1531,7 +1582,7 @@ describe("Inspector Workspace state", () => {
       ),
     );
     expect(
-      projectWorkspaceRootBindings(state)[0]
+      projectWorkspaceRootBinding(state)
         ?.entries.items[0]?.children?.items[0]?.entryId,
     ).toBe("nested-file");
 
@@ -1539,12 +1590,12 @@ describe("Inspector Workspace state", () => {
       state,
       entryLoadStarted("root-2"),
     );
-    const refreshing = projectWorkspaceRootBindings(state)[0]?.entries;
+    const refreshing = projectWorkspaceRootBinding(state)?.entries;
     expect(refreshing?.status).toBe("loading");
     expect(refreshing?.items).toEqual([]);
-    expect(state.workspaceRoots[workspaceRoot.rootId]?.generation).toBeNull();
+    expect(state.workspaceRoot?.generation).toBeNull();
     expect(Object.keys(
-      state.workspaceRoots[workspaceRoot.rootId]?.collections ?? {},
+      state.workspaceRoot?.collections ?? {},
     )).toEqual(["@root"]);
 
     state = reduce(
@@ -1556,12 +1607,12 @@ describe("Inspector Workspace state", () => {
         relativeDisplayPath: "replacement.parquet",
       }])),
     );
-    const projected = projectWorkspaceRootBindings(state)[0]?.entries;
+    const projected = projectWorkspaceRootBinding(state)?.entries;
     expect(projected?.items.map((entry) => entry.entryId)).toEqual(["replacement"]);
-    expect(state.workspaceRoots[workspaceRoot.rootId]?.collections)
+    expect(state.workspaceRoot?.collections)
       .toHaveProperty("@root");
     expect(Object.keys(
-      state.workspaceRoots[workspaceRoot.rootId]?.collections ?? {},
+      state.workspaceRoot?.collections ?? {},
     )).toEqual(["@root"]);
   });
 

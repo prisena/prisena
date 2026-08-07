@@ -74,7 +74,7 @@ function useWorkspaceEntryDrag(): WorkspaceEntryDragProjection {
 }
 
 export function InspectorWorkbench({
-  workspaceRoots,
+  workspaceRoot,
   panes,
   layout,
   activePaneId,
@@ -101,7 +101,7 @@ export function InspectorWorkbench({
       actions={workspaceActions}
     >
       <InspectorWorkbenchLayout
-        workspaceRoots={workspaceRoots}
+        workspaceRoot={workspaceRoot}
         layout={layout}
         error={error}
         errorCategory={errorCategory}
@@ -112,14 +112,14 @@ export function InspectorWorkbench({
 }
 
 function InspectorWorkbenchLayout({
-  workspaceRoots,
+  workspaceRoot,
   layout,
   error,
   errorCategory,
   browserPreview,
 }: Pick<
   WorkbenchProps,
-  "workspaceRoots" | "layout" | "error" | "browserPreview"
+  "workspaceRoot" | "layout" | "error" | "browserPreview"
 > & Pick<WorkbenchProps, "errorCategory">) {
   const { t } = useI18n();
   const {
@@ -188,7 +188,7 @@ function InspectorWorkbenchLayout({
       <WorkspaceEntryDragContext.Provider value={dragProjection}>
         <main className="workspace-shell">
           <WorkspaceExplorer
-            roots={workspaceRoots}
+            root={workspaceRoot}
             activePaneId={activePaneId}
             opening={sourceOpenBlocked}
             openSourcePaths={openSourcePaths}

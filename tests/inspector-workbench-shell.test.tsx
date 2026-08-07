@@ -135,7 +135,7 @@ describe("Inspector Workbench shell", () => {
       { kind: "pane", paneId: pane.id },
       pane.id,
       null,
-      [root],
+      root,
     );
 
     // Two controls, not one: clicking the row opens the table, and the chevron
@@ -178,7 +178,7 @@ describe("Inspector Workbench shell", () => {
       { kind: "pane", paneId: pane.id },
       pane.id,
       null,
-      [root],
+      root,
     );
 
     expect(markup).toContain('class="workspace-explorer');
@@ -815,20 +815,20 @@ describe("Inspector Workbench shell", () => {
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       current.tab.sessionId,
-      [root],
+      root,
     );
     const openFileMenu = markup.match(
       /<div class="open-source-menu is-disabled">[\s\S]*?<\/button><\/div>/,
     )?.[0];
-    const addRootButton = markup.match(
-      /<button id="workspace-add-root-button"[\s\S]*?<\/button>/,
+    const openFolderButton = markup.match(
+      /<button id="workspace-open-folder-button"[\s\S]*?<\/button>/,
     )?.[0];
     const explorerFileButton = markup.match(
       /<button type="button" class="workspace-explorer-entry is-file"[\s\S]*?<\/button>/,
     )?.[0];
 
     expect(openFileMenu).toContain('disabled=""');
-    expect(addRootButton).toContain("disabled");
+    expect(openFolderButton).toContain("disabled");
     expect(explorerFileButton).toContain("disabled");
     expect(explorerFileButton).toContain('draggable="false"');
   });
@@ -906,7 +906,7 @@ describe("Explorer indentation and open-path highlighting", () => {
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       null,
-      [root],
+      root,
     );
     const fileRow = markup.match(/<li class="workspace-explorer-file" style="[^"]*"/)?.[0];
 
@@ -928,7 +928,7 @@ describe("Explorer indentation and open-path highlighting", () => {
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       null,
-      [twoEntryRoot()],
+      twoEntryRoot(),
     );
     const fileRow = markup.match(/<button type="button" class="workspace-explorer-entry is-file[^>]*>[\s\S]*?<\/button>/)?.[0];
 
@@ -950,7 +950,7 @@ describe("Explorer indentation and open-path highlighting", () => {
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       null,
-      [twoEntryRoot()],
+      twoEntryRoot(),
     );
     const tableRow = markup.match(/<button type="button" class="workspace-explorer-entry is-table[^>]*>[\s\S]*?<\/button>/)?.[0];
 
@@ -966,7 +966,7 @@ describe("Explorer indentation and open-path highlighting", () => {
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       null,
-      [twoEntryRoot()],
+      twoEntryRoot(),
     );
     const tableRow = markup.match(/<button type="button" class="workspace-explorer-entry is-table[^>]*>[\s\S]*?<\/button>/)?.[0];
 
@@ -980,13 +980,13 @@ function renderWorkbench(
   layout: WorkspaceSplitNode,
   activePaneId = panes[0]?.id ?? "pane-1",
   runningSessionId: string | null = null,
-  workspaceRoots: WorkspaceRootBinding[] = [],
+  workspaceRoot: WorkspaceRootBinding | null = null,
 ) {
   return renderToStaticMarkup(
     <I18nProvider locale="en">
       <ThemeProvider>
         <InspectorWorkbench
-          workspaceRoots={workspaceRoots}
+          workspaceRoot={workspaceRoot}
           panes={panes}
           layout={layout}
           activePaneId={activePaneId}

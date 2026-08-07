@@ -46,11 +46,11 @@ continuity remain for the owner's manual Tauri recheck.
 
 - Open several independent local `.parquet` or `.pq` Inspection Sessions,
   including more than one File Tab and Session for the same path.
-- Add up to eight user-authorized local-directory Workspace Roots through the
-  native folder picker, then lazily discover bounded pages of directories and
-  regular `.parquet` / `.pq` candidates.
-- Refresh or remove discovery Roots without refreshing, relabeling, or closing
-  already-open Tabs or Sessions.
+- Open one user-authorized local-directory Workspace Root at a time through the
+  native folder picker — opening another replaces it — then lazily discover
+  bounded pages of directories and regular `.parquet` / `.pq` candidates.
+- Refresh, close, or replace the discovery Root without refreshing, relabeling,
+  or closing already-open Tabs or Sessions.
 - Use ordinary Explorer activation to focus an already-open exact Revision or
   open one; use explicit fresh, fresh-to-side, or drag-to-Pane activation to
   create a new independent Session.

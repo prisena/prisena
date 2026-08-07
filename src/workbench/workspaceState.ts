@@ -150,8 +150,8 @@ export interface WorkspaceRootState {
 }
 
 export interface InspectorWorkspaceState {
-  workspaceRoots: Record<string, WorkspaceRootState>;
-  workspaceRootOrder: string[];
+  /** One Root at a time: opening a folder replaces whichever one is open. */
+  workspaceRoot: WorkspaceRootState | null;
   sessions: Record<string, InspectionSessionState>;
   tabs: Record<string, InspectionTabState>;
   panes: Record<PaneId, InspectorPaneState>;
