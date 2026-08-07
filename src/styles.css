@@ -17,8 +17,15 @@
   --font-size-base: 13px;
   --font-size-lg: 14px;
 
-  /* Dark Modern grammar: one uniform shell tone (#181818) darker than the
-   * lit editor surface (#1f1f1f), structure drawn with #2b2b2b hairlines. */
+  /* Floating-card shell: chrome is a backdrop plane, and the Explorer and
+   * each editor Pane are lit cards resting on it. Card separation comes from
+   * the gutter and the card's own hairline, not from full-bleed dividers. */
+  --surface-backdrop: #181818;
+  --surface-card: #1f1f1f;
+  --card-border: #2b2b2b;
+  --card-radius: 8px;
+  --shell-gutter: 8px;
+
   --surface-canvas: #1f1f1f;
   --surface-sidebar: #181818;
   --surface-panel: #1f1f1f;
@@ -189,8 +196,12 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  /* Light Modern grammar: #f8f8f8 shell around the lit #ffffff editor
-   * surface, structure drawn with #e5e5e5 hairlines. */
+  /* Floating-card shell, light: a grey backdrop plane so white cards read as
+   * lifted rather than flush. */
+  --surface-backdrop: #e8e8e8;
+  --surface-card: #ffffff;
+  --card-border: #dcdcdc;
+
   --surface-canvas: #ffffff;
   --surface-sidebar: #f8f8f8;
   --surface-panel: #ffffff;
@@ -424,7 +435,7 @@ code, .is-number, .plan-code, .sql-editor, .source-path { font-family: "SFMono-R
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* App chrome and appearance */
-.app-chrome { position: relative; height: 38px; display: grid; grid-template-columns: 75px minmax(0, 1fr) 75px; align-items: center; gap: var(--space-3); padding: 0 12px 0 14px; border-bottom: 1px solid var(--border-window); background: var(--surface-sidebar); -webkit-app-region: drag; }
+.app-chrome { position: relative; height: 38px; display: grid; grid-template-columns: 75px minmax(0, 1fr) 75px; align-items: center; gap: var(--space-3); padding: 0 12px 0 14px; background: transparent; -webkit-app-region: drag; }
 .app-chrome__identity { justify-self: center; }
 .app-chrome.is-compact { height: 44px; }
 .app-chrome__native-controls { width: 75px; height: 100%; pointer-events: none; }
@@ -1452,7 +1463,7 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
   display: grid;
   grid-template-rows: 38px minmax(0, 1fr) 22px;
   overflow: hidden;
-  background: var(--surface-canvas);
+  background: var(--surface-backdrop);
 }
 .workbench-grid { height: calc(100% - 50px); display: grid; grid-template-columns: 218px minmax(560px, 1fr) 274px; }
 .workbench-sidebar { min-width: 0; background: var(--surface-sidebar); border-right: 1px solid var(--border-window); overflow: auto; }
@@ -1584,13 +1595,17 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .error-banner button { margin-left: 14px; color: var(--status-danger-action); background: transparent; text-decoration: underline; }
 
 /* Hierarchical multi-session workspace */
-.workspace-shell { position: relative; isolation: isolate; width: 100%; height: auto; min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / 48px auto minmax(0, 1fr); overflow: hidden; background: var(--border-window); }
+.workspace-shell { position: relative; isolation: isolate; width: 100%; height: auto; min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / 48px auto minmax(0, 1fr); gap: var(--shell-gutter); padding: 0 var(--shell-gutter) var(--shell-gutter) 0; overflow: hidden; background: transparent; }
 /* A hidden Explorer removes its grid track entirely; the split host may not
  * fall into an emptied `auto` column (the prototype caught this failure). */
 .workspace-shell.is-explorer-hidden { grid-template: minmax(0, 1fr) / 48px minmax(0, 1fr); }
 
+/* One card treatment; `.workspace-column` repeats it below, after the rule
+ * that would otherwise re-flatten it. */
+.explorer-host { background: var(--surface-card); border: 1px solid var(--card-border); border-radius: var(--card-radius); overflow: hidden; }
+
 /* Activity Bar: the leftmost Shell rail (48px reference width). */
-.activity-bar { display: flex; flex-direction: column; justify-content: space-between; min-height: 0; background: var(--surface-sidebar); border-right: 1px solid var(--border-window); }
+.activity-bar { display: flex; flex-direction: column; justify-content: space-between; min-height: 0; background: transparent; }
 .activity-bar__views, .activity-bar__utilities { display: flex; flex-direction: column; align-items: stretch; }
 .activity-bar__item { display: grid; place-items: center; height: 48px; color: var(--text-muted); background: transparent; border-left: 2px solid transparent; border-right: 2px solid transparent; border-radius: 0; }
 .activity-bar__item svg { width: 24px; height: 24px; }
@@ -1606,7 +1621,8 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 
 /* Explorer host: sidebar column with its resize handle. */
 .explorer-host { position: relative; min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-.explorer-resize-handle { position: absolute; z-index: 3; top: 0; right: -3px; width: 6px; height: 100%; cursor: col-resize; -webkit-app-region: no-drag; }
+/* The handle lives in the gutter beside the card, not on top of its edge. */
+.explorer-resize-handle { position: absolute; z-index: 3; top: 0; right: calc(-1 * var(--shell-gutter) - 1px); width: var(--shell-gutter); height: 100%; border-radius: 2px; cursor: col-resize; -webkit-app-region: no-drag; }
 .explorer-resize-handle:hover, .explorer-resize-handle:focus-visible { background: var(--accent-strong); opacity: .5; outline: none; }
 
 /* Explorer icon language: accent-tinted Parquet candidates, teal Paimon
@@ -1618,7 +1634,7 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 /* Status Bar: ambient redundancy only; nothing critical lives here. Items
    are plain ~12px text, VS Code-style; only the Browser Mock chip keeps a
    colored background, the way VS Code marks its remote indicator. */
-.status-bar { display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: 0 10px; background: var(--surface-sidebar); border-top: 1px solid var(--border-window); color: var(--text-secondary); font-size: var(--font-size-md); }
+.status-bar { display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: 0 10px; background: transparent; color: var(--text-secondary); font-size: var(--font-size-md); }
 .status-bar .tag { padding: 0 4px; color: var(--text-secondary); background: transparent; border: none; border-radius: 0; font-size: 11px; font-weight: 400; letter-spacing: normal; text-transform: none; }
 .status-bar .tag--warning { padding: 0 6px; color: var(--status-warning-fg); background: var(--status-warning-soft); border: 1px solid var(--status-warning-border); border-radius: 3px; }
 .status-bar__group { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
@@ -1633,7 +1649,7 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .status-bar__busy { color: var(--text-primary); }
 .status-bar .tag { font-size: 9px; }
 .workspace-split-host { position: relative; min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; }
-.workspace-explorer { width: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: 44px minmax(0, 1fr) auto; overflow: hidden; color: var(--text-secondary); background: var(--surface-sidebar); border-right: 1px solid var(--border-window); }
+.workspace-explorer { width: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: 44px minmax(0, 1fr) auto; overflow: hidden; color: var(--text-secondary); background: transparent; }
 .workspace-explorer__heading { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 27px; align-items: center; gap: 2px; padding: 5px 6px 5px 10px; border-bottom: 1px solid var(--border-subtle); }
 .workspace-explorer__heading > div { min-width: 0; }
 .workspace-explorer__heading span,
@@ -1722,11 +1738,13 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .workspace-explorer__footer small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-explorer__footer span { color: var(--status-success-fg); font-size: var(--font-size-2xs); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
 .workspace-explorer__footer small { margin-top: 2px; color: var(--text-faint); font-size: var(--font-size-xs); }
-.workspace-split { width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; overflow: hidden; background: var(--border-window); }
-.workspace-split.is-vertical { grid-template-columns: minmax(0, var(--split-first)) 7px minmax(0, var(--split-second)); }
-.workspace-split.is-horizontal { grid-template-rows: minmax(0, var(--split-first)) 7px minmax(0, var(--split-second)); }
-.workspace-column { position: relative; min-width: 0; min-height: 0; display: grid; grid-template-rows: 66px minmax(0, 1fr); overflow: hidden; background: var(--surface-canvas); container-name: workspace-pane; container-type: inline-size; }
-.workspace-column.is-active { box-shadow: inset 0 2px var(--accent); }
+.workspace-split { width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; overflow: hidden; background: transparent; }
+.workspace-split.is-vertical { grid-template-columns: minmax(0, var(--split-first)) var(--shell-gutter) minmax(0, var(--split-second)); }
+.workspace-split.is-horizontal { grid-template-rows: minmax(0, var(--split-first)) var(--shell-gutter) minmax(0, var(--split-second)); }
+.workspace-column { position: relative; min-width: 0; min-height: 0; display: grid; grid-template-rows: 57px minmax(0, 1fr); overflow: hidden; background: var(--surface-card); border: 1px solid var(--card-border); border-radius: var(--card-radius); container-name: workspace-pane; container-type: inline-size; }
+/* The focused Pane is marked by its own card edge, which follows the radius,
+ * rather than by a bar that would cut across a rounded corner. */
+.workspace-column.is-active { border-color: var(--accent-border); box-shadow: none; }
 .workspace-column.is-tab-drop-target::after { position: absolute; z-index: 60; inset: 4px; border: 2px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent-soft) 44%, transparent); content: ""; pointer-events: none; }
 .workspace-column > .document-tab-drop-target { min-width: 0; height: 66px; }
 .workspace-entry-pane-drop-layer { position: absolute; z-index: 70; inset: 6px; display: grid; pointer-events: none; }
@@ -1738,13 +1756,16 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .workspace-entry-pane-drop-card small { font-size: 8px; }
 .document-tab-drop-target { min-width: 0; }
 .document-tab-drop-target.is-active .pane-tab-bar { background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-header)); box-shadow: inset 0 0 0 1px var(--accent-border); }
-.pane-managed-navigation { min-width: 0; height: 66px; display: grid; grid-template-rows: 42px 24px; overflow: hidden; background: var(--surface-header); border-bottom: 1px solid var(--border-window); }
-.pane-tab-bar { min-width: 0; height: 35px; display: flex; align-items: stretch; overflow: hidden; background: var(--surface-sidebar); border-bottom: 1px solid var(--border-window); transition: background .12s ease, box-shadow .12s ease; }
+.pane-managed-navigation { min-width: 0; height: 57px; display: grid; grid-template-rows: 35px 22px; overflow: hidden; background: transparent; border-bottom: 1px solid var(--card-border); }
+.pane-tab-bar { min-width: 0; height: 35px; display: flex; align-items: stretch; padding: 0 4px; overflow: hidden; background: transparent; transition: background .12s ease, box-shadow .12s ease; }
 .pane-local-tabs { min-width: 0; flex: 1; display: flex; align-items: stretch; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .pane-local-tabs::-webkit-scrollbar { display: none; }
-.workbench-tab { position: relative; min-width: 88px; max-width: 240px; height: 35px; flex: 0 1 200px; display: grid; grid-template-columns: minmax(0, 1fr) 24px; align-items: center; color: var(--text-muted); background: transparent; border-right: 1px solid var(--border-window); cursor: grab; user-select: none; }
+/* Tabs are segment chips inside the Pane card, not full-height slabs
+ * separated by rules: the chip carries the active identity by itself. */
+.workbench-tab { position: relative; min-width: 88px; max-width: 240px; height: auto; margin: 4px 2px; flex: 0 1 200px; display: grid; grid-template-columns: minmax(0, 1fr) 22px; align-items: center; color: var(--text-muted); background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: grab; user-select: none; }
+.workbench-tab:hover:not(.is-active) { color: var(--text-secondary); background: var(--surface-hover); }
 .workbench-tab:active { cursor: grabbing; }
-.workbench-tab.is-active { z-index: 1; color: var(--text-primary); background: var(--surface-panel); box-shadow: inset 0 2px var(--accent); }
+.workbench-tab.is-active { z-index: 1; color: var(--text-primary); background: var(--surface-raised); border-color: var(--card-border); box-shadow: none; }
 .workbench-tab.is-dragging { opacity: .32; }
 .workbench-tab.is-drop-target::before { position: absolute; z-index: 3; inset: 4px auto 4px -1px; width: 2px; border-radius: 2px; background: var(--accent); content: ""; }
 .workbench-tab > button:first-child { min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 3px 0 8px; color: inherit; background: transparent; text-align: left; touch-action: none; }
@@ -1769,7 +1790,7 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .pane-tab-overflow__item > i { color: var(--accent-fg); font-style: normal; }
 .pane-tab-overflow__item[data-highlighted] { color: var(--text-primary); background: var(--surface-hover); outline: none; }
 .pane-tab-overflow__item.is-active { color: var(--accent-fg); }
-.inspection-session-surface { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; background: var(--surface-canvas); }
+.inspection-session-surface { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; background: transparent; }
 .session-navigation { min-width: 0; height: 24px; background: var(--surface-panel); }
 .session-route-bar { min-width: 0; height: 24px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); padding: 0 5px 0 7px; }
 .session-root-bar__context { min-width: 0; grid-column: 2; display: flex; align-items: center; gap: 5px; }
@@ -1974,7 +1995,7 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .workspace-empty-column h1 { margin: 4px 0 0; color: var(--text-primary); font-size: 16px; }
 .workspace-empty-column p { max-width: 420px; margin: 0 0 5px; line-height: 1.5; }
 .workspace-empty-column .primary-button { min-width: 140px; }
-.workspace-split-divider { z-index: 4; min-width: 0; min-height: 0; display: grid; place-items: center; padding: 0; touch-action: none; background: var(--surface-table-footer); outline: 0; }
+.workspace-split-divider { z-index: 4; min-width: 0; min-height: 0; display: grid; place-items: center; padding: 0; touch-action: none; background: transparent; outline: 0; }
 .workspace-split-divider.is-vertical { cursor: col-resize; border-right: 1px solid var(--border-window); border-left: 1px solid var(--border-window); }
 .workspace-split-divider.is-horizontal { cursor: row-resize; border-top: 1px solid var(--border-window); border-bottom: 1px solid var(--border-window); }
 .workspace-split-divider span { display: block; background: var(--border-strong); border-radius: 2px; }
@@ -2062,7 +2083,7 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 }
 
 @media (max-width: 800px) {
-  .workspace-split.is-vertical { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, var(--split-first)) 7px minmax(0, var(--split-second)); }
+  .workspace-split.is-vertical { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, var(--split-first)) var(--shell-gutter) minmax(0, var(--split-second)); }
   .workspace-split.is-vertical > .workspace-split-divider { cursor: row-resize; border: 0; border-top: 1px solid var(--border-window); border-bottom: 1px solid var(--border-window); }
   .session-revision-badge { display: none; }
   .detail-inspector.is-page { grid-template-columns: minmax(0, 1fr); }

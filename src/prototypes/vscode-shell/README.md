@@ -34,15 +34,17 @@ sidebar. Review gates: 1440 × 920 and 1080 × 700, light and dark.
 
 ## What it locks
 
-- **Grammar: Dark Modern / Light Modern**, not classic Dark+. One uniform
-  shell tone (`#181818` dark / `#F8F8F8` light) sits behind Activity Bar,
-  sidebar, tab strip, title strip, and Status Bar; the editor surface is the
-  lit pane (`#1F1F1F` / `#FFFFFF`); structure is drawn with hairline borders
-  (`#2B2B2B` / `#E5E5E5`); accent appears only on states and controls (active
-  tab top border, Activity Bar active stripe, focus, busy spinner). Classic
-  Dark+ (shell lighter than editor, blue Status Bar) was the alternative and
-  was not chosen: Dark Modern is VS Code's current shipped default and its
-  hairline structure reads closer to macOS restraint.
+- **Grammar: floating cards on a backdrop plane** (updated 2026-08-08 by
+  ADR-0030, after owner review found the first flat-plane pass didn't read as
+  current VS Code). Title strip, Activity Bar, Status Bar, and the gutters
+  are one backdrop tone (`#181818` dark / `#E8E8E8` light); the Explorer and
+  each editor Pane are lit cards (`#1F1F1F` / `#FFFFFF`) with an 8px radius,
+  a hairline edge (`#2B2B2B` / `#DCDCDC`), and an 8px gutter between them.
+  Accent appears only on states and controls, and the active tab is a rounded
+  segment chip inside the Pane card rather than a full-height slab with an
+  accent top border. Classic Dark+ (shell lighter than editor, blue Status
+  Bar) was rejected earlier; the flat Dark Modern plane this replaces is
+  recorded in ADR-0029.
 - **Regions** exactly as resolved in issue #62: slim title strip
   (traffic-light inset + drag + identity only), 48px Activity Bar (Explorer on
   top; Open and Appearance at the bottom), 300px/min-170px resizable

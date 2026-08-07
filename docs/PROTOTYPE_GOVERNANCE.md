@@ -16,7 +16,7 @@ decision evidence, not a parallel implementation.
 | `sidebar-workbench` | Superseded in part | Workspace Explorer and Pane-local Tabs graduated; its older Session-local Query Tab model did not | Archive after ADR-0018 native recheck |
 | `mature-workbench` | Deferred | Comparison and Observatory remain outside current scope | Archive when the current prototype evidence is captured in a future Comparison ADR, or delete if that milestone is dropped |
 | `theme-chrome` | Superseded | ADR-0029 selected the VS Code-shaped Shell on macOS-native chrome; the token retune landed instead of a session-only theme-pack flow | Archived 2026-08-07 by ADR-0029; assets removed from the tree, history retains them |
-| `vscode-shell` | Graduated | ADR-0029's visual target; the Shell skeleton and three-mode token reskin are implemented in the Workbench | Archive after the next native File/Run Tab recheck exercises the Shell |
+| `vscode-shell` | Graduated | Visual target for the implemented Shell; updated to the ADR-0030 floating-card grammar so the retained artifact matches what shipped | Archive after the next native File/Run Tab recheck exercises the Shell |
 
 New prototype work must add an owner question, decision deadline or triggering
 milestone, and archive condition to its README before growing beyond a minimal

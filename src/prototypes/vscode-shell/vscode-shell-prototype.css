@@ -16,10 +16,12 @@
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
 
-  /* Light Modern grammar */
-  --shell-bg: #f8f8f8;
+  /* Light: grey backdrop plane, white cards */
+  --shell-bg: #e8e8e8;
   --editor-bg: #ffffff;
-  --hairline: #e5e5e5;
+  --hairline: #dcdcdc;
+  --card-radius: 8px;
+  --gutter: 8px;
   --group-border: rgba(0, 0, 0, 0.08);
   --fg: #3b3b3b;
   --fg-muted: #616161;
@@ -35,7 +37,7 @@
 }
 
 :root[data-mode="dark"] {
-  /* Dark Modern grammar */
+  /* Dark: backdrop plane with lit cards */
   --shell-bg: #181818;
   --editor-bg: #1f1f1f;
   --hairline: #2b2b2b;
@@ -153,8 +155,7 @@ button {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: var(--shell-bg);
-  border-bottom: 1px solid var(--hairline);
+  background: transparent;
   -webkit-app-region: drag;
 }
 
@@ -205,6 +206,8 @@ button {
 .workbench {
   display: grid;
   grid-template-columns: var(--activity-w) var(--sidebar-w) 1fr;
+  gap: var(--gutter, 8px);
+  padding: 0 var(--gutter, 8px) var(--gutter, 8px) 0;
   min-height: 0;
 }
 
@@ -217,8 +220,7 @@ button {
 /* Activity Bar */
 
 .activity-bar {
-  background: var(--shell-bg);
-  border-right: 1px solid var(--hairline);
+  background: transparent;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -252,8 +254,10 @@ button {
 
 .sidebar {
   position: relative;
-  background: var(--shell-bg);
-  border-right: 1px solid var(--hairline);
+  background: var(--editor-bg);
+  border: 1px solid var(--hairline);
+  border-radius: var(--card-radius, 8px);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -401,12 +405,16 @@ button {
   min-width: 0;
   min-height: 0;
   background: var(--editor-bg);
+  border: 1px solid var(--hairline);
+  border-radius: var(--card-radius, 8px);
+  overflow: hidden;
 }
 
 .tab-strip {
   height: var(--tab-h);
   display: flex;
-  background: var(--shell-bg);
+  padding: 0 4px;
+  background: transparent;
   border-bottom: 1px solid var(--hairline);
   flex: none;
 }
@@ -415,20 +423,20 @@ button {
   display: flex;
   align-items: center;
   gap: 6px;
+  margin: 4px 2px;
   padding: 0 10px;
   font-size: 12px;
   color: var(--fg-muted);
-  background: var(--shell-bg);
-  border-right: 1px solid var(--hairline);
-  border-top: 1px solid transparent;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
   position: relative;
 }
 
 .tab.is-active {
-  background: var(--editor-bg);
+  background: var(--hover-bg);
   color: var(--fg);
-  border-top-color: var(--accent);
-  margin-bottom: -1px;
+  border-color: var(--hairline);
 }
 
 .tab-close {
@@ -530,8 +538,7 @@ button {
 .status-bar {
   display: flex;
   align-items: center;
-  background: var(--shell-bg);
-  border-top: 1px solid var(--hairline);
+  background: transparent;
   font-size: 11px;
   padding: 0 10px;
   gap: 14px;

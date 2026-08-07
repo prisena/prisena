@@ -49,7 +49,10 @@ surface and reserves its leading area for the overlaid native controls instead
 of drawing a second set of simulated traffic lights. `AppChrome` declares one
 deep Tauri drag region and hosts no interactive controls; ADR-0029's Shell
 places them in the Activity Bar, the Explorer sidebar, and the Status Bar
-below the strip. The main-window capability grants only
+below the strip. Under ADR-0030 those chrome regions paint no background of
+their own: they are transparent over the Shell backdrop, and the Explorer
+host and each Pane are cards drawn with `--surface-card`, `--card-border`,
+`--card-radius`, and `--shell-gutter`. The main-window capability grants only
 `core:window:allow-start-dragging` for that bridge operation; it does not grant
 general window mutation commands.
 

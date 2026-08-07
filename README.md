@@ -374,7 +374,11 @@ live outside it in the VS Code-shaped Shell that
 records: a 48px Activity Bar (Explorer toggle, Open Source Menu, Appearance
 Popover), a collapsible resizable Explorer sidebar, and a 22px Status Bar
 that only restates the active Session's identity, the running-query state,
-and the Guarded and Browser Mock tags. The Open Source Menu, Appearance
+and the Guarded and Browser Mock tags.
+[ADR-0030](docs/decisions/0030-render-the-shell-as-floating-cards-on-a-backdrop.md)
+renders that Shell as two planes: the title strip, Activity Bar, Status Bar,
+and gutters form a backdrop, while the Explorer and each editor Pane are
+rounded cards resting on it, with the active Tab as a chip inside its card. The Open Source Menu, Appearance
 Popover, and Pane Tab overflow Menu use narrowly wrapped Radix overlay
 behavior for keyboard navigation, collision positioning, dismissal, and focus
 restoration. The Appearance Popover provides system, light, and dark color
