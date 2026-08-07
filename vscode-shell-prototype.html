@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en" data-mode="system">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="noindex" />
+    <title>Prisena VS Code-shaped Shell — Throwaway Mock</title>
+    <link rel="stylesheet" href="/src/prototypes/vscode-shell/vscode-shell-prototype.css" />
+  </head>
+  <body>
+    <aside class="mock-controls" aria-label="Prototype controls (not part of the design)">
+      <span class="mock-ribbon">THROWAWAY MOCK — static visual target, no evidence, no runtime</span>
+      <div class="mock-buttons" role="group" aria-label="Appearance mode">
+        <button type="button" data-set-mode="system" aria-pressed="true">System</button>
+        <button type="button" data-set-mode="light" aria-pressed="false">Light</button>
+        <button type="button" data-set-mode="dark" aria-pressed="false">Dark</button>
+        <button type="button" data-toggle-sidebar aria-pressed="false">Collapse sidebar</button>
+      </div>
+    </aside>
+
+    <div class="shell" id="shell">
+      <header class="title-strip" aria-label="Title strip (drag region)">
+        <span class="traffic-inset" aria-hidden="true">
+          <i class="light close"></i><i class="light min"></i><i class="light zoom"></i>
+        </span>
+        <span class="identity">
+          <span class="prisena-mark" aria-hidden="true"></span>
+          <strong>Prisena</strong>
+          <span class="proto-pill">Prototype</span>
+        </span>
+      </header>
+
+      <div class="workbench">
+        <nav class="activity-bar" aria-label="Activity Bar">
+          <div class="activity-top">
+            <button type="button" class="activity-item is-active" aria-pressed="true" aria-label="Explorer">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7l2 2h7v14H4z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+            </button>
+          </div>
+          <div class="activity-bottom">
+            <button type="button" class="activity-item" aria-label="Open a source">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h6l2 2h8v10H4z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 11v6M9 14h6" stroke="currentColor" stroke-width="1.6"/></svg>
+            </button>
+            <button type="button" class="activity-item" aria-label="Appearance">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" stroke="currentColor" stroke-width="1.6"/></svg>
+            </button>
+          </div>
+        </nav>
+
+        <aside class="sidebar" id="sidebar" aria-label="Explorer sidebar">
+          <header class="sidebar-header">
+            <span class="sidebar-title">Explorer</span>
+            <span class="sidebar-actions">
+              <button type="button" aria-label="Add workspace root">＋</button>
+              <button type="button" aria-label="Refresh root">⟳</button>
+              <button type="button" aria-label="Remove root">−</button>
+            </span>
+          </header>
+          <div class="tree" role="tree" aria-label="Workspace entries">
+            <div class="tree-row root" role="treeitem" aria-expanded="true">
+              <span class="twist">▾</span><span class="row-label">test-data</span>
+            </div>
+            <div class="tree-row dir" role="treeitem" aria-expanded="true" style="--depth:1">
+              <span class="twist">▾</span>
+              <span class="glyph folder" aria-hidden="true"></span>
+              <span class="row-label">paimon</span>
+            </div>
+            <div class="tree-row table" role="treeitem" style="--depth:2">
+              <span class="twist"></span>
+              <span class="glyph paimon" aria-hidden="true"></span>
+              <span class="row-label">append_only</span>
+              <span class="row-note">Paimon table</span>
+            </div>
+            <div class="tree-row table" role="treeitem" style="--depth:2">
+              <span class="twist"></span>
+              <span class="glyph paimon" aria-hidden="true"></span>
+              <span class="row-label">pk_mor</span>
+              <span class="row-note">Paimon table</span>
+            </div>
+            <div class="tree-row file is-active" role="treeitem" aria-selected="true" style="--depth:1">
+              <span class="twist"></span>
+              <span class="glyph parquet" aria-hidden="true"></span>
+              <span class="row-label">prisena-demo.parquet</span>
+            </div>
+            <div class="tree-row file" role="treeitem" style="--depth:1">
+              <span class="twist"></span>
+              <span class="glyph parquet" aria-hidden="true"></span>
+              <span class="row-label">large-fixture.pq</span>
+            </div>
+          </div>
+          <div class="sidebar-resize" aria-hidden="true" title="Drag to resize (min 170px)"></div>
+        </aside>
+
+        <main class="editor-area" aria-label="Editor area">
+          <div class="tab-strip" role="tablist" aria-label="Open tabs">
+            <button type="button" role="tab" aria-selected="true" class="tab is-active">
+              <span class="glyph parquet small" aria-hidden="true"></span>
+              <span>prisena-demo.parquet</span>
+              <span class="tab-close" aria-label="Close tab">×</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" class="tab">
+              <span class="glyph run small" aria-hidden="true">▶</span>
+              <span>Run 09:12:44</span>
+              <span class="tab-close" aria-label="Close tab">×</span>
+            </button>
+          </div>
+          <div class="breadcrumb" aria-label="Structural breadcrumb">
+            <span>prisena-demo.parquet</span><i>›</i><span>Row Groups</span><i>›</i><span>Row Group 0</span><i>›</i><span class="current">Column Chunks</span>
+          </div>
+          <div class="editor-content">
+            <section class="evidence-card" aria-label="Evidence sketch">
+              <header>Column Chunks — Row Group 0 <span class="chip">100 of 128</span></header>
+              <table>
+                <thead><tr><th>Column</th><th>Codec</th><th>Pages</th><th>Compressed</th><th>Ratio</th></tr></thead>
+                <tbody>
+                  <tr><td>trip_id</td><td>ZSTD</td><td class="num">14</td><td class="num">312.4 KiB</td><td class="num">3.1×</td></tr>
+                  <tr><td>pickup_ts</td><td>ZSTD</td><td class="num">14</td><td class="num">418.9 KiB</td><td class="num">2.4×</td></tr>
+                  <tr><td>fare</td><td>SNAPPY</td><td class="num">9</td><td class="num">201.7 KiB</td><td class="num">1.9×</td></tr>
+                </tbody>
+              </table>
+              <p class="content-note">Content surfaces keep their internal layout — they only inherit the semantic tokens.</p>
+            </section>
+          </div>
+        </main>
+      </div>
+
+      <footer class="status-bar" aria-label="Status Bar">
+        <div class="status-left">
+          <span class="status-item"><span class="glyph parquet tiny" aria-hidden="true"></span> prisena-demo.parquet</span>
+          <span class="status-item muted">1.9 MiB · revised 2026-08-04 09:12</span>
+        </div>
+        <div class="status-middle">
+          <span class="status-item busy"><span class="spin" aria-hidden="true"></span> Running query…</span>
+        </div>
+        <div class="status-right">
+          <span class="status-item tag neutral">Guarded</span>
+          <span class="status-item tag warning">Browser Mock</span>
+        </div>
+      </footer>
+    </div>
+
+    <script type="module">
+      const html = document.documentElement;
+      const modeButtons = [...document.querySelectorAll("[data-set-mode]")];
+      for (const button of modeButtons) {
+        button.addEventListener("click", () => {
+          html.dataset.mode = button.dataset.setMode;
+          for (const other of modeButtons) {
+            other.setAttribute("aria-pressed", String(other === button));
+          }
+        });
+      }
+      const sidebarToggle = document.querySelector("[data-toggle-sidebar]");
+      sidebarToggle.addEventListener("click", () => {
+        const collapsed = document.getElementById("shell").classList.toggle("sidebar-collapsed");
+        sidebarToggle.setAttribute("aria-pressed", String(collapsed));
+        sidebarToggle.textContent = collapsed ? "Expand sidebar" : "Collapse sidebar";
+      });
+    </script>
+  </body>
+</html>
