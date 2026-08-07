@@ -1086,6 +1086,11 @@ export const mockQueryResult: QueryResult = {
   status: "completed",
   durationMs: 1_842,
   sql: mockExecutedSql,
+  targetBinding: {
+    targetKind: "parquetFile",
+    sourceName: mockOverview.sourceName,
+    sourceRevision: mockOverview.sourceRevision,
+  },
   planEvidence: mockPlanEvidence,
   columns: [
     { name: "borough", type: "Utf8" },

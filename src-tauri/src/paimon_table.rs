@@ -179,10 +179,10 @@ pub(super) struct PaimonOverview {
     pub(super) source_revision: String,
     file_size: u64,
     modified_at: String,
-    branch: String,
+    pub(super) branch: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    snapshot_id: Option<i64>,
-    schema_id: i64,
+    pub(super) snapshot_id: Option<i64>,
+    pub(super) schema_id: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     snapshot_version: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]

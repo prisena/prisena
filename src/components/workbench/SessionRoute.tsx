@@ -18,6 +18,7 @@ import type {
   ParquetInspectorData,
   ParquetPreviewScope,
   QueryResult,
+  RunTargetBinding,
   SchemaField,
 } from "../../types";
 import {
@@ -965,6 +966,7 @@ function RunSummary({
         </div>
         <SqlHighlightedCode className="run-sql-evidence" value={query.sql} />
       </Panel>
+      <RunTargetBindingPanel binding={query.targetBinding} />
       <div className="run-destination-grid">
         {destinations.map((item) => (
           <button
@@ -985,6 +987,36 @@ function RunSummary({
 
 function RunKpi({ label, value }: { label: string; value: string }) {
   return <div><span>{label}</span><strong>{value}</strong></div>;
+}
+
+/**
+ * What this Run read. A Run Tab outlives the navigation that produced it, so
+ * the Revision has to be stated here rather than inferred from whatever Session
+ * happens to be open beside it (ADR-0027).
+ */
+function RunTargetBindingPanel({ binding }: { binding: RunTargetBinding | null }) {
+  const { formats, t } = useI18n();
+  if (!binding) return null;
+  const rows: Array<[string, ReactNode]> = [
+    [t("run.bindingSource"), binding.sourceName],
+    [t("run.bindingRevision"), <code key="revision">{binding.sourceRevision}</code>],
+  ];
+  if (binding.targetKind === "paimonTable") {
+    rows.push(
+      [t("run.bindingBranch"), binding.branch],
+      [t("run.bindingSnapshot"), formats.number(binding.snapshotId)],
+      [t("run.bindingSchema"), formats.number(binding.schemaId)],
+    );
+  }
+  return (
+    <Panel
+      title={t("run.bindingTitle")}
+      subtitle={t("run.bindingSubtitle")}
+      surface="metadata"
+    >
+      <DefinitionRows rows={rows} />
+    </Panel>
+  );
 }
 
 function MissingRoute({ message }: { message: string }) {

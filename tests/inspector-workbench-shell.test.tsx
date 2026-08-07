@@ -851,6 +851,56 @@ describe("Inspector Workbench shell", () => {
   });
 });
 
+describe("a Run's Target Binding", () => {
+  test("names the Revision the Run read, on the Run itself", () => {
+    const current = session("session-run", { root: "run", page: "summary" }, mockQueryResult);
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+
+    expect(markup).toContain("What this Run read");
+    expect(markup).toContain("Target Revision");
+    expect(markup).toContain(mockOverview.sourceRevision);
+  });
+
+  test("adds the snapshot and schema a Paimon Run was pinned to", () => {
+    const current = session("session-run", { root: "run", page: "summary" }, {
+      ...mockQueryResult,
+      targetBinding: {
+        targetKind: "paimonTable",
+        sourceName: "pk_mor",
+        sourceRevision: "main@snapshot-4·schema-1",
+        branch: "main",
+        snapshotId: 4,
+        schemaId: 1,
+      },
+    });
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+
+    // As numbers, not only inside the label, so nothing has to parse it back.
+    expect(markup).toContain("<dt>Snapshot ID</dt><dd>4</dd>");
+    expect(markup).toContain("<dt>Schema ID</dt><dd>1</dd>");
+    expect(markup).toContain("<dt>Branch</dt><dd>main</dd>");
+  });
+
+  test("says nothing rather than inventing a Revision when the Run carries none", () => {
+    const current = session("session-run", { root: "run", page: "summary" }, {
+      ...mockQueryResult,
+      targetBinding: null,
+    });
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+
+    expect(markup).not.toContain("What this Run read");
+  });
+});
+
 describe("Explorer indentation and open-path highlighting", () => {
   function twoEntryRoot(): WorkspaceRootBinding {
     const fileEntry: WorkspaceEntryBinding = {

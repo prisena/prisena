@@ -48,6 +48,7 @@ import type {
   RunMetric,
   QueryResult,
   ResultColumn,
+  RunTargetBinding,
   RowGroup,
   SchemaField,
   WorkspaceActivation,
@@ -904,6 +905,29 @@ function normalizeParquetPreview(
   };
 }
 
+/**
+ * Null rather than a guessed shape when the Run carries no binding, so a reader
+ * is told the Revision is unknown instead of shown a fabricated one.
+ */
+function normalizeRunTargetBinding(value: unknown): RunTargetBinding | null {
+  if (value === null || value === undefined) return null;
+  const raw = record(value);
+  const sourceName = text(raw.sourceName);
+  const sourceRevision = text(raw.sourceRevision);
+  if (raw.targetKind === "paimonTable") {
+    return {
+      targetKind: "paimonTable",
+      sourceName,
+      sourceRevision,
+      branch: text(raw.branch),
+      snapshotId: number(raw.snapshotId),
+      schemaId: number(raw.schemaId),
+    };
+  }
+  if (raw.targetKind !== "parquetFile") return null;
+  return { targetKind: "parquetFile", sourceName, sourceRevision };
+}
+
 function normalizeResultColumn(value: unknown): ResultColumn {
   const raw = record(value);
   return {
@@ -1579,6 +1603,7 @@ function normalizeQuery(value: unknown, sql: string): QueryResult {
     status: raw.status === "failed" || raw.status === "cancelled" ? raw.status : "completed",
     durationMs: number(raw.elapsedMs ?? raw.durationMs),
     sql: text(raw.sql, sql),
+    targetBinding: normalizeRunTargetBinding(raw.targetBinding),
     planEvidence: normalizePlanEvidence(raw.planEvidence, {
       logical: firstActualString(raw.optimizedLogicalPlan, raw.logicalPlan),
       physical: firstActualString(raw.physicalPlan),

@@ -345,6 +345,31 @@ struct ColumnChunk {
     bloom_filter: &'static str,
 }
 
+/// What a Run read, recorded on the Run itself.
+///
+/// A Run Tab outlives the navigation that produced it and is decoupled from the
+/// Session that ran it, so the Run has to be able to name its own Target
+/// Revision without asking anything else. For a Paimon table that means the
+/// bound snapshot and schema as numbers rather than only inside a label, so a
+/// reader never has to parse the Revision string back apart (ADR-0027).
+#[derive(Serialize)]
+#[serde(tag = "targetKind", rename_all = "camelCase")]
+enum RunTargetBinding {
+    #[serde(rename_all = "camelCase")]
+    ParquetFile {
+        source_name: String,
+        source_revision: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    PaimonTable {
+        source_name: String,
+        source_revision: String,
+        branch: String,
+        snapshot_id: i64,
+        schema_id: i64,
+    },
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct QueryResult {
@@ -352,6 +377,7 @@ struct QueryResult {
     status: RunStatus,
     duration_ms: u64,
     sql: String,
+    target_binding: RunTargetBinding,
     plan_evidence: PlanEvidence,
     columns: Vec<ResultColumn>,
     rows: Vec<Vec<Value>>,
@@ -690,6 +716,25 @@ async fn run_query_inner(
     let started = Instant::now();
 
     let context = SessionContext::new();
+    // Taken where the target is registered, so the Run records the Revision it
+    // actually read rather than whatever the Session says later.
+    let target_binding = match session.overview() {
+        FileOverview::ParquetFile(overview) => RunTargetBinding::ParquetFile {
+            source_name: overview.source_name.clone(),
+            source_revision: overview.source_revision.clone(),
+        },
+        FileOverview::PaimonTable(overview) => RunTargetBinding::PaimonTable {
+            source_name: overview.source_name.clone(),
+            source_revision: overview.source_revision.clone(),
+            branch: overview.branch.clone(),
+            // A table with no bound snapshot is never queryable, so this holds
+            // by the time a Run can exist.
+            snapshot_id: overview
+                .snapshot_id
+                .ok_or_else(|| "This table has no bound snapshot to run against".to_string())?,
+            schema_id: overview.schema_id,
+        },
+    };
     match &session {
         InspectionSession::Parquet(parquet) => {
             ensure_unchanged(&parquet.subject)?;
@@ -743,6 +788,7 @@ async fn run_query_inner(
         status: RunStatus::Completed,
         duration_ms: elapsed_millis(started),
         sql,
+        target_binding,
         plan_evidence: output.plan_evidence,
         columns: output.columns,
         rows: output.rows,
@@ -2367,6 +2413,31 @@ mod tests {
             .expect_err("an expired bound snapshot invalidates the session");
         assert!(error.contains("expired"), "{error}");
         assert!(error.contains("Open Latest Revision"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_run_records_the_revision_it_read_rather_than_borrowing_one() {
+        let state = AppState::default();
+        let overview = insert_paimon_session(&state, "append_only").await;
+
+        let result = run_query_inner(
+            &state,
+            overview.session_id(),
+            "SELECT id FROM data ORDER BY id".to_string(),
+            10,
+        )
+        .await
+        .expect("a clean table should query");
+
+        // A Run Tab outlives its Session, so the snapshot and schema have to be
+        // on the Run as numbers, not only inside the Revision label.
+        let json = serde_json::to_value(&result).expect("the run serializes");
+        let binding = &json["targetBinding"];
+        assert_eq!(binding["targetKind"], "paimonTable");
+        assert_eq!(binding["sourceRevision"], "main@snapshot-2·schema-0");
+        assert_eq!(binding["branch"], "main");
+        assert_eq!(binding["snapshotId"], 2);
+        assert_eq!(binding["schemaId"], 0);
     }
 
     #[tokio::test]

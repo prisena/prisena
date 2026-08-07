@@ -532,11 +532,27 @@ export interface PlanEvidence {
   normalizationDiagnostics?: PlanEvidenceDiagnostic[];
 }
 
+/**
+ * What a Run read. A Run Tab is decoupled from the Session that produced it, so
+ * the Run names its own Target Revision rather than borrowing one (ADR-0027).
+ */
+export type RunTargetBinding =
+  | { targetKind: "parquetFile"; sourceName: string; sourceRevision: string }
+  | {
+      targetKind: "paimonTable";
+      sourceName: string;
+      sourceRevision: string;
+      branch: string;
+      snapshotId: number;
+      schemaId: number;
+    };
+
 export interface QueryResult {
   runId: string;
   status: "completed" | "failed" | "cancelled";
   durationMs: number;
   sql: string;
+  targetBinding: RunTargetBinding | null;
   planEvidence: PlanEvidence;
   columns: ResultColumn[];
   rows: Array<Array<string | number | boolean | null>>;
