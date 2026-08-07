@@ -316,7 +316,9 @@ function SessionRouteView({
   return (
     <ParquetRoutePage
       sessionId={sessionReference.sessionId}
-      scope={previewScope}
+      capability={previewScope
+        ? { kind: "inline", scope: previewScope }
+        : { kind: "unavailable", reason: t("preview.unavailableHere") }}
       preview={data.preview}
       ui={ui}
       actions={actions}
@@ -357,27 +359,58 @@ function PaimonRouteView({
   const previewOpen = data.preview !== null;
   const tableHeight = previewOpen ? 320 : "fill";
 
+  // Above a data file the subject is the table or its metadata, and a table's
+  // rows come from merging its files. The control stays, and goes where the
+  // rows are, instead of vanishing on five routes out of seven.
+  const tableLevel: PreviewCapability = overview.query.status === "enabled"
+    ? {
+        kind: "elsewhere",
+        help: t("preview.tableRowsHelp"),
+        label: t("preview.openQuery"),
+        onSelect: () => onNavigate({ root: "query" }),
+      }
+    : {
+        kind: "unavailable",
+        reason: overview.query.status === "disabled"
+          ? overview.query.reason
+          : t("preview.unavailableHere"),
+      };
+  const atTableLevel = (content: ReactNode) => (
+    <ParquetRoutePage
+      sessionId={sessionReference.sessionId}
+      capability={tableLevel}
+      preview={data.preview}
+      ui={ui}
+      actions={actions}
+      showRowGroupColumn={false}
+    >
+      {content}
+    </ParquetRoutePage>
+  );
+
   if (page.page === "overview") {
-    return (
+    return atTableLevel(
       <div className="file-overview-page">
         <PaimonEntrypoints overview={overview} onNavigate={onNavigate} />
         <PaimonOverviewPanel overview={overview} />
-      </div>
+      </div>,
     );
   }
-  if (page.page === "snapshot") return <PaimonSnapshotPanel overview={overview} />;
+  if (page.page === "snapshot") {
+    return atTableLevel(<PaimonSnapshotPanel overview={overview} />);
+  }
   if (page.page === "schema") {
-    return (
+    return atTableLevel(
       <PaimonSchemaTable
         overview={overview}
         height={tableHeight}
         scrollTop={tableScroll}
         onScrollTopChange={rememberTableScroll}
-      />
+      />,
     );
   }
   if (page.page === "manifests") {
-    return (
+    return atTableLevel(
       <div className="native-detail-page">
         <ContainmentNotice containment={overview.containment} />
         <PaimonManifestTable
@@ -388,11 +421,11 @@ function PaimonRouteView({
           scrollTop={tableScroll}
           onScrollTopChange={rememberTableScroll}
         />
-      </div>
+      </div>,
     );
   }
   if (page.page === "manifest") {
-    return (
+    return atTableLevel(
       <PaimonManifestEntryTable
         data={data}
         ui={ui}
@@ -401,7 +434,7 @@ function PaimonRouteView({
         height={tableHeight}
         scrollTop={tableScroll}
         onScrollTopChange={rememberTableScroll}
-      />
+      />,
     );
   }
 
@@ -426,15 +459,22 @@ function PaimonRouteView({
   // A data file the walk refused, or one whose format this slice cannot open,
   // has no readable rows, so it gets no preview control rather than one that
   // would always fail.
-  const readable = entry.drillIn.status === "available";
-  const previewScope = readable
+  const scope = entry.drillIn.status === "available"
     ? parquetPreviewScopeForRoute(within ?? { page: "overview" })
     : null;
+  const capability: PreviewCapability = scope
+    ? { kind: "inline", scope }
+    : {
+        kind: "unavailable",
+        reason: entry.drillIn.status === "available"
+          ? t("preview.unavailableHere")
+          : entry.drillIn.reason,
+      };
 
   return (
     <ParquetRoutePage
       sessionId={sessionReference.sessionId}
-      scope={previewScope}
+      capability={capability}
       preview={data.preview}
       ui={ui}
       actions={actions}
@@ -656,9 +696,25 @@ function queryCompletionFields(data: InspectionSessionBinding["data"]): string[]
   return data.overview?.fields.map((field) => field.name) ?? [];
 }
 
+/**
+ * What reading data means at one route.
+ *
+ * Every File route states one of these, so the control is always present and
+ * always says what it can do. A control that silently disappears on some routes
+ * and is dead on others reads as broken, and a disabled control with no reason
+ * is a dead end.
+ */
+type PreviewCapability =
+  /** A bounded window of this scope's rows opens below, without leaving. */
+  | { kind: "inline"; scope: ParquetPreviewScope }
+  /** Rows exist, but not at this level — the control goes where they are. */
+  | { kind: "elsewhere"; help: string; label: string; onSelect(): void }
+  /** This subject has no readable rows here, and says why in place. */
+  | { kind: "unavailable"; reason: string };
+
 function ParquetRoutePage({
   sessionId,
-  scope,
+  capability,
   preview,
   ui,
   actions,
@@ -666,7 +722,7 @@ function ParquetRoutePage({
   children,
 }: {
   sessionId: string;
-  scope: ParquetPreviewScope | null;
+  capability: PreviewCapability;
   preview: InspectionSessionBinding["data"]["preview"];
   ui: InspectionSessionBinding["ui"];
   actions: InspectionSessionBinding["actions"];
@@ -676,26 +732,44 @@ function ParquetRoutePage({
   const { t } = useI18n();
   const previewId = `parquet-inline-preview-${sessionId}`;
   const loading = ui.busy === "preview";
+  const scope = capability.kind === "inline" ? capability.scope : null;
   return (
     <div className={`parquet-route-page ${preview ? "has-inline-preview" : ""}`}>
       <div className="parquet-route-page__toolbar">
         <div>
           <span className="eyebrow">{t("preview.routeKicker")}</span>
-          <p>{t("preview.routeHelp")}</p>
+          <p>
+            {capability.kind === "inline"
+              ? t("preview.routeHelp")
+              : capability.kind === "elsewhere"
+                ? capability.help
+                : capability.reason}
+          </p>
         </div>
-        <button
-          type="button"
-          className="parquet-preview-button"
-          aria-controls={preview ? previewId : undefined}
-          aria-expanded={Boolean(preview)}
-          disabled={!scope || ui.busy !== null}
-          onClick={() => {
-            if (scope) void actions.loadPreview(scope, 0);
-          }}
-        >
-          {loading ? <span className="spinner" aria-hidden="true" /> : <PlayGlyph />}
-          {loading ? t("preview.querying") : t("preview.queryCurrentData")}
-        </button>
+        {capability.kind === "elsewhere" ? (
+          <button
+            type="button"
+            className="parquet-preview-button"
+            onClick={capability.onSelect}
+          >
+            <PlayGlyph />
+            {capability.label}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="parquet-preview-button"
+            aria-controls={preview ? previewId : undefined}
+            aria-expanded={Boolean(preview)}
+            disabled={!scope || ui.busy !== null}
+            onClick={() => {
+              if (scope) void actions.loadPreview(scope, 0);
+            }}
+          >
+            {loading ? <span className="spinner" aria-hidden="true" /> : <PlayGlyph />}
+            {loading ? t("preview.querying") : t("preview.queryCurrentData")}
+          </button>
+        )}
       </div>
       <div className="parquet-route-page__content">{children}</div>
       {preview && scope && (

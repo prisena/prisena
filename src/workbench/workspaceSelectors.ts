@@ -324,6 +324,11 @@ export function inspectionSessionBusy(
   if (request?.kind === "rowGroups") return "row-groups";
   if (request?.kind === "columnChunks") return "columns";
   if (request?.kind === "pages") return "pages";
+  // Without these two a manifest window in flight reported no activity at all,
+  // so its own Pager stayed enabled and could fire again mid-request.
+  if (request?.kind === "manifests" || request?.kind === "manifestEntries") {
+    return "manifests";
+  }
   return tab.kind === "file" && tab.preview?.loading ? "preview" : null;
 }
 

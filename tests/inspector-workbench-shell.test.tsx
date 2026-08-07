@@ -1034,6 +1034,95 @@ describe("Paimon table breadcrumbs", () => {
   });
 });
 
+describe("the read-data control across every route", () => {
+  function control(route: InspectionRoute) {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession("session-paimon", route))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const button = markup.match(
+      /<button[^>]*class="parquet-preview-button"[^>]*>[\s\S]*?<\/button>/,
+    )?.[0];
+    return {
+      present: Boolean(button),
+      disabled: Boolean(button?.includes("disabled")),
+      label: button ?? "",
+      toolbar: markup.match(
+        /<div class="parquet-route-page__toolbar">[\s\S]*?<\/div>\s*<\/div>/,
+      )?.[0] ?? "",
+    };
+  }
+
+  const tableLevel: Array<[string, InspectionRoute]> = [
+    ["overview", { root: "file", file: paimonRoute({ page: "overview" }) }],
+    ["snapshot", { root: "file", file: paimonRoute({ page: "snapshot" }) }],
+    ["schema", { root: "file", file: paimonRoute({ page: "schema" }) }],
+    ["manifests", { root: "file", file: paimonRoute({ page: "manifests" }) }],
+    ["manifest", { root: "file", file: paimonRoute({ page: "manifest", manifest: "mf-1" }) }],
+  ];
+
+  test("is present on every table-level route, pointing at Query", () => {
+    // It used to vanish on five routes out of seven, which reads as broken
+    // rather than as a considered absence.
+    for (const [label, route] of tableLevel) {
+      const found = control(route);
+      expect(found.present, `${label} should offer a way to read rows`).toBe(true);
+      expect(found.disabled, `${label} should not be dead`).toBe(false);
+      expect(found.label).toContain("Open Query");
+      expect(found.toolbar).toContain("come from a query");
+    }
+  });
+
+  test("previews inline at a data file the walk authorized", () => {
+    const found = control({
+      root: "file",
+      file: paimonRoute({
+        page: "data-file",
+        manifest: "mf-1",
+        entry: 0,
+        fileReference: "df-0",
+        within: null,
+      }),
+    });
+    expect(found.present).toBe(true);
+    expect(found.disabled).toBe(false);
+    expect(found.label).toContain("Query current data");
+  });
+
+  test("says why at a data file whose rows cannot be read", () => {
+    const found = control({
+      root: "file",
+      file: paimonRoute({
+        page: "data-file",
+        manifest: "mf-1",
+        entry: 1,
+        fileReference: null,
+        within: null,
+      }),
+    });
+    expect(found.present).toBe(true);
+    expect(found.disabled).toBe(true);
+    // A disabled control with no reason is a dead end; the reason is shown in
+    // the panel rather than hidden in a tooltip.
+    expect(found.toolbar).toContain("not implemented in this slice");
+  });
+
+  test("says the containment reason instead of pointing at a query that cannot run", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        { root: "file", file: paimonRoute({ page: "overview" }) },
+        {
+          query: { status: "disabled", reason: "This table cannot be read as a whole." },
+        },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    expect(markup).toContain("This table cannot be read as a whole.");
+    expect(markup).not.toContain("Open Query");
+  });
+});
+
 describe("Paimon session outline", () => {
   test("carries the native levels and Query, which every File Tab has", () => {
     const markup = renderWorkbench(
@@ -1219,7 +1308,20 @@ function paimonSession(
       offset: 0,
       limit: 100,
       total: 1,
-      items: [manifestEntry],
+      items: [
+        manifestEntry,
+        {
+          ...manifestEntry,
+          ordinal: 1,
+          fileName: "data-def-0.orc",
+          fileFormat: "orc" as const,
+          drillIn: {
+            status: "notImplemented" as const,
+            reason:
+              "Opening this data file's internal structure is not implemented in this slice.",
+          },
+        },
+      ],
       entries: { status: "decoded" },
     },
   };
