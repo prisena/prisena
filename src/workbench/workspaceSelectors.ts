@@ -9,11 +9,17 @@ import type {
   InspectorUiState,
   PaneId,
   SectionKey,
+  TargetKind,
   WorkspaceEntryBinding,
   WorkspaceEntryCollectionBinding,
   WorkspacePaneBinding,
   WorkspaceRootBinding,
 } from "../types";
+import {
+  addressedFileReference,
+  addressedParquetPage,
+  paimonRoutePage,
+} from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
 import {
   createEmptyWorkspaceEntryCollection,
@@ -60,20 +66,20 @@ export function getWorkspaceRootState(
   state: InspectorWorkspaceState,
   rootId: string,
 ): WorkspaceRootState | null {
-  return state.workspaceRoots[rootId] ?? null;
+  const root = state.workspaceRoot;
+  return root && root.root.rootId === rootId ? root : null;
 }
 
-export function projectWorkspaceRootBindings(
+export function projectWorkspaceRootBinding(
   state: InspectorWorkspaceState,
-): WorkspaceRootBinding[] {
-  return state.workspaceRootOrder
-    .map((rootId) => state.workspaceRoots[rootId])
-    .filter((root): root is WorkspaceRootState => Boolean(root))
-    .map((root) => ({
-      ...root.root,
-      removing: root.removalRequestId !== null,
-      entries: projectWorkspaceEntryCollection(root, undefined, new Set()),
-    }));
+): WorkspaceRootBinding | null {
+  const root = state.workspaceRoot;
+  if (!root) return null;
+  return {
+    ...root.root,
+    removing: root.removalRequestId !== null,
+    entries: projectWorkspaceEntryCollection(root, undefined, new Set()),
+  };
 }
 
 /**
@@ -196,20 +202,47 @@ export function projectSessionState(
   if (!tab || !session) return null;
   const selectedRowGroup = selectedRowGroupFromRoute(tab.route);
   const selectedColumn = selectedColumnFromRoute(session, tab.route);
+  const preview = tab.kind === "file" ? tab.preview : null;
+  const query = tab.kind === "run" ? tab.run : null;
+  const data: InspectorData = session.overview.targetKind === "parquetFile"
+    ? {
+        targetKind: "parquetFile",
+        overview: session.overview,
+        rowGroups: session.metadata.rowGroups,
+        rowGroupOffset: session.metadata.rowGroupOffset,
+        rowGroupLimit: session.metadata.rowGroupLimit,
+        rowGroupTotal: session.metadata.rowGroupTotal,
+        columnChunks: session.metadata.columnChunks,
+        pages: session.metadata.pages,
+        preview,
+        query,
+      }
+    : {
+        targetKind: "paimonTable",
+        overview: session.overview,
+        manifests: session.metadata.manifests,
+        manifestEntries: session.metadata.manifestEntries,
+        // The Parquet windows belong to whichever data file the Route has
+        // reached, and they exist from the moment it reaches one. Gating them
+        // on having already navigated deeper would leave nothing to navigate
+        // deeper *from*.
+        nested: addressedFileReference(tab.route)
+          ? {
+              rowGroups: session.metadata.rowGroups,
+              rowGroupOffset: session.metadata.rowGroupOffset,
+              rowGroupLimit: session.metadata.rowGroupLimit,
+              rowGroupTotal: session.metadata.rowGroupTotal,
+              columnChunks: session.metadata.columnChunks,
+              pages: session.metadata.pages,
+            }
+          : null,
+        preview,
+        query,
+      };
   return {
     tab: projectInspectionTab(tab, session),
     route: tab.route,
-    data: {
-      overview: session.overview,
-      rowGroups: session.metadata.rowGroups,
-      rowGroupOffset: session.metadata.rowGroupOffset,
-      rowGroupLimit: session.metadata.rowGroupLimit,
-      rowGroupTotal: session.metadata.rowGroupTotal,
-      columnChunks: session.metadata.columnChunks,
-      pages: session.metadata.pages,
-      preview: tab.kind === "file" ? tab.preview : null,
-      query: tab.kind === "run" ? tab.run : null,
-    },
+    data,
     ui: {
       activeSection: sectionFromRoute(tab.route),
       selectedRowGroup,
@@ -252,7 +285,11 @@ export function projectWorkspacePanes(
 
 export function projectWorkspacePaneBindings(
   state: InspectorWorkspaceState,
-  actionsForTab: (sessionId: string, tabId: string) => InspectorActions,
+  actionsForTab: (
+    sessionId: string,
+    tabId: string,
+    targetKind: TargetKind,
+  ) => InspectorActions,
 ): WorkspacePaneBinding[] {
   return projectWorkspacePanes(state).map((pane) => ({
     ...pane,
@@ -262,6 +299,7 @@ export function projectWorkspacePaneBindings(
           actions: actionsForTab(
             pane.activeSession.tab.sessionId,
             pane.activeSession.tab.tabId,
+            pane.activeSession.data.targetKind,
           ),
         } satisfies InspectionSessionBinding
       : null,
@@ -290,6 +328,11 @@ export function inspectionSessionBusy(
   if (request?.kind === "rowGroups") return "row-groups";
   if (request?.kind === "columnChunks") return "columns";
   if (request?.kind === "pages") return "pages";
+  // Without these two a manifest window in flight reported no activity at all,
+  // so its own Pager stayed enabled and could fire again mid-request.
+  if (request?.kind === "manifests" || request?.kind === "manifestEntries") {
+    return "manifests";
+  }
   return tab.kind === "file" && tab.preview?.loading ? "preview" : null;
 }
 
@@ -363,8 +406,10 @@ function projectWorkspaceEntryCollection(
     items: collection.items.map((entry) => {
       const entryAncestry = new Set(ancestry);
       entryAncestry.add(entry.entryId);
+      // A table candidate is a directory too, so it has a child collection to
+      // project. Only a file has none.
       let children: WorkspaceEntryCollectionBinding | null = null;
-      if (entry.kind === "directory") {
+      if (entry.kind !== "parquetCandidate") {
         children = ancestry.has(entry.entryId)
           ? {
               status: "error",
@@ -389,7 +434,17 @@ function sectionFromRoute(route: InspectionRoute): SectionKey {
     if (route.page === "arrow") return "arrow";
     return "plan";
   }
-  switch (route.file.page) {
+  const paimonPage = paimonRoutePage(route.file);
+  if (paimonPage) {
+    if (paimonPage.page === "snapshot") return "snapshot";
+    if (paimonPage.page === "schema") return "schema";
+    if (paimonPage.page === "manifests" || paimonPage.page === "manifest") {
+      return "manifests";
+    }
+  }
+  const filePage = addressedParquetPage(route);
+  if (!filePage) return "overview";
+  switch (filePage.page) {
     case "overview":
       return "overview";
     case "schema":
@@ -406,12 +461,14 @@ function sectionFromRoute(route: InspectionRoute): SectionKey {
 
 function selectedRowGroupFromRoute(route: InspectionRoute): number | null {
   if (route.root !== "file") return null;
+  const filePage = addressedParquetPage(route);
   if (
-    route.file.page === "row-group"
-    || route.file.page === "column-chunk"
-    || route.file.page === "page"
+    filePage
+    && (filePage.page === "row-group"
+      || filePage.page === "column-chunk"
+      || filePage.page === "page")
   ) {
-    return route.file.rowGroup;
+    return filePage.rowGroup;
   }
   return null;
 }
@@ -420,13 +477,13 @@ function selectedColumnFromRoute(
   session: InspectionSessionState,
   route: InspectionRoute,
 ): ColumnChunk | null {
-  if (
-    route.root !== "file"
-    || (route.file.page !== "column-chunk" && route.file.page !== "page")
-  ) return null;
-  const fileRoute = route.file;
-  return session.metadata.columnChunks[fileRoute.rowGroup]?.items.find(
-    (column) => column.ordinal === fileRoute.column,
+  if (route.root !== "file") return null;
+  const filePage = addressedParquetPage(route);
+  if (!filePage || (filePage.page !== "column-chunk" && filePage.page !== "page")) {
+    return null;
+  }
+  return session.metadata.columnChunks[filePage.rowGroup]?.items.find(
+    (column) => column.ordinal === filePage.column,
   ) ?? null;
 }
 

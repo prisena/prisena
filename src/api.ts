@@ -1,10 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
   makeMockColumnChunks,
+  makeMockPaimonEntries,
   makeMockParquetPages,
   makeMockParquetPreview,
   mockDelay,
   mockOverview,
+  mockPaimonFileReferences,
+  mockPaimonManifests,
+  mockPaimonOverview,
   mockQueryResult,
   mockRowGroups,
   mockWorkspaceEntriesByParent,
@@ -15,7 +19,17 @@ import {
 import type {
   ArrowBatchSummary,
   ColumnChunk,
+  ContainmentReport,
   FileOverview,
+  PaimonDrillIn,
+  PaimonEntryAvailability,
+  PaimonManifest,
+  PaimonManifestEntry,
+  PaimonManifestEntryPage,
+  PaimonManifestPage,
+  PaimonTableOverview,
+  ParquetFileOverview,
+  QueryAvailability,
   PlanArtifact,
   PlanCompleteness,
   PlanEvidence,
@@ -34,6 +48,7 @@ import type {
   RunMetric,
   QueryResult,
   ResultColumn,
+  RunTargetBinding,
   RowGroup,
   SchemaField,
   WorkspaceActivation,
@@ -82,16 +97,34 @@ const browserSessions = new Map<string, BrowserSessionRecord>([
 ]);
 const browserWorkspaceRoots = new Set<string>();
 
-function freshMockOverview(
-  template: FileOverview = mockOverview,
+function freshMockOverview<T extends FileOverview>(
+  template: T,
   entryId: string | null = primaryMockEntryId,
-): FileOverview {
+): T {
   browserSessionSequence += 1;
   const overview = {
     ...template,
     sessionId: `${template.sessionId}-open-${browserSessionSequence}`,
   };
   browserSessions.set(overview.sessionId, { entryId, overview });
+  return overview;
+}
+
+/**
+ * The mock session's Parquet overview, whether it is a Parquet target or the
+ * data file a Paimon target has drilled into. The mock's data files stand in
+ * for the same shape, so the Parquet windows describe both.
+ */
+function browserParquetOverview(sessionId: string): ParquetFileOverview {
+  const { overview } = browserSession(sessionId);
+  return overview.targetKind === "parquetFile" ? overview : mockOverview;
+}
+
+function browserPaimonSession(sessionId: string): PaimonTableOverview {
+  const { overview } = browserSession(sessionId);
+  if (overview.targetKind !== "paimonTable") {
+    throw new Error("Mock Inspection Session is not a Paimon table");
+  }
   return overview;
 }
 
@@ -143,9 +176,22 @@ function normalizeOverview(value: unknown): FileOverview | null {
   if (envelope.canceled === true) return null;
   const raw = record(envelope.file ?? envelope.overview ?? value);
   if (Object.keys(raw).length === 0) return null;
+  // Route on the discriminator the native layer sends. An absent kind is the
+  // browser mock, which only ever describes a Parquet file.
+  if (raw.targetKind === "paimonTable") return normalizePaimonOverview(raw);
+  if (raw.targetKind !== undefined && raw.targetKind !== "parquetFile") {
+    throw new Error("Inspection session returned an unsupported target kind");
+  }
+  return normalizeParquetOverview(raw);
+}
+
+function normalizeParquetOverview(
+  raw: Record<string, unknown>,
+): ParquetFileOverview {
   const path = text(raw.path ?? raw.sourcePath, "Local Parquet");
   const arrowSchema = array(raw.arrowSchema ?? raw.schema);
   return {
+    targetKind: "parquetFile",
     sessionId: text(raw.sessionId, path),
     sourceName: text(raw.name ?? raw.sourceName, path.split("/").pop() ?? "Parquet source"),
     sourcePath: path,
@@ -169,6 +215,188 @@ function normalizeOverview(value: unknown): FileOverview | null {
     hasBloomFilter: raw.hasBloomFilter === true,
     schema: arrowSchema.map((field, index) => normalizeSchemaField(field, `root.${index}`)),
     warnings: array(raw.warnings).map((item) => text(item)).filter(Boolean),
+  };
+}
+
+function optionalNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function stringList(value: unknown): string[] {
+  return array(value).map((item) => text(item)).filter(Boolean);
+}
+
+function normalizeContainment(value: unknown): ContainmentReport {
+  const raw = record(value);
+  const status = raw.status;
+  if (status !== "clean" && status !== "rejected" && status !== "boundExceeded") {
+    throw new Error("Paimon table returned an unsupported containment status");
+  }
+  return {
+    status,
+    validatedEntries: number(raw.validatedEntries),
+    validatedBytes: number(raw.validatedBytes),
+    truncatedRejections: raw.truncatedRejections === true,
+    rejections: array(raw.rejections).map((item) => {
+      const rejection = record(item);
+      return {
+        scope: text(rejection.scope, "unknown"),
+        origin: text(rejection.origin),
+        rejectedPath: text(rejection.rejectedPath),
+        reason: text(rejection.reason),
+      };
+    }),
+  };
+}
+
+function normalizeQueryAvailability(value: unknown): QueryAvailability {
+  const raw = record(value);
+  if (raw.status === "enabled") return { status: "enabled" };
+  if (raw.status === "disabled") {
+    return { status: "disabled", reason: requiredText(raw.reason, "reason") };
+  }
+  throw new Error("Paimon table returned an unsupported query availability");
+}
+
+function normalizePaimonOverview(
+  raw: Record<string, unknown>,
+): PaimonTableOverview {
+  const path = text(raw.sourcePath, "Local Paimon table");
+  return {
+    targetKind: "paimonTable",
+    sessionId: requiredText(raw.sessionId, "sessionId"),
+    sourceName: text(raw.sourceName, path.split("/").pop() ?? "Paimon table"),
+    sourcePath: path,
+    sourceRevision: requiredText(raw.sourceRevision, "sourceRevision"),
+    fileSize: number(raw.fileSize),
+    modifiedAt: text(raw.modifiedAt),
+    branch: text(raw.branch, "main"),
+    snapshotId: optionalNumber(raw.snapshotId),
+    schemaId: number(raw.schemaId),
+    snapshotVersion: optionalNumber(raw.snapshotVersion),
+    commitKind: optionalText(raw.commitKind),
+    commitUser: optionalText(raw.commitUser),
+    commitIdentifier: optionalNumber(raw.commitIdentifier),
+    totalRecordCount: optionalNumber(raw.totalRecordCount),
+    deltaRecordCount: optionalNumber(raw.deltaRecordCount),
+    changelogRecordCount: optionalNumber(raw.changelogRecordCount),
+    manifestCount: number(raw.manifestCount),
+    manifestEntryCount: number(raw.manifestEntryCount),
+    dataFileCount: number(raw.dataFileCount),
+    indexFileCount: number(raw.indexFileCount),
+    primaryKeys: stringList(raw.primaryKeys),
+    partitionKeys: stringList(raw.partitionKeys),
+    fields: array(raw.fields).map((item) => {
+      const field = record(item);
+      return {
+        id: number(field.id),
+        name: text(field.name),
+        dataType: text(field.dataType, "Unknown"),
+        nullable: field.nullable !== false,
+        description: optionalText(field.description),
+        primaryKey: field.primaryKey === true,
+        partitionKey: field.partitionKey === true,
+      };
+    }),
+    options: array(raw.options).map((item) => {
+      const option = record(item);
+      return { key: text(option.key), value: text(option.value) };
+    }),
+    snapshotJson: optionalText(raw.snapshotJson),
+    schemaJson: optionalText(raw.schemaJson),
+    containment: normalizeContainment(raw.containment),
+    query: normalizeQueryAvailability(raw.query),
+    warnings: stringList(raw.warnings),
+  };
+}
+
+function normalizeEntryAvailability(value: unknown): PaimonEntryAvailability {
+  const raw = record(value);
+  if (raw.status === "decoded") return { status: "decoded" };
+  if (raw.status === "unavailable") {
+    return { status: "unavailable", reason: requiredText(raw.reason, "reason") };
+  }
+  throw new Error("Paimon manifest returned an unsupported entry availability");
+}
+
+function normalizeManifest(value: unknown): PaimonManifest {
+  const raw = record(value);
+  const role = raw.role;
+  if (
+    role !== "base" && role !== "delta" && role !== "changelog" && role !== "index"
+  ) {
+    throw new Error("Paimon manifest returned an unsupported role");
+  }
+  return {
+    reference: requiredText(raw.reference, "reference"),
+    fileName: requiredText(raw.fileName, "fileName"),
+    role,
+    declaredFileSize: optionalNumber(raw.declaredFileSize),
+    observedFileSize: number(raw.observedFileSize),
+    numAddedFiles: optionalNumber(raw.numAddedFiles),
+    numDeletedFiles: optionalNumber(raw.numDeletedFiles),
+    schemaId: optionalNumber(raw.schemaId),
+    version: optionalNumber(raw.version),
+    minBucket: optionalNumber(raw.minBucket),
+    maxBucket: optionalNumber(raw.maxBucket),
+    minLevel: optionalNumber(raw.minLevel),
+    maxLevel: optionalNumber(raw.maxLevel),
+    entryCount: number(raw.entryCount),
+    entries: normalizeEntryAvailability(raw.entries),
+  };
+}
+
+/**
+ * A File Reference is opaque and only the validated walk mints one, so the
+ * frontend carries it verbatim and never constructs or edits it.
+ */
+function normalizeDrillIn(value: unknown): PaimonDrillIn {
+  const raw = record(value);
+  if (raw.status === "available") {
+    return {
+      status: "available",
+      fileReference: requiredText(raw.fileReference, "fileReference"),
+    };
+  }
+  if (raw.status === "notImplemented" || raw.status === "rejected") {
+    return { status: raw.status, reason: requiredText(raw.reason, "reason") };
+  }
+  throw new Error("Paimon manifest entry returned an unsupported drill-in state");
+}
+
+function normalizeManifestEntry(value: unknown): PaimonManifestEntry {
+  const raw = record(value);
+  const fileFormat = raw.fileFormat;
+  return {
+    ordinal: number(raw.ordinal),
+    kind: text(raw.kind, "unknown"),
+    bucket: number(raw.bucket, -1),
+    totalBuckets: number(raw.totalBuckets, -1),
+    level: number(raw.level),
+    fileName: text(raw.fileName),
+    fileFormat:
+      fileFormat === "parquet" || fileFormat === "orc" || fileFormat === "avro"
+        ? fileFormat
+        : "unknown",
+    fileSize: number(raw.fileSize),
+    rowCount: number(raw.rowCount),
+    deleteRowCount: optionalNumber(raw.deleteRowCount),
+    minSequenceNumber: number(raw.minSequenceNumber),
+    maxSequenceNumber: number(raw.maxSequenceNumber),
+    schemaId: number(raw.schemaId),
+    creationTime: optionalText(raw.creationTime),
+    embeddedIndexBytes: optionalNumber(raw.embeddedIndexBytes),
+    externalPath: optionalText(raw.externalPath),
+    extraFiles: stringList(raw.extraFiles),
+    firstRowId: optionalNumber(raw.firstRowId),
+    valueStatsCols: Array.isArray(raw.valueStatsCols)
+      ? stringList(raw.valueStatsCols)
+      : undefined,
+    partitionBinaryRow: text(raw.partitionBinaryRow),
+    partitionBytes: number(raw.partitionBytes),
+    minKeyBytes: optionalNumber(raw.minKeyBytes),
+    maxKeyBytes: optionalNumber(raw.maxKeyBytes),
+    drillIn: normalizeDrillIn(raw.drillIn),
   };
 }
 
@@ -199,7 +427,11 @@ function normalizeWorkspaceRoot(value: unknown): WorkspaceRoot {
 function normalizeWorkspaceEntry(value: unknown): WorkspaceEntry {
   const raw = record(value);
   const kind = raw.kind;
-  if (kind !== "directory" && kind !== "parquetCandidate") {
+  if (
+    kind !== "directory"
+    && kind !== "paimonTableCandidate"
+    && kind !== "parquetCandidate"
+  ) {
     throw new Error("Workspace entry returned an unsupported kind");
   }
   return {
@@ -671,6 +903,29 @@ function normalizeParquetPreview(
     rowRangeSource,
     warnings,
   };
+}
+
+/**
+ * Null rather than a guessed shape when the Run carries no binding, so a reader
+ * is told the Revision is unknown instead of shown a fabricated one.
+ */
+function normalizeRunTargetBinding(value: unknown): RunTargetBinding | null {
+  if (value === null || value === undefined) return null;
+  const raw = record(value);
+  const sourceName = text(raw.sourceName);
+  const sourceRevision = text(raw.sourceRevision);
+  if (raw.targetKind === "paimonTable") {
+    return {
+      targetKind: "paimonTable",
+      sourceName,
+      sourceRevision,
+      branch: text(raw.branch),
+      snapshotId: number(raw.snapshotId),
+      schemaId: number(raw.schemaId),
+    };
+  }
+  if (raw.targetKind !== "parquetFile") return null;
+  return { targetKind: "parquetFile", sourceName, sourceRevision };
 }
 
 function normalizeResultColumn(value: unknown): ResultColumn {
@@ -1299,21 +1554,21 @@ function mockSchemaContainsPath(fields: SchemaField[], path: string): boolean {
 }
 
 function validateMockPreviewScope(
-  session: BrowserSessionRecord,
+  overview: ParquetFileOverview,
   scope: ParquetPreviewScope,
 ): void {
   if (scope.kind === "schemaField") {
-    if (!mockSchemaContainsPath(session.overview.schema, scope.fieldPath.trim())) {
+    if (!mockSchemaContainsPath(overview.schema, scope.fieldPath.trim())) {
       throw new Error(`Mock schema field path \`${scope.fieldPath}\` does not exist`);
     }
     return;
   }
   if (scope.kind === "file") return;
-  if (scope.rowGroup >= session.overview.rowGroupCount) {
+  if (scope.rowGroup >= overview.rowGroupCount) {
     throw new Error(`Mock row group ${scope.rowGroup} does not exist`);
   }
   if (scope.kind === "rowGroup") return;
-  if (scope.column >= session.overview.leafColumnCount) {
+  if (scope.column >= overview.leafColumnCount) {
     throw new Error(`Mock Column Chunk ${scope.column} does not exist`);
   }
   if (scope.kind === "page") {
@@ -1348,6 +1603,7 @@ function normalizeQuery(value: unknown, sql: string): QueryResult {
     status: raw.status === "failed" || raw.status === "cancelled" ? raw.status : "completed",
     durationMs: number(raw.elapsedMs ?? raw.durationMs),
     sql: text(raw.sql, sql),
+    targetBinding: normalizeRunTargetBinding(raw.targetBinding),
     planEvidence: normalizePlanEvidence(raw.planEvidence, {
       logical: firstActualString(raw.optimizedLogicalPlan, raw.logicalPlan),
       physical: firstActualString(raw.physicalPlan),
@@ -1477,7 +1733,10 @@ export const inspectorApi = {
 
   async pickParquet(): Promise<PickResult> {
     if (!isTauri()) {
-      return mockDelay({ canceled: false, file: freshMockOverview() }, 340);
+      return mockDelay(
+        { canceled: false, file: freshMockOverview(mockOverview) },
+        340,
+      );
     }
     const raw = await invoke<unknown>("pick_parquet");
     const envelope = record(raw);
@@ -1485,6 +1744,174 @@ export const inspectorApi = {
       canceled: envelope.canceled === true,
       file: normalizeOverview(raw),
     };
+  },
+
+  /**
+   * Explicit picker entry for a Paimon table directory. The browser preview
+   * opens an illustrative table instead, labelled the same way every other
+   * browser-mock payload is.
+   */
+  async pickPaimonTable(): Promise<PickResult> {
+    if (!isTauri()) {
+      return mockDelay(
+        { canceled: false, file: freshMockOverview(mockPaimonOverview, null) },
+        340,
+      );
+    }
+    const raw = await invoke<unknown>("pick_paimon_table");
+    const envelope = record(raw);
+    return {
+      canceled: envelope.canceled === true,
+      file: normalizeOverview(raw),
+    };
+  },
+
+  async getPaimonManifests(
+    sessionId: string,
+    offset = 0,
+    limit = 100,
+  ): Promise<PaimonManifestPage> {
+    requiredNonNegativeInteger(offset, "requested manifest window offset");
+    if (!isTauri()) {
+      browserPaimonSession(sessionId);
+      const start = Math.min(offset, mockPaimonManifests.length);
+      return mockDelay({
+        offset: start,
+        limit,
+        total: mockPaimonManifests.length,
+        items: mockPaimonManifests.slice(start, start + limit),
+      }, 200);
+    }
+    const raw = record(
+      await invoke<unknown>("get_paimon_manifests", { sessionId, offset, limit }),
+    );
+    return {
+      offset: number(raw.offset, offset),
+      limit: number(raw.limit, limit),
+      total: number(raw.total),
+      items: array(raw.items).map(normalizeManifest),
+    };
+  },
+
+  async getPaimonManifestEntries(
+    sessionId: string,
+    manifest: string,
+    offset = 0,
+    limit = 100,
+  ): Promise<PaimonManifestEntryPage> {
+    requiredNonNegativeInteger(offset, "requested manifest entry window offset");
+    if (!isTauri()) {
+      browserPaimonSession(sessionId);
+      const summary = mockPaimonManifests.find(
+        (item) => item.reference === manifest,
+      );
+      if (!summary) throw new Error("Mock manifest is not part of the bound snapshot");
+      const items = makeMockPaimonEntries(manifest);
+      const start = Math.min(offset, items.length);
+      return mockDelay({
+        manifest,
+        manifestFileName: summary.fileName,
+        offset: start,
+        limit,
+        total: items.length,
+        items: items.slice(start, start + limit),
+        entries: summary.entries,
+      }, 200);
+    }
+    const raw = record(
+      await invoke<unknown>("get_paimon_manifest_entries", {
+        sessionId,
+        manifest,
+        offset,
+        limit,
+      }),
+    );
+    const returned = requiredText(raw.manifest, "manifest");
+    if (returned !== manifest) {
+      throw new Error("Manifest entry page does not match the requested manifest");
+    }
+    return {
+      manifest: returned,
+      manifestFileName: text(raw.manifestFileName),
+      offset: number(raw.offset, offset),
+      limit: number(raw.limit, limit),
+      total: number(raw.total),
+      items: array(raw.items).map(normalizeManifestEntry),
+      entries: normalizeEntryAvailability(raw.entries),
+    };
+  },
+
+  /** Physical File Rows for one data file the validated walk authorized. */
+  async previewPaimonFileRows(
+    sessionId: string,
+    fileReference: string,
+    offset = 0,
+    limit = 50,
+  ): Promise<ParquetDataPreview> {
+    requiredNonNegativeInteger(offset, "requested preview offset");
+    const limitToSend = effectiveRequestLimit(
+      limit,
+      DEFAULT_PARQUET_PREVIEW_LIMIT,
+      MAX_PARQUET_PREVIEW_LIMIT,
+      "requested preview limit",
+    );
+    if (!isTauri()) {
+      browserPaimonSession(sessionId);
+      // Only a reference the mock walk minted resolves, so a forged one fails
+      // here exactly as it does natively.
+      if (!mockPaimonFileReferences.has(fileReference)) {
+        throw new Error(
+          "That file reference was not produced by this session's validated walk",
+        );
+      }
+      const preview = makeMockParquetPreview(
+        { kind: "file" },
+        offset,
+        limitToSend,
+        mockOverview,
+      );
+      if (preview.kind === "rows") preview.semantics = "physicalFileRows";
+      return mockDelay(preview, 360);
+    }
+    return normalizeParquetPreview(
+      await invoke<unknown>("preview_paimon_file_rows", {
+        sessionId,
+        fileReference,
+        offset,
+        limit: limitToSend,
+      }),
+      offset,
+      limitToSend,
+    );
+  },
+
+  /**
+   * Open one of a table's data files as its own standalone Parquet Target. The
+   * two Targets are independent; nothing is asserted about their relationship.
+   */
+  async openPaimonDataFileAsTarget(
+    sessionId: string,
+    fileReference: string,
+  ): Promise<FileOverview> {
+    if (!isTauri()) {
+      browserPaimonSession(sessionId);
+      if (!mockPaimonFileReferences.has(fileReference)) {
+        throw new Error(
+          "That file reference was not produced by this session's validated walk",
+        );
+      }
+      return mockDelay(freshMockOverview(mockOverview, null), 340);
+    }
+    const overview = normalizeOverview(
+      await invoke<unknown>("open_paimon_data_file_as_target", {
+        sessionId,
+        fileReference,
+      }),
+    );
+    if (!overview) {
+      throw new Error("Native session did not return a file overview");
+    }
+    return overview;
   },
 
   async openLatestRevision(sessionId: string): Promise<FileOverview> {
@@ -1515,11 +1942,11 @@ export const inspectorApi = {
     sessionId: string,
     offset = 0,
     limit = 100,
+    fileReference?: string,
   ): Promise<Page<RowGroup>> {
     if (!isTauri()) {
       const total = Math.min(
-        browserSessions.get(sessionId)?.overview.rowGroupCount
-          ?? mockRowGroups.length,
+        browserParquetOverview(sessionId).rowGroupCount,
         mockRowGroups.length,
       );
       return mockDelay({
@@ -1530,7 +1957,12 @@ export const inspectorApi = {
       });
     }
     const raw = record(
-      await invoke<unknown>("get_row_groups", { sessionId, offset, limit }),
+      await invoke<unknown>("get_row_groups", {
+        sessionId,
+        fileReference,
+        offset,
+        limit,
+      }),
     );
     return {
       offset: number(raw.offset, offset),
@@ -1545,10 +1977,10 @@ export const inspectorApi = {
     rowGroup: number,
     offset = 0,
     limit = 256,
+    fileReference?: string,
   ): Promise<Page<ColumnChunk>> {
     if (!isTauri()) {
-      const leafColumnCount = browserSessions.get(sessionId)
-        ?.overview.leafColumnCount;
+      const leafColumnCount = browserParquetOverview(sessionId).leafColumnCount;
       const allItems = makeMockColumnChunks(rowGroup);
       const items = leafColumnCount === undefined
         ? allItems
@@ -1563,6 +1995,7 @@ export const inspectorApi = {
     const raw = record(
       await invoke<unknown>("get_column_chunks", {
         sessionId,
+        fileReference,
         rowGroup,
         offset,
         limit,
@@ -1582,6 +2015,7 @@ export const inspectorApi = {
     column: number,
     offset = 0,
     limit = 100,
+    fileReference?: string,
   ): Promise<ParquetPagePage> {
     requiredNonNegativeInteger(rowGroup, "requested Page rowGroup");
     requiredNonNegativeInteger(column, "requested Page column");
@@ -1593,11 +2027,11 @@ export const inspectorApi = {
       "requested Page window limit",
     );
     if (!isTauri()) {
-      const session = browserSession(sessionId);
-      if (rowGroup >= session.overview.rowGroupCount) {
+      const overview = browserParquetOverview(sessionId);
+      if (rowGroup >= overview.rowGroupCount) {
         throw new Error(`Mock row group ${rowGroup} does not exist`);
       }
-      if (column >= session.overview.leafColumnCount) {
+      if (column >= overview.leafColumnCount) {
         throw new Error(`Mock Column Chunk ${column} does not exist`);
       }
       const pages = makeMockParquetPages(rowGroup, column);
@@ -1615,6 +2049,7 @@ export const inspectorApi = {
     return normalizeParquetPagePage(
       await invoke<unknown>("get_parquet_pages", {
         sessionId,
+        fileReference,
         rowGroup,
         column,
         offset,
@@ -1632,6 +2067,7 @@ export const inspectorApi = {
     scope: ParquetPreviewScope,
     offset = 0,
     limit = 50,
+    fileReference?: string,
   ): Promise<ParquetDataPreview> {
     validateParquetPreviewScope(scope);
     requiredNonNegativeInteger(offset, "requested preview offset");
@@ -1642,21 +2078,28 @@ export const inspectorApi = {
       "requested preview limit",
     );
     if (!isTauri()) {
-      const session = browserSession(sessionId);
-      validateMockPreviewScope(session, scope);
+      const overview = browserParquetOverview(sessionId);
+      validateMockPreviewScope(overview, scope);
       const normalizedScope = scope.kind === "schemaField"
         ? { ...scope, fieldPath: scope.fieldPath.trim() }
         : scope;
-      return mockDelay(makeMockParquetPreview(
+      const preview = makeMockParquetPreview(
         normalizedScope,
         offset,
         effectiveLimit,
-        session.overview,
-      ), 360);
+        overview,
+      );
+      // A read through a File Reference is a read of one Paimon data file,
+      // whatever sub-scope produced it.
+      if (fileReference && preview.kind === "rows" && preview.semantics === "logicalRows") {
+        preview.semantics = "physicalFileRows";
+      }
+      return mockDelay(preview, 360);
     }
     return normalizeParquetPreview(
       await invoke<unknown>("preview_parquet_data", {
         sessionId,
+        fileReference,
         scope,
         offset,
         limit,

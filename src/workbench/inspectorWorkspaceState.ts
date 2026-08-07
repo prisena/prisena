@@ -39,7 +39,7 @@ export {
   projectSessionState,
   projectWorkspacePaneBindings,
   projectWorkspacePanes,
-  projectWorkspaceRootBindings,
+  projectWorkspaceRootBinding,
   resolveWorkspaceEntryPlacement,
   sessionTabReferenceCount,
   workspaceBusy,

@@ -3,11 +3,16 @@
 - **Status:** Current and accepted for the implemented File/Run Tab Session
   Workspace in prototype `0.1.0`; automated and Browser Mock gates pass. The
   2026-08-04 native GUI sign-off predates the current Tab lifecycle and must not be
-  treated as native acceptance of that newer UI slice.
-- **Last updated:** 2026-08-06
-- **Scope:** macOS, bounded local-directory discovery, local Parquet files,
-  in-memory revision-bound Inspection Sessions, physical Page inspection with
-  bounded inline data preview, and at most two visible Panes
+  treated as native acceptance of that newer UI slice. The Apache Paimon Table
+  Format Target (ADR-0021 through ADR-0028) is likewise implemented behind the
+  same automated gates; it has not yet had its own native GUI acceptance pass,
+  so treat it under the same boundary rather than as separately verified.
+- **Last updated:** 2026-08-07
+- **Scope:** macOS, bounded local-directory discovery, local Parquet files, a
+  local Apache Paimon table directory opened through the picker or discovered
+  and activated from the Explorer, in-memory revision-bound Inspection
+  Sessions, physical Page inspection with bounded inline data preview, and at
+  most two visible Panes
 
 This document is the canonical product and information-architecture map. It
 distinguishes implemented behavior from candidate and explicitly deferred work.
@@ -15,10 +20,10 @@ Sequence below expresses dependency order, not a delivery commitment.
 
 ## Product promise
 
-Help a DataFusion, Arrow, or Parquet developer answer three questions without
-switching between command-line tools:
+Help a DataFusion, Arrow, Parquet, or Apache Paimon developer answer three
+questions without switching between command-line tools:
 
-1. What structure and metadata does this Parquet file declare?
+1. What structure and metadata does this Parquet file or Paimon table declare?
 2. What did DataFusion plan and execute for this SQL?
 3. What bounded Arrow output evidence did the completed query produce?
 
@@ -31,7 +36,7 @@ general-purpose database client, or observability platform.
 | User | Primary job |
 | --- | --- |
 | DataFusion developer | Relate SQL, logical/physical plans, and terminal metrics |
-| Parquet/Arrow developer | Inspect physical layout metadata and output batch shape |
+| Parquet/Arrow/Paimon developer | Inspect physical layout metadata, Paimon table structure, and output batch shape |
 | Performance investigator | Identify suspicious Row Groups, columns, encodings, statistics, or plan operators |
 | Data engineer | Sanity-check a local file before using lower-level tools |
 
@@ -63,7 +68,7 @@ The currently implemented hierarchy is:
 ```text
 Workspace
 ├── Workspace Explorer (discovery only)
-│   └── local-directory Roots / lazy directories / Parquet candidates
+│   └── one local-directory Root / lazy directories / Parquet or Paimon-table candidates
 └── recursive Split Tree (maximum two visible leaves in this slice)
     └── Pane (internal layout group)
         ├── Workbench Tab Group
@@ -76,12 +81,14 @@ Workspace
 ```
 
 The Workspace Explorer sits outside the Split Tree and owns no open work. A
-native folder picker adds a user-authorized local-directory Root. Opaque
-process-local references identify Roots, entries, and continuation cursors;
-bounded pages discover only directories and regular `.parquet` or `.pq`
-candidates. Directory expansion loads on demand. A Root refresh starts a new
-discovery generation and invalidates its previous entries and cursors; removing
-the Root removes discovery state only and never closes Tabs or Sessions.
+native folder picker opens one user-authorized local-directory Root at a time;
+opening another folder replaces it. Opaque process-local references identify
+the Root, entries, and continuation cursors; bounded pages discover
+directories, regular `.parquet` or `.pq` candidates, and directories a
+Paimon-table probe classifies as table candidates. Directory expansion loads
+on demand. A Root refresh starts a new discovery generation and invalidates
+its previous entries and cursors; closing the Root removes discovery state
+only and never closes Tabs or Sessions.
 
 Ordinary candidate activation uses **focus or open**: it focuses an open Session
 whose canonical path and opening stamp match the candidate's current Revision,
@@ -122,6 +129,33 @@ preview outside Query/Run ownership:
 | Run Tab | Plans / phase / view | What did DataFusion plan and observe? | Four native Plan Artifacts, Map/Profile/Raw, and same-Run Phase Pair |
 | Run Tab | Results | What output values can be sampled? | Up to 500 formatted rows plus true total rows |
 | Run Tab | Arrow | What did the final output stream look like? | True total batches plus up to 64 batch descriptors |
+
+A Paimon Table Format Target adds its own native route chain instead of
+widening the table above.
+[ADR-0025](decisions/0025-expose-a-paimon-native-route-hierarchy.md) fixes it
+as one Structure View, with partition and bucket as attributes of an entry
+rather than route levels:
+
+| Root | Route | Question answered | Evidence |
+| --- | --- | --- | --- |
+| File | Overview | Which table, bound to which snapshot? | Table directory path, Target Revision, commit kind, record counts, options, containment status |
+| File | Snapshot | What does this snapshot declare? | Every snapshot field plus the snapshot file's own JSON text |
+| File | Schema | What shape does the current schema have? | Fields with field IDs, primary keys, partition keys, types |
+| File | Manifests | Which manifests constitute this snapshot? | Base, delta, and changelog lists plus the index manifest; per manifest the size, added and deleted file counts, schema ID, partition statistics, and bucket and level ranges |
+| File | Manifests / Manifest | Which file changes does one manifest record? | Paged entries: ADD or DELETE kind, partition, bucket, level, row count, delete row count, sequence range, schema ID |
+| File | Manifest / Data file | What does one data file declare? | Every `DataFileMeta` field: min and max key, key and value statistics, sequence range, level, creation time, delete row count, embedded index, external path |
+| File | Data file / Parquet levels | How is this Parquet file organised? | The existing Row Groups, Column Chunk, and Page routes, unchanged |
+| Query | Query | What read-only SQL should run? | Unchanged from the Parquet path |
+
+A Parquet-backed data file nests the existing Row Group, Column Chunk, and
+Page routes rather than restating them, so drilling into one from inside a
+table keeps the Route pointing at that table's data file; the same file may
+also be opened as its own standalone Parquet Target with an independent
+Session. An ORC- or Avro-backed data file shows its full `DataFileMeta` but
+reports drill-in and inline preview as not implemented in this slice — a
+deliberate cut, not an unsupported format, since the table itself still
+queries. Inline preview at a data file shows **Physical File Rows**, labelled
+as such and pointing at Query for the table's actual rows.
 
 Each Pane projects its active File or Run Tab's available depth through a Tab
 Outline beneath the Workbench Tab Group.
@@ -171,9 +205,9 @@ Plan Phase Pair remains a focused same-Run presentation inside one Run Tab's
 Plans route. ADR-0008's Twin Canvas remains independent from Workspace
 splitting and does not infer cross-phase identity.
 
-The repeatable local gate passes: frontend build and 193 frontend tests. The
-existing Rust gate records 27 tests, formatting, and
-Clippy with warnings denied. Browser Mock inspection passes at `1440 × 920` and
+The repeatable local gate passes: frontend build and the frontend test suite.
+The Rust gate covers the Paimon containment and adversarial-fixture cases
+alongside the existing suites, with formatting and Clippy warnings denied. Browser Mock inspection passes at `1440 × 920` and
 `1080 × 700` in light and dark modes with no console warning or error. File/Run
 Tab creation, in-Tab navigation, reorder, cross-Pane movement, second-Pane creation,
 and the 42 + 24 pixel navigation frame were exercised in the Browser Mock.
@@ -203,7 +237,7 @@ The implemented hierarchy that future Query Context work must extend is:
 
 ```text
 Workspace
-├── Workspace Roots / Explorer (discovery and open actions only)
+├── Workspace Root / Explorer (discovery and open actions only)
 └── Split Tree
     └── Pane
         ├── Workbench Tab Group
@@ -248,13 +282,14 @@ Revision File Tab or tries to open one without changing the Run breadcrumb,
 moving an existing Tab, substituting latest bytes, or coupling
 close lifetimes.
 
-Workspace Roots are typed discovery scopes, not owners of work or evidence.
-The implemented Workspace Explorer projects local-directory Roots and bounded
-discoverable targets and dispatches open or focus actions; the Pane-local
-Workbench Tab Group remains the only visible lifecycle surface. Each Pane's Tab
-Outline then projects only its active Tab's hierarchy. Removing a Root never
-closes a Tab. A later Query Context may bind exact Revisions discovered
-through several Roots and will not belong to one Root.
+A Workspace Root is a typed discovery scope, not an owner of work or evidence.
+The implemented Workspace Explorer projects the open local-directory Root and
+its bounded discoverable targets and dispatches open or focus actions; the
+Pane-local Workbench Tab Group remains the only visible lifecycle surface.
+Each Pane's Tab Outline then projects only its active Tab's hierarchy. Closing
+the Root never closes a Tab. A later Query Context may bind exact Revisions
+discovered across successive Roots and will not belong to whichever Root
+happens to be open when it runs.
 
 Browsing several files under a local-directory Root does not make them one
 directory-backed Parquet dataset. Dataset membership, partition discovery,
@@ -392,8 +427,8 @@ separate native manual recheck:
 
 - a native registry containing several independent local Parquet Inspection
   Sessions addressed by opaque Session ID;
-- a bounded process-local registry of at most eight user-authorized local
-  Workspace Roots, addressed with opaque Root, Entry, and Cursor references;
+- a bounded process-local registry holding the one user-authorized local
+  Workspace Root, addressed with opaque Root, Entry, and Cursor references;
 - a discovery-only Workspace Explorer outside the Split Tree, with lazy
   directory pages, Root refresh, continuation loading, and explicit Root
   removal that never closes an Inspection Session;
@@ -433,6 +468,71 @@ separate native manual recheck:
 - independent side-by-side inspection with no implicit Comparison, linked
   navigation, or semantic delta.
 
+### Implemented Apache Paimon Table Format Target
+
+[ADR-0021](decisions/0021-treat-a-paimon-table-directory-as-one-inspection-target.md)
+through
+[ADR-0028](decisions/0028-bind-a-paimon-session-to-a-pinned-snapshot.md) are
+implemented. Their automated gates pass; the native GUI pass noted under
+Status above has not separately covered this slice:
+
+- opening a local Apache Paimon table directory as one revision-bound Table
+  Format Target, either through an explicit picker in the Open menu or by
+  activating a table directory the Explorer discovered, whose row opens the
+  table while a separate control still discloses its files;
+- binding the Session to the latest `main`-branch snapshot; a table with no
+  snapshot yet opens successfully with query disabled rather than failing;
+- a Target Revision that composes table directory, branch, snapshot ID, and
+  schema ID, rendered as `main@snapshot-2·schema-0` — a composite identity,
+  never a hash;
+- the File, Snapshot, Schema, Manifests, Manifest, and Data-file routes of the
+  table above, with a Parquet-backed data file nesting the existing Row Group,
+  Column Chunk, and Page routes, and with a data file also openable as its own
+  standalone Parquet Target;
+- registering the already-pinned table read-only as the fixed table `data`;
+  append-only, primary-key, deletion-vector, and schema-evolution tables are
+  all queryable without a staged gate, and the Run's Target Binding names the
+  bound snapshot and schema IDs;
+- inline preview at a data file that shows Physical File Rows — the rows as
+  that file stores them before merge, delete markers, deletion vectors, and
+  schema mapping, including Paimon system columns — labelled as such and
+  pointing at Query for the table's rows; system columns never appear in query
+  results;
+- an ORC-backed table that queries normally while its data file's internal
+  structure is not implemented in this slice for drill-in or preview, a
+  deliberate product cut rather than an unsupported format;
+- open-time containment: the validated walk that produces this structure also
+  allowlists every manifest-list, manifest, and data/changelog/deletion-vector/
+  index file name the pinned snapshot can cause to be read, before the name is
+  joined onto the directory the snapshot's own structure predicts. A violation
+  opens the table, lists the rejected paths verbatim, and disables query for
+  the whole table rather than excluding the offending entries. This
+  containment is temporal, not physical. No release may claim Paimon support
+  without it; it is now implemented and covered by the adversarial fixtures
+  below;
+- a File Reference minted only by that validated walk, letting the four
+  Parquet structure commands (`get_row_groups`, `get_column_chunks`,
+  `get_parquet_pages`, `preview_parquet_data`) serve drill-in unchanged instead
+  of duplicating them;
+- new commands `pick_paimon_table`, `get_paimon_manifests`,
+  `get_paimon_manifest_entries`, `preview_paimon_file_rows`, and
+  `open_paimon_data_file_as_target`;
+- tracked fixtures under `test-data/paimon/`: `append_only`, `pk_mor`, `pk_dv`,
+  `orc_append`, and `schema_evo`, plus three adversarial tables and their
+  generator, exercising the containment rejection paths against hostile
+  tables rather than only asserting them; and
+- a documented asymmetry with the Parquet Session: a concurrent writer
+  committing new Paimon snapshots does not invalidate an open Paimon Session,
+  where a concurrent file change does invalidate an open Parquet Session. Later
+  Paimon calls check only that the bound snapshot file still exists.
+
+Catalogs, remote or object storage, writes, branch and tag selection,
+historical snapshots, snapshot-history browsing, ORC/Avro drill-in,
+table-index binary content, and a partition- or bucket-oriented Structure View
+remain out of scope for this slice; see Explicitly deferred below. Explorer
+auto-detection of table directories was in this list originally and shipped
+after — see ADR-0021's amendment.
+
 ### Candidate next slice: local safety and evidence depth
 
 These items are candidates, not accepted commitments:
@@ -455,7 +555,18 @@ These items are candidates, not accepted commitments:
 
 The repository intentionally does not implement these capabilities yet:
 
-- directory-backed Parquet datasets;
+- directory-backed datasets assembled from loose files. ADR-0021 separately
+  decides that a self-describing table directory, currently Apache Paimon only,
+  is one Inspection Target rather than such a dataset;
+- Paimon catalogs of any kind, remote- or object-store-backed Paimon tables,
+  and writes to an opened Paimon table;
+- Paimon branch and tag selection, historical snapshot browsing, and time
+  travel; the bound Revision is always the latest `main`-branch snapshot;
+- Paimon table-index and data-file-index binary content, and a partition- or
+  bucket-oriented Structure View;
+- drill-in and inline preview for ORC- and Avro-backed Paimon data files. This
+  is a deliberate cut for this slice, not an unsupported format: an ORC-backed
+  table queries normally;
 - remote files, remote sessions, or remote metrics ingestion;
 - a third visible Pane, persisted Workspace layout, persisted Tabs, or
   reopening a prior process's Sessions;
@@ -532,7 +643,7 @@ The following decisions should be made only when their milestone begins:
 | Large Plan reading | Add an artifact store and cursor protocol only after measured need | The latest-Run prototype currently returns bounded evidence in `run_query` |
 | Open Session capacity | Measure retained footer and WebView state, then choose an explicit cap | The Session registry removes the singleton's implicit memory bound but current evidence does not justify a guessed limit |
 | Semantic Plan comparison | Add explicit capabilities, anchors, alignments, metric rules, and coverage | Same-Run Phase Pair deliberately provides layout without equivalence claims |
-| Directory-backed dataset | One logical dataset with explicit file membership | Discovery alone does not define partition membership or schema reconciliation |
+| Directory-backed dataset (loose files) | One logical dataset with explicit file membership | Discovery alone does not define partition membership or schema reconciliation. ADR-0021 does not settle this row; it decides self-describing table directories, whose formats define membership themselves |
 | Remote source | Native remote adapter or external collector protocol | Security and deployment topology must be selected together |
 | Saved Run | Immutable run snapshot with owning Query Context and Target Bindings | Persistence format should follow proven investigation behavior |
 | Distribution license | Explicit owner-selected license | This is a legal decision, not an implementation default |
@@ -541,6 +652,12 @@ ADR-0019 has already decided the adjacent persistence question for this
 milestone: theme, layout, Tabs, and recent sources remain process-local until a
 versioned native restoration and authorization contract is accepted. ADR-0020
 likewise records English-only UI copy as the current explicit language scope.
+ADR-0021 records that an Apache Paimon table directory is one Inspection Target,
+which leaves the loose-file row above open and grants no other table format
+eligibility. ADR-0022 through ADR-0028 carry that decision through dependency
+adoption, open-time containment, the route hierarchy, the Session seam, query
+registration, and Target Revision binding; the Implemented Apache Paimon Table
+Format Target section above reflects the resulting implementation.
 
 ## Product principles
 
@@ -573,18 +690,20 @@ defined separately in `CONTEXT.md`, ADR-0011, ADR-0013, and ADR-0014.
 | File-or-Query Route | File-Tab-local hierarchy beneath File or Query; not visit history or evidence identity |
 | Run Route | Run-Tab-local hierarchy beneath Summary, Plans, Results, or Arrow |
 | Structural Breadcrumb | Clickable rendering of the active Tab Route's ancestors |
-| Target Revision | Non-cryptographic identity derived from canonical path, size, and mtime |
+| Table Format Target | An Inspection Target whose resolved subject is a self-describing table directory; currently Apache Paimon only. The table, not a file reached beneath it, is the subject |
+| Target Revision | Scheme-qualified identity of the exact observed target state, never a content digest: canonical path, size, and mtime for a Parquet file; table directory, branch, snapshot ID, and schema ID for a Paimon table |
 | Latest Run | One Session's most recent successful Execution Run; failed attempts do not replace it |
 | Execution Run | The immutable evidence from one independent query execution, bound to its Session's exact Revision |
 | Terminal metrics | Metrics read from the exact physical plan after its output stream is fully drained |
 | Batch summary | Bounded descriptor of one final output RecordBatch, not an internal operator batch |
 | Declared index | Footer metadata says an index/Bloom location exists; its content may still be unloaded |
 | Inline data preview | A bounded, potentially lossy data window below one Parquet structure route; not SQL, an Execution Run, a Plan, or an export format |
+| Physical File Rows | The rows as one Paimon data file stores them, before merge, delete-marker application, deletion-vector masking, or schema-evolution mapping, including system columns; evidence about the file, not the table's rows |
 | Plan Artifact | One immutable engine-native plan representation captured for an Execution Run at one native Plan Phase |
 | Plan Projection | A replaceable, versioned structure derived from a Plan Artifact for visualization and navigation |
 | Plan Phase Pair | Ephemeral Evidence Overview → Twin Canvas presentation of two distinct Plan Artifacts from the same Execution Run; not a semantic diff |
 | Workspace Root | Process-local typed discovery scope over one user-authorized local directory; owns no Tab, Session, Revision, Run, route, or evidence |
-| Workspace Explorer | Projection of Roots and bounded discoverable targets that dispatches focus/open/fresh actions; not an Open Tabs list |
+| Workspace Explorer | Projection of the open Root and its bounded discoverable targets that dispatches focus/open/fresh actions; not an Open Tabs list |
 | Tab Outline | Pane-local projection of the active Tab's structural hierarchy; owns no Tab, Route, or evidence |
 
 ### Accepted-next terminology — not yet implemented
@@ -600,6 +719,7 @@ defined separately in `CONTEXT.md`, ADR-0011, ADR-0013, and ADR-0014.
 
 - [Domain glossary](../CONTEXT.md)
 - [Architecture](ARCHITECTURE.md)
+- [Paimon Table Target specification](PAIMON_TABLE_TARGET.md)
 - [Frontend optimization map](FRONTEND_OPTIMIZATION_MAP.md)
 - [Prototype governance](PROTOTYPE_GOVERNANCE.md)
 - [Architecture decision records](../DESIGN_DECISION.md)

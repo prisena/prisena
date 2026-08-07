@@ -15,7 +15,10 @@ import type {
   WorkbenchProps,
   WorkspaceSplitNode,
 } from "../types";
-import { inspectionRouteKey } from "../workbench/inspectionRoute";
+import {
+  addressedParquetPage,
+  inspectionRouteKey,
+} from "../workbench/inspectionRoute";
 import {
   DocumentTabDropTarget,
   type WorkspaceEntryDragPayload,
@@ -71,7 +74,7 @@ function useWorkspaceEntryDrag(): WorkspaceEntryDragProjection {
 }
 
 export function InspectorWorkbench({
-  workspaceRoots,
+  workspaceRoot,
   panes,
   layout,
   activePaneId,
@@ -98,7 +101,7 @@ export function InspectorWorkbench({
       actions={workspaceActions}
     >
       <InspectorWorkbenchLayout
-        workspaceRoots={workspaceRoots}
+        workspaceRoot={workspaceRoot}
         layout={layout}
         error={error}
         errorCategory={errorCategory}
@@ -109,14 +112,14 @@ export function InspectorWorkbench({
 }
 
 function InspectorWorkbenchLayout({
-  workspaceRoots,
+  workspaceRoot,
   layout,
   error,
   errorCategory,
   browserPreview,
 }: Pick<
   WorkbenchProps,
-  "workspaceRoots" | "layout" | "error" | "browserPreview"
+  "workspaceRoot" | "layout" | "error" | "browserPreview"
 > & Pick<WorkbenchProps, "errorCategory">) {
   const { t } = useI18n();
   const {
@@ -131,6 +134,24 @@ function InspectorWorkbenchLayout({
     WorkspaceEntryDragPayload | null
   >(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  // Every open Tab's source, and separately the Tab that is active in each
+  // Pane — a source can be open without being focused, and the Explorer draws
+  // those two facts differently rather than collapsing them into one.
+  const openSourcePaths = useMemo(() => {
+    const paths = new Set<string>();
+    for (const pane of paneMap.values()) {
+      for (const tab of pane.tabs) paths.add(tab.sourcePath);
+    }
+    return paths;
+  }, [paneMap]);
+  const activeSourcePaths = useMemo(() => {
+    const paths = new Set<string>();
+    for (const pane of paneMap.values()) {
+      const active = pane.tabs.find((tab) => tab.tabId === pane.activeTabId);
+      if (active) paths.add(active.sourcePath);
+    }
+    return paths;
+  }, [paneMap]);
   const activePane = paneMap.get(activePaneId) ?? paneMap.values().next().value
     ?? null;
   const activeSession = activePane?.activeSession ?? null;
@@ -162,13 +183,16 @@ function InspectorWorkbenchLayout({
         browserPreview={browserPreview}
         disabled={sourceOpenBlocked}
         onOpen={openFile}
+        onOpenPaimonTable={() => void workspaceActions.openPaimonTable()}
       />
       <WorkspaceEntryDragContext.Provider value={dragProjection}>
         <main className="workspace-shell">
           <WorkspaceExplorer
-            roots={workspaceRoots}
+            root={workspaceRoot}
             activePaneId={activePaneId}
             opening={sourceOpenBlocked}
+            openSourcePaths={openSourcePaths}
+            activeSourcePaths={activeSourcePaths}
             onAddRoot={workspaceActions.pickWorkspaceRoot}
             onLoadEntries={workspaceActions.loadWorkspaceEntries}
             onActivateEntry={workspaceActions.activateWorkspaceEntry}
@@ -462,6 +486,9 @@ const WorkspacePane = memo(function WorkspacePane() {
                       kind: parquetPageKindLabel(kind, t),
                     })
                   : t("workspace.outlinePage", { ordinal }),
+                snapshot: t("paimon.snapshotTitle"),
+                manifests: t("paimon.manifestsTitle"),
+                dataFile: t("paimon.dataFileTitle"),
               }}
               onFocusLeave={() => setOutlineOpen(false)}
               onNavigate={navigateFromOutline}
@@ -483,6 +510,7 @@ const WorkspacePane = memo(function WorkspacePane() {
         <EmptyColumn
           busy={opening || runningSessionId !== null}
           onOpen={() => void workspaceActions.openFile()}
+          onOpenPaimonTable={() => void workspaceActions.openPaimonTable()}
         />
           )}
         </section>
@@ -493,7 +521,9 @@ const WorkspacePane = memo(function WorkspacePane() {
 
 function inspectionLevelClass(route: InspectionRoute) {
   if (route.root !== "file") return `is-level-${route.root}`;
-  switch (route.file.page) {
+  const filePage = addressedParquetPage(route);
+  if (!filePage) return "is-level-file";
+  switch (filePage.page) {
     case "overview": return "is-level-file";
     case "schema":
     case "schema-field": return "is-level-schema";
@@ -504,16 +534,36 @@ function inspectionLevelClass(route: InspectionRoute) {
   }
 }
 
-function EmptyColumn({ busy, onOpen }: { busy: boolean; onOpen(): void }) {
+function EmptyColumn({
+  busy,
+  onOpen,
+  onOpenPaimonTable,
+}: {
+  busy: boolean;
+  onOpen(): void;
+  onOpenPaimonTable(): void;
+}) {
   const { t } = useI18n();
   return (
     <div className="workspace-empty-column">
       <span className="document-icon" aria-hidden="true">P</span>
       <h1>{t("workspace.emptyTitle")}</h1>
       <p>{t("workspace.emptyMessage")}</p>
-      <button className="primary-button" type="button" disabled={busy} onClick={onOpen}>
-        <FolderGlyph /> {t("source.chooseParquet")}
-      </button>
+      {/* The same source types the title-bar Open menu offers; an empty
+          workspace is the one place a reader most needs the full choice. */}
+      <div className="workspace-empty-column__actions">
+        <button className="primary-button" type="button" disabled={busy} onClick={onOpen}>
+          <FolderGlyph /> {t("source.chooseParquet")}
+        </button>
+        <button
+          className="ghost-button"
+          type="button"
+          disabled={busy}
+          onClick={onOpenPaimonTable}
+        >
+          <FolderGlyph /> {t("source.choosePaimonTable")}
+        </button>
+      </div>
     </div>
   );
 }

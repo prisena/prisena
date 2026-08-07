@@ -386,6 +386,7 @@ export function ParquetInlinePreview({
     logicalRows: "preview.semanticsLogicalRows",
     columnValues: "preview.semanticsColumnValues",
     pageRows: "preview.semanticsPageRows",
+    physicalFileRows: "preview.semanticsPhysicalFileRows",
   };
 
   return (
@@ -435,6 +436,12 @@ export function ParquetInlinePreview({
         )}
         {data.byteLimited && <Tag tone="warning">{t("preview.byteLimited")}</Tag>}
       </div>
+      {data.semantics === "physicalFileRows" && (
+        <div className="physical-rows-notice">
+          <strong>{t("paimon.physicalFileRows")}</strong>
+          <span>{t("paimon.physicalFileRowsDetail")}</span>
+        </div>
+      )}
       {data.semantics === "columnValues" && scope.kind === "columnChunk" ? (
         <ColumnValueVector
           data={data}

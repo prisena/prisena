@@ -17,14 +17,23 @@ import type {
   InspectionRoute,
   InspectionSessionBinding,
   InspectionSessionReference,
+  InspectionTabBinding,
   InspectorActions,
   InspectorData,
   InspectorUiState,
   InspectorWorkspaceActions,
+  PaimonInspectorActions,
+  PaimonInspectorData,
+  PaimonManifestEntry,
+  PaimonManifestEntryPage,
+  PaimonManifestPage,
+  PaimonTableOverview,
+  WorkspaceEntryBinding,
   WorkspacePaneBinding,
   WorkspaceRootBinding,
   WorkspaceSplitNode,
 } from "../src/types";
+import { paimonRoute, parquetRoute, parquetRoutePage } from "../src/workbench/inspectionRoute";
 
 Object.defineProperty(globalThis, "window", {
   configurable: true,
@@ -38,6 +47,7 @@ Object.defineProperty(globalThis, "window", {
 });
 
 const actions: InspectorActions = {
+  targetKind: "parquetFile",
   async pickFile() {},
   selectSection() {},
   async loadRowGroupPage() {},
@@ -54,6 +64,7 @@ const actions: InspectorActions = {
 
 const workspaceActions: InspectorWorkspaceActions = {
   async openFile() {},
+  async openPaimonTable() {},
   async pickWorkspaceRoot() {},
   async loadWorkspaceEntries() {},
   async activateWorkspaceEntry() {},
@@ -93,6 +104,50 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain('role="tabpanel"');
   });
 
+  test("gives a Paimon table row its own activation and disclosure controls", () => {
+    const pane: WorkspacePaneBinding = {
+      id: "pane-1",
+      tabs: [],
+      activeTabId: null,
+      activeSession: null,
+    };
+    const root: WorkspaceRootBinding = {
+      kind: "localDirectory",
+      rootId: "opaque-root",
+      displayName: "Data",
+      displayPath: "/Users/test/Data",
+      removing: false,
+      entries: {
+        status: "loaded",
+        truncated: false,
+        error: null,
+        items: [{
+          entryId: "opaque-table",
+          kind: "paimonTableCandidate",
+          name: "pk_mor",
+          relativeDisplayPath: "pk_mor",
+          children: null,
+        }],
+      },
+    };
+    const markup = renderWorkbench(
+      [pane],
+      { kind: "pane", paneId: pane.id },
+      pane.id,
+      null,
+      root,
+    );
+
+    // Two controls, not one: clicking the row opens the table, and the chevron
+    // still discloses the files underneath it.
+    expect(markup).toContain('class="workspace-explorer-table__disclosure"');
+    expect(markup).toContain('aria-label="Show the contents of pk_mor"');
+    expect(markup).toContain('class="workspace-explorer-entry is-table"');
+    expect(markup).toContain("pk_mor");
+    expect(markup).toContain(">Paimon</span>");
+    expect(markup).not.toContain("opaque-table");
+  });
+
   test("renders bounded Workspace discovery separately from open Tabs", () => {
     const pane: WorkspacePaneBinding = {
       id: "pane-1",
@@ -123,7 +178,7 @@ describe("Inspector Workbench shell", () => {
       { kind: "pane", paneId: pane.id },
       pane.id,
       null,
-      [root],
+      root,
     );
 
     expect(markup).toContain('class="workspace-explorer');
@@ -134,7 +189,7 @@ describe("Inspector Workbench shell", () => {
   });
 
   test("keeps File Tab titles stable while routes change inside them", () => {
-    const first = session("session-a", { root: "file", file: { page: "row-groups" } });
+    const first = session("session-a", { root: "file", file: parquetRoute({ page: "row-groups" }) });
     const second = session("session-b", { root: "query" }, null, 2);
     const pane: WorkspacePaneBinding = {
       id: "pane-1",
@@ -191,7 +246,7 @@ describe("Inspector Workbench shell", () => {
   test("renders two independent columns with their own tablists and one layout separator", () => {
     const leftSession = session(
       "session-left",
-      { root: "file", file: { page: "schema" } },
+      { root: "file", file: parquetRoute({ page: "schema" }) },
     );
     const rightSession = session(
       "session-right",
@@ -234,7 +289,7 @@ describe("Inspector Workbench shell", () => {
     const overviewMarkup = renderWorkbench(
       [pane("pane-overview", session("session-overview", {
         root: "file",
-        file: { page: "overview" },
+        file: parquetRoute({ page: "overview" }),
       }))],
       { kind: "pane", paneId: "pane-overview" },
     );
@@ -249,7 +304,7 @@ describe("Inspector Workbench shell", () => {
     const rowGroupMarkup = renderWorkbench(
       [pane("pane-row-group", session("session-row-group", {
         root: "file",
-        file: { page: "row-group", rowGroup: 12 },
+        file: parquetRoute({ page: "row-group", rowGroup: 12 }),
       }))],
       { kind: "pane", paneId: "pane-row-group" },
     );
@@ -306,7 +361,7 @@ describe("Inspector Workbench shell", () => {
   test("projects only the active Schema field ancestry into the Pane Outline", () => {
     const current = session("session-schema-field", {
       root: "file",
-      file: { page: "schema-field", fieldId: "pickup_location.borough" },
+      file: parquetRoute({ page: "schema-field", fieldId: "pickup_location.borough" }),
     });
     const markup = renderWorkbench(
       [pane("pane-1", current)],
@@ -325,7 +380,7 @@ describe("Inspector Workbench shell", () => {
   test("shows only the current loaded Row Group and Column Chunk chain", () => {
     const current = session("session-column", {
       root: "file",
-      file: { page: "column-chunk", rowGroup: 12, column: 9 },
+      file: parquetRoute({ page: "column-chunk", rowGroup: 12, column: 9 }),
     });
     current.data.rowGroups = [mockRowGroups[12]];
     current.data.columnChunks = {
@@ -355,7 +410,7 @@ describe("Inspector Workbench shell", () => {
   test("does not invent a Column Chunk path before that page is loaded", () => {
     const current = session("session-column-loading", {
       root: "file",
-      file: { page: "column-chunk", rowGroup: 12, column: 9 },
+      file: parquetRoute({ page: "column-chunk", rowGroup: 12, column: 9 }),
     });
     const markup = renderWorkbench(
       [pane("pane-1", current)],
@@ -373,7 +428,7 @@ describe("Inspector Workbench shell", () => {
   test("derives breadcrumbs from the current structural route", () => {
     const current = session("session-rg", {
       root: "file",
-      file: { page: "row-group", rowGroup: 12 },
+      file: parquetRoute({ page: "row-group", rowGroup: 12 }),
     });
     const markup = renderWorkbench(
       [pane("pane-1", current)],
@@ -393,7 +448,7 @@ describe("Inspector Workbench shell", () => {
   test("presents Column Chunks as physical columns instead of table rows", () => {
     const current = session("session-column-shelves", {
       root: "file",
-      file: { page: "row-group", rowGroup: 0 },
+      file: parquetRoute({ page: "row-group", rowGroup: 0 }),
     });
     const chunks = makeMockColumnChunks(0);
     current.data.rowGroups = [mockRowGroups[0]];
@@ -415,7 +470,7 @@ describe("Inspector Workbench shell", () => {
   test("keeps Schema sorting sibling-aware instead of flattening the structure", () => {
     const current = session("session-schema-sort", {
       root: "file",
-      file: { page: "schema" },
+      file: parquetRoute({ page: "schema" }),
     });
     const markup = renderWorkbench(
       [pane("pane-1", current)],
@@ -432,7 +487,7 @@ describe("Inspector Workbench shell", () => {
   test("gives every standard panel header the shared disclosure contract", () => {
     const current = session("session-panel-disclosures", {
       root: "file",
-      file: { page: "row-group", rowGroup: 0 },
+      file: parquetRoute({ page: "row-group", rowGroup: 0 }),
     });
     const markup = renderWorkbench(
       [pane("pane-1", current)],
@@ -451,21 +506,21 @@ describe("Inspector Workbench shell", () => {
 
   test("offers one inline current-data action at every Parquet structure level", () => {
     const routes: InspectionRoute[] = [
-      { root: "file", file: { page: "overview" } },
-      { root: "file", file: { page: "schema" } },
+      { root: "file", file: parquetRoute({ page: "overview" }) },
+      { root: "file", file: parquetRoute({ page: "schema" }) },
       {
         root: "file",
-        file: { page: "schema-field", fieldId: "pickup_location.borough" },
+        file: parquetRoute({ page: "schema-field", fieldId: "pickup_location.borough" }),
       },
-      { root: "file", file: { page: "row-groups" } },
-      { root: "file", file: { page: "row-group", rowGroup: 0 } },
+      { root: "file", file: parquetRoute({ page: "row-groups" }) },
+      { root: "file", file: parquetRoute({ page: "row-group", rowGroup: 0 }) },
       {
         root: "file",
-        file: { page: "column-chunk", rowGroup: 0, column: 0 },
+        file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
       },
       {
         root: "file",
-        file: { page: "page", rowGroup: 0, column: 0, parquetPage: 1 },
+        file: parquetRoute({ page: "page", rowGroup: 0, column: 0, parquetPage: 1 }),
       },
     ];
 
@@ -500,7 +555,7 @@ describe("Inspector Workbench shell", () => {
   test("drills from a Column Chunk into physical Dictionary and Data Pages", () => {
     const current = session("session-pages", {
       root: "file",
-      file: { page: "column-chunk", rowGroup: 0, column: 6 },
+      file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 6 }),
     });
     const chunks = makeMockColumnChunks(0);
     const pages = makeMockParquetPages(0, 6);
@@ -536,7 +591,7 @@ describe("Inspector Workbench shell", () => {
   test("shows native Page ancestry and paginated data below the Page details", () => {
     const current = session("session-page-preview", {
       root: "file",
-      file: { page: "page", rowGroup: 0, column: 6, parquetPage: 1 },
+      file: parquetRoute({ page: "page", rowGroup: 0, column: 6, parquetPage: 1 }),
     });
     const chunks = makeMockColumnChunks(0);
     const pages = makeMockParquetPages(0, 6);
@@ -604,7 +659,7 @@ describe("Inspector Workbench shell", () => {
   test("shows Row Group identity only on the Row Groups collection preview", () => {
     const collection = session("session-row-groups-preview", {
       root: "file",
-      file: { page: "row-groups" },
+      file: parquetRoute({ page: "row-groups" }),
     });
     collection.data.preview = {
       scopeKey: "file",
@@ -645,7 +700,7 @@ describe("Inspector Workbench shell", () => {
 
     const detail = session("session-row-group-preview", {
       root: "file",
-      file: { page: "row-group", rowGroup: 12 },
+      file: parquetRoute({ page: "row-group", rowGroup: 12 }),
     });
     detail.data.rowGroups = [mockRowGroups[12]];
     detail.data.preview = {
@@ -669,7 +724,7 @@ describe("Inspector Workbench shell", () => {
   test("renders Column Chunk data as one ordered value vector", () => {
     const current = session("session-column-vector", {
       root: "file",
-      file: { page: "column-chunk", rowGroup: 0, column: 6 },
+      file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 6 }),
     });
     const chunks = makeMockColumnChunks(0);
     current.data.rowGroups = [mockRowGroups[0]];
@@ -760,20 +815,20 @@ describe("Inspector Workbench shell", () => {
       { kind: "pane", paneId: "pane-1" },
       "pane-1",
       current.tab.sessionId,
-      [root],
+      root,
     );
     const openFileMenu = markup.match(
       /<div class="open-source-menu is-disabled">[\s\S]*?<\/button><\/div>/,
     )?.[0];
-    const addRootButton = markup.match(
-      /<button id="workspace-add-root-button"[\s\S]*?<\/button>/,
+    const openFolderButton = markup.match(
+      /<button id="workspace-open-folder-button"[\s\S]*?<\/button>/,
     )?.[0];
     const explorerFileButton = markup.match(
       /<button type="button" class="workspace-explorer-entry is-file"[\s\S]*?<\/button>/,
     )?.[0];
 
     expect(openFileMenu).toContain('disabled=""');
-    expect(addRootButton).toContain("disabled");
+    expect(openFolderButton).toContain("disabled");
     expect(explorerFileButton).toContain("disabled");
     expect(explorerFileButton).toContain('draggable="false"');
   });
@@ -796,18 +851,192 @@ describe("Inspector Workbench shell", () => {
   });
 });
 
+describe("a Run's Target Binding", () => {
+  test("names the Revision the Run read, on the Run itself", () => {
+    const current = session("session-run", { root: "run", page: "summary" }, mockQueryResult);
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+
+    expect(markup).toContain("What this Run read");
+    expect(markup).toContain("Target Revision");
+    expect(markup).toContain(mockOverview.sourceRevision);
+  });
+
+  test("adds the snapshot and schema a Paimon Run was pinned to", () => {
+    const current = session("session-run", { root: "run", page: "summary" }, {
+      ...mockQueryResult,
+      targetBinding: {
+        targetKind: "paimonTable",
+        sourceName: "pk_mor",
+        sourceRevision: "main@snapshot-4·schema-1",
+        branch: "main",
+        snapshotId: 4,
+        schemaId: 1,
+      },
+    });
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+
+    // As numbers, not only inside the label, so nothing has to parse it back.
+    expect(markup).toContain("<dt>Snapshot ID</dt><dd>4</dd>");
+    expect(markup).toContain("<dt>Schema ID</dt><dd>1</dd>");
+    expect(markup).toContain("<dt>Branch</dt><dd>main</dd>");
+  });
+
+  test("says nothing rather than inventing a Revision when the Run carries none", () => {
+    const current = session("session-run", { root: "run", page: "summary" }, {
+      ...mockQueryResult,
+      targetBinding: null,
+    });
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+
+    expect(markup).not.toContain("What this Run read");
+  });
+});
+
+describe("Explorer indentation and open-path highlighting", () => {
+  function twoEntryRoot(): WorkspaceRootBinding {
+    const fileEntry: WorkspaceEntryBinding = {
+      entryId: "opaque-file",
+      kind: "parquetCandidate",
+      name: mockOverview.sourceName,
+      relativeDisplayPath: "yellow_tripdata_2025-01.parquet",
+      children: null,
+    };
+    const tableEntry: WorkspaceEntryBinding = {
+      entryId: "opaque-table",
+      kind: "paimonTableCandidate",
+      name: "pk_mor",
+      relativeDisplayPath: "warehouse/fx.db/pk_mor",
+      children: null,
+    };
+    return {
+      kind: "localDirectory",
+      rootId: "opaque-root",
+      displayName: "Data",
+      displayPath: "/Users/you/Data",
+      removing: false,
+      entries: {
+        status: "loaded",
+        truncated: false,
+        error: null,
+        items: [fileEntry, tableEntry],
+      },
+    };
+  }
+
+  function backgroundTab(tabId: string): InspectionTabBinding {
+    return {
+      sessionId: "session-background",
+      sourceName: "pk_mor",
+      sourcePath: "/Users/you/Data/warehouse/fx.db/pk_mor",
+      sourceRevision: paimonOverview.sourceRevision,
+      fileSize: paimonOverview.fileSize,
+      modifiedAt: paimonOverview.modifiedAt,
+      openedAt: paimonOverview.modifiedAt,
+      duplicateOrdinal: 1,
+      tabId,
+      kind: "file",
+      hasError: false,
+      route: { root: "file", file: paimonRoute({ page: "overview" }) },
+    };
+  }
+
+  test("indents a Workspace Root's direct children one level in from the Root row", () => {
+    const root = twoEntryRoot();
+    const markup = renderWorkbench(
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      root,
+    );
+    const fileRow = markup.match(/<li class="workspace-explorer-file" style="[^"]*"/)?.[0];
+
+    // Depth 1, not depth 0 — a child row flush with its Root's own row gives
+    // no visual evidence of the hierarchy at all.
+    expect(fileRow).toContain('style="--explorer-indent:14px"');
+  });
+
+  test("marks the active Tab's source with a strong highlight, not a dot", () => {
+    const active = session("tab-active", { root: "file", file: parquetRoute({ page: "overview" }) });
+    const pane: WorkspacePaneBinding = {
+      id: "pane-1",
+      tabs: [active.tab, backgroundTab("tab-background")],
+      activeTabId: active.tab.tabId,
+      activeSession: active,
+    };
+    const markup = renderWorkbench(
+      [pane],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      twoEntryRoot(),
+    );
+    const fileRow = markup.match(/<button type="button" class="workspace-explorer-entry is-file[^>]*>[\s\S]*?<\/button>/)?.[0];
+
+    expect(fileRow).toContain("is-active-source");
+    expect(fileRow).toContain('aria-current="true"');
+    expect(fileRow).not.toContain("workspace-explorer-entry__open-dot");
+  });
+
+  test("marks a Tab open in the background with a subtle dot, not the active highlight", () => {
+    const active = session("tab-active", { root: "file", file: parquetRoute({ page: "overview" }) });
+    const pane: WorkspacePaneBinding = {
+      id: "pane-1",
+      tabs: [active.tab, backgroundTab("tab-background")],
+      activeTabId: active.tab.tabId,
+      activeSession: active,
+    };
+    const markup = renderWorkbench(
+      [pane],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      twoEntryRoot(),
+    );
+    const tableRow = markup.match(/<button type="button" class="workspace-explorer-entry is-table[^>]*>[\s\S]*?<\/button>/)?.[0];
+
+    expect(tableRow).toContain("workspace-explorer-entry__open-dot");
+    expect(tableRow).not.toContain("is-active-source");
+    expect(tableRow).not.toContain('aria-current="true"');
+  });
+
+  test("highlights neither Tab affordance for a source that is not open anywhere", () => {
+    const active = session("tab-active", { root: "file", file: parquetRoute({ page: "overview" }) });
+    const markup = renderWorkbench(
+      [pane("pane-1", active)],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      twoEntryRoot(),
+    );
+    const tableRow = markup.match(/<button type="button" class="workspace-explorer-entry is-table[^>]*>[\s\S]*?<\/button>/)?.[0];
+
+    expect(tableRow).not.toContain("is-active-source");
+    expect(tableRow).not.toContain("workspace-explorer-entry__open-dot");
+  });
+});
+
 function renderWorkbench(
   panes: WorkspacePaneBinding[],
   layout: WorkspaceSplitNode,
   activePaneId = panes[0]?.id ?? "pane-1",
   runningSessionId: string | null = null,
-  workspaceRoots: WorkspaceRootBinding[] = [],
+  workspaceRoot: WorkspaceRootBinding | null = null,
 ) {
   return renderToStaticMarkup(
     <I18nProvider locale="en">
       <ThemeProvider>
         <InspectorWorkbench
-          workspaceRoots={workspaceRoots}
+          workspaceRoot={workspaceRoot}
           panes={panes}
           layout={layout}
           activePaneId={activePaneId}
@@ -847,23 +1076,24 @@ function session(
     openedAt: mockOverview.modifiedAt,
     duplicateOrdinal,
   };
+  const filePage = route.root === "file" ? parquetRoutePage(route.file) : null;
   const ui: InspectorUiState = {
     activeSection: route.root === "query"
       ? "query"
       : route.root === "run"
         ? "plan"
-        : route.file.page === "schema" || route.file.page === "schema-field"
+        : filePage?.page === "schema" || filePage?.page === "schema-field"
           ? "schema"
-          : route.file.page === "overview"
+          : filePage?.page === "overview"
             ? "overview"
             : "row-groups",
-    selectedRowGroup: route.root === "file"
+    selectedRowGroup: filePage
       && (
-        route.file.page === "row-group"
-        || route.file.page === "column-chunk"
-        || route.file.page === "page"
+        filePage.page === "row-group"
+        || filePage.page === "column-chunk"
+        || filePage.page === "page"
       )
-      ? route.file.rowGroup
+      ? filePage.rowGroup
       : null,
     selectedColumn: null,
     queryDraft: "SELECT * FROM data LIMIT 10",
@@ -891,6 +1121,7 @@ function session(
     tab,
     route,
     data: {
+      targetKind: "parquetFile",
       overview: mockOverview,
       rowGroups: [],
       rowGroupOffset: 0,
@@ -903,5 +1134,524 @@ function session(
     },
     ui,
     actions,
+  };
+}
+
+describe("Paimon table breadcrumbs", () => {
+  test("stops at the source at the root, since Overview is what it points at", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        { root: "file", file: paimonRoute({ page: "overview" }) },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain(paimonOverview.sourceName);
+    // A second crumb reading "Overview" would restate the crumb beside it.
+    expect(breadcrumbs).not.toContain("Overview");
+    expect(breadcrumbs).not.toContain("Manifests");
+  });
+
+  test("names the manifest and the data file on the way down, not just their IDs", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        {
+          root: "file",
+          file: paimonRoute({
+            page: "data-file",
+            manifest: "mf-1",
+            entry: 0,
+            fileReference: "df-0",
+            within: null,
+          }),
+        },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain("Manifests");
+    // A raw internal reference like "mf-1" is not evidence a reader can act
+    // on; the breadcrumb must show the manifest's actual file name.
+    expect(breadcrumbs).toContain("manifest-abc-0");
+    expect(breadcrumbs).not.toContain(">mf-1<");
+    expect(breadcrumbs).toContain("data-abc-0.parquet");
+    expect(breadcrumbs).toContain('class="is-tone-manifest"');
+    expect(breadcrumbs).toContain('class="is-tone-data-file"');
+  });
+
+  test("continues into the nested Row Group trail once drilled in", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        {
+          root: "file",
+          file: paimonRoute({
+            page: "data-file",
+            manifest: "mf-1",
+            entry: 0,
+            fileReference: "df-0",
+            within: { page: "row-group", rowGroup: 3 },
+          }),
+        },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    // The nested trail reuses the exact tones a standalone Parquet file uses,
+    // because it names the same kind of thing: a Row Group is a Row Group
+    // whether it is reached directly or drilled into from a table.
+    expect(breadcrumbs).toContain("data-abc-0.parquet");
+    expect(breadcrumbs).toContain("Row Groups");
+    expect(breadcrumbs).toContain("Row Group #3");
+    expect(breadcrumbs).toContain('class="is-tone-row-group"');
+    expect(breadcrumbs).toContain('aria-current="page"');
+  });
+});
+
+describe("route height mode", () => {
+  function heightMode(route: InspectionRoute): string {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession("session-paimon", route))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    return markup.match(/class="session-page-content is-([a-z-]+)"/)?.[1] ?? "";
+  }
+
+  test("gives every collection route a definite height to measure against", () => {
+    // A collection told to fill inside a page that only flows measures zero and
+    // renders nothing — it does not fail visibly, it just disappears.
+    expect(heightMode({
+      root: "file",
+      file: paimonRoute({ page: "manifests" }),
+    })).toBe("fill");
+    expect(heightMode({
+      root: "file",
+      file: paimonRoute({ page: "manifest", manifest: "mf-1" }),
+    })).toBe("fill");
+  });
+
+  test("lets the routes whose panels wrap their content flow", () => {
+    // Schema wraps its cards, so handing it a height would stretch the panel
+    // into empty space below them.
+    for (const page of ["overview", "snapshot", "schema"] as const) {
+      expect(heightMode({ root: "file", file: paimonRoute({ page }) })).toBe("flow");
+    }
+  });
+
+  test("stacks a data file's detail above its collection, then follows the nested level", () => {
+    const dataFile = {
+      page: "data-file" as const,
+      manifest: "mf-1",
+      entry: 0,
+      fileReference: "df-0",
+    };
+    expect(heightMode({
+      root: "file",
+      file: paimonRoute({ ...dataFile, within: null }),
+    })).toBe("stack-fill");
+    expect(heightMode({
+      root: "file",
+      file: paimonRoute({ ...dataFile, within: { page: "row-groups" } }),
+    })).toBe("fill");
+    expect(heightMode({
+      root: "file",
+      file: paimonRoute({ ...dataFile, within: { page: "row-group", rowGroup: 0 } }),
+    })).toBe("stack-fill");
+  });
+});
+
+describe("the read-data control across every route", () => {
+  function control(route: InspectionRoute) {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession("session-paimon", route))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const button = markup.match(
+      /<button[^>]*class="parquet-preview-button"[^>]*>[\s\S]*?<\/button>/,
+    )?.[0];
+    return {
+      present: Boolean(button),
+      disabled: Boolean(button?.includes("disabled")),
+      label: button ?? "",
+      toolbar: markup.match(
+        /<div class="parquet-route-page__toolbar">[\s\S]*?<\/div>\s*<\/div>/,
+      )?.[0] ?? "",
+    };
+  }
+
+  const tableLevel: Array<[string, InspectionRoute]> = [
+    ["overview", { root: "file", file: paimonRoute({ page: "overview" }) }],
+    ["snapshot", { root: "file", file: paimonRoute({ page: "snapshot" }) }],
+    ["schema", { root: "file", file: paimonRoute({ page: "schema" }) }],
+    ["manifests", { root: "file", file: paimonRoute({ page: "manifests" }) }],
+    ["manifest", { root: "file", file: paimonRoute({ page: "manifest", manifest: "mf-1" }) }],
+  ];
+
+  test("is absent wherever this page's own data cannot be read", () => {
+    // A control that cannot do what it says is worse than no control, so a
+    // route with no readable rows shows none rather than one that redirects.
+    for (const [label, route] of tableLevel) {
+      const found = control(route);
+      expect(found.present, `${label} should offer no read control`).toBe(false);
+    }
+  });
+
+  test("previews inline at a data file the walk authorized", () => {
+    const found = control({
+      root: "file",
+      file: paimonRoute({
+        page: "data-file",
+        manifest: "mf-1",
+        entry: 0,
+        fileReference: "df-0",
+        within: null,
+      }),
+    });
+    expect(found.present).toBe(true);
+    expect(found.disabled).toBe(false);
+    expect(found.label).toContain("Query current data");
+  });
+
+  test("is absent at a data file whose rows cannot be read", () => {
+    // The Data file panel already states why in its own section, so the
+    // toolbar adds a dead button and nothing else.
+    const found = control({
+      root: "file",
+      file: paimonRoute({
+        page: "data-file",
+        manifest: "mf-1",
+        entry: 1,
+        fileReference: null,
+        within: null,
+      }),
+    });
+    expect(found.present).toBe(false);
+  });
+});
+
+describe("Snapshot and Schema pages", () => {
+  function markupAt(route: InspectionRoute) {
+    return renderWorkbench(
+      [pane("pane-1", paimonSession("session-paimon", route))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+  }
+
+  test("Snapshot reads the declared fields and the file's own text", () => {
+    const markup = markupAt({ root: "file", file: paimonRoute({ page: "snapshot" }) });
+    expect(markup).toContain("What this snapshot declares");
+    expect(markup).toContain("Commit identifier");
+    // The file's text is the one authoritative thing on this route, so it is
+    // shown verbatim and labelled as such rather than summarised away.
+    expect(markup).toContain("Authoritative raw");
+    expect(markup).toContain('class="raw-json"');
+    expect(markup).toContain('class="raw-json__number"');
+    expect(markup).toContain("&quot;commitKind&quot;");
+  });
+
+  test("Snapshot says so plainly when the table has none", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        { root: "file", file: paimonRoute({ page: "snapshot" }) },
+        { snapshotId: undefined },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    expect(markup).toContain("nothing bound to read");
+    expect(markup).not.toContain('class="raw-json"');
+  });
+
+  test("Schema gives each column its own card, marked by role", () => {
+    const markup = markupAt({ root: "file", file: paimonRoute({ page: "schema" }) });
+    expect(markup).toContain('class="paimon-field-grid"');
+    expect(markup).toContain("FIELD 0");
+    expect(markup).toContain("vendor_id");
+    expect(markup).toContain("BIGINT NOT NULL");
+    expect(markup).toContain("is-primary-key");
+    // The stat block is what makes a column readable at a glance, and the key
+    // ordinal says which position it holds rather than only that it is one.
+    expect(markup).toContain("<dt>Role</dt><dd>Primary key</dd>");
+    expect(markup).toContain("<dt>Nullability</dt><dd>not null</dd>");
+    expect(markup).toContain("<dt>Nullability</dt><dd>nullable</dd>");
+    expect(markup).toContain("Key #2");
+    expect(markup).toContain("2 in the primary key");
+  });
+
+  test("Schema shows the schema file's own text, as Snapshot does", () => {
+    const markup = markupAt({ root: "file", file: paimonRoute({ page: "schema" }) });
+    // The typed cards are decoder output; the file's text is the authoritative
+    // evidence behind them, and ADR-0024 wants it reachable on both routes.
+    expect(markup).toContain("Schema file");
+    expect(markup).toContain("Authoritative raw");
+    expect(markup).toContain('class="raw-json"');
+    expect(markup).toContain("&quot;primaryKeys&quot;");
+  });
+
+  test("Schema says so plainly when the file's text was not retained", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        { root: "file", file: paimonRoute({ page: "schema" }) },
+        { schemaJson: undefined },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    expect(markup).toContain("could not be retained");
+    expect(markup).not.toContain('class="raw-json"');
+  });
+});
+
+describe("Paimon session outline", () => {
+  test("carries the native levels and Query, which every File Tab has", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        { root: "file", file: paimonRoute({ page: "manifests" }) },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const outline = markup.match(
+      /<nav[^>]*class="inspection-session-outline[\s\S]*?<\/nav>/,
+    )?.[0];
+    expect(outline).toBeDefined();
+    expect(outline).toContain(">File</button>");
+    expect(outline).toContain(">Snapshot</button>");
+    expect(outline).toContain(">Schema</button>");
+    expect(outline).toContain(">Manifests</button>");
+    // Query is not a Parquet-only destination; a Paimon table is queried the
+    // same way, and its outline has to be able to get there.
+    expect(outline).toContain(">Query</button>");
+    expect(outline).not.toContain(">Row Groups</button>");
+  });
+
+  test("descends to the manifest and data file the Route has reached", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        {
+          root: "file",
+          file: paimonRoute({
+            page: "data-file",
+            manifest: "mf-1",
+            entry: 0,
+            fileReference: "df-0",
+            within: null,
+          }),
+        },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const outline = markup.match(
+      /<nav[^>]*class="inspection-session-outline[\s\S]*?<\/nav>/,
+    )?.[0];
+    expect(outline).toContain("manifest-abc-0");
+    expect(outline).toContain("data-abc-0.parquet");
+  });
+
+  test("hides Snapshot and Manifests when the table has none", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        { root: "file", file: paimonRoute({ page: "overview" }) },
+        { snapshotId: undefined },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const outline = markup.match(
+      /<nav[^>]*class="inspection-session-outline[\s\S]*?<\/nav>/,
+    )?.[0];
+    // Offering a destination the bound snapshot cannot support would be a
+    // navigation promise the table cannot keep.
+    expect(outline).not.toContain(">Snapshot</button>");
+    expect(outline).not.toContain(">Manifests</button>");
+    expect(outline).toContain(">Schema</button>");
+    expect(outline).toContain(">Query</button>");
+  });
+});
+
+function extractBreadcrumbs(markup: string): string {
+  const match = markup.match(/<nav class="structural-breadcrumbs"[\s\S]*?<\/nav>/);
+  expect(match).toBeDefined();
+  return match![0];
+}
+
+const paimonOverview: PaimonTableOverview = {
+  targetKind: "paimonTable",
+  sessionId: "session-paimon",
+  sourceName: "pk_mor",
+  sourcePath: "/tmp/warehouse/fx.db/pk_mor",
+  sourceRevision: "main@snapshot-4·schema-0",
+  fileSize: 4_096,
+  modifiedAt: "2026-08-07T00:00:00.000Z",
+  warnings: [],
+  branch: "main",
+  snapshotId: 4,
+  schemaId: 0,
+  commitKind: "APPEND",
+  commitIdentifier: 9_223_372_036_854_775_807,
+  snapshotJson: '{\n  "id" : 4,\n  "commitKind" : "APPEND"\n}',
+  schemaJson: '{\n  "id" : 0,\n  "primaryKeys" : [ "vendor_id", "trip_id" ]\n}',
+  manifestCount: 1,
+  manifestEntryCount: 1,
+  dataFileCount: 1,
+  indexFileCount: 0,
+  primaryKeys: ["vendor_id", "trip_id"],
+  partitionKeys: [],
+  fields: [
+    { id: 0, name: "vendor_id", dataType: "INT NOT NULL", nullable: false, primaryKey: true, partitionKey: false },
+    { id: 1, name: "trip_id", dataType: "BIGINT NOT NULL", nullable: false, primaryKey: true, partitionKey: false },
+    { id: 2, name: "fare_amount", dataType: "DECIMAL(10, 2)", nullable: true, primaryKey: false, partitionKey: false },
+  ],
+  options: [],
+  containment: {
+    status: "clean",
+    validatedEntries: 1,
+    validatedBytes: 512,
+    truncatedRejections: false,
+    rejections: [],
+  },
+  query: { status: "enabled" },
+};
+
+const paimonActions: PaimonInspectorActions = {
+  targetKind: "paimonTable",
+  selectSection() {},
+  async loadRowGroupPage() {},
+  async selectRowGroup() {},
+  async loadColumnChunkPage() {},
+  selectColumn() {},
+  async loadParquetPagePage() {},
+  selectParquetPage() {},
+  async loadPreview() {},
+  dismissPreview() {},
+  updateQueryDraft() {},
+  async runQuery() {},
+  async loadManifestPage() {},
+  async selectManifest() {},
+  async loadManifestEntryPage() {},
+  async selectDataFile() {},
+  async openDataFileAsTarget() {},
+};
+
+function paimonSession(
+  sessionId: string,
+  route: InspectionRoute,
+  overviewOverrides: Partial<PaimonTableOverview> = {},
+): InspectionSessionBinding {
+  const overview: PaimonTableOverview = { ...paimonOverview, ...overviewOverrides };
+  const sessionReference: InspectionSessionReference = {
+    sessionId,
+    sourceName: paimonOverview.sourceName,
+    sourcePath: paimonOverview.sourcePath,
+    sourceRevision: paimonOverview.sourceRevision,
+    fileSize: paimonOverview.fileSize,
+    modifiedAt: paimonOverview.modifiedAt,
+    openedAt: paimonOverview.modifiedAt,
+    duplicateOrdinal: 1,
+  };
+  const tab = {
+    ...sessionReference,
+    tabId: sessionId,
+    kind: "file" as const,
+    hasError: false,
+    route: route as Exclude<InspectionRoute, { root: "run" }>,
+  };
+  const manifestEntry: PaimonManifestEntry = {
+    ordinal: 0,
+    kind: "add",
+    bucket: 0,
+    totalBuckets: 1,
+    level: 0,
+    fileName: "data-abc-0.parquet",
+    fileFormat: "parquet",
+    fileSize: 1_024,
+    rowCount: 3,
+    minSequenceNumber: 0,
+    maxSequenceNumber: 2,
+    schemaId: 0,
+    partitionBinaryRow: "",
+    partitionBytes: 0,
+    drillIn: { status: "available", fileReference: "df-0" },
+  };
+  const manifests: PaimonManifestPage = {
+    offset: 0,
+    limit: 100,
+    total: 1,
+    items: [{
+      reference: "mf-1",
+      fileName: "manifest-abc-0",
+      role: "delta",
+      observedFileSize: 512,
+      entryCount: 1,
+      entries: { status: "decoded" },
+    }],
+  };
+  const manifestEntries: Record<string, PaimonManifestEntryPage> = {
+    "mf-1": {
+      manifest: "mf-1",
+      manifestFileName: "manifest-abc-0",
+      offset: 0,
+      limit: 100,
+      total: 1,
+      items: [
+        manifestEntry,
+        {
+          ...manifestEntry,
+          ordinal: 1,
+          fileName: "data-def-0.orc",
+          fileFormat: "orc" as const,
+          drillIn: {
+            status: "notImplemented" as const,
+            reason:
+              "Opening this data file's internal structure is not implemented in this slice.",
+          },
+        },
+      ],
+      entries: { status: "decoded" },
+    },
+  };
+  const data: PaimonInspectorData = {
+    targetKind: "paimonTable",
+    overview,
+    manifests,
+    manifestEntries,
+    nested: {
+      rowGroups: [{
+        ordinal: 3,
+        rows: 500,
+        columns: 2,
+        compressedBytes: 1_024,
+        uncompressedBytes: 2_048,
+        offset: 0,
+        totalByteSize: 2_048,
+        indexCoverage: 1,
+        bloomCoverage: 0,
+      }],
+      rowGroupOffset: 0,
+      rowGroupLimit: 100,
+      rowGroupTotal: 12,
+      columnChunks: {},
+      pages: {},
+    },
+    preview: null,
+    query: null,
+  };
+  return {
+    tab,
+    route,
+    data,
+    ui: {
+      activeSection: "overview",
+      selectedRowGroup: null,
+      selectedColumn: null,
+      queryDraft: "",
+      busy: null,
+      error: null,
+      errorCategory: null,
+    },
+    actions: paimonActions,
   };
 }

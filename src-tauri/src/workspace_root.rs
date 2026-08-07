@@ -13,11 +13,10 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::RwLock;
 
 use super::{
-    AppState, CommandResult, FileOverview, FileStamp, file_stamp, insert_session, load_parquet,
-    make_scoped_id, source_revision,
+    AppState, CommandResult, FileOverview, FileStamp, InspectionSession, file_stamp,
+    insert_session, load_parquet, make_scoped_id, source_revision,
 };
 
-pub(super) const MAX_WORKSPACE_ROOTS: usize = 8;
 pub(super) const DEFAULT_WORKSPACE_PAGE_LIMIT: usize = 100;
 pub(super) const MAX_WORKSPACE_PAGE_LIMIT: usize = 500;
 pub(super) const MAX_DIRECTORY_SCAN_ENTRIES: usize = 10_000;
@@ -127,6 +126,9 @@ struct WorkspaceEntry {
 #[serde(rename_all = "camelCase")]
 enum WorkspaceEntryKind {
     Directory,
+    /// A directory that is also one Inspection Target: activating the row opens
+    /// the table, while a separate control still discloses its contents.
+    PaimonTableCandidate,
     ParquetCandidate,
 }
 
@@ -164,7 +166,7 @@ impl std::fmt::Debug for WorkspaceEntryActivation {
                 .finish(),
             Self::Opened { overview } => formatter
                 .debug_struct("Opened")
-                .field("session_id", &overview.session_id)
+                .field("session_id", &overview.session_id())
                 .finish(),
         }
     }
@@ -175,6 +177,7 @@ struct EntrySnapshot {
     root_id: String,
     entry_id: String,
     generation: u64,
+    kind: WorkspaceEntryKind,
     root_path: PathBuf,
     entry_path: PathBuf,
 }
@@ -233,11 +236,12 @@ pub(super) async fn register_local_workspace_root(
     {
         return Ok(existing);
     }
-    if registry.roots.len() >= MAX_WORKSPACE_ROOTS {
-        return Err(format!(
-            "At most {MAX_WORKSPACE_ROOTS} local Workspace Roots can be open in this prototype. Remove one before adding another."
-        ));
-    }
+
+    // One Root is open at a time, so a new one supersedes it. The references
+    // the outgoing Root minted stop resolving, which is the same thing that
+    // happens when it is closed outright — open Sessions hold their own file
+    // handles and keep working either way.
+    registry.roots.clear();
 
     let root_id = allocate_reference(&mut registry, "workspace-root")?;
     let summary = LocalWorkspaceRoot {
@@ -324,9 +328,12 @@ pub(super) async fn list_workspace_entries_inner(
                     "Workspace entry `{parent_id}` belongs to an older root generation. Refresh the Workspace Root."
                 ));
             }
-            if entry.summary.kind != WorkspaceEntryKind::Directory {
+            // A table candidate is still a directory on disk, and its files are
+            // exactly what a reader expands it to see. Only a file has nothing
+            // beneath it.
+            if entry.summary.kind == WorkspaceEntryKind::ParquetCandidate {
                 return Err(format!(
-                    "Workspace entry `{parent_id}` is not a directory and cannot be listed"
+                    "Workspace entry `{parent_id}` is a file and cannot be listed"
                 ));
             }
             let parent_key = Some(parent_id.to_string());
@@ -393,6 +400,9 @@ pub(super) async fn activate_workspace_entry_inner(
     mode: WorkspaceActivationMode,
 ) -> CommandResult<WorkspaceEntryActivation> {
     let snapshot = entry_snapshot(&state.workspace_roots, root_id, entry_id).await?;
+    if snapshot.kind == WorkspaceEntryKind::PaimonTableCandidate {
+        return activate_paimon_table(state, snapshot, mode).await;
+    }
     let validation_snapshot = snapshot.clone();
     let validated =
         tauri::async_runtime::spawn_blocking(move || validate_workspace_file(&validation_snapshot))
@@ -406,8 +416,14 @@ pub(super) async fn activate_workspace_entry_inner(
             .read()
             .await
             .iter()
-            .filter(|(_, current)| {
-                current.path == validated.path && current.stamp == validated.stamp
+            .filter(|(_, session)| match session {
+                InspectionSession::Parquet(parquet) => {
+                    parquet.subject.path == validated.path
+                        && parquet.subject.stamp == validated.stamp
+                }
+                // A Paimon table Session that happens to contain this file is a
+                // different Inspection Target, not this one (ADR-0021).
+                InspectionSession::Paimon(_) => false,
             })
             .map(|(session_id, _)| session_id.clone())
             .collect::<Vec<_>>();
@@ -429,13 +445,82 @@ pub(super) async fn activate_workspace_entry_inner(
         .await
         .map_err(|error| format!("Parquet inspection worker failed: {error}"))??;
     ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
-    if current.path != snapshot.entry_path {
+    if current.subject.path != snapshot.entry_path {
         return Err(
             "The Workspace file resolved to a different location while it was being opened. Try again."
                 .to_string(),
         );
     }
-    let overview = insert_session(state, current).await;
+    let overview = insert_session(state, InspectionSession::Parquet(current)).await;
+    Ok(WorkspaceEntryActivation::Opened {
+        overview: Box::new(overview),
+    })
+}
+
+/// Activate a discovered Paimon table directory.
+///
+/// A table directory is revalidated as a directory rather than as a file, and
+/// its identity is the canonical directory path. Two Sessions on the same
+/// directory can still hold different snapshots, so focus-or-open matches on
+/// the directory alone and lets the caller see the Revision each one bound.
+async fn activate_paimon_table(
+    state: &AppState,
+    snapshot: EntrySnapshot,
+    mode: WorkspaceActivationMode,
+) -> CommandResult<WorkspaceEntryActivation> {
+    let validation_snapshot = snapshot.clone();
+    let table_dir = tauri::async_runtime::spawn_blocking(move || {
+        validate_workspace_directory(
+            &validation_snapshot.root_path,
+            &validation_snapshot.entry_path,
+        )
+    })
+    .await
+    .map_err(|error| format!("Workspace activation worker failed: {error}"))??;
+    ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
+
+    if matches!(mode, WorkspaceActivationMode::FocusOrOpen) {
+        let existing = state
+            .sessions
+            .read()
+            .await
+            .iter()
+            .filter_map(|(session_id, session)| match session {
+                InspectionSession::Paimon(paimon) if paimon.table_dir() == table_dir => Some((
+                    session_id.clone(),
+                    paimon.overview().source_revision.clone(),
+                )),
+                // A Parquet Session on a file inside this table is a different
+                // Inspection Target, not this one (ADR-0021).
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if let Some((_, source_revision)) = existing.first().cloned() {
+            ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
+            return Ok(WorkspaceEntryActivation::Existing {
+                session_ids: existing.into_iter().map(|(id, _)| id).collect(),
+                source_revision,
+            });
+        }
+    }
+
+    let session_number = state
+        .session_sequence
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        + 1;
+    let opened = super::paimon_table::open_paimon_table(table_dir.clone(), session_number).await?;
+    ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
+    if opened.table_dir() != table_dir {
+        return Err(
+            "The Workspace table resolved to a different location while it was being opened. Try again."
+                .to_string(),
+        );
+    }
+    let overview = insert_session(
+        state,
+        InspectionSession::Paimon(std::sync::Arc::new(opened)),
+    )
+    .await;
     Ok(WorkspaceEntryActivation::Opened {
         overview: Box::new(overview),
     })
@@ -482,7 +567,11 @@ fn scan_directory(root_path: &Path, directory_path: &Path) -> CommandResult<Scan
             continue;
         }
         let kind = if file_type.is_dir() {
-            WorkspaceEntryKind::Directory
+            if super::paimon_table::is_paimon_table_directory(&entry.path()) {
+                WorkspaceEntryKind::PaimonTableCandidate
+            } else {
+                WorkspaceEntryKind::Directory
+            }
         } else if file_type.is_file() && is_parquet_candidate(&entry.path()) {
             WorkspaceEntryKind::ParquetCandidate
         } else {
@@ -733,15 +822,16 @@ async fn entry_snapshot(
             "Workspace entry `{entry_id}` belongs to an older root generation. Refresh the Workspace Root."
         ));
     }
-    if entry.summary.kind != WorkspaceEntryKind::ParquetCandidate {
+    if entry.summary.kind == WorkspaceEntryKind::Directory {
         return Err(format!(
-            "Workspace entry `{entry_id}` is a directory. Only Parquet candidates can be activated."
+            "Workspace entry `{entry_id}` is a plain directory. Only inspectable candidates can be activated."
         ));
     }
     Ok(EntrySnapshot {
         root_id: root_id.to_string(),
         entry_id: entry_id.to_string(),
         generation: root.generation,
+        kind: entry.summary.kind,
         root_path: root.path.clone(),
         entry_path: entry.path.clone(),
     })
@@ -839,7 +929,8 @@ fn workspace_root_not_open(root_id: &str) -> String {
 fn entry_kind_order(kind: WorkspaceEntryKind) -> u8 {
     match kind {
         WorkspaceEntryKind::Directory => 0,
-        WorkspaceEntryKind::ParquetCandidate => 1,
+        WorkspaceEntryKind::PaimonTableCandidate => 1,
+        WorkspaceEntryKind::ParquetCandidate => 2,
     }
 }
 
@@ -901,26 +992,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn root_registration_deduplicates_and_enforces_the_cap() {
+    async fn registering_a_root_replaces_the_one_already_open() {
         let state = AppState::default();
-        let mut directories = Vec::new();
-        for ordinal in 0..=MAX_WORKSPACE_ROOTS {
-            directories.push(TestDirectory::new(&format!("cap-{ordinal}")));
-        }
+        let first_directory = TestDirectory::new("root-first");
+        let second_directory = TestDirectory::new("root-second");
 
-        let first = add_test_root(&state, &directories[0].path).await;
-        let duplicate = add_test_root(&state, &directories[0].path).await;
-        assert_eq!(first.root_id, duplicate.root_id);
-        for directory in directories.iter().take(MAX_WORKSPACE_ROOTS).skip(1) {
-            add_test_root(&state, &directory.path).await;
-        }
-        let (path, name) =
-            prepare_local_workspace_root(directories[MAX_WORKSPACE_ROOTS].path.clone())
-                .expect("extra root should still validate");
-        let error = register_local_workspace_root(&state.workspace_roots, path, name)
+        let first = add_test_root(&state, &first_directory.path).await;
+        let duplicate = add_test_root(&state, &first_directory.path).await;
+        assert_eq!(
+            first.root_id, duplicate.root_id,
+            "re-opening the same folder should keep its Root"
+        );
+
+        let second = add_test_root(&state, &second_directory.path).await;
+        assert_ne!(first.root_id, second.root_id);
+        assert_eq!(
+            state.workspace_roots.read().await.roots.len(),
+            1,
+            "only the newly opened Root should remain"
+        );
+        let error = list_workspace_entries_inner(&state, &first.root_id, None, None, None)
             .await
-            .expect_err("root cap should reject an extra root");
-        assert!(error.contains(&MAX_WORKSPACE_ROOTS.to_string()));
+            .expect_err("the superseded Root should no longer resolve");
+        assert!(error.contains(&first.root_id));
     }
 
     #[tokio::test]
@@ -1062,7 +1156,6 @@ mod tests {
             .expect_err("a symlink cannot become a Workspace Root");
         assert!(root_link_error.contains("regular local directory"));
         let first_root = add_test_root(&state, &first_directory.path).await;
-        let second_root = add_test_root(&state, &second_directory.path).await;
         let page = list_root(&state, &first_root.root_id, 100).await;
         assert_eq!(
             page.items
@@ -1082,6 +1175,10 @@ mod tests {
             .iter()
             .find(|item| item.kind == WorkspaceEntryKind::ParquetCandidate)
             .expect("candidate should be listed");
+
+        // Opening a different folder supersedes the first, and the references
+        // it minted must not resolve against the Root that replaced it.
+        let second_root = add_test_root(&state, &second_directory.path).await;
         let error = activate_workspace_entry_inner(
             &state,
             &second_root.root_id,
@@ -1131,8 +1228,8 @@ mod tests {
                 session_ids,
                 source_revision,
             } => {
-                assert_eq!(session_ids, vec![first_overview.session_id.clone()]);
-                assert_eq!(source_revision, first_overview.source_revision);
+                assert_eq!(session_ids, vec![first_overview.session_id().to_string()]);
+                assert_eq!(source_revision, first_overview.source_revision());
             }
             WorkspaceEntryActivation::Opened { .. } => {
                 panic!("focus-or-open should reuse exact revision")
@@ -1148,16 +1245,16 @@ mod tests {
         .await
         .expect("fresh activation should always open");
         let second_session_id = match second {
-            WorkspaceEntryActivation::Opened { overview } => overview.session_id,
+            WorkspaceEntryActivation::Opened { overview } => overview.session_id().to_string(),
             WorkspaceEntryActivation::Existing { .. } => panic!("fresh activation must open"),
         };
-        assert_ne!(second_session_id, first_overview.session_id);
+        assert_ne!(second_session_id, first_overview.session_id());
         assert_eq!(state.sessions.read().await.len(), 2);
 
         assert!(remove_workspace_root_inner(&state.workspace_roots, &root.root_id).await);
         assert!(!remove_workspace_root_inner(&state.workspace_roots, &root.root_id).await);
         assert!(
-            inspection_session(&state, &first_overview.session_id)
+            inspection_session(&state, first_overview.session_id())
                 .await
                 .is_ok()
         );
@@ -1300,5 +1397,189 @@ mod tests {
         .deserialize::<bool>()
         .expect("remove response should deserialize");
         assert!(removed);
+    }
+
+    fn copy_tree_into(source: &Path, destination: &Path) {
+        fs::create_dir_all(destination).expect("fixture copy target should be creatable");
+        for entry in fs::read_dir(source).expect("fixture should be readable") {
+            let entry = entry.expect("fixture entry should be readable");
+            let target = destination.join(entry.file_name());
+            if entry.file_type().expect("file type should read").is_dir() {
+                copy_tree_into(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), target).expect("fixture file should copy");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_paimon_table_directory_is_discovered_and_activates_as_a_table() {
+        let state = AppState::default();
+        let directory = TestDirectory::new("paimon-discovery");
+        copy_tree_into(
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test-data/paimon/pk_mor"),
+            &directory.path.join("pk_mor"),
+        );
+        fs::create_dir(directory.path.join("plain")).expect("plain directory should be created");
+
+        let root = add_test_root(&state, &directory.path).await;
+        let page = list_root(&state, &root.root_id, 100).await;
+
+        let table = page
+            .items
+            .iter()
+            .find(|item| item.name == "pk_mor")
+            .expect("the table directory should be listed");
+        assert_eq!(table.kind, WorkspaceEntryKind::PaimonTableCandidate);
+        // A directory that is not a table stays a plain directory: discovery
+        // must not promote every folder it cannot rule out.
+        let plain = page
+            .items
+            .iter()
+            .find(|item| item.name == "plain")
+            .expect("the plain directory should be listed");
+        assert_eq!(plain.kind, WorkspaceEntryKind::Directory);
+
+        let opened = activate_workspace_entry_inner(
+            &state,
+            &root.root_id,
+            &table.entry_id,
+            WorkspaceActivationMode::Fresh,
+        )
+        .await
+        .expect("a discovered table should activate");
+        let overview = match opened {
+            WorkspaceEntryActivation::Opened { overview } => overview,
+            WorkspaceEntryActivation::Existing { .. } => panic!("fresh activation must open"),
+        };
+        let json = serde_json::to_value(&*overview).expect("overview should serialize");
+        assert_eq!(json["targetKind"], "paimonTable");
+        assert_eq!(json["snapshotId"], 4);
+
+        // Focus-or-open finds the Session already bound to this directory
+        // rather than opening a second one.
+        let focused = activate_workspace_entry_inner(
+            &state,
+            &root.root_id,
+            &table.entry_id,
+            WorkspaceActivationMode::FocusOrOpen,
+        )
+        .await
+        .expect("focus-or-open should find the open table");
+        match focused {
+            WorkspaceEntryActivation::Existing {
+                session_ids,
+                source_revision,
+            } => {
+                assert_eq!(session_ids, vec![overview.session_id().to_string()]);
+                assert_eq!(source_revision, "main@snapshot-4·schema-0");
+            }
+            WorkspaceEntryActivation::Opened { .. } => {
+                panic!("focus-or-open must not open a second Session on the same table")
+            }
+        }
+        assert_eq!(state.sessions.read().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_plain_directory_still_cannot_be_activated() {
+        let state = AppState::default();
+        let directory = TestDirectory::new("paimon-plain");
+        fs::create_dir(directory.path.join("plain")).expect("plain directory should be created");
+        let root = add_test_root(&state, &directory.path).await;
+        let page = list_root(&state, &root.root_id, 100).await;
+        let entry_id = page.items[0].entry_id.clone();
+
+        let error = activate_workspace_entry_inner(
+            &state,
+            &root.root_id,
+            &entry_id,
+            WorkspaceActivationMode::Fresh,
+        )
+        .await
+        .expect_err("a plain directory is not an inspection target");
+        assert!(error.contains("plain directory"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_paimon_table_directory_still_expands_to_its_own_files() {
+        let state = AppState::default();
+        let directory = TestDirectory::new("paimon-expand");
+        copy_tree_into(
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test-data/paimon/pk_mor"),
+            &directory.path.join("pk_mor"),
+        );
+        let root = add_test_root(&state, &directory.path).await;
+        let table = list_root(&state, &root.root_id, 100)
+            .await
+            .items
+            .into_iter()
+            .find(|item| item.name == "pk_mor")
+            .expect("the table directory should be listed");
+        assert_eq!(table.kind, WorkspaceEntryKind::PaimonTableCandidate);
+
+        // Being a Target does not stop it being a directory: a reader expands
+        // it to see the files the table is made of.
+        let children = list_workspace_entries_inner(
+            &state,
+            &root.root_id,
+            Some(&table.entry_id),
+            None,
+            Some(100),
+        )
+        .await
+        .expect("a table candidate should list its own files");
+        let names: Vec<&str> = children
+            .items
+            .iter()
+            .map(|item| item.name.as_str())
+            .collect();
+        assert!(names.contains(&"schema"), "{names:?}");
+        assert!(names.contains(&"snapshot"), "{names:?}");
+        assert!(names.contains(&"manifest"), "{names:?}");
+        assert!(names.contains(&"bucket-0"), "{names:?}");
+
+        // And the Parquet files beneath it stay individually openable.
+        let bucket = children
+            .items
+            .iter()
+            .find(|item| item.name == "bucket-0")
+            .expect("the bucket directory should be listed");
+        let data_files = list_workspace_entries_inner(
+            &state,
+            &root.root_id,
+            Some(&bucket.entry_id),
+            None,
+            Some(100),
+        )
+        .await
+        .expect("the bucket should list its data files");
+        assert!(
+            data_files
+                .items
+                .iter()
+                .any(|item| item.kind == WorkspaceEntryKind::ParquetCandidate),
+            "a bucket holds Parquet candidates"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_parquet_candidate_still_cannot_be_listed() {
+        let state = AppState::default();
+        let directory = TestDirectory::new("paimon-file-listing");
+        let fixture =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test-data/prisena-demo.parquet");
+        fs::copy(&fixture, directory.path.join("sample.parquet"))
+            .expect("fixture should copy into Workspace Root");
+        let root = add_test_root(&state, &directory.path).await;
+        let entry_id = list_root(&state, &root.root_id, 100).await.items[0]
+            .entry_id
+            .clone();
+
+        let error =
+            list_workspace_entries_inner(&state, &root.root_id, Some(&entry_id), None, Some(100))
+                .await
+                .expect_err("a file has nothing beneath it");
+        assert!(error.contains("is a file"), "{error}");
     }
 }

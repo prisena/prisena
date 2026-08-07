@@ -1,4 +1,4 @@
-import { defaultQueryForSchema } from "../queryDraft";
+import { defaultQueryForOverview } from "../queryDraft";
 import type {
   FileOverview,
   InspectionRoute,
@@ -6,11 +6,14 @@ import type {
   PaneId,
   QueryResult,
   RunTabRoute,
+  SchemaField,
   WorkspaceSplitNode,
 } from "../types";
 import {
+  addressedParquetPage,
   inspectionRouteKey,
   normalizeFileTabRoute,
+  parquetRoute,
 } from "./inspectionRoute";
 import {
   getLeafPaneIds,
@@ -58,8 +61,7 @@ export function createInspectorWorkspaceState(
   initialData?: InspectorData,
 ): InspectorWorkspaceState {
   const empty: InspectorWorkspaceState = {
-    workspaceRoots: {},
-    workspaceRootOrder: [],
+    workspaceRoot: null,
     sessions: {},
     tabs: {},
     panes: {
@@ -79,7 +81,11 @@ export function createInspectorWorkspaceState(
     nextSplitOrdinal: 1,
     nextTabOrdinal: 1,
   };
-  if (!initialData?.overview) return empty;
+  // Seeding initial Workspace state from an Inspector Data snapshot is only
+  // implemented for a Parquet target; a Paimon snapshot falls back to empty.
+  if (!initialData?.overview || initialData.targetKind !== "parquetFile") {
+    return empty;
+  }
 
   const opened = openSession(empty, {
     type: "session/opened",
@@ -88,9 +94,10 @@ export function createInspectorWorkspaceState(
       overview: initialData.overview,
       openedAt: initialData.overview.modifiedAt,
       queryDraft: initialData.query?.sql
-        ?? defaultQueryForSchema(initialData.overview.schema),
+        ?? defaultQueryForOverview(initialData.overview),
       latestRun: initialData.query,
       metadata: {
+        ...emptyMetadata(),
         rowGroups: initialData.rowGroups,
         rowGroupOffset: initialData.rowGroupOffset,
         rowGroupLimit: initialData.rowGroupLimit,
@@ -230,6 +237,7 @@ export function inspectorWorkspaceReducer(
           error: null,
           errorCategory: null,
           metadata: {
+            ...session.metadata,
             rowGroups: action.page.items,
             rowGroupOffset: action.page.offset,
             rowGroupLimit: action.page.limit,
@@ -244,6 +252,96 @@ export function inspectorWorkspaceReducer(
         metadataRequestMatches(session.pendingMetadata, {
           kind: "rowGroups",
           requestId: action.requestId,
+          offset: action.offset,
+          limit: action.limit,
+        })
+          ? {
+              ...session,
+              pendingMetadata: null,
+              error: action.error,
+              errorCategory: "metadata",
+            }
+          : session
+      ));
+    case "metadata/manifests-started":
+      return startMetadataRequest(state, action.sessionId, {
+        kind: "manifests",
+        requestId: action.requestId,
+        offset: action.offset,
+        limit: action.limit,
+      });
+    case "metadata/manifests-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        if (!metadataRequestMatches(session.pendingMetadata, {
+          kind: "manifests",
+          requestId: action.requestId,
+          offset: action.page.offset,
+          limit: action.page.limit,
+        })) return session;
+        return {
+          ...session,
+          pendingMetadata: null,
+          error: null,
+          errorCategory: null,
+          metadata: {
+            ...session.metadata,
+            manifests: action.page,
+            // A different manifest window can only reach different manifests,
+            // so entries cached for the previous window are unreachable.
+            manifestEntries: {},
+          },
+        };
+      });
+    case "metadata/manifests-failed":
+      return updateSession(state, action.sessionId, (session) => (
+        metadataRequestMatches(session.pendingMetadata, {
+          kind: "manifests",
+          requestId: action.requestId,
+          offset: action.offset,
+          limit: action.limit,
+        })
+          ? {
+              ...session,
+              pendingMetadata: null,
+              error: action.error,
+              errorCategory: "metadata",
+            }
+          : session
+      ));
+    case "metadata/manifest-entries-started":
+      return startMetadataRequest(state, action.sessionId, {
+        kind: "manifestEntries",
+        requestId: action.requestId,
+        manifest: action.manifest,
+        offset: action.offset,
+        limit: action.limit,
+      });
+    case "metadata/manifest-entries-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        if (!metadataRequestMatches(session.pendingMetadata, {
+          kind: "manifestEntries",
+          requestId: action.requestId,
+          manifest: action.manifest,
+          offset: action.page.offset,
+          limit: action.page.limit,
+        })) return session;
+        return {
+          ...session,
+          pendingMetadata: null,
+          error: null,
+          errorCategory: null,
+          metadata: {
+            ...session.metadata,
+            manifestEntries: { [action.manifest]: action.page },
+          },
+        };
+      });
+    case "metadata/manifest-entries-failed":
+      return updateSession(state, action.sessionId, (session) => (
+        metadataRequestMatches(session.pendingMetadata, {
+          kind: "manifestEntries",
+          requestId: action.requestId,
+          manifest: action.manifest,
           offset: action.offset,
           limit: action.limit,
         })
@@ -328,13 +426,14 @@ export function inspectorWorkspaceReducer(
           (tab) => tab.sessionId === action.sessionId
             && inspectionRouteKey(tab.route) === inspectionRouteKey(route),
         );
-        const isCurrentColumn = route.root === "file"
-          && (route.file.page === "column-chunk" || route.file.page === "page")
-          && route.file.rowGroup === action.page.rowGroup
-          && route.file.column === action.page.column;
+        const routeFilePage = addressedParquetPage(route);
+        const isCurrentColumn = routeFilePage !== null
+          && (routeFilePage.page === "column-chunk" || routeFilePage.page === "page")
+          && routeFilePage.rowGroup === action.page.rowGroup
+          && routeFilePage.column === action.page.column;
         let containsCurrentPage = true;
-        if (route.root === "file" && route.file.page === "page") {
-          const currentPage = route.file.parquetPage;
+        if (routeFilePage !== null && routeFilePage.page === "page") {
+          const currentPage = routeFilePage.parquetPage;
           containsCurrentPage = action.page.items.some(
             (page) => page.ordinal === currentPage,
           );
@@ -579,7 +678,7 @@ function openSession(
   const copiedFileTab = copied ? preferredFileTabForSession(state, copied.id) : null;
   const candidateRoute = action.session.route
     ?? copiedFileTab?.route
-    ?? { root: "file", file: { page: "overview" } };
+    ?? { root: "file", file: parquetRoute({ page: "overview" }) };
   const session: InspectionSessionState = {
     id: sessionId,
     overview: cloneOverview(action.session.overview),
@@ -587,7 +686,7 @@ function openSession(
     queryDraft: action.session.queryDraft
       ?? copied?.queryDraft
       ?? latestRun?.sql
-      ?? defaultQueryForSchema(action.session.overview.schema),
+      ?? defaultQueryForOverview(action.session.overview),
     latestRun,
     pendingMetadata: null,
     closeRequest: null,
@@ -1048,15 +1147,18 @@ function nextDuplicateOrdinal(
 }
 
 function cloneOverview(overview: FileOverview): FileOverview {
-  return {
-    ...overview,
-    codecSummary: [...overview.codecSummary],
-    schema: overview.schema.map(cloneSchemaField),
-    warnings: [...overview.warnings],
-  };
+  if (overview.targetKind === "parquetFile") {
+    return {
+      ...overview,
+      codecSummary: [...overview.codecSummary],
+      schema: overview.schema.map(cloneSchemaField),
+      warnings: [...overview.warnings],
+    };
+  }
+  return { ...overview, warnings: [...overview.warnings] };
 }
 
-function cloneSchemaField(field: FileOverview["schema"][number]): FileOverview["schema"][number] {
+function cloneSchemaField(field: SchemaField): SchemaField {
   return {
     ...field,
     children: field.children?.map(cloneSchemaField),
@@ -1092,6 +1194,8 @@ function emptyMetadata(): InspectionSessionMetadataState {
     rowGroupTotal: 0,
     columnChunks: {},
     pages: {},
+    manifests: null,
+    manifestEntries: {},
   };
 }
 
@@ -1099,10 +1203,12 @@ function pageRequestMatchesRoute(
   request: Extract<InspectionMetadataRequest, { kind: "pages" }>,
   route: InspectionRoute,
 ): boolean {
-  return route.root === "file"
-    && (route.file.page === "column-chunk" || route.file.page === "page")
-    && route.file.rowGroup === request.rowGroup
-    && route.file.column === request.column;
+  if (route.root !== "file") return false;
+  const filePage = addressedParquetPage(route);
+  return filePage !== null
+    && (filePage.page === "column-chunk" || filePage.page === "page")
+    && filePage.rowGroup === request.rowGroup
+    && filePage.column === request.column;
 }
 
 function startMetadataRequest(
@@ -1185,6 +1291,15 @@ function sameMetadataTarget(
         && inspectionRouteKey(left.route) === inspectionRouteKey(right.route)
         && left.rowGroup === right.rowGroup
         && left.column === right.column
+        && left.offset === right.offset
+        && left.limit === right.limit;
+    case "manifests":
+      return right.kind === "manifests"
+        && left.offset === right.offset
+        && left.limit === right.limit;
+    case "manifestEntries":
+      return right.kind === "manifestEntries"
+        && left.manifest === right.manifest
         && left.offset === right.offset
         && left.limit === right.limit;
   }

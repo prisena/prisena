@@ -17,6 +17,8 @@ import type {
   InspectorData,
   InspectorErrorCategory,
   InspectorUiState,
+  ParquetFileOverview,
+  ParquetInspectorData,
   QueryResult,
   RowGroup,
   SchemaField,
@@ -75,6 +77,7 @@ export function AppChrome({
   browserPreview = false,
   disabled = busy,
   onOpen,
+  onOpenPaimonTable,
   compact = false,
 }: {
   overview: FileOverview | null;
@@ -82,6 +85,7 @@ export function AppChrome({
   browserPreview?: boolean;
   disabled?: boolean;
   onOpen(): void;
+  onOpenPaimonTable(): void;
   compact?: boolean;
 }) {
   const { t } = useI18n();
@@ -147,6 +151,19 @@ export function AppChrome({
               </span>
             </DropdownMenuItem>
             <DropdownMenuItem
+              disabled={disabled}
+              onSelect={onOpenPaimonTable}
+            >
+              <span className="open-source-popover__format-icon" aria-hidden="true">◧</span>
+              <span className="open-source-popover__copy">
+                <strong>{t("app.paimonTable")}</strong>
+                <small>{t("app.paimonDirectory")}</small>
+              </span>
+              <span className="open-source-popover__state is-available">
+                {t("app.availableNow")}
+              </span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
               className="open-source-popover__future"
               disabled
             >
@@ -203,7 +220,7 @@ export function SourceHero({
   );
 }
 
-export function OverviewPanel({ overview }: { overview: FileOverview }) {
+export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
   const { formats, t } = useI18n();
   const compression = compressionRatio(
     overview.uncompressedBytes,
@@ -422,7 +439,7 @@ export function RowGroupTable({
   scrollTop,
   onScrollTopChange,
 }: {
-  data: InspectorData;
+  data: ParquetInspectorData;
   ui: InspectorUiState;
   actions: InspectorActions;
   height?: ViewportHeight;
@@ -490,7 +507,7 @@ export function ColumnChunkTable({
   scrollTop,
   onScrollTopChange,
 }: {
-  data: InspectorData;
+  data: ParquetInspectorData;
   ui: InspectorUiState;
   actions: InspectorActions;
   height?: ViewportHeight;
@@ -632,35 +649,47 @@ export function QueryEditor({
   sql,
   busy,
   sourceName,
-  schema,
+  completionFields,
   onSqlChange,
   onRun,
   compact = false,
   error = null,
   errorCategory = null,
+  unavailableReason = null,
 }: {
   sessionId: string;
   query: QueryResult | null;
   sql: string;
   busy: boolean;
   sourceName?: string;
-  schema: readonly SchemaField[];
+  /** Column paths this target's query surface exposes, for completion. */
+  completionFields: readonly string[];
   onSqlChange(sql: string): void;
   onRun(sql: string): Promise<void>;
   compact?: boolean;
   error?: string | null;
   errorCategory?: InspectorErrorCategory | null;
+  /**
+   * Why this target cannot be read at all. It is a property of what was
+   * opened, known before any SQL is written, so it disables the run control
+   * instead of waiting to fail one query.
+   */
+  unavailableReason?: string | null;
 }) {
   const { formats, t } = useI18n();
   const sourceLabel = sourceName?.trim() || t("query.currentFile");
-  const completionFields = useMemo(() => sqlCompletionFields(schema), [schema]);
   return (
     <Panel
       title={t("query.title")}
       subtitle={t("query.subtitle")}
       className="query-editor-panel"
       actions={
-        <button className="run-button" disabled={busy || !sql.trim()} onClick={() => void onRun(sql)}>
+        <button
+          className="run-button"
+          disabled={busy || !sql.trim() || Boolean(unavailableReason)}
+          title={unavailableReason ?? undefined}
+          onClick={() => void onRun(sql)}
+        >
           {busy ? <Spinner /> : <PlayGlyph />} {busy ? t("query.running") : t("query.runObserve")}
         </button>
       }
@@ -678,6 +707,9 @@ export function QueryEditor({
           <small>{t("query.currentFileRevision")}</small>
         </span>
       </div>
+      {unavailableReason && (
+        <div className="query-error" role="note">{unavailableReason}</div>
+      )}
       <SqlEditor
         documentId={sessionId}
         ariaLabel={t("query.ariaLabel")}
@@ -813,6 +845,11 @@ export function SectionView({
   ui: InspectorUiState;
   actions: InspectorActions;
 }) {
+  // This view only implements the Parquet-target sections; a Paimon target
+  // (not produced by any current runtime path) renders nothing here.
+  if (data.targetKind !== "parquetFile" || actions.targetKind !== "parquetFile") {
+    return null;
+  }
   const overview = data.overview;
   if (!overview) return <SourceHero overview={null} onOpen={() => void actions.pickFile()} busy={ui.busy === "opening"} />;
   switch (section) {
@@ -827,7 +864,7 @@ export function SectionView({
         sql={ui.queryDraft}
         busy={ui.busy === "query"}
         sourceName={data.overview?.sourceName}
-        schema={overview.schema}
+        completionFields={sqlCompletionFields(overview.schema)}
         onSqlChange={actions.updateQueryDraft}
         onRun={actions.runQuery}
       />
@@ -835,6 +872,9 @@ export function SectionView({
     case "plan": return <PlanPane query={data.query} />;
     case "results": return <ResultTable query={data.query} />;
     case "arrow": return <ArrowPanel query={data.query} />;
+    case "snapshot":
+    case "manifests":
+      return null;
   }
 }
 
@@ -940,8 +980,12 @@ function WarningGlyph() {
 }
 
 function SectionGlyph({ section }: { section: SectionKey }) {
+  // "snapshot"/"manifests" have no Nav Button (see `sections` above) and so
+  // are never actually looked up here; they reuse the "overview" glyph only
+  // to satisfy the exhaustive Record below.
+  const overviewGlyph = <><rect x="2" y="2" width="12" height="12" rx="2"/><path d="M5 6h6M5 9h6"/></>;
   const paths: Record<SectionKey, ReactNode> = {
-    overview: <><rect x="2" y="2" width="12" height="12" rx="2"/><path d="M5 6h6M5 9h6"/></>,
+    overview: overviewGlyph,
     schema: <><path d="M3 2.5h4v3H3zM9 10.5h4v3H9zM9 2.5h4v3H9zM3 10.5h4v3H3zM7 4h2M5 5.5v5M11 5.5v5M7 12h2"/></>,
     "row-groups": <><path d="M2 2.5h12v3H2zM2 6.5h12v3H2zM2 10.5h12v3H2z"/></>,
     columns: <><path d="M2 2.5h3v11H2zM6.5 2.5h3v11h-3zM11 2.5h3v11h-3z"/></>,
@@ -949,6 +993,8 @@ function SectionGlyph({ section }: { section: SectionKey }) {
     plan: <><circle cx="4" cy="4" r="1.5"/><circle cx="12" cy="4" r="1.5"/><circle cx="8" cy="12" r="1.5"/><path d="M5.5 4h5M4.8 5.3 7.3 10.7M11.2 5.3 8.7 10.7"/></>,
     results: <><rect x="2" y="2.5" width="12" height="11" rx="1"/><path d="M2 6h12M6 2.5v11M10 2.5v11"/></>,
     arrow: <><path d="M2 8h10M9 4.5 12.5 8 9 11.5"/><circle cx="3" cy="8" r="1.5"/></>,
+    snapshot: overviewGlyph,
+    manifests: overviewGlyph,
   };
   return <svg className="section-glyph" viewBox="0 0 16 16" aria-hidden="true">{paths[section]}</svg>;
 }

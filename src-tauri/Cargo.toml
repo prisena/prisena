@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Prisena local DataFusion, Arrow, and Parquet inspection prototype"
 authors = ["Prisena contributors"]
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.91"
 
 [lib]
 name = "prisena_lib"
@@ -17,6 +17,11 @@ tauri-build = { version = "2", features = [] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 datafusion = "54.1.0"
 futures = "0.3"
+# ADR-0022 adopts these under a bounded dependency policy. Default features are
+# kept on purpose: paimon-datafusion restores them through feature unification,
+# so declaring anything narrower would be a claim the build cannot honour.
+paimon = "0.3"
+paimon-datafusion = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }

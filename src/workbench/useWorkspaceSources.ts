@@ -2,10 +2,15 @@ import { useCallback, useRef, type RefObject } from "react";
 import { inspectorApi } from "../api";
 import { errorMessage } from "../shared/errors";
 import type {
+  FileOverview,
   InspectionRoute,
   WorkspaceEntryActivationOptions,
 } from "../types";
-import { routeForLatestRevision } from "./inspectionRoute";
+import {
+  paimonRoute,
+  parquetRoute,
+  routeForLatestRevision,
+} from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
 import {
   findTabPaneId,
@@ -166,7 +171,10 @@ export function useWorkspaceSources({
       if (activation.kind !== "opened") {
         throw new Error("Fresh Workspace activation did not open a Session");
       }
-      const route: InspectionRoute = { root: "file", file: { page: "overview" } };
+      // The Route has to match what was opened. A Parquet-shaped Route on a
+      // Paimon target initialises down the Parquet path and never asks for the
+      // table's manifests, which then reads as a table that has none.
+      const route = overviewRoute(activation.overview);
       dispatch({
         type: "session/opened",
         placement,
@@ -198,7 +206,7 @@ export function useWorkspaceSources({
         dispatch({ type: "workspace/open-cancelled" });
         return;
       }
-      const route: InspectionRoute = { root: "file", file: { page: "overview" } };
+      const route = overviewRoute(picked.file);
       dispatch({
         type: "session/opened",
         placement: { kind: "pane", paneId: targetPaneId },
@@ -209,6 +217,71 @@ export function useWorkspaceSources({
         },
       });
       void initializeSession(picked.file.sessionId, route);
+    } catch (error) {
+      dispatch({ type: "workspace/open-failed", error: errorMessage(error) });
+    }
+  }, [dispatch, initializeSession, workspaceRef]);
+
+  const openPaimonTable = useCallback(async () => {
+    const targetPaneId = fixedPaneId(
+      workspaceRef.current,
+      workspaceRef.current.activePaneId,
+    );
+    if (!dispatch({ type: "workspace/open-started" })) return;
+    try {
+      const picked = await inspectorApi.pickPaimonTable();
+      if (picked.canceled || !picked.file) {
+        dispatch({ type: "workspace/open-cancelled" });
+        return;
+      }
+      const route = overviewRoute(picked.file);
+      dispatch({
+        type: "session/opened",
+        placement: { kind: "pane", paneId: targetPaneId },
+        session: {
+          overview: picked.file,
+          openedAt: new Date().toISOString(),
+          route,
+        },
+      });
+      void initializeSession(picked.file.sessionId, route);
+    } catch (error) {
+      dispatch({ type: "workspace/open-failed", error: errorMessage(error) });
+    }
+  }, [dispatch, initializeSession, workspaceRef]);
+
+  /**
+   * Open a table's data file as its own standalone Parquet Target. The two
+   * Targets are independent; nothing is asserted about their relationship.
+   */
+  const openDataFileAsTarget = useCallback(async (
+    sessionId: string,
+    fileReference: string,
+  ) => {
+    const targetPaneId = fixedPaneId(
+      workspaceRef.current,
+      workspaceRef.current.activePaneId,
+    );
+    if (!dispatch({ type: "workspace/open-started" })) return;
+    try {
+      const overview = await inspectorApi.openPaimonDataFileAsTarget(
+        sessionId,
+        fileReference,
+      );
+      const route: InspectionRoute = {
+        root: "file",
+        file: parquetRoute({ page: "overview" }),
+      };
+      dispatch({
+        type: "session/opened",
+        placement: { kind: "pane", paneId: targetPaneId },
+        session: {
+          overview,
+          openedAt: new Date().toISOString(),
+          route,
+        },
+      });
+      void initializeSession(overview.sessionId, route);
     } catch (error) {
       dispatch({ type: "workspace/open-failed", error: errorMessage(error) });
     }
@@ -306,8 +379,20 @@ export function useWorkspaceSources({
     removeWorkspaceRoot,
     activateWorkspaceEntry,
     openFile,
+    openPaimonTable,
+    openDataFileAsTarget,
     openLatestRevision,
     closeTab,
+  };
+}
+
+/** The Route a freshly opened target starts on, matched to its kind. */
+function overviewRoute(overview: FileOverview): InspectionRoute {
+  return {
+    root: "file",
+    file: overview.targetKind === "paimonTable"
+      ? paimonRoute({ page: "overview" })
+      : parquetRoute({ page: "overview" }),
   };
 }
 

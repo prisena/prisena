@@ -5,6 +5,7 @@ import type {
   InspectorActions,
   InspectorData,
   InspectorUiState,
+  ParquetInspectorData,
   ParquetPage,
   RowGroup,
 } from "../../types";
@@ -37,6 +38,9 @@ export function ParquetDetailInspector({
   ui: InspectorUiState;
   actions: InspectorActions;
 }) {
+  // This detail rail only renders Parquet-target evidence; a Paimon target
+  // (not produced by any current runtime path) has no detail view here yet.
+  if (data.targetKind !== "parquetFile") return null;
   const selectedGroup = data.rowGroups.find(
     (group) => group.ordinal === ui.selectedRowGroup,
   );
@@ -359,7 +363,7 @@ export function ParquetPageDetails({
   );
 }
 
-function DocumentDetails({ data }: { data: InspectorData }) {
+function DocumentDetails({ data }: { data: ParquetInspectorData }) {
   const { formats, t } = useI18n();
   const overview = data.overview;
   return (

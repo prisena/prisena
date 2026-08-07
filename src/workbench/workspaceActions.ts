@@ -2,6 +2,8 @@ import type {
   ColumnChunkPage,
   InspectionRoute,
   InspectorErrorCategory,
+  PaimonManifestEntryPage,
+  PaimonManifestPage,
   PaneId,
   ParquetDataPreview,
   ParquetPreviewScope,
@@ -111,6 +113,51 @@ export type InspectorWorkspaceAction =
       requestId: string;
       offset: number;
       limit: number;
+    }
+  | {
+      type: "metadata/manifests-started";
+      sessionId: string;
+      requestId: string;
+      offset: number;
+      limit: number;
+    }
+  | {
+      type: "metadata/manifests-loaded";
+      sessionId: string;
+      requestId: string;
+      page: PaimonManifestPage;
+    }
+  | {
+      type: "metadata/manifests-failed";
+      sessionId: string;
+      requestId: string;
+      offset: number;
+      limit: number;
+      error: string;
+    }
+  | {
+      type: "metadata/manifest-entries-started";
+      sessionId: string;
+      requestId: string;
+      manifest: string;
+      offset: number;
+      limit: number;
+    }
+  | {
+      type: "metadata/manifest-entries-loaded";
+      sessionId: string;
+      requestId: string;
+      manifest: string;
+      page: PaimonManifestEntryPage;
+    }
+  | {
+      type: "metadata/manifest-entries-failed";
+      sessionId: string;
+      requestId: string;
+      manifest: string;
+      offset: number;
+      limit: number;
+      error: string;
     }
   | {
       type: "metadata/row-groups-loaded";

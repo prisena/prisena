@@ -46,6 +46,11 @@ Tauri capability grants the default core permissions, the open dialog, and the
 main-window-only `core:window:allow-start-dragging` command used by the fused
 WebView title bar. No other window mutation permission is granted.
 
+An opened Paimon table directory's own metadata — snapshot JSON, manifest
+lists, manifests, manifest entries, and index manifests — is untrusted input,
+exactly like a Parquet footer. It names other files, and the dependency
+follows those names.
+
 ## Existing controls
 
 The file/folder pickers, canonicalization, bounded Workspace discovery,
@@ -110,6 +115,41 @@ interactions, so future cross-stack changes must rerun the manual smoke gate.
 - Workspace Roots, listings, and Explorer state are process-local. There is no
   filesystem watcher or persistence interface.
 - Generated and secret-bearing paths are excluded from Git.
+- Opening a Paimon table directory validates every name the pinned snapshot's
+  closed manifest set can cause to be opened — its manifest-list, manifest,
+  and each manifest entry's data, changelog, deletion-vector, and index file
+  names — against an allowlist before that name is used to open anything. A
+  name is accepted only when it is non-empty, is neither `.` nor `..`,
+  contains no `/` or `\`, and consists only of ASCII alphanumerics, `.`, `_`,
+  and `-`; an accepted name is then joined onto the directory the snapshot's
+  own structure predicts, so it resolves where the structure says by
+  construction rather than by a second check. A present `_EXTERNAL_PATH` on a
+  data file is a violation. This containment is temporal, not physical: reads
+  are confined by validating names before they are used, not by confining the
+  process, and it must not be described as a sandbox.
+- The same walk that enforces this containment also produces the structure
+  evidence the routes render, so evidence cannot exist for a path the walk
+  never validated. A File Reference for drill-in into a data file can be
+  minted only by that walk, so containment extends to drill-in by
+  construction rather than by a separate check.
+- A containment violation disables query for the whole table, with an
+  explicit reason, rather than excluding the offending files and querying the
+  rest: a partial read would return quietly wrong rows. The validating walk
+  is itself bounded to 20,000 validated manifest entries and 64 MiB of
+  manifest bytes charged from `stat`, not from attacker-declared sizes;
+  exceeding either bound disables query and marks the structure
+  validated-through-N without refusing the open.
+- Prisena constrains its own calls into the Paimon dependency: it constructs
+  no REST catalog, no REST environment, and no cloud-backed `FileIO`
+  (`rest_env` is always `None`), and it calls no vector-search, hybrid-search,
+  full-text, or index-build builder, and registers no user-defined table
+  function through the dependency's SQL context. `reqwest` and `libloading`
+  are linked by the dependency and unreachable on this path; neither can be
+  removed by feature selection.
+- The registered Paimon table provider implements `insert_into`. The existing
+  read-only statement policy — DataFusion `SQLOptions` rejecting DDL, DML, and
+  non-query statements — is the only thing between a query and that write
+  path; a future relaxation of that policy would touch this guarantee.
 
 These controls reduce accidental capability. They do not make the application
 a sandbox for hostile files or hostile SQL.
@@ -155,8 +195,28 @@ a sandbox for hostile files or hostile SQL.
   (for example `openat` plus no-follow semantics) with containment and stamp
   derived from the same opened descriptors. This is a release blocker, and the
   current tests do not prove race-free containment.
+- That same path-based containment limitation applies to an opened Paimon
+  table: a name that passes the open-time allowlist may still be a symlink
+  pointing outside the table directory, and symlinks are not separately
+  checked here either.
 - A malformed or adversarial Parquet file still exercises the Rust Parquet and
   DataFusion dependency stack.
+- Paimon manifest decoding is an accepted denial-of-service exposure:
+  decompressed size is unbounded and the decoder preallocates from an
+  attacker-supplied entry count, so a malicious manifest can abort the
+  process and take other open Sessions with it. This is accepted, not a
+  release blocker, and is part of a recorded upstream report for
+  apache/paimon-rust that has not been filed.
+- One property of the Paimon dependency is easy to mistake for a safeguard
+  and must not be relied on as one: its local storage operator is rooted at
+  `/`, and its object-store layer rejects any operation path containing `..`,
+  so a manifest-supplied name with a parent segment happens to fail on its
+  way through. That is incidental normalization inside a transitive
+  dependency, not a guarantee, and it is no defense at all against the case
+  that matters: an absolute path such as `/etc/passwd` contains no `..`,
+  resolves inside that root, and is read without complaint. The allowlist
+  gate described under Existing controls, not this incidental behavior, is
+  what refuses that case.
 - The Target Revision guard is based on path, size, and modification time. It
   is not a cryptographic integrity check and can miss a same-size replacement
   with the same timestamp.
@@ -206,6 +266,10 @@ for:
 - query cancellation and enforceable resource budgets;
 - dependency and supply-chain scanning;
 - hostile/corrupt Parquet tests and fuzzing strategy;
+- Paimon support: no release may claim it unless the open-time containment
+  gate exists; that gate is implemented and covered by adversarial fixtures,
+  and the first slice it gates is now implemented end to end, but the symlink
+  and denial-of-service limitations recorded above still apply to it;
 - `.app` bundling, entitlements, signing, notarization, and update integrity;
 - a private vulnerability-reporting channel;
 - privacy and telemetry policy, even if the policy remains “no telemetry.”

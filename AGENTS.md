@@ -16,6 +16,16 @@ source repository.
   release. `src-tauri/Cargo.lock` fixes the exact resolved application graph.
   Do not replace this dependency with a local path or Git revision without an
   explicit dependency-policy decision.
+- ADR-0022 accepts `paimon` and `paimon-datafusion` `0.3` for the Paimon table
+  inspection slice, keeps DataFusion at `54.1.0`, and keeps the crates' default
+  features. The slice specified in `docs/PAIMON_TABLE_TARGET.md` is implemented
+  behind `src-tauri/src/paimon_table.rs` and `src/components/paimon/`. Adoption
+  remains conditional: those crates follow manifest-supplied file paths without
+  confinement, so no release may claim Paimon support without the open-time
+  containment gate, which is implemented and exercised by the adversarial
+  fixtures under `test-data/paimon/`. Prisena additionally constructs no REST
+  catalog, no REST environment, and no cloud-backed `FileIO`, and calls no
+  vector-search, hybrid-search, full-text, or index-build builder.
 - The application currently targets macOS only.
 - Do not commit or push unless the user explicitly requests it.
 
@@ -40,40 +50,55 @@ automated and Browser Mock gates pass. Native file selection plus the
 pre-ADR-0018 Tauri GUI workflow received manual acceptance on 2026-08-04; the
 File/Run Tab lifecycle requires a separate native manual recheck:
 
-1. Add up to eight user-authorized local-directory Workspace Roots through the
-   native folder picker. Discover directories and `.parquet` / `.pq` candidates
-   through bounded, lazy pages addressed only by opaque Root, Entry, and Cursor
-   references.
+1. Open one user-authorized local-directory Workspace Root at a time through
+   the native folder picker; opening another folder replaces it. Discover
+   directories, `.parquet` / `.pq` candidates, and Paimon table-directory
+   candidates through bounded, lazy pages addressed only by opaque Root,
+   Entry, and Cursor references.
 2. Open local `.parquet` or `.pq` files as independent, revision-bound
    Inspection Sessions and File Tabs. Picker-open adds a File Tab; ordinary
    Explorer activation focuses an already-open exact Revision or opens it;
    explicit fresh actions always create a new Session and File Tab.
-3. Navigate each File Tab in place through File structure and Query with a
+3. Open a local Apache Paimon table directory as one revision-bound Table
+   Format Target, through an explicit picker in the Open menu or by activating
+   a table directory the Explorer discovered. Opening
+   binds the latest `main`-branch snapshot and walks its closed manifest set
+   once, which both enforces open-time containment and produces the structure
+   evidence for Overview, Snapshot, Schema, Manifests, one Manifest's entries,
+   and one Data file; a Parquet-backed data file nests the same Row Group,
+   Column Chunk, and Page routes used for a standalone Parquet file.
+4. Navigate each File Tab in place through File structure and Query with a
    Structural Breadcrumb. Inspect Parquet footer, schema, Row Groups, and Column
    Chunks down to physical Pages through format-native routes without creating
    route-level Tabs. Every Parquet structure route may show an independently
    paged inline current-data preview below its evidence without creating a Query
    Run or Plan.
-4. Create one immutable Run Tab for every successful query and navigate that
+5. Create one immutable Run Tab for every successful query and navigate that
    Tab in place through Summary, Plans, Results, and Arrow. Later Runs never
    rewrite older open Run Tabs.
-5. Arrange Pane-local File and Run Tabs in a recursive Split Tree with at most
+6. Arrange Pane-local File and Run Tabs in a recursive Split Tree with at most
    two visible Panes. Moving a Tab performs no native reread; an empty Pane
    contracts.
-6. Open Latest Revision as a new Session and File Tab for the stored canonical
+7. Open Latest Revision as a new Session and File Tab for the stored canonical
    path. Copy a SQL draft and newly validated File route, but never copy the
    Latest Run or revision-scoped Node References.
-7. Register each Session's unchanged path in DataFusion as the fixed read-only
-   table `data`. Fully execute only one query at a time across the process; keep
-   each Session's Latest successful Run independent.
-8. Display engine-native Plan Artifacts through typed Map/Profile projections
+8. Register each Session's unchanged path, or a Paimon Session's already-pinned
+   table, in DataFusion as the fixed read-only table `data`. Fully execute only
+   one query at a time across the process; keep each Session's Latest successful
+   Run independent.
+9. Display engine-native Plan Artifacts through typed Map/Profile projections
    and authoritative Raw evidence, plus a bounded result preview and bounded
    Arrow batch summaries.
 
-Directory datasets, remote sources, a third visible Pane, saved Session or Run
-history, semantic Comparison, query cancellation, packaging, signing, and
-settings persistence are out of scope until a recorded product decision adds
-them.
+Paimon catalogs, remote or object storage, writes to an opened table, branch
+and tag selection, historical snapshots, snapshot-history browsing, and
+drill-in or preview for ORC- and Avro-backed data files are out of scope for
+this slice; the last is a
+deliberate cut, not an unsupported format, since an ORC-backed table still
+queries. Directory datasets built from loose files, remote sources, a third
+visible Pane, saved Session or Run history, semantic Comparison, query
+cancellation, packaging, signing, and settings persistence remain out of scope
+until a recorded product decision adds them.
 
 Never describe the repository as production-ready or as an official Apache
 project. Keep prototype limitations visible in user and developer documentation.
@@ -85,17 +110,19 @@ Use these terms consistently in architecture work: **module**, **interface**,
 
 | Module | Interface or seam | Responsibility |
 | --- | --- | --- |
-| Workspace state | Workspace bindings/actions in `src/types.ts` and the reducer under `src/workbench/` | Own Root order/generations/lazy entry pages, Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, and stale-completion guards |
+| Workspace state | Workspace bindings/actions in `src/types.ts` and the reducer under `src/workbench/` | Own the one open Root's generation/lazy entry pages, Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, and stale-completion guards |
 | Workbench Tab state | Discriminated File/Run Tab bindings and reducer state under `src/workbench/` | Let a File Tab own one mutable File-or-Query Route and route-local inline preview; let a Run Tab own one immutable successful Run snapshot and mutable Run Route |
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest Run pointer, and native lifetime until its final File/Run Tab closes |
 | Source adapter | `inspectorApi` in `src/api.ts` | Normalize either Tauri command payloads or browser mock payloads |
-| Native Workspace Root registry | Four commands backed by `src-tauri/src/workspace_root.rs` | Own authorized local-directory Roots, bounded lazy enumeration, opaque references, generation invalidation, candidate activation, and discovery-only removal |
-| Native Session registry | Eight Session-scoped commands in `src-tauri/src/lib.rs` | Own Session creation/lookup/close, stored-path refresh, stamp validation, metadata/Page/inline-data paging, query execution, and evidence capture |
+| Native Workspace Root registry | Four commands backed by `src-tauri/src/workspace_root.rs` | Own the one authorized local-directory Root, bounded lazy enumeration, opaque references, generation invalidation, candidate activation (including opening a Paimon table candidate as a Session), and discovery-only removal |
+| Native Session registry | Thirteen Session-scoped commands in `src-tauri/src/lib.rs` | Own Session creation/lookup/close, target-kind dispatch, stored-path or pinned-snapshot refresh, stamp validation, metadata/Page/inline-data paging, query execution, and evidence capture |
 | Native Parquet inspection | `get_parquet_pages` and `preview_parquet_data` behind `src-tauri/src/parquet_inspection.rs` | Own bounded physical Page-header scanning, Page-row evidence qualification, projected value decoding, and explicit unavailable results without creating a Run |
-| Native command façade | Twelve explicitly registered commands in `src-tauri/src/lib.rs` | Expose only four Workspace discovery/activation operations and eight Session-scoped inspection/execution operations |
+| Native Paimon table inspection | `pick_paimon_table`, `get_paimon_manifests`, `get_paimon_manifest_entries`, `preview_paimon_file_rows`, and `open_paimon_data_file_as_target` behind `src-tauri/src/paimon_table.rs` | Own the validated walk that enforces open-time containment and produces structure evidence in one traversal, the pinned-snapshot Target Revision, the opaque File Reference that gates Parquet drill-in, and Physical File Rows preview |
+| Native command façade | Seventeen explicitly registered commands in `src-tauri/src/lib.rs` | Expose only four Workspace discovery/activation operations and thirteen Session-scoped inspection/execution operations |
 | Native Execution Run | `execute_datafusion_run` in `src-tauri/src/execution_run.rs` | Own planning, the exact executed physical Plan, complete drain, bounded Plan evidence, results, and Arrow summaries |
 | Presentation | `src/components/` | Render typed state without inventing evidence |
 | Plan presentation | `PlanPane` under `src/components/plan/` | Render supported Map/Profile/Raw views while retaining native Plan semantics |
+| Paimon structure presentation | `PaimonStructureViews` under `src/components/paimon/` | Render Overview, Snapshot, Schema, Manifests, Manifest, and Data-file routes, reusing the Parquet Row Group/Column Chunk/Page View Modules for a nested drill-in instead of reimplementing them |
 | Theme and language | `src/theme/` and `src/i18n/` | Own semantic appearance and static UI copy |
 
 Keep interfaces small and put complexity behind them. Do not introduce a
@@ -123,8 +150,9 @@ that a production remote seam exists.
 - Ordinary Explorer activation is `focusOrOpen` for an exact canonical path and
   file stamp. Explicit fresh, fresh-to-side, and Explorer drag-to-Pane actions
   always read a new Session. Existing Tab drag remains layout-only with no read.
-- Preserve native Workspace bounds: 8 Roots; page default 100 and maximum 500;
-  10,000 raw scan entries and 5,000 retained entries per directory; 256 cached
+- Preserve native Workspace bounds: exactly one open Root, replaced rather than
+  capped when another is opened; page default 100 and maximum 500; 10,000 raw
+  scan entries and 5,000 retained entries per directory; 256 cached
   directories, 20,000 cached entries, and 1,024 active cursors per Root.
 - Current Workspace containment and stamp checks are path-based. Do not claim
   descriptor-bound or TOCTOU-safe containment; concurrent path replacement is
@@ -135,6 +163,42 @@ that a production remote seam exists.
 - `pick_parquet` creates a new Session. `open_latest_revision` can reuse only an
   existing Session's stored canonical path and also creates a new Session.
   `close_inspection_session` releases only the named Session.
+- `pick_paimon_table` creates a new Session the same way `pick_parquet` does,
+  through a native directory picker; the Explorer never introduces a
+  table-directory path, and a Paimon table directory browsed under a Root
+  stays an ordinary expandable directory. Opening dispatches on target kind
+  through the same `open_latest_revision`, `close_inspection_session`, and
+  `run_query` commands rather than adding parallel Paimon-only versions.
+- The second-format seam sits at the Session, not at a new per-command
+  structure interface: the Session registry and its protocol — open, close,
+  Revision validation, refresh, bounded paging, the preview envelope, and
+  containment — is the one shared deep module, while format-native evidence
+  (Parquet metadata, Paimon manifests) stays format-native behind it. Do not
+  introduce a universal structure-node command.
+- A Session carries a target kind, `parquetFile` or `paimonTable`.
+  `FileOverview`, `FileRoute`, `InspectorData`, and `InspectorActions` are
+  unions discriminated by that kind, not one shape widened with optional
+  fields. The frontend switches on the discriminator and must never infer a
+  target's kind from which fields happen to be present; `api.ts` normalizers
+  reject an unknown target kind exactly as they reject an unknown entry kind.
+- A File Reference is an opaque, process-local reference to one physical file
+  inside a Session. For a Parquet Session, an absent reference means the
+  Session's own file. For a Paimon Session, a File Reference can be minted
+  only by the validated walk that opened the table; `get_row_groups`,
+  `get_column_chunks`, `get_parquet_pages`, and `preview_parquet_data` accept
+  it as one optional parameter and reuse their Parquet implementation
+  unchanged, so containment on drill-in is structural rather than a rule to
+  remember. A reference that did not come from the validated walk must be
+  rejected, and that rejection must stay tested.
+- Level navigation nests rather than replaces: stepping from a Paimon table's
+  data file into its Row Groups, Column Chunks, or Pages keeps the Route
+  pointing at that table's data file (the Paimon route's `within` field
+  carries the nested Parquet route) instead of quietly becoming a claim about
+  a standalone file. A data file may also be opened as its own standalone
+  Parquet Target through `open_paimon_data_file_as_target`, which accepts only
+  a walk-minted File Reference; the standalone Target and the file reached
+  inside the table are distinct Inspection Targets with independent Sessions
+  and no asserted relationship.
 - A File Tab references one Session and owns one mutable File-or-Query Route
   plus route-local inline-preview state. Structure and Query navigation mutate
   that Route in place and never create route-level Tabs.
@@ -188,12 +252,38 @@ that a production remote seam exists.
   older Run Tabs.
 - SQL remains read-only. Preserve `SQLOptions` protections against DDL, DML,
   and non-query statements.
-- Every later native metadata or query I/O rejects a Session whose path size or
-  modification time changed after opening. Cached evidence may remain visible
-  with its old Revision label; do not silently refresh, relabel, or claim a byte
-  snapshot.
-- A Target Revision is an identity derived from canonical path, size, and
-  modification time. Do not describe it as a content digest.
+- Query registers a Paimon Session's already-pinned table read-only as the
+  fixed table `data`, exactly as a Parquet Session registers its path.
+  Append-only, primary-key, deletion-vector, and schema-evolution tables are
+  all queryable without a staged gate; only a containment violation disables
+  the run control, with an explicit reason. The registered Paimon table
+  provider implements `insert_into`; the read-only `SQLOptions` statement
+  policy above is the only thing between a query and that write path, so treat
+  any future relaxation of `SQLOptions` as touching this guarantee.
+- Every later native metadata or query I/O on a Parquet Session rejects a
+  Session whose path size or modification time changed after opening. Cached
+  evidence may remain visible with its old Revision label; do not silently
+  refresh, relabel, or claim a byte snapshot.
+- A Paimon Session's later native calls check only that the bound snapshot
+  file still exists; a missing file rejects the call and names snapshot
+  expiration as the cause. A concurrent writer committing new snapshots does
+  **not** invalidate an open Paimon Session — this differs from the Parquet
+  Session above, which a concurrent file change does invalidate. State this
+  difference rather than leaving it to be inferred.
+- A Parquet Target Revision is an identity derived from canonical path, size,
+  and modification time. Do not describe it as a content digest.
+- A Paimon Target Revision is table directory + branch + snapshot ID + schema
+  ID, carrying no directory timestamp; a committed snapshot is immutable, so
+  the snapshot ID is the commit identity. It is a composite identity, not a
+  hash — never call it a digest either.
+- Opening a Paimon table validates every name its pinned snapshot's manifests
+  can cause to be read — manifest-list, manifest, and each entry's data,
+  changelog, deletion-vector, and index file name — against an allowlist
+  before the name is joined onto the directory the snapshot's own structure
+  predicts. This containment is temporal, not physical; never call it a
+  sandbox. A violation opens the table, lists the rejected paths verbatim, and
+  disables query for the whole table; excluding only the offending files and
+  querying the rest is forbidden because it would return quietly wrong rows.
 - Column/Offset index and Bloom-filter contracts reserve distinct `Loaded`,
   `NotLoaded`, and `NotPresent` states. Column Index and Bloom Filter currently
   emit only `NotLoaded` or `NotPresent`. Offset Index may be `Loaded` when its
@@ -220,7 +310,8 @@ that a production remote seam exists.
 
 ## Backend conventions
 
-- Rust edition is 2024; the minimum Rust version is 1.88.
+- Rust edition is 2024; the minimum Rust version is 1.91, raised from 1.88 by
+  ADR-0022 for the `paimon` and `paimon-datafusion` crates.
 - Format with rustfmt and treat every Clippy warning as an error.
 - Tauri payload structs use `serde(rename_all = "camelCase")`.
 - Return contextual, actionable errors for user-controlled inputs. Do not panic
@@ -314,6 +405,8 @@ changes the canonical fixture.
 | Rust metadata or query code | Rust format, unit tests, and Clippy |
 | Tauri command, payload, or capability | All frontend and Rust checks plus native smoke test |
 | Fixture generator or tracked Parquet | Generate and smoke-query a disposable fixture; run Rust checks |
+| Paimon table inspection, containment, or query code | Rust format, unit tests including the containment and adversarial-fixture cases, and Clippy; native smoke test (below) before any release claims Paimon support |
+| Tracked fixtures under `test-data/paimon/` | Regenerate only through the reference Java Paimon/Spark pipeline in `docs/research/paimon-snapshot-correctness-verification.md`; do not hand-edit tracked Avro/ORC bytes |
 | Dependency or lockfile | Locked build/tests; review manifest and lockfile together |
 | Cross-stack behavior | All automated checks and the native workflow below |
 
@@ -361,6 +454,26 @@ Native smoke workflow:
 12. Close a non-final File/Run Tab and confirm its Session remains; close the
     final referencing Tab and confirm only then that its native Session is
     released. Check for WebView console errors.
+13. Open `test-data/paimon/append_only` through the Open menu's Paimon table
+    picker and confirm it binds the latest `main` snapshot. Walk Overview,
+    Snapshot, Schema, Manifests, one Manifest's entries, and one Data file.
+14. Drill into a Parquet-backed data file's Row Groups, Column Chunks, and
+    Pages and confirm they behave exactly as they do for a standalone Parquet
+    file. Use its **Open as a standalone Parquet target** action and confirm
+    it creates an independent File Tab and Session with no asserted
+    relationship to the table.
+15. Open `test-data/paimon/pk_mor` or `test-data/paimon/pk_dv` and confirm a
+    data file's inline preview is labelled Physical File Rows, shows Paimon
+    system columns, and points at Query for the table's merged rows.
+16. Open `test-data/paimon/orc_append` and confirm the table queries
+    successfully while its data file reports drill-in and preview as not
+    implemented in this slice — never as unsupported.
+17. Run a query against `data` from an open Paimon File Tab and confirm the
+    Run's Target Binding names the bound snapshot ID and schema ID.
+18. Open `test-data/paimon/adversarial_manifest_list`,
+    `adversarial_manifest_name`, and `adversarial_data_file` in turn and
+    confirm each opens, shows its rejected path verbatim in Structure, and
+    disables query for the whole table with an explicit reason.
 
 For layout or theme changes, inspect the normal `1440 x 920` window and the
 minimum `1080 x 700` window in both light and dark modes.
@@ -372,9 +485,15 @@ minimum `1080 x 700` window in both light and dark modes.
 - Do not commit `node_modules/`, `dist/`, `src-tauri/target/`,
   `src-tauri/gen/`, `src-tauri/icons/icon.png`, environment files, logs, or
   macOS metadata.
-- `test-data/prisena-demo.parquet` is an intentional tracked fixture.
+- `test-data/prisena-demo.parquet` is an intentional tracked fixture, and
+  `test-data/paimon/` is an intentional tracked fixture set alongside it:
+  `append_only`, `pk_mor`, `pk_dv`, `orc_append`, `schema_evo`, the three
+  adversarial tables, and the `build-adversarial-fixtures.py` generator.
 - Binary fixture changes must be intentional, reproducible from the tracked
-  generator, and described in the change summary.
+  generator, and described in the change summary. The Paimon warehouse
+  fixtures are reproducible only from the Java Paimon/Spark pipeline in
+  `docs/research/paimon-snapshot-correctness-verification.md`, not from a
+  Rust example; do not hand-edit their tracked Avro/ORC bytes.
 - Do not hand-edit generated Tauri schemas, the generated development icon, or
   build output.
 - Never commit secrets or machine-specific credentials.
@@ -403,6 +522,9 @@ explicitly deferred behavior.
 - Do not use the browser mock path to claim native integration is verified.
 - Do not fabricate plans, metrics, index states, batch totals, or source
   revisions in the native path.
+- Do not call the Paimon open-time containment gate a sandbox, and do not
+  describe ORC/Avro data-file drill-in as unsupported — it is a deliberate cut
+  for this slice, and an ORC-backed table queries normally.
 - Do not bypass read-only SQL restrictions or file-revision validation.
 - Do not send complete unbounded datasets or Arrow buffers to the WebView.
 - Do not broaden Tauri permissions as a workaround.

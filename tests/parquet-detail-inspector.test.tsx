@@ -19,6 +19,7 @@ import type {
 } from "../src/types";
 
 const actions: InspectorActions = {
+  targetKind: "parquetFile",
   async pickFile() {},
   selectSection() {},
   async loadRowGroupPage() {},
@@ -35,6 +36,7 @@ const actions: InspectorActions = {
 
 const chunks = makeMockColumnChunks(0);
 const data: InspectorData = {
+  targetKind: "parquetFile",
   overview: mockOverview,
   rowGroups: [mockRowGroups[0]],
   rowGroupOffset: 0,

@@ -1,0 +1,428 @@
+# Paimon Table Target specification
+
+- **Status:** Implemented, starting at commit `93761c5` (`git log --oneline
+  93761c5^..`). The frontend, Rust, and adversarial-fixture gates of section 11
+  pass. This document remains the record of what was specified and is not
+  rewritten to narrate the implementation. Where the implementation departed
+  from what is specified here, the departure is recorded as an amendment on the
+  owning ADR rather than edited into this text — section 7.2's degradation rule
+  is one such case, amended on ADR-0024.
+- **Date:** 2026-08-07
+- **Decisions assembled:** ADR-0021 through ADR-0028
+- **Supporting evidence:** `docs/research/paimon-rust-crate-capabilities.md`,
+  `docs/research/datafusion-upgrade-path-and-page-scanner-risk.md`,
+  `docs/research/paimon-fixture-generation.md`,
+  `docs/research/paimon-snapshot-correctness-verification.md`
+
+This document is the single reference an implementation effort works from. Every
+decision it states is already accepted; where it fixes a number that no ADR
+fixed, the number is marked as a first-slice value chosen against existing
+limits and open to revision under measurement.
+
+## 1. Scope
+
+Open a local Apache Paimon table directory, chosen through an explicit native
+directory picker, as one revision-bound Inspection Target. Bind it to the latest
+`main`-branch snapshot. Present Paimon-native structure down into its Parquet
+data files, reusing the existing Parquet structure routes. Register it read-only
+as the fixed table `data` and query it with snapshot-correct semantics.
+
+### In scope
+
+- Filesystem paths only, one table directory per Session.
+- Append-only and primary-key tables, deletion vectors, and schema evolution, all
+  queryable without a staged gate.
+- Structure evidence from snapshot through manifests to data files.
+- Drill-in and inline preview for Parquet-backed data files.
+- ORC-backed tables are queryable at the table level.
+
+### Not in scope
+
+- Catalogs of any kind, remote or object storage, and writes of any kind.
+- Drill-in and inline preview for ORC- and Avro-backed data files.
+- Branch and tag selection, historical snapshots, snapshot-history browsing.
+- Explorer auto-detection of table directories. *Implemented after this
+  specification was written; see the amendment to ADR-0021.*
+- Table-index and data-file-index binary content.
+- Loose-file directory-backed datasets, which remain deferred product scope.
+
+## 2. Vocabulary
+
+Two terms in `CONTEXT.md` carry this work and must be used exactly.
+
+**Table Format Target** — an Inspection Target whose resolved subject is a
+self-describing table directory. The table, not any file beneath it, is the
+subject.
+
+**Physical File Rows** — the rows as one data file stores them, before merge,
+delete-marker application, deletion-vector masking, or schema-evolution mapping,
+including system columns. Evidence about the file, not the table's rows.
+
+## 3. Dependencies
+
+Add `paimon = "0.3"` and `paimon-datafusion = "0.3"` with default features.
+Keep DataFusion at `54.1.0`; no engine upgrade is required. Raise the minimum
+Rust version from 1.88 to 1.91. `Cargo.lock` fixes the resolved graph as usual.
+
+Two self-imposed call constraints follow from the security review and must be
+enforced by review and by test:
+
+- Construct no REST catalog, no REST environment, and no cloud-backed `FileIO`.
+  `Table::new` always receives `rest_env: None`.
+- Call no vector-search, hybrid-search, full-text, or index-build builder, and
+  register no user-defined table functions through the crate's SQL context.
+
+`reqwest` and `libloading` are linked and unreachable on this path. Neither can
+be removed by feature selection; `paimon-datafusion` restores default features
+through Cargo's feature unification regardless of what the application declares.
+
+## 4. Target identity and Session lifecycle
+
+### 4.1 Target Revision
+
+```
+canonical table directory + branch + snapshot ID + schema ID
+```
+
+Scheme-qualified, carrying **no** directory timestamp or size stamp. A committed
+snapshot is immutable, so the snapshot ID is the commit identity. This is a
+composite identity, not a hash: never describe it as a content digest.
+
+### 4.2 Open
+
+Ordered, and each name is validated before the file it names is read:
+
+1. Probe: the directory is a Paimon table if `schema/schema-N` exists. Otherwise
+   fail with "not a Paimon table".
+2. Read the latest schema through `SchemaManager::latest`.
+3. Read the latest snapshot pointer and its snapshot file. A table with **no**
+   snapshot opens successfully; Overview records the absence and query is
+   disabled.
+4. Perform the validated walk (section 5), which both enforces containment and
+   produces structure evidence.
+5. Pin the table with `copy_with_time_travel({"scan.snapshot-id": <id>})` and
+   assert `has_resolved_travel_snapshot()`. `copy_with_time_travel` is async.
+6. Retain on the Session: the pinned table, the walk result, the snapshot JSON
+   text, the schema, and the containment outcome.
+
+The open path takes an internal revision selector with exactly one implemented
+variant, latest-on-`main`. Adding tags or historical snapshots later must extend
+that selector without changing the Revision's shape.
+
+### 4.3 Validation on later native calls
+
+Check only that the bound snapshot file still exists. If it is gone, reject the
+call naming snapshot expiration as the cause. Cached evidence stays visible under
+its old Revision label and is never silently refreshed or relabelled. Files that
+disappear after the walk surface as unavailable evidence where they are read;
+they are not pre-scanned on every call.
+
+**A concurrent writer committing new snapshots does not invalidate an open Paimon
+Session.** This differs from the Parquet Session, which a concurrent change does
+invalidate. State this difference in user-facing and developer documentation
+rather than leaving it to be inferred.
+
+### 4.4 Open Latest Revision
+
+Re-resolve the latest snapshot for the stored table directory and create a **new**
+Session. Copy the SQL draft. Copy a File route only after revalidating it against
+the new snapshot; manifest names differ per snapshot, so the usual outcome is
+Overview. Never copy the Latest Run.
+
+### 4.5 Close
+
+Unchanged: release only the named Session, and only after its final File or Run
+Tab closes. Additionally release the pinned table and the retained walk.
+
+## 5. Containment
+
+The crate follows manifest-supplied paths without confinement, and physical
+confinement is unavailable: `FileIO` is a concrete struct, `Storage` is an enum
+fixed at build time, and the local backend's root is hardcoded. Containment is
+therefore **temporal, not physical**. Do not describe this gate as a sandbox.
+
+### 5.1 Rules
+
+Validate by allowlist, never by blocklist. A referenced name is accepted only if
+all hold:
+
+- it is non-empty and is neither `.` nor `..`;
+- it contains no `/` or `\`;
+- every character is ASCII alphanumeric, `.`, `_`, or `-`;
+- it resolves to the directory the snapshot's own structure predicts.
+
+A present `_EXTERNAL_PATH` on a data file is a violation in this slice.
+
+Names validated: manifest-list names from the snapshot, manifest names from each
+list, and data, changelog, deletion-vector, and index file names from each entry.
+
+### 5.2 Outcomes
+
+| Condition | Structure | Query |
+| --- | --- | --- |
+| Walk complete, no violation | Full evidence | Enabled |
+| Walk complete, violations present | Offending entries listed in an explicit rejected state, showing the rejected path verbatim | **Disabled**, with the reason |
+| Walk exceeded its bound | Evidence for the entries walked, marked validated-through-N | **Disabled**, with the reason |
+
+Excluding offending files and querying the rest is forbidden: it returns quietly
+wrong results.
+
+### 5.3 What is not defended
+
+- **Symlinks.** A validated plain name may still be a symlink out of the subtree.
+  Path-based containment is an existing documented prototype limitation and
+  release blocker; its fix is descriptor-relative, no-follow traversal across the
+  whole native layer.
+- **Denial of service.** Manifest Avro decoding is unbounded in decompressed size
+  and preallocates from an attacker-supplied entry count, so a malicious manifest
+  can abort the process and take other open Sessions with it. Accepted, not a
+  release blocker, and part of the recorded upstream report.
+
+### 5.4 Release blocker
+
+No release may claim Paimon support until this gate exists. That is the condition
+under which ADR-0022 adopted the crates.
+
+## 6. Contracts
+
+### 6.1 The seam
+
+The seam sits at the Session. The shared deep module is the Session registry and
+its protocol: open, close, Revision validation, refresh, bounded paging, the
+preview envelope, and containment. Format-native evidence modules stay
+format-native behind it. Do not introduce a universal structure-node command.
+
+### 6.2 Target kind
+
+Opening returns a Session reference carrying its target kind. `FileOverview`
+becomes a union discriminated by that kind. The frontend routes on the
+discriminator and must never infer a target's kind from which fields are present.
+`api.ts` normalizers reject unknown target kinds as they already reject unknown
+entry kinds.
+
+### 6.3 File Reference
+
+An opaque, process-local reference resolved by the Session, identifying one
+physical file within it.
+
+- Parquet Session: absent means the Session's own file.
+- Paimon Session: identifies one data file, and **can be minted only by the
+  validated walk**.
+
+The four Parquet structure commands take it as one optional parameter and reuse
+their implementations unchanged. Because no other code path can produce a
+reference, containment extends to drill-in by construction. A reference that did
+not come from the validated walk must be rejected, and that rejection must be
+tested.
+
+### 6.4 Commands
+
+Existing, gaining an optional File Reference: `get_row_groups`,
+`get_column_chunks`, `get_parquet_pages`, `preview_parquet_data`.
+
+Existing, gaining target-kind dispatch: `open_latest_revision`,
+`close_inspection_session`, `run_query`.
+
+New:
+
+| Command | Purpose |
+| --- | --- |
+| `pick_paimon_table` | Native directory picker; probes, opens, walks, pins, creates the Session |
+| `get_paimon_manifests` | Paged manifests of the bound snapshot with their per-manifest statistics |
+| `get_paimon_manifest_entries` | Paged entries of one manifest |
+| `preview_paimon_file_rows` | Physical File Rows for one data file, addressed by File Reference |
+
+Every new command is registered explicitly and receives only the permissions it
+needs. *Superseded by the amendment to ADR-0021: the Workspace entry kind gained
+a Paimon table candidate, and a discovered table directory activates as a Table
+Format Target while a separate control still discloses its files.*
+
+### 6.5 Frontend types
+
+```ts
+type FileRoute =
+  | { kind: "parquetFile"; page: ParquetFileRoute }
+  | { kind: "paimonTable"; page: PaimonTableRoute };
+
+// within PaimonTableRoute
+//   { page: "data-file"; entry: …; within: ParquetFileRoute | null }
+```
+
+`InspectorData` and `InspectorActions` are discriminated by target kind, not
+widened with optional fields. Components that render Parquet levels are reused
+for the nested route.
+
+## 7. Routes and evidence
+
+| Root | Route | Question answered | Evidence |
+| --- | --- | --- | --- |
+| File | Overview | Which table, bound to which snapshot? | Table directory path, Target Revision, commit kind, record counts, options, containment status |
+| File | Snapshot | What does this snapshot declare? | Every snapshot field plus the snapshot file's own JSON text |
+| File | Schema | What shape does the current schema have? | Fields with field IDs, primary keys, partition keys, types |
+| File | Manifests | Which manifests constitute this snapshot? | Base, delta, and changelog lists plus the index manifest; per manifest the size, added and deleted file counts, schema ID, partition statistics, and bucket and level ranges |
+| File | Manifests / Manifest | Which file changes does one manifest record? | Paged entries: ADD or DELETE kind, partition, bucket, level, row count, delete row count, sequence range, schema ID |
+| File | Manifest / Data file | What does one data file declare? | Every `DataFileMeta` field: min and max key, key and value statistics, sequence range, level, creation time, delete row count, embedded index, external path |
+| File | Data file / Parquet levels | How is this Parquet file organised? | The existing Row Groups, Column Chunk, and Page routes, unchanged |
+| Query | Query | What read-only SQL should run? | Unchanged from the Parquet path |
+
+Partition and bucket are attributes of an entry, not route levels. One Structure
+View only in this slice.
+
+### 7.1 Evidence provenance
+
+Snapshot and schema JSON text is the file's own and is authoritative. Manifest
+records are **decoder output** at the crate's pinned version and must be labelled
+as such; there is no human-meaningful raw form for Avro records, and calling
+decoder output raw would misstate provenance.
+
+`ManifestEntry::kind()` and `bucket()` are `pub(crate)`. Read them through the
+type's derived serde model (`_KIND`, `_BUCKET`). Do not parse `Debug` output.
+
+### 7.2 Degradation
+
+A snapshot or schema whose typed parsing fails still shows its JSON text. A
+manifest that fails to decode becomes an explicit unavailable state on that part
+of the structure, not a failed open. Inspecting a damaged table is a purpose of
+the tool. Query is unaffected by this leniency: an undecodable manifest cannot be
+validated, so the whole-table refusal of section 5.2 applies.
+
+### 7.3 Inline preview
+
+At a data file, inline preview shows **Physical File Rows**, carrying an explicit
+and unavoidable label saying so and pointing at Query for the table's rows.
+System columns are shown as they are and labelled as Paimon system columns.
+Hiding evidence is not an option; mislabelling it is the risk, and labelling is
+the answer.
+
+### 7.4 ORC and Avro data files
+
+Show the full `DataFileMeta`, which comes from the manifest and is
+format-independent. Drill-in and preview report an explicit unavailable state
+worded as **not implemented in this slice**. Never word it as unsupported:
+reading ORC was verified to work, so this is a product cut.
+
+### 7.5 Standalone open
+
+Offered only on Parquet data-file nodes. The standalone Target and the file
+reached inside the table are distinct Inspection Targets with independent
+Sessions and no asserted relationship.
+
+## 8. Query
+
+- Fixed table name `data`. A fresh `SessionContext` per run. The provider for
+  that run is built from the Session's already-pinned table with
+  `PaimonTableProvider::try_new`, which is synchronous and returns a `Result`.
+- **Registration accepts only a pinned table.** An unpinned provider re-resolves
+  the latest snapshot on every scan, which would make the Revision label a lie.
+- `SQLOptions` keeps DDL, DML, and statements disallowed. The registered provider
+  **implements `insert_into`**; the statement-level policy is the only thing
+  between a query and that write path. Cover it with a regression test, and treat
+  any future relaxation of `SQLOptions` as touching this guarantee.
+- No staged gate: append-only, primary-key, deletion-vector, and schema-evolution
+  tables are all queryable.
+- System columns never appear in query results and no toggle is offered.
+- A containment violation disables the run control with an explicit reason rather
+  than failing at execution.
+- The Run's Target Binding carries the snapshot ID and schema ID.
+- Run evidence is unchanged: planning, execution, plan artifacts, results, and
+  Arrow summaries are already format-agnostic, so the Run Tab and its routes are
+  reused without modification.
+- One query at a time across the process is unchanged.
+
+## 9. Limits
+
+Existing Parquet, preview, and result limits apply unchanged wherever those paths
+are reused. The following are first-slice values for the new paths, chosen
+against the existing bounds and to be revisited under measurement.
+
+| Limit | Value | Rationale |
+| --- | --- | --- |
+| Manifests page | default 100, backend cap 500 | Matches the existing metadata paging contract |
+| Manifest entries page | default 100, backend cap 500 | Same |
+| Validated manifest entries per Session | 20,000 | Between the existing 10,000 raw scan and 20,000 cached entry bounds |
+| Total manifest bytes read per walk | 64 MiB | Bounds ordinary work; does not stop a compression bomb, see 5.3 |
+| Physical File Rows preview | the existing inline-preview limits, unchanged | One preview contract, not two |
+| Retained walk per Session | bounded by the entry and byte limits above | The walk is the main new per-Session memory cost |
+
+Exceeding the entry or byte limit disables query and marks the structure
+validated-through-N. It does not refuse the open.
+
+## 10. Security posture
+
+Add to `SECURITY.md` when implementation lands:
+
+- An opened Paimon table's metadata is untrusted input. Reads are confined by
+  open-time validation over the pinned snapshot: temporal, not physical,
+  containment.
+- Linked but unused remote and dynamic-loading surfaces of the dependency, with
+  the self-imposed call constraints of section 3.
+- Accepted denial-of-service exposure from unbounded manifest decoding.
+- The existing path-based containment limitation and its release blocker apply to
+  this path as well.
+- The containment gate is a release blocker for any claim of Paimon support.
+
+An upstream report for apache/paimon-rust is drafted in ADR-0023 and has not been
+filed. Filing it is the repository owner's call.
+
+## 11. Verification plan
+
+### 11.1 Fixtures
+
+Generate with the reference implementation: Java Paimon 1.3.1 through Spark
+3.5.3, driven by the script in
+`docs/research/paimon-snapshot-correctness-verification.md`. Resolve the Paimon
+Spark artifact by **downloading the fat jar and passing `--jars`**; `--packages`
+fails because two transitive Hive dependencies are absent from Maven Central.
+
+Fixture matrix, each with expected rows written down before running:
+`append_only`, `pk_mor`, `pk_dv`, `orc_append`, `schema_evo`. Track the generator
+and the generated warehouse under `test-data/paimon/` so tests need neither a JVM
+nor Docker.
+
+Add an adversarial fixture that the correctness run did not cover: a manifest
+carrying an absolute `_EXTERNAL_PATH` and one carrying a parent-segment name, so
+the containment rejection paths are exercised rather than merely written.
+
+### 11.2 Rust tests
+
+- Probe: a directory without `schema/schema-N` is rejected; a table with no
+  snapshot opens with query disabled.
+- Containment: absolute external path, parent-segment traversal, separator inside
+  a name, a name resolving to an unexpected directory, and the clean case.
+- A File Reference not minted by the validated walk is rejected.
+- Walk bounds: exceeding the entry or byte limit disables query and marks the
+  structure validated-through-N without refusing the open.
+- Revision: a new snapshot committed by another writer does not invalidate the
+  Session; a deleted bound snapshot does, naming expiration.
+- Registration refuses a table that is not pinned; DML through the registered
+  provider is rejected.
+- Paging bounds and serialization contracts for the new payloads.
+
+### 11.3 Cross-stack checks
+
+Run the standard frontend and Rust gates. Extend the native smoke workflow with
+Paimon steps: open a table through the picker; walk Overview, Snapshot, Schema,
+Manifests, Manifest, and Data file; drill into a Parquet data file and confirm
+the Parquet routes behave as they do for a standalone file; confirm the Physical
+File Rows label and the system columns on a primary-key fixture; confirm an
+ORC-backed table queries while its data file reports not implemented; run a query
+and confirm the Run's Target Binding names the snapshot; open the adversarial
+fixture and confirm structure shows the rejected path while query is disabled.
+
+## 12. Documentation to update at implementation time
+
+- `README.md`: capability summary and limitations.
+- `docs/PRODUCT_MAP.md`: the route table of section 7 and the scope statement.
+- `docs/ARCHITECTURE.md`: module interfaces, command contracts, state lifetime,
+  and the new limits.
+- `AGENTS.md`: module map, architecture invariants, and the verification matrix.
+- `SECURITY.md`: section 10.
+
+## 13. Deliberately left open
+
+Recorded on the map's fog, not in this specification: a partition- and
+bucket-oriented Structure View, schema history, scan-planning evidence, branch
+and tag selection, snapshot-history browsing, Explorer auto-detection and its
+activation-versus-disclosure precondition, ORC and Avro drill-in, changelog-file
+semantics beyond listing, system-table-style projections, and whether a
+path-opened target can later be rebound to catalog authority.

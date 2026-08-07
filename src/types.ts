@@ -3,6 +3,8 @@ export type SectionKey =
   | "schema"
   | "row-groups"
   | "columns"
+  | "snapshot"
+  | "manifests"
   | "query"
   | "plan"
   | "results"
@@ -26,12 +28,26 @@ export interface SchemaField {
   children?: SchemaField[];
 }
 
-export interface FileOverview {
+/**
+ * Which kind of Inspection Target a Session resolved. Every payload that can
+ * describe more than one kind carries it, and consumers switch on it. Never
+ * infer a target's kind from which fields happen to be present.
+ */
+export type TargetKind = "parquetFile" | "paimonTable";
+
+/** What every Inspection Target can say about itself, whatever its kind. */
+export interface InspectionTargetIdentity {
   sessionId: string;
   sourceName: string;
   sourcePath: string;
   sourceRevision: string;
   fileSize: number;
+  modifiedAt: string;
+  warnings: string[];
+}
+
+export interface ParquetFileOverview extends InspectionTargetIdentity {
+  targetKind: "parquetFile";
   parquetVersion: string;
   createdBy: string;
   rowCount: number;
@@ -40,13 +56,165 @@ export interface FileOverview {
   compressedBytes: number;
   uncompressedBytes: number;
   footerBytes: number;
-  modifiedAt: string;
   codecSummary: string[];
   hasColumnIndex: boolean;
   hasOffsetIndex: boolean;
   hasBloomFilter: boolean;
   schema: SchemaField[];
-  warnings: string[];
+}
+
+export interface PaimonField {
+  id: number;
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  description?: string;
+  primaryKey: boolean;
+  partitionKey: boolean;
+}
+
+export interface PaimonOption {
+  key: string;
+  value: string;
+}
+
+/** One path the validated walk refused to follow, shown verbatim as evidence. */
+export interface ContainmentRejection {
+  scope: string;
+  origin: string;
+  rejectedPath: string;
+  reason: string;
+}
+
+export interface ContainmentReport {
+  status: "clean" | "rejected" | "boundExceeded";
+  validatedEntries: number;
+  validatedBytes: number;
+  truncatedRejections: boolean;
+  rejections: ContainmentRejection[];
+}
+
+/**
+ * Query availability is a property of the table, decided when it was opened.
+ * It is never a failure of one query.
+ */
+export type QueryAvailability =
+  | { status: "enabled" }
+  | { status: "disabled"; reason: string };
+
+export interface PaimonTableOverview extends InspectionTargetIdentity {
+  targetKind: "paimonTable";
+  branch: string;
+  snapshotId?: number;
+  schemaId: number;
+  snapshotVersion?: number;
+  commitKind?: string;
+  commitUser?: string;
+  commitIdentifier?: number;
+  totalRecordCount?: number;
+  deltaRecordCount?: number;
+  changelogRecordCount?: number;
+  manifestCount: number;
+  manifestEntryCount: number;
+  dataFileCount: number;
+  indexFileCount: number;
+  primaryKeys: string[];
+  partitionKeys: string[];
+  fields: PaimonField[];
+  options: PaimonOption[];
+  /** The snapshot file's own JSON text. Authoritative raw evidence. */
+  snapshotJson?: string;
+  /** The schema file's own JSON text. Authoritative raw evidence. */
+  schemaJson?: string;
+  containment: ContainmentReport;
+  query: QueryAvailability;
+}
+
+export type FileOverview = ParquetFileOverview | PaimonTableOverview;
+
+export type PaimonManifestRole = "base" | "delta" | "changelog" | "index";
+
+export type PaimonEntryAvailability =
+  | { status: "decoded" }
+  | { status: "unavailable"; reason: string };
+
+/**
+ * Manifest records are decoder output at the dependency's pinned version, not
+ * the file's own text. There is no human-meaningful raw form for Avro records,
+ * so calling this raw would misstate its provenance.
+ */
+export interface PaimonManifest {
+  reference: string;
+  fileName: string;
+  role: PaimonManifestRole;
+  declaredFileSize?: number;
+  observedFileSize: number;
+  numAddedFiles?: number;
+  numDeletedFiles?: number;
+  schemaId?: number;
+  version?: number;
+  minBucket?: number;
+  maxBucket?: number;
+  minLevel?: number;
+  maxLevel?: number;
+  entryCount: number;
+  entries: PaimonEntryAvailability;
+}
+
+export interface PaimonManifestPage {
+  offset: number;
+  limit: number;
+  total: number;
+  items: PaimonManifest[];
+}
+
+export type PaimonDataFileFormat = "parquet" | "orc" | "avro" | "unknown";
+
+/**
+ * Whether one entry's data file can be opened as a nested Parquet route. The
+ * File Reference exists only when it can, and only the validated walk mints one.
+ */
+export type PaimonDrillIn =
+  | { status: "available"; fileReference: string }
+  | { status: "notImplemented"; reason: string }
+  | { status: "rejected"; reason: string };
+
+export interface PaimonManifestEntry {
+  ordinal: number;
+  kind: string;
+  bucket: number;
+  totalBuckets: number;
+  level: number;
+  fileName: string;
+  fileFormat: PaimonDataFileFormat;
+  fileSize: number;
+  rowCount: number;
+  deleteRowCount?: number;
+  minSequenceNumber: number;
+  maxSequenceNumber: number;
+  schemaId: number;
+  creationTime?: string;
+  embeddedIndexBytes?: number;
+  externalPath?: string;
+  extraFiles?: string[];
+  firstRowId?: number;
+  valueStatsCols?: string[];
+  /** Raw `BinaryRow` bytes as hex. Not decoded partition values. */
+  partitionBinaryRow: string;
+  partitionBytes: number;
+  minKeyBytes?: number;
+  maxKeyBytes?: number;
+  drillIn: PaimonDrillIn;
+}
+
+export interface PaimonManifestEntryPage {
+  manifest: string;
+  manifestFileName: string;
+  offset: number;
+  limit: number;
+  total: number;
+  items: PaimonManifestEntry[];
+  entries: PaimonEntryAvailability;
 }
 
 export interface RowGroup {
@@ -152,7 +320,13 @@ export type ParquetPreviewScope =
 export type ParquetPreviewSemantics =
   | "logicalRows"
   | "columnValues"
-  | "pageRows";
+  | "pageRows"
+  /**
+   * The rows as one Paimon data file stores them, before merge, delete-marker
+   * application, deletion-vector masking, or schema-evolution mapping, and
+   * including Paimon system columns. Evidence about the file, not the table.
+   */
+  | "physicalFileRows";
 
 export interface ParquetRowsPreview {
   kind: "rows";
@@ -358,11 +532,27 @@ export interface PlanEvidence {
   normalizationDiagnostics?: PlanEvidenceDiagnostic[];
 }
 
+/**
+ * What a Run read. A Run Tab is decoupled from the Session that produced it, so
+ * the Run names its own Target Revision rather than borrowing one (ADR-0027).
+ */
+export type RunTargetBinding =
+  | { targetKind: "parquetFile"; sourceName: string; sourceRevision: string }
+  | {
+      targetKind: "paimonTable";
+      sourceName: string;
+      sourceRevision: string;
+      branch: string;
+      snapshotId: number;
+      schemaId: number;
+    };
+
 export interface QueryResult {
   runId: string;
   status: "completed" | "failed" | "cancelled";
   durationMs: number;
   sql: string;
+  targetBinding: RunTargetBinding | null;
   planEvidence: PlanEvidence;
   columns: ResultColumn[];
   rows: Array<Array<string | number | boolean | null>>;
@@ -371,8 +561,12 @@ export interface QueryResult {
   batches: ArrowBatchSummary[];
 }
 
-export interface InspectorData {
-  overview: FileOverview | null;
+/**
+ * The bounded Parquet level windows for one physical file. A Parquet Session
+ * owns one of these; a Paimon Session owns one for the data file it has drilled
+ * into, which is how the same level components serve both.
+ */
+export interface ParquetLevels {
   rowGroups: RowGroup[];
   rowGroupOffset: number;
   rowGroupLimit: number;
@@ -380,14 +574,40 @@ export interface InspectorData {
   columnChunks: Record<number, ColumnChunkPage>;
   /** Retains only the currently reachable bounded Page metadata window. */
   pages: Record<string, ParquetPagePage>;
+}
+
+export interface ParquetInspectorData extends ParquetLevels {
+  targetKind: "parquetFile";
+  overview: ParquetFileOverview | null;
   /** Retains only the current Route's bounded inline data window. */
   preview: InspectionPreviewState | null;
   query: QueryResult | null;
 }
 
-export interface InspectorActions {
-  pickFile(): Promise<void>;
+export interface PaimonInspectorData {
+  targetKind: "paimonTable";
+  overview: PaimonTableOverview | null;
+  manifests: PaimonManifestPage | null;
+  manifestEntries: Record<string, PaimonManifestEntryPage>;
+  /** The nested Parquet windows for the data file currently drilled into. */
+  nested: ParquetLevels | null;
+  preview: InspectionPreviewState | null;
+  query: QueryResult | null;
+}
+
+export type InspectorData = ParquetInspectorData | PaimonInspectorData;
+
+/** What every target's inspector can do, whatever its kind. */
+export interface SharedInspectorActions {
   selectSection(section: SectionKey): void;
+  loadPreview(scope: ParquetPreviewScope, offset: number): Promise<void>;
+  dismissPreview(): void;
+  updateQueryDraft(sql: string): void;
+  runQuery(sql: string): Promise<void>;
+}
+
+/** Navigation inside one physical Parquet file's levels. */
+export interface ParquetLevelActions {
   loadRowGroupPage(offset: number): Promise<void>;
   selectRowGroup(ordinal: number): Promise<void>;
   loadColumnChunkPage(rowGroup: number, offset: number): Promise<void>;
@@ -398,11 +618,28 @@ export interface InspectorActions {
     offset: number,
   ): Promise<void>;
   selectParquetPage(page: ParquetPage): void;
-  loadPreview(scope: ParquetPreviewScope, offset: number): Promise<void>;
-  dismissPreview(): void;
-  updateQueryDraft(sql: string): void;
-  runQuery(sql: string): Promise<void>;
 }
+
+export interface ParquetInspectorActions
+  extends SharedInspectorActions, ParquetLevelActions {
+  targetKind: "parquetFile";
+  pickFile(): Promise<void>;
+}
+
+export interface PaimonInspectorActions
+  extends SharedInspectorActions, ParquetLevelActions {
+  targetKind: "paimonTable";
+  loadManifestPage(offset: number): Promise<void>;
+  selectManifest(manifest: string): Promise<void>;
+  loadManifestEntryPage(manifest: string, offset: number): Promise<void>;
+  selectDataFile(manifest: string, entry: PaimonManifestEntry): Promise<void>;
+  /** Open this data file as its own standalone Parquet Target in a new tab. */
+  openDataFileAsTarget(entry: PaimonManifestEntry): Promise<void>;
+}
+
+export type InspectorActions =
+  | ParquetInspectorActions
+  | PaimonInspectorActions;
 
 export interface InspectorUiState {
   activeSection: SectionKey;
@@ -414,6 +651,7 @@ export interface InspectorUiState {
     | "row-groups"
     | "columns"
     | "pages"
+    | "manifests"
     | "preview"
     | "query"
     | null;
@@ -433,7 +671,11 @@ export interface WorkspaceRoot {
   displayPath: string;
 }
 
-export type WorkspaceEntryKind = "directory" | "parquetCandidate";
+export type WorkspaceEntryKind =
+  | "directory"
+  /** A directory that is also one Inspection Target, and still expandable. */
+  | "paimonTableCandidate"
+  | "parquetCandidate";
 
 /** Opaque, read-only discovery reference returned by a Workspace Root. */
 export interface WorkspaceEntry {
@@ -476,7 +718,7 @@ export interface WorkspaceEntryCollectionBinding {
 }
 
 export interface WorkspaceEntryBinding extends WorkspaceEntry {
-  /** Direct children for directories; Parquet candidates have no children. */
+  /** Direct children for any directory, including a Paimon table's own. */
   children: WorkspaceEntryCollectionBinding | null;
 }
 
@@ -493,7 +735,7 @@ export interface WorkspaceEntryActivationOptions {
   openToSide?: boolean;
 }
 
-export type FileRoute =
+export type ParquetFileRoute =
   | { page: "overview" }
   | { page: "schema" }
   | { page: "schema-field"; fieldId: string }
@@ -506,6 +748,30 @@ export type FileRoute =
       column: number;
       parquetPage: number;
     };
+
+/**
+ * The native snapshot to manifest to data-file chain. Partition and bucket are
+ * attributes of an entry, not levels of the route.
+ */
+export type PaimonTableRoute =
+  | { page: "overview" }
+  | { page: "snapshot" }
+  | { page: "schema" }
+  | { page: "manifests" }
+  | { page: "manifest"; manifest: string }
+  | {
+      page: "data-file";
+      manifest: string;
+      entry: number;
+      /** Present only when the validated walk authorized reading this file. */
+      fileReference: string | null;
+      /** Drilling deeper nests the Parquet route rather than restating it. */
+      within: ParquetFileRoute | null;
+    };
+
+export type FileRoute =
+  | { kind: "parquetFile"; page: ParquetFileRoute }
+  | { kind: "paimonTable"; page: PaimonTableRoute };
 
 export type RunRoutePage = "summary" | "plans" | "results" | "arrow";
 
@@ -573,6 +839,8 @@ export type WorkspaceSplitNode =
 
 export interface InspectorWorkspaceActions {
   openFile(): Promise<void>;
+  /** The picker entry point; the Explorer's is `activateWorkspaceEntry`. */
+  openPaimonTable(): Promise<void>;
   pickWorkspaceRoot(): Promise<void>;
   loadWorkspaceEntries(
     rootId: string,
@@ -601,7 +869,7 @@ export interface InspectorWorkspaceActions {
 
 export interface WorkbenchProps {
   browserPreview?: boolean;
-  workspaceRoots: WorkspaceRootBinding[];
+  workspaceRoot: WorkspaceRootBinding | null;
   panes: WorkspacePaneBinding[];
   layout: WorkspaceSplitNode;
   activePaneId: PaneId;

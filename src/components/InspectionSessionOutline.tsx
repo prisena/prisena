@@ -3,9 +3,19 @@ import type {
   ColumnChunk,
   InspectionRoute,
   InspectionSessionBinding,
+  PaimonTableRoute,
+  ParquetFileRoute,
   ParquetPage,
   SchemaField,
 } from "../types";
+import {
+  addressedParquetPage,
+  inspectionRouteKey,
+  paimonRoute,
+  parquetRoute,
+  parquetRoutePage,
+} from "../workbench/inspectionRoute";
+import { parquetPageCollectionKey } from "../workbench/previewScope";
 import { findSchemaTrace } from "../workbench/schemaTrace";
 
 export interface InspectionSessionOutlineLabels {
@@ -22,6 +32,9 @@ export interface InspectionSessionOutlineLabels {
   rowGroup(ordinal: number): string;
   columnChunk(ordinal: number): string;
   page(ordinal: number, kind?: ParquetPage["kind"]): string;
+  snapshot: string;
+  manifests: string;
+  dataFile: string;
 }
 
 export interface InspectionSessionOutlineProps {
@@ -46,6 +59,7 @@ export function InspectionSessionOutline({
   className,
 }: InspectionSessionOutlineProps) {
   const route = session.route;
+  const filePage = route.root === "file" ? parquetRoutePage(route.file) : null;
   const schemaTrace = currentSchemaTrace(session);
   const rowGroup = currentRowGroup(route);
   const column = currentColumnChunk(session);
@@ -66,12 +80,20 @@ export function InspectionSessionOutline({
       }}
     >
       <ul className="inspection-session-outline__list">
-        {session.tab.kind === "file" && (
+        {session.tab.kind === "file" && session.data.targetKind === "paimonTable" && (
+          <PaimonOutlineBranch
+            session={session}
+            labels={labels}
+            route={route}
+            onNavigate={onNavigate}
+          />
+        )}
+        {session.tab.kind === "file" && session.data.targetKind === "parquetFile" && (
           <>
             <li className="inspection-session-outline__branch">
               <RouteButton
                 currentRoute={route}
-                route={{ root: "file", file: { page: "overview" } }}
+                route={{ root: "file", file: parquetRoute({ page: "overview" }) }}
                 label={labels.fileOverview}
                 onNavigate={onNavigate}
               />
@@ -79,7 +101,7 @@ export function InspectionSessionOutline({
                 <li className="inspection-session-outline__branch">
                   <RouteButton
                     currentRoute={route}
-                    route={{ root: "file", file: { page: "schema" } }}
+                    route={{ root: "file", file: parquetRoute({ page: "schema" }) }}
                     label={labels.schema}
                     onNavigate={onNavigate}
                   />
@@ -90,7 +112,7 @@ export function InspectionSessionOutline({
                 <li className="inspection-session-outline__branch">
                   <RouteButton
                     currentRoute={route}
-                    route={{ root: "file", file: { page: "row-groups" } }}
+                    route={{ root: "file", file: parquetRoute({ page: "row-groups" }) }}
                     label={labels.rowGroups}
                     onNavigate={onNavigate}
                   />
@@ -101,15 +123,15 @@ export function InspectionSessionOutline({
                           currentRoute={route}
                           route={{
                             root: "file",
-                            file: { page: "row-group", rowGroup },
+                            file: parquetRoute({ page: "row-group", rowGroup }),
                           }}
                           label={labels.rowGroup(rowGroup)}
                           onNavigate={onNavigate}
                         />
-                        {route.root === "file"
+                        {filePage
                           && (
-                            route.file.page === "column-chunk"
-                            || route.file.page === "page"
+                            filePage.page === "column-chunk"
+                            || filePage.page === "page"
                           ) ? (
                             <ul className="inspection-session-outline__list">
                               <li className="inspection-session-outline__branch">
@@ -117,32 +139,32 @@ export function InspectionSessionOutline({
                                   currentRoute={route}
                                   route={{
                                     root: "file",
-                                    file: {
+                                    file: parquetRoute({
                                       page: "column-chunk",
                                       rowGroup,
-                                      column: route.file.column,
-                                    },
+                                      column: filePage.column,
+                                    }),
                                   }}
                                   label={column?.path
-                                    ?? labels.columnChunk(route.file.column)}
+                                    ?? labels.columnChunk(filePage.column)}
                                   onNavigate={onNavigate}
                                 />
-                                {route.file.page === "page" ? (
+                                {filePage.page === "page" ? (
                                   <ul className="inspection-session-outline__list">
                                     <li>
                                       <RouteButton
                                         currentRoute={route}
                                         route={{
                                           root: "file",
-                                          file: {
+                                          file: parquetRoute({
                                             page: "page",
                                             rowGroup,
-                                            column: route.file.column,
-                                            parquetPage: route.file.parquetPage,
-                                          },
+                                            column: filePage.column,
+                                            parquetPage: filePage.parquetPage,
+                                          }),
                                         }}
                                         label={labels.page(
-                                          route.file.parquetPage,
+                                          filePage.parquetPage,
                                           parquetPage?.kind,
                                         )}
                                         onNavigate={onNavigate}
@@ -159,15 +181,17 @@ export function InspectionSessionOutline({
                 </li>
               </ul>
             </li>
-            <li>
-              <RouteButton
-                currentRoute={route}
-                route={{ root: "query" }}
-                label={labels.query}
-                onNavigate={onNavigate}
-              />
-            </li>
           </>
+        )}
+        {session.tab.kind === "file" && (
+          <li>
+            <RouteButton
+              currentRoute={route}
+              route={{ root: "query" }}
+              label={labels.query}
+              onNavigate={onNavigate}
+            />
+          </li>
         )}
         {session.tab.kind === "run" && (
           <li className="inspection-session-outline__branch">
@@ -249,7 +273,7 @@ function renderSchemaTrace(
   if (!field) return null;
   const route: InspectionRoute = {
     root: "file",
-    file: { page: "schema-field", fieldId: field.id },
+    file: parquetRoute({ page: "schema-field", fieldId: field.id }),
   };
   return (
     <ul className="inspection-session-outline__list">
@@ -266,19 +290,251 @@ function renderSchemaTrace(
   );
 }
 
+/**
+ * The Parquet levels of the data file the Route has reached, grafted into the
+ * table's own outline. Each route keeps naming the manifest and entry it came
+ * from, so navigating deeper stays a claim about this table's file rather than
+ * quietly becoming one about a standalone file.
+ */
+function NestedParquetOutline({
+  session,
+  labels,
+  route,
+  dataFile,
+  onNavigate,
+}: {
+  session: InspectionSessionBinding;
+  labels: InspectionSessionOutlineLabels;
+  route: InspectionRoute;
+  dataFile: Extract<PaimonTableRoute, { page: "data-file" }>;
+  onNavigate(route: InspectionRoute): void;
+}) {
+  if (session.data.targetKind !== "paimonTable") return null;
+  const nested = session.data.nested;
+  if (!nested || dataFile.fileReference === null) return null;
+  const within = dataFile.within;
+  const level = (page: ParquetFileRoute): InspectionRoute => ({
+    root: "file",
+    file: paimonRoute({ ...dataFile, within: page }),
+  });
+  const rowGroup = within
+    && (
+      within.page === "row-group"
+      || within.page === "column-chunk"
+      || within.page === "page"
+    )
+    ? within.rowGroup
+    : null;
+  const columnOrdinal = within
+    && (within.page === "column-chunk" || within.page === "page")
+    ? within.column
+    : null;
+  const column = columnOrdinal !== null
+    ? nested.columnChunks[rowGroup ?? -1]?.items.find(
+        (item) => item.ordinal === columnOrdinal,
+      )
+    : undefined;
+  const parquetPage = within?.page === "page"
+    ? nested.pages[parquetPageCollectionKey(within.rowGroup, within.column)]
+      ?.items.find(
+        (item) => item.ordinal === within.parquetPage,
+      )
+    : undefined;
+
+  return (
+    <ul className="inspection-session-outline__list">
+      <li className="inspection-session-outline__branch">
+        <RouteButton
+          currentRoute={route}
+          route={level({ page: "row-groups" })}
+          label={labels.rowGroups}
+          onNavigate={onNavigate}
+        />
+        {rowGroup !== null && (
+          <ul className="inspection-session-outline__list">
+            <li className="inspection-session-outline__branch">
+              <RouteButton
+                currentRoute={route}
+                route={level({ page: "row-group", rowGroup })}
+                label={labels.rowGroup(rowGroup)}
+                onNavigate={onNavigate}
+              />
+              {columnOrdinal !== null && (
+                <ul className="inspection-session-outline__list">
+                  <li className="inspection-session-outline__branch">
+                    <RouteButton
+                      currentRoute={route}
+                      route={level({
+                        page: "column-chunk",
+                        rowGroup,
+                        column: columnOrdinal,
+                      })}
+                      label={column?.path ?? labels.columnChunk(columnOrdinal)}
+                      onNavigate={onNavigate}
+                    />
+                    {within?.page === "page" && (
+                      <ul className="inspection-session-outline__list">
+                        <li>
+                          <RouteButton
+                            currentRoute={route}
+                            route={level(within)}
+                            label={labels.page(
+                              within.parquetPage,
+                              parquetPage?.kind,
+                            )}
+                            onNavigate={onNavigate}
+                          />
+                        </li>
+                      </ul>
+                    )}
+                  </li>
+                </ul>
+              )}
+            </li>
+          </ul>
+        )}
+      </li>
+    </ul>
+  );
+}
+
+/**
+ * The Paimon-native outline. It shows the levels the bound snapshot actually
+ * has, and only descends to a manifest or data file the Route has reached,
+ * because the outline reports where navigation can go rather than listing every
+ * object the table contains.
+ */
+function PaimonOutlineBranch({
+  session,
+  labels,
+  route,
+  onNavigate,
+}: {
+  session: InspectionSessionBinding;
+  labels: InspectionSessionOutlineLabels;
+  route: InspectionRoute;
+  onNavigate(route: InspectionRoute): void;
+}) {
+  if (session.data.targetKind !== "paimonTable") return null;
+  const data = session.data;
+  const page: PaimonTableRoute | null = route.root === "file"
+    && route.file.kind === "paimonTable"
+    ? route.file.page
+    : null;
+  const hasSnapshot = data.overview?.snapshotId !== undefined;
+  const manifest = page && (page.page === "manifest" || page.page === "data-file")
+    ? page.manifest
+    : null;
+  const manifestLabel = manifest
+    ? data.manifests?.items.find((item) => item.reference === manifest)?.fileName
+      ?? manifest
+    : null;
+  const entryLabel = page?.page === "data-file"
+    ? data.manifestEntries[page.manifest]?.items.find(
+        (item) => item.ordinal === page.entry,
+      )?.fileName ?? labels.dataFile
+    : null;
+
+  return (
+    <li className="inspection-session-outline__branch">
+      <RouteButton
+        currentRoute={route}
+        route={{ root: "file", file: paimonRoute({ page: "overview" }) }}
+        label={labels.fileOverview}
+        onNavigate={onNavigate}
+      />
+      <ul className="inspection-session-outline__list">
+        {hasSnapshot && (
+          <li className="inspection-session-outline__branch">
+            <RouteButton
+              currentRoute={route}
+              route={{ root: "file", file: paimonRoute({ page: "snapshot" }) }}
+              label={labels.snapshot}
+              onNavigate={onNavigate}
+            />
+          </li>
+        )}
+        <li className="inspection-session-outline__branch">
+          <RouteButton
+            currentRoute={route}
+            route={{ root: "file", file: paimonRoute({ page: "schema" }) }}
+            label={labels.schema}
+            onNavigate={onNavigate}
+          />
+        </li>
+        {hasSnapshot && (
+          <li className="inspection-session-outline__branch">
+            <RouteButton
+              currentRoute={route}
+              route={{ root: "file", file: paimonRoute({ page: "manifests" }) }}
+              label={labels.manifests}
+              onNavigate={onNavigate}
+            />
+            {manifest && manifestLabel && (
+              <ul className="inspection-session-outline__list">
+                <li className="inspection-session-outline__branch">
+                  <RouteButton
+                    currentRoute={route}
+                    route={{
+                      root: "file",
+                      file: paimonRoute({ page: "manifest", manifest }),
+                    }}
+                    label={manifestLabel}
+                    onNavigate={onNavigate}
+                  />
+                  {page?.page === "data-file" && entryLabel && (
+                    <ul className="inspection-session-outline__list">
+                      <li className="inspection-session-outline__branch">
+                        <RouteButton
+                          currentRoute={route}
+                          route={{
+                            root: "file",
+                            file: paimonRoute({ ...page, within: null }),
+                          }}
+                          label={entryLabel}
+                          onNavigate={onNavigate}
+                        />
+                        <NestedParquetOutline
+                          session={session}
+                          labels={labels}
+                          route={route}
+                          dataFile={page}
+                          onNavigate={onNavigate}
+                        />
+                      </li>
+                    </ul>
+                  )}
+                </li>
+              </ul>
+            )}
+          </li>
+        )}
+      </ul>
+    </li>
+  );
+}
+
 function currentSchemaTrace(session: InspectionSessionBinding): SchemaField[] {
   const route = session.route;
-  if (route.root !== "file" || route.file.page !== "schema-field") return [];
-  return findSchemaTrace(session.data.overview?.schema ?? [], route.file.fieldId)
+  if (route.root !== "file" || session.data.targetKind !== "parquetFile") {
+    return [];
+  }
+  const filePage = parquetRoutePage(route.file);
+  if (!filePage || filePage.page !== "schema-field") return [];
+  return findSchemaTrace(session.data.overview?.schema ?? [], filePage.fieldId)
     ?? [];
 }
 
 function currentRowGroup(route: InspectionRoute): number | null {
   if (route.root !== "file") return null;
-  return route.file.page === "row-group"
-    || route.file.page === "column-chunk"
-    || route.file.page === "page"
-    ? route.file.rowGroup
+  const filePage = parquetRoutePage(route.file);
+  return filePage
+    && (
+      filePage.page === "row-group"
+      || filePage.page === "column-chunk"
+      || filePage.page === "page"
+    )
+    ? filePage.rowGroup
     : null;
 }
 
@@ -286,16 +542,16 @@ function currentColumnChunk(
   session: InspectionSessionBinding,
 ): ColumnChunk | null {
   const route = session.route;
+  if (route.root !== "file" || session.data.targetKind !== "parquetFile") {
+    return null;
+  }
+  const filePage = parquetRoutePage(route.file);
   if (
-    route.root !== "file"
-    || (
-      route.file.page !== "column-chunk"
-      && route.file.page !== "page"
-    )
+    !filePage
+    || (filePage.page !== "column-chunk" && filePage.page !== "page")
   ) return null;
-  const fileRoute = route.file;
-  return session.data.columnChunks[fileRoute.rowGroup]?.items.find(
-    (chunk) => chunk.ordinal === fileRoute.column,
+  return session.data.columnChunks[filePage.rowGroup]?.items.find(
+    (chunk) => chunk.ordinal === filePage.column,
   ) ?? null;
 }
 
@@ -303,14 +559,17 @@ function currentParquetPage(
   session: InspectionSessionBinding,
 ): ParquetPage | null {
   const route = session.route;
-  if (route.root !== "file" || route.file.page !== "page") return null;
-  const fileRoute = route.file;
+  if (route.root !== "file" || session.data.targetKind !== "parquetFile") {
+    return null;
+  }
+  const filePage = parquetRoutePage(route.file);
+  if (!filePage || filePage.page !== "page") return null;
   const collection = Object.values(session.data.pages).find(
-    (page) => page.rowGroup === fileRoute.rowGroup
-      && page.column === fileRoute.column,
+    (page) => page.rowGroup === filePage.rowGroup
+      && page.column === filePage.column,
   );
   return collection?.items.find(
-    (page) => page.ordinal === fileRoute.parquetPage,
+    (page) => page.ordinal === filePage.parquetPage,
   ) ?? null;
 }
 
@@ -321,24 +580,31 @@ function sameRoute(left: InspectionRoute, right: InspectionRoute): boolean {
     return left.page === right.page;
   }
   if (left.root !== "file" || right.root !== "file") return false;
-  if (left.file.page !== right.file.page) return false;
-  if (left.file.page === "schema-field" && right.file.page === "schema-field") {
-    return left.file.fieldId === right.file.fieldId;
+  if (left.file.kind !== right.file.kind) return false;
+  // Route identity already answers this exactly, for both kinds, and is what
+  // every other consumer compares on.
+  return inspectionRouteKey(left) === inspectionRouteKey(right);
+}
+
+function sameParquetPage(
+  left: ParquetFileRoute,
+  right: ParquetFileRoute,
+): boolean {
+  if (left.page !== right.page) return false;
+  if (left.page === "schema-field" && right.page === "schema-field") {
+    return left.fieldId === right.fieldId;
   }
-  if (left.file.page === "row-group" && right.file.page === "row-group") {
-    return left.file.rowGroup === right.file.rowGroup;
+  if (left.page === "row-group" && right.page === "row-group") {
+    return left.rowGroup === right.rowGroup;
   }
-  if (
-    left.file.page === "column-chunk"
-    && right.file.page === "column-chunk"
-  ) {
-    return left.file.rowGroup === right.file.rowGroup
-      && left.file.column === right.file.column;
+  if (left.page === "column-chunk" && right.page === "column-chunk") {
+    return left.rowGroup === right.rowGroup
+      && left.column === right.column;
   }
-  if (left.file.page === "page" && right.file.page === "page") {
-    return left.file.rowGroup === right.file.rowGroup
-      && left.file.column === right.file.column
-      && left.file.parquetPage === right.file.parquetPage;
+  if (left.page === "page" && right.page === "page") {
+    return left.rowGroup === right.rowGroup
+      && left.column === right.column
+      && left.parquetPage === right.parquetPage;
   }
   return true;
 }

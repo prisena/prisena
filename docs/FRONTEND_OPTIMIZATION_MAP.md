@@ -39,6 +39,6 @@ deferral; an undocumented partial implementation does not count.
 ## Closure record
 
 All twelve slices are closed in code or by an explicit accepted decision. The
-automated frontend gate passes with 176 tests and 1,073 assertions. Browser Mock
+automated frontend gate passes with 246 tests and 1,302 assertions. Browser Mock
 visual acceptance remains a separate manual workflow and native File/Run Tab
 acceptance remains pending; neither is inferred from the automated gate.
