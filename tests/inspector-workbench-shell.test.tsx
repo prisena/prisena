@@ -102,6 +102,39 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('role="tablist"');
     expect(markup).not.toContain('role="tab"');
     expect(markup).not.toContain('role="tabpanel"');
+    expect(markup).toContain('aria-label="Activity Bar"');
+    expect(markup).toContain('aria-label="Toggle the Explorer sidebar"');
+    expect(markup).toContain('aria-label="Status Bar"');
+    expect(markup).toContain("No source selected");
+    expect(markup).not.toContain("Running query…");
+  });
+
+  test("renders the Shell rails around an active Session", () => {
+    const current = session("session-shell", {
+      root: "file",
+      file: parquetRoute({ page: "overview" }),
+    });
+    const paneBinding: WorkspacePaneBinding = {
+      id: "pane-1",
+      tabs: [current.tab],
+      activeTabId: current.tab.tabId,
+      activeSession: current,
+    };
+    const markup = renderWorkbench(
+      [paneBinding],
+      { kind: "pane", paneId: paneBinding.id },
+      paneBinding.id,
+      current.tab.sessionId,
+      null,
+      true,
+    );
+
+    expect(markup).toContain('aria-pressed="true"');
+    expect(markup).toContain('role="separator"');
+    expect(markup).toContain('aria-label="Resize the Explorer sidebar"');
+    expect(markup).toContain("Running query…");
+    expect(markup).toContain(">guarded<");
+    expect(markup).toContain("Browser mock");
   });
 
   test("gives a Paimon table row its own activation and disclosure controls", () => {
@@ -1031,6 +1064,7 @@ function renderWorkbench(
   activePaneId = panes[0]?.id ?? "pane-1",
   runningSessionId: string | null = null,
   workspaceRoot: WorkspaceRootBinding | null = null,
+  browserPreview = false,
 ) {
   return renderToStaticMarkup(
     <I18nProvider locale="en">
@@ -1044,6 +1078,7 @@ function renderWorkbench(
           runningSessionId={runningSessionId}
           error={null}
           errorCategory={null}
+          browserPreview={browserPreview}
           workspaceActions={workspaceActions}
         />
       </ThemeProvider>

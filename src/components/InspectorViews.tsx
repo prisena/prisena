@@ -24,7 +24,6 @@ import type {
   SchemaField,
   SectionKey,
 } from "../types";
-import { AppearanceMenu } from "./AppearanceMenu";
 import { EvidenceCellValue } from "./EvidenceCellValue";
 import { Panel } from "./Panel";
 import { Pager } from "./Pager";
@@ -71,23 +70,7 @@ const sections: Array<{ key: SectionKey; shortKey: MessageKey }> = [
   { key: "arrow", shortKey: "nav.arrow" },
 ];
 
-export function AppChrome({
-  overview,
-  busy,
-  browserPreview = false,
-  disabled = busy,
-  onOpen,
-  onOpenPaimonTable,
-  compact = false,
-}: {
-  overview: FileOverview | null;
-  busy: boolean;
-  browserPreview?: boolean;
-  disabled?: boolean;
-  onOpen(): void;
-  onOpenPaimonTable(): void;
-  compact?: boolean;
-}) {
+export function AppChrome({ compact = false }: { compact?: boolean }) {
   const { t } = useI18n();
   return (
     <header
@@ -102,21 +85,31 @@ export function AppChrome({
           <span className="prototype-label">{t("app.prototypeLabel")}</span>
         </div>
       </div>
-      <div className="app-chrome__source">
-        <span className="source-dot" />
-        <span className="truncate">
-          {overview?.sourceName ?? t("app.noSourceSelected")}
-        </span>
-        {overview && <Tag tone="neutral">{t("app.guarded")}</Tag>}
-        {browserPreview && (
-          <span title={t("app.browserPreviewHelp")}>
-            <Tag tone="warning">{t("app.browserPreview")}</Tag>
-          </span>
-        )}
-      </div>
-      <div className="app-chrome__actions">
-        <AppearanceMenu />
-        <div className={`open-source-menu ${disabled ? "is-disabled" : ""}`}>
+    </header>
+  );
+}
+
+/**
+ * The Open-a-source menu, unchanged in markup and menu semantics since it
+ * moved from the AppChrome strip into the Activity Bar; `iconOnly` renders
+ * the rail trigger while the aria label keeps naming the full action.
+ */
+export function OpenSourceMenu({
+  busy,
+  disabled = busy,
+  iconOnly = false,
+  onOpen,
+  onOpenPaimonTable,
+}: {
+  busy: boolean;
+  disabled?: boolean;
+  iconOnly?: boolean;
+  onOpen(): void;
+  onOpenPaimonTable(): void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className={`open-source-menu ${disabled ? "is-disabled" : ""}`}>
           <DropdownMenu
             label={t("app.openSourceMenu")}
             contentClassName="open-source-popover"
@@ -128,8 +121,8 @@ export function AppChrome({
                 disabled={disabled}
               >
                 {busy ? <Spinner /> : <FolderGlyph />}
-                {compact ? t("app.open") : t("app.openSource")}
-                <MenuChevronGlyph />
+                {!iconOnly && t("app.openSource")}
+                {!iconOnly && <MenuChevronGlyph />}
               </button>
             )}
           >
@@ -175,9 +168,7 @@ export function AppChrome({
               <span className="open-source-popover__state">{t("app.planned")}</span>
             </DropdownMenuItem>
           </DropdownMenu>
-        </div>
-      </div>
-    </header>
+    </div>
   );
 }
 

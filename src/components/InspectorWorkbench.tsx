@@ -54,6 +54,14 @@ import {
 import { SessionRoute } from "./workbench/SessionRoute";
 import { ErrorBanner } from "./workbench/ErrorBanner";
 import { WorkspaceDivider } from "./workbench/WorkspaceDivider";
+import { ActivityBar } from "./workbench/ActivityBar";
+import { StatusBar } from "./workbench/StatusBar";
+
+/** Explorer sidebar geometry; the Shell owns these bounds explicitly. */
+const EXPLORER_MIN_WIDTH = 170;
+const EXPLORER_MAX_WIDTH = 560;
+const EXPLORER_DEFAULT_WIDTH = 300;
+const EXPLORER_KEYBOARD_STEP = 16;
 
 interface WorkspaceEntryDragProjection {
   entry: WorkspaceEntryDragPayload | null;
@@ -134,6 +142,14 @@ function InspectorWorkbenchLayout({
     WorkspaceEntryDragPayload | null
   >(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  // Sidebar visibility and width are Shell presentation state, not Workspace
+  // domain state; the reducer never learns about them.
+  const [explorerVisible, setExplorerVisible] = useState(true);
+  const [explorerWidth, setExplorerWidth] = useState(EXPLORER_DEFAULT_WIDTH);
+  const toggleExplorer = useCallback(
+    () => setExplorerVisible((visible) => !visible),
+    [],
+  );
   // Every open Tab's source, and separately the Tab that is active in each
   // Pane — a source can be open without being focused, and the Explorer draws
   // those two facts differently rather than collapsing them into one.
@@ -177,29 +193,45 @@ function InspectorWorkbenchLayout({
 
   return (
     <div className="inspector-workbench">
-      <AppChrome
-        overview={activeSession?.data.overview ?? null}
-        busy={opening}
-        browserPreview={browserPreview}
-        disabled={sourceOpenBlocked}
-        onOpen={openFile}
-        onOpenPaimonTable={() => void workspaceActions.openPaimonTable()}
-      />
+      <AppChrome />
       <WorkspaceEntryDragContext.Provider value={dragProjection}>
-        <main className="workspace-shell">
-          <WorkspaceExplorer
-            root={workspaceRoot}
-            activePaneId={activePaneId}
-            opening={sourceOpenBlocked}
-            openSourcePaths={openSourcePaths}
-            activeSourcePaths={activeSourcePaths}
-            onAddRoot={workspaceActions.pickWorkspaceRoot}
-            onLoadEntries={workspaceActions.loadWorkspaceEntries}
-            onActivateEntry={workspaceActions.activateWorkspaceEntry}
-            onRemoveRoot={workspaceActions.removeWorkspaceRoot}
-            onEntryDragStart={dragProjection.start}
-            onEntryDragEnd={dragProjection.finish}
+        <main
+          className={`workspace-shell ${
+            explorerVisible ? "" : "is-explorer-hidden"
+          }`}
+        >
+          <ActivityBar
+            explorerVisible={explorerVisible}
+            onToggleExplorer={toggleExplorer}
+            busy={opening}
+            disabled={sourceOpenBlocked}
+            onOpen={openFile}
+            onOpenPaimonTable={() => void workspaceActions.openPaimonTable()}
           />
+          {explorerVisible && (
+            <div
+              className="explorer-host"
+              style={{ width: `${explorerWidth}px` }}
+            >
+              <WorkspaceExplorer
+                root={workspaceRoot}
+                activePaneId={activePaneId}
+                opening={sourceOpenBlocked}
+                openSourcePaths={openSourcePaths}
+                activeSourcePaths={activeSourcePaths}
+                onAddRoot={workspaceActions.pickWorkspaceRoot}
+                onLoadEntries={workspaceActions.loadWorkspaceEntries}
+                onActivateEntry={workspaceActions.activateWorkspaceEntry}
+                onRemoveRoot={workspaceActions.removeWorkspaceRoot}
+                onEntryDragStart={dragProjection.start}
+                onEntryDragEnd={dragProjection.finish}
+              />
+              <ExplorerResizeHandle
+                width={explorerWidth}
+                onResize={setExplorerWidth}
+              />
+            </div>
+          )}
           <WorkspaceTabDnd
             onActivate={workspaceActions.activateTab}
             onMove={workspaceActions.moveTab}
@@ -285,7 +317,66 @@ function InspectorWorkbenchLayout({
             )
           : undefined}
       />
+      <StatusBar
+        overview={activeSession?.data.overview ?? null}
+        queryRunning={runningSessionId !== null}
+        browserPreview={browserPreview ?? false}
+      />
     </div>
+  );
+}
+
+function ExplorerResizeHandle({
+  width,
+  onResize,
+}: {
+  width: number;
+  onResize(next: number): void;
+}) {
+  const { t } = useI18n();
+  const clamp = (value: number) =>
+    Math.min(EXPLORER_MAX_WIDTH, Math.max(EXPLORER_MIN_WIDTH, value));
+  return (
+    <div
+      className="explorer-resize-handle"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t("shell.resizeExplorer")}
+      aria-valuemin={EXPLORER_MIN_WIDTH}
+      aria-valuemax={EXPLORER_MAX_WIDTH}
+      aria-valuenow={Math.round(width)}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        const startX = event.clientX;
+        const startWidth = width;
+        const handle = event.currentTarget;
+        handle.setPointerCapture(event.pointerId);
+        const onMove = (move: PointerEvent) =>
+          onResize(clamp(startWidth + (move.clientX - startX)));
+        const onUp = () => {
+          handle.removeEventListener("pointermove", onMove);
+          handle.removeEventListener("pointerup", onUp);
+        };
+        handle.addEventListener("pointermove", onMove);
+        handle.addEventListener("pointerup", onUp);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          onResize(clamp(width - EXPLORER_KEYBOARD_STEP));
+        } else if (event.key === "ArrowRight") {
+          event.preventDefault();
+          onResize(clamp(width + EXPLORER_KEYBOARD_STEP));
+        } else if (event.key === "Home") {
+          event.preventDefault();
+          onResize(EXPLORER_MIN_WIDTH);
+        } else if (event.key === "End") {
+          event.preventDefault();
+          onResize(EXPLORER_MAX_WIDTH);
+        }
+      }}
+    />
   );
 }
 
