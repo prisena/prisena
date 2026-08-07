@@ -159,6 +159,7 @@ export const en = {
   "source.emptyTitle": "Open a local Parquet file",
   "source.emptyDescription": "The browser preview uses mock evidence. The Tauri build inspects the selected file locally.",
   "source.chooseParquet": "Choose Parquet…",
+  "source.choosePaimonTable": "Choose Paimon table…",
   "source.revision": "SOURCE REVISION",
   "source.metadataReady": "Metadata ready",
 

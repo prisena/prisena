@@ -85,8 +85,7 @@ export function AppChrome({
   browserPreview?: boolean;
   disabled?: boolean;
   onOpen(): void;
-  /** Absent in the browser preview, which has no table-directory fixture. */
-  onOpenPaimonTable?(): void;
+  onOpenPaimonTable(): void;
   compact?: boolean;
 }) {
   const { t } = useI18n();
@@ -152,7 +151,7 @@ export function AppChrome({
               </span>
             </DropdownMenuItem>
             <DropdownMenuItem
-              disabled={disabled || !onOpenPaimonTable}
+              disabled={disabled}
               onSelect={onOpenPaimonTable}
             >
               <span className="open-source-popover__format-icon" aria-hidden="true">◧</span>

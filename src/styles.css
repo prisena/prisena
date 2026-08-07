@@ -1635,6 +1635,8 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .workspace-explorer-entry.is-table { grid-template-columns: 15px minmax(0, 1fr) auto; padding-left: 3px; }
 .workspace-explorer-entry.is-table > svg { width: 13px; height: 13px; color: var(--level-manifest); }
 .workspace-explorer-entry.is-table > span:first-of-type { min-width: 0; overflow: hidden; font-size: 10px; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-empty-column__actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; justify-content: center; }
+.workspace-empty-column__actions .ghost-button { height: 32px; }
 .workspace-explorer-table__badge { flex: 0 0 auto; padding: 1px 5px; color: var(--level-manifest); background: color-mix(in srgb, var(--level-manifest) 15%, transparent); border-radius: 999px; font-size: 8px; font-weight: 720; letter-spacing: .06em; text-transform: uppercase; }
 .workspace-explorer-file__actions { position: absolute; top: 2px; right: 5px; display: flex; align-items: center; padding-left: 5px; background: linear-gradient(90deg, transparent, var(--surface-hover) 18%); opacity: 0; pointer-events: none; }
 .workspace-explorer-file:hover .workspace-explorer-file__actions,

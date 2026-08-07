@@ -3,11 +3,16 @@ import type {
   ColumnChunk,
   InspectionRoute,
   InspectionSessionBinding,
+  PaimonTableRoute,
   ParquetFileRoute,
   ParquetPage,
   SchemaField,
 } from "../types";
-import { parquetRoute, parquetRoutePage } from "../workbench/inspectionRoute";
+import {
+  paimonRoute,
+  parquetRoute,
+  parquetRoutePage,
+} from "../workbench/inspectionRoute";
 import { findSchemaTrace } from "../workbench/schemaTrace";
 
 export interface InspectionSessionOutlineLabels {
@@ -24,6 +29,9 @@ export interface InspectionSessionOutlineLabels {
   rowGroup(ordinal: number): string;
   columnChunk(ordinal: number): string;
   page(ordinal: number, kind?: ParquetPage["kind"]): string;
+  snapshot: string;
+  manifests: string;
+  dataFile: string;
 }
 
 export interface InspectionSessionOutlineProps {
@@ -69,6 +77,14 @@ export function InspectionSessionOutline({
       }}
     >
       <ul className="inspection-session-outline__list">
+        {session.tab.kind === "file" && session.data.targetKind === "paimonTable" && (
+          <PaimonOutlineBranch
+            session={session}
+            labels={labels}
+            route={route}
+            onNavigate={onNavigate}
+          />
+        )}
         {session.tab.kind === "file" && session.data.targetKind === "parquetFile" && (
           <>
             <li className="inspection-session-outline__branch">
@@ -266,6 +282,115 @@ function renderSchemaTrace(
         {renderSchemaTrace(trace, index + 1, currentRoute, onNavigate)}
       </li>
     </ul>
+  );
+}
+
+/**
+ * The Paimon-native outline. It shows the levels the bound snapshot actually
+ * has, and only descends to a manifest or data file the Route has reached,
+ * because the outline reports where navigation can go rather than listing every
+ * object the table contains.
+ */
+function PaimonOutlineBranch({
+  session,
+  labels,
+  route,
+  onNavigate,
+}: {
+  session: InspectionSessionBinding;
+  labels: InspectionSessionOutlineLabels;
+  route: InspectionRoute;
+  onNavigate(route: InspectionRoute): void;
+}) {
+  if (session.data.targetKind !== "paimonTable") return null;
+  const data = session.data;
+  const page: PaimonTableRoute | null = route.root === "file"
+    && route.file.kind === "paimonTable"
+    ? route.file.page
+    : null;
+  const hasSnapshot = data.overview?.snapshotId !== undefined;
+  const manifest = page && (page.page === "manifest" || page.page === "data-file")
+    ? page.manifest
+    : null;
+  const manifestLabel = manifest
+    ? data.manifests?.items.find((item) => item.reference === manifest)?.fileName
+      ?? manifest
+    : null;
+  const entryLabel = page?.page === "data-file"
+    ? data.manifestEntries[page.manifest]?.items.find(
+        (item) => item.ordinal === page.entry,
+      )?.fileName ?? labels.dataFile
+    : null;
+
+  return (
+    <li className="inspection-session-outline__branch">
+      <RouteButton
+        currentRoute={route}
+        route={{ root: "file", file: paimonRoute({ page: "overview" }) }}
+        label={labels.fileOverview}
+        onNavigate={onNavigate}
+      />
+      <ul className="inspection-session-outline__list">
+        {hasSnapshot && (
+          <li className="inspection-session-outline__branch">
+            <RouteButton
+              currentRoute={route}
+              route={{ root: "file", file: paimonRoute({ page: "snapshot" }) }}
+              label={labels.snapshot}
+              onNavigate={onNavigate}
+            />
+          </li>
+        )}
+        <li className="inspection-session-outline__branch">
+          <RouteButton
+            currentRoute={route}
+            route={{ root: "file", file: paimonRoute({ page: "schema" }) }}
+            label={labels.schema}
+            onNavigate={onNavigate}
+          />
+        </li>
+        {hasSnapshot && (
+          <li className="inspection-session-outline__branch">
+            <RouteButton
+              currentRoute={route}
+              route={{ root: "file", file: paimonRoute({ page: "manifests" }) }}
+              label={labels.manifests}
+              onNavigate={onNavigate}
+            />
+            {manifest && manifestLabel && (
+              <ul className="inspection-session-outline__list">
+                <li className="inspection-session-outline__branch">
+                  <RouteButton
+                    currentRoute={route}
+                    route={{
+                      root: "file",
+                      file: paimonRoute({ page: "manifest", manifest }),
+                    }}
+                    label={manifestLabel}
+                    onNavigate={onNavigate}
+                  />
+                  {page?.page === "data-file" && entryLabel && (
+                    <ul className="inspection-session-outline__list">
+                      <li className="inspection-session-outline__branch">
+                        <RouteButton
+                          currentRoute={route}
+                          route={{
+                            root: "file",
+                            file: paimonRoute({ ...page, within: null }),
+                          }}
+                          label={entryLabel}
+                          onNavigate={onNavigate}
+                        />
+                      </li>
+                    </ul>
+                  )}
+                </li>
+              </ul>
+            )}
+          </li>
+        )}
+      </ul>
+    </li>
   );
 }
 

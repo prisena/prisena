@@ -1,6 +1,11 @@
 import type {
   ArrowBatchSummary,
   ColumnChunk,
+  FileOverview,
+  PaimonDataFileFormat,
+  PaimonManifest,
+  PaimonManifestEntry,
+  PaimonTableOverview,
   ParquetFileOverview,
   PlanArtifact,
   PlanEvidence,
@@ -170,6 +175,248 @@ export const mockOverview: ParquetFileOverview = {
 };
 
 /** Browser-only discovery fixture. IDs are intentionally unrelated to paths. */
+// ---------------------------------------------------------------------------
+// Paimon Table Format Target
+//
+// The browser preview has no filesystem, so this stands in for one small
+// primary-key table. It is illustrative, and every payload it produces carries
+// the same `browserMock` evidence origin the Parquet mock uses, so no reader
+// can mistake it for something a native read produced.
+// ---------------------------------------------------------------------------
+
+export const mockPaimonOverview: PaimonTableOverview = {
+  targetKind: "paimonTable",
+  sessionId: "session_paimon_01",
+  sourceName: "trips_by_vendor",
+  sourcePath: "/Users/you/Data/warehouse/analytics.db/trips_by_vendor",
+  sourceRevision: "main@snapshot-4·schema-1",
+  fileSize: 5_242_880,
+  modifiedAt: "2026-08-05T09:41:22.000Z",
+  warnings: [
+    "Browser preview shows an illustrative Paimon table. The bound snapshot is immutable, so a concurrent writer committing a new snapshot does not invalidate this session; expiring the bound snapshot does.",
+  ],
+  branch: "main",
+  snapshotId: 4,
+  schemaId: 1,
+  snapshotVersion: 3,
+  commitKind: "COMPACT",
+  commitUser: "89e9b073-73b7-499b-84ee-44ef34b261cf",
+  commitIdentifier: 9_223_372_036_854_775_807,
+  totalRecordCount: 148_320,
+  deltaRecordCount: 2_140,
+  changelogRecordCount: 0,
+  manifestCount: 3,
+  manifestEntryCount: 9,
+  dataFileCount: 7,
+  indexFileCount: 2,
+  primaryKeys: ["vendor_id", "trip_id"],
+  partitionKeys: [],
+  fields: [
+    { id: 0, name: "vendor_id", dataType: "INT NOT NULL", nullable: false, primaryKey: true, partitionKey: false },
+    { id: 1, name: "trip_id", dataType: "BIGINT NOT NULL", nullable: false, primaryKey: true, partitionKey: false },
+    { id: 2, name: "pickup_at", dataType: "TIMESTAMP(6)", nullable: true, primaryKey: false, partitionKey: false },
+    { id: 3, name: "passengers", dataType: "INT", nullable: true, primaryKey: false, partitionKey: false },
+    { id: 4, name: "fare_amount", dataType: "DECIMAL(10, 2)", nullable: true, primaryKey: false, partitionKey: false },
+    { id: 5, name: "payment_type", dataType: "STRING", nullable: true, description: "Added by ALTER TABLE", primaryKey: false, partitionKey: false },
+  ],
+  options: [
+    { key: "bucket", value: "4" },
+    { key: "changelog-producer", value: "none" },
+    { key: "deletion-vectors.enabled", value: "true" },
+    { key: "file.format", value: "parquet" },
+    { key: "merge-engine", value: "deduplicate" },
+  ],
+  snapshotJson: `{
+  "version" : 3,
+  "id" : 4,
+  "schemaId" : 1,
+  "baseManifestList" : "manifest-list-6f1c2a44-9d13-4f0a-8a9e-7c2f1b3d5e60-0",
+  "baseManifestListSize" : 1284,
+  "deltaManifestList" : "manifest-list-6f1c2a44-9d13-4f0a-8a9e-7c2f1b3d5e60-1",
+  "deltaManifestListSize" : 986,
+  "changelogManifestList" : null,
+  "indexManifest" : "index-manifest-3b7e8c10-52a4-4d99-b6f1-0e8a4c9d2371-0",
+  "commitUser" : "89e9b073-73b7-499b-84ee-44ef34b261cf",
+  "commitIdentifier" : 9223372036854775807,
+  "commitKind" : "COMPACT",
+  "timeMillis" : 1785922882000,
+  "logOffsets" : { },
+  "totalRecordCount" : 148320,
+  "deltaRecordCount" : 2140,
+  "changelogRecordCount" : 0,
+  "nextRowId" : 0
+}`,
+  schemaJson: `{
+  "id" : 1,
+  "fields" : [ {
+    "id" : 0,
+    "name" : "vendor_id",
+    "type" : "INT NOT NULL"
+  }, {
+    "id" : 1,
+    "name" : "trip_id",
+    "type" : "BIGINT NOT NULL"
+  }, {
+    "id" : 2,
+    "name" : "pickup_at",
+    "type" : "TIMESTAMP(6)"
+  }, {
+    "id" : 3,
+    "name" : "passengers",
+    "type" : "INT"
+  }, {
+    "id" : 4,
+    "name" : "fare_amount",
+    "type" : "DECIMAL(10, 2)"
+  }, {
+    "id" : 5,
+    "name" : "payment_type",
+    "type" : "STRING"
+  } ],
+  "partitionKeys" : [ ],
+  "primaryKeys" : [ "vendor_id", "trip_id" ],
+  "options" : {
+    "bucket" : "4",
+    "deletion-vectors.enabled" : "true"
+  }
+}`,
+  containment: {
+    status: "clean",
+    validatedEntries: 9,
+    validatedBytes: 5_296,
+    truncatedRejections: false,
+    rejections: [],
+  },
+  query: { status: "enabled" },
+};
+
+export const mockPaimonManifests: PaimonManifest[] = [
+  {
+    reference: "mf-0",
+    fileName: "manifest-ba2b3a73-84c8-4278-9683-4e9e80182636-0",
+    role: "base",
+    declaredFileSize: 2_128,
+    observedFileSize: 2_128,
+    numAddedFiles: 5,
+    numDeletedFiles: 0,
+    schemaId: 1,
+    version: 2,
+    minBucket: 0,
+    maxBucket: 3,
+    minLevel: 0,
+    maxLevel: 5,
+    entryCount: 5,
+    entries: { status: "decoded" },
+  },
+  {
+    reference: "mf-1",
+    fileName: "manifest-de46fe8a-4e6b-4fbf-ad37-b542c2d09212-0",
+    role: "delta",
+    declaredFileSize: 1_064,
+    observedFileSize: 1_064,
+    numAddedFiles: 2,
+    numDeletedFiles: 2,
+    schemaId: 1,
+    version: 2,
+    minBucket: 0,
+    maxBucket: 1,
+    minLevel: 0,
+    maxLevel: 0,
+    entryCount: 4,
+    entries: { status: "decoded" },
+  },
+  {
+    reference: "mf-2",
+    fileName: "index-manifest-3b7e8c10-52a4-4d99-b6f1-0e8a4c9d2371-0",
+    role: "index",
+    observedFileSize: 512,
+    entryCount: 2,
+    entries: { status: "decoded" },
+  },
+];
+
+const MOCK_PAIMON_ENTRIES: Record<string, PaimonManifestEntry[]> = {
+  "mf-0": [
+    mockPaimonEntry(0, { bucket: 0, level: 5, rowCount: 96_400, fileSize: 3_145_728 }),
+    mockPaimonEntry(1, { bucket: 1, level: 5, rowCount: 31_780, fileSize: 1_048_576 }),
+    mockPaimonEntry(2, { bucket: 2, level: 0, rowCount: 12_060, fileSize: 655_360, deleteRowCount: 340 }),
+    mockPaimonEntry(3, { bucket: 3, level: 0, rowCount: 6_080, fileSize: 327_680 }),
+    // An ORC-backed file: the table queries, but this file's own layout is a
+    // deliberate cut in this slice rather than an unsupported format.
+    mockPaimonEntry(4, {
+      bucket: 3,
+      level: 0,
+      rowCount: 2_000,
+      fileSize: 65_536,
+      format: "orc",
+    }),
+  ],
+  "mf-1": [
+    mockPaimonEntry(0, { bucket: 0, level: 0, rowCount: 1_420, fileSize: 81_920 }),
+    mockPaimonEntry(1, { bucket: 1, level: 0, rowCount: 720, fileSize: 40_960 }),
+    mockPaimonEntry(2, { bucket: 0, level: 0, rowCount: 980, fileSize: 57_344, kind: "delete" }),
+    mockPaimonEntry(3, { bucket: 1, level: 0, rowCount: 460, fileSize: 32_768, kind: "delete" }),
+  ],
+  "mf-2": [],
+};
+
+function mockPaimonEntry(
+  ordinal: number,
+  overrides: {
+    bucket: number;
+    level: number;
+    rowCount: number;
+    fileSize: number;
+    deleteRowCount?: number;
+    kind?: string;
+    format?: PaimonDataFileFormat;
+  },
+): PaimonManifestEntry {
+  const format = overrides.format ?? "parquet";
+  const suffix = `${ordinal}${overrides.bucket}`.padStart(4, "0");
+  return {
+    ordinal,
+    kind: overrides.kind ?? "add",
+    bucket: overrides.bucket,
+    totalBuckets: 4,
+    level: overrides.level,
+    fileName: `data-7c1e9a${suffix}-4b2d-4e77-9f31-2a6c8d40b1${suffix}-0.${format}`,
+    fileFormat: format,
+    fileSize: overrides.fileSize,
+    rowCount: overrides.rowCount,
+    deleteRowCount: overrides.deleteRowCount,
+    minSequenceNumber: ordinal * 1_000,
+    maxSequenceNumber: ordinal * 1_000 + 999,
+    schemaId: 1,
+    creationTime: "2026-08-05T09:41:22.000Z",
+    embeddedIndexBytes: format === "parquet" ? 96 : undefined,
+    extraFiles: [],
+    partitionBinaryRow: "",
+    partitionBytes: 0,
+    minKeyBytes: 16,
+    maxKeyBytes: 16,
+    drillIn: format === "parquet"
+      ? { status: "available", fileReference: `df-${ordinal}${overrides.bucket}` }
+      : {
+          status: "notImplemented",
+          reason: "Opening this data file's internal structure is not implemented in this slice.",
+        },
+  };
+}
+
+export function makeMockPaimonEntries(manifest: string): PaimonManifestEntry[] {
+  return MOCK_PAIMON_ENTRIES[manifest] ?? [];
+}
+
+/** Every File Reference the mock walk minted, so a forged one still fails. */
+export const mockPaimonFileReferences: ReadonlySet<string> = new Set(
+  Object.values(MOCK_PAIMON_ENTRIES)
+    .flat()
+    .flatMap((entry) => (
+      entry.drillIn.status === "available" ? [entry.drillIn.fileReference] : []
+    )),
+);
+
 export const mockWorkspaceRoot: WorkspaceRoot = {
   kind: "localDirectory",
   rootId: "mock-root-7dd4",
@@ -183,6 +430,12 @@ export const mockWorkspaceRootEntries: WorkspaceEntry[] = [
     kind: "parquetCandidate",
     name: mockOverview.sourceName,
     relativeDisplayPath: mockOverview.sourceName,
+  },
+  {
+    entryId: "mock-entry-paimon-4d71",
+    kind: "paimonTableCandidate",
+    name: mockPaimonOverview.sourceName,
+    relativeDisplayPath: mockPaimonOverview.sourceName,
   },
   {
     entryId: "mock-entry-directory-18b2",
@@ -228,8 +481,9 @@ export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
   ],
 };
 
-export const mockWorkspaceOverviewByEntry: Record<string, ParquetFileOverview> = {
+export const mockWorkspaceOverviewByEntry: Record<string, FileOverview> = {
   "mock-entry-candidate-a19f": mockOverview,
+  "mock-entry-paimon-4d71": mockPaimonOverview,
   "mock-entry-candidate-b460": {
     ...mockOverview,
     sessionId: "mock-template-zones",

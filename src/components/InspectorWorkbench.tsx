@@ -162,9 +162,7 @@ function InspectorWorkbenchLayout({
         browserPreview={browserPreview}
         disabled={sourceOpenBlocked}
         onOpen={openFile}
-        onOpenPaimonTable={browserPreview
-          ? undefined
-          : () => void workspaceActions.openPaimonTable()}
+        onOpenPaimonTable={() => void workspaceActions.openPaimonTable()}
       />
       <WorkspaceEntryDragContext.Provider value={dragProjection}>
         <main className="workspace-shell">
@@ -465,6 +463,9 @@ const WorkspacePane = memo(function WorkspacePane() {
                       kind: parquetPageKindLabel(kind, t),
                     })
                   : t("workspace.outlinePage", { ordinal }),
+                snapshot: t("paimon.snapshotTitle"),
+                manifests: t("paimon.manifestsTitle"),
+                dataFile: t("paimon.dataFileTitle"),
               }}
               onFocusLeave={() => setOutlineOpen(false)}
               onNavigate={navigateFromOutline}
@@ -486,6 +487,7 @@ const WorkspacePane = memo(function WorkspacePane() {
         <EmptyColumn
           busy={opening || runningSessionId !== null}
           onOpen={() => void workspaceActions.openFile()}
+          onOpenPaimonTable={() => void workspaceActions.openPaimonTable()}
         />
           )}
         </section>
@@ -509,16 +511,36 @@ function inspectionLevelClass(route: InspectionRoute) {
   }
 }
 
-function EmptyColumn({ busy, onOpen }: { busy: boolean; onOpen(): void }) {
+function EmptyColumn({
+  busy,
+  onOpen,
+  onOpenPaimonTable,
+}: {
+  busy: boolean;
+  onOpen(): void;
+  onOpenPaimonTable(): void;
+}) {
   const { t } = useI18n();
   return (
     <div className="workspace-empty-column">
       <span className="document-icon" aria-hidden="true">P</span>
       <h1>{t("workspace.emptyTitle")}</h1>
       <p>{t("workspace.emptyMessage")}</p>
-      <button className="primary-button" type="button" disabled={busy} onClick={onOpen}>
-        <FolderGlyph /> {t("source.chooseParquet")}
-      </button>
+      {/* The same source types the title-bar Open menu offers; an empty
+          workspace is the one place a reader most needs the full choice. */}
+      <div className="workspace-empty-column__actions">
+        <button className="primary-button" type="button" disabled={busy} onClick={onOpen}>
+          <FolderGlyph /> {t("source.chooseParquet")}
+        </button>
+        <button
+          className="ghost-button"
+          type="button"
+          disabled={busy}
+          onClick={onOpenPaimonTable}
+        >
+          <FolderGlyph /> {t("source.choosePaimonTable")}
+        </button>
+      </div>
     </div>
   );
 }

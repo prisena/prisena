@@ -1,10 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
   makeMockColumnChunks,
+  makeMockPaimonEntries,
   makeMockParquetPages,
   makeMockParquetPreview,
   mockDelay,
   mockOverview,
+  mockPaimonFileReferences,
+  mockPaimonManifests,
+  mockPaimonOverview,
   mockQueryResult,
   mockRowGroups,
   mockWorkspaceEntriesByParent,
@@ -81,8 +85,7 @@ let browserWorkspaceGeneration = 0;
 
 interface BrowserSessionRecord {
   entryId: string | null;
-  /** The browser mock has no Paimon target, so this narrows on purpose. */
-  overview: ParquetFileOverview;
+  overview: FileOverview;
 }
 
 const primaryMockEntryId = mockWorkspaceRootEntries.find(
@@ -93,16 +96,34 @@ const browserSessions = new Map<string, BrowserSessionRecord>([
 ]);
 const browserWorkspaceRoots = new Set<string>();
 
-function freshMockOverview(
-  template: ParquetFileOverview = mockOverview,
+function freshMockOverview<T extends FileOverview>(
+  template: T,
   entryId: string | null = primaryMockEntryId,
-): ParquetFileOverview {
+): T {
   browserSessionSequence += 1;
   const overview = {
     ...template,
     sessionId: `${template.sessionId}-open-${browserSessionSequence}`,
   };
   browserSessions.set(overview.sessionId, { entryId, overview });
+  return overview;
+}
+
+/**
+ * The mock session's Parquet overview, whether it is a Parquet target or the
+ * data file a Paimon target has drilled into. The mock's data files stand in
+ * for the same shape, so the Parquet windows describe both.
+ */
+function browserParquetOverview(sessionId: string): ParquetFileOverview {
+  const { overview } = browserSession(sessionId);
+  return overview.targetKind === "parquetFile" ? overview : mockOverview;
+}
+
+function browserPaimonSession(sessionId: string): PaimonTableOverview {
+  const { overview } = browserSession(sessionId);
+  if (overview.targetKind !== "paimonTable") {
+    throw new Error("Mock Inspection Session is not a Paimon table");
+  }
   return overview;
 }
 
@@ -1509,21 +1530,21 @@ function mockSchemaContainsPath(fields: SchemaField[], path: string): boolean {
 }
 
 function validateMockPreviewScope(
-  session: BrowserSessionRecord,
+  overview: ParquetFileOverview,
   scope: ParquetPreviewScope,
 ): void {
   if (scope.kind === "schemaField") {
-    if (!mockSchemaContainsPath(session.overview.schema, scope.fieldPath.trim())) {
+    if (!mockSchemaContainsPath(overview.schema, scope.fieldPath.trim())) {
       throw new Error(`Mock schema field path \`${scope.fieldPath}\` does not exist`);
     }
     return;
   }
   if (scope.kind === "file") return;
-  if (scope.rowGroup >= session.overview.rowGroupCount) {
+  if (scope.rowGroup >= overview.rowGroupCount) {
     throw new Error(`Mock row group ${scope.rowGroup} does not exist`);
   }
   if (scope.kind === "rowGroup") return;
-  if (scope.column >= session.overview.leafColumnCount) {
+  if (scope.column >= overview.leafColumnCount) {
     throw new Error(`Mock Column Chunk ${scope.column} does not exist`);
   }
   if (scope.kind === "page") {
@@ -1687,7 +1708,10 @@ export const inspectorApi = {
 
   async pickParquet(): Promise<PickResult> {
     if (!isTauri()) {
-      return mockDelay({ canceled: false, file: freshMockOverview() }, 340);
+      return mockDelay(
+        { canceled: false, file: freshMockOverview(mockOverview) },
+        340,
+      );
     }
     const raw = await invoke<unknown>("pick_parquet");
     const envelope = record(raw);
@@ -1698,14 +1722,15 @@ export const inspectorApi = {
   },
 
   /**
-   * Explicit picker entry for a Paimon table directory. There is no browser
-   * mock: a table directory is real filesystem structure, and a fabricated one
-   * would be evidence about nothing.
+   * Explicit picker entry for a Paimon table directory. The browser preview
+   * opens an illustrative table instead, labelled the same way every other
+   * browser-mock payload is.
    */
   async pickPaimonTable(): Promise<PickResult> {
     if (!isTauri()) {
-      throw new Error(
-        "Opening a Paimon table needs the Tauri app; the browser preview has no table fixture.",
+      return mockDelay(
+        { canceled: false, file: freshMockOverview(mockPaimonOverview, null) },
+        340,
       );
     }
     const raw = await invoke<unknown>("pick_paimon_table");
@@ -1722,6 +1747,16 @@ export const inspectorApi = {
     limit = 100,
   ): Promise<PaimonManifestPage> {
     requiredNonNegativeInteger(offset, "requested manifest window offset");
+    if (!isTauri()) {
+      browserPaimonSession(sessionId);
+      const start = Math.min(offset, mockPaimonManifests.length);
+      return mockDelay({
+        offset: start,
+        limit,
+        total: mockPaimonManifests.length,
+        items: mockPaimonManifests.slice(start, start + limit),
+      }, 200);
+    }
     const raw = record(
       await invoke<unknown>("get_paimon_manifests", { sessionId, offset, limit }),
     );
@@ -1740,6 +1775,24 @@ export const inspectorApi = {
     limit = 100,
   ): Promise<PaimonManifestEntryPage> {
     requiredNonNegativeInteger(offset, "requested manifest entry window offset");
+    if (!isTauri()) {
+      browserPaimonSession(sessionId);
+      const summary = mockPaimonManifests.find(
+        (item) => item.reference === manifest,
+      );
+      if (!summary) throw new Error("Mock manifest is not part of the bound snapshot");
+      const items = makeMockPaimonEntries(manifest);
+      const start = Math.min(offset, items.length);
+      return mockDelay({
+        manifest,
+        manifestFileName: summary.fileName,
+        offset: start,
+        limit,
+        total: items.length,
+        items: items.slice(start, start + limit),
+        entries: summary.entries,
+      }, 200);
+    }
     const raw = record(
       await invoke<unknown>("get_paimon_manifest_entries", {
         sessionId,
@@ -1777,6 +1830,24 @@ export const inspectorApi = {
       MAX_PARQUET_PREVIEW_LIMIT,
       "requested preview limit",
     );
+    if (!isTauri()) {
+      browserPaimonSession(sessionId);
+      // Only a reference the mock walk minted resolves, so a forged one fails
+      // here exactly as it does natively.
+      if (!mockPaimonFileReferences.has(fileReference)) {
+        throw new Error(
+          "That file reference was not produced by this session's validated walk",
+        );
+      }
+      const preview = makeMockParquetPreview(
+        { kind: "file" },
+        offset,
+        limitToSend,
+        mockOverview,
+      );
+      if (preview.kind === "rows") preview.semantics = "physicalFileRows";
+      return mockDelay(preview, 360);
+    }
     return normalizeParquetPreview(
       await invoke<unknown>("preview_paimon_file_rows", {
         sessionId,
@@ -1797,6 +1868,15 @@ export const inspectorApi = {
     sessionId: string,
     fileReference: string,
   ): Promise<FileOverview> {
+    if (!isTauri()) {
+      browserPaimonSession(sessionId);
+      if (!mockPaimonFileReferences.has(fileReference)) {
+        throw new Error(
+          "That file reference was not produced by this session's validated walk",
+        );
+      }
+      return mockDelay(freshMockOverview(mockOverview, null), 340);
+    }
     const overview = normalizeOverview(
       await invoke<unknown>("open_paimon_data_file_as_target", {
         sessionId,
@@ -1841,8 +1921,7 @@ export const inspectorApi = {
   ): Promise<Page<RowGroup>> {
     if (!isTauri()) {
       const total = Math.min(
-        browserSessions.get(sessionId)?.overview.rowGroupCount
-          ?? mockRowGroups.length,
+        browserParquetOverview(sessionId).rowGroupCount,
         mockRowGroups.length,
       );
       return mockDelay({
@@ -1876,8 +1955,7 @@ export const inspectorApi = {
     fileReference?: string,
   ): Promise<Page<ColumnChunk>> {
     if (!isTauri()) {
-      const leafColumnCount = browserSessions.get(sessionId)
-        ?.overview.leafColumnCount;
+      const leafColumnCount = browserParquetOverview(sessionId).leafColumnCount;
       const allItems = makeMockColumnChunks(rowGroup);
       const items = leafColumnCount === undefined
         ? allItems
@@ -1924,11 +2002,11 @@ export const inspectorApi = {
       "requested Page window limit",
     );
     if (!isTauri()) {
-      const session = browserSession(sessionId);
-      if (rowGroup >= session.overview.rowGroupCount) {
+      const overview = browserParquetOverview(sessionId);
+      if (rowGroup >= overview.rowGroupCount) {
         throw new Error(`Mock row group ${rowGroup} does not exist`);
       }
-      if (column >= session.overview.leafColumnCount) {
+      if (column >= overview.leafColumnCount) {
         throw new Error(`Mock Column Chunk ${column} does not exist`);
       }
       const pages = makeMockParquetPages(rowGroup, column);
@@ -1975,17 +2053,23 @@ export const inspectorApi = {
       "requested preview limit",
     );
     if (!isTauri()) {
-      const session = browserSession(sessionId);
-      validateMockPreviewScope(session, scope);
+      const overview = browserParquetOverview(sessionId);
+      validateMockPreviewScope(overview, scope);
       const normalizedScope = scope.kind === "schemaField"
         ? { ...scope, fieldPath: scope.fieldPath.trim() }
         : scope;
-      return mockDelay(makeMockParquetPreview(
+      const preview = makeMockParquetPreview(
         normalizedScope,
         offset,
         effectiveLimit,
-        session.overview,
-      ), 360);
+        overview,
+      );
+      // A read through a File Reference is a read of one Paimon data file,
+      // whatever sub-scope produced it.
+      if (fileReference && preview.kind === "rows" && preview.semantics === "logicalRows") {
+        preview.semantics = "physicalFileRows";
+      }
+      return mockDelay(preview, 360);
     }
     return normalizeParquetPreview(
       await invoke<unknown>("preview_parquet_data", {

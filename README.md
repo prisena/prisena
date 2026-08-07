@@ -414,6 +414,9 @@ exists.
   kind, no remote or object storage, and no writes to an opened table. Branch
   and tag selection, historical snapshots, and snapshot-history browsing are
   not implemented; the Session always binds the latest `main`-branch snapshot.
+- The browser preview opens an illustrative Paimon table rather than a real
+  one, because it has no filesystem. Every payload it returns carries the same
+  `browserMock` evidence origin the Parquet preview uses.
 - The Workspace Explorer detects a Paimon table directory by the presence of
   `schema/schema-N` only. A table whose schema directory is missing or
   unreadable browses as an ordinary directory and stays openable through the
