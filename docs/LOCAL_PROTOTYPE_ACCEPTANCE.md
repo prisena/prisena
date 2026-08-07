@@ -48,7 +48,8 @@ continuity remain for the owner's manual Tauri recheck.
   including more than one File Tab and Session for the same path.
 - Open one user-authorized local-directory Workspace Root at a time through the
   native folder picker — opening another replaces it — then lazily discover
-  bounded pages of directories and regular `.parquet` / `.pq` candidates.
+  bounded pages of directories, regular `.parquet` / `.pq` candidates, and
+  directories a Paimon-table probe classifies as table candidates.
 - Refresh, close, or replace the discovery Root without refreshing, relabeling,
   or closing already-open Tabs or Sessions.
 - Use ordinary Explorer activation to focus an already-open exact Revision or
@@ -83,11 +84,12 @@ Run the repeatable gate from the repository root:
 ./verify-local-prototype.sh
 ```
 
-The script runs:
+The script's stages, in order, are: TypeScript build; frontend tests; Rust
+formatting; Rust locked library tests; Clippy with warnings denied; disposable
+Parquet generation with the native metadata and default SQL smoke; and a
+`git diff --check` for whitespace errors in the resulting diff. Frontend and
+Rust tests are each one stage, but individually cover:
 
-- TypeScript build and all frontend tests;
-- Rust formatting, locked library tests, and Clippy with warnings denied;
-- disposable Parquet generation with the native metadata and default SQL smoke;
 - a Tauri MockRuntime IPC smoke that invokes the Session-keyed metadata,
   physical Page, inline-preview, and query commands through the registered
   handler, checks camelCase payloads, and covers independent Session coexistence
@@ -105,7 +107,7 @@ The script runs:
   Arrow batch summaries;
 
 The current post-Explorer gate passes. It includes a successful frontend build,
-176 frontend tests with 1,073 assertions, Rust formatting, 27 Rust tests, and
+246 frontend tests with 1,302 assertions, Rust formatting, 62 Rust tests, and
 Clippy with warnings denied. The script does not launch a GUI or claim that the
 WebView bridge or native folder picker was exercised.
 
@@ -193,6 +195,14 @@ The Workspace Explorer slice was also inspected at `1440 × 920` and
   direct file-open controls instead of silently ignoring those actions.
 
 ## Native GUI smoke gate
+
+This checklist is the pre-ADR-0018 sign-off record and is retained as history,
+not rewritten as the UI changes: several items below name a Latest Run root on
+every Session and an **Add Workspace Root** control that added Roots without
+replacing them, neither of which describes the current Tab or Explorer model
+(see the 2026-08-05 delta above and [ARCHITECTURE.md](ARCHITECTURE.md)). A
+fresh native recheck against current behavior is still owed; do not use this
+section as today's instructions.
 
 Start the Tauri application:
 
@@ -350,13 +360,13 @@ time can be changed safely, and verify each item in order:
 | Gate | Result | Evidence |
 | --- | --- | --- |
 | Repeatable full automated gate | Passed | `./verify-local-prototype.sh` |
-| Frontend build/tests | Passed | Build plus 176 tests |
-| Rust format/tests/Clippy | Passed | rustfmt, 27 locked library tests, and Clippy with warnings denied |
+| Frontend build/tests | Passed | Build plus 246 tests |
+| Rust format/tests/Clippy | Passed | rustfmt, 62 locked library tests, and Clippy with warnings denied |
 | Disposable fixture/query smoke | Passed | Generator output and native tests |
 | Session-keyed native registry and command contract | Passed | Locked Rust and MockRuntime tests |
 | Local Workspace Root registry and activation contract | Passed | Locked Rust and MockRuntime tests plus accepted native folder-picker interaction |
 | File/Run Tab Workspace state and interaction tests | Passed | Frontend model and presentation tests |
-| Workspace Explorer state and Browser Mock interaction | Passed (representative Browser Mock; historical pointer drag covered by the 2026-08-04 native acceptance) | 176 frontend tests plus required-size light/dark interaction checks above |
+| Workspace Explorer state and Browser Mock interaction | Passed (representative Browser Mock; historical pointer drag covered by the 2026-08-04 native acceptance) | 246 frontend tests plus required-size light/dark interaction checks above |
 | Session Workspace Browser Mock UI evidence | Passed (not native) | Controlled Vite inspection at both required sizes and themes |
 | Session Workspace Tauri compile/start | Passed (startup only) | Native application started with no logged error |
 | Session Workspace native GUI smoke | Passed — user-confirmed 2026-08-04 | Completed checklist above |

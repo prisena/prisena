@@ -60,19 +60,19 @@ to the implementation.
 
 | Module | Interface | Implementation responsibility |
 | --- | --- | --- |
-| Workspace state | Workspace bindings/actions in `src/types.ts`, `workspaceActions.ts`, and reducer modules under `src/workbench/` | Own Root order, generations, bounded lazy entry pages, stale discovery completions, File/Run Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, global query serialization state, and categorized errors |
+| Workspace state | Workspace bindings/actions in `src/types.ts`, `workspaceActions.ts`, and reducer modules under `src/workbench/` | Own the one open Root's generation, bounded lazy entry pages, stale discovery completions, File/Run Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, global query serialization state, and categorized errors |
 | Workbench Tab state | Discriminated `InspectionTabBinding` plus reducer Tab state under `src/workbench/` | Bind a File Tab to one Session and mutable File-or-Query Route, or bind a Run Tab to one immutable `QueryResult` snapshot and mutable Run Route; own route-local inline preview only for File Tabs |
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest successful Run, async request guards, and native lifetime until its final File/Run Tab closes; own no durable presentation Route |
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |
-| Native Workspace Root registry | Four discovery commands backed by `src-tauri/src/workspace_root.rs` | Own the one authorized local-directory Root, opaque references, generation-scoped lazy listings, activation validation, and bounded discovery caches |
+| Native Workspace Root registry | Four discovery commands backed by `src-tauri/src/workspace_root.rs` | Own the one authorized local-directory Root, opaque references, generation-scoped lazy listings, and bounded discovery caches; activating a table candidate also opens and pins it as a Paimon Session (ADR-0021's amendment), so this module is a second entry point into Session creation, not only discovery |
 | Native Session registry | Session-scoped commands in `src-tauri/src/lib.rs` | Create, look up, dispatch by target kind, stamp- or snapshot-validate, and close revision-bound Parquet or Paimon Inspection Sessions |
 | Native Parquet inspection | `pick_parquet`, `open_latest_revision`, `close_inspection_session`, `get_row_groups`, `get_column_chunks`, `get_parquet_pages`, `preview_parquet_data` | File identity, footer metadata, bounded physical Page inventory, revision-scoped inline-data paging, and explicit unavailable evidence |
-| Native Paimon table inspection | `pick_paimon_table`, `get_paimon_manifests`, `get_paimon_manifest_entries`, `preview_paimon_file_rows`, `open_paimon_data_file_as_target` behind `src-tauri/src/paimon_table.rs` | Probe a directory, read its latest schema and snapshot, perform the one validated walk that both enforces open-time containment and produces structure evidence, pin the bound snapshot, and mint the opaque File Reference that is the only way to name a data file for Parquet drill-in |
+| Native Paimon table inspection | `pick_paimon_table`, `get_paimon_manifests`, `get_paimon_manifest_entries`, `preview_paimon_file_rows`, `open_paimon_data_file_as_target` behind `src-tauri/src/paimon_table.rs` | Probe a directory, read its latest schema and snapshot, perform the one validated walk that both enforces open-time containment and produces structure evidence, pin the bound snapshot, and mint the opaque File Reference that is the only way to name a data file for Parquet drill-in. `activate_workspace_entry` (Native Workspace Root registry, above) runs this same open on a discovered table directory, so `pick_paimon_table` is not the only caller |
 | Native Execution Run | `execute_datafusion_run` behind `run_query` | Own logical and physical planning, the exact executed plan instance, complete drain, result capture, native Plan Artifacts, and derived Plan Projections |
 | Presentation | Scoped Workbench projections plus typed leaf props under `src/components/` | Render tables, evidence, details, and query controls without inventing or rewriting native evidence |
 | Workbench projection | `WorkbenchProjectionProvider`, `WorkbenchPaneProjectionProvider`, and `createWorkspacePaneBindingsProjector` | Distribute reducer-owned layout, Pane, and action projections without owning transitions; preserve unchanged Pane identities so unrelated Session changes do not invalidate their presentation subtrees |
-| Workspace Explorer | `WorkspaceExplorer` receives projected Root bindings and Workspace actions | Render discovery outside the Split Tree, own only expansion/disclosure state, and dispatch focus/open/fresh/refresh/remove actions without owning Tabs or evidence |
-| Pane-local Tab Outline | `InspectionSessionOutline` receives one active `InspectionSessionBinding` and typed Tab navigation callback | Project the File/Query hierarchy for a File Tab or Summary/Plans/Results/Arrow for one Run Tab; expand only its current evidence-backed chain and own no Tab, route, or evidence |
+| Workspace Explorer | `WorkspaceExplorer` receives the projected Root binding, or null, and Workspace actions | Render discovery outside the Split Tree, own only expansion/disclosure state, and dispatch focus/open/fresh/refresh/remove actions without owning Tabs or evidence |
+| Pane-local Tab Outline | `InspectionSessionOutline` receives one active `InspectionSessionBinding` and typed Tab navigation callback | Project the File/Query hierarchy for a File Tab, or Overview/Snapshot/Schema/Manifests/Manifest/Data-file for a Paimon File Tab, or Summary/Plans/Results/Arrow for one Run Tab; expand only its current evidence-backed chain and own no Tab, route, or evidence |
 | Tab drag adapter | `WorkspaceTabDnd` around `@dnd-kit/react` and `@dnd-kit/dom` | Own only transient pointer activation, sortable geometry, drop targeting, and the drag overlay; dispatch one reducer-owned reorder/move intent and never own Tab or Session lifetime |
 | Parquet detail presentation | `parquetModel.ts`, `ParquetDetailInspector`, plus Page and inline-preview views | Derive compression, coverage, and typed Page labels without React; select route-relevant evidence; and keep inline preview distinct from Query/Run presentation |
 | Paimon structure presentation | `PaimonOverviewPanel`, `PaimonSnapshotPanel`, `PaimonSchemaTable`, `PaimonManifestTable`, `PaimonManifestEntryTable`, `PaimonDataFilePanel`, and `ContainmentNotice` under `src/components/paimon/` | Render the Overview/Snapshot/Schema/Manifests/Manifest/Data-file route chain, reusing the Parquet Row Group/Column Chunk/Page components for a nested drill-in instead of reimplementing them |
@@ -211,11 +211,12 @@ implemented local slice keeps those modules deliberately narrow:
 - `workspace_root.rs` retains canonical authorized directory paths and returns
   opaque process-local Root, Entry, and single-use Cursor references;
 - directory scans run on blocking workers, reject symlink Roots and skip
-  symlink or special entries, retain only directories and regular `.parquet` or
-  `.pq` candidates, and return bounded lazy pages;
+  symlink or special entries, retain directories, regular `.parquet` or `.pq`
+  candidates, and directories a Paimon-table probe classifies as table
+  candidates (ADR-0021's amendment), and return bounded lazy pages;
 - listing the Root without a Cursor starts a new generation, atomically
   invalidating its prior listings, Entry references, and Cursors;
-- the reducer owns Root order, generations, cached collection bindings,
+- the reducer owns the one open Root's generation, cached collection bindings,
   request IDs, and stale-completion rejection, while Explorer expansion remains
   component-local presentation state;
 - ordinary candidate activation resolves the candidate's current canonical path
@@ -358,8 +359,8 @@ tree. A directory refresh replaces that directory's retained descendants.
 Completions for superseded requests, older generations, or removed Roots are
 ignored. The frontend retains at most 500 entries for one parent and 2,000
 entries across one Root even though the native registry has larger safety
-limits. Explorer expansion, collapsed state, and activity-panel disclosure are
-not reducer state and disappear when the component unmounts.
+limits. Explorer expansion and directory-disclosure state are not reducer state
+and disappear when the component unmounts.
 
 Each Inspection Session independently owns:
 
@@ -382,8 +383,8 @@ transient selection, scroll, and undo state by opaque Session ID, rebuilds from
 the reducer whenever retained text differs, and projects only Parquet Schema
 leaf paths into syntax-aware completion for the fixed table `data` and adds at
 most 128 identifiers from the current draft. A Paimon Session's Query editor
-receives no schema-derived completions at all: only keyword and
-current-draft-identifier completion are offered. Quoted identifiers retain
+completes from its logical field list the same way, one level deep rather than
+by leaf path since a Paimon schema has no nesting to project into. Quoted identifiers retain
 identifier semantics, and highlighting uses VS Code Light+/Dark+ semantic
 colors. A Run owns captured SQL
 text, never an editor document. Typing or `Ctrl+Space` opens completions, and a
@@ -408,15 +409,16 @@ and Preview requests, retains cached evidence and the final Tab as non-interacti
 then removes state only for the matching native success. Failure clears the
 tombstone and exposes a Session-lifecycle error.
 
-A fresh Session derives its initial SQL draft from that Revision's top-level
-Parquet schema: every field is emitted as an explicitly quoted projection in
-metadata order, followed by `FROM data`. This avoids wildcard projection while
-preserving nested top-level values as DataFusion columns. If metadata reports no
-fields, the draft falls back to a zero-row constant projection. **Open Latest
-Revision** still copies the source Session's edited draft instead of regenerating
-it. A fresh Paimon Session has no such generator: its initial SQL draft is
-empty, and only a copied draft, an Open Latest Revision copy, or the SQL text
-of a prior successful Run gives it a non-empty starting point.
+A fresh Session derives its initial SQL draft from that Revision's field list:
+every column its query surface exposes is emitted as an explicitly quoted
+projection in order, followed by `FROM data`. This avoids wildcard projection
+while preserving each column as its own DataFusion identifier. If the target
+reports no fields, the draft falls back to a zero-row constant projection.
+**Open Latest Revision** still copies the source Session's edited draft instead
+of regenerating it. A fresh Paimon Session's draft comes from its logical
+fields the same way; Paimon's system columns are deliberately absent from it,
+since they are reachable through Physical File Rows and listing them here would
+invite reading a file's rows as the table's.
 
 The File Tab routes are `File` and `Query`. `File` contains
 Overview, Schema, Row Groups, Row Group, Column Chunk, and physical Page paths
@@ -445,11 +447,14 @@ even when its path or Revision already appears elsewhere. **Open Latest
 Revision** asks the
 native registry to reread the source Session's stored canonical path and create
 another Session and File Tab. The frontend copies the SQL draft and
-re-resolves the source File Tab's Route against the new Revision,
-falling back to the nearest valid ancestor. A physical Page route falls back to its Column Chunk because Page
-ordinals and row-range evidence must be enumerated again in the new Revision;
-it does not copy the Latest Run, inline preview, or any revision-scoped Node
-Reference.
+re-resolves the source File Tab's Route against the new Revision. A physical
+Page route falls back to its Column Chunk because Page ordinals and
+row-range evidence must be enumerated again in the new Revision. A Paimon
+manifest or data-file route falls back all the way to Overview instead, since a
+manifest reference names a position in one snapshot's manifest set and the next
+snapshot's manifests are different objects — there is no nearest ancestor to
+land on that would still show the same evidence. Neither case copies the
+Latest Run, inline preview, or any revision-scoped Node Reference.
 Ordinary Tab drag moves the existing File or Run Tab without native I/O or
 Session recreation. Closing a non-final Tab reference performs no native close; a
 final-reference close remains visible until native release succeeds.
@@ -492,7 +497,7 @@ sequenceDiagram
   participant N as Rust backend
   participant F as Filesystem
 
-  U->>W: Add Workspace Root
+  U->>W: Open Folder
   W->>N: pick_local_workspace_root()
   N->>U: Native folder dialog
   U-->>N: Selected directory or cancel
@@ -650,9 +655,11 @@ successful Latest Run.
 All successful response structs serialize field names as camelCase. Commands
 return a string error on failure. The registered surface contains seventeen
 commands: four for Workspace discovery and activation plus thirteen for
-Session-scoped inspection and execution. `open_latest_revision`,
-`close_inspection_session`, and `run_query` dispatch on the existing Session's
-target kind rather than assuming Parquet. The four Parquet structure commands
+Session-scoped inspection and execution. `open_latest_revision` and
+`run_query` dispatch on the existing Session's target kind rather than
+assuming Parquet; `close_inspection_session` needs no dispatch, since closing
+is the same map removal regardless of kind and releasing a Paimon Session's
+pinned table and retained walk happens through `Drop`. The four Parquet structure commands
 (`get_row_groups`, `get_column_chunks`, `get_parquet_pages`,
 `preview_parquet_data`) additionally take one optional opaque `fileReference`:
 absent, it names a Parquet Session's own file; present, it must be a reference
@@ -662,7 +669,7 @@ minted by a Paimon Session's validated walk, and any other value is rejected.
 | --- | --- | --- | --- |
 | `pick_local_workspace_root` | None | `{ canceled, root? }`, where Root contains `kind`, opaque `rootId`, `displayName`, and `displayPath` | Opens the native folder picker; validates and canonicalizes a regular non-symlink directory; reselecting the same canonical directory returns its existing Root; any other directory replaces it, and the superseded Root's references stop resolving |
 | `list_workspace_entries` | `rootId`, optional opaque `parentEntryId`, optional opaque `cursor`, optional `limit` | `{ rootId, parentEntryId?, generation, items, nextCursor?, truncated }` | A root-level request without Cursor starts a new generation; a directory is scanned lazily once per generation; Cursors are single-use and generation/parent scoped; limit defaults to 100 and clamps to 500 |
-| `activate_workspace_entry` | `rootId`, opaque `entryId`, `mode: focusOrOpen | fresh` | `{ kind: existing, sessionIds, sourceRevision }` or `{ kind: opened, overview }` | Revalidates the authorized Root and regular Parquet candidate. `focusOrOpen` returns exact path-and-stamp Session matches when present; `fresh` always reads and creates a Session |
+| `activate_workspace_entry` | `rootId`, opaque `entryId`, `mode: focusOrOpen | fresh` | `{ kind: existing, sessionIds, sourceRevision }` or `{ kind: opened, overview }` | Revalidates the authorized Root and the entry. For a regular Parquet candidate this is a file (path and stamp); `focusOrOpen` returns exact matches when present, `fresh` always reads and creates a Session. For a Paimon table candidate this is a directory, matched on the directory alone with no stamp — two Sessions on the same directory can hold different snapshots — and activation runs the same open, probe, and validated walk `pick_paimon_table` does |
 | `remove_workspace_root` | `rootId` | `boolean` | Removes only the Root and its discovery caches; does not close Sessions created from its entries |
 | `pick_parquet` | None | `{ canceled, overview }` | Opens native picker; success creates and retains a new Session |
 | `pick_paimon_table` | None | `{ canceled, overview }` | Opens the native folder picker; success probes for `schema/schema-N`, reads the latest schema and snapshot, performs the validated walk, pins the bound snapshot, and creates a new Session |
@@ -1168,11 +1175,16 @@ WebView cannot supply byte offsets or a replacement path. There is no arbitrary
 WebView path command, broad filesystem capability, network client, shell
 command, authentication, watcher, or persistence interface.
 
-A Paimon table directory path may enter native state only through
-`pick_paimon_table`; the Explorer never resolves a discovered directory into a
-table Session. `open_paimon_data_file_as_target` cannot accept an arbitrary
-path either — it accepts only a `fileReference` already minted by that
-Session's validated walk. An opened Paimon table's own metadata is untrusted
+A Paimon table directory path enters native state through the folder picker
+behind `pick_paimon_table`, or through Explorer activation of a directory the
+Root's own discovery already classified as a table candidate (ADR-0021's
+amendment) — the WebView passes only the Root's opaque `rootId` and the
+candidate's opaque `entryId`, never a path, and native code revalidates the
+resolved directory (canonical, non-symlinked, beneath the authorized Root)
+before opening it, the same check a plain directory activation gets.
+`open_paimon_data_file_as_target` cannot accept an arbitrary path either — it
+accepts only a `fileReference` already minted by that Session's validated
+walk. An opened Paimon table's own metadata is untrusted
 input in exactly the same sense as a Parquet footer. Reads are confined by
 open-time validation over the pinned snapshot — temporal, not physical,
 containment, since the dependency itself cannot be confined at the filesystem
@@ -1241,9 +1253,9 @@ interface.
 - There is no cancellation or resource-control interface.
 - The in-memory native Session registry has no explicit open-Session or total
   retained-footer memory limit.
-- Workspace discovery has explicit per-Root and global Root count limits, but no
-  watcher, persisted Root configuration, or aggregate byte budget for retained
-  names and display paths.
+- Workspace discovery has explicit per-Root limits, but no watcher, persisted
+  Root configuration, or aggregate byte budget for retained names and display
+  paths.
 - There is no total IPC payload budget for complete schema, SQL, metadata
   strings, or wide results. Plan evidence has local capture limits but does not
   make the complete `QueryResult` byte-bounded.

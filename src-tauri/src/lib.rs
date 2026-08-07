@@ -427,9 +427,9 @@ async fn pick_parquet(
     })
 }
 
-/// Explicit picker entry, the only way a Paimon table becomes a Target in this
-/// slice. The Explorer still treats a table directory as an ordinary directory
-/// (ADR-0021).
+/// The picker entry point. `activate_workspace_entry` in `workspace_root.rs`
+/// is the other: it opens a table candidate the Explorer's own discovery
+/// already classified (ADR-0021's amendment).
 #[tauri::command]
 async fn pick_paimon_table(
     app: AppHandle,

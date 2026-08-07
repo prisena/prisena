@@ -50,10 +50,11 @@ automated and Browser Mock gates pass. Native file selection plus the
 pre-ADR-0018 Tauri GUI workflow received manual acceptance on 2026-08-04; the
 File/Run Tab lifecycle requires a separate native manual recheck:
 
-1. Add up to eight user-authorized local-directory Workspace Roots through the
-   native folder picker. Discover directories and `.parquet` / `.pq` candidates
-   through bounded, lazy pages addressed only by opaque Root, Entry, and Cursor
-   references.
+1. Open one user-authorized local-directory Workspace Root at a time through
+   the native folder picker; opening another folder replaces it. Discover
+   directories, `.parquet` / `.pq` candidates, and Paimon table-directory
+   candidates through bounded, lazy pages addressed only by opaque Root,
+   Entry, and Cursor references.
 2. Open local `.parquet` or `.pq` files as independent, revision-bound
    Inspection Sessions and File Tabs. Picker-open adds a File Tab; ordinary
    Explorer activation focuses an already-open exact Revision or opens it;
@@ -109,11 +110,11 @@ Use these terms consistently in architecture work: **module**, **interface**,
 
 | Module | Interface or seam | Responsibility |
 | --- | --- | --- |
-| Workspace state | Workspace bindings/actions in `src/types.ts` and the reducer under `src/workbench/` | Own Root order/generations/lazy entry pages, Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, and stale-completion guards |
+| Workspace state | Workspace bindings/actions in `src/types.ts` and the reducer under `src/workbench/` | Own the one open Root's generation/lazy entry pages, Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, and stale-completion guards |
 | Workbench Tab state | Discriminated File/Run Tab bindings and reducer state under `src/workbench/` | Let a File Tab own one mutable File-or-Query Route and route-local inline preview; let a Run Tab own one immutable successful Run snapshot and mutable Run Route |
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest Run pointer, and native lifetime until its final File/Run Tab closes |
 | Source adapter | `inspectorApi` in `src/api.ts` | Normalize either Tauri command payloads or browser mock payloads |
-| Native Workspace Root registry | Four commands backed by `src-tauri/src/workspace_root.rs` | Own authorized local-directory Roots, bounded lazy enumeration, opaque references, generation invalidation, candidate activation, and discovery-only removal |
+| Native Workspace Root registry | Four commands backed by `src-tauri/src/workspace_root.rs` | Own the one authorized local-directory Root, bounded lazy enumeration, opaque references, generation invalidation, candidate activation (including opening a Paimon table candidate as a Session), and discovery-only removal |
 | Native Session registry | Thirteen Session-scoped commands in `src-tauri/src/lib.rs` | Own Session creation/lookup/close, target-kind dispatch, stored-path or pinned-snapshot refresh, stamp validation, metadata/Page/inline-data paging, query execution, and evidence capture |
 | Native Parquet inspection | `get_parquet_pages` and `preview_parquet_data` behind `src-tauri/src/parquet_inspection.rs` | Own bounded physical Page-header scanning, Page-row evidence qualification, projected value decoding, and explicit unavailable results without creating a Run |
 | Native Paimon table inspection | `pick_paimon_table`, `get_paimon_manifests`, `get_paimon_manifest_entries`, `preview_paimon_file_rows`, and `open_paimon_data_file_as_target` behind `src-tauri/src/paimon_table.rs` | Own the validated walk that enforces open-time containment and produces structure evidence in one traversal, the pinned-snapshot Target Revision, the opaque File Reference that gates Parquet drill-in, and Physical File Rows preview |
@@ -149,8 +150,9 @@ that a production remote seam exists.
 - Ordinary Explorer activation is `focusOrOpen` for an exact canonical path and
   file stamp. Explicit fresh, fresh-to-side, and Explorer drag-to-Pane actions
   always read a new Session. Existing Tab drag remains layout-only with no read.
-- Preserve native Workspace bounds: 8 Roots; page default 100 and maximum 500;
-  10,000 raw scan entries and 5,000 retained entries per directory; 256 cached
+- Preserve native Workspace bounds: exactly one open Root, replaced rather than
+  capped when another is opened; page default 100 and maximum 500; 10,000 raw
+  scan entries and 5,000 retained entries per directory; 256 cached
   directories, 20,000 cached entries, and 1,024 active cursors per Root.
 - Current Workspace containment and stamp checks are path-based. Do not claim
   descriptor-bound or TOCTOU-safe containment; concurrent path replacement is

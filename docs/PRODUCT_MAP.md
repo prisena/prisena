@@ -9,9 +9,10 @@
   so treat it under the same boundary rather than as separately verified.
 - **Last updated:** 2026-08-07
 - **Scope:** macOS, bounded local-directory discovery, local Parquet files, a
-  picker-opened local Apache Paimon table directory, in-memory revision-bound
-  Inspection Sessions, physical Page inspection with bounded inline data
-  preview, and at most two visible Panes
+  local Apache Paimon table directory opened through the picker or discovered
+  and activated from the Explorer, in-memory revision-bound Inspection
+  Sessions, physical Page inspection with bounded inline data preview, and at
+  most two visible Panes
 
 This document is the canonical product and information-architecture map. It
 distinguishes implemented behavior from candidate and explicitly deferred work.
@@ -67,7 +68,7 @@ The currently implemented hierarchy is:
 ```text
 Workspace
 ├── Workspace Explorer (discovery only)
-│   └── local-directory Roots / lazy directories / Parquet candidates
+│   └── one local-directory Root / lazy directories / Parquet or Paimon-table candidates
 └── recursive Split Tree (maximum two visible leaves in this slice)
     └── Pane (internal layout group)
         ├── Workbench Tab Group
@@ -80,12 +81,14 @@ Workspace
 ```
 
 The Workspace Explorer sits outside the Split Tree and owns no open work. A
-native folder picker adds a user-authorized local-directory Root. Opaque
-process-local references identify Roots, entries, and continuation cursors;
-bounded pages discover only directories and regular `.parquet` or `.pq`
-candidates. Directory expansion loads on demand. A Root refresh starts a new
-discovery generation and invalidates its previous entries and cursors; removing
-the Root removes discovery state only and never closes Tabs or Sessions.
+native folder picker opens one user-authorized local-directory Root at a time;
+opening another folder replaces it. Opaque process-local references identify
+the Root, entries, and continuation cursors; bounded pages discover
+directories, regular `.parquet` or `.pq` candidates, and directories a
+Paimon-table probe classifies as table candidates. Directory expansion loads
+on demand. A Root refresh starts a new discovery generation and invalidates
+its previous entries and cursors; closing the Root removes discovery state
+only and never closes Tabs or Sessions.
 
 Ordinary candidate activation uses **focus or open**: it focuses an open Session
 whose canonical path and opening stamp match the candidate's current Revision,
@@ -234,7 +237,7 @@ The implemented hierarchy that future Query Context work must extend is:
 
 ```text
 Workspace
-├── Workspace Roots / Explorer (discovery and open actions only)
+├── Workspace Root / Explorer (discovery and open actions only)
 └── Split Tree
     └── Pane
         ├── Workbench Tab Group
@@ -279,13 +282,14 @@ Revision File Tab or tries to open one without changing the Run breadcrumb,
 moving an existing Tab, substituting latest bytes, or coupling
 close lifetimes.
 
-Workspace Roots are typed discovery scopes, not owners of work or evidence.
-The implemented Workspace Explorer projects local-directory Roots and bounded
-discoverable targets and dispatches open or focus actions; the Pane-local
-Workbench Tab Group remains the only visible lifecycle surface. Each Pane's Tab
-Outline then projects only its active Tab's hierarchy. Removing a Root never
-closes a Tab. A later Query Context may bind exact Revisions discovered
-through several Roots and will not belong to one Root.
+A Workspace Root is a typed discovery scope, not an owner of work or evidence.
+The implemented Workspace Explorer projects the open local-directory Root and
+its bounded discoverable targets and dispatches open or focus actions; the
+Pane-local Workbench Tab Group remains the only visible lifecycle surface.
+Each Pane's Tab Outline then projects only its active Tab's hierarchy. Closing
+the Root never closes a Tab. A later Query Context may bind exact Revisions
+discovered across successive Roots and will not belong to whichever Root
+happens to be open when it runs.
 
 Browsing several files under a local-directory Root does not make them one
 directory-backed Parquet dataset. Dataset membership, partition discovery,
@@ -523,10 +527,11 @@ Status above has not separately covered this slice:
   Paimon calls check only that the bound snapshot file still exists.
 
 Catalogs, remote or object storage, writes, branch and tag selection,
-historical snapshots, snapshot-history browsing, Explorer auto-detection,
-ORC/Avro drill-in, table-index binary content, and a partition- or
-bucket-oriented Structure View remain out of scope for this slice; see
-Explicitly deferred below.
+historical snapshots, snapshot-history browsing, ORC/Avro drill-in,
+table-index binary content, and a partition- or bucket-oriented Structure View
+remain out of scope for this slice; see Explicitly deferred below. Explorer
+auto-detection of table directories was in this list originally and shipped
+after — see ADR-0021's amendment.
 
 ### Candidate next slice: local safety and evidence depth
 
@@ -698,7 +703,7 @@ defined separately in `CONTEXT.md`, ADR-0011, ADR-0013, and ADR-0014.
 | Plan Projection | A replaceable, versioned structure derived from a Plan Artifact for visualization and navigation |
 | Plan Phase Pair | Ephemeral Evidence Overview → Twin Canvas presentation of two distinct Plan Artifacts from the same Execution Run; not a semantic diff |
 | Workspace Root | Process-local typed discovery scope over one user-authorized local directory; owns no Tab, Session, Revision, Run, route, or evidence |
-| Workspace Explorer | Projection of Roots and bounded discoverable targets that dispatches focus/open/fresh actions; not an Open Tabs list |
+| Workspace Explorer | Projection of the open Root and its bounded discoverable targets that dispatches focus/open/fresh actions; not an Open Tabs list |
 | Tab Outline | Pane-local projection of the active Tab's structural hierarchy; owns no Tab, Route, or evidence |
 
 ### Accepted-next terminology — not yet implemented

@@ -839,7 +839,7 @@ export type WorkspaceSplitNode =
 
 export interface InspectorWorkspaceActions {
   openFile(): Promise<void>;
-  /** Explicit picker entry; the Explorer does not detect table directories. */
+  /** The picker entry point; the Explorer's is `activateWorkspaceEntry`. */
   openPaimonTable(): Promise<void>;
   pickWorkspaceRoot(): Promise<void>;
   loadWorkspaceEntries(

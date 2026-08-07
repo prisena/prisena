@@ -75,6 +75,7 @@ containment. That is a different axis.
 - **The Workspace entry kind does not change in this slice.** Entry is through an
   explicit picker per ADR-0021, so no new activatable entry kind is added, and a
   Paimon table directory stays an ordinary directory in the Explorer.
+  **Reversed by ADR-0021's own later amendment — see "Amendment" below.**
 - **Adopt the format-extensible map's discriminator and capability ideas, not its
   Kernel, View Module, or universal Structure View contract.** Those remain
   decided-but-unimplemented. This slice supplies their first piece of
@@ -98,6 +99,19 @@ containment. That is a different axis.
   being rejected, since that is what makes the containment guarantee structural.
 - Session state can no longer hold Parquet metadata directly; it holds
   format-native state behind the shared Session protocol.
+
+## Amendment: the Workspace entry kind did change
+
+Recorded after ADR-0021 was amended to add Explorer discovery of table
+directories, dated the same day as this ADR but decided later.
+
+That amendment added `WorkspaceEntryKind::PaimonTableCandidate` and a second
+entry point into Paimon Session creation (`activate_workspace_entry`,
+alongside the picker this ADR describes as the only one). The seam placement
+decided here is unaffected — a discovered table still opens through the same
+`open_paimon_table` path and the same Session protocol — so this amendment
+narrows only the one Consequence bullet above about entry kinds, not the
+Decision itself.
 
 ## Alternatives considered
 
