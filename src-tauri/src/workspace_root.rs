@@ -328,9 +328,12 @@ pub(super) async fn list_workspace_entries_inner(
                     "Workspace entry `{parent_id}` belongs to an older root generation. Refresh the Workspace Root."
                 ));
             }
-            if entry.summary.kind != WorkspaceEntryKind::Directory {
+            // A table candidate is still a directory on disk, and its files are
+            // exactly what a reader expands it to see. Only a file has nothing
+            // beneath it.
+            if entry.summary.kind == WorkspaceEntryKind::ParquetCandidate {
                 return Err(format!(
-                    "Workspace entry `{parent_id}` is not a directory and cannot be listed"
+                    "Workspace entry `{parent_id}` is a file and cannot be listed"
                 ));
             }
             let parent_key = Some(parent_id.to_string());
@@ -1490,5 +1493,87 @@ mod tests {
         .await
         .expect_err("a plain directory is not an inspection target");
         assert!(error.contains("plain directory"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_paimon_table_directory_still_expands_to_its_own_files() {
+        let state = AppState::default();
+        let directory = TestDirectory::new("paimon-expand");
+        copy_tree_into(
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test-data/paimon/pk_mor"),
+            &directory.path.join("pk_mor"),
+        );
+        let root = add_test_root(&state, &directory.path).await;
+        let table = list_root(&state, &root.root_id, 100)
+            .await
+            .items
+            .into_iter()
+            .find(|item| item.name == "pk_mor")
+            .expect("the table directory should be listed");
+        assert_eq!(table.kind, WorkspaceEntryKind::PaimonTableCandidate);
+
+        // Being a Target does not stop it being a directory: a reader expands
+        // it to see the files the table is made of.
+        let children = list_workspace_entries_inner(
+            &state,
+            &root.root_id,
+            Some(&table.entry_id),
+            None,
+            Some(100),
+        )
+        .await
+        .expect("a table candidate should list its own files");
+        let names: Vec<&str> = children
+            .items
+            .iter()
+            .map(|item| item.name.as_str())
+            .collect();
+        assert!(names.contains(&"schema"), "{names:?}");
+        assert!(names.contains(&"snapshot"), "{names:?}");
+        assert!(names.contains(&"manifest"), "{names:?}");
+        assert!(names.contains(&"bucket-0"), "{names:?}");
+
+        // And the Parquet files beneath it stay individually openable.
+        let bucket = children
+            .items
+            .iter()
+            .find(|item| item.name == "bucket-0")
+            .expect("the bucket directory should be listed");
+        let data_files = list_workspace_entries_inner(
+            &state,
+            &root.root_id,
+            Some(&bucket.entry_id),
+            None,
+            Some(100),
+        )
+        .await
+        .expect("the bucket should list its data files");
+        assert!(
+            data_files
+                .items
+                .iter()
+                .any(|item| item.kind == WorkspaceEntryKind::ParquetCandidate),
+            "a bucket holds Parquet candidates"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_parquet_candidate_still_cannot_be_listed() {
+        let state = AppState::default();
+        let directory = TestDirectory::new("paimon-file-listing");
+        let fixture =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test-data/prisena-demo.parquet");
+        fs::copy(&fixture, directory.path.join("sample.parquet"))
+            .expect("fixture should copy into Workspace Root");
+        let root = add_test_root(&state, &directory.path).await;
+        let entry_id = list_root(&state, &root.root_id, 100).await.items[0]
+            .entry_id
+            .clone();
+
+        let error =
+            list_workspace_entries_inner(&state, &root.root_id, Some(&entry_id), None, Some(100))
+                .await
+                .expect_err("a file has nothing beneath it");
+        assert!(error.contains("is a file"), "{error}");
     }
 }

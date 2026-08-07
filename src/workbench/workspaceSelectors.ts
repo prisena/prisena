@@ -406,8 +406,10 @@ function projectWorkspaceEntryCollection(
     items: collection.items.map((entry) => {
       const entryAncestry = new Set(ancestry);
       entryAncestry.add(entry.entryId);
+      // A table candidate is a directory too, so it has a child collection to
+      // project. Only a file has none.
       let children: WorkspaceEntryCollectionBinding | null = null;
-      if (entry.kind === "directory") {
+      if (entry.kind !== "parquetCandidate") {
         children = ancestry.has(entry.entryId)
           ? {
               status: "error",

@@ -452,6 +452,57 @@ export const mockWorkspaceRootEntries: WorkspaceEntry[] = [
 ];
 
 export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
+  // A table directory expands to its own on-disk layout, the same way any
+  // other directory does.
+  "mock-entry-paimon-4d71": [
+    {
+      entryId: "mock-entry-paimon-bucket-0",
+      parentEntryId: "mock-entry-paimon-4d71",
+      kind: "directory",
+      name: "bucket-0",
+      relativeDisplayPath: `${mockPaimonOverview.sourceName}/bucket-0`,
+    },
+    {
+      entryId: "mock-entry-paimon-index",
+      parentEntryId: "mock-entry-paimon-4d71",
+      kind: "directory",
+      name: "index",
+      relativeDisplayPath: `${mockPaimonOverview.sourceName}/index`,
+    },
+    {
+      entryId: "mock-entry-paimon-manifest",
+      parentEntryId: "mock-entry-paimon-4d71",
+      kind: "directory",
+      name: "manifest",
+      relativeDisplayPath: `${mockPaimonOverview.sourceName}/manifest`,
+    },
+    {
+      entryId: "mock-entry-paimon-schema",
+      parentEntryId: "mock-entry-paimon-4d71",
+      kind: "directory",
+      name: "schema",
+      relativeDisplayPath: `${mockPaimonOverview.sourceName}/schema`,
+    },
+    {
+      entryId: "mock-entry-paimon-snapshot",
+      parentEntryId: "mock-entry-paimon-4d71",
+      kind: "directory",
+      name: "snapshot",
+      relativeDisplayPath: `${mockPaimonOverview.sourceName}/snapshot`,
+    },
+  ],
+  // The data files beneath a bucket are ordinary Parquet candidates: opening
+  // one is a different Inspection Target from the table that contains it.
+  "mock-entry-paimon-bucket-0": makeMockPaimonEntries("mf-0")
+    .filter((entry) => entry.fileFormat === "parquet")
+    .map((entry) => ({
+      entryId: `mock-entry-paimon-data-${entry.ordinal}`,
+      parentEntryId: "mock-entry-paimon-bucket-0",
+      kind: "parquetCandidate" as const,
+      name: entry.fileName,
+      relativeDisplayPath: `${mockPaimonOverview.sourceName}/bucket-0/${entry.fileName}`,
+    })),
+
   "mock-entry-directory-18b2": [
     {
       entryId: "mock-entry-candidate-b460",
@@ -484,6 +535,22 @@ export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
 export const mockWorkspaceOverviewByEntry: Record<string, FileOverview> = {
   "mock-entry-candidate-a19f": mockOverview,
   "mock-entry-paimon-4d71": mockPaimonOverview,
+  // Opened from the Explorer, a data file is a standalone Parquet target with
+  // no asserted relationship to the table it happens to sit inside.
+  ...Object.fromEntries(
+    (mockWorkspaceEntriesByParent["mock-entry-paimon-bucket-0"] ?? []).map(
+      (entry) => [
+        entry.entryId,
+        {
+          ...mockOverview,
+          sessionId: `mock-template-${entry.entryId}`,
+          sourceName: entry.name,
+          sourcePath: `${mockPaimonOverview.sourcePath}/bucket-0/${entry.name}`,
+          sourceRevision: `rev · ${entry.entryId.slice(-4)}:paimon`,
+        } satisfies ParquetFileOverview,
+      ],
+    ),
+  ),
   "mock-entry-candidate-b460": {
     ...mockOverview,
     sessionId: "mock-template-zones",
