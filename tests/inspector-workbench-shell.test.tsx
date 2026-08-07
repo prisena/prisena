@@ -1046,9 +1046,10 @@ describe("route height mode", () => {
   test("gives every collection route a definite height to measure against", () => {
     // A collection told to fill inside a page that only flows measures zero and
     // renders nothing — it does not fail visibly, it just disappears.
-    for (const page of ["schema", "manifests"] as const) {
-      expect(heightMode({ root: "file", file: paimonRoute({ page }) })).toBe("fill");
-    }
+    expect(heightMode({
+      root: "file",
+      file: paimonRoute({ page: "manifests" }),
+    })).toBe("fill");
     expect(heightMode({
       root: "file",
       file: paimonRoute({ page: "manifest", manifest: "mf-1" }),
@@ -1056,7 +1057,8 @@ describe("route height mode", () => {
   });
 
   test("lets the document-shaped routes flow", () => {
-    for (const page of ["overview", "snapshot"] as const) {
+    // Schema is a card grid that sizes to its own columns, not a collection.
+    for (const page of ["overview", "snapshot", "schema"] as const) {
       expect(heightMode({ root: "file", file: paimonRoute({ page }) })).toBe("flow");
     }
   });
@@ -1110,15 +1112,12 @@ describe("the read-data control across every route", () => {
     ["manifest", { root: "file", file: paimonRoute({ page: "manifest", manifest: "mf-1" }) }],
   ];
 
-  test("is present on every table-level route, pointing at Query", () => {
-    // It used to vanish on five routes out of seven, which reads as broken
-    // rather than as a considered absence.
+  test("is absent wherever this page's own data cannot be read", () => {
+    // A control that cannot do what it says is worse than no control, so a
+    // route with no readable rows shows none rather than one that redirects.
     for (const [label, route] of tableLevel) {
       const found = control(route);
-      expect(found.present, `${label} should offer a way to read rows`).toBe(true);
-      expect(found.disabled, `${label} should not be dead`).toBe(false);
-      expect(found.label).toContain("Open Query");
-      expect(found.toolbar).toContain("come from a query");
+      expect(found.present, `${label} should offer no read control`).toBe(false);
     }
   });
 
@@ -1138,7 +1137,9 @@ describe("the read-data control across every route", () => {
     expect(found.label).toContain("Query current data");
   });
 
-  test("says why at a data file whose rows cannot be read", () => {
+  test("is absent at a data file whose rows cannot be read", () => {
+    // The Data file panel already states why in its own section, so the
+    // toolbar adds a dead button and nothing else.
     const found = control({
       root: "file",
       file: paimonRoute({
@@ -1149,26 +1150,53 @@ describe("the read-data control across every route", () => {
         within: null,
       }),
     });
-    expect(found.present).toBe(true);
-    expect(found.disabled).toBe(true);
-    // A disabled control with no reason is a dead end; the reason is shown in
-    // the panel rather than hidden in a tooltip.
-    expect(found.toolbar).toContain("not implemented in this slice");
+    expect(found.present).toBe(false);
+  });
+});
+
+describe("Snapshot and Schema pages", () => {
+  function markupAt(route: InspectionRoute) {
+    return renderWorkbench(
+      [pane("pane-1", paimonSession("session-paimon", route))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+  }
+
+  test("Snapshot reads the declared fields and the file's own text", () => {
+    const markup = markupAt({ root: "file", file: paimonRoute({ page: "snapshot" }) });
+    expect(markup).toContain("What this snapshot declares");
+    expect(markup).toContain("Commit identifier");
+    // The file's text is the one authoritative thing on this route, so it is
+    // shown verbatim and labelled as such rather than summarised away.
+    expect(markup).toContain("Authoritative raw");
+    expect(markup).toContain('class="raw-json"');
+    expect(markup).toContain('class="raw-json__number"');
+    expect(markup).toContain("&quot;commitKind&quot;");
   });
 
-  test("says the containment reason instead of pointing at a query that cannot run", () => {
+  test("Snapshot says so plainly when the table has none", () => {
     const markup = renderWorkbench(
       [pane("pane-1", paimonSession(
         "session-paimon",
-        { root: "file", file: paimonRoute({ page: "overview" }) },
-        {
-          query: { status: "disabled", reason: "This table cannot be read as a whole." },
-        },
+        { root: "file", file: paimonRoute({ page: "snapshot" }) },
+        { snapshotId: undefined },
       ))],
       { kind: "pane", paneId: "pane-1" },
     );
-    expect(markup).toContain("This table cannot be read as a whole.");
-    expect(markup).not.toContain("Open Query");
+    expect(markup).toContain("nothing bound to read");
+    expect(markup).not.toContain('class="raw-json"');
+  });
+
+  test("Schema gives each column its own card, marked by role", () => {
+    const markup = markupAt({ root: "file", file: paimonRoute({ page: "schema" }) });
+    expect(markup).toContain('class="paimon-field-grid"');
+    expect(markup).toContain("FIELD 0");
+    expect(markup).toContain("vendor_id");
+    expect(markup).toContain("BIGINT NOT NULL");
+    expect(markup).toContain("is-primary-key");
+    expect(markup).toContain(">not null</span>");
+    expect(markup).toContain(">nullable</span>");
+    expect(markup).toContain("2 in the primary key");
   });
 });
 
@@ -1259,13 +1287,19 @@ const paimonOverview: PaimonTableOverview = {
   snapshotId: 4,
   schemaId: 0,
   commitKind: "APPEND",
+  commitIdentifier: 9_223_372_036_854_775_807,
+  snapshotJson: '{\n  "id" : 4,\n  "commitKind" : "APPEND"\n}',
   manifestCount: 1,
   manifestEntryCount: 1,
   dataFileCount: 1,
   indexFileCount: 0,
-  primaryKeys: ["id"],
+  primaryKeys: ["vendor_id", "trip_id"],
   partitionKeys: [],
-  fields: [],
+  fields: [
+    { id: 0, name: "vendor_id", dataType: "INT NOT NULL", nullable: false, primaryKey: true, partitionKey: false },
+    { id: 1, name: "trip_id", dataType: "BIGINT NOT NULL", nullable: false, primaryKey: true, partitionKey: false },
+    { id: 2, name: "fare_amount", dataType: "DECIMAL(10, 2)", nullable: true, primaryKey: false, partitionKey: false },
+  ],
   options: [],
   containment: {
     status: "clean",

@@ -212,7 +212,7 @@ export function PaimonSnapshotPanel({
 }: {
   overview: PaimonTableOverview;
 }) {
-  const { t } = useI18n();
+  const { formats, t } = useI18n();
   if (overview.snapshotId === undefined) {
     return (
       <Panel title={t("paimon.snapshotTitle")}>
@@ -224,64 +224,226 @@ export function PaimonSnapshotPanel({
     );
   }
   return (
+    <div className="snapshot-page">
+      <div className="kpi-strip">
+        <Kpi
+          label={t("paimon.snapshotId")}
+          value={`#${formats.number(overview.snapshotId)}`}
+          detail={t("paimon.branchDetail", { branch: overview.branch })}
+        />
+        <Kpi
+          label={t("paimon.commitKind")}
+          value={overview.commitKind ?? "—"}
+          detail={overview.modifiedAt || "—"}
+        />
+        <Kpi
+          label={t("paimon.records")}
+          value={overview.totalRecordCount === undefined
+            ? "—"
+            : formats.compact(overview.totalRecordCount)}
+          detail={overview.deltaRecordCount === undefined
+            ? t("paimon.recordsDetail")
+            : t("paimon.deltaRecordsDetail", {
+              count: formats.number(overview.deltaRecordCount),
+            })}
+        />
+        <Kpi
+          label={t("paimon.manifestsTitle")}
+          value={formats.number(overview.manifestCount)}
+          detail={t("paimon.dataFilesDetail", {
+            manifests: formats.number(overview.dataFileCount),
+          })}
+        />
+      </div>
+
+      <Panel
+        title={t("paimon.snapshotDeclares")}
+        subtitle={t("paimon.snapshotDeclaresSubtitle")}
+        surface="metadata"
+      >
+        <DefinitionRows
+          rows={[
+            [t("paimon.snapshotId"), formats.number(overview.snapshotId)],
+            [t("paimon.schemaId"), formats.number(overview.schemaId)],
+            [
+              t("paimon.snapshotVersion"),
+              overview.snapshotVersion === undefined
+                ? "—"
+                : formats.number(overview.snapshotVersion),
+            ],
+            [t("paimon.commitKind"), overview.commitKind ?? "—"],
+            [t("paimon.commitUser"), <code>{overview.commitUser ?? "—"}</code>],
+            [
+              t("paimon.commitIdentifier"),
+              overview.commitIdentifier === undefined
+                ? "—"
+                : <code>{overview.commitIdentifier}</code>,
+            ],
+            [t("paimon.committedAt"), overview.modifiedAt || "—"],
+            [
+              t("paimon.totalRecords"),
+              overview.totalRecordCount === undefined
+                ? "—"
+                : formats.number(overview.totalRecordCount),
+            ],
+            [
+              t("paimon.deltaRecords"),
+              overview.deltaRecordCount === undefined
+                ? "—"
+                : formats.number(overview.deltaRecordCount),
+            ],
+            [
+              t("paimon.changelogRecords"),
+              overview.changelogRecordCount === undefined
+                ? "—"
+                : formats.number(overview.changelogRecordCount),
+            ],
+          ]}
+        />
+      </Panel>
+
+      <RawJsonPanel
+        title={t("paimon.snapshotFile")}
+        subtitle={t("paimon.snapshotFileSubtitle")}
+        ariaLabel={t("paimon.snapshotJsonLabel")}
+        json={overview.snapshotJson}
+        unavailable={t("paimon.snapshotJsonUnavailable")}
+      />
+    </div>
+  );
+}
+
+/**
+ * A file's own text, shown verbatim with line numbers.
+ *
+ * This is the one kind of evidence on these routes that is not decoder output,
+ * so it is presented as the file rather than as fields: nothing is reordered,
+ * renamed, or omitted, and the numbers make a specific line citable.
+ */
+function RawJsonPanel({
+  title,
+  subtitle,
+  ariaLabel,
+  json,
+  unavailable,
+}: {
+  title: string;
+  subtitle: string;
+  ariaLabel: string;
+  json: string | undefined;
+  unavailable: string;
+}) {
+  const { formats, t } = useI18n();
+  if (!json) {
+    return (
+      <Panel title={title} subtitle={subtitle} surface="metadata">
+        <p className="muted">{unavailable}</p>
+      </Panel>
+    );
+  }
+  const lines = json.split("\n");
+  return (
     <Panel
-      title={t("paimon.snapshotTitle")}
-      subtitle={t("paimon.snapshotSubtitle", { id: overview.snapshotId })}
+      title={title}
+      subtitle={subtitle}
       surface="metadata"
+      flush
+      actions={<Tag tone="accent">{t("paimon.authoritativeRaw")}</Tag>}
     >
-      {overview.snapshotJson
-        ? (
-          <pre className="raw-evidence" aria-label={t("paimon.snapshotJsonLabel")}>
-            {overview.snapshotJson}
-          </pre>
-        )
-        : <p className="muted">{t("paimon.snapshotJsonUnavailable")}</p>}
+      <div className="raw-json" role="group" aria-label={ariaLabel}>
+        <ol className="raw-json__lines">
+          {lines.map((line, index) => (
+            <li key={index}>
+              <span className="raw-json__number" aria-hidden="true">
+                {formats.number(index + 1)}
+              </span>
+              <code>{line || "\u00a0"}</code>
+            </li>
+          ))}
+        </ol>
+      </div>
     </Panel>
   );
 }
 
+/**
+ * One card per column, because a schema is read column by column: the name and
+ * type carry the meaning, and the key roles are what a reader scans for.
+ */
 export function PaimonSchemaTable({
   overview,
-  height = TABLE_HEIGHT.schema,
-  scrollTop,
-  onScrollTopChange,
 }: {
   overview: PaimonTableOverview;
-  height?: ViewportHeight;
-  scrollTop?: number;
-  onScrollTopChange?(scrollTop: number): void;
 }) {
   const { formats, t } = useI18n();
-  const columns: VirtualColumn<PaimonTableOverview["fields"][number]>[] = [
-    { key: "id", label: t("paimon.fieldId"), width: "80px", minWidth: 64, maxWidth: 120, align: "end", sortValue: (row) => row.id, accessibilityLabel: t("paimon.fieldId"), render: (row) => <code>{row.id}</code> },
-    { key: "name", label: t("paimon.fieldName"), width: "220px", minWidth: 140, maxWidth: 420, grow: 1, sortValue: (row) => row.name, accessibilityLabel: t("paimon.fieldName"), render: (row) => row.name },
-    { key: "type", label: t("paimon.fieldType"), width: "220px", minWidth: 140, maxWidth: 420, sortValue: (row) => row.dataType, accessibilityLabel: t("paimon.fieldType"), render: (row) => <code>{row.dataType}</code> },
-    { key: "role", label: t("paimon.fieldRole"), width: "160px", minWidth: 120, maxWidth: 240, sortValue: (row) => `${row.primaryKey ? 0 : 1}${row.partitionKey ? 0 : 1}`, accessibilityLabel: t("paimon.fieldRole"), render: (row) => (
-      <span className="tag-row">
-        {row.primaryKey && <Tag tone="accent">{t("paimon.primaryKey")}</Tag>}
-        {row.partitionKey && <Tag tone="neutral">{t("paimon.partitionKey")}</Tag>}
-        {!row.primaryKey && !row.partitionKey && <span className="muted">—</span>}
-      </span>
-    ) },
-  ];
   return (
     <Panel
       title={t("paimon.schemaTitle")}
       subtitle={t("paimon.schemaSubtitle", {
         id: formats.number(overview.schemaId),
       })}
-      flush
       surface="metadata"
+      flush
+      actions={
+        <span className="tag-row">
+          {overview.primaryKeys.length > 0 && (
+            <Tag tone="accent">
+              {t("paimon.primaryKeyCount", {
+                count: formats.number(overview.primaryKeys.length),
+              })}
+            </Tag>
+          )}
+          <Tag tone="neutral">
+            {t("paimon.fieldCount", {
+              count: formats.number(overview.fields.length),
+            })}
+          </Tag>
+        </span>
+      }
     >
-      <VirtualTable
-        ariaLabel={t("paimon.schemaAriaLabel")}
-        columns={columns}
-        rows={overview.fields}
-        rowKey={(row) => row.id}
-        height={height}
-        scrollTop={scrollTop}
-        onScrollTopChange={onScrollTopChange}
-      />
+      {overview.fields.length === 0 ? (
+        <div className="unavailable-panel">
+          <span>∅</span>
+          <p>{t("paimon.noFields")}</p>
+        </div>
+      ) : (
+        <ul className="paimon-field-grid">
+          {overview.fields.map((field) => (
+            <li
+              key={field.id}
+              className={`paimon-field-card${field.primaryKey ? " is-primary-key" : ""}`}
+            >
+              <header>
+                <span className="paimon-field-card__id">
+                  {t("paimon.fieldIdShort", { id: formats.number(field.id) })}
+                </span>
+                <strong title={field.name}>{field.name}</strong>
+              </header>
+              <code className="paimon-field-card__type" title={field.dataType}>
+                {field.dataType}
+              </code>
+              <div className="paimon-field-card__marks">
+                {field.primaryKey && (
+                  <Tag tone="accent">{t("paimon.primaryKey")}</Tag>
+                )}
+                {field.partitionKey && (
+                  <Tag tone="neutral">{t("paimon.partitionKey")}</Tag>
+                )}
+                <span className="paimon-field-card__nullability">
+                  {field.nullable
+                    ? t("paimon.nullable")
+                    : t("paimon.notNullable")}
+                </span>
+              </div>
+              {field.description && (
+                <p className="paimon-field-card__description">
+                  {field.description}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </Panel>
   );
 }
