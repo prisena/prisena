@@ -3,7 +3,10 @@
 - **Status:** Implemented, starting at commit `93761c5` (`git log --oneline
   93761c5^..`). The frontend, Rust, and adversarial-fixture gates of section 11
   pass. This document remains the record of what was specified and is not
-  rewritten to narrate the implementation.
+  rewritten to narrate the implementation. Where the implementation departed
+  from what is specified here, the departure is recorded as an amendment on the
+  owning ADR rather than edited into this text — section 7.2's degradation rule
+  is one such case, amended on ADR-0024.
 - **Date:** 2026-08-07
 - **Decisions assembled:** ADR-0021 through ADR-0028
 - **Supporting evidence:** `docs/research/paimon-rust-crate-capabilities.md`,

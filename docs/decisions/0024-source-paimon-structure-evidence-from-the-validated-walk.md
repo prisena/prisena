@@ -48,6 +48,7 @@ the data structure evidence needs.
   a failed open. Inspecting a damaged or unusual table is a purpose of the tool,
   not an error case. Query is unaffected by this leniency: a manifest that cannot
   be decoded cannot be validated, so ADR-0023's whole-table refusal applies.
+  **Only the manifest half of this shipped — see "Amendment" below.**
 - **The validated walk is the evidence walk.** One traversal both validates paths
   and produces structure evidence, so evidence can only describe entries that
   passed validation. This makes ADR-0023's containment a property of construction
@@ -73,7 +74,39 @@ the data structure evidence needs.
   Session lifetime decision.
 - If the crate rejects a future snapshot or schema version outright, the table
   still opens far enough to show what the file says, which is the behaviour an
-  inspection tool owes its user.
+  inspection tool owes its user. **Not implemented — see "Amendment" below.**
+
+## Amendment: a snapshot or schema that will not parse refuses the open
+
+Recorded after the slice shipped, on the repository owner's direction, because
+the decision above described behaviour the implementation never had.
+
+The manifest half of the leniency was built as decided: a manifest that cannot
+be decoded becomes an explicit unavailable state, and a manifest list that fails
+the same way is materialised as an unavailable row so the failure stays visible
+in the collection rather than going silently missing. Query refuses the whole
+table in both cases, as ADR-0023 requires.
+
+The snapshot and schema half was not. `SchemaManager::latest` and
+`get_latest_snapshot` returning an error abort the open, and the file's own text
+is read only after typed parsing has already succeeded, so it can never be shown
+when parsing is what failed.
+
+The gap is not an oversight in the reading order, which would be cheap to fix.
+It is that the two halves are not alike. A manifest is one entry inside a
+structure that survives without it. A schema is where the field list, the
+primary keys and the schema ID all come from, and a snapshot is where the
+binding itself comes from — a Target Revision cannot be formed without one. An
+overview built from a schema that would not parse has nothing in it but the raw
+text, so honouring the decision means either widening most of the overview to
+optional fields, which ADR-0026 rules out precisely so no consumer has to guess
+which fields are meaningful, or giving the overview a distinct unparsed variant
+that every consumer of the Paimon route hierarchy then has to handle.
+
+Refusing the open with the parser's own reason is what ships. It is honest about
+what happened and cheap to reverse: the unparsed variant remains open as a later
+decision if a real table is ever met that needs it, and nothing built since
+forecloses it.
 
 ## Alternatives considered
 
