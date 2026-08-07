@@ -150,6 +150,9 @@
   --sql-syntax-punctuation: #d4d4d4;
   --selection-row: rgba(98, 167, 246, .28);
 
+  --icon-parquet: #75beff;
+  --icon-paimon: #4ec9b0;
+
   --accent: #62a7f6;
   --accent-strong: #285b89;
   --accent-hover: #3474ad;
@@ -216,6 +219,9 @@
   --text-faint: #8a8a8a;
   --text-code: #3b3b3b;
   --text-heading: #1f1f1f;
+
+  --icon-parquet: #1a85d6;
+  --icon-paimon: #14847c;
 
   --control-top: #ffffff;
   --control-bottom: #f3f3f3;
@@ -418,7 +424,8 @@ code, .is-number, .plan-code, .sql-editor, .source-path { font-family: "SFMono-R
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* App chrome and appearance */
-.app-chrome { position: relative; height: 38px; display: grid; grid-template-columns: 75px auto 1fr; align-items: center; gap: var(--space-3); padding: 0 12px 0 14px; border-bottom: 1px solid var(--border-window); background: var(--surface-sidebar); -webkit-app-region: drag; }
+.app-chrome { position: relative; height: 38px; display: grid; grid-template-columns: 75px minmax(0, 1fr) 75px; align-items: center; gap: var(--space-3); padding: 0 12px 0 14px; border-bottom: 1px solid var(--border-window); background: var(--surface-sidebar); -webkit-app-region: drag; }
+.app-chrome__identity { justify-self: center; }
 .app-chrome.is-compact { height: 44px; }
 .app-chrome__native-controls { width: 75px; height: 100%; pointer-events: none; }
 .app-chrome__identity { display: flex; align-items: center; gap: 10px; pointer-events: none; user-select: none; }
@@ -1585,8 +1592,8 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 /* Activity Bar: the leftmost Shell rail (48px reference width). */
 .activity-bar { display: flex; flex-direction: column; justify-content: space-between; min-height: 0; background: var(--surface-sidebar); border-right: 1px solid var(--border-window); }
 .activity-bar__views, .activity-bar__utilities { display: flex; flex-direction: column; align-items: stretch; }
-.activity-bar__item { display: grid; place-items: center; height: 44px; color: var(--text-muted); background: transparent; border-left: 2px solid transparent; border-right: 2px solid transparent; border-radius: 0; }
-.activity-bar__item svg { width: 21px; height: 21px; }
+.activity-bar__item { display: grid; place-items: center; height: 48px; color: var(--text-muted); background: transparent; border-left: 2px solid transparent; border-right: 2px solid transparent; border-radius: 0; }
+.activity-bar__item svg { width: 24px; height: 24px; }
 .activity-bar__item:hover { color: var(--text-primary); }
 .activity-bar__item.is-active { color: var(--text-primary); border-left-color: var(--accent-strong); }
 .activity-bar__utilities .open-source-menu { display: grid; }
@@ -1602,13 +1609,18 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .explorer-resize-handle { position: absolute; z-index: 3; top: 0; right: -3px; width: 6px; height: 100%; cursor: col-resize; -webkit-app-region: no-drag; }
 .explorer-resize-handle:hover, .explorer-resize-handle:focus-visible { background: var(--accent-strong); opacity: .5; outline: none; }
 
-/* Explorer icon language: accent-tinted Parquet candidates, neutral Paimon
- * table grids, plain folders. */
-.workspace-explorer-entry.is-file > svg { color: var(--accent); }
-.workspace-explorer-entry.is-table > svg { color: var(--text-muted); }
+/* Explorer icon language: accent-tinted Parquet candidates, teal Paimon
+ * table grids, plain folders. The teal is a file-icon color, not an
+ * evidence, status, or coverage semantic. */
+.workspace-explorer-entry.is-file > svg { width: 16px; height: 16px; color: var(--icon-parquet); }
+.workspace-explorer-entry.is-table > svg { width: 16px; height: 16px; color: var(--icon-paimon); }
 
-/* Status Bar: ambient redundancy only; nothing critical lives here. */
-.status-bar { display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: 0 10px; background: var(--surface-sidebar); border-top: 1px solid var(--border-window); color: var(--text-secondary); font-size: var(--font-size-xs); }
+/* Status Bar: ambient redundancy only; nothing critical lives here. Items
+   are plain ~12px text, VS Code-style; only the Browser Mock chip keeps a
+   colored background, the way VS Code marks its remote indicator. */
+.status-bar { display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: 0 10px; background: var(--surface-sidebar); border-top: 1px solid var(--border-window); color: var(--text-secondary); font-size: var(--font-size-md); }
+.status-bar .tag { padding: 0 4px; color: var(--text-secondary); background: transparent; border: none; border-radius: 0; font-size: 11px; font-weight: 400; letter-spacing: normal; text-transform: none; }
+.status-bar .tag--warning { padding: 0 6px; color: var(--status-warning-fg); background: var(--status-warning-soft); border: 1px solid var(--status-warning-border); border-radius: 3px; }
 .status-bar__group { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .status-bar__group--middle { flex: 1; justify-content: center; }
 .status-bar__group--right { gap: 6px; }
@@ -1626,8 +1638,8 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .workspace-explorer__heading > div { min-width: 0; }
 .workspace-explorer__heading span,
 .workspace-explorer__heading strong { display: block; }
-.workspace-explorer__heading span { color: var(--text-faint); font-size: 8px; font-weight: 750; letter-spacing: .09em; }
-.workspace-explorer__heading strong { margin-top: 2px; color: var(--text-heading); font-size: 11px; }
+.workspace-explorer__heading span { color: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; }
+.workspace-explorer__heading strong { margin-top: 2px; color: var(--text-heading); font-size: var(--font-size-base); font-weight: 600; }
 .workspace-explorer__heading > button,
 .workspace-explorer-root__actions button,
 .workspace-explorer-file__actions button { width: 25px; height: 25px; display: grid; place-items: center; padding: 0; color: var(--text-muted); background: transparent; border-radius: 4px; }
@@ -1657,13 +1669,16 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .workspace-explorer-entries { min-width: 0; margin: 0; padding: 0; list-style: none; }
 .workspace-explorer-entries .workspace-explorer-entries { position: relative; }
 .workspace-explorer-file { position: relative; min-width: 0; }
-.workspace-explorer-entry { width: 100%; min-width: 0; min-height: 29px; display: grid; grid-template-columns: 12px 15px minmax(0, 1fr); align-items: center; gap: 5px; padding: 3px 7px 3px calc(8px + var(--explorer-indent, 0px)); overflow: hidden; color: var(--text-secondary); background: transparent; border-left: 2px solid transparent; border-radius: 0; text-align: left; }
-.workspace-explorer-entry:hover { color: var(--text-primary); background: var(--surface-hover); }
-.workspace-explorer-entry:active:not(:disabled) { background: var(--accent-soft); border-left-color: var(--accent); }
-.workspace-explorer-entry > svg { width: 12px; height: 12px; color: var(--text-faint); }
-.workspace-explorer-entry > svg:nth-child(2) { width: 13px; height: 13px; color: var(--accent-icon-fg); }
-.workspace-explorer-entry > span:last-child { min-width: 0; overflow: hidden; font-size: 10px; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-explorer-entry__spacer { width: 12px; }
+.workspace-explorer-entry { width: 100%; min-width: 0; min-height: 22px; display: grid; grid-template-columns: 14px 16px minmax(0, 1fr); align-items: center; gap: 5px; padding: 0 7px 0 calc(8px + var(--explorer-indent, 0px)); overflow: hidden; color: var(--text-secondary); background: transparent; border-left: 2px solid transparent; border-radius: 0; text-align: left; }
+/* VS Code-style indent guides: one hairline per 14px depth step, drawn only
+   under the indented gutter so top-level rows stay clean. */
+.workspace-explorer-entry { background-image: repeating-linear-gradient(to right, transparent 0 13px, var(--border-subtle) 13px 14px); background-repeat: no-repeat; background-position: 15px 0; background-size: var(--explorer-indent, 0px) 100%; }
+.workspace-explorer-entry:hover { color: var(--text-primary); background-color: var(--surface-hover); }
+.workspace-explorer-entry:active:not(:disabled) { background-color: var(--accent-soft); border-left-color: var(--accent); }
+.workspace-explorer-entry > svg { width: 14px; height: 14px; color: var(--text-faint); }
+.workspace-explorer-entry > svg:nth-child(2) { width: 16px; height: 16px; color: var(--accent-icon-fg); }
+.workspace-explorer-entry > span:last-child { min-width: 0; overflow: hidden; font-size: var(--font-size-base); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-explorer-entry__spacer { width: 14px; }
 /* The name and its trailing "open elsewhere" dot share one flex row, so the
    name truncates on its own and the dot never gets clipped with it. */
 .workspace-explorer-entry__label { display: flex; align-items: center; gap: 5px; min-width: 0; }
@@ -1724,10 +1739,10 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .document-tab-drop-target { min-width: 0; }
 .document-tab-drop-target.is-active .pane-tab-bar { background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-header)); box-shadow: inset 0 0 0 1px var(--accent-border); }
 .pane-managed-navigation { min-width: 0; height: 66px; display: grid; grid-template-rows: 42px 24px; overflow: hidden; background: var(--surface-header); border-bottom: 1px solid var(--border-window); }
-.pane-tab-bar { min-width: 0; height: 42px; display: flex; align-items: stretch; overflow: hidden; background: var(--surface-header); border-bottom: 1px solid var(--border-subtle); transition: background .12s ease, box-shadow .12s ease; }
+.pane-tab-bar { min-width: 0; height: 35px; display: flex; align-items: stretch; overflow: hidden; background: var(--surface-sidebar); border-bottom: 1px solid var(--border-window); transition: background .12s ease, box-shadow .12s ease; }
 .pane-local-tabs { min-width: 0; flex: 1; display: flex; align-items: stretch; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .pane-local-tabs::-webkit-scrollbar { display: none; }
-.workbench-tab { position: relative; min-width: 76px; max-width: 178px; height: 42px; flex: 0 1 168px; display: grid; grid-template-columns: minmax(0, 1fr) 22px; align-items: center; color: var(--text-muted); background: transparent; border-right: 1px solid var(--border-subtle); cursor: grab; user-select: none; }
+.workbench-tab { position: relative; min-width: 88px; max-width: 240px; height: 35px; flex: 0 1 200px; display: grid; grid-template-columns: minmax(0, 1fr) 24px; align-items: center; color: var(--text-muted); background: transparent; border-right: 1px solid var(--border-window); cursor: grab; user-select: none; }
 .workbench-tab:active { cursor: grabbing; }
 .workbench-tab.is-active { z-index: 1; color: var(--text-primary); background: var(--surface-panel); box-shadow: inset 0 2px var(--accent); }
 .workbench-tab.is-dragging { opacity: .32; }
@@ -1735,7 +1750,7 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .workbench-tab > button:first-child { min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 3px 0 8px; color: inherit; background: transparent; text-align: left; touch-action: none; }
 .workbench-tab__icon { width: 17px; flex: 0 0 17px; color: var(--text-faint); font: 8px "SFMono-Regular", Menlo, monospace; text-align: center; }
 .workbench-tab.is-active .workbench-tab__icon { color: var(--accent-icon-fg); }
-.workbench-tab__name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; font-weight: 590; }
+.workbench-tab__name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-base); font-weight: 400; }
 .workbench-tab__duplicate { flex: 0 0 auto; color: var(--accent-fg); font: 7.5px "SFMono-Regular", Menlo, monospace; }
 .workbench-tab__error { width: 13px; height: 13px; flex: 0 0 13px; display: grid; place-items: center; color: var(--status-danger-fg); background: var(--status-danger-soft); border: 1px solid var(--status-danger-border); border-radius: 50%; font: 8px/1 "SFMono-Regular", Menlo, monospace; }
 .workbench-tab__close { width: 18px; height: 22px; display: grid; place-items: center; padding: 0; color: var(--text-faint); background: transparent; border-radius: 4px; font: 13px/1 -apple-system, sans-serif; opacity: 0; }
@@ -1770,7 +1785,7 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .structural-breadcrumbs li { display: flex; align-items: center; min-width: 0; }
 .structural-breadcrumbs li > span:first-child { padding: 0 5px; color: var(--text-faint); }
 .structural-breadcrumbs button,
-.structural-breadcrumbs [aria-current="page"] { max-width: 220px; overflow: hidden; padding: 2px 4px; border-radius: 4px; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.structural-breadcrumbs [aria-current="page"] { max-width: 220px; overflow: hidden; padding: 2px 4px; border-radius: 4px; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .structural-breadcrumbs button { color: var(--text-muted); background: transparent; }
 .structural-breadcrumbs .is-tone-file { --breadcrumb-tone: var(--level-file); }
 .structural-breadcrumbs .is-tone-schema { --breadcrumb-tone: var(--level-schema); }
