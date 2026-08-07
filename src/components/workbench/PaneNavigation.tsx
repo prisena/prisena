@@ -1,12 +1,22 @@
 import { memo, type RefObject } from "react";
 import { useI18n } from "../../i18n";
 import type {
+  ColumnChunkPage,
+  FileRoute,
   InspectionRoute,
   InspectionSessionBinding,
   InspectionTabBinding,
   PaneId,
+  ParquetFileRoute,
+  ParquetPagePage,
+  SchemaField,
 } from "../../types";
-import { parquetRoute, parquetRoutePage } from "../../workbench/inspectionRoute";
+import {
+  addressedParquetPage,
+  paimonRoute,
+  parquetRoute,
+  parquetRoutePage,
+} from "../../workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
 import { parquetPageKindLabel } from "../parquet/ParquetDetailInspector";
@@ -374,7 +384,16 @@ function SessionNavigation({
 interface BreadcrumbItem {
   key: string;
   label: string;
-  tone: "file" | "schema" | "row-group" | "column-chunk" | "page" | "query" | "run";
+  tone:
+    | "file"
+    | "schema"
+    | "manifest"
+    | "data-file"
+    | "row-group"
+    | "column-chunk"
+    | "page"
+    | "query"
+    | "run";
   route?: InspectionRoute;
 }
 
@@ -445,7 +464,9 @@ function breadcrumbItems(
 
   const fileRoot: InspectionRoute = {
     root: "file",
-    file: parquetRoute({ page: "overview" }),
+    file: session.data.targetKind === "paimonTable"
+      ? paimonRoute({ page: "overview" })
+      : parquetRoute({ page: "overview" }),
   };
   const items: BreadcrumbItem[] = [
     { key: "source", label: session.tab.sourceName, tone: "file", route: fileRoot },
@@ -458,9 +479,11 @@ function breadcrumbItems(
     }];
   }
   if (route.root === "run") return items;
-  // The structural trail below is only implemented for a Parquet File Route;
-  // a Paimon Table Route (not yet reachable) stops at the root item above.
-  if (session.data.targetKind !== "parquetFile") return items;
+
+  if (session.data.targetKind === "paimonTable") {
+    return paimonBreadcrumbItems(session, route, items, t);
+  }
+
   const file = parquetRoutePage(route.file);
   if (!file) return items;
   if (file.page === "overview") {
@@ -468,89 +491,212 @@ function breadcrumbItems(
     return items;
   }
   if (file.page === "schema" || file.page === "schema-field") {
-    const schemaRoute: InspectionRoute = {
-      root: "file",
-      file: parquetRoute({ page: "schema" }),
-    };
-    items.push({ key: "schema", label: t("nav.schema"), tone: "schema", route: schemaRoute });
-    if (file.page === "schema-field") {
-      const trace = findSchemaTrace(
-        session.data.overview?.schema ?? [],
-        file.fieldId,
-      ) ?? [];
-      trace.forEach((field) => items.push({
-        key: `field:${field.id}`,
-        label: field.name,
-        tone: "schema",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "schema-field", fieldId: field.id }),
-        },
-      }));
-    }
-    return items;
+    return [...items, ...schemaBreadcrumbItems(
+      file,
+      session.data.overview?.schema ?? [],
+      parquetRoute,
+      t,
+    )];
   }
-  const groupsRoute: InspectionRoute = {
-    root: "file",
-    file: parquetRoute({ page: "row-groups" }),
-  };
-  items.push({
+  return [
+    ...items,
+    ...parquetLevelBreadcrumbItems(
+      file,
+      session.data.columnChunks,
+      session.data.pages,
+      parquetRoute,
+      t,
+    ),
+  ];
+}
+
+/**
+ * The Schema and Schema-field trail. Shared by a standalone Parquet Route and
+ * a Paimon table's own Schema Route, which carries no field drill-in.
+ */
+function schemaBreadcrumbItems(
+  file: Extract<ParquetFileRoute, { page: "schema" | "schema-field" }>,
+  schema: SchemaField[],
+  buildRoute: (page: ParquetFileRoute) => FileRoute,
+  t: Translate,
+): BreadcrumbItem[] {
+  const items: BreadcrumbItem[] = [{
+    key: "schema",
+    label: t("nav.schema"),
+    tone: "schema",
+    route: { root: "file", file: buildRoute({ page: "schema" }) },
+  }];
+  if (file.page !== "schema-field") return items;
+  const trace = findSchemaTrace(schema, file.fieldId) ?? [];
+  trace.forEach((field) => items.push({
+    key: `field:${field.id}`,
+    label: field.name,
+    tone: "schema",
+    route: {
+      root: "file",
+      file: buildRoute({ page: "schema-field", fieldId: field.id }),
+    },
+  }));
+  return items;
+}
+
+/**
+ * The Row Groups / Row Group / Column Chunk / Page trail. Shared by a
+ * standalone Parquet Route and a Paimon data file's nested Parquet levels —
+ * `buildRoute` is what tells the two apart, since a nested Route must keep
+ * naming the manifest and entry it drilled in from.
+ */
+function parquetLevelBreadcrumbItems(
+  file: ParquetFileRoute,
+  columnChunks: Record<number, ColumnChunkPage>,
+  pages: Record<string, ParquetPagePage>,
+  buildRoute: (page: ParquetFileRoute) => FileRoute,
+  t: Translate,
+): BreadcrumbItem[] {
+  if (
+    file.page !== "row-groups"
+    && file.page !== "row-group"
+    && file.page !== "column-chunk"
+    && file.page !== "page"
+  ) {
+    return [];
+  }
+  const items: BreadcrumbItem[] = [{
     key: "row-groups",
     label: t("nav.rowGroups"),
     tone: "row-group",
-    route: groupsRoute,
-  });
-  if (
-    file.page === "row-group"
-    || file.page === "column-chunk"
-    || file.page === "page"
-  ) {
-    const groupRoute: InspectionRoute = {
+    route: { root: "file", file: buildRoute({ page: "row-groups" }) },
+  }];
+  if (file.page === "row-groups") return items;
+
+  items.push({
+    key: `rg:${file.rowGroup}`,
+    label: t("inspector.rowGroup", { rowGroup: file.rowGroup }),
+    tone: "row-group",
+    route: {
       root: "file",
-      file: parquetRoute({ page: "row-group", rowGroup: file.rowGroup }),
-    };
-    items.push({
-      key: `rg:${file.rowGroup}`,
-      label: t("inspector.rowGroup", { rowGroup: file.rowGroup }),
-      tone: "row-group",
-      route: groupRoute,
-    });
-    if (file.page === "column-chunk" || file.page === "page") {
-      const column = session.data.columnChunks[file.rowGroup]?.items.find(
-        (item) => item.ordinal === file.column,
-      );
-      const columnRoute: InspectionRoute = {
-        root: "file",
-        file: parquetRoute({
-          page: "column-chunk",
-          rowGroup: file.rowGroup,
-          column: file.column,
-        }),
-      };
-      items.push({
-        key: `column:${file.column}`,
-        label: column?.path ?? t("pages.columnOrdinal", { column: file.column }),
-        tone: "column-chunk",
-        route: columnRoute,
-      });
-      if (file.page === "page") {
-        const parquetPage = session.data.pages[
-          parquetPageCollectionKey(file.rowGroup, file.column)
-        ]?.items.find((item) => item.ordinal === file.parquetPage);
-        items.push({
-          key: `page:${file.parquetPage}`,
-          tone: "page",
-          label: parquetPage
-            ? t("pages.pageBreadcrumb", {
-                ordinal: file.parquetPage,
-                kind: parquetPageKindLabel(parquetPage.kind, t),
-              })
-            : t("workspace.outlinePage", { ordinal: file.parquetPage }),
-        });
-      }
-    }
-  }
+      file: buildRoute({ page: "row-group", rowGroup: file.rowGroup }),
+    },
+  });
+  if (file.page === "row-group") return items;
+
+  const column = columnChunks[file.rowGroup]?.items.find(
+    (item) => item.ordinal === file.column,
+  );
+  items.push({
+    key: `column:${file.column}`,
+    label: column?.path ?? t("pages.columnOrdinal", { column: file.column }),
+    tone: "column-chunk",
+    route: {
+      root: "file",
+      file: buildRoute({
+        page: "column-chunk",
+        rowGroup: file.rowGroup,
+        column: file.column,
+      }),
+    },
+  });
+  if (file.page === "column-chunk") return items;
+
+  const parquetPage = pages[
+    parquetPageCollectionKey(file.rowGroup, file.column)
+  ]?.items.find((item) => item.ordinal === file.parquetPage);
+  items.push({
+    key: `page:${file.parquetPage}`,
+    tone: "page",
+    label: parquetPage
+      ? t("pages.pageBreadcrumb", {
+          ordinal: file.parquetPage,
+          kind: parquetPageKindLabel(parquetPage.kind, t),
+        })
+      : t("workspace.outlinePage", { ordinal: file.parquetPage }),
+  });
   return items;
+}
+
+/**
+ * The Paimon-native trail: Overview, Snapshot, Schema, Manifests, one
+ * Manifest, one Data file, and — once the Route has drilled in — that file's
+ * own nested Parquet trail, reusing the same helper a standalone file uses.
+ */
+function paimonBreadcrumbItems(
+  session: InspectionSessionBinding,
+  route: Extract<InspectionRoute, { root: "file" }>,
+  items: BreadcrumbItem[],
+  t: Translate,
+): BreadcrumbItem[] {
+  if (session.data.targetKind !== "paimonTable" || route.file.kind !== "paimonTable") {
+    return items;
+  }
+  const page = route.file.page;
+  const data = session.data;
+
+  if (page.page === "overview") {
+    items.push({ key: "overview", label: t("nav.overview"), tone: "file" });
+    return items;
+  }
+  if (page.page === "snapshot") {
+    items.push({ key: "snapshot", label: t("paimon.snapshotTitle"), tone: "file" });
+    return items;
+  }
+  if (page.page === "schema") {
+    items.push({ key: "schema", label: t("paimon.schemaTitle"), tone: "schema" });
+    return items;
+  }
+
+  const manifestsRoute: InspectionRoute = {
+    root: "file",
+    file: paimonRoute({ page: "manifests" }),
+  };
+  items.push({
+    key: "manifests",
+    label: t("paimon.manifestsTitle"),
+    tone: "manifest",
+    route: manifestsRoute,
+  });
+  if (page.page === "manifests") return items;
+
+  const manifestLabel = data.manifests?.items.find(
+    (item) => item.reference === page.manifest,
+  )?.fileName ?? page.manifest;
+  const manifestRoute: InspectionRoute = {
+    root: "file",
+    file: paimonRoute({ page: "manifest", manifest: page.manifest }),
+  };
+  items.push({
+    key: `manifest:${page.manifest}`,
+    label: manifestLabel,
+    tone: "manifest",
+    route: manifestRoute,
+  });
+  if (page.page === "manifest") return items;
+
+  const entryLabel = data.manifestEntries[page.manifest]?.items.find(
+    (item) => item.ordinal === page.entry,
+  )?.fileName ?? t("paimon.dataFileTitle");
+  const dataFileRoute: InspectionRoute = {
+    root: "file",
+    file: paimonRoute({ ...page, within: null }),
+  };
+  items.push({
+    key: `entry:${page.entry}`,
+    label: entryLabel,
+    tone: "data-file",
+    route: dataFileRoute,
+  });
+
+  const within = addressedParquetPage(route);
+  if (!within || !data.nested) return items;
+  return [
+    ...items,
+    ...parquetLevelBreadcrumbItems(
+      within,
+      data.nested.columnChunks,
+      data.nested.pages,
+      (nestedPage) => paimonRoute({ ...page, within: nestedPage }),
+      t,
+    ),
+  ];
 }
 
 export function inspectionTabId(tabId: string): string {

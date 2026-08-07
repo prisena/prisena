@@ -112,6 +112,8 @@
   --level-row-group: #9b8bd7;
   --level-column-chunk: #e7a65c;
   --level-page: #df8db9;
+  --level-manifest: #5fb87d;
+  --level-data-file: #d1b23a;
   --sort-ascending: #62c3b2;
   --sort-descending: #df8db9;
 
@@ -276,6 +278,8 @@
   --level-row-group: #6f55b1;
   --level-column-chunk: #9a6219;
   --level-page: #963369;
+  --level-manifest: #2c7d52;
+  --level-data-file: #8c7423;
   --sort-ascending: #006f63;
   --sort-descending: #963369;
 
@@ -1719,6 +1723,8 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .structural-breadcrumbs button { color: var(--text-muted); background: transparent; }
 .structural-breadcrumbs .is-tone-file { --breadcrumb-tone: var(--level-file); }
 .structural-breadcrumbs .is-tone-schema { --breadcrumb-tone: var(--level-schema); }
+.structural-breadcrumbs .is-tone-manifest { --breadcrumb-tone: var(--level-manifest); }
+.structural-breadcrumbs .is-tone-data-file { --breadcrumb-tone: var(--level-data-file); }
 .structural-breadcrumbs .is-tone-row-group { --breadcrumb-tone: var(--level-row-group); }
 .structural-breadcrumbs .is-tone-column-chunk { --breadcrumb-tone: var(--level-column-chunk); }
 .structural-breadcrumbs .is-tone-page { --breadcrumb-tone: var(--level-page); }

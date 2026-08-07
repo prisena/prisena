@@ -21,11 +21,17 @@ import type {
   InspectorData,
   InspectorUiState,
   InspectorWorkspaceActions,
+  PaimonInspectorActions,
+  PaimonInspectorData,
+  PaimonManifestEntry,
+  PaimonManifestEntryPage,
+  PaimonManifestPage,
+  PaimonTableOverview,
   WorkspacePaneBinding,
   WorkspaceRootBinding,
   WorkspaceSplitNode,
 } from "../src/types";
-import { parquetRoute, parquetRoutePage } from "../src/workbench/inspectionRoute";
+import { paimonRoute, parquetRoute, parquetRoutePage } from "../src/workbench/inspectionRoute";
 
 Object.defineProperty(globalThis, "window", {
   configurable: true,
@@ -908,5 +914,239 @@ function session(
     },
     ui,
     actions,
+  };
+}
+
+describe("Paimon table breadcrumbs", () => {
+  test("shows only the source and Overview at the root", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        { root: "file", file: paimonRoute({ page: "overview" }) },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain(paimonOverview.sourceName);
+    expect(breadcrumbs).toContain(">Overview<");
+    expect(breadcrumbs).not.toContain("Manifests");
+  });
+
+  test("names the manifest and the data file on the way down, not just their IDs", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        {
+          root: "file",
+          file: paimonRoute({
+            page: "data-file",
+            manifest: "mf-1",
+            entry: 0,
+            fileReference: "df-0",
+            within: null,
+          }),
+        },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain("Manifests");
+    // A raw internal reference like "mf-1" is not evidence a reader can act
+    // on; the breadcrumb must show the manifest's actual file name.
+    expect(breadcrumbs).toContain("manifest-abc-0");
+    expect(breadcrumbs).not.toContain(">mf-1<");
+    expect(breadcrumbs).toContain("data-abc-0.parquet");
+    expect(breadcrumbs).toContain('class="is-tone-manifest"');
+    expect(breadcrumbs).toContain('class="is-tone-data-file"');
+  });
+
+  test("continues into the nested Row Group trail once drilled in", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        {
+          root: "file",
+          file: paimonRoute({
+            page: "data-file",
+            manifest: "mf-1",
+            entry: 0,
+            fileReference: "df-0",
+            within: { page: "row-group", rowGroup: 3 },
+          }),
+        },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    // The nested trail reuses the exact tones a standalone Parquet file uses,
+    // because it names the same kind of thing: a Row Group is a Row Group
+    // whether it is reached directly or drilled into from a table.
+    expect(breadcrumbs).toContain("data-abc-0.parquet");
+    expect(breadcrumbs).toContain("Row Groups");
+    expect(breadcrumbs).toContain("Row Group #3");
+    expect(breadcrumbs).toContain('class="is-tone-row-group"');
+    expect(breadcrumbs).toContain('aria-current="page"');
+  });
+});
+
+function extractBreadcrumbs(markup: string): string {
+  const match = markup.match(/<nav class="structural-breadcrumbs"[\s\S]*?<\/nav>/);
+  expect(match).toBeDefined();
+  return match![0];
+}
+
+const paimonOverview: PaimonTableOverview = {
+  targetKind: "paimonTable",
+  sessionId: "session-paimon",
+  sourceName: "pk_mor",
+  sourcePath: "/tmp/warehouse/fx.db/pk_mor",
+  sourceRevision: "main@snapshot-4·schema-0",
+  fileSize: 4_096,
+  modifiedAt: "2026-08-07T00:00:00.000Z",
+  warnings: [],
+  branch: "main",
+  snapshotId: 4,
+  schemaId: 0,
+  commitKind: "APPEND",
+  manifestCount: 1,
+  manifestEntryCount: 1,
+  dataFileCount: 1,
+  indexFileCount: 0,
+  primaryKeys: ["id"],
+  partitionKeys: [],
+  fields: [],
+  options: [],
+  containment: {
+    status: "clean",
+    validatedEntries: 1,
+    validatedBytes: 512,
+    truncatedRejections: false,
+    rejections: [],
+  },
+  query: { status: "enabled" },
+};
+
+const paimonActions: PaimonInspectorActions = {
+  targetKind: "paimonTable",
+  selectSection() {},
+  async loadRowGroupPage() {},
+  async selectRowGroup() {},
+  async loadColumnChunkPage() {},
+  selectColumn() {},
+  async loadParquetPagePage() {},
+  selectParquetPage() {},
+  async loadPreview() {},
+  dismissPreview() {},
+  updateQueryDraft() {},
+  async runQuery() {},
+  async loadManifestPage() {},
+  async selectManifest() {},
+  async loadManifestEntryPage() {},
+  async selectDataFile() {},
+  async openDataFileAsTarget() {},
+};
+
+function paimonSession(
+  sessionId: string,
+  route: InspectionRoute,
+): InspectionSessionBinding {
+  const sessionReference: InspectionSessionReference = {
+    sessionId,
+    sourceName: paimonOverview.sourceName,
+    sourcePath: paimonOverview.sourcePath,
+    sourceRevision: paimonOverview.sourceRevision,
+    fileSize: paimonOverview.fileSize,
+    modifiedAt: paimonOverview.modifiedAt,
+    openedAt: paimonOverview.modifiedAt,
+    duplicateOrdinal: 1,
+  };
+  const tab = {
+    ...sessionReference,
+    tabId: sessionId,
+    kind: "file" as const,
+    hasError: false,
+    route: route as Exclude<InspectionRoute, { root: "run" }>,
+  };
+  const manifestEntry: PaimonManifestEntry = {
+    ordinal: 0,
+    kind: "add",
+    bucket: 0,
+    totalBuckets: 1,
+    level: 0,
+    fileName: "data-abc-0.parquet",
+    fileFormat: "parquet",
+    fileSize: 1_024,
+    rowCount: 3,
+    minSequenceNumber: 0,
+    maxSequenceNumber: 2,
+    schemaId: 0,
+    partitionBinaryRow: "",
+    partitionBytes: 0,
+    drillIn: { status: "available", fileReference: "df-0" },
+  };
+  const manifests: PaimonManifestPage = {
+    offset: 0,
+    limit: 100,
+    total: 1,
+    items: [{
+      reference: "mf-1",
+      fileName: "manifest-abc-0",
+      role: "delta",
+      observedFileSize: 512,
+      entryCount: 1,
+      entries: { status: "decoded" },
+    }],
+  };
+  const manifestEntries: Record<string, PaimonManifestEntryPage> = {
+    "mf-1": {
+      manifest: "mf-1",
+      manifestFileName: "manifest-abc-0",
+      offset: 0,
+      limit: 100,
+      total: 1,
+      items: [manifestEntry],
+      entries: { status: "decoded" },
+    },
+  };
+  const data: PaimonInspectorData = {
+    targetKind: "paimonTable",
+    overview: paimonOverview,
+    manifests,
+    manifestEntries,
+    nested: {
+      rowGroups: [{
+        ordinal: 3,
+        rows: 500,
+        columns: 2,
+        compressedBytes: 1_024,
+        uncompressedBytes: 2_048,
+        offset: 0,
+        totalByteSize: 2_048,
+        indexCoverage: 1,
+        bloomCoverage: 0,
+      }],
+      rowGroupOffset: 0,
+      rowGroupLimit: 100,
+      rowGroupTotal: 12,
+      columnChunks: {},
+      pages: {},
+    },
+    preview: null,
+    query: null,
+  };
+  return {
+    tab,
+    route,
+    data,
+    ui: {
+      activeSection: "overview",
+      selectedRowGroup: null,
+      selectedColumn: null,
+      queryDraft: "",
+      busy: null,
+      error: null,
+      errorCategory: null,
+    },
+    actions: paimonActions,
   };
 }
