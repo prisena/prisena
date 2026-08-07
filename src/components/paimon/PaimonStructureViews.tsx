@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { Panel } from "../Panel";
 import { Pager } from "../Pager";
@@ -5,6 +6,7 @@ import { SectionTitle } from "../InspectorViews";
 import { DefinitionRows } from "../primitives/DefinitionRows";
 import { DrillLink } from "../primitives/DrillLink";
 import { Tag } from "../primitives/Tag";
+import { StorageTypeTag } from "../StorageSemantics";
 import {
   VirtualTable,
   type VirtualColumn,
@@ -367,15 +369,29 @@ function RawJsonPanel({
 }
 
 /**
- * One card per column, because a schema is read column by column: the name and
- * type carry the meaning, and the key roles are what a reader scans for.
+ * One card per column, laid out like the Column Chunk cards: the grid scrolls
+ * inside a definite height rather than stretching the page, and each card
+ * carries its identity, its type, and the facts a reader scans for.
  */
 export function PaimonSchemaTable({
   overview,
+  height = TABLE_HEIGHT.schema,
+  scrollTop,
+  onScrollTopChange,
 }: {
   overview: PaimonTableOverview;
+  height?: ViewportHeight;
+  scrollTop?: number;
+  onScrollTopChange?(scrollTop: number): void;
 }) {
   const { formats, t } = useI18n();
+  const grid = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (grid.current && scrollTop !== undefined) {
+      grid.current.scrollTop = scrollTop;
+    }
+  }, [scrollTop]);
+
   return (
     <Panel
       title={t("paimon.schemaTitle")}
@@ -384,6 +400,7 @@ export function PaimonSchemaTable({
       })}
       surface="metadata"
       flush
+      className={height === "fill" ? "adaptive-data-panel" : ""}
       actions={
         <span className="tag-row">
           {overview.primaryKeys.length > 0 && (
@@ -401,49 +418,71 @@ export function PaimonSchemaTable({
         </span>
       }
     >
-      {overview.fields.length === 0 ? (
-        <div className="unavailable-panel">
-          <span>∅</span>
-          <p>{t("paimon.noFields")}</p>
-        </div>
-      ) : (
-        <ul className="paimon-field-grid">
-          {overview.fields.map((field) => (
-            <li
-              key={field.id}
-              className={`paimon-field-card${field.primaryKey ? " is-primary-key" : ""}`}
-            >
-              <header>
-                <span className="paimon-field-card__id">
-                  {t("paimon.fieldIdShort", { id: formats.number(field.id) })}
-                </span>
+      <div
+        ref={grid}
+        className="paimon-field-grid"
+        role="list"
+        aria-label={t("paimon.schemaAriaLabel")}
+        style={height === "fill" ? undefined : { height }}
+        onScroll={(event) => onScrollTopChange?.(event.currentTarget.scrollTop)}
+      >
+        {overview.fields.map((field) => (
+          <article
+            role="listitem"
+            key={field.id}
+            className={`paimon-field-card${field.primaryKey ? " is-primary-key" : ""}`}
+          >
+            <header>
+              <span>{t("paimon.fieldIdShort", { id: formats.number(field.id) })}</span>
+              <div className="paimon-field-card__name">
+                <span className="field-symbol">F</span>
                 <strong title={field.name}>{field.name}</strong>
-              </header>
-              <code className="paimon-field-card__type" title={field.dataType}>
-                {field.dataType}
-              </code>
-              <div className="paimon-field-card__marks">
-                {field.primaryKey && (
-                  <Tag tone="accent">{t("paimon.primaryKey")}</Tag>
-                )}
-                {field.partitionKey && (
-                  <Tag tone="neutral">{t("paimon.partitionKey")}</Tag>
-                )}
-                <span className="paimon-field-card__nullability">
-                  {field.nullable
-                    ? t("paimon.nullable")
-                    : t("paimon.notNullable")}
-                </span>
               </div>
-              {field.description && (
-                <p className="paimon-field-card__description">
-                  {field.description}
-                </p>
+            </header>
+            <div className="paimon-field-card__type">
+              <StorageTypeTag value={field.dataType} layer="logical" />
+            </div>
+            <dl>
+              <div>
+                <dt>{t("paimon.fieldRole")}</dt>
+                <dd>
+                  {field.primaryKey
+                    ? t("paimon.primaryKey")
+                    : field.partitionKey
+                      ? t("paimon.partitionKey")
+                      : t("paimon.fieldRoleData")}
+                </dd>
+              </div>
+              <div>
+                <dt>{t("paimon.fieldNullability")}</dt>
+                <dd>
+                  {field.nullable ? t("paimon.nullable") : t("paimon.notNullable")}
+                </dd>
+              </div>
+            </dl>
+            <footer>
+              {field.primaryKey && (
+                <Tag tone="accent">
+                  {t("paimon.keyOrdinal", {
+                    ordinal: formats.number(
+                      overview.primaryKeys.indexOf(field.name) + 1,
+                    ),
+                  })}
+                </Tag>
               )}
-            </li>
-          ))}
-        </ul>
-      )}
+              {field.partitionKey && (
+                <Tag tone="neutral">{t("paimon.partitionKey")}</Tag>
+              )}
+              {field.description && (
+                <small title={field.description}>{field.description}</small>
+              )}
+            </footer>
+          </article>
+        ))}
+        {overview.fields.length === 0 && (
+          <div className="empty-table">{t("paimon.noFields")}</div>
+        )}
+      </div>
     </Panel>
   );
 }

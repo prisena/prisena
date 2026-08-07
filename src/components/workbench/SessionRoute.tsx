@@ -149,10 +149,8 @@ function paimonRouteHeightMode(page: PaimonTableRoute): RouteHeightMode {
   switch (page.page) {
     case "overview":
     case "snapshot":
-    // Schema is a card grid that sizes to its own columns, not a collection
-    // that fills a viewport.
-    case "schema":
       return "flow";
+    case "schema":
     case "manifests":
     case "manifest":
       return "fill";
@@ -406,7 +404,14 @@ function PaimonRouteView({
     return atTableLevel(<PaimonSnapshotPanel overview={overview} />);
   }
   if (page.page === "schema") {
-    return atTableLevel(<PaimonSchemaTable overview={overview} />);
+    return atTableLevel(
+      <PaimonSchemaTable
+        overview={overview}
+        height={tableHeight}
+        scrollTop={tableScroll}
+        onScrollTopChange={rememberTableScroll}
+      />,
+    );
   }
   if (page.page === "manifests") {
     return atTableLevel(

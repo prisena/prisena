@@ -1046,10 +1046,9 @@ describe("route height mode", () => {
   test("gives every collection route a definite height to measure against", () => {
     // A collection told to fill inside a page that only flows measures zero and
     // renders nothing — it does not fail visibly, it just disappears.
-    expect(heightMode({
-      root: "file",
-      file: paimonRoute({ page: "manifests" }),
-    })).toBe("fill");
+    for (const page of ["schema", "manifests"] as const) {
+      expect(heightMode({ root: "file", file: paimonRoute({ page }) })).toBe("fill");
+    }
     expect(heightMode({
       root: "file",
       file: paimonRoute({ page: "manifest", manifest: "mf-1" }),
@@ -1057,8 +1056,7 @@ describe("route height mode", () => {
   });
 
   test("lets the document-shaped routes flow", () => {
-    // Schema is a card grid that sizes to its own columns, not a collection.
-    for (const page of ["overview", "snapshot", "schema"] as const) {
+    for (const page of ["overview", "snapshot"] as const) {
       expect(heightMode({ root: "file", file: paimonRoute({ page }) })).toBe("flow");
     }
   });
@@ -1194,8 +1192,12 @@ describe("Snapshot and Schema pages", () => {
     expect(markup).toContain("vendor_id");
     expect(markup).toContain("BIGINT NOT NULL");
     expect(markup).toContain("is-primary-key");
-    expect(markup).toContain(">not null</span>");
-    expect(markup).toContain(">nullable</span>");
+    // The stat block is what makes a column readable at a glance, and the key
+    // ordinal says which position it holds rather than only that it is one.
+    expect(markup).toContain("<dt>Role</dt><dd>Primary key</dd>");
+    expect(markup).toContain("<dt>Nullability</dt><dd>not null</dd>");
+    expect(markup).toContain("<dt>Nullability</dt><dd>nullable</dd>");
+    expect(markup).toContain("Key #2");
     expect(markup).toContain("2 in the primary key");
   });
 });
