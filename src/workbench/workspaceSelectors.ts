@@ -15,7 +15,11 @@ import type {
   WorkspacePaneBinding,
   WorkspaceRootBinding,
 } from "../types";
-import { addressedFileReference, parquetRoutePage } from "./inspectionRoute";
+import {
+  addressedFileReference,
+  addressedParquetPage,
+  paimonRoutePage,
+} from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
 import {
   createEmptyWorkspaceEntryCollection,
@@ -428,9 +432,15 @@ function sectionFromRoute(route: InspectionRoute): SectionKey {
     if (route.page === "arrow") return "arrow";
     return "plan";
   }
-  // Section derivation is only implemented for a Parquet File Route; a Paimon
-  // Table Route (not yet reachable) lands on the same default as no route.
-  const filePage = parquetRoutePage(route.file);
+  const paimonPage = paimonRoutePage(route.file);
+  if (paimonPage) {
+    if (paimonPage.page === "snapshot") return "snapshot";
+    if (paimonPage.page === "schema") return "schema";
+    if (paimonPage.page === "manifests" || paimonPage.page === "manifest") {
+      return "manifests";
+    }
+  }
+  const filePage = addressedParquetPage(route);
   if (!filePage) return "overview";
   switch (filePage.page) {
     case "overview":
@@ -449,7 +459,7 @@ function sectionFromRoute(route: InspectionRoute): SectionKey {
 
 function selectedRowGroupFromRoute(route: InspectionRoute): number | null {
   if (route.root !== "file") return null;
-  const filePage = parquetRoutePage(route.file);
+  const filePage = addressedParquetPage(route);
   if (
     filePage
     && (filePage.page === "row-group"
@@ -466,7 +476,7 @@ function selectedColumnFromRoute(
   route: InspectionRoute,
 ): ColumnChunk | null {
   if (route.root !== "file") return null;
-  const filePage = parquetRoutePage(route.file);
+  const filePage = addressedParquetPage(route);
   if (!filePage || (filePage.page !== "column-chunk" && filePage.page !== "page")) {
     return null;
   }

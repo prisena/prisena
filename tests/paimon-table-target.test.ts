@@ -19,6 +19,7 @@ import {
   inspectorWorkspaceReducer,
   type InspectorWorkspaceAction,
 } from "../src/workbench/workspaceReducer";
+import { parquetPreviewScopeKey } from "../src/workbench/previewScope";
 import { projectSessionState } from "../src/workbench/workspaceSelectors";
 
 function paimonOverview(
@@ -389,6 +390,81 @@ describe("the nested Parquet tree inside a data file", () => {
     });
     if (projected?.data.targetKind !== "paimonTable") throw new Error("unreachable");
     expect(projected.data.nested).toBeNull();
+  });
+});
+
+describe("requesting an inline preview", () => {
+  function openedAt(route: InspectionRoute) {
+    const state = createInspectorWorkspaceState();
+    const opened = inspectorWorkspaceReducer(state, {
+      type: "session/opened",
+      placement: { kind: "pane", paneId: state.activePaneId },
+      session: {
+        overview: paimonOverview(),
+        openedAt: "2026-08-07T00:00:00.000Z",
+        route,
+      },
+    } satisfies InspectorWorkspaceAction);
+    return { state: opened, tabId: Object.keys(opened.tabs)[0]! };
+  }
+
+  test("is accepted at a data file, where the rows are readable", () => {
+    // This guard silently dropped every Paimon preview request: it derived the
+    // route's scope the Parquet-only way, got null, and never matched.
+    const { state, tabId } = openedAt(dataFileRoute());
+    const started = inspectorWorkspaceReducer(state, {
+      type: "preview/started",
+      sessionId: "session-paimon-1",
+      tabId,
+      requestId: "preview-1",
+      scope: { kind: "file" },
+      scopeKey: parquetPreviewScopeKey({ kind: "file" }),
+      offset: 0,
+      limit: 50,
+    });
+    const tab = started.tabs[tabId];
+    expect(tab?.kind).toBe("file");
+    if (tab?.kind !== "file") throw new Error("unreachable");
+    expect(tab.preview?.loading).toBe(true);
+  });
+
+  test("is accepted at a nested level, scoped to that level", () => {
+    const route = dataFileRoute({ page: "row-group", rowGroup: 3 });
+    const { state, tabId } = openedAt(route);
+    const scope = { kind: "rowGroup" as const, rowGroup: 3 };
+    const started = inspectorWorkspaceReducer(state, {
+      type: "preview/started",
+      sessionId: "session-paimon-1",
+      tabId,
+      requestId: "preview-2",
+      scope,
+      scopeKey: parquetPreviewScopeKey(scope),
+      offset: 0,
+      limit: 50,
+    });
+    const tab = started.tabs[tabId];
+    if (tab?.kind !== "file") throw new Error("unreachable");
+    expect(tab.preview?.loading).toBe(true);
+  });
+
+  test("is refused above a data file, where no file is addressed", () => {
+    const { state, tabId } = openedAt({
+      root: "file",
+      file: paimonRoute({ page: "manifests" }),
+    });
+    const started = inspectorWorkspaceReducer(state, {
+      type: "preview/started",
+      sessionId: "session-paimon-1",
+      tabId,
+      requestId: "preview-3",
+      scope: { kind: "file" },
+      scopeKey: parquetPreviewScopeKey({ kind: "file" }),
+      offset: 0,
+      limit: 50,
+    });
+    const tab = started.tabs[tabId];
+    if (tab?.kind !== "file") throw new Error("unreachable");
+    expect(tab.preview).toBeNull();
   });
 });
 

@@ -28,9 +28,9 @@ import {
 } from "./components/sql-editor/LazyCodeMirrorEditor";
 import {
   addressedFileReference,
+  addressedParquetPage,
   paimonRoute,
   parquetRoute,
-  parquetRoutePage,
   routeToParquetLevel,
 } from "./workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "./workbench/previewScope";
@@ -396,14 +396,35 @@ export function App() {
   );
 }
 
+/** The Paimon destination a section names, staying inside the open table. */
+function paimonRouteForSection(section: SectionKey): InspectionRoute {
+  switch (section) {
+    case "snapshot":
+      return { root: "file", file: paimonRoute({ page: "snapshot" }) };
+    case "schema":
+      return { root: "file", file: paimonRoute({ page: "schema" }) };
+    case "manifests":
+    case "row-groups":
+    case "columns":
+      return { root: "file", file: paimonRoute({ page: "manifests" }) };
+    default:
+      return { root: "file", file: paimonRoute({ page: "overview" }) };
+  }
+}
+
 function routeForSection(
   session: InspectionSessionState,
   route: InspectionRoute,
   section: SectionKey,
 ): InspectionRoute {
+  if (section === "query") return { root: "query" };
+  // A section is a destination inside the target that is open. Building a
+  // Parquet Route here for a Paimon Session would navigate it out of its own
+  // target, which is the failure this whole seam exists to prevent.
+  if (session.overview.targetKind === "paimonTable") {
+    return paimonRouteForSection(section);
+  }
   switch (section) {
-    // "snapshot"/"manifests" have no Nav Button and are not reachable today;
-    // they land on the same Overview Route an unrecognized section would.
     case "overview":
     case "snapshot":
     case "manifests":
@@ -413,9 +434,7 @@ function routeForSection(
     case "row-groups":
       return { root: "file", file: parquetRoute({ page: "row-groups" }) };
     case "columns": {
-      const filePage = route.root === "file"
-        ? parquetRoutePage(route.file)
-        : null;
+      const filePage = addressedParquetPage(route);
       const current = filePage
         && (filePage.page === "row-group"
           || filePage.page === "column-chunk"
@@ -427,8 +446,6 @@ function routeForSection(
         file: parquetRoute({ page: "row-group", rowGroup: current }),
       };
     }
-    case "query":
-      return { root: "query" };
     case "plan":
       return { root: "run", page: "plans" };
     case "results":

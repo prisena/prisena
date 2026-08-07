@@ -1,5 +1,8 @@
 import type { InspectionRoute, ParquetPreviewScope } from "../types";
-import { parquetRoutePage } from "./inspectionRoute";
+import {
+  addressedFileReference,
+  addressedParquetPage,
+} from "./inspectionRoute";
 
 export function parquetPageCollectionKey(rowGroup: number, column: number) {
   return `${rowGroup}:${column}`;
@@ -24,7 +27,12 @@ export function parquetPreviewScopeKeyForRoute(
   route: InspectionRoute,
 ): string | null {
   if (route.root !== "file") return null;
-  const filePage = parquetRoutePage(route.file);
+  // A Paimon Route previews the data file it addresses, so the levels inside
+  // that file decide the scope exactly as a standalone file's do. Reading only
+  // the Parquet-shaped Route here made every Paimon preview request fail this
+  // guard and be dropped without a trace.
+  const filePage = addressedParquetPage(route)
+    ?? (addressedFileReference(route) ? { page: "overview" as const } : null);
   if (!filePage) return null;
   switch (filePage.page) {
     case "overview":

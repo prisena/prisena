@@ -9,6 +9,8 @@ import type {
   SchemaField,
 } from "../types";
 import {
+  addressedParquetPage,
+  inspectionRouteKey,
   paimonRoute,
   parquetRoute,
   parquetRoutePage,
@@ -578,12 +580,10 @@ function sameRoute(left: InspectionRoute, right: InspectionRoute): boolean {
     return left.page === right.page;
   }
   if (left.root !== "file" || right.root !== "file") return false;
-  const leftPage = parquetRoutePage(left.file);
-  const rightPage = parquetRoutePage(right.file);
-  // Comparing two Paimon Table Routes is not implemented yet; treat them as
-  // not confirmed equal rather than guessing.
-  if (!leftPage || !rightPage) return false;
-  return sameParquetPage(leftPage, rightPage);
+  if (left.file.kind !== right.file.kind) return false;
+  // Route identity already answers this exactly, for both kinds, and is what
+  // every other consumer compares on.
+  return inspectionRouteKey(left) === inspectionRouteKey(right);
 }
 
 function sameParquetPage(

@@ -15,7 +15,10 @@ import type {
   WorkbenchProps,
   WorkspaceSplitNode,
 } from "../types";
-import { inspectionRouteKey, parquetRoutePage } from "../workbench/inspectionRoute";
+import {
+  addressedParquetPage,
+  inspectionRouteKey,
+} from "../workbench/inspectionRoute";
 import {
   DocumentTabDropTarget,
   type WorkspaceEntryDragPayload,
@@ -498,7 +501,7 @@ const WorkspacePane = memo(function WorkspacePane() {
 
 function inspectionLevelClass(route: InspectionRoute) {
   if (route.root !== "file") return `is-level-${route.root}`;
-  const filePage = parquetRoutePage(route.file);
+  const filePage = addressedParquetPage(route);
   if (!filePage) return "is-level-file";
   switch (filePage.page) {
     case "overview": return "is-level-file";

@@ -10,10 +10,10 @@ import type {
   WorkspaceSplitNode,
 } from "../types";
 import {
+  addressedParquetPage,
   inspectionRouteKey,
   normalizeFileTabRoute,
   parquetRoute,
-  parquetRoutePage,
 } from "./inspectionRoute";
 import {
   getLeafPaneIds,
@@ -427,9 +427,7 @@ export function inspectorWorkspaceReducer(
           (tab) => tab.sessionId === action.sessionId
             && inspectionRouteKey(tab.route) === inspectionRouteKey(route),
         );
-        const routeFilePage = route.root === "file"
-          ? parquetRoutePage(route.file)
-          : null;
+        const routeFilePage = addressedParquetPage(route);
         const isCurrentColumn = routeFilePage !== null
           && (routeFilePage.page === "column-chunk" || routeFilePage.page === "page")
           && routeFilePage.rowGroup === action.page.rowGroup
@@ -1207,7 +1205,7 @@ function pageRequestMatchesRoute(
   route: InspectionRoute,
 ): boolean {
   if (route.root !== "file") return false;
-  const filePage = parquetRoutePage(route.file);
+  const filePage = addressedParquetPage(route);
   return filePage !== null
     && (filePage.page === "column-chunk" || filePage.page === "page")
     && filePage.rowGroup === request.rowGroup
