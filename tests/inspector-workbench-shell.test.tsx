@@ -1034,6 +1034,55 @@ describe("Paimon table breadcrumbs", () => {
   });
 });
 
+describe("route height mode", () => {
+  function heightMode(route: InspectionRoute): string {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession("session-paimon", route))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    return markup.match(/class="session-page-content is-([a-z-]+)"/)?.[1] ?? "";
+  }
+
+  test("gives every collection route a definite height to measure against", () => {
+    // A collection told to fill inside a page that only flows measures zero and
+    // renders nothing — it does not fail visibly, it just disappears.
+    for (const page of ["schema", "manifests"] as const) {
+      expect(heightMode({ root: "file", file: paimonRoute({ page }) })).toBe("fill");
+    }
+    expect(heightMode({
+      root: "file",
+      file: paimonRoute({ page: "manifest", manifest: "mf-1" }),
+    })).toBe("fill");
+  });
+
+  test("lets the document-shaped routes flow", () => {
+    for (const page of ["overview", "snapshot"] as const) {
+      expect(heightMode({ root: "file", file: paimonRoute({ page }) })).toBe("flow");
+    }
+  });
+
+  test("stacks a data file's detail above its collection, then follows the nested level", () => {
+    const dataFile = {
+      page: "data-file" as const,
+      manifest: "mf-1",
+      entry: 0,
+      fileReference: "df-0",
+    };
+    expect(heightMode({
+      root: "file",
+      file: paimonRoute({ ...dataFile, within: null }),
+    })).toBe("stack-fill");
+    expect(heightMode({
+      root: "file",
+      file: paimonRoute({ ...dataFile, within: { page: "row-groups" } }),
+    })).toBe("fill");
+    expect(heightMode({
+      root: "file",
+      file: paimonRoute({ ...dataFile, within: { page: "row-group", rowGroup: 0 } }),
+    })).toBe("stack-fill");
+  });
+});
+
 describe("the read-data control across every route", () => {
   function control(route: InspectionRoute) {
     const markup = renderWorkbench(

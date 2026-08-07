@@ -12,6 +12,7 @@ import type {
   PaimonInspectorActions,
   PaimonInspectorData,
   PaimonManifestEntry,
+  PaimonTableRoute,
   ParquetFileOverview,
   ParquetFileRoute,
   ParquetInspectorData,
@@ -132,12 +133,40 @@ function routeHeightMode(
   if (previewOpen && route.root === "file") return "flow";
   if (route.root === "query") return "fill";
   if (route.root === "run") return route.page === "summary" ? "flow" : "fill";
-  const filePage = parquetRoutePage(route.file);
-  if (!filePage) return "flow";
-  if (filePage.page === "schema" || filePage.page === "row-groups") {
-    return "fill";
+  if (route.file.kind === "paimonTable") {
+    return paimonRouteHeightMode(route.file.page);
   }
-  if (filePage.page === "row-group" || filePage.page === "column-chunk") {
+  return parquetLevelHeightMode(parquetRoutePage(route.file));
+}
+
+/**
+ * A route that fills gives its collection a definite height to measure against.
+ * A route that flows does not, so a collection inside it must size to its own
+ * content — getting this wrong renders the collection at zero height rather
+ * than failing visibly.
+ */
+function paimonRouteHeightMode(page: PaimonTableRoute): RouteHeightMode {
+  switch (page.page) {
+    case "overview":
+    case "snapshot":
+      return "flow";
+    case "schema":
+    case "manifests":
+    case "manifest":
+      return "fill";
+    case "data-file":
+      return page.within
+        ? parquetLevelHeightMode(page.within)
+        : "stack-fill";
+  }
+}
+
+function parquetLevelHeightMode(
+  page: ParquetFileRoute | null,
+): RouteHeightMode {
+  if (!page) return "flow";
+  if (page.page === "schema" || page.page === "row-groups") return "fill";
+  if (page.page === "row-group" || page.page === "column-chunk") {
     return "stack-fill";
   }
   return "flow";
