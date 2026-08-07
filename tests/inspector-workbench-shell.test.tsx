@@ -1329,6 +1329,29 @@ describe("Snapshot and Schema pages", () => {
     expect(markup).toContain("Key #2");
     expect(markup).toContain("2 in the primary key");
   });
+
+  test("Schema shows the schema file's own text, as Snapshot does", () => {
+    const markup = markupAt({ root: "file", file: paimonRoute({ page: "schema" }) });
+    // The typed cards are decoder output; the file's text is the authoritative
+    // evidence behind them, and ADR-0024 wants it reachable on both routes.
+    expect(markup).toContain("Schema file");
+    expect(markup).toContain("Authoritative raw");
+    expect(markup).toContain('class="raw-json"');
+    expect(markup).toContain("&quot;primaryKeys&quot;");
+  });
+
+  test("Schema says so plainly when the file's text was not retained", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        { root: "file", file: paimonRoute({ page: "schema" }) },
+        { schemaJson: undefined },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    expect(markup).toContain("could not be retained");
+    expect(markup).not.toContain('class="raw-json"');
+  });
 });
 
 describe("Paimon session outline", () => {
@@ -1420,6 +1443,7 @@ const paimonOverview: PaimonTableOverview = {
   commitKind: "APPEND",
   commitIdentifier: 9_223_372_036_854_775_807,
   snapshotJson: '{\n  "id" : 4,\n  "commitKind" : "APPEND"\n}',
+  schemaJson: '{\n  "id" : 0,\n  "primaryKeys" : [ "vendor_id", "trip_id" ]\n}',
   manifestCount: 1,
   manifestEntryCount: 1,
   dataFileCount: 1,

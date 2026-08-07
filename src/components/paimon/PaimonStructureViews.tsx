@@ -467,6 +467,14 @@ export function PaimonSchemaTable({
         )}
       </div>
     </Panel>
+
+    <RawJsonPanel
+      title={t("paimon.schemaFile")}
+      subtitle={t("paimon.schemaFileSubtitle")}
+      ariaLabel={t("paimon.schemaJsonLabel")}
+      json={overview.schemaJson}
+      unavailable={t("paimon.schemaJsonUnavailable")}
+    />
     </div>
   );
 }
