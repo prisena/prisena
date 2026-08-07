@@ -492,7 +492,7 @@ function ExplorerTableEntry({
         }}
         onDragEnd={onEntryDragEnd}
       >
-        <ExplorerIcon name="folder" />
+        <ExplorerIcon name="paimonTable" />
         <span className="workspace-explorer-entry__label">
           <span className="workspace-explorer-entry__name">{entry.name}</span>
           {isOpen && !isActive && (
@@ -571,7 +571,7 @@ function ExplorerFileEntry({
         onDragEnd={onEntryDragEnd}
       >
         <span className="workspace-explorer-entry__spacer" aria-hidden="true" />
-        <ExplorerIcon name="file" />
+        <ExplorerIcon name="parquet" />
         <span className="workspace-explorer-entry__label">
           <span className="workspace-explorer-entry__name">{entry.name}</span>
           {isOpen && !isActive && (
@@ -678,6 +678,8 @@ type ExplorerIconName =
   | "file"
   | "folder"
   | "folderOpen"
+  | "paimonTable"
+  | "parquet"
   | "refresh";
 
 function ExplorerIcon({ name }: { name: ExplorerIconName }) {
@@ -690,6 +692,8 @@ function ExplorerIcon({ name }: { name: ExplorerIconName }) {
     file: "M4 2.5h5l3 3v8H4zm5 0v3h3",
     folder: "M2.5 4.5h4l1.2 1.5h5.8v6.5h-11z",
     folderOpen: "M2.5 12V4.5h4l1.2 1.5h5.3v1.5M2.5 12l2-5h10l-2 5z",
+    paimonTable: "M2.5 3.5h11v9h-11zm0 4.5h11M8 3.5v9",
+    parquet: "M4 2.5h5l3 3v8H4zm5 0v3h3M6.5 8.2v3M9.5 8.2v3",
     refresh: "M12.5 5V2.8l-1.4 1.4A5 5 0 1 0 13 9M12.5 2.8H10",
   };
   return (

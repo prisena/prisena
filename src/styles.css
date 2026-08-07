@@ -17,41 +17,43 @@
   --font-size-base: 13px;
   --font-size-lg: 14px;
 
-  --surface-canvas: #111316;
-  --surface-sidebar: #191c20;
-  --surface-panel: #171a1e;
-  --surface-header: #1c2025;
-  --surface-raised: #242930;
-  --surface-code: #111417;
-  --surface-table-header: #20252b;
-  --surface-table-footer: #1b1f24;
-  --surface-hover: #2b3139;
-  --surface-console: #101215;
-  --surface-overlay: #20242a;
-  --surface-overlay-strong: #25292e;
+  /* Dark Modern grammar: one uniform shell tone (#181818) darker than the
+   * lit editor surface (#1f1f1f), structure drawn with #2b2b2b hairlines. */
+  --surface-canvas: #1f1f1f;
+  --surface-sidebar: #181818;
+  --surface-panel: #1f1f1f;
+  --surface-header: #232323;
+  --surface-raised: #2a2a2a;
+  --surface-code: #1a1a1a;
+  --surface-table-header: #232323;
+  --surface-table-footer: #1e1e1e;
+  --surface-hover: #2a2d2e;
+  --surface-console: #181818;
+  --surface-overlay: #202020;
+  --surface-overlay-strong: #262626;
   --surface-stripe: rgba(255, 255, 255, .012);
   --surface-row-hover: rgba(74, 113, 151, .15);
 
-  --border-window: #090a0b;
-  --border-subtle: #30363e;
-  --border-strong: #424a55;
-  --border-row: rgba(47, 53, 61, .62);
-  --border-cell: rgba(53, 60, 69, .55);
-  --border-definition: rgba(58, 65, 74, .55);
+  --border-window: #2b2b2b;
+  --border-subtle: #313131;
+  --border-strong: #3c3c3c;
+  --border-row: rgba(64, 64, 64, .6);
+  --border-cell: rgba(70, 70, 70, .55);
+  --border-definition: rgba(76, 76, 76, .55);
 
-  --text-primary: #e7e9ed;
-  --text-secondary: #b4bac4;
-  --text-muted: #7f8793;
-  --text-faint: #56606c;
-  --text-code: #c9d2dd;
-  --text-heading: #eef0f3;
+  --text-primary: #dfdfdf;
+  --text-secondary: #b0b0b0;
+  --text-muted: #8b8b8b;
+  --text-faint: #666666;
+  --text-code: #cccccc;
+  --text-heading: #eaeaea;
   --on-accent: #ffffff;
 
-  --control-top: #343a42;
-  --control-bottom: #2c3138;
-  --control-border: #454c56;
-  --control-hover: #3a414a;
-  --control-text: #dfe4eb;
+  --control-top: #333333;
+  --control-bottom: #2b2b2b;
+  --control-border: #454545;
+  --control-hover: #3a3a3a;
+  --control-text: #dddddd;
 
   --shadow-control: 0 1px 1px rgba(0, 0, 0, .35), inset 0 1px rgba(255, 255, 255, .04);
   --shadow-raised: 0 14px 40px rgba(0, 0, 0, .24);
@@ -184,40 +186,42 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --surface-canvas: #f4f6f8;
-  --surface-sidebar: #edf0f4;
+  /* Light Modern grammar: #f8f8f8 shell around the lit #ffffff editor
+   * surface, structure drawn with #e5e5e5 hairlines. */
+  --surface-canvas: #ffffff;
+  --surface-sidebar: #f8f8f8;
   --surface-panel: #ffffff;
-  --surface-header: #f5f7fa;
-  --surface-raised: #e7ebf0;
-  --surface-code: #f7f9fb;
-  --surface-table-header: #eef1f5;
-  --surface-table-footer: #f3f5f8;
-  --surface-hover: #e4e9ef;
-  --surface-console: #e7ebf0;
-  --surface-overlay: #e5e9ee;
-  --surface-overlay-strong: #eef1f5;
+  --surface-header: #f8f8f8;
+  --surface-raised: #efefef;
+  --surface-code: #fafafa;
+  --surface-table-header: #f3f3f3;
+  --surface-table-footer: #f8f8f8;
+  --surface-hover: #ececec;
+  --surface-console: #f8f8f8;
+  --surface-overlay: #f3f3f3;
+  --surface-overlay-strong: #f8f8f8;
   --surface-stripe: rgba(14, 30, 47, .025);
   --surface-row-hover: rgba(23, 105, 170, .08);
 
-  --border-window: #c5cdd7;
-  --border-subtle: #d8dee7;
-  --border-strong: #b8c2ce;
-  --border-row: rgba(146, 158, 171, .32);
-  --border-cell: rgba(155, 166, 179, .38);
-  --border-definition: rgba(163, 174, 186, .4);
+  --border-window: #e5e5e5;
+  --border-subtle: #eaeaea;
+  --border-strong: #cecece;
+  --border-row: rgba(160, 160, 160, .32);
+  --border-cell: rgba(160, 160, 160, .38);
+  --border-definition: rgba(160, 160, 160, .4);
 
-  --text-primary: #20252b;
-  --text-secondary: #4b5663;
-  --text-muted: #687482;
-  --text-faint: #89939f;
-  --text-code: #344150;
-  --text-heading: #161b20;
+  --text-primary: #3b3b3b;
+  --text-secondary: #555555;
+  --text-muted: #6e6e6e;
+  --text-faint: #8a8a8a;
+  --text-code: #3b3b3b;
+  --text-heading: #1f1f1f;
 
   --control-top: #ffffff;
-  --control-bottom: #e5e9ef;
-  --control-border: #b7c0cb;
-  --control-hover: #edf1f5;
-  --control-text: #303844;
+  --control-bottom: #f3f3f3;
+  --control-border: #cecece;
+  --control-hover: #f0f0f0;
+  --control-text: #3b3b3b;
 
   --shadow-control: 0 1px 2px rgba(35, 48, 62, .14), inset 0 1px rgba(255, 255, 255, .8);
   --shadow-raised: 0 14px 34px rgba(35, 48, 62, .16);
@@ -1468,10 +1472,12 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .run-cell__copy > span:last-child { color: var(--text-muted); font-size: var(--font-size-xs); }
 .workbench-main { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--surface-canvas); }
 .workspace-document-chrome { min-width: 0; background: var(--surface-panel); }
-.document-bar { height: 34px; display: flex; align-items: stretch; min-width: 0; padding-left: 4px; background: var(--surface-panel); border-bottom: 1px solid var(--border-window); overflow: hidden; }
-.document-tabs { min-width: 0; display: flex; align-items: flex-end; }
-.document-tab { position: relative; width: min(310px, 42vw); min-width: 0; height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 12px; color: var(--text-muted); background: var(--surface-panel); border: 1px solid transparent; border-right-color: var(--border-subtle); border-radius: 4px 4px 0 0; white-space: nowrap; overflow: hidden; font-size: 9.5px; }
-.document-tab.is-active { color: var(--text-primary); background: var(--surface-raised); border-color: var(--border-strong); border-bottom-color: transparent; box-shadow: inset 0 -2px var(--accent); }
+.document-bar { height: 34px; display: flex; align-items: stretch; min-width: 0; background: var(--surface-sidebar); border-bottom: 1px solid var(--border-window); overflow: hidden; }
+.document-tabs { min-width: 0; display: flex; align-items: stretch; }
+.document-tab { position: relative; width: min(310px, 42vw); min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0 12px; color: var(--text-muted); background: var(--surface-sidebar); border: 1px solid transparent; border-right-color: var(--border-window); white-space: nowrap; overflow: hidden; font-size: 9.5px; }
+/* Modern tab grammar: the active tab merges with the editor surface and is
+ * marked by an accent top border, not a raised card. */
+.document-tab.is-active { color: var(--text-primary); background: var(--surface-canvas); border-color: var(--border-window); border-top-color: transparent; border-bottom-color: transparent; box-shadow: inset 0 2px var(--accent); }
 .document-tab.is-draggable { cursor: grab; touch-action: none; user-select: none; }
 .document-tab.is-draggable::after { width: 11px; height: 13px; flex: 0 0 auto; margin-left: auto; opacity: .62; background-image: radial-gradient(circle, var(--text-faint) 1px, transparent 1.5px); background-size: 5px 5px; content: ""; }
 .document-tab.is-draggable:active { cursor: grabbing; }
@@ -1595,6 +1601,11 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .explorer-host { position: relative; min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .explorer-resize-handle { position: absolute; z-index: 3; top: 0; right: -3px; width: 6px; height: 100%; cursor: col-resize; -webkit-app-region: no-drag; }
 .explorer-resize-handle:hover, .explorer-resize-handle:focus-visible { background: var(--accent-strong); opacity: .5; outline: none; }
+
+/* Explorer icon language: accent-tinted Parquet candidates, neutral Paimon
+ * table grids, plain folders. */
+.workspace-explorer-entry.is-file > svg { color: var(--accent); }
+.workspace-explorer-entry.is-table > svg { color: var(--text-muted); }
 
 /* Status Bar: ambient redundancy only; nothing critical lives here. */
 .status-bar { display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: 0 10px; background: var(--surface-sidebar); border-top: 1px solid var(--border-window); color: var(--text-secondary); font-size: var(--font-size-xs); }
