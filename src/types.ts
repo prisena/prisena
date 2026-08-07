@@ -655,7 +655,11 @@ export interface WorkspaceRoot {
   displayPath: string;
 }
 
-export type WorkspaceEntryKind = "directory" | "parquetCandidate";
+export type WorkspaceEntryKind =
+  | "directory"
+  /** A directory that is also one Inspection Target, and still expandable. */
+  | "paimonTableCandidate"
+  | "parquetCandidate";
 
 /** Opaque, read-only discovery reference returned by a Workspace Root. */
 export interface WorkspaceEntry {
@@ -698,7 +702,7 @@ export interface WorkspaceEntryCollectionBinding {
 }
 
 export interface WorkspaceEntryBinding extends WorkspaceEntry {
-  /** Direct children for directories; Parquet candidates have no children. */
+  /** Direct children for any directory, including a Paimon table's own. */
   children: WorkspaceEntryCollectionBinding | null;
 }
 

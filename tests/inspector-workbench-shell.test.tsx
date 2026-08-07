@@ -102,6 +102,50 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain('role="tabpanel"');
   });
 
+  test("gives a Paimon table row its own activation and disclosure controls", () => {
+    const pane: WorkspacePaneBinding = {
+      id: "pane-1",
+      tabs: [],
+      activeTabId: null,
+      activeSession: null,
+    };
+    const root: WorkspaceRootBinding = {
+      kind: "localDirectory",
+      rootId: "opaque-root",
+      displayName: "Data",
+      displayPath: "/Users/test/Data",
+      removing: false,
+      entries: {
+        status: "loaded",
+        truncated: false,
+        error: null,
+        items: [{
+          entryId: "opaque-table",
+          kind: "paimonTableCandidate",
+          name: "pk_mor",
+          relativeDisplayPath: "pk_mor",
+          children: null,
+        }],
+      },
+    };
+    const markup = renderWorkbench(
+      [pane],
+      { kind: "pane", paneId: pane.id },
+      pane.id,
+      null,
+      [root],
+    );
+
+    // Two controls, not one: clicking the row opens the table, and the chevron
+    // still discloses the files underneath it.
+    expect(markup).toContain('class="workspace-explorer-table__disclosure"');
+    expect(markup).toContain('aria-label="Show the contents of pk_mor"');
+    expect(markup).toContain('class="workspace-explorer-entry is-table"');
+    expect(markup).toContain("pk_mor");
+    expect(markup).toContain(">Paimon</span>");
+    expect(markup).not.toContain("opaque-table");
+  });
+
   test("renders bounded Workspace discovery separately from open Tabs", () => {
     const pane: WorkspacePaneBinding = {
       id: "pane-1",
@@ -918,7 +962,7 @@ function session(
 }
 
 describe("Paimon table breadcrumbs", () => {
-  test("shows only the source and Overview at the root", () => {
+  test("stops at the source at the root, since Overview is what it points at", () => {
     const markup = renderWorkbench(
       [pane("pane-1", paimonSession(
         "session-paimon",
@@ -928,7 +972,8 @@ describe("Paimon table breadcrumbs", () => {
     );
     const breadcrumbs = extractBreadcrumbs(markup);
     expect(breadcrumbs).toContain(paimonOverview.sourceName);
-    expect(breadcrumbs).toContain(">Overview<");
+    // A second crumb reading "Overview" would restate the crumb beside it.
+    expect(breadcrumbs).not.toContain("Overview");
     expect(breadcrumbs).not.toContain("Manifests");
   });
 

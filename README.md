@@ -158,10 +158,10 @@ bun run tauri dev
    candidates. The title-bar **Open…** menu exposes opening a local Parquet
    file and opening a local Paimon table directory as the currently available
    local source types; additional formats remain explicitly unavailable in
-   this prototype. The Workspace Explorer's directory discovery still surfaces
-   only `.parquet` and `.pq` candidates and does not detect table directories:
-   a Paimon table directory browsed under a Root still appears, and expands,
-   as an ordinary directory.
+   this prototype. The Workspace Explorer's directory discovery surfaces
+   `.parquet` and `.pq` candidates and Paimon table directories. A table
+   directory's own row opens the table; a separate chevron expands it, so
+   browsing its files stays available.
 2. Activate a candidate to focus its already-open exact Revision or create a
    File Tab. Use **Open Again**, **Open to Side**, or drag the candidate into a Pane
    when a fresh independent Session and File Tab are required.
@@ -414,9 +414,10 @@ exists.
   kind, no remote or object storage, and no writes to an opened table. Branch
   and tag selection, historical snapshots, and snapshot-history browsing are
   not implemented; the Session always binds the latest `main`-branch snapshot.
-- The Workspace Explorer does not detect Paimon table directories. A table
-  directory browsed under a Root still appears, and expands, as an ordinary
-  directory; entry to it is picker-only.
+- The Workspace Explorer detects a Paimon table directory by the presence of
+  `schema/schema-N` only. A table whose schema directory is missing or
+  unreadable browses as an ordinary directory and stays openable through the
+  picker.
 - Drill-in and inline preview are not implemented for ORC- and Avro-backed
   Paimon data files in this slice — a deliberate cut, not an unsupported
   format, since an ORC-backed table is queryable at the table level. Paimon

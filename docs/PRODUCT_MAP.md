@@ -473,9 +473,9 @@ implemented. Their automated gates pass; the native GUI pass noted under
 Status above has not separately covered this slice:
 
 - opening a local Apache Paimon table directory as one revision-bound Table
-  Format Target through an explicit picker in the Open menu — the Explorer
-  does not detect table directories, and one browsed under a Root still
-  behaves as an ordinary directory;
+  Format Target, either through an explicit picker in the Open menu or by
+  activating a table directory the Explorer discovered, whose row opens the
+  table while a separate control still discloses its files;
 - binding the Session to the latest `main`-branch snapshot; a table with no
   snapshot yet opens successfully with query disabled rather than failing;
 - a Target Revision that composes table directory, branch, snapshot ID, and
@@ -557,8 +557,6 @@ The repository intentionally does not implement these capabilities yet:
   and writes to an opened Paimon table;
 - Paimon branch and tag selection, historical snapshot browsing, and time
   travel; the bound Revision is always the latest `main`-branch snapshot;
-- Explorer auto-detection of a Paimon table directory — it still browses as an
-  ordinary directory, and entry to the Table Format Target stays picker-only;
 - Paimon table-index and data-file-index binary content, and a partition- or
   bucket-oriented Structure View;
 - drill-in and inline preview for ORC- and Avro-backed Paimon data files. This

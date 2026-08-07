@@ -59,8 +59,8 @@ File/Run Tab lifecycle requires a separate native manual recheck:
    Explorer activation focuses an already-open exact Revision or opens it;
    explicit fresh actions always create a new Session and File Tab.
 3. Open a local Apache Paimon table directory as one revision-bound Table
-   Format Target through an explicit picker in the Open menu — never through
-   Explorer discovery, which still treats the directory as ordinary. Opening
+   Format Target, through an explicit picker in the Open menu or by activating
+   a table directory the Explorer discovered. Opening
    binds the latest `main`-branch snapshot and walks its closed manifest set
    once, which both enforces open-time containment and produces the structure
    evidence for Overview, Snapshot, Schema, Manifests, one Manifest's entries,
@@ -90,9 +90,9 @@ File/Run Tab lifecycle requires a separate native manual recheck:
    Arrow batch summaries.
 
 Paimon catalogs, remote or object storage, writes to an opened table, branch
-and tag selection, historical snapshots, snapshot-history browsing, Explorer
-auto-detection of table directories, and drill-in or preview for ORC- and
-Avro-backed data files are out of scope for this slice; the last is a
+and tag selection, historical snapshots, snapshot-history browsing, and
+drill-in or preview for ORC- and Avro-backed data files are out of scope for
+this slice; the last is a
 deliberate cut, not an unsupported format, since an ORC-backed table still
 queries. Directory datasets built from loose files, remote sources, a third
 visible Pane, saved Session or Run history, semantic Comparison, query

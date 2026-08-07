@@ -50,7 +50,8 @@ version it was written with. No general tool inspects a Paimon table as a table.
   evidence. In this milestone a Paimon table directory browsed beneath a Root
   remains an ordinary expandable directory, and entry to a Table Format Target is
   through an explicit native picker. The Parquet data files beneath it remain
-  individually openable as Parquet Inspection Targets.
+  individually openable as Parquet Inspection Targets. **Amended during
+  implementation — see "Amendment" below.**
 - A data file opened as a standalone Parquet Target and the same file reached
   inside a Table Format Target are **distinct Inspection Targets** with
   independent Sessions, Revisions, and evidence. No relationship, alignment,
@@ -66,7 +67,38 @@ version it was written with. No general tool inspects a Paimon table as a table.
   directory. The current Explorer conflates them, because a directory row's own
   click toggles expansion. Separating them is a precondition for any future
   Explorer activation of a table directory; neither the separation nor that
-  activation is implemented in this milestone.
+  activation is implemented in this milestone. **Amended during implementation —
+  see "Amendment" below.**
+
+## Amendment: Explorer discovery of table directories
+
+Accepted after the first slice shipped, on the repository owner's direction.
+
+Picker-only entry was a scoping choice, not a safety property, and using the
+product made its cost obvious: a reader looking at a table directory in the
+Explorer had to leave it, open a picker, and navigate back to the same path.
+
+A directory holding `schema/schema-N` is therefore classified as a Paimon table
+candidate during discovery and activates as a Table Format Target. The
+precondition this ADR recorded is met rather than waived: the table row's own
+click activates it, and a separate disclosure control expands it, so the two
+intentions are two controls. A plain directory is unchanged — its row still
+toggles expansion, because it has nothing to activate.
+
+What does **not** change:
+
+- Path authorization. The WebView still supplies no path; it addresses the entry
+  through the same opaque process-local reference every other Workspace entry
+  uses, and the native layer resolves and revalidates the directory itself.
+- The distinctness of Targets. A Parquet Session on a file inside a table is
+  still a different Inspection Target from the table, and focus-or-open matches
+  each kind only against its own.
+- The Workspace Root's role. It still owns no Target, Session, or evidence; it
+  reports a kind, and activation is still the only thing that creates a Session.
+
+The classification probe runs once per directory in a listing and reuses the
+same check the open path runs, so discovery cannot come to disagree with what
+opening would decide.
 
 ## Consequences
 

@@ -405,7 +405,11 @@ function normalizeWorkspaceRoot(value: unknown): WorkspaceRoot {
 function normalizeWorkspaceEntry(value: unknown): WorkspaceEntry {
   const raw = record(value);
   const kind = raw.kind;
-  if (kind !== "directory" && kind !== "parquetCandidate") {
+  if (
+    kind !== "directory"
+    && kind !== "paimonTableCandidate"
+    && kind !== "parquetCandidate"
+  ) {
     throw new Error("Workspace entry returned an unsupported kind");
   }
   return {

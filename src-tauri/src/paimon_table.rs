@@ -680,6 +680,15 @@ pub(super) async fn open_paimon_table(
     })
 }
 
+/// Whether a directory looks like a Paimon table, for Workspace discovery.
+///
+/// Discovery only needs the yes-or-no answer, and must stay cheap enough to run
+/// once per directory in a listing, so it reuses the same probe the open path
+/// runs rather than a second rule that could drift from it.
+pub(super) fn is_paimon_table_directory(directory: &Path) -> bool {
+    probe_schema_directory(directory).is_ok()
+}
+
 /// A directory is a Paimon table if it holds `schema/schema-N`.
 fn probe_schema_directory(table_dir: &Path) -> CommandResult<()> {
     let schema_dir = table_dir.join("schema");

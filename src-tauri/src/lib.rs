@@ -586,8 +586,13 @@ async fn preview_parquet_data(
     limit: usize,
 ) -> CommandResult<ParquetDataPreview> {
     let current = parquet_subject(state.inner(), &session_id, file_reference.as_deref()).await?;
+    let through_reference = file_reference.is_some();
     tauri::async_runtime::spawn_blocking(move || {
-        parquet_inspection::preview_parquet_data(&current, scope, offset, limit)
+        let mut preview = parquet_inspection::preview_parquet_data(&current, scope, offset, limit)?;
+        if through_reference {
+            parquet_inspection::relabel_as_physical_file_rows(&mut preview);
+        }
+        Ok(preview)
     })
     .await
     .map_err(|error| format!("Parquet data preview worker failed: {error}"))?

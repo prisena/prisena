@@ -486,10 +486,8 @@ function breadcrumbItems(
 
   const file = parquetRoutePage(route.file);
   if (!file) return items;
-  if (file.page === "overview") {
-    items.push({ key: "overview", label: t("nav.overview"), tone: "file" });
-    return items;
-  }
+  // Overview is what the source crumb already points at, so it adds no level.
+  if (file.page === "overview") return items;
   if (file.page === "schema" || file.page === "schema-field") {
     return [...items, ...schemaBreadcrumbItems(
       file,
@@ -631,10 +629,7 @@ function paimonBreadcrumbItems(
   const page = route.file.page;
   const data = session.data;
 
-  if (page.page === "overview") {
-    items.push({ key: "overview", label: t("nav.overview"), tone: "file" });
-    return items;
-  }
+  if (page.page === "overview") return items;
   if (page.page === "snapshot") {
     items.push({ key: "snapshot", label: t("paimon.snapshotTitle"), tone: "file" });
     return items;

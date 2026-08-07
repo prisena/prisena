@@ -253,6 +253,21 @@ pub(super) fn get_parquet_pages(
 /// This is the same read as the whole-file Parquet preview; only its label
 /// differs, because the rows mean something different here. Reusing one
 /// implementation keeps one preview contract rather than two (ADR-0025).
+/// Relabel a preview taken through a Paimon File Reference.
+///
+/// Every row read through such a reference is a row of one data file, whatever
+/// sub-scope produced it. Leaving the whole-file and Row Group scopes labelled
+/// "logical rows" would invite the exact misreading the Physical File Rows label
+/// exists to prevent: that these are the table's merged rows. Column-value and
+/// Page scopes already name something unambiguously file-internal.
+pub(super) fn relabel_as_physical_file_rows(preview: &mut ParquetDataPreview) {
+    if let ParquetDataPreview::Rows { semantics, .. } = preview
+        && matches!(semantics, PreviewSemantics::LogicalRows)
+    {
+        *semantics = PreviewSemantics::PhysicalFileRows;
+    }
+}
+
 pub(super) fn preview_physical_file_rows(
     current: &ParquetSubject,
     offset: usize,

@@ -359,21 +359,35 @@ function ExplorerEntryList({
       {entries.map((entry) => {
         const expanded = expandedDirectories.has(directoryKey(rootId, entry.entryId));
         const style = explorerDepthStyle(depth);
-        if (entry.kind === "directory") {
+        if (entry.kind === "directory" || entry.kind === "paimonTableCandidate") {
           const children = entry.children;
+          const table = entry.kind === "paimonTableCandidate";
           return (
             <li key={entry.entryId} style={style}>
-              <button
-                type="button"
-                className="workspace-explorer-entry is-directory"
-                aria-expanded={expanded}
-                title={entry.relativeDisplayPath}
-                onClick={() => onToggleDirectory(entry)}
-              >
-                <ExplorerIcon name={expanded ? "chevronDown" : "chevronRight"} />
-                <ExplorerIcon name="folder" />
-                <span>{entry.name}</span>
-              </button>
+              {table ? (
+                <ExplorerTableEntry
+                  rootId={rootId}
+                  entry={entry}
+                  expanded={expanded}
+                  opening={opening}
+                  onToggleDirectory={onToggleDirectory}
+                  onActivate={onActivate}
+                  onEntryDragStart={onEntryDragStart}
+                  onEntryDragEnd={onEntryDragEnd}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="workspace-explorer-entry is-directory"
+                  aria-expanded={expanded}
+                  title={entry.relativeDisplayPath}
+                  onClick={() => onToggleDirectory(entry)}
+                >
+                  <ExplorerIcon name={expanded ? "chevronDown" : "chevronRight"} />
+                  <ExplorerIcon name="folder" />
+                  <span>{entry.name}</span>
+                </button>
+              )}
               {expanded && children && (
                 <>
                   <ExplorerEntryList
@@ -420,6 +434,83 @@ function ExplorerEntryList({
         );
       })}
     </ul>
+  );
+}
+
+/**
+ * A Paimon table directory. Its own row activates the table, and a separate
+ * chevron discloses its contents — the two are different intentions, so they
+ * are different controls rather than one click that has to guess.
+ */
+function ExplorerTableEntry({
+  rootId,
+  entry,
+  expanded,
+  opening,
+  onToggleDirectory,
+  onActivate,
+  onEntryDragStart,
+  onEntryDragEnd,
+}: {
+  rootId: string;
+  entry: WorkspaceEntryBinding;
+  expanded: boolean;
+  opening: boolean;
+  onToggleDirectory(entry: WorkspaceEntryBinding): void;
+  onActivate(entryId: string, mode: EntryOpenMode, openToSide?: boolean): void;
+  onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
+  onEntryDragEnd(): void;
+}) {
+  const { t } = useI18n();
+  const shortcutHelpId = useId();
+  const handleShortcut = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "Enter") return;
+    if (event.shiftKey) {
+      event.preventDefault();
+      onActivate(entry.entryId, "fresh", true);
+    } else if (event.altKey) {
+      event.preventDefault();
+      onActivate(entry.entryId, "fresh");
+    }
+  };
+  return (
+    <div className="workspace-explorer-table">
+      <button
+        type="button"
+        className="workspace-explorer-table__disclosure"
+        aria-expanded={expanded}
+        aria-label={t("explorer.discloseTable", { name: entry.name })}
+        onClick={() => onToggleDirectory(entry)}
+      >
+        <ExplorerIcon name={expanded ? "chevronDown" : "chevronRight"} />
+      </button>
+      <button
+        type="button"
+        className="workspace-explorer-entry is-table"
+        draggable={!opening}
+        disabled={opening}
+        aria-keyshortcuts="Alt+Enter Shift+Enter"
+        aria-describedby={shortcutHelpId}
+        title={`${entry.relativeDisplayPath}\n${t("explorer.openTableHelp")}`}
+        onClick={() => onActivate(entry.entryId, "focusOrOpen")}
+        onKeyDown={handleShortcut}
+        onDragStart={(event) => {
+          const payload = { rootId, entryId: entry.entryId };
+          beginWorkspaceEntryDrag(event, payload);
+          onEntryDragStart(payload);
+        }}
+        onDragEnd={onEntryDragEnd}
+      >
+        <ExplorerIcon name="folder" />
+        <span>{entry.name}</span>
+        <span className="workspace-explorer-table__badge">
+          {t("explorer.tableBadge")}
+        </span>
+      </button>
+      <span className="visually-hidden" id={shortcutHelpId}>
+        {t("explorer.keyboardHelp")}
+      </span>
+    </div>
   );
 }
 

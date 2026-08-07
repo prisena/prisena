@@ -11,6 +11,7 @@ import type {
   InspectionSessionBinding,
   PaimonInspectorActions,
   PaimonInspectorData,
+  PaimonManifestEntry,
   ParquetFileOverview,
   ParquetFileRoute,
   ParquetInspectorData,
@@ -60,6 +61,7 @@ import {
   PaimonSchemaTable,
   PaimonSnapshotPanel,
 } from "../paimon/PaimonStructureViews";
+import type { ViewportHeight } from "../VirtualTable";
 import { PlanPane } from "../plan/PlanPane";
 import {
   useWorkbenchActions,
@@ -421,7 +423,62 @@ function PaimonRouteView({
       }
     : null;
   const within = addressedParquetPage(route);
+  // A data file the walk refused, or one whose format this slice cannot open,
+  // has no readable rows, so it gets no preview control rather than one that
+  // would always fail.
+  const readable = entry.drillIn.status === "available";
+  const previewScope = readable
+    ? parquetPreviewScopeForRoute(within ?? { page: "overview" })
+    : null;
 
+  return (
+    <ParquetRoutePage
+      sessionId={sessionReference.sessionId}
+      scope={previewScope}
+      preview={data.preview}
+      ui={ui}
+      actions={actions}
+      showRowGroupColumn={within?.page === "row-groups"}
+    >
+      {dataFileRouteContent({
+        entry,
+        nested,
+        within,
+        data,
+        ui,
+        actions,
+        tableHeight,
+        tableScroll,
+        rememberTableScroll,
+        t,
+      })}
+    </ParquetRoutePage>
+  );
+}
+
+/** The structural content at a data file, before the preview shell wraps it. */
+function dataFileRouteContent({
+  entry,
+  nested,
+  within,
+  ui,
+  actions,
+  tableHeight,
+  tableScroll,
+  rememberTableScroll,
+  t,
+}: {
+  entry: PaimonManifestEntry;
+  nested: ParquetInspectorData | null;
+  within: ParquetFileRoute | null;
+  data: PaimonInspectorData;
+  ui: InspectionSessionBinding["ui"];
+  actions: PaimonInspectorActions;
+  tableHeight: ViewportHeight;
+  tableScroll: number;
+  rememberTableScroll(value: number): void;
+  t: ReturnType<typeof useI18n>["t"];
+}): ReactNode {
   if (!within || !nested) {
     return (
       <div className="native-detail-page">

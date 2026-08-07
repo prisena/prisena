@@ -38,7 +38,8 @@ as the fixed table `data` and query it with snapshot-correct semantics.
 - Catalogs of any kind, remote or object storage, and writes of any kind.
 - Drill-in and inline preview for ORC- and Avro-backed data files.
 - Branch and tag selection, historical snapshots, snapshot-history browsing.
-- Explorer auto-detection of table directories.
+- Explorer auto-detection of table directories. *Implemented after this
+  specification was written; see the amendment to ADR-0021.*
 - Table-index and data-file-index binary content.
 - Loose-file directory-backed datasets, which remain deferred product scope.
 
@@ -229,8 +230,9 @@ New:
 | `preview_paimon_file_rows` | Physical File Rows for one data file, addressed by File Reference |
 
 Every new command is registered explicitly and receives only the permissions it
-needs. The Workspace entry kind does **not** change: entry is picker-only, and a
-Paimon table directory stays an ordinary directory in the Explorer.
+needs. *Superseded by the amendment to ADR-0021: the Workspace entry kind gained
+a Paimon table candidate, and a discovered table directory activates as a Table
+Format Target while a separate control still discloses its files.*
 
 ### 6.5 Frontend types
 

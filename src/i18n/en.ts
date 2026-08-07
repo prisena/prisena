@@ -644,6 +644,10 @@ export const en = {
   "app.paimonTable": "Paimon table",
   "app.paimonDirectory": "Table directory",
 
+  "explorer.discloseTable": "Show the contents of {name}",
+  "explorer.openTableHelp": "Open this Paimon table. Use the chevron to browse its files.",
+  "explorer.tableBadge": "Paimon",
+
   "paimon.snapshot": "Snapshot",
   "paimon.noSnapshot": "None",
   "paimon.noSnapshotDetail": "This table has no snapshot yet, so there is nothing bound to read.",

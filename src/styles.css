@@ -1627,6 +1627,15 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .workspace-explorer-entry > svg:nth-child(2) { width: 13px; height: 13px; color: var(--accent-icon-fg); }
 .workspace-explorer-entry > span:last-child { min-width: 0; overflow: hidden; font-size: 10px; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-explorer-entry__spacer { width: 12px; }
+/* A Paimon table row: one control activates it, another discloses its files. */
+.workspace-explorer-table { position: relative; display: grid; grid-template-columns: calc(20px + var(--explorer-indent, 0px)) minmax(0, 1fr); align-items: center; }
+.workspace-explorer-table__disclosure { height: 29px; justify-self: end; display: inline-flex; align-items: center; padding: 0 4px; color: var(--text-faint); background: transparent; border-radius: 4px; }
+.workspace-explorer-table__disclosure:hover { color: var(--text-primary); background: var(--surface-hover); }
+.workspace-explorer-table__disclosure > svg { width: 12px; height: 12px; }
+.workspace-explorer-entry.is-table { grid-template-columns: 15px minmax(0, 1fr) auto; padding-left: 3px; }
+.workspace-explorer-entry.is-table > svg { width: 13px; height: 13px; color: var(--level-manifest); }
+.workspace-explorer-entry.is-table > span:first-of-type { min-width: 0; overflow: hidden; font-size: 10px; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-explorer-table__badge { flex: 0 0 auto; padding: 1px 5px; color: var(--level-manifest); background: color-mix(in srgb, var(--level-manifest) 15%, transparent); border-radius: 999px; font-size: 8px; font-weight: 720; letter-spacing: .06em; text-transform: uppercase; }
 .workspace-explorer-file__actions { position: absolute; top: 2px; right: 5px; display: flex; align-items: center; padding-left: 5px; background: linear-gradient(90deg, transparent, var(--surface-hover) 18%); opacity: 0; pointer-events: none; }
 .workspace-explorer-file:hover .workspace-explorer-file__actions,
 .workspace-explorer-file:focus-within .workspace-explorer-file__actions { opacity: 1; pointer-events: auto; }
