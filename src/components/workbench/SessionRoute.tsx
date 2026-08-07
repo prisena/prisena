@@ -149,8 +149,10 @@ function paimonRouteHeightMode(page: PaimonTableRoute): RouteHeightMode {
   switch (page.page) {
     case "overview":
     case "snapshot":
-      return "flow";
+    // The Schema panel wraps its cards rather than filling the page, so the
+    // route must not hand it a height to stretch into.
     case "schema":
+      return "flow";
     case "manifests":
     case "manifest":
       return "fill";
@@ -404,14 +406,7 @@ function PaimonRouteView({
     return atTableLevel(<PaimonSnapshotPanel overview={overview} />);
   }
   if (page.page === "schema") {
-    return atTableLevel(
-      <PaimonSchemaTable
-        overview={overview}
-        height={tableHeight}
-        scrollTop={tableScroll}
-        onScrollTopChange={rememberTableScroll}
-      />,
-    );
+    return atTableLevel(<PaimonSchemaTable overview={overview} />);
   }
   if (page.page === "manifests") {
     return atTableLevel(

@@ -1046,17 +1046,20 @@ describe("route height mode", () => {
   test("gives every collection route a definite height to measure against", () => {
     // A collection told to fill inside a page that only flows measures zero and
     // renders nothing — it does not fail visibly, it just disappears.
-    for (const page of ["schema", "manifests"] as const) {
-      expect(heightMode({ root: "file", file: paimonRoute({ page }) })).toBe("fill");
-    }
+    expect(heightMode({
+      root: "file",
+      file: paimonRoute({ page: "manifests" }),
+    })).toBe("fill");
     expect(heightMode({
       root: "file",
       file: paimonRoute({ page: "manifest", manifest: "mf-1" }),
     })).toBe("fill");
   });
 
-  test("lets the document-shaped routes flow", () => {
-    for (const page of ["overview", "snapshot"] as const) {
+  test("lets the routes whose panels wrap their content flow", () => {
+    // Schema wraps its cards, so handing it a height would stretch the panel
+    // into empty space below them.
+    for (const page of ["overview", "snapshot", "schema"] as const) {
       expect(heightMode({ root: "file", file: paimonRoute({ page }) })).toBe("flow");
     }
   });

@@ -2039,14 +2039,15 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 }
 
 /* Paimon table target — structure evidence for a table directory */
-.snapshot-page { display: grid; align-content: start; gap: 12px; }
+/* A page whose panels wrap their content; the wrapper takes the spare height. */
+.paimon-page, .snapshot-page { display: grid; align-content: start; gap: 12px; }
 .raw-json { max-height: 520px; overflow: auto; background: var(--surface-table-footer); }
 .raw-json__lines { margin: 0; padding: 8px 0; list-style: none; counter-reset: none; }
 .raw-json__lines > li { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 0 12px 0 0; }
 .raw-json__lines > li:hover { background: var(--surface-hover); }
 .raw-json__number { padding-right: 8px; color: var(--text-faint); border-right: 1px solid var(--border-subtle); font: 9px/1.7 "SFMono-Regular", Menlo, monospace; text-align: right; user-select: none; }
 .raw-json__lines code { overflow-wrap: anywhere; color: var(--text-primary); font: 10px/1.7 "SFMono-Regular", Menlo, monospace; white-space: pre-wrap; }
-.paimon-field-grid { min-width: 0; min-height: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(228px, 1fr)); align-content: start; gap: var(--space-2); padding: 9px; overflow: auto; background: var(--surface-table-footer); }
+.paimon-field-grid { min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(228px, 1fr)); align-content: start; gap: var(--space-2); padding: 9px; background: var(--surface-table-footer); }
 .paimon-field-card { min-width: 0; display: grid; grid-template-rows: auto auto auto auto; gap: var(--space-2); padding: 9px; background: var(--surface-panel); border: 1px solid var(--border-subtle); border-top: 3px solid color-mix(in srgb, var(--level-schema) 62%, var(--border-strong)); border-radius: 6px; box-shadow: 0 1px 2px rgba(0, 0, 0, .04); content-visibility: auto; contain-intrinsic-size: auto 152px; }
 .paimon-field-card.is-primary-key { border-top-color: var(--accent); }
 .paimon-field-card > header { min-width: 0; display: grid; gap: var(--space-1); }

@@ -1,4 +1,3 @@
-import { useLayoutEffect, useRef } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { Panel } from "../Panel";
 import { Pager } from "../Pager";
@@ -375,24 +374,12 @@ function RawJsonPanel({
  */
 export function PaimonSchemaTable({
   overview,
-  height = TABLE_HEIGHT.schema,
-  scrollTop,
-  onScrollTopChange,
 }: {
   overview: PaimonTableOverview;
-  height?: ViewportHeight;
-  scrollTop?: number;
-  onScrollTopChange?(scrollTop: number): void;
 }) {
   const { formats, t } = useI18n();
-  const grid = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (grid.current && scrollTop !== undefined) {
-      grid.current.scrollTop = scrollTop;
-    }
-  }, [scrollTop]);
-
   return (
+    <div className="paimon-page">
     <Panel
       title={t("paimon.schemaTitle")}
       subtitle={t("paimon.schemaSubtitle", {
@@ -400,7 +387,6 @@ export function PaimonSchemaTable({
       })}
       surface="metadata"
       flush
-      className={height === "fill" ? "adaptive-data-panel" : ""}
       actions={
         <span className="tag-row">
           {overview.primaryKeys.length > 0 && (
@@ -419,12 +405,9 @@ export function PaimonSchemaTable({
       }
     >
       <div
-        ref={grid}
         className="paimon-field-grid"
         role="list"
         aria-label={t("paimon.schemaAriaLabel")}
-        style={height === "fill" ? undefined : { height }}
-        onScroll={(event) => onScrollTopChange?.(event.currentTarget.scrollTop)}
       >
         {overview.fields.map((field) => (
           <article
@@ -484,6 +467,7 @@ export function PaimonSchemaTable({
         )}
       </div>
     </Panel>
+    </div>
   );
 }
 
