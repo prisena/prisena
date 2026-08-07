@@ -15,10 +15,7 @@ import type {
   WorkspacePaneBinding,
   WorkspaceRootBinding,
 } from "../types";
-import {
-  addressedParquetPage,
-  parquetRoutePage,
-} from "./inspectionRoute";
+import { addressedFileReference, parquetRoutePage } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
 import {
   createEmptyWorkspaceEntryCollection,
@@ -221,10 +218,11 @@ export function projectSessionState(
         overview: session.overview,
         manifests: session.metadata.manifests,
         manifestEntries: session.metadata.manifestEntries,
-        // The Parquet windows are the levels of whichever data file this
-        // Session has drilled into, so a Route that has not drilled in has no
-        // nested levels to show.
-        nested: addressedParquetPage(tab.route)
+        // The Parquet windows belong to whichever data file the Route has
+        // reached, and they exist from the moment it reaches one. Gating them
+        // on having already navigated deeper would leave nothing to navigate
+        // deeper *from*.
+        nested: addressedFileReference(tab.route)
           ? {
               rowGroups: session.metadata.rowGroups,
               rowGroupOffset: session.metadata.rowGroupOffset,

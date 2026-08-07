@@ -341,6 +341,57 @@ describe("projecting a Paimon Session", () => {
   });
 });
 
+describe("the nested Parquet tree inside a data file", () => {
+  function sessionAt(route: InspectionRoute) {
+    const state = createInspectorWorkspaceState();
+    const opened = inspectorWorkspaceReducer(state, {
+      type: "session/opened",
+      placement: { kind: "pane", paneId: state.activePaneId },
+      session: {
+        overview: paimonOverview(),
+        openedAt: "2026-08-07T00:00:00.000Z",
+        route,
+      },
+    } satisfies InspectorWorkspaceAction);
+    const tabId = Object.keys(opened.tabs)[0]!;
+    return projectSessionState(opened, tabId);
+  }
+
+  test("is present the moment the Route reaches a data file", () => {
+    // It was previously gated on having already navigated deeper, which left
+    // nothing to navigate deeper from.
+    const projected = sessionAt(dataFileRoute());
+    if (projected?.data.targetKind !== "paimonTable") throw new Error("unreachable");
+    expect(projected.data.nested).not.toBeNull();
+  });
+
+  test("stays absent above the data file, where there is no file to describe", () => {
+    for (const route of [
+      { root: "file", file: paimonRoute({ page: "manifests" }) },
+      { root: "file", file: paimonRoute({ page: "manifest", manifest: "mf-1" }) },
+    ] as InspectionRoute[]) {
+      const projected = sessionAt(route);
+      if (projected?.data.targetKind !== "paimonTable") throw new Error("unreachable");
+      expect(projected.data.nested).toBeNull();
+    }
+  });
+
+  test("is absent for a data file the walk did not authorize", () => {
+    const projected = sessionAt({
+      root: "file",
+      file: paimonRoute({
+        page: "data-file",
+        manifest: "mf-1",
+        entry: 0,
+        fileReference: null,
+        within: null,
+      }),
+    });
+    if (projected?.data.targetKind !== "paimonTable") throw new Error("unreachable");
+    expect(projected.data.nested).toBeNull();
+  });
+});
+
 describe("Open Latest Revision", () => {
   test("drops a manifest Route rather than pointing it at a different object", () => {
     const rebound = paimonOverview({ snapshotId: 5, sourceRevision: "main@snapshot-5·schema-0" });

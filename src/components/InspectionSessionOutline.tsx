@@ -13,6 +13,7 @@ import {
   parquetRoute,
   parquetRoutePage,
 } from "../workbench/inspectionRoute";
+import { parquetPageCollectionKey } from "../workbench/previewScope";
 import { findSchemaTrace } from "../workbench/schemaTrace";
 
 export interface InspectionSessionOutlineLabels {
@@ -288,6 +289,114 @@ function renderSchemaTrace(
 }
 
 /**
+ * The Parquet levels of the data file the Route has reached, grafted into the
+ * table's own outline. Each route keeps naming the manifest and entry it came
+ * from, so navigating deeper stays a claim about this table's file rather than
+ * quietly becoming one about a standalone file.
+ */
+function NestedParquetOutline({
+  session,
+  labels,
+  route,
+  dataFile,
+  onNavigate,
+}: {
+  session: InspectionSessionBinding;
+  labels: InspectionSessionOutlineLabels;
+  route: InspectionRoute;
+  dataFile: Extract<PaimonTableRoute, { page: "data-file" }>;
+  onNavigate(route: InspectionRoute): void;
+}) {
+  if (session.data.targetKind !== "paimonTable") return null;
+  const nested = session.data.nested;
+  if (!nested || dataFile.fileReference === null) return null;
+  const within = dataFile.within;
+  const level = (page: ParquetFileRoute): InspectionRoute => ({
+    root: "file",
+    file: paimonRoute({ ...dataFile, within: page }),
+  });
+  const rowGroup = within
+    && (
+      within.page === "row-group"
+      || within.page === "column-chunk"
+      || within.page === "page"
+    )
+    ? within.rowGroup
+    : null;
+  const columnOrdinal = within
+    && (within.page === "column-chunk" || within.page === "page")
+    ? within.column
+    : null;
+  const column = columnOrdinal !== null
+    ? nested.columnChunks[rowGroup ?? -1]?.items.find(
+        (item) => item.ordinal === columnOrdinal,
+      )
+    : undefined;
+  const parquetPage = within?.page === "page"
+    ? nested.pages[parquetPageCollectionKey(within.rowGroup, within.column)]
+      ?.items.find(
+        (item) => item.ordinal === within.parquetPage,
+      )
+    : undefined;
+
+  return (
+    <ul className="inspection-session-outline__list">
+      <li className="inspection-session-outline__branch">
+        <RouteButton
+          currentRoute={route}
+          route={level({ page: "row-groups" })}
+          label={labels.rowGroups}
+          onNavigate={onNavigate}
+        />
+        {rowGroup !== null && (
+          <ul className="inspection-session-outline__list">
+            <li className="inspection-session-outline__branch">
+              <RouteButton
+                currentRoute={route}
+                route={level({ page: "row-group", rowGroup })}
+                label={labels.rowGroup(rowGroup)}
+                onNavigate={onNavigate}
+              />
+              {columnOrdinal !== null && (
+                <ul className="inspection-session-outline__list">
+                  <li className="inspection-session-outline__branch">
+                    <RouteButton
+                      currentRoute={route}
+                      route={level({
+                        page: "column-chunk",
+                        rowGroup,
+                        column: columnOrdinal,
+                      })}
+                      label={column?.path ?? labels.columnChunk(columnOrdinal)}
+                      onNavigate={onNavigate}
+                    />
+                    {within?.page === "page" && (
+                      <ul className="inspection-session-outline__list">
+                        <li>
+                          <RouteButton
+                            currentRoute={route}
+                            route={level(within)}
+                            label={labels.page(
+                              within.parquetPage,
+                              parquetPage?.kind,
+                            )}
+                            onNavigate={onNavigate}
+                          />
+                        </li>
+                      </ul>
+                    )}
+                  </li>
+                </ul>
+              )}
+            </li>
+          </ul>
+        )}
+      </li>
+    </ul>
+  );
+}
+
+/**
  * The Paimon-native outline. It shows the levels the bound snapshot actually
  * has, and only descends to a manifest or data file the Route has reached,
  * because the outline reports where navigation can go rather than listing every
@@ -381,6 +490,13 @@ function PaimonOutlineBranch({
                             file: paimonRoute({ ...page, within: null }),
                           }}
                           label={entryLabel}
+                          onNavigate={onNavigate}
+                        />
+                        <NestedParquetOutline
+                          session={session}
+                          labels={labels}
+                          route={route}
+                          dataFile={page}
                           onNavigate={onNavigate}
                         />
                       </li>

@@ -314,7 +314,10 @@ export function useInspectionSessionIO({
     route: InspectionRoute,
   ) => {
     if (route.root !== "file") return;
-    const fileRoute = parquetRoutePage(route.file);
+    // The levels a Paimon Route addresses inside a data file need the same
+    // windows filled as a standalone file's do; only the reference differs.
+    const fileRoute = addressedParquetPage(route);
+    const fileReference = addressedFileReference(route);
     if (
       !fileRoute
       || (
@@ -331,7 +334,7 @@ export function useInspectionSessionIO({
       (group) => group.ordinal === fileRoute.rowGroup,
     );
     if (!groupLoaded) {
-      await loadRowGroupPage(sessionId, offset);
+      await loadRowGroupPage(sessionId, offset, fileReference);
       session = getSessionState(workspaceRef.current, sessionId);
       if (
         !session
@@ -346,7 +349,12 @@ export function useInspectionSessionIO({
         ? Math.floor(fileRoute.column / COLUMN_CHUNK_PAGE_SIZE)
           * COLUMN_CHUNK_PAGE_SIZE
         : 0;
-      await loadColumnChunkPage(sessionId, fileRoute.rowGroup, columnOffset);
+      await loadColumnChunkPage(
+        sessionId,
+        fileRoute.rowGroup,
+        columnOffset,
+        fileReference,
+      );
       if (!getSessionState(workspaceRef.current, sessionId)
         ?.metadata.columnChunks[fileRoute.rowGroup]) return;
     }
