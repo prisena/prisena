@@ -2,6 +2,10 @@
 *.parquet
 *.pq
 !/test-data/prisena-demo.parquet
+# A Paimon data file is not a standalone artifact: the manifest declaring it
+# hands its byte length to the Parquet reader, so the file and the metadata
+# naming it are committed together or not at all.
+!/test-data/paimon/**/*.parquet
 *.png
 !docs/assets/prisena-optical-layer-concept.png
 *.jpg
