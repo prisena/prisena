@@ -2,6 +2,7 @@ import { useCallback, useRef, type RefObject } from "react";
 import { inspectorApi } from "../api";
 import { errorMessage } from "../shared/errors";
 import type {
+  FileOverview,
   InspectionRoute,
   WorkspaceEntryActivationOptions,
 } from "../types";
@@ -170,10 +171,10 @@ export function useWorkspaceSources({
       if (activation.kind !== "opened") {
         throw new Error("Fresh Workspace activation did not open a Session");
       }
-      const route: InspectionRoute = {
-        root: "file",
-        file: parquetRoute({ page: "overview" }),
-      };
+      // The Route has to match what was opened. A Parquet-shaped Route on a
+      // Paimon target initialises down the Parquet path and never asks for the
+      // table's manifests, which then reads as a table that has none.
+      const route = overviewRoute(activation.overview);
       dispatch({
         type: "session/opened",
         placement,
@@ -205,10 +206,7 @@ export function useWorkspaceSources({
         dispatch({ type: "workspace/open-cancelled" });
         return;
       }
-      const route: InspectionRoute = {
-        root: "file",
-        file: parquetRoute({ page: "overview" }),
-      };
+      const route = overviewRoute(picked.file);
       dispatch({
         type: "session/opened",
         placement: { kind: "pane", paneId: targetPaneId },
@@ -236,10 +234,7 @@ export function useWorkspaceSources({
         dispatch({ type: "workspace/open-cancelled" });
         return;
       }
-      const route: InspectionRoute = {
-        root: "file",
-        file: paimonRoute({ page: "overview" }),
-      };
+      const route = overviewRoute(picked.file);
       dispatch({
         type: "session/opened",
         placement: { kind: "pane", paneId: targetPaneId },
@@ -388,6 +383,16 @@ export function useWorkspaceSources({
     openDataFileAsTarget,
     openLatestRevision,
     closeTab,
+  };
+}
+
+/** The Route a freshly opened target starts on, matched to its kind. */
+function overviewRoute(overview: FileOverview): InspectionRoute {
+  return {
+    root: "file",
+    file: overview.targetKind === "paimonTable"
+      ? paimonRoute({ page: "overview" })
+      : parquetRoute({ page: "overview" }),
   };
 }
 

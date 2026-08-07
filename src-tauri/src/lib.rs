@@ -2644,4 +2644,42 @@ mod tests {
         assert_eq!(result["status"], "completed");
         assert_eq!(result["totalRows"], 3);
     }
+
+    #[tokio::test]
+    async fn the_deletion_vector_fixture_reports_its_manifests() {
+        let state = AppState::default();
+        let overview = insert_paimon_session(&state, "pk_dv").await;
+        let session = paimon_session(&state, overview.session_id())
+            .await
+            .expect("session should be a Paimon table");
+
+        let page = serde_json::to_value(session.manifests_page(0, 100))
+            .expect("manifests should serialize");
+        let items = page["items"].as_array().expect("items is an array");
+        assert!(
+            !items.is_empty(),
+            "pk_dv references manifests; an empty page would read as a table that has none"
+        );
+        // The deletion-vector fixture is the one that also carries an index
+        // manifest, so its roles are the widest of the fixture set.
+        let roles: Vec<&str> = items
+            .iter()
+            .map(|item| item["role"].as_str().unwrap())
+            .collect();
+        assert!(
+            roles.contains(&"base") || roles.contains(&"delta"),
+            "{roles:?}"
+        );
+        assert!(
+            roles.contains(&"index"),
+            "pk_dv has an index manifest: {roles:?}"
+        );
+
+        let overview_json = overview_json(&session);
+        assert_eq!(
+            overview_json["manifestCount"].as_u64().unwrap() as usize,
+            items.len()
+        );
+        assert!(overview_json["indexFileCount"].as_u64().unwrap() > 0);
+    }
 }

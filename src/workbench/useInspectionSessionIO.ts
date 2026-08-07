@@ -385,12 +385,17 @@ export function useInspectionSessionIO({
     sessionId: string,
     route: InspectionRoute,
   ) => {
-    // A Paimon Session's first read is its manifests; its Parquet levels only
-    // exist once a Route has drilled into a data file.
-    if (route.root === "file" && route.file.kind === "paimonTable") {
+    // Branch on what the Session is, not on what the Route claims to be. A
+    // Route built for the wrong kind would otherwise send the whole
+    // initialisation down the wrong path and leave the target looking empty.
+    const targetKind = getSessionState(workspaceRef.current, sessionId)
+      ?.overview.targetKind;
+    if (targetKind === "paimonTable") {
       await loadManifestPage(sessionId, 0);
-      const page = route.file.page;
-      if (page.page === "manifest" || page.page === "data-file") {
+      const page = route.root === "file" && route.file.kind === "paimonTable"
+        ? route.file.page
+        : null;
+      if (page && (page.page === "manifest" || page.page === "data-file")) {
         await loadManifestEntryPage(sessionId, page.manifest, 0);
       }
       return;
@@ -440,6 +445,7 @@ export function useInspectionSessionIO({
     loadManifestPage,
     loadParquetPagePage,
     loadRowGroupPage,
+    workspaceRef,
   ]);
 
   return {
