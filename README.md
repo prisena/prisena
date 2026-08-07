@@ -367,13 +367,18 @@ repeatable checks are available through `./verify-local-prototype.sh`.
 
 ## Appearance and language
 
-The native macOS traffic lights overlay the WebView title surface. The full
-`AppChrome` subtree is a Tauri deep drag region; interactive toolbar controls
-remain excluded by Tauri's hit testing. The title-bar Open Source Menu,
-Appearance Popover, and Pane Tab overflow Menu use narrowly wrapped Radix
-overlay behavior for keyboard navigation, collision positioning, dismissal, and
-focus restoration. The Appearance Popover provides system, light, and dark
-color modes plus blue, cyan, violet, and amber accents. Theme state is
+The native macOS traffic lights overlay the WebView title surface. The slim
+`AppChrome` identity strip is a Tauri deep drag region; interactive controls
+live outside it in the VS Code-shaped Shell that
+[ADR-0029](docs/decisions/0029-adopt-a-vs-code-shaped-shell-on-macos-native-chrome.md)
+records: a 48px Activity Bar (Explorer toggle, Open Source Menu, Appearance
+Popover), a collapsible resizable Explorer sidebar, and a 22px Status Bar
+that only restates the active Session's identity, the running-query state,
+and the Guarded and Browser Mock tags. The Open Source Menu, Appearance
+Popover, and Pane Tab overflow Menu use narrowly wrapped Radix overlay
+behavior for keyboard navigation, collision positioning, dismissal, and focus
+restoration. The Appearance Popover provides system, light, and dark color
+modes plus blue, cyan, violet, and amber accents. Theme state is
 session-only. Semantic
 status and evidence colors are intentionally separate from accent colors.
 

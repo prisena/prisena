@@ -44,11 +44,12 @@ layer.
 
 The macOS main window keeps native decorations and native traffic-light
 controls, but configures Tauri's title bar as an overlay with its native title
-hidden. The full-height WebView `AppChrome` is therefore the visible title-bar
+hidden. The slim WebView `AppChrome` strip is therefore the visible title-bar
 surface and reserves its leading area for the overlaid native controls instead
 of drawing a second set of simulated traffic lights. `AppChrome` declares one
-deep Tauri drag region, while Tauri's interactive-element hit testing excludes
-the toolbar controls. The main-window capability grants only
+deep Tauri drag region and hosts no interactive controls; ADR-0029's Shell
+places them in the Activity Bar, the Explorer sidebar, and the Status Bar
+below the strip. The main-window capability grants only
 `core:window:allow-start-dragging` for that bridge operation; it does not grant
 general window mutation commands.
 

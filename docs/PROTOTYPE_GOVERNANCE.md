@@ -15,8 +15,8 @@ decision evidence, not a parallel implementation.
 | `workbench-tab-management` | Superseded | ADR-0018 binds Tabs to Files and immutable Runs; preview/pin and route-level Tabs were rejected | Archive after ADR-0018 native recheck |
 | `sidebar-workbench` | Superseded in part | Workspace Explorer and Pane-local Tabs graduated; its older Session-local Query Tab model did not | Archive after ADR-0018 native recheck |
 | `mature-workbench` | Deferred | Comparison and Observatory remain outside current scope | Archive when the current prototype evidence is captured in a future Comparison ADR, or delete if that milestone is dropped |
-| `theme-chrome` | Deferred | Current system/light/dark ThemeProvider remains authoritative | Archive when a window-chrome ADR selects a direction, or delete if no chrome redesign milestone is scheduled |
-| `vscode-shell` | Accepted | Visual target for the VS Code-shaped Shell map (issue #60): Dark/Light Modern grammar, region composition per issue #62, Status Bar per issue #63; consumed by the Shell skeleton and token reskin slices | Archive after the Shell-direction ADR (issue #67) records graduation; delete instead if map #60 is abandoned |
+| `theme-chrome` | Superseded | ADR-0029 selected the VS Code-shaped Shell on macOS-native chrome; the token retune landed instead of a session-only theme-pack flow | Archived 2026-08-07 by ADR-0029; assets removed from the tree, history retains them |
+| `vscode-shell` | Graduated | ADR-0029's visual target; the Shell skeleton and three-mode token reskin are implemented in the Workbench | Archive after the next native File/Run Tab recheck exercises the Shell |
 
 New prototype work must add an owner question, decision deadline or triggering
 milestone, and archive condition to its README before growing beyond a minimal
