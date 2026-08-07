@@ -648,6 +648,7 @@ export const en = {
   "explorer.discloseTable": "Show the contents of {name}",
   "explorer.openTableHelp": "Open this Paimon table. Use the chevron to browse its files.",
   "explorer.tableBadge": "Paimon",
+  "explorer.openElsewhere": "Open in another tab",
 
   "paimon.snapshot": "Snapshot",
   "paimon.noSnapshot": "None",

@@ -424,6 +424,13 @@ export const mockWorkspaceRoot: WorkspaceRoot = {
   displayPath: "/Users/you/Data",
 };
 
+// Derived rather than restated, so an Explorer entry's relative path can never
+// drift from the absolute sourcePath a Session opened from it reports — the
+// same invariant the native layer holds by construction.
+const mockPaimonRelativePath = mockPaimonOverview.sourcePath.slice(
+  mockWorkspaceRoot.displayPath.length + 1,
+);
+
 export const mockWorkspaceRootEntries: WorkspaceEntry[] = [
   {
     entryId: "mock-entry-candidate-a19f",
@@ -435,7 +442,7 @@ export const mockWorkspaceRootEntries: WorkspaceEntry[] = [
     entryId: "mock-entry-paimon-4d71",
     kind: "paimonTableCandidate",
     name: mockPaimonOverview.sourceName,
-    relativeDisplayPath: mockPaimonOverview.sourceName,
+    relativeDisplayPath: mockPaimonRelativePath,
   },
   {
     entryId: "mock-entry-directory-18b2",
@@ -460,35 +467,35 @@ export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
       parentEntryId: "mock-entry-paimon-4d71",
       kind: "directory",
       name: "bucket-0",
-      relativeDisplayPath: `${mockPaimonOverview.sourceName}/bucket-0`,
+      relativeDisplayPath: `${mockPaimonRelativePath}/bucket-0`,
     },
     {
       entryId: "mock-entry-paimon-index",
       parentEntryId: "mock-entry-paimon-4d71",
       kind: "directory",
       name: "index",
-      relativeDisplayPath: `${mockPaimonOverview.sourceName}/index`,
+      relativeDisplayPath: `${mockPaimonRelativePath}/index`,
     },
     {
       entryId: "mock-entry-paimon-manifest",
       parentEntryId: "mock-entry-paimon-4d71",
       kind: "directory",
       name: "manifest",
-      relativeDisplayPath: `${mockPaimonOverview.sourceName}/manifest`,
+      relativeDisplayPath: `${mockPaimonRelativePath}/manifest`,
     },
     {
       entryId: "mock-entry-paimon-schema",
       parentEntryId: "mock-entry-paimon-4d71",
       kind: "directory",
       name: "schema",
-      relativeDisplayPath: `${mockPaimonOverview.sourceName}/schema`,
+      relativeDisplayPath: `${mockPaimonRelativePath}/schema`,
     },
     {
       entryId: "mock-entry-paimon-snapshot",
       parentEntryId: "mock-entry-paimon-4d71",
       kind: "directory",
       name: "snapshot",
-      relativeDisplayPath: `${mockPaimonOverview.sourceName}/snapshot`,
+      relativeDisplayPath: `${mockPaimonRelativePath}/snapshot`,
     },
   ],
   // The data files beneath a bucket are ordinary Parquet candidates: opening
@@ -500,7 +507,7 @@ export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
       parentEntryId: "mock-entry-paimon-bucket-0",
       kind: "parquetCandidate" as const,
       name: entry.fileName,
-      relativeDisplayPath: `${mockPaimonOverview.sourceName}/bucket-0/${entry.fileName}`,
+      relativeDisplayPath: `${mockPaimonRelativePath}/bucket-0/${entry.fileName}`,
     })),
 
   "mock-entry-directory-18b2": [

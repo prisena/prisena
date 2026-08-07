@@ -1627,6 +1627,17 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .workspace-explorer-entry > svg:nth-child(2) { width: 13px; height: 13px; color: var(--accent-icon-fg); }
 .workspace-explorer-entry > span:last-child { min-width: 0; overflow: hidden; font-size: 10px; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-explorer-entry__spacer { width: 12px; }
+/* The name and its trailing "open elsewhere" dot share one flex row, so the
+   name truncates on its own and the dot never gets clipped with it. */
+.workspace-explorer-entry__label { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.workspace-explorer-entry__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-explorer-entry__open-dot { width: 5px; height: 5px; flex-shrink: 0; border-radius: 50%; background: var(--text-faint); }
+/* The row whose source is the active Tab in some Pane — the same tokens the
+   row's own :active press state already uses, so "currently open" reads as
+   the selected state it already resembles rather than a new color. */
+.workspace-explorer-entry.is-active-source { color: var(--accent-fg); background: var(--accent-soft); border-left-color: var(--accent); }
+.workspace-explorer-entry.is-active-source:hover { background: var(--accent-soft); }
+.workspace-explorer-entry.is-active-source .workspace-explorer-entry__name { font-weight: 680; }
 /* A Paimon table row: one control activates it, another discloses its files. */
 .workspace-explorer-table { position: relative; display: grid; grid-template-columns: calc(20px + var(--explorer-indent, 0px)) minmax(0, 1fr); align-items: center; }
 .workspace-explorer-table__disclosure { height: 29px; justify-self: end; display: inline-flex; align-items: center; padding: 0 4px; color: var(--text-faint); background: transparent; border-radius: 4px; }

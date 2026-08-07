@@ -17,6 +17,7 @@ import type {
   InspectionRoute,
   InspectionSessionBinding,
   InspectionSessionReference,
+  InspectionTabBinding,
   InspectorActions,
   InspectorData,
   InspectorUiState,
@@ -27,6 +28,7 @@ import type {
   PaimonManifestEntryPage,
   PaimonManifestPage,
   PaimonTableOverview,
+  WorkspaceEntryBinding,
   WorkspacePaneBinding,
   WorkspaceRootBinding,
   WorkspaceSplitNode,
@@ -846,6 +848,130 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('data-error-category="query"');
     expect(markup).toContain("SQL planning failed");
     expect(markup).toContain("Dismiss");
+  });
+});
+
+describe("Explorer indentation and open-path highlighting", () => {
+  function twoEntryRoot(): WorkspaceRootBinding {
+    const fileEntry: WorkspaceEntryBinding = {
+      entryId: "opaque-file",
+      kind: "parquetCandidate",
+      name: mockOverview.sourceName,
+      relativeDisplayPath: "yellow_tripdata_2025-01.parquet",
+      children: null,
+    };
+    const tableEntry: WorkspaceEntryBinding = {
+      entryId: "opaque-table",
+      kind: "paimonTableCandidate",
+      name: "pk_mor",
+      relativeDisplayPath: "warehouse/fx.db/pk_mor",
+      children: null,
+    };
+    return {
+      kind: "localDirectory",
+      rootId: "opaque-root",
+      displayName: "Data",
+      displayPath: "/Users/you/Data",
+      removing: false,
+      entries: {
+        status: "loaded",
+        truncated: false,
+        error: null,
+        items: [fileEntry, tableEntry],
+      },
+    };
+  }
+
+  function backgroundTab(tabId: string): InspectionTabBinding {
+    return {
+      sessionId: "session-background",
+      sourceName: "pk_mor",
+      sourcePath: "/Users/you/Data/warehouse/fx.db/pk_mor",
+      sourceRevision: paimonOverview.sourceRevision,
+      fileSize: paimonOverview.fileSize,
+      modifiedAt: paimonOverview.modifiedAt,
+      openedAt: paimonOverview.modifiedAt,
+      duplicateOrdinal: 1,
+      tabId,
+      kind: "file",
+      hasError: false,
+      route: { root: "file", file: paimonRoute({ page: "overview" }) },
+    };
+  }
+
+  test("indents a Workspace Root's direct children one level in from the Root row", () => {
+    const root = twoEntryRoot();
+    const markup = renderWorkbench(
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      [root],
+    );
+    const fileRow = markup.match(/<li class="workspace-explorer-file" style="[^"]*"/)?.[0];
+
+    // Depth 1, not depth 0 — a child row flush with its Root's own row gives
+    // no visual evidence of the hierarchy at all.
+    expect(fileRow).toContain('style="--explorer-indent:14px"');
+  });
+
+  test("marks the active Tab's source with a strong highlight, not a dot", () => {
+    const active = session("tab-active", { root: "file", file: parquetRoute({ page: "overview" }) });
+    const pane: WorkspacePaneBinding = {
+      id: "pane-1",
+      tabs: [active.tab, backgroundTab("tab-background")],
+      activeTabId: active.tab.tabId,
+      activeSession: active,
+    };
+    const markup = renderWorkbench(
+      [pane],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      [twoEntryRoot()],
+    );
+    const fileRow = markup.match(/<button type="button" class="workspace-explorer-entry is-file[^>]*>[\s\S]*?<\/button>/)?.[0];
+
+    expect(fileRow).toContain("is-active-source");
+    expect(fileRow).toContain('aria-current="true"');
+    expect(fileRow).not.toContain("workspace-explorer-entry__open-dot");
+  });
+
+  test("marks a Tab open in the background with a subtle dot, not the active highlight", () => {
+    const active = session("tab-active", { root: "file", file: parquetRoute({ page: "overview" }) });
+    const pane: WorkspacePaneBinding = {
+      id: "pane-1",
+      tabs: [active.tab, backgroundTab("tab-background")],
+      activeTabId: active.tab.tabId,
+      activeSession: active,
+    };
+    const markup = renderWorkbench(
+      [pane],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      [twoEntryRoot()],
+    );
+    const tableRow = markup.match(/<button type="button" class="workspace-explorer-entry is-table[^>]*>[\s\S]*?<\/button>/)?.[0];
+
+    expect(tableRow).toContain("workspace-explorer-entry__open-dot");
+    expect(tableRow).not.toContain("is-active-source");
+    expect(tableRow).not.toContain('aria-current="true"');
+  });
+
+  test("highlights neither Tab affordance for a source that is not open anywhere", () => {
+    const active = session("tab-active", { root: "file", file: parquetRoute({ page: "overview" }) });
+    const markup = renderWorkbench(
+      [pane("pane-1", active)],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      [twoEntryRoot()],
+    );
+    const tableRow = markup.match(/<button type="button" class="workspace-explorer-entry is-table[^>]*>[\s\S]*?<\/button>/)?.[0];
+
+    expect(tableRow).not.toContain("is-active-source");
+    expect(tableRow).not.toContain("workspace-explorer-entry__open-dot");
   });
 });
 

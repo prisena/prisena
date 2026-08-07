@@ -134,6 +134,24 @@ function InspectorWorkbenchLayout({
     WorkspaceEntryDragPayload | null
   >(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  // Every open Tab's source, and separately the Tab that is active in each
+  // Pane — a source can be open without being focused, and the Explorer draws
+  // those two facts differently rather than collapsing them into one.
+  const openSourcePaths = useMemo(() => {
+    const paths = new Set<string>();
+    for (const pane of paneMap.values()) {
+      for (const tab of pane.tabs) paths.add(tab.sourcePath);
+    }
+    return paths;
+  }, [paneMap]);
+  const activeSourcePaths = useMemo(() => {
+    const paths = new Set<string>();
+    for (const pane of paneMap.values()) {
+      const active = pane.tabs.find((tab) => tab.tabId === pane.activeTabId);
+      if (active) paths.add(active.sourcePath);
+    }
+    return paths;
+  }, [paneMap]);
   const activePane = paneMap.get(activePaneId) ?? paneMap.values().next().value
     ?? null;
   const activeSession = activePane?.activeSession ?? null;
@@ -173,6 +191,8 @@ function InspectorWorkbenchLayout({
             roots={workspaceRoots}
             activePaneId={activePaneId}
             opening={sourceOpenBlocked}
+            openSourcePaths={openSourcePaths}
+            activeSourcePaths={activeSourcePaths}
             onAddRoot={workspaceActions.pickWorkspaceRoot}
             onLoadEntries={workspaceActions.loadWorkspaceEntries}
             onActivateEntry={workspaceActions.activateWorkspaceEntry}

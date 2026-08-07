@@ -23,6 +23,10 @@ interface WorkspaceExplorerProps {
   roots: WorkspaceRootBinding[];
   activePaneId: PaneId;
   opening: boolean;
+  /** The source path of every open Tab, across every Pane. */
+  openSourcePaths: ReadonlySet<string>;
+  /** The source path of the Tab that is active in each Pane. */
+  activeSourcePaths: ReadonlySet<string>;
   onAddRoot(): Promise<void>;
   onLoadEntries(
     rootId: string,
@@ -47,6 +51,8 @@ export function WorkspaceExplorer({
   roots,
   activePaneId,
   opening,
+  openSourcePaths,
+  activeSourcePaths,
   onAddRoot,
   onLoadEntries,
   onActivateEntry,
@@ -190,6 +196,8 @@ export function WorkspaceExplorer({
                   expanded={expandedRoots.has(root.rootId)}
                   expandedDirectories={expandedDirectories}
                   opening={opening}
+                  openSourcePaths={openSourcePaths}
+                  activeSourcePaths={activeSourcePaths}
                   onToggle={() => toggleRoot(root.rootId)}
                   onToggleDirectory={(entry) => toggleDirectory(root.rootId, entry)}
                   onLoadEntries={onLoadEntries}
@@ -234,6 +242,8 @@ function WorkspaceRootSection({
   expanded,
   expandedDirectories,
   opening,
+  openSourcePaths,
+  activeSourcePaths,
   onToggle,
   onToggleDirectory,
   onLoadEntries,
@@ -247,6 +257,8 @@ function WorkspaceRootSection({
   expanded: boolean;
   expandedDirectories: ReadonlySet<string>;
   opening: boolean;
+  openSourcePaths: ReadonlySet<string>;
+  activeSourcePaths: ReadonlySet<string>;
   onToggle(): void;
   onToggleDirectory(entry: WorkspaceEntryBinding): void;
   onLoadEntries(rootId: string, parentEntryId?: string, cursor?: string): Promise<void>;
@@ -307,9 +319,16 @@ function WorkspaceRootSection({
         <div className="workspace-explorer-root__contents">
           <ExplorerEntryList
             rootId={root.rootId}
+            rootDisplayPath={root.displayPath}
             entries={root.entries.items}
             expandedDirectories={expandedDirectories}
             opening={opening || root.removing}
+            openSourcePaths={openSourcePaths}
+            activeSourcePaths={activeSourcePaths}
+            // The Root's own row is depth 0; its direct children start one
+            // level in, so they read as nested under it rather than flush
+            // with it.
+            depth={1}
             onToggleDirectory={onToggleDirectory}
             onLoadEntries={onLoadEntries}
             onActivate={onActivate}
@@ -333,9 +352,12 @@ function WorkspaceRootSection({
 
 function ExplorerEntryList({
   rootId,
+  rootDisplayPath,
   entries,
   expandedDirectories,
   opening,
+  openSourcePaths,
+  activeSourcePaths,
   depth = 0,
   onToggleDirectory,
   onLoadEntries,
@@ -344,9 +366,12 @@ function ExplorerEntryList({
   onEntryDragEnd,
 }: {
   rootId: string;
+  rootDisplayPath: string;
   entries: WorkspaceEntryBinding[];
   expandedDirectories: ReadonlySet<string>;
   opening: boolean;
+  openSourcePaths: ReadonlySet<string>;
+  activeSourcePaths: ReadonlySet<string>;
   depth?: number;
   onToggleDirectory(entry: WorkspaceEntryBinding): void;
   onLoadEntries(rootId: string, parentEntryId?: string, cursor?: string): Promise<void>;
@@ -370,6 +395,8 @@ function ExplorerEntryList({
                   entry={entry}
                   expanded={expanded}
                   opening={opening}
+                  isOpen={openSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
+                  isActive={activeSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
                   onToggleDirectory={onToggleDirectory}
                   onActivate={onActivate}
                   onEntryDragStart={onEntryDragStart}
@@ -392,9 +419,12 @@ function ExplorerEntryList({
                 <>
                   <ExplorerEntryList
                     rootId={rootId}
+                    rootDisplayPath={rootDisplayPath}
                     entries={children.items}
                     expandedDirectories={expandedDirectories}
                     opening={opening}
+                    openSourcePaths={openSourcePaths}
+                    activeSourcePaths={activeSourcePaths}
                     depth={depth + 1}
                     onToggleDirectory={onToggleDirectory}
                     onLoadEntries={onLoadEntries}
@@ -427,6 +457,8 @@ function ExplorerEntryList({
             entry={entry}
             opening={opening}
             style={style}
+            isOpen={openSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
+            isActive={activeSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
             onActivate={onActivate}
             onEntryDragStart={onEntryDragStart}
             onEntryDragEnd={onEntryDragEnd}
@@ -435,6 +467,15 @@ function ExplorerEntryList({
       })}
     </ul>
   );
+}
+
+/**
+ * The absolute path an entry names, reconstructed for local display-side
+ * comparison only. This never crosses into a native call — path authorization
+ * still runs through the opaque entryId, exactly as ADR-0014 requires.
+ */
+function entryFullPath(rootDisplayPath: string, entry: WorkspaceEntryBinding): string {
+  return `${rootDisplayPath}/${entry.relativeDisplayPath}`;
 }
 
 /**
@@ -447,6 +488,8 @@ function ExplorerTableEntry({
   entry,
   expanded,
   opening,
+  isOpen,
+  isActive,
   onToggleDirectory,
   onActivate,
   onEntryDragStart,
@@ -456,6 +499,10 @@ function ExplorerTableEntry({
   entry: WorkspaceEntryBinding;
   expanded: boolean;
   opening: boolean;
+  /** This table is the source of some open Tab, focused or not. */
+  isOpen: boolean;
+  /** This table is the source of the Tab that is active in some Pane. */
+  isActive: boolean;
   onToggleDirectory(entry: WorkspaceEntryBinding): void;
   onActivate(entryId: string, mode: EntryOpenMode, openToSide?: boolean): void;
   onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
@@ -486,11 +533,12 @@ function ExplorerTableEntry({
       </button>
       <button
         type="button"
-        className="workspace-explorer-entry is-table"
+        className={`workspace-explorer-entry is-table${isActive ? " is-active-source" : ""}`}
         draggable={!opening}
         disabled={opening}
         aria-keyshortcuts="Alt+Enter Shift+Enter"
         aria-describedby={shortcutHelpId}
+        aria-current={isActive ? "true" : undefined}
         title={`${entry.relativeDisplayPath}\n${t("explorer.openTableHelp")}`}
         onClick={() => onActivate(entry.entryId, "focusOrOpen")}
         onKeyDown={handleShortcut}
@@ -502,7 +550,16 @@ function ExplorerTableEntry({
         onDragEnd={onEntryDragEnd}
       >
         <ExplorerIcon name="folder" />
-        <span>{entry.name}</span>
+        <span className="workspace-explorer-entry__label">
+          <span className="workspace-explorer-entry__name">{entry.name}</span>
+          {isOpen && !isActive && (
+            <i
+              className="workspace-explorer-entry__open-dot"
+              aria-hidden="true"
+              title={t("explorer.openElsewhere")}
+            />
+          )}
+        </span>
         <span className="workspace-explorer-table__badge">
           {t("explorer.tableBadge")}
         </span>
@@ -519,6 +576,8 @@ function ExplorerFileEntry({
   entry,
   opening,
   style,
+  isOpen,
+  isActive,
   onActivate,
   onEntryDragStart,
   onEntryDragEnd,
@@ -527,6 +586,10 @@ function ExplorerFileEntry({
   entry: WorkspaceEntryBinding;
   opening: boolean;
   style: CSSProperties;
+  /** This file is the source of some open Tab, focused or not. */
+  isOpen: boolean;
+  /** This file is the source of the Tab that is active in some Pane. */
+  isActive: boolean;
   onActivate(entryId: string, mode: EntryOpenMode, openToSide?: boolean): void;
   onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
   onEntryDragEnd(): void;
@@ -548,11 +611,12 @@ function ExplorerFileEntry({
     <li className="workspace-explorer-file" style={style}>
       <button
         type="button"
-        className="workspace-explorer-entry is-file"
+        className={`workspace-explorer-entry is-file${isActive ? " is-active-source" : ""}`}
         draggable={!opening}
         disabled={opening}
         aria-keyshortcuts="Alt+Enter Shift+Enter"
         aria-describedby={shortcutHelpId}
+        aria-current={isActive ? "true" : undefined}
         title={`${entry.relativeDisplayPath}\n${t("explorer.openOrFocusHelp")}`}
         onClick={() => onActivate(entry.entryId, "focusOrOpen")}
         onKeyDown={handleShortcut}
@@ -565,7 +629,16 @@ function ExplorerFileEntry({
       >
         <span className="workspace-explorer-entry__spacer" aria-hidden="true" />
         <ExplorerIcon name="file" />
-        <span>{entry.name}</span>
+        <span className="workspace-explorer-entry__label">
+          <span className="workspace-explorer-entry__name">{entry.name}</span>
+          {isOpen && !isActive && (
+            <i
+              className="workspace-explorer-entry__open-dot"
+              aria-hidden="true"
+              title={t("explorer.openElsewhere")}
+            />
+          )}
+        </span>
       </button>
       <span className="visually-hidden" id={shortcutHelpId}>
         {t("explorer.keyboardHelp")}
