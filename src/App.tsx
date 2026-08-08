@@ -352,9 +352,9 @@ export function App() {
       if (workspaceRef.current.opening) return;
       dispatch({ type: "tab/move", tabId, targetPaneId, targetIndex });
     },
-    moveTabToNewColumn(tabId) {
+    splitTab(tabId, targetPaneId, direction) {
       if (workspaceRef.current.opening) return;
-      dispatch({ type: "tab/move-to-new-column", tabId });
+      dispatch({ type: "tab/split", tabId, targetPaneId, direction });
     },
     openLatestRevision,
     dismissError(sessionId) {

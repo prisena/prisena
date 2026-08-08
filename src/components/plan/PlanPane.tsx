@@ -24,8 +24,8 @@ import { MetricProfileView } from "./MetricProfileView";
 import { PlanMapView } from "./PlanMapView";
 import { PlanComparePane } from "./PlanComparePane";
 import { PlanEvidenceBadge } from "./PlanEvidenceBadge";
-import { PlanNodeInspector } from "./PlanNodeInspector";
 import { PlanRawView } from "./PlanRawView";
+import { usePlanInspectorPublisher } from "./PlanInspectorProjectionContext";
 import {
   operatorProjection,
   rememberPlanRepresentation,
@@ -38,9 +38,11 @@ import {
 export function PlanPane({
   query,
   height = TABLE_HEIGHT.plan,
+  tabId,
 }: {
   query: QueryResult | null;
   height?: ViewportHeight;
+  tabId?: string;
 }) {
   const { t } = useI18n();
   if (!query) {
@@ -53,24 +55,25 @@ export function PlanPane({
       </UnavailablePlanPanel>
     );
   }
-  return <PopulatedPlanPane key={query.runId} query={query} height={height} />;
+  return <PopulatedPlanPane key={query.runId} query={query} height={height} tabId={tabId} />;
 }
 
 function PopulatedPlanPane({
   query,
   height,
+  tabId,
 }: {
   query: QueryResult;
   height: ViewportHeight;
+  tabId?: string;
 }) {
   const { t } = useI18n();
   const paneId = useId().replaceAll(":", "");
   const selectedPhaseRef = useRef<HTMLButtonElement | null>(null);
   const compareButtonRef = useRef<HTMLButtonElement | null>(null);
   const [mode, setMode] = useState<"inspect" | "phasePair">("inspect");
-  const [inspectorExpanded, setInspectorExpanded] = useState(true);
   const panelDisclosure = usePanelDisclosure();
-  const inspectorId = `${paneId}-node-inspector`;
+  const publishInspector = usePlanInspectorPublisher();
   const artifacts = useMemo(
     () => [...query.planEvidence.artifacts].sort((left, right) => left.phase.order - right.phase.order),
     [query.planEvidence.artifacts],
@@ -109,6 +112,29 @@ function PopulatedPlanPane({
       selectedPhaseRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   }, [artifact?.artifactId]);
+
+  useEffect(() => {
+    if (!publishInspector || !tabId) return;
+    publishInspector(tabId, {
+      runId: query.runId,
+      mode,
+      artifactId: artifact?.artifactId ?? null,
+      nodeId: selectedNode?.id ?? null,
+      representation: activeView,
+    });
+  }, [
+    activeView,
+    artifact?.artifactId,
+    mode,
+    publishInspector,
+    query.runId,
+    selectedNode?.id,
+    tabId,
+  ]);
+
+  useEffect(() => () => {
+    if (publishInspector && tabId) publishInspector(tabId, null);
+  }, [publishInspector, tabId]);
 
   if (!artifact) {
     return (
@@ -266,25 +292,6 @@ function PopulatedPlanPane({
               </button>
             ))}
           </div>
-          {activeView !== "raw" && projection && (
-            <button
-              type="button"
-              className={`plan-pane__inspector-toggle${inspectorExpanded ? " is-expanded" : ""}`}
-              data-plan-inspector-toggle="true"
-              aria-expanded={inspectorExpanded}
-              aria-controls={inspectorId}
-              aria-label={t(inspectorExpanded
-                ? "plan.hideSelectedInspector"
-                : "plan.showSelectedInspector")}
-              title={t(inspectorExpanded
-                ? "plan.hideSelectedInspector"
-                : "plan.showSelectedInspector")}
-              onClick={() => setInspectorExpanded((current) => !current)}
-            >
-              <InspectorPanelGlyph />
-              <span>{t("plan.inspector")}</span>
-            </button>
-          )}
         </div>
       </div>
 
@@ -331,7 +338,7 @@ function PopulatedPlanPane({
           <PlanRawView artifact={artifact} height={height} />
         ) : projection ? (
           <div
-            className={`plan-structured-view${inspectorExpanded ? "" : " is-inspector-collapsed"}`}
+            className="plan-structured-view"
             role="region"
             aria-label={activeView === "map" ? t("plan.map") : t("plan.profile")}
           >
@@ -353,14 +360,6 @@ function PopulatedPlanPane({
                   totalBatches={query.totalBatches}
                 />
               )}
-            </div>
-            <div
-              id={inspectorId}
-              className="plan-structured-view__inspector"
-              data-plan-inspector-panel="true"
-              hidden={!inspectorExpanded}
-            >
-              <PlanNodeInspector artifact={artifact} node={selectedNode} tabIndex={0} />
             </div>
           </div>
         ) : null}
@@ -395,18 +394,6 @@ function UnavailablePlanPanel({
         {children}
       </div>
     </section>
-  );
-}
-
-function InspectorPanelGlyph() {
-  return (
-    <svg viewBox="0 0 20 20" aria-hidden="true">
-      <rect x="2.5" y="3" width="15" height="14" rx="2" />
-      <path d="M12.5 3v14" />
-      <path d="M14.5 6.5h1" />
-      <path d="M14.5 9.5h1" />
-      <path d="M14.5 12.5h1" />
-    </svg>
   );
 }
 

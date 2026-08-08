@@ -9,7 +9,7 @@ import {
 import { PointerActivationConstraints } from "@dnd-kit/dom";
 import { useSortable } from "@dnd-kit/react/sortable";
 import { useState, type ReactNode } from "react";
-import type { PaneId } from "../types";
+import type { PaneId, WorkspaceSplitDirection } from "../types";
 
 const TAB_DRAG_TYPE = "workspace-tab";
 const POINTER_SENSORS = [PointerSensor.configure({
@@ -31,7 +31,11 @@ type WorkspaceTabDndData = (
       paneId: PaneId;
       index: number;
     }
-  | { kind: "new-column" }
+  | {
+      kind: "split";
+      paneId: PaneId;
+      direction: WorkspaceSplitDirection;
+    }
 ) & Record<string, unknown>;
 
 export interface DraggedWorkspaceTab {
@@ -44,14 +48,18 @@ interface WorkspaceTabDndProps {
   children(draggedTab: DraggedWorkspaceTab | null): ReactNode;
   onActivate(paneId: PaneId, tabId: string): void;
   onMove(tabId: string, paneId: PaneId, index: number): void;
-  onMoveToNewColumn(tabId: string): void;
+  onSplit(
+    tabId: string,
+    paneId: PaneId,
+    direction: WorkspaceSplitDirection,
+  ): void;
 }
 
 export function WorkspaceTabDnd({
   children,
   onActivate,
   onMove,
-  onMoveToNewColumn,
+  onSplit,
 }: WorkspaceTabDndProps) {
   const [draggedTab, setDraggedTab] = useState<DraggedWorkspaceTab | null>(null);
 
@@ -76,8 +84,8 @@ export function WorkspaceTabDnd({
       : operation.position.current;
     const target = inferDropTarget(finalPosition, source.tabId) ?? reportedTarget;
     if (!target) return;
-    if (target.kind === "new-column") {
-      onMoveToNewColumn(source.tabId);
+    if (target.kind === "split") {
+      onSplit(source.tabId, target.paneId, target.direction);
       return;
     }
     onMove(source.tabId, target.paneId, target.index);
@@ -158,17 +166,21 @@ export function WorkspacePaneDropSurface({
   return children({ ref, dropTarget: isDropTarget });
 }
 
-export function NewColumnTabDrop({
+export function WorkspacePaneSplitDrop({
+  paneId,
+  direction,
   children,
 }: {
+  paneId: PaneId;
+  direction: WorkspaceSplitDirection;
   children(dropTarget: boolean, ref: (element: Element | null) => void): ReactNode;
 }) {
   const { ref, isDropTarget } = useDroppable<WorkspaceTabDndData>({
-    id: "workspace-new-column",
-    type: "workspace-new-column",
+    id: `workspace-split:${paneId}:${direction}`,
+    type: "workspace-split",
     accept: TAB_DRAG_TYPE,
     collisionPriority: 100,
-    data: { kind: "new-column" },
+    data: { kind: "split", paneId, direction },
   });
   return children(isDropTarget, ref);
 }
@@ -177,11 +189,15 @@ function inferDropTarget(
   position: { x: number; y: number },
   sourceTabId: string,
 ): WorkspaceTabDndData | undefined {
-  const newColumn = findContainingElement(
-    document.querySelectorAll<HTMLElement>("[data-workspace-new-column-drop]"),
+  const split = findContainingElement(
+    document.querySelectorAll<HTMLElement>("[data-workspace-split-drop]"),
     position,
   );
-  if (newColumn) return { kind: "new-column" };
+  const splitPaneId = split?.dataset.workspaceSplitPane;
+  const splitDirection = split?.dataset.workspaceSplitDirection;
+  if (splitPaneId && isWorkspaceSplitDirection(splitDirection)) {
+    return { kind: "split", paneId: splitPaneId, direction: splitDirection };
+  }
 
   const tabs = Array.from(
     document.querySelectorAll<HTMLElement>("[data-workspace-tab]"),
@@ -209,6 +225,15 @@ function inferDropTarget(
   return paneId && Number.isInteger(paneIndex)
     ? { kind: "pane", paneId, index: paneIndex }
     : undefined;
+}
+
+function isWorkspaceSplitDirection(
+  value: string | undefined,
+): value is WorkspaceSplitDirection {
+  return value === "up"
+    || value === "down"
+    || value === "left"
+    || value === "right";
 }
 
 function findContainingElement(

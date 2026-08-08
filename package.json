@@ -10,6 +10,7 @@
     "prototype:plan-map": "vite --open '/plan-map-prototype.html?variant=A'",
     "prototype:workbench-projection": "vite --open '/workbench-projection-prototype.html?variant=A'",
     "prototype:workbench-tabs": "vite --open '/workbench-tab-management-prototype.html?variant=B'",
+    "prototype:docking-workbench": "vite --open '/docking-workbench-prototype.html?variant=A'",
     "build": "tsc -b && vite build",
     "test:frontend": "bun test tests",
     "preview": "vite preview",
@@ -29,6 +30,7 @@
     "@radix-ui/react-dropdown-menu": "2.1.24",
     "@radix-ui/react-popover": "1.1.23",
     "@tauri-apps/api": "^2.0.0",
+    "@vscode/codicons": "0.0.46-28",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

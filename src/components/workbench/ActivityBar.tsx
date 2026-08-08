@@ -1,26 +1,17 @@
 import { useI18n } from "../../i18n";
-import { AppearanceMenu } from "../AppearanceMenu";
-import { OpenSourceMenu } from "../InspectorViews";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
 /**
- * The leftmost Shell rail. The top hosts view items — Explorer is the only
- * view in this slice, and its item doubles as the sidebar's collapse toggle —
- * while the bottom hosts the relocated Open and Appearance utilities.
+ * The leftmost Shell rail retains only the Workspace Explorer entry. Outline
+ * and Evidence are Tool Views managed through Region controls and View move
+ * menus rather than additional top-level activity destinations.
  */
 export function ActivityBar({
-  explorerVisible,
+  explorerActive,
   onToggleExplorer,
-  busy,
-  disabled,
-  onOpen,
-  onOpenPaimonTable,
 }: {
-  explorerVisible: boolean;
+  explorerActive: boolean;
   onToggleExplorer(): void;
-  busy: boolean;
-  disabled: boolean;
-  onOpen(): void;
-  onOpenPaimonTable(): void;
 }) {
   const { t } = useI18n();
   return (
@@ -28,33 +19,16 @@ export function ActivityBar({
       <div className="activity-bar__views">
         <button
           type="button"
-          className={`activity-bar__item ${explorerVisible ? "is-active" : ""}`}
-          aria-pressed={explorerVisible}
+          className={`activity-bar__item ${explorerActive ? "is-active" : ""}`}
           aria-label={t("shell.toggleExplorer")}
+          aria-pressed={explorerActive}
           title={t("shell.toggleExplorer")}
           onClick={onToggleExplorer}
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M4.5 5h6l1.8 2h7.2v12h-15z"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <WorkbenchIcon name="explorer" />
         </button>
       </div>
-      <div className="activity-bar__utilities">
-        <OpenSourceMenu
-          busy={busy}
-          disabled={disabled}
-          iconOnly
-          onOpen={onOpen}
-          onOpenPaimonTable={onOpenPaimonTable}
-        />
-        <AppearanceMenu />
-      </div>
+      <div className="activity-bar__utilities" />
     </nav>
   );
 }

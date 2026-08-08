@@ -1,0 +1,1480 @@
+import type {
+  InspectionRoute,
+  InspectionSessionBinding,
+  PaimonInspectorData,
+  PaimonManifest,
+  PaimonManifestEntry,
+  PaimonTableRoute,
+  ParquetInspectorData,
+  ParquetFileRoute,
+  ParquetLevels,
+  SchemaField,
+} from "../../types";
+import {
+  inspectionRouteKey,
+  paimonRoute,
+  paimonRoutePage,
+  parquetRoute,
+  parquetRoutePage,
+} from "../../workbench/inspectionRoute";
+import { parquetPageCollectionKey } from "../../workbench/previewScope";
+import {
+  projectInspectionNavigation,
+  type InspectionNavigationLabels,
+  type InspectionNavigationNode,
+} from "./inspectionNavigationModel";
+
+const DIRECT_CHILD_LIMIT = 500;
+const RANGE_SIZE = 100;
+
+export type InspectionOutlineLoad =
+  | {
+      readonly kind: "columnChunks";
+      readonly rowGroup: number;
+      readonly offset: number;
+    }
+  | { readonly kind: "manifests"; readonly offset: number }
+  | {
+      readonly kind: "manifestEntries";
+      readonly manifest: string;
+      readonly offset: number;
+    };
+
+export type InspectionOutlineActivation =
+  | { readonly kind: "manifest"; readonly manifest: string }
+  | {
+      readonly kind: "dataFile";
+      readonly manifest: string;
+      readonly entry: number;
+    };
+
+export interface InspectionOutlineRow {
+  readonly id: string;
+  readonly label: string;
+  readonly depth: number;
+  readonly route: InspectionRoute | null;
+  readonly current: boolean;
+  readonly expandable: boolean;
+  readonly expanded: boolean;
+  readonly loadOnExpand?: InspectionOutlineLoad;
+  readonly activation?: InspectionOutlineActivation;
+  readonly placeholder?: boolean;
+}
+
+/**
+ * Projects only the currently visible rows of the shared Outline. The full
+ * Parquet address space is available through bounded range nodes, while the
+ * existing Quick Access projector stays intentionally limited to the current
+ * evidence-backed trace.
+ */
+export function projectInspectionOutline(
+  session: InspectionSessionBinding,
+  labels: InspectionNavigationLabels,
+  expandedIds: ReadonlySet<string>,
+): readonly InspectionOutlineRow[] {
+  const rows: InspectionOutlineRow[] = [];
+  const currentKey = inspectionRouteKey(session.route);
+  const append = (
+    id: string,
+    label: string,
+    route: InspectionRoute | null,
+    depth: number,
+    expandable: boolean,
+    loadOnExpand?: InspectionOutlineLoad,
+    placeholder = false,
+  ) => {
+    rows.push({
+      id,
+      label,
+      route,
+      depth,
+      current: route !== null && inspectionRouteKey(route) === currentKey,
+      expandable,
+      expanded: expandable && expandedIds.has(id),
+      loadOnExpand,
+      placeholder,
+    });
+  };
+
+  if (session.tab.kind === "run") {
+    for (const node of projectInspectionNavigation(session, labels)) {
+      appendNavigationNode(node, 0, expandedIds, append);
+    }
+    return rows;
+  }
+
+  if (session.data.targetKind === "paimonTable") {
+    appendPaimonOutline(
+      { ...session, data: session.data },
+      labels,
+      expandedIds,
+      currentKey,
+      rows,
+      append,
+    );
+    return rows;
+  }
+
+  const overview = session.data.overview;
+  const projection = standaloneParquetProjection(session.data);
+  const fileRoute: InspectionRoute = {
+    root: "file",
+    file: parquetRoute({ page: "overview" }),
+  };
+  append("file", labels.fileOverview, fileRoute, 0, true);
+  if (expandedIds.has("file")) {
+    const schemaRoute: InspectionRoute = {
+      root: "file",
+      file: parquetRoute({ page: "schema" }),
+    };
+    const schema = overview?.schema ?? [];
+    append("schema", labels.schema, schemaRoute, 1, schema.length > 0);
+    if (expandedIds.has("schema")) {
+      appendSchemaCollection(schema, 2, expandedIds, currentKey, rows, labels);
+    }
+
+    const rowGroupCount = overview?.rowGroupCount
+      ?? session.data.rowGroupTotal;
+    const rowGroupsRoute: InspectionRoute = {
+      root: "file",
+      file: parquetRoute({ page: "row-groups" }),
+    };
+    append("row-groups", labels.rowGroups, rowGroupsRoute, 1, rowGroupCount > 0);
+    if (expandedIds.has("row-groups")) {
+      appendAddressCollection({
+        kind: "row-group",
+        total: rowGroupCount,
+        depth: 2,
+        expandedIds,
+        rows,
+        labels,
+        projection,
+        currentKey,
+      });
+    }
+  }
+  append("query", labels.query, { root: "query" }, 0, false);
+  return rows;
+}
+
+export function inspectionOutlineAncestorIds(
+  session: InspectionSessionBinding,
+): readonly string[] {
+  if (session.tab.kind === "run") {
+    return session.route.root === "run" ? ["run"] : [];
+  }
+  if (session.data.targetKind === "paimonTable") {
+    return paimonOutlineAncestorIds({ ...session, data: session.data });
+  }
+  if (session.route.root !== "file") return [];
+  const page = parquetRoutePage(session.route.file);
+  if (!page || page.page === "overview") return [];
+  if (page.page === "schema") return ["file"];
+  if (page.page === "schema-field") {
+    return [
+      "file",
+      "schema",
+      ...(schemaFieldAncestorIds(
+        session.data.overview?.schema ?? [],
+        page.fieldId,
+      ) ?? []),
+    ];
+  }
+  const ancestors = ["file", "row-groups"];
+  if (page.page === "row-groups") return ["file"];
+  ancestors.push(...addressRangeAncestorIds(
+    standaloneParquetProjection(session.data),
+    "row-group",
+    page.rowGroup,
+    session.data.overview?.rowGroupCount ?? 0,
+  ));
+  if (page.page === "row-group") return ancestors;
+  ancestors.push(`row-group:${page.rowGroup}`);
+  const columnTotal = session.data.columnChunks[page.rowGroup]?.total
+    ?? session.data.overview?.leafColumnCount
+    ?? 0;
+  ancestors.push(...addressRangeAncestorIds(
+    standaloneParquetProjection(session.data),
+    "column",
+    page.column,
+    columnTotal,
+    [page.rowGroup],
+  ));
+  if (page.page === "column-chunk") return ancestors;
+  ancestors.push(`column:${page.rowGroup}:${page.column}`);
+  const pageTotal = session.data.pages[
+    parquetPageCollectionKey(page.rowGroup, page.column)
+  ]?.total ?? 0;
+  ancestors.push(...addressRangeAncestorIds(
+    standaloneParquetProjection(session.data),
+    "page",
+    page.parquetPage,
+    pageTotal,
+    [page.rowGroup, page.column],
+  ));
+  return ancestors;
+}
+
+function appendNavigationNode(
+  node: InspectionNavigationNode,
+  depth: number,
+  expandedIds: ReadonlySet<string>,
+  append: (
+    id: string,
+    label: string,
+    route: InspectionRoute | null,
+    depth: number,
+    expandable: boolean,
+  ) => void,
+) {
+  const expandable = node.children.length > 0;
+  append(node.id, node.label, node.route, depth, expandable);
+  if (!expandable || !expandedIds.has(node.id)) return;
+  for (const child of node.children) {
+    appendNavigationNode(child, depth + 1, expandedIds, append);
+  }
+}
+
+function appendPaimonOutline(
+  session: InspectionSessionBinding & { data: PaimonInspectorData },
+  labels: InspectionNavigationLabels,
+  expandedIds: ReadonlySet<string>,
+  currentKey: string,
+  rows: InspectionOutlineRow[],
+  append: (
+    id: string,
+    label: string,
+    route: InspectionRoute | null,
+    depth: number,
+    expandable: boolean,
+    loadOnExpand?: InspectionOutlineLoad,
+    placeholder?: boolean,
+  ) => void,
+) {
+  const overview = session.data.overview;
+  const currentPage = currentPaimonPage(session);
+  const fileRoute: InspectionRoute = {
+    root: "file",
+    file: paimonRoute({ page: "overview" }),
+  };
+  append("file", labels.fileOverview, fileRoute, 0, true);
+  if (expandedIds.has("file")) {
+    if (overview?.snapshotId !== undefined) {
+      append(
+        "snapshot",
+        labels.snapshot,
+        { root: "file", file: paimonRoute({ page: "snapshot" }) },
+        1,
+        false,
+      );
+    }
+
+    const fields = overview?.fields ?? [];
+    append(
+      "schema",
+      labels.schema,
+      { root: "file", file: paimonRoute({ page: "schema" }) },
+      1,
+      fields.length > 0,
+    );
+    if (expandedIds.has("schema")) {
+      appendPaimonSchema(fields, 2, expandedIds, labels, rows);
+    }
+
+    if (overview?.snapshotId !== undefined) {
+      const manifestCount = session.data.manifests?.total
+        ?? overview.manifestCount;
+      append(
+        "manifests",
+        labels.manifests,
+        { root: "file", file: paimonRoute({ page: "manifests" }) },
+        1,
+        manifestCount > 0,
+      );
+      if (expandedIds.has("manifests")) {
+        appendPaimonManifests(
+          session,
+          labels,
+          expandedIds,
+          currentKey,
+          currentPage,
+          rows,
+        );
+      }
+    }
+  }
+  append("query", labels.query, { root: "query" }, 0, false);
+}
+
+function appendPaimonSchema(
+  fields: ReadonlyArray<NonNullable<PaimonInspectorData["overview"]>["fields"][number]>,
+  depth: number,
+  expandedIds: ReadonlySet<string>,
+  labels: InspectionNavigationLabels,
+  rows: InspectionOutlineRow[],
+) {
+  // The captured Paimon schema is flat and has no field-level Route in the
+  // current typed interface. Its fields are therefore presentation addresses,
+  // never fabricated `schema-field` Routes borrowed from Parquet.
+  appendBoundedKnownItems(fields, {
+    idPrefix: "paimon-schema-range",
+    context: [],
+    depth,
+    expandedIds,
+    rows,
+    rangeLabel: labels.columnRange,
+    appendItem: (field, _index, itemDepth) => {
+      rows.push({
+        id: `paimon-schema-field:${field.id}`,
+        label: field.name,
+        depth: itemDepth,
+        route: null,
+        current: false,
+        expandable: false,
+        expanded: false,
+      });
+    },
+  });
+}
+
+function appendPaimonManifests(
+  session: InspectionSessionBinding & { data: PaimonInspectorData },
+  labels: InspectionNavigationLabels,
+  expandedIds: ReadonlySet<string>,
+  currentKey: string,
+  currentPage: PaimonTableRoute | null,
+  rows: InspectionOutlineRow[],
+) {
+  const page = session.data.manifests;
+  const loaded = page?.items ?? [];
+  const currentManifest = currentPage
+    && (currentPage.page === "manifest" || currentPage.page === "data-file")
+    ? currentPage.manifest
+    : null;
+  const currentLoadedIndex = currentManifest
+    ? loaded.findIndex((manifest) => manifest.reference === currentManifest)
+    : -1;
+  const total = page?.total ?? session.data.overview?.manifestCount ?? 0;
+  appendPagedOutlineCollection({
+    total,
+    pageSize: page?.limit ?? RANGE_SIZE,
+    loadedOffset: page?.offset,
+    loadedItems: loaded,
+    idPrefix: "manifest",
+    context: [],
+    depth: 2,
+    expandedIds,
+    rows,
+    loadingLabel: labels.loading,
+    rangeLabel: labels.manifestRange,
+    load: (offset) => ({ kind: "manifests", offset }),
+    appendItem: (manifest, depth) => appendPaimonManifest(
+      session,
+      labels,
+      manifest,
+      currentPage,
+      depth,
+      expandedIds,
+      currentKey,
+      rows,
+    ),
+  });
+  // A Manifest Route carries its reference but no global ordinal. If its page
+  // is not retained, keep that exact current address pinned beside the virtual
+  // page ranges rather than guessing which range owns it.
+  if (currentManifest && currentLoadedIndex < 0) {
+    appendPaimonManifest(
+      session,
+      labels,
+      currentManifest,
+      currentPage,
+      2,
+      expandedIds,
+      currentKey,
+      rows,
+    );
+  }
+}
+
+function appendPaimonManifest(
+  session: InspectionSessionBinding & { data: PaimonInspectorData },
+  labels: InspectionNavigationLabels,
+  manifest: PaimonManifest | string,
+  currentPage: PaimonTableRoute | null,
+  depth: number,
+  expandedIds: ReadonlySet<string>,
+  currentKey: string,
+  rows: InspectionOutlineRow[],
+) {
+  const reference = typeof manifest === "string" ? manifest : manifest.reference;
+  const entryPage = session.data.manifestEntries[reference];
+  const currentDataFile = currentPage?.page === "data-file"
+    && currentPage.manifest === reference
+    ? currentPage
+    : null;
+  const entryTotal = entryPage?.total
+    ?? (typeof manifest === "string" ? 0 : manifest.entryCount);
+  const hasDirectCurrent = currentDataFile !== null
+    && (entryTotal === 0 || currentDataFile.entry >= entryTotal);
+  const expandable = entryTotal > 0 || hasDirectCurrent;
+  const id = `manifest:${reference}`;
+  const route: InspectionRoute = {
+    root: "file",
+    file: paimonRoute({ page: "manifest", manifest: reference }),
+  };
+  rows.push({
+    id,
+    label: typeof manifest === "string" ? manifest : manifest.fileName,
+    depth,
+    route,
+    current: inspectionRouteKey(route) === currentKey,
+    expandable,
+    expanded: expandable && expandedIds.has(id),
+    activation: { kind: "manifest", manifest: reference },
+  });
+  if (expandable && expandedIds.has(id)) {
+    appendPaimonEntries(
+      session,
+      labels,
+      reference,
+      entryTotal,
+      currentDataFile,
+      depth + 1,
+      expandedIds,
+      currentKey,
+      rows,
+    );
+  }
+}
+
+function appendPaimonEntries(
+  session: InspectionSessionBinding & { data: PaimonInspectorData },
+  labels: InspectionNavigationLabels,
+  manifest: string,
+  total: number,
+  currentDataFile: Extract<PaimonTableRoute, { page: "data-file" }> | null,
+  depth: number,
+  expandedIds: ReadonlySet<string>,
+  currentKey: string,
+  rows: InspectionOutlineRow[],
+) {
+  const page = session.data.manifestEntries[manifest];
+  appendPagedOutlineCollection<
+    PaimonManifestEntry,
+    Extract<PaimonTableRoute, { page: "data-file" }>
+  >({
+    total,
+    pageSize: page?.limit ?? RANGE_SIZE,
+    loadedOffset: page?.offset,
+    loadedItems: page?.items ?? [],
+    current: currentDataFile && currentDataFile.entry < total
+      ? { ordinal: currentDataFile.entry, item: currentDataFile }
+      : undefined,
+    currentMatches: (entry, current) => entry.ordinal === current.entry,
+    idPrefix: "entry",
+    context: [manifest],
+    depth,
+    expandedIds,
+    rows,
+    loadingLabel: labels.loading,
+    rangeLabel: labels.entryRange,
+    load: (offset) => ({ kind: "manifestEntries", manifest, offset }),
+    appendItem: (entry, itemDepth) => appendPaimonDataFile(
+      session,
+      labels,
+      manifest,
+      entry,
+      currentDataFile,
+      itemDepth,
+      expandedIds,
+      currentKey,
+      rows,
+    ),
+  });
+  if (currentDataFile && (total === 0 || currentDataFile.entry >= total)) {
+    appendPaimonDataFile(
+      session,
+      labels,
+      manifest,
+      currentDataFile,
+      currentDataFile,
+      depth,
+      expandedIds,
+      currentKey,
+      rows,
+    );
+  }
+}
+
+function appendPaimonDataFile(
+  session: InspectionSessionBinding & { data: PaimonInspectorData },
+  labels: InspectionNavigationLabels,
+  manifest: string,
+  entry: PaimonManifestEntry | Extract<PaimonTableRoute, { page: "data-file" }>,
+  currentDataFile: Extract<PaimonTableRoute, { page: "data-file" }> | null,
+  depth: number,
+  expandedIds: ReadonlySet<string>,
+  currentKey: string,
+  rows: InspectionOutlineRow[],
+) {
+  const isRoute = "page" in entry;
+  const ordinal = isRoute ? entry.entry : entry.ordinal;
+  const fileReference = isRoute
+    ? entry.fileReference
+    : entry.drillIn.status === "available"
+      ? entry.drillIn.fileReference
+      : null;
+  const dataFile: Extract<PaimonTableRoute, { page: "data-file" }> = {
+    page: "data-file",
+    manifest,
+    entry: ordinal,
+    fileReference,
+    within: null,
+  };
+  const id = dataFileNodeId(manifest, ordinal);
+  const isCurrentDataFile = currentDataFile?.entry === ordinal;
+  const nested = isCurrentDataFile ? session.data.nested : null;
+  // A non-current file has no children in this projection. Selecting its label
+  // first binds its nested evidence; only the reprojected current row exposes
+  // disclosure/aria-expanded.
+  const expandable = nested !== null;
+  const route: InspectionRoute = {
+    root: "file",
+    file: paimonRoute(dataFile),
+  };
+  rows.push({
+    id,
+    label: isRoute ? labels.dataFile : entry.fileName,
+    depth,
+    route,
+    current: inspectionRouteKey(route) === currentKey,
+    expandable,
+    expanded: expandable && expandedIds.has(id),
+    activation: { kind: "dataFile", manifest, entry: ordinal },
+  });
+  if (expandable && expandedIds.has(id) && nested) {
+    appendNestedParquet(
+      nested,
+      dataFile,
+      labels,
+      depth + 1,
+      expandedIds,
+      currentKey,
+      rows,
+    );
+  }
+}
+
+function appendNestedParquet(
+  levels: ParquetLevels,
+  dataFile: Extract<PaimonTableRoute, { page: "data-file" }>,
+  labels: InspectionNavigationLabels,
+  depth: number,
+  expandedIds: ReadonlySet<string>,
+  currentKey: string,
+  rows: InspectionOutlineRow[],
+) {
+  const projection = nestedParquetProjection(levels, dataFile);
+  const id = nestedRowGroupsId(dataFile.manifest, dataFile.entry);
+  const route = projection.buildRoute({ page: "row-groups" });
+  rows.push({
+    id,
+    label: labels.rowGroups,
+    depth,
+    route,
+    current: inspectionRouteKey(route) === currentKey,
+    expandable: levels.rowGroupTotal > 0,
+    expanded: levels.rowGroupTotal > 0 && expandedIds.has(id),
+  });
+  if (levels.rowGroupTotal > 0 && expandedIds.has(id)) {
+    appendAddressCollection({
+      kind: "row-group",
+      total: levels.rowGroupTotal,
+      depth: depth + 1,
+      expandedIds,
+      rows,
+      labels,
+      projection,
+      currentKey,
+    });
+  }
+}
+
+function appendPlaceholder(
+  id: string,
+  label: string,
+  depth: number,
+  rows: InspectionOutlineRow[],
+) {
+  rows.push({
+    id,
+    label,
+    depth,
+    route: null,
+    current: false,
+    expandable: false,
+    expanded: false,
+    placeholder: true,
+  });
+}
+
+function appendPagedOutlineCollection<T, C = T>(options: {
+  readonly total: number;
+  readonly pageSize: number;
+  readonly loadedOffset?: number;
+  readonly loadedItems: readonly T[];
+  readonly current?: { readonly ordinal: number; readonly item: C };
+  readonly currentMatches?: (item: T, current: C) => boolean;
+  readonly idPrefix: string;
+  readonly context: readonly (string | number)[];
+  readonly depth: number;
+  readonly expandedIds: ReadonlySet<string>;
+  readonly rows: InspectionOutlineRow[];
+  readonly loadingLabel: string;
+  readonly rangeLabel: (start: number, end: number) => string;
+  readonly load: (offset: number) => InspectionOutlineLoad;
+  readonly appendItem: (item: T | C, depth: number) => void;
+}) {
+  const total = Math.max(0, Math.floor(options.total));
+  const pageSize = Number.isSafeInteger(options.pageSize) && options.pageSize > 0
+    ? options.pageSize
+    : RANGE_SIZE;
+  const pageCount = Math.ceil(total / pageSize);
+  const appendPageRange = (startPage: number, endPage: number, depth: number) => {
+    const count = endPage - startPage;
+    if (count > DIRECT_CHILD_LIMIT) {
+      const span = boundedRangeSpan(count);
+      for (let pageStart = startPage; pageStart < endPage; pageStart += span) {
+        const pageEnd = Math.min(endPage, pageStart + span);
+        const ordinalStart = pageStart * pageSize;
+        const ordinalEnd = Math.min(total, pageEnd * pageSize) - 1;
+        const id = pagedRangeId(
+          options.idPrefix,
+          options.context,
+          ordinalStart,
+          ordinalEnd,
+        );
+        options.rows.push({
+          id,
+          label: options.rangeLabel(ordinalStart, ordinalEnd),
+          depth,
+          route: null,
+          current: false,
+          expandable: true,
+          expanded: options.expandedIds.has(id),
+        });
+        if (options.expandedIds.has(id)) {
+          appendPageRange(pageStart, pageEnd, depth + 1);
+        }
+      }
+      return;
+    }
+
+    for (let pageIndex = startPage; pageIndex < endPage; pageIndex += 1) {
+      const offset = pageIndex * pageSize;
+      const ordinalEnd = Math.min(total, offset + pageSize) - 1;
+      const id = pagedLeafId(
+        options.idPrefix,
+        options.context,
+        offset,
+        ordinalEnd,
+      );
+      const loaded = options.loadedOffset === offset;
+      options.rows.push({
+        id,
+        label: options.rangeLabel(offset, ordinalEnd),
+        depth,
+        route: null,
+        current: false,
+        expandable: true,
+        expanded: options.expandedIds.has(id),
+        loadOnExpand: loaded ? undefined : options.load(offset),
+      });
+      if (!options.expandedIds.has(id)) continue;
+      let childCount = 0;
+      const retained = loaded
+        ? options.loadedItems.slice(0, pageSize)
+        : [];
+      for (const item of retained) {
+        options.appendItem(item, depth + 1);
+        childCount += 1;
+      }
+      const current = options.current;
+      const currentInPage = current
+        && current.ordinal >= offset
+        && current.ordinal <= ordinalEnd;
+      const retainedCurrent = currentInPage && options.currentMatches
+        ? retained.some((item) => options.currentMatches!(item, current.item))
+        : false;
+      if (currentInPage && !retainedCurrent) {
+        options.appendItem(current.item, depth + 1);
+        childCount += 1;
+      }
+      if (childCount === 0) {
+        appendPlaceholder(
+          `${id}:loading`,
+          options.loadingLabel,
+          depth + 1,
+          options.rows,
+        );
+      }
+    }
+  };
+  appendPageRange(0, pageCount, options.depth);
+}
+
+function appendBoundedKnownItems<T>(
+  items: readonly T[],
+  options: {
+    readonly idPrefix: string;
+    readonly context: readonly (string | number)[];
+    readonly depth: number;
+    readonly expandedIds: ReadonlySet<string>;
+    readonly rows: InspectionOutlineRow[];
+    readonly rangeLabel: (start: number, end: number) => string;
+    readonly appendItem: (item: T, index: number, depth: number) => void;
+  },
+  start = 0,
+  end = items.length,
+) {
+  const count = end - start;
+  if (count <= DIRECT_CHILD_LIMIT) {
+    for (let index = start; index < end; index += 1) {
+      options.appendItem(items[index], index, options.depth);
+    }
+    return;
+  }
+  const span = boundedRangeSpan(count);
+  for (let rangeStart = start; rangeStart < end; rangeStart += span) {
+    const rangeEnd = Math.min(end, rangeStart + span);
+    const id = knownRangeId(
+      options.idPrefix,
+      options.context,
+      rangeStart,
+      rangeEnd - 1,
+    );
+    options.rows.push({
+      id,
+      label: options.rangeLabel(rangeStart, rangeEnd - 1),
+      depth: options.depth,
+      route: null,
+      current: false,
+      expandable: true,
+      expanded: options.expandedIds.has(id),
+    });
+    if (options.expandedIds.has(id)) {
+      appendBoundedKnownItems(items, {
+        ...options,
+        depth: options.depth + 1,
+      }, rangeStart, rangeEnd);
+    }
+  }
+}
+
+function appendSchemaCollection(
+  fields: readonly SchemaField[],
+  depth: number,
+  expandedIds: ReadonlySet<string>,
+  currentKey: string,
+  rows: InspectionOutlineRow[],
+  labels: InspectionNavigationLabels,
+  context: readonly string[] = [],
+) {
+  appendBoundedKnownItems(fields, {
+    idPrefix: "schema-range",
+    context,
+    depth,
+    expandedIds,
+    rows,
+    rangeLabel: labels.columnRange,
+    appendItem: (field, _index, itemDepth) => {
+      const id = `schema-field:${field.id}`;
+      const route: InspectionRoute = {
+        root: "file",
+        file: parquetRoute({ page: "schema-field", fieldId: field.id }),
+      };
+      const expandable = Boolean(field.children?.length);
+      rows.push({
+        id,
+        label: field.name,
+        depth: itemDepth,
+        route,
+        current: inspectionRouteKey(route) === currentKey,
+        expandable,
+        expanded: expandable && expandedIds.has(id),
+      });
+      if (expandable && expandedIds.has(id)) {
+        appendSchemaCollection(
+          field.children ?? [],
+          itemDepth + 1,
+          expandedIds,
+          currentKey,
+          rows,
+          labels,
+          [...context, field.id],
+        );
+      }
+    },
+  });
+}
+
+interface ParquetAddressProjection {
+  readonly levels: ParquetLevels;
+  readonly idPrefix: "" | "nested-";
+  readonly idContext: readonly (string | number)[];
+  readonly fallbackColumnTotal: number;
+  buildRoute(page: ParquetFileRoute): InspectionRoute;
+}
+
+function standaloneParquetProjection(
+  data: ParquetInspectorData,
+): ParquetAddressProjection {
+  return {
+    levels: data,
+    idPrefix: "",
+    idContext: [],
+    fallbackColumnTotal: data.overview?.leafColumnCount ?? 0,
+    buildRoute: (page) => ({ root: "file", file: parquetRoute(page) }),
+  };
+}
+
+function nestedParquetProjection(
+  levels: ParquetLevels,
+  dataFile: Extract<PaimonTableRoute, { page: "data-file" }>,
+): ParquetAddressProjection {
+  const base = { ...dataFile, within: null };
+  return {
+    levels,
+    idPrefix: "nested-",
+    idContext: [dataFile.manifest, dataFile.entry],
+    fallbackColumnTotal: 0,
+    buildRoute: (within) => ({
+      root: "file",
+      file: paimonRoute({ ...base, within }),
+    }),
+  };
+}
+
+function appendAddressCollection({
+  kind,
+  total,
+  start = 0,
+  end = total,
+  depth,
+  expandedIds,
+  rows,
+  labels,
+  projection,
+  currentKey,
+  rowGroup,
+}: {
+  kind: "row-group" | "column" | "page";
+  total: number;
+  start?: number;
+  end?: number;
+  depth: number;
+  expandedIds: ReadonlySet<string>;
+  rows: InspectionOutlineRow[];
+  labels: InspectionNavigationLabels;
+  projection: ParquetAddressProjection;
+  currentKey: string;
+  rowGroup?: number;
+}) {
+  const count = Math.max(0, end - start);
+  if (count > DIRECT_CHILD_LIMIT) {
+    const span = boundedRangeSpan(count);
+    for (let rangeStart = start; rangeStart < end; rangeStart += span) {
+      const rangeEnd = Math.min(end, rangeStart + span);
+      const id = addressRangeIdForProjection(
+        projection,
+        kind,
+        rangeStart,
+        rangeEnd - 1,
+        rowGroup === undefined ? [] : [rowGroup],
+      );
+      const label = rangeLabel(labels, kind, rangeStart, rangeEnd - 1);
+      rows.push({
+        id,
+        label,
+        depth,
+        route: null,
+        current: false,
+        expandable: true,
+        expanded: expandedIds.has(id),
+        loadOnExpand: kind === "column" && rowGroup !== undefined
+          ? { kind: "columnChunks", rowGroup, offset: rangeStart }
+          : undefined,
+      });
+      if (expandedIds.has(id)) {
+        appendAddressCollection({
+          kind,
+          total,
+          start: rangeStart,
+          end: rangeEnd,
+          depth: depth + 1,
+          expandedIds,
+          rows,
+          labels,
+          projection,
+          currentKey,
+          rowGroup,
+        });
+      }
+    }
+    return;
+  }
+
+  for (let ordinal = start; ordinal < end; ordinal += 1) {
+    if (kind === "row-group") {
+      appendRowGroup(ordinal, depth, expandedIds, rows, labels, projection, currentKey);
+    } else if (kind === "column") {
+      if (rowGroup !== undefined) {
+        appendColumn(
+          rowGroup,
+          ordinal,
+          depth,
+          expandedIds,
+          rows,
+          labels,
+          projection,
+          currentKey,
+        );
+      }
+    }
+  }
+}
+
+function appendRowGroup(
+  ordinal: number,
+  depth: number,
+  expandedIds: ReadonlySet<string>,
+  rows: InspectionOutlineRow[],
+  labels: InspectionNavigationLabels,
+  projection: ParquetAddressProjection,
+  currentKey: string,
+) {
+  const id = addressNodeId(projection, "row-group", ordinal);
+  const route = projection.buildRoute({ page: "row-group", rowGroup: ordinal });
+  const expanded = expandedIds.has(id);
+  rows.push({
+    id,
+    label: labels.rowGroup(ordinal),
+    depth,
+    route,
+    current: inspectionRouteKey(route) === currentKey,
+    expandable: true,
+    expanded,
+    loadOnExpand: { kind: "columnChunks", rowGroup: ordinal, offset: 0 },
+  });
+  if (!expanded) return;
+  const total = projection.levels.columnChunks[ordinal]?.total
+    ?? projection.levels.rowGroups.find((group) => group.ordinal === ordinal)?.columns
+    ?? projection.fallbackColumnTotal
+    ?? 0;
+  appendAddressCollection({
+    kind: "column",
+    total,
+    depth: depth + 1,
+    expandedIds,
+    rows,
+    labels,
+    projection,
+    currentKey,
+    rowGroup: ordinal,
+  });
+}
+
+function appendColumn(
+  rowGroup: number,
+  ordinal: number,
+  depth: number,
+  expandedIds: ReadonlySet<string>,
+  rows: InspectionOutlineRow[],
+  labels: InspectionNavigationLabels,
+  projection: ParquetAddressProjection,
+  currentKey: string,
+) {
+  const id = addressNodeId(projection, "column", rowGroup, ordinal);
+  const column = projection.levels.columnChunks[rowGroup]?.items.find(
+    (item) => item.ordinal === ordinal,
+  );
+  const route = projection.buildRoute({
+    page: "column-chunk",
+    rowGroup,
+    column: ordinal,
+  });
+  const expanded = expandedIds.has(id);
+  rows.push({
+    id,
+    label: column?.path ?? labels.columnChunk(ordinal),
+    depth,
+    route,
+    current: inspectionRouteKey(route) === currentKey,
+    expandable: true,
+    expanded,
+  });
+  if (!expanded) return;
+  const columnKey = inspectionRouteKey(route);
+  const isAddressedColumn = currentKey === columnKey
+    || currentKey.startsWith(`${columnKey}/pages/`);
+  const page = isAddressedColumn
+    ? projection.levels.pages[parquetPageCollectionKey(rowGroup, ordinal)]
+    : undefined;
+  if (!page) {
+    rows.push({
+      id: `page-loading:${rowGroup}:${ordinal}`,
+      label: labels.loading,
+      depth: depth + 1,
+      route: null,
+      current: false,
+      expandable: false,
+      expanded: false,
+      placeholder: true,
+    });
+    return;
+  }
+  appendPageCollection(page.total, rowGroup, ordinal, depth + 1, expandedIds, rows, labels, projection, currentKey);
+}
+
+function appendPageCollection(
+  total: number,
+  rowGroup: number,
+  column: number,
+  depth: number,
+  expandedIds: ReadonlySet<string>,
+  rows: InspectionOutlineRow[],
+  labels: InspectionNavigationLabels,
+  projection: ParquetAddressProjection,
+  currentKey: string,
+) {
+  if (total > DIRECT_CHILD_LIMIT) {
+    const span = boundedRangeSpan(total);
+    for (let start = 0; start < total; start += span) {
+      const end = Math.min(total, start + span);
+      const id = addressRangeIdForProjection(
+        projection,
+        "page",
+        start,
+        end - 1,
+        [rowGroup, column],
+      );
+      rows.push({
+        id,
+        label: labels.pageRange(start, end - 1),
+        depth,
+        route: null,
+        current: false,
+        expandable: true,
+        expanded: expandedIds.has(id),
+      });
+      if (expandedIds.has(id)) {
+        if (end - start > DIRECT_CHILD_LIMIT) {
+          appendPageRange(
+            start,
+            end,
+            rowGroup,
+            column,
+            depth + 1,
+            expandedIds,
+            rows,
+            labels,
+            projection,
+            currentKey,
+          );
+        } else {
+          appendPages(start, end, rowGroup, column, depth + 1, rows, labels, projection, currentKey);
+        }
+      }
+    }
+    return;
+  }
+  appendPages(0, total, rowGroup, column, depth, rows, labels, projection, currentKey);
+}
+
+function appendPageRange(
+  start: number,
+  end: number,
+  rowGroup: number,
+  column: number,
+  depth: number,
+  expandedIds: ReadonlySet<string>,
+  rows: InspectionOutlineRow[],
+  labels: InspectionNavigationLabels,
+  projection: ParquetAddressProjection,
+  currentKey: string,
+) {
+  const count = end - start;
+  if (count <= DIRECT_CHILD_LIMIT) {
+    appendPages(start, end, rowGroup, column, depth, rows, labels, projection, currentKey);
+    return;
+  }
+  const span = boundedRangeSpan(count);
+  for (let rangeStart = start; rangeStart < end; rangeStart += span) {
+    const rangeEnd = Math.min(end, rangeStart + span);
+    const id = addressRangeIdForProjection(
+      projection,
+      "page",
+      rangeStart,
+      rangeEnd - 1,
+      [rowGroup, column],
+    );
+    rows.push({
+      id,
+      label: labels.pageRange(rangeStart, rangeEnd - 1),
+      depth,
+      route: null,
+      current: false,
+      expandable: true,
+      expanded: expandedIds.has(id),
+    });
+    if (expandedIds.has(id)) {
+      appendPageRange(
+        rangeStart,
+        rangeEnd,
+        rowGroup,
+        column,
+        depth + 1,
+        expandedIds,
+        rows,
+        labels,
+        projection,
+        currentKey,
+      );
+    }
+  }
+}
+
+function appendPages(
+  start: number,
+  end: number,
+  rowGroup: number,
+  column: number,
+  depth: number,
+  rows: InspectionOutlineRow[],
+  labels: InspectionNavigationLabels,
+  projection: ParquetAddressProjection,
+  currentKey: string,
+) {
+  const page = projection.levels.pages[parquetPageCollectionKey(rowGroup, column)];
+  for (let ordinal = start; ordinal < end; ordinal += 1) {
+    const evidence = page?.items.find((item) => item.ordinal === ordinal);
+    const route = projection.buildRoute({
+      page: "page",
+      rowGroup,
+      column,
+      parquetPage: ordinal,
+    });
+    rows.push({
+      id: addressNodeId(projection, "page", rowGroup, column, ordinal),
+      label: labels.page(ordinal, evidence?.kind),
+      depth,
+      route,
+      current: inspectionRouteKey(route) === currentKey,
+      expandable: false,
+      expanded: false,
+    });
+  }
+}
+
+function rangeLabel(
+  labels: InspectionNavigationLabels,
+  kind: "row-group" | "column" | "page",
+  start: number,
+  end: number,
+): string {
+  if (kind === "row-group") return labels.rowGroupRange(start, end);
+  if (kind === "column") return labels.columnRange(start, end);
+  return labels.pageRange(start, end);
+}
+
+function boundedRangeSpan(count: number): number {
+  let span = RANGE_SIZE;
+  while (
+    Math.ceil(count / span) > DIRECT_CHILD_LIMIT
+    && span <= Number.MAX_SAFE_INTEGER / RANGE_SIZE
+  ) {
+    span *= RANGE_SIZE;
+  }
+  return span;
+}
+
+function knownRangeId(
+  prefix: string,
+  context: readonly (string | number)[],
+  start: number,
+  end: number,
+): string {
+  return [prefix, ...context, start, end].join(":");
+}
+
+function pagedRangeId(
+  prefix: string,
+  context: readonly (string | number)[],
+  start: number,
+  end: number,
+): string {
+  return [`${prefix}-page-range`, ...context, start, end].join(":");
+}
+
+function pagedLeafId(
+  prefix: string,
+  context: readonly (string | number)[],
+  start: number,
+  end: number,
+): string {
+  return [`${prefix}-page`, ...context, start, end].join(":");
+}
+
+function pagedAncestorIds(
+  prefix: string,
+  context: readonly (string | number)[],
+  ordinal: number,
+  total: number,
+  pageSize: number,
+): string[] {
+  if (ordinal < 0 || ordinal >= total || pageSize <= 0) return [];
+  const pageCount = Math.ceil(total / pageSize);
+  const pageIndex = Math.floor(ordinal / pageSize);
+  const ids: string[] = [];
+  let scopeStart = 0;
+  let scopeEnd = pageCount;
+  while (scopeEnd - scopeStart > DIRECT_CHILD_LIMIT) {
+    const span = boundedRangeSpan(scopeEnd - scopeStart);
+    const startPage = scopeStart
+      + Math.floor((pageIndex - scopeStart) / span) * span;
+    const endPage = Math.min(scopeEnd, startPage + span);
+    ids.push(pagedRangeId(
+      prefix,
+      context,
+      startPage * pageSize,
+      Math.min(total, endPage * pageSize) - 1,
+    ));
+    scopeStart = startPage;
+    scopeEnd = endPage;
+  }
+  const offset = pageIndex * pageSize;
+  ids.push(pagedLeafId(
+    prefix,
+    context,
+    offset,
+    Math.min(total, offset + pageSize) - 1,
+  ));
+  return ids;
+}
+
+function knownRangeAncestorIds(
+  prefix: string,
+  context: readonly (string | number)[],
+  ordinal: number,
+  total: number,
+): string[] {
+  const ids: string[] = [];
+  let scopeStart = 0;
+  let scopeEnd = total;
+  while (scopeEnd - scopeStart > DIRECT_CHILD_LIMIT) {
+    const span = boundedRangeSpan(scopeEnd - scopeStart);
+    const start = scopeStart
+      + Math.floor((ordinal - scopeStart) / span) * span;
+    const end = Math.min(scopeEnd, start + span);
+    ids.push(knownRangeId(prefix, context, start, end - 1));
+    scopeStart = start;
+    scopeEnd = end;
+  }
+  return ids;
+}
+
+function schemaFieldAncestorIds(
+  fields: readonly SchemaField[],
+  targetId: string,
+  context: readonly string[] = [],
+): string[] | null {
+  for (let index = 0; index < fields.length; index += 1) {
+    const field = fields[index];
+    const ranges = knownRangeAncestorIds(
+      "schema-range",
+      context,
+      index,
+      fields.length,
+    );
+    // An exact match can legitimately have no range ancestors. Keep `null` as
+    // the not-found sentinel so a direct child is not mistaken for a miss.
+    if (field.id === targetId) return ranges;
+    const child = schemaFieldAncestorIds(
+      field.children ?? [],
+      targetId,
+      [...context, field.id],
+    );
+    if (child !== null) {
+      return [...ranges, `schema-field:${field.id}`, ...child];
+    }
+  }
+  return null;
+}
+
+function addressNodeId(
+  projection: ParquetAddressProjection,
+  kind: "row-group" | "column" | "page",
+  ...coordinates: readonly number[]
+): string {
+  return [
+    `${projection.idPrefix}${kind}`,
+    ...projection.idContext,
+    ...coordinates,
+  ].join(":");
+}
+
+function addressRangeIdForProjection(
+  projection: ParquetAddressProjection,
+  kind: "row-group" | "column" | "page",
+  start: number,
+  end: number,
+  context: readonly number[],
+): string {
+  return [
+    `${projection.idPrefix}${kind}-range`,
+    ...projection.idContext,
+    ...context,
+    start,
+    end,
+  ].join(":");
+}
+
+function addressRangeAncestorIds(
+  projection: ParquetAddressProjection,
+  kind: "row-group" | "column" | "page",
+  ordinal: number,
+  total: number,
+  context: readonly number[] = [],
+): string[] {
+  if (
+    !Number.isSafeInteger(ordinal)
+    || ordinal < 0
+    || ordinal >= total
+  ) return [];
+  const ids: string[] = [];
+  let scopeStart = 0;
+  let scopeEnd = total;
+  while (scopeEnd - scopeStart > DIRECT_CHILD_LIMIT) {
+    const span = boundedRangeSpan(scopeEnd - scopeStart);
+    const start = scopeStart
+      + Math.floor((ordinal - scopeStart) / span) * span;
+    const end = Math.min(scopeEnd, start + span);
+    ids.push(addressRangeIdForProjection(
+      projection,
+      kind,
+      start,
+      end - 1,
+      context,
+    ));
+    scopeStart = start;
+    scopeEnd = end;
+  }
+  return ids;
+}
+
+function currentPaimonPage(
+  session: InspectionSessionBinding & { data: PaimonInspectorData },
+): PaimonTableRoute | null {
+  return session.route.root === "file"
+    ? paimonRoutePage(session.route.file)
+    : null;
+}
+
+function dataFileNodeId(manifest: string, entry: number): string {
+  return `data-file:${manifest}:${entry}`;
+}
+
+function nestedRowGroupsId(manifest: string, entry: number): string {
+  return `nested-row-groups:${manifest}:${entry}`;
+}
+
+function paimonOutlineAncestorIds(
+  session: InspectionSessionBinding & { data: PaimonInspectorData },
+): string[] {
+  const page = currentPaimonPage(session);
+  if (!page || page.page === "overview") return [];
+  if (
+    page.page === "snapshot"
+    || page.page === "schema"
+    || page.page === "manifests"
+  ) return ["file"];
+
+  const ancestors = ["file", "manifests"];
+  const manifestPage = session.data.manifests;
+  const manifestIndex = manifestPage?.items.findIndex(
+    (manifest) => manifest.reference === page.manifest,
+  ) ?? -1;
+  if (manifestPage && manifestIndex >= 0) {
+    ancestors.push(...pagedAncestorIds(
+      "manifest",
+      [],
+      manifestPage.offset + manifestIndex,
+      manifestPage.total,
+      manifestPage.limit,
+    ));
+  }
+  if (page.page === "manifest") return ancestors;
+  ancestors.push(`manifest:${page.manifest}`);
+  const entryPage = session.data.manifestEntries[page.manifest];
+  if (entryPage && page.entry < entryPage.total) {
+    ancestors.push(...pagedAncestorIds(
+      "entry",
+      [page.manifest],
+      page.entry,
+      entryPage.total,
+      entryPage.limit,
+    ));
+  }
+  if (!page.within) return ancestors;
+  ancestors.push(dataFileNodeId(page.manifest, page.entry));
+  const nested = session.data.nested;
+  if (!nested) return ancestors;
+  const projection = nestedParquetProjection(nested, {
+    ...page,
+    within: null,
+  });
+  const within = page.within;
+  if (within.page === "row-groups") return ancestors;
+  if (
+    within.page === "overview"
+    || within.page === "schema"
+    || within.page === "schema-field"
+  ) return ancestors;
+  ancestors.push(nestedRowGroupsId(page.manifest, page.entry));
+  ancestors.push(...addressRangeAncestorIds(
+    projection,
+    "row-group",
+    within.rowGroup,
+    nested.rowGroupTotal,
+  ));
+  if (within.page === "row-group") return ancestors;
+  ancestors.push(addressNodeId(projection, "row-group", within.rowGroup));
+  const columnTotal = nested.columnChunks[within.rowGroup]?.total
+    ?? nested.rowGroups.find((group) => group.ordinal === within.rowGroup)?.columns
+    ?? 0;
+  ancestors.push(...addressRangeAncestorIds(
+    projection,
+    "column",
+    within.column,
+    columnTotal,
+    [within.rowGroup],
+  ));
+  if (within.page === "column-chunk") return ancestors;
+  ancestors.push(addressNodeId(
+    projection,
+    "column",
+    within.rowGroup,
+    within.column,
+  ));
+  const pageTotal = nested.pages[
+    parquetPageCollectionKey(within.rowGroup, within.column)
+  ]?.total ?? 0;
+  ancestors.push(...addressRangeAncestorIds(
+    projection,
+    "page",
+    within.parquetPage,
+    pageTotal,
+    [within.rowGroup, within.column],
+  ));
+  return ancestors;
+}

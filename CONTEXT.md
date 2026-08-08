@@ -17,19 +17,19 @@ The Workspace-level projection of Workspace Roots and their discoverable targets
 _Avoid_: Open Tabs, Session registry, dataset browser
 
 **Split Tree**:
-The Workspace layout whose leaves are Panes. It expresses presentation geometry only and creates no evidence or Comparison relationship.
+The recursive Workspace layout whose leaves are Panes and whose branches express resizable horizontal or vertical arrangement. It creates no evidence or Comparison relationship.
 _Avoid_: Comparison tree, source hierarchy
 
 **Pane**:
-A Split Tree leaf that owns one local Workbench Tab Group, focus, and layout position but no Inspection Session, Query Context, Revision, Route, Run, or evidence.
-_Avoid_: Inspection Session, Query Context, comparison participant
+A Split Tree leaf that owns one local Workbench Tab Group, focus, and layout position inside the main application window but no Inspection Session, Query Context, Revision, Route, Run, or evidence.
+_Avoid_: Inspection Session, Query Context, comparison participant, detached window
 
 **Workbench Tab Group**:
 One Pane's ordered collection of File Tabs and Run Tabs together with its active Tab. It has no Pinned/Preview partition.
 _Avoid_: Open Sessions, source list, Pane Assignment, Page Tab Group
 
 **File Tab**:
-The stable Pane-local work item for one revision-bound Inspection Session. It owns one mutable File-or-Query Route and route-local inline-preview state; navigating through Overview, Schema, Row Groups, Column Chunks, or physical Pages changes this Route in place and never creates another Tab.
+The stable Pane-local work item for one revision-bound Inspection Session. It owns one mutable File-or-Query Route and route-local current-data preview state projected through Results; navigating through Overview, Schema, Row Groups, Column Chunks, or physical Pages changes this Route in place and never creates another Tab.
 _Avoid_: structure Page Tab, route Tab, Inspection Session
 
 **Run Tab**:
@@ -73,8 +73,28 @@ The clickable rendering of the active File Tab's File-or-Query Route or active R
 _Avoid_: Browser history, canonical native ancestry
 
 **Tab Outline**:
-The Pane-local projection of its active Tab's hierarchy, presented beneath that Pane's Workbench Tab Group. A File Tab projects only File and Query; a Run Tab projects only Summary, Plans, Results, and Arrow. It dispatches in-Tab navigation but owns no Tab, Route, Revision, Run, or evidence; a narrow Pane may present the same Outline as an overlay without changing ownership.
-_Avoid_: Global Context Navigator, Open Tabs, Workspace Explorer, lifecycle surface
+The single shared Tool View projection of the active Pane's active Tab hierarchy, expressed as a complete but bounded and lazily expanded address tree that is collapsed by default. It may also project the active Plans selection, but owns no Tab, Route, Revision, Run, Plan evidence, selected-node identity, or native lifetime.
+_Avoid_: Session Outline, Explorer Outline, Open Tabs, lifecycle surface
+
+**Tool Dock Layout**:
+The presentation-only arrangement of Prisena's fixed Tool Views among Primary Sidebar, Secondary Sidebar, and Bottom Panel. It is orthogonal to the Editor Split Tree and owns no Tab, Pane, Session, Route, Run, evidence, or native lifetime.
+_Avoid_: Dock Tree, Editor Split Tree, Workspace state, persisted layout
+
+**Tool View**:
+One of the fixed Workspace Explorer, active-Tab Outline, Evidence, or Results projections that the Tool Dock Layout may place, reveal, or hide without changing the projected object's identity or ownership.
+_Avoid_: Editor Tab, extension View, runtime plugin, lifecycle surface
+
+**Evidence Tool View**:
+A read-only Tool View projection of exact typed state already available for the active Pane, Tab, Session, Route, or Run. It creates no evidence, log, event chronology, or native observation of its own.
+_Avoid_: Event log, terminal output, telemetry, evidence owner
+
+**Results Tool View**:
+A read-only Tool View projection of the active File Tab's current route-local data preview when present, otherwise that File Tab's Latest successful Run, or the active Run Tab's immutable Run snapshot. It owns no preview, query, Execution Run, result evidence, or Editor Route.
+_Avoid_: Results editor, mutable Run result, output owner
+
+**Structural Quick Navigation**:
+The Pane-local, on-demand projection of format-valid fixed roots and the current evidence-backed trace for that Pane's active Tab. It re-resolves a typed Route before dispatch and accepts no arbitrary path, ordinal, offset, manifest name, or File Reference. It owns no Tab, Route, evidence, or navigation history.
+_Avoid_: Command registry, arbitrary route input, Tab Outline, browser history
 
 **Current Run**:
 The sole accepted Execution Run retained by one Query Context, whether Running, Completed, or Failed. A newly accepted attempt replaces it; it is neither a successful-only pointer nor Run history.
@@ -167,6 +187,10 @@ _Avoid_: Parsed plan, rendered plan
 **Plan Projection**:
 A replaceable, versioned structure derived from a Plan Artifact for navigation, visualization, or qualified comparison.
 _Avoid_: Authoritative plan, normalized plan
+
+**Plan Node Inspector**:
+The read-only contextual projection of one selected Projection Node Reference resolved against its exact Run and Plan Artifact evidence. Placement beside the Tab Outline does not make it a selection or evidence owner.
+_Avoid_: Plan evidence owner, stable operator identity, cross-Run selection
 
 **Plan Phase Pair**:
 A transient View Module presentation that moves from an Evidence Overview into a Twin Canvas containing two distinct Plan Artifacts from the same Execution Run. It coordinates artifact choice and side-by-side presentation only; each Artifact keeps independent Raw evidence and Projection state, and the pair asserts no cross-phase node identity, metric comparability, Comparison Alignment, or Derived Comparison Result.

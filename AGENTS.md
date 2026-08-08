@@ -70,15 +70,16 @@ File/Run Tab lifecycle requires a separate native manual recheck:
 4. Navigate each File Tab in place through File structure and Query with a
    Structural Breadcrumb. Inspect Parquet footer, schema, Row Groups, and Column
    Chunks down to physical Pages through format-native routes without creating
-   route-level Tabs. Every Parquet structure route may show an independently
-   paged inline current-data preview below its evidence without creating a Query
-   Run or Plan.
+   route-level Tabs. Every Parquet structure route may request an independently
+   paged current-data preview that remains File-Tab-owned but is projected in
+   the movable Results Tool without creating a Query Run or Plan.
 5. Create one immutable Run Tab for every successful query and navigate that
    Tab in place through Summary, Plans, Results, and Arrow. Later Runs never
    rewrite older open Run Tabs.
-6. Arrange Pane-local File and Run Tabs in a recursive Split Tree with at most
-   two visible Panes. Moving a Tab performs no native reread; an empty Pane
-   contracts.
+6. Arrange Pane-local File and Run Tabs in a recursive directional Split Tree.
+   A Tab may move into an existing Pane or create a Pane above, below, left, or
+   right of any target Pane; every nested Split is independently resizable.
+   Moving a Tab performs no native reread, and an empty Pane contracts.
 7. Open Latest Revision as a new Session and File Tab for the stored canonical
    path. Copy a SQL draft and newly validated File route, but never copy the
    Latest Run or revision-scoped Node References.
@@ -89,6 +90,20 @@ File/Run Tab lifecycle requires a separate native manual recheck:
 9. Display engine-native Plan Artifacts through typed Map/Profile projections
    and authoritative Raw evidence, plus a bounded result preview and bounded
    Arrow batch summaries.
+
+ADR-0034's later presentation-only Tool Dock Layout is implemented. Its reset
+layout puts Explorer in Primary Sidebar, the single active-Tab Outline in
+Secondary Sidebar, and Evidence plus Results in Bottom Panel with Evidence
+active; the Sidebars stack Views and the Bottom Panel tabs them. ADR-0035's
+implemented refinement makes region toggles local, preserves an explicit empty
+region as a drop target, keeps only Explorer in Activity Bar, makes Outline a
+complete bounded/lazy/default-collapsed address tree, moves the single Plan
+Inspector projection into Outline, and aligns Breadcrumb presentation to
+Code-OSS 1.132 without changing typed Routes. ADR-0034's pure/frontend/build
+and Browser Mock gates pass. ADR-0035's own fresh automated/build and required-size
+light/dark Browser Mock reacceptance also passed on 2026-08-08. The separate WKWebView/macOS
+pointer, title-drag, and real source/Session lifecycle acceptance remains
+pending; browser evidence does not satisfy it.
 
 Paimon catalogs, remote or object storage, writes to an opened table, branch
 and tag selection, historical snapshots, snapshot-history browsing, and
@@ -111,7 +126,8 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Module | Interface or seam | Responsibility |
 | --- | --- | --- |
 | Workspace state | Workspace bindings/actions in `src/types.ts` and the reducer under `src/workbench/` | Own the one open Root's generation/lazy entry pages, Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, and stale-completion guards |
-| Workbench Tab state | Discriminated File/Run Tab bindings and reducer state under `src/workbench/` | Let a File Tab own one mutable File-or-Query Route and route-local inline preview; let a Run Tab own one immutable successful Run snapshot and mutable Run Route |
+| Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, and `projectWorkbenchLayout` under `src/workbenchLayout/` | Own only four fixed Tool Views' placement/order, region/View visibility and collapse/active state, explicit empty-region projection, requested/effective dimensions, responsive suppression, and reset defaults; never own Workspace or evidence state |
+| Workbench Tab state | Discriminated File/Run Tab bindings and reducer state under `src/workbench/` | Let a File Tab own one mutable File-or-Query Route and route-local current-data preview projected through Results; let a Run Tab own one immutable successful Run snapshot and mutable Run Route |
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest Run pointer, and native lifetime until its final File/Run Tab closes |
 | Source adapter | `inspectorApi` in `src/api.ts` | Normalize either Tauri command payloads or browser mock payloads |
 | Native Workspace Root registry | Four commands backed by `src-tauri/src/workspace_root.rs` | Own the one authorized local-directory Root, bounded lazy enumeration, opaque references, generation invalidation, candidate activation (including opening a Paimon table candidate as a Session), and discovery-only removal |
@@ -121,7 +137,7 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Native command façade | Seventeen explicitly registered commands in `src-tauri/src/lib.rs` | Expose only four Workspace discovery/activation operations and thirteen Session-scoped inspection/execution operations |
 | Native Execution Run | `execute_datafusion_run` in `src-tauri/src/execution_run.rs` | Own planning, the exact executed physical Plan, complete drain, bounded Plan evidence, results, and Arrow summaries |
 | Presentation | `src/components/` | Render typed state without inventing evidence |
-| Plan presentation | `PlanPane` under `src/components/plan/` | Render supported Map/Profile/Raw views while retaining native Plan semantics |
+| Plan presentation | `PlanPane`, `PlanInspectorProjectionContext`, and `SharedTabOutline` | Render supported Map/Profile/Raw views while retaining native Plan semantics; publish only transient selected-node IDs and resolve the single Plan Inspector against immutable Run evidence in Outline |
 | Paimon structure presentation | `PaimonStructureViews` under `src/components/paimon/` | Render Overview, Snapshot, Schema, Manifests, Manifest, and Data-file routes, reusing the Parquet Row Group/Column Chunk/Page View Modules for a nested drill-in instead of reimplementing them |
 | Theme and language | `src/theme/` and `src/i18n/` | Own semantic appearance and static UI copy |
 
@@ -129,6 +145,18 @@ Keep interfaces small and put complexity behind them. Do not introduce a
 production remote-source or persistence seam until a second real adapter is
 being implemented. The browser mock is a visual-development adapter, not proof
 that a production remote seam exists.
+
+The implemented ADR-0034/ADR-0035 Tool Dock Layout is a separate presentation module, orthogonal to
+the Workspace Editor Split Tree above. It may own only fixed Tool View
+placement, order, visibility, collapse/active state, requested/effective region
+sizes, explicit empty-region projection, and reset defaults. Its Explorer,
+active-Tab Outline, Evidence, and Results views project existing typed state;
+Evidence must not invent logs, chronology, timestamps, native observations, or
+query results, and Results must resolve File Tabs to Latest successful Run and
+Run Tabs only to their immutable snapshot. Outline disclosure and Plan
+presentation IDs own no Route or evidence. Tool drag uses a separate
+adapter and payload namespace from File/Run Tab drag and adds no persistence,
+native command, PTY/Terminal, extension registry, or detached window.
 
 ## Architecture invariants
 
@@ -200,11 +228,20 @@ that a production remote seam exists.
   inside the table are distinct Inspection Targets with independent Sessions
   and no asserted relationship.
 - A File Tab references one Session and owns one mutable File-or-Query Route
-  plus route-local inline-preview state. Structure and Query navigation mutate
+  plus route-local current-data preview state projected through Results. Structure and Query navigation mutate
   that Route in place and never create route-level Tabs.
 - A successful query appends one Run Tab whose bounded `QueryResult` snapshot
   stays immutable while its Summary/Plans/Results/Arrow Route changes in place.
   Later successful Runs never rewrite older open Run Tabs.
+- The shared Outline is a presentation-only complete address projection within
+  existing collection bounds. It is collapsed by default, loads descendants
+  lazily through existing typed actions, and owns no Route, Session, Run,
+  evidence, file offset, manifest reference, or Projection Node Reference.
+- The Results Tool resolves an active File Tab first to its current route-local
+  preview, otherwise to its Session's Latest successful Run, and resolves an
+  active Run Tab only to that Tab's immutable `QueryResult`. Preview completion
+  activates the Tool in its current region. The typed Results Route remains a
+  bridge to the Tool and the Editor must not render a second result table.
 - The Session owns its Revision, cached metadata evidence, SQL draft, and Latest
   successful Run pointer, but no durable presentation Route. Equal paths or
   Revisions do not imply shared frontend or native Session state.
@@ -299,8 +336,8 @@ that a production remote seam exists.
   and the complete `QueryResult` still need an overall payload budget; do not
   claim a hard IPC byte bound.
 - The Session registry currently has no explicit open-Session or aggregate
-  retained-footer memory cap. Do not imply that the two-visible-Pane limit bounds
-  the number or memory cost of open Tabs or Sessions.
+  retained-footer memory cap. Do not imply that the recursive Split Tree or
+  visible Pane count bounds the number or memory cost of open Tabs or Sessions.
 - Keep the Tauri command and capability surface minimal. New commands must be
   registered explicitly and receive only the permissions they need.
 - Do not add network access, shell/process execution, broad filesystem access,
@@ -353,6 +390,9 @@ that a production remote seam exists.
 - Large tables and Raw plan text must retain paging or virtualization.
 - Preserve keyboard access, visible focus, meaningful labels, and appropriate
   ARIA metadata when changing interactive controls.
+- Keep Tool Dock transitions behind the pure ADR-0034/ADR-0035 layout interface. React
+  adapters render its projection and dispatch its fixed intents; they must not
+  recreate placement rules or route Tool moves through the Workspace reducer.
 
 ## Standard commands
 

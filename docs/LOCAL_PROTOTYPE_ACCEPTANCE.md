@@ -2,12 +2,19 @@
 
 - **Status:** Accepted for the 2026-08-04 pre-ADR-0018 Session Workspace and
   Workspace Explorer. The 2026-08-05 File/Run Tab lifecycle passes automated
-  and Browser Mock gates; its native manual recheck is recorded separately.
-- **Last updated:** 2026-08-05
+  and Browser Mock gates; its native manual recheck is recorded separately. The
+  2026-08-08 VS Code 2026 target passed #80 native acceptance. ADR-0033's
+  recursive directional Editor Group delta is implemented and automated;
+  directional native pointer drag remains a focused follow-up gate. ADR-0034's
+  Tool Dock baseline passed its automated and Browser Mock gate but not native
+  acceptance. ADR-0035's refinement passed its own fresh automated/build and
+  Browser Mock gates on 2026-08-08 and passed a final automated/Browser recheck
+  on 2026-08-09; native acceptance remains pending.
+- **Last updated:** 2026-08-09
 - **Target:** local macOS prototype with bounded user-authorized local-directory
   discovery, File/Run Tab-managed revision-bound Inspection Sessions, physical
   Page inspection, bounded inline current-data preview, Session-local Latest Runs,
-  and at most two visible Panes
+  and recursive directional main-window Panes
 
 ## Goal
 
@@ -66,8 +73,9 @@ continuity remain for the owner's manual Tauri recheck.
   successful Execution Run in each Session.
 - Open Latest Revision as a new Session and File Tab without changing the source
   Tab.
-- Move File and Run Tabs between at most two visible Panes without rereading
-  them, and contract the layout when a Pane becomes empty.
+- Move File and Run Tabs into existing Panes or split above, below, left, or
+  right without rereading them; resize nested Split separators and contract the
+  layout when a Pane becomes empty.
 - Inspect unoptimized logical, optimized logical, planned physical, and
   executed physical Plan Artifacts through Map, Profile, and Raw.
 - Use same-Run Evidence Overview → Twin Canvas Phase Pair with independent
@@ -343,8 +351,8 @@ time can be changed safely, and verify each item in order:
 
 ## Explicitly outside this delivery
 
-- A third visible Pane, persisted Workspace layouts, persisted Tabs, or
-  reopening Sessions after process exit.
+- Detached native editor windows, persisted Workspace layouts, persisted Tabs,
+  or reopening Sessions after process exit.
 - Persisted Workspace Roots, filesystem watching, directory-backed datasets,
   remote files, cloud/object-store/lakehouse sessions, database adapters, or
   network access.
@@ -372,3 +380,283 @@ time can be changed safely, and verify each item in order:
 | Session Workspace native GUI smoke | Passed — user-confirmed 2026-08-04 | Completed checklist above |
 | ADR-0018 File/Run Tab Browser Mock UI | Passed (not native) | In-Tab file depth, Query, immutable old/new Run Tabs, pointer-created second Pane and contraction, plus `1440 × 920` and `1080 × 700` light/dark checks with a clean console |
 | ADR-0018 File/Run Tab native GUI smoke | Pending owner recheck | Browser Mock evidence must not substitute for WKWebView/native verification |
+
+## 2026-08-08 VS Code 2026 target and native acceptance
+
+[ADR-0031](decisions/0031-adopt-the-vs-code-2026-workbench-direction.md)
+locks prototype Variant A plus the owner-requested shared active-Tab Tab Outline.
+This record is independent of the historical 2026-08-04/05 checklists above:
+the old 42px/24px navigation and Pane-local Outline observations remain facts
+about that accepted baseline and are not rewritten as evidence for the new
+target.
+
+The disposable page was inspected at `1440 × 920` in light mode and at
+`1080 × 700` in dark mode, including Overview, Query, deep structure, immutable
+Run, one/two Pane layouts, Explorer/Outline visibility, Command Center filter
+and Escape, Pane-local structural picker Escape, and A/B/C query-param routing.
+The document matched the viewport without page-level horizontal overflow and
+the browser console had no application errors. Every visible value was marked
+MOCK; no Tauri command, native picker, real Session, or real evidence was used.
+
+The following is the separate issue #80 production/native acceptance matrix.
+Issues #77–#79 have automated and Browser Mock evidence for role surfaces,
+Codicons, typography, neutral framing, the bounded Command Center keyboard and
+focus contract, shared structural navigation, named route-frame flattening,
+and the 1440×920 / 1080×700 overflow gates. The production Tauri window then
+passed the separate native matrix on 2026-08-08:
+
+- [x] Inspect `1440 × 920` and `1080 × 700` in light, dark, and system modes,
+  with Explorer shown/hidden and one/two Panes; no viewport overflow or console
+  errors.
+- [x] Verify exactly one shared collapsible Tab Outline below Explorer follows
+  the active Pane and active File/Run Tab. A second Pane never creates a second
+  shared Outline, an absent active Tab shows no synthetic tree, collapsed state
+  retains only that one Outline header, and hiding the Tool surface creates no
+  second Route owner.
+- [x] Verify every Pane keeps its Structural Breadcrumb and on-demand
+  Structural Quick Navigation; the picker lists only valid typed Routes,
+  restores focus on dismissal, and supports Arrow/Home/End/Enter/Escape.
+- [x] Verify the Command Center lists only open Tabs, valid current Routes, and
+  fixed admitted actions; it has no arbitrary path/evidence search, fake
+  Back/Forward history, extensible registry, or configurable keybindings.
+- [x] Verify title controls are non-drag interactive regions while the remaining
+  native title strip still drags the macOS window.
+- [x] Inspect computed typography: 13px primary Workbench copy, 12px body and
+  evidence, at least 11px secondary/status copy, and 12px monospace evidence;
+  no clipped 30–32px table rows or control labels.
+- [x] Verify a resting Pane has no accent perimeter; visible keyboard focus is
+  2px and evidence/status/storage colors remain independent under all four
+  accent choices.
+- [x] Verify Overview, Query, and Run Summary read as continuous Editor surfaces
+  while tables, CodeMirror/SQL, Raw Plan/evidence blocks, notices, inline
+  preview, and repeated physical entities retain bounded semantic islands.
+- [x] Verify standard Panel folding still applies `hidden` without unmounting,
+  leaves actions outside the disclosure trigger, and preserves draft, table
+  scroll, and Plan selection.
+- [x] Repeat native source open, structure navigation, SQL Run creation, Tab
+  move/split, Paimon navigation, containment, and final-reference Session-close
+  smoke paths to prove the presentation rewrite did not bypass reducer/API/native
+  ownership.
+
+The native pass exercised the real macOS traffic lights and title drag region,
+title-control no-drag hit targets, Explorer hide/restore, one shared Outline
+across two Panes, Pane-local typed route selection, a direct Parquet picker,
+two independent successful Parquet Runs, the Paimon directory picker,
+Snapshot/Manifest/Data-file drill-in, a successful Paimon Run with snapshot and
+schema binding, the adversarial data-file containment warning/query block, and
+final-reference Tab removal. It found one native-only ordering defect: Quick
+Access could remain exposed behind a synchronous native picker. Command
+execution now starts in the next browser task after the closed state commits;
+the Parquet and Paimon pickers were rerun and Quick Access was absent after both
+sheets returned. No application error appeared in the Tauri terminal during
+the pass.
+
+## 2026-08-08 recursive directional Editor Group delta
+
+[ADR-0033](decisions/0033-use-recursive-directional-editor-groups.md) removes
+the old two-Pane cap without changing Tab, Session, Route, Run, or native
+ownership. Its focused gate is separate from the historical #80 evidence above:
+
+- [x] The pure Split Tree interface inserts left/right as vertical branches and
+  up/down as horizontal branches while preserving stable visual leaf order.
+- [x] Reducer tests create three nested Panes, move the existing Tab without a
+  reread or clone, contract empty leaves, and resize a named Split independently.
+- [x] Every visible Pane renders four transient ten-percent edge targets only
+  during Tab drag; the selected direction previews the destination half, while
+  center and Tab targets retain merge/reorder behavior.
+- [x] A sole Tab cannot split against its own Pane edge; moving it relative to
+  another Pane remains valid and uses normal empty-Pane contraction.
+- [x] Split separators remain focusable, pointer- and keyboard-resizable, expose
+  a 10–90 percent range, and render a neutral one-pixel hairline inside the
+  existing eight-pixel hit target.
+- [ ] Repeat real WKWebView pointer drag into all four edge directions, nested
+  separator resize, and three-Pane focus/Outline following before treating this
+  delta as separately native-accepted.
+
+## 2026-08-08 Tool Dock Layout graduation gate
+
+[ADR-0034](decisions/0034-adopt-a-presentation-only-tool-dock-layout.md)
+records the owner-selected Docking Workbench Variant A. It is distinct from
+ADR-0031's earlier Variant A and does not rewrite the completed #80 evidence
+above. The disposable Docking Workbench page remains Browser Mock decision
+evidence; the production route now supplies separate implementation/browser
+evidence, but neither one proves native behavior.
+
+| Gate | Result | Evidence required |
+| --- | --- | --- |
+| Owner selection | Passed — Variant A selected 2026-08-08 | ADR-0034 and frozen prototype record |
+| Production Tool Dock implementation | Passed — 2026-08-08 | Pure transition/isolation tests, complete frontend tests/build, and required-size production-route browser matrix below |
+| Tool Dock native acceptance | Pending | Separate real WKWebView/macOS matrix below; Browser Mock cannot substitute |
+
+Production graduation evidence completed on 2026-08-08:
+
+- [x] Pure Tool Dock tests cover the Explorer / Outline / Evidence default
+  placement, stacked Sidebar order and collapse, tabbed Bottom Panel active
+  View, move/reorder, reveal-in-current-region, View/region toggle, bounded
+  resize with distinct requested/effective sizes, responsive suppression, and
+  reset.
+- [x] Reducer and adapter tests prove Tool View moves never dispatch Workspace
+  Tab actions, mutate the recursive Editor Split Tree, reread a source, or
+  change Tab/Pane/Session/Route/Run/evidence ownership.
+- [x] The complete frontend test suite and production build pass, followed by
+  `git diff --check`.
+- [x] Inspect the real Browser Mock production route at `1440 × 920` and
+  `1080 × 700` in light and dark modes with Primary Sidebar, Secondary Sidebar,
+  and Bottom Panel shown and hidden; no page-level overflow, application console
+  warning, or application console error.
+- [x] Verify Explorer resets to Primary, the one active-Tab Outline resets to
+  Secondary and follows focus across nested Editor Groups, and Evidence resets
+  to Bottom. Sidebars stack assigned Views; Bottom Panel tabs assigned Views.
+- [x] Move every Tool View among all three regions by pointer header drag and by
+  a labelled keyboard/menu path. Activity Bar reveal must preserve the moved
+  region, expose it, and expand/select the View rather than moving it home.
+- [x] Resize both Sidebars and Bottom Panel by pointer and keyboard separator;
+  hide/reveal regions through title controls; verify the requested size returns
+  after responsive suppression and reset restores all defaults.
+- [x] Inspect the Modern UI geometry in both sizes/themes: transparent shell
+  chrome, rounded neutral Parts, compact headers, tight gaps, three-dot sashes,
+  and the deliberate neutral 1px central Editor border. The border must not use
+  the active accent or duplicate a focus perimeter around each Editor Group.
+- [x] Inspect Evidence with no active Tab and with File and Run Tabs. It may show
+  only exact existing typed active-context facts and honest empty/unavailable
+  states; it must expose no Mock log, chronology, timestamp, synthetic native
+  event, or newly invented query evidence.
+- [x] Recheck keyboard focus visibility and ARIA region/tab/separator state;
+  source/contract tests lock Escape, blur, pointer-cancel cleanup and keep
+  Editor Tab DnD independent from Tool View DnD. The real WKWebView cancellation
+  gesture remains part of the native list below.
+
+The implementation row and current-runtime documentation were flipped after
+this list passed. Native acceptance remains pending until all of the following
+are exercised in the real Tauri window:
+
+- [ ] Repeat `1440 × 920` and `1080 × 700` in light, dark, and system modes with
+  all three Tool regions shown/hidden and resized; check the WebView console and
+  Tauri terminal for application errors.
+- [ ] Drag Explorer, Outline, and Evidence across Primary, Secondary, and Bottom
+  with a real macOS pointer; exercise keyboard moves, title toggles, Activity Bar
+  reveal, panel tabs, stacked Sidebar collapse, and every resize separator.
+- [ ] Verify title controls remain no-drag islands while the remaining native
+  title strip still drags the macOS window, including after Tool moves.
+- [ ] Repeat real Parquet and Paimon source open, nested structure navigation,
+  SQL Run creation, recursive File/Run Tab move/split, containment, and
+  final-reference Session close to prove Tool docking bypasses no reducer,
+  adapter, or native lifetime seam.
+
+Only after that native list passes may the native row and remaining
+`native acceptance pending` markers be changed to a dated pass. If the
+prototype is archived before native acceptance, record that native status as
+explicitly pending rather than inferring it from browser evidence.
+
+## 2026-08-08 ADR-0035 Tool projection refinement gate
+
+[ADR-0035](decisions/0035-refine-tool-regions-and-active-context-projections.md)
+partially supersedes ADR-0034's empty-region, three-View, Activity Bar, and
+current-chain-only Outline clauses. The ADR-0034 pass above remains historical
+evidence for that baseline and must not be relabelled as evidence for this
+delta.
+
+| Gate | Result | Evidence required |
+| --- | --- | --- |
+| Owner feedback | Passed — seven production-route comments accepted 2026-08-08 | ADR-0035 |
+| Working-tree implementation | Present — 2026-08-08 | Region/View projection, Outline, Results, Plan Inspector, and Breadcrumb adapters |
+| Automated/build reacceptance | Passed — final recheck 2026-08-09 | `bun test tests`: 302 pass / 0 fail / 1,557 expectations; `bun run build`; `git diff --check` |
+| Browser Mock reacceptance | Passed (not native) — final recheck 2026-08-09 | Production route at 1440×920 and 1080×700 in light/dark; seven owner paths, bounded lazy Outline, local region toggles, persistent empty-region drop target, no page overflow, and no console warning/error |
+| Native acceptance | Pending | Real WKWebView/macOS pointer, resize, title-drag, source/Session, query, and Plan-selection matrix |
+
+Do not check any item below merely because the working-tree code renders or an
+earlier Tool Dock test passed.
+
+### Automated and Browser Mock delta
+
+- [x] Prove each title layout button toggles only its named Primary Sidebar,
+  Secondary Sidebar, or Bottom Panel and preserves every other region, View
+  placement, and requested size.
+- [x] Explicitly reveal an empty Secondary Sidebar and verify that it remains a
+  labelled, keyboard-accessible drop target instead of disappearing. Then move
+  a Tool View into it and back out without changing Editor Tabs or Routes.
+- [x] Verify Activity Bar contains only Workspace Explorer. Outline, Evidence,
+  and Results must remain reachable through title region controls and labelled
+  Tool header/menu/drag/keyboard paths.
+- [x] With the Parquet Browser Mock, verify the shared Outline is collapsed by
+  default and can expose all 320 Row Group addresses. Expand a Row Group and
+  Column Chunk through existing bounded loaders, verify large direct-child sets
+  remain range-grouped or paged, and confirm no second Route/evidence owner or
+  invented unloaded path appears.
+- [x] Verify the Bottom Panel has Evidence and Results tabs. For an active File
+  Tab, Results follows only that Session's Latest successful Run; for an active
+  Run Tab, it shows that Tab's immutable snapshot even after a newer Run exists.
+  The Run Results Editor destination must be a bridge/reveal action, not a
+  duplicate result table.
+- [x] On a single-Artifact Map/Profile Plan, change selected operators and
+  verify the selected-node Inspector updates below the shared Outline tree and
+  no Inspector column remains in the central Plan canvas. Raw and Phase Pair
+  must expose no single selected-operator Inspector; Phase Pair retains only its
+  two Artifact-local evidence trays.
+- [x] Inspect the Structural Breadcrumb against the pinned Code-OSS 1.132
+  control: 22px row, 13px text, 16px icon/separator slots, bounded truncation,
+  final-separator suppression, and underline-based focus/selection. Prisena
+  semantic color and active highlighting may differ, but typed route ancestry
+  and navigation must not.
+- [x] Repeat the production Browser Mock route at `1440 × 920` and `1080 × 700`
+  in light and dark modes with all four Tool Views, explicit empty regions,
+  deep Outline expansion, Results, and Plan selection. Record page overflow,
+  keyboard/focus/ARIA state, application warnings, and application errors.
+
+### Native delta
+
+- [ ] Repeat the region-local title toggles, explicit empty-region drop target,
+  four-View move/select paths, stacked Sidebar disclosure, Bottom Panel tabs,
+  and every resize separator with a real macOS pointer and keyboard.
+- [ ] Verify title controls remain no-drag islands while the remaining native
+  title strip still drags the window after regions are emptied, hidden,
+  restored, and repopulated.
+- [ ] Open the real Parquet fixture, inspect all Row Group addresses lazily,
+  execute two real queries, and verify File-latest versus immutable Run Results
+  projections without bypassing Session or final-reference lifetime rules.
+- [ ] Change real single-Artifact Plan selection in Map and Profile and verify
+  the Outline Inspector resolves only that Run's exact immutable Plan evidence;
+  check the WebView console and Tauri terminal for application errors.
+
+Only dated evidence for every applicable list may change ADR-0035's pending
+markers. Browser Mock evidence cannot satisfy the native list.
+
+## 2026-08-09 ADR-0036 Results and Modern UI adapter delta
+
+[ADR-0036](decisions/0036-project-current-data-previews-through-results.md)
+partially supersedes ADR-0035's Run-only Results projection and the earlier
+Editor placement of current-data preview. ADR-0035's dated pass remains
+historical evidence for its baseline.
+
+| Gate | Result | Evidence required |
+| --- | --- | --- |
+| Owner feedback | Passed — six production-route comments accepted 2026-08-09 | ADR-0036 |
+| Working-tree implementation | Present — 2026-08-09 | Active Results union, completion reveal, named Grid slots, Explorer toggle, indexed Dock moves, Modern UI Tab/Tool header adapters |
+| Focused automated/build | Passed — 2026-08-09 | `bun test tests`: 306 passed, 0 failed, 1,574 expectations across 36 files; `bun run build` passed with only the existing chunk-size warning |
+| Browser Mock spot reacceptance | Passed (not native) — 1280×720 light, 2026-08-09 | Primary hide preserved an 858px Editor and Secondary; Activity restored Primary; preview completion selected Results; no Editor duplicate; Results moved Bottom → Secondary → Bottom |
+| Required-size light/dark matrix | Pending final recheck | 1440×920 and 1080×700, light/dark, no page overflow |
+| Native acceptance | Pending | Real WKWebView/macOS preview/query, pointer Dock, Region toggle/resize, title drag, and source/Session matrix |
+
+### ADR-0036 delta checklist
+
+- [x] Complete **Query current data**, activate Results in its current Region,
+  render the bounded preview there, and prove no duplicate preview remains in
+  the Editor.
+- [x] Dismiss a File preview without creating a Run; Results may then fall back
+  to that File Tab's Latest successful Run. A Run Tab continues to show only
+  its immutable snapshot.
+- [x] Toggle Primary from the title and Activity controls without changing the
+  Secondary or Bottom requests or reassigning the Editor's Grid slot.
+- [x] Move Results between Bottom and Secondary through the labelled menu;
+  expose earlier/later keyboard ordering and indexed pointer drop semantics.
+- [x] Verify the pinned Modern UI values: 32px Tab strip, 24px/4px pills,
+  13px/600 Tab labels, 28px Tool headers, 12px/600 Tool titles, hidden auxiliary
+  header hint, and neutral theme-derived active/hover fills.
+- [ ] Repeat at 1440×920 and 1080×700 in light and dark, checking overflow,
+  focus, Tool movement, preview paging, and application warnings/errors.
+- [ ] Repeat the same paths in the real WKWebView and prove Tool movement and
+  preview rendering trigger no extra native read, query, Session close, or Run
+  mutation.
+
+Only dated evidence may change the two pending rows. Browser Mock evidence
+cannot satisfy the native row.

@@ -12,6 +12,7 @@ import type {
   RowGroup,
   WorkspaceEntryPage,
   WorkspaceRoot,
+  WorkspaceSplitDirection,
 } from "../types";
 import type { InspectionSessionSeed, SessionOpenPlacement } from "./workspaceState";
 
@@ -272,6 +273,11 @@ export type InspectorWorkspaceAction =
       targetPaneId: PaneId;
       targetIndex?: number;
     }
-  | { type: "tab/move-to-new-column"; tabId: string }
+  | {
+      type: "tab/split";
+      tabId: string;
+      targetPaneId: PaneId;
+      direction: WorkspaceSplitDirection;
+    }
   | { type: "tab/close"; tabId: string }
   | { type: "layout/set-split-ratio"; splitId: string; ratio: number };

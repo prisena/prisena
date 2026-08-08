@@ -40,6 +40,14 @@ Decision records:
 - [ADR-0018: Bind Tabs to Files and Execution Runs](docs/decisions/0018-bind-tabs-to-files-and-runs.md)
 - [ADR-0019: Defer Workspace and source persistence](docs/decisions/0019-defer-workspace-persistence.md)
 - [ADR-0020: Keep the current prototype English-only](docs/decisions/0020-keep-the-prototype-english-only.md)
+- [ADR-0031: Adopt the locked VS Code 2026 Workbench direction](docs/decisions/0031-adopt-the-vs-code-2026-workbench-direction.md)
+- [ADR-0032: Reuse bounded Code-OSS visual primitives through Prisena adapters](docs/decisions/0032-reuse-bounded-code-oss-visual-primitives.md)
+- [ADR-0033: Use recursive directional Editor Groups](docs/decisions/0033-use-recursive-directional-editor-groups.md)
+- [ADR-0034: Adopt a presentation-only Tool Dock Layout](docs/decisions/0034-adopt-a-presentation-only-tool-dock-layout.md)
+- [ADR-0035: Refine Tool regions and active-context projections](docs/decisions/0035-refine-tool-regions-and-active-context-projections.md)
+- [ADR-0036: Project current-data previews through Results](docs/decisions/0036-project-current-data-previews-through-results.md)
+  — partially supersedes ADR-0034's empty-region, fixed-View-set, Activity Bar,
+  and current-chain-only Outline clauses while preserving its layout boundary
 
 ## Record policy
 

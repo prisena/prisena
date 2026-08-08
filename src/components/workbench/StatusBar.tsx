@@ -2,6 +2,7 @@ import { useI18n } from "../../i18n";
 import { Spinner } from "../primitives/Spinner";
 import { Tag } from "../primitives/Tag";
 import type { FileOverview } from "../../types";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
 /**
  * The bottom Shell strip. Ambient redundancy only: every item restates real
@@ -32,7 +33,7 @@ export function StatusBar({
                 }`}
                 aria-hidden="true"
               >
-                {overview.targetKind === "paimonTable" ? "◧" : "P"}
+                <WorkbenchIcon name={overview.targetKind === "paimonTable" ? "paimon" : "parquet"} />
               </span>
               <span className="truncate">{overview.sourceName}</span>
             </span>

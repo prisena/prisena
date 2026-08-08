@@ -35,7 +35,6 @@ import {
   ColumnChunkTable,
   OverviewPanel,
   QueryEditor,
-  ResultTable,
   RowGroupTable,
   SchemaTree,
 } from "../InspectorViews";
@@ -50,10 +49,7 @@ import {
   ParquetPageDetails,
   RowGroupDetails,
 } from "../parquet/ParquetDetailInspector";
-import {
-  ParquetInlinePreview,
-  ParquetPageTable,
-} from "../parquet/ParquetPageViews";
+import { ParquetPageTable } from "../parquet/ParquetPageViews";
 import {
   ContainmentNotice,
   PaimonDataFilePanel,
@@ -65,6 +61,7 @@ import {
 } from "../paimon/PaimonStructureViews";
 import type { ViewportHeight } from "../VirtualTable";
 import { PlanPane } from "../plan/PlanPane";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import {
   useWorkbenchActions,
   useWorkbenchPane,
@@ -82,7 +79,7 @@ export const SessionRoute = memo(function SessionRoute({
     workspaceActions.navigate(session.tab.tabId, route);
   }, [session.tab.tabId, workspaceActions]);
   const key = `${session.tab.tabId}:${inspectionRouteKey(session.route)}:page`;
-  const heightMode = routeHeightMode(session.route, Boolean(session.data.preview));
+  const heightMode = routeHeightMode(session.route);
 
   return (
     <ScrollablePage memory={scrollMemory} memoryKey={key} heightMode={heightMode}>
@@ -129,9 +126,7 @@ type RouteHeightMode = "flow" | "fill" | "stack-fill";
 
 function routeHeightMode(
   route: InspectionRoute,
-  previewOpen = false,
 ): RouteHeightMode {
-  if (previewOpen && route.root === "file") return "flow";
   if (route.root === "query") return "fill";
   if (route.root === "run") return route.page === "summary" ? "flow" : "fill";
   if (route.file.kind === "paimonTable") {
@@ -215,8 +210,18 @@ function SessionRouteView({
     if (route.page === "summary") {
       return <RunSummary query={data.query} onNavigate={onNavigate} />;
     }
-    if (route.page === "plans") return <PlanPane query={data.query} height="fill" />;
-    if (route.page === "results") return <ResultTable query={data.query} height="fill" />;
+    if (route.page === "plans") {
+      return <PlanPane query={data.query} height="fill" tabId={session.tab.tabId} />;
+    }
+    if (route.page === "results") {
+      return (
+        <div className="results-tool-bridge" role="status">
+          <WorkbenchIcon name="results" />
+          <strong>{t("results.title")}</strong>
+          <p>{t("results.openInTool")}</p>
+        </div>
+      );
+    }
     return <ArrowPanel query={data.query} height="fill" />;
   }
 
@@ -237,8 +242,7 @@ function SessionRouteView({
   if (!page) return null;
   const overview = data.overview;
   if (!overview) return null;
-  const previewOpen = data.preview !== null;
-  const tableHeight = previewOpen ? 320 : "fill";
+  const tableHeight = "fill";
   const previewScope = parquetPreviewScopeForRoute(page);
   let routeContent: ReactNode;
   if (page.page === "overview") {
@@ -349,12 +353,9 @@ function SessionRouteView({
   if (!previewScope) return routeContent;
   return (
     <ParquetRoutePage
-      sessionId={sessionReference.sessionId}
       scope={previewScope}
-      preview={data.preview}
       ui={ui}
       actions={actions}
-      showRowGroupColumn={page.page === "row-groups"}
     >
       {routeContent}
     </ParquetRoutePage>
@@ -383,13 +384,12 @@ function PaimonRouteView({
   onNavigate(route: InspectionRoute): void;
 }) {
   const { t } = useI18n();
-  const { route, ui, tab: sessionReference } = session;
+  const { route, ui } = session;
   if (route.root !== "file") return null;
   const page = route.file.kind === "paimonTable" ? route.file.page : null;
   const overview = data.overview;
   if (!page || !overview) return null;
-  const previewOpen = data.preview !== null;
-  const tableHeight = previewOpen ? 320 : "fill";
+  const tableHeight = "fill";
 
   // Above a data file there are no rows to read in place: the table's rows come
   // from merging its files, which is what Query is for.
@@ -480,12 +480,9 @@ function PaimonRouteView({
 
   return (
     <ParquetRoutePage
-      sessionId={sessionReference.sessionId}
       scope={scope}
-      preview={data.preview}
       ui={ui}
       actions={actions}
-      showRowGroupColumn={within?.page === "row-groups"}
     >
       {content}
     </ParquetRoutePage>
@@ -700,27 +697,20 @@ function queryCompletionFields(data: InspectionSessionBinding["data"]): string[]
  * dead button or redirecting somewhere else.
  */
 function ParquetRoutePage({
-  sessionId,
   scope,
-  preview,
   ui,
   actions,
-  showRowGroupColumn,
   children,
 }: {
-  sessionId: string;
   scope: ParquetPreviewScope;
-  preview: InspectionSessionBinding["data"]["preview"];
   ui: InspectionSessionBinding["ui"];
   actions: InspectionSessionBinding["actions"];
-  showRowGroupColumn: boolean;
   children: ReactNode;
 }) {
   const { t } = useI18n();
-  const previewId = `parquet-inline-preview-${sessionId}`;
   const loading = ui.busy === "preview";
   return (
-    <div className={`parquet-route-page ${preview ? "has-inline-preview" : ""}`}>
+    <div className="parquet-route-page">
       <div className="parquet-route-page__toolbar">
         <div>
           <span className="eyebrow">{t("preview.routeKicker")}</span>
@@ -729,8 +719,7 @@ function ParquetRoutePage({
         <button
           type="button"
           className="parquet-preview-button"
-          aria-controls={preview ? previewId : undefined}
-          aria-expanded={Boolean(preview)}
+          aria-controls="workbench-tool-view-queryResults"
           disabled={ui.busy !== null}
           onClick={() => void actions.loadPreview(scope, 0)}
         >
@@ -739,17 +728,6 @@ function ParquetRoutePage({
         </button>
       </div>
       <div className="parquet-route-page__content">{children}</div>
-      {preview && (
-        <div id={previewId} className="parquet-route-page__preview">
-          <ParquetInlinePreview
-            state={preview}
-            scope={scope}
-            actions={actions}
-            height={300}
-            showRowGroupColumn={showRowGroupColumn}
-          />
-        </div>
-      )}
     </div>
   );
 }
@@ -949,6 +927,7 @@ function RunSummary({
       <Panel
         title={t("run.summaryTitle")}
         subtitle={query.runId}
+        presentation="editorSection"
         actions={(
           <Tag tone="positive">
             {t("nav.completed", { duration: formats.duration(query.durationMs) })}

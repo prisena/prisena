@@ -40,6 +40,7 @@ import { DrillLink } from "./primitives/DrillLink";
 import { FolderGlyph } from "./primitives/FolderGlyph";
 import { PlayGlyph } from "./primitives/PlayGlyph";
 import { Spinner } from "./primitives/Spinner";
+import { WorkbenchIcon } from "./primitives/WorkbenchIcon";
 import { Tag } from "./primitives/Tag";
 import { SqlEditor, sqlCompletionFields } from "./SqlEditor";
 import { TABLE_HEIGHT } from "./tableGeometry";
@@ -70,7 +71,15 @@ const sections: Array<{ key: SectionKey; shortKey: MessageKey }> = [
   { key: "arrow", shortKey: "nav.arrow" },
 ];
 
-export function AppChrome({ compact = false }: { compact?: boolean }) {
+export function AppChrome({
+  compact = false,
+  center,
+  actions,
+}: {
+  compact?: boolean;
+  center?: ReactNode;
+  actions?: ReactNode;
+}) {
   const { t } = useI18n();
   return (
     <header
@@ -85,14 +94,19 @@ export function AppChrome({ compact = false }: { compact?: boolean }) {
           <span className="prototype-label">{t("app.prototypeLabel")}</span>
         </div>
       </div>
+      <div className="app-chrome__center">{center}</div>
+      <div className="app-chrome__actions" role="toolbar" aria-label={t("commandCenter.groupActions")}>
+        {actions}
+      </div>
     </header>
   );
 }
 
 /**
- * The Open-a-source menu, unchanged in markup and menu semantics since it
- * moved from the AppChrome strip into the Activity Bar; `iconOnly` renders
- * the rail trigger while the aria label keeps naming the full action.
+ * Reusable direct source-picker menu for surfaces that need a dedicated
+ * trigger. The production Shell now exposes these actions through its bounded
+ * Command Center; this component retains its existing menu semantics for
+ * isolated views and visual fixtures.
  */
 export function OpenSourceMenu({
   busy,
@@ -134,7 +148,7 @@ export function OpenSourceMenu({
               disabled={disabled}
               onSelect={onOpen}
             >
-              <span className="open-source-popover__format-icon" aria-hidden="true">P</span>
+              <span className="open-source-popover__format-icon" aria-hidden="true"><WorkbenchIcon name="parquet" /></span>
               <span className="open-source-popover__copy">
                 <strong>{t("app.parquetFile")}</strong>
                 <small>{t("app.parquetExtensions")}</small>
@@ -147,7 +161,7 @@ export function OpenSourceMenu({
               disabled={disabled}
               onSelect={onOpenPaimonTable}
             >
-              <span className="open-source-popover__format-icon" aria-hidden="true">◧</span>
+              <span className="open-source-popover__format-icon" aria-hidden="true"><WorkbenchIcon name="paimon" /></span>
               <span className="open-source-popover__copy">
                 <strong>{t("app.paimonTable")}</strong>
                 <small>{t("app.paimonDirectory")}</small>
@@ -674,6 +688,7 @@ export function QueryEditor({
       title={t("query.title")}
       subtitle={t("query.subtitle")}
       className="query-editor-panel"
+      presentation="editorSection"
       actions={
         <button
           className="run-button"
@@ -746,6 +761,33 @@ export function ResultTable({
 }) {
   const { formats, t } = useI18n();
   if (!query) return <UnavailablePanel title={t("results.title")} message={t("results.unavailableMessage")} />;
+  return (
+    <Panel
+      title={t("results.title")}
+      subtitle={t("results.captureSummary", { captured: formats.number(query.rows.length), total: formats.number(query.totalRows) })}
+      flush
+      surface="data"
+      className={height === "fill" ? "adaptive-data-panel" : ""}
+      actions={<Tag tone="accent">{t("results.boundedPreview")}</Tag>}
+    >
+      <ResultGrid query={query} height={height} />
+    </Panel>
+  );
+}
+
+/** The bounded data grid without route-level Panel chrome. */
+export function ResultGrid({
+  query,
+  height = TABLE_HEIGHT.queryResults,
+  scrollTop,
+  onScrollTopChange,
+}: {
+  query: QueryResult;
+  height?: ViewportHeight;
+  scrollTop?: number;
+  onScrollTopChange?(scrollTop: number): void;
+}) {
+  const { formats, t } = useI18n();
   const columns: VirtualColumn<Array<string | number | boolean | null>>[] = query.columns.map((column, columnIndex) => ({
     key: `${columnIndex}-${column.name}`,
     label: <span className="result-header"><span>{column.name}</span><small>{column.type}</small></span>,
@@ -761,22 +803,15 @@ export function ResultTable({
     ),
   }));
   return (
-    <Panel
-      title={t("results.title")}
-      subtitle={t("results.captureSummary", { captured: formats.number(query.rows.length), total: formats.number(query.totalRows) })}
-      flush
-      surface="data"
-      className={height === "fill" ? "adaptive-data-panel" : ""}
-      actions={<Tag tone="accent">{t("results.boundedPreview")}</Tag>}
-    >
-      <VirtualTable
-        ariaLabel={t("results.ariaLabel")}
-        columns={columns}
-        rows={query.rows}
-        rowKey={(_, index) => index}
-        height={height}
-      />
-    </Panel>
+    <VirtualTable
+      ariaLabel={t("results.ariaLabel")}
+      columns={columns}
+      rows={query.rows}
+      rowKey={(_, index) => index}
+      height={height}
+      scrollTop={scrollTop}
+      onScrollTopChange={onScrollTopChange}
+    />
   );
 }
 

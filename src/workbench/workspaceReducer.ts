@@ -7,6 +7,7 @@ import type {
   QueryResult,
   RunTabRoute,
   SchemaField,
+  WorkspaceSplitDirection,
   WorkspaceSplitNode,
 } from "../types";
 import {
@@ -53,7 +54,6 @@ import {
 
 const INITIAL_PANE_ID = "pane-1";
 const DEFAULT_PAGE_SIZE = 100;
-const MAX_VISIBLE_PANES = 2;
 
 export type { InspectorWorkspaceAction } from "./workspaceActions";
 
@@ -642,9 +642,14 @@ export function inspectorWorkspaceReducer(
         action.targetPaneId,
         action.targetIndex,
       );
-    case "tab/move-to-new-column":
+    case "tab/split":
       if (state.sessions[state.tabs[action.tabId]?.sessionId]?.closeRequest) return state;
-      return moveTabToNewColumn(state, action.tabId);
+      return moveTabToSplit(
+        state,
+        action.tabId,
+        action.targetPaneId,
+        action.direction,
+      );
     case "tab/close": {
       const tab = state.tabs[action.tabId];
       if (!tab) return state;
@@ -741,10 +746,6 @@ function openSession(
     (paneId) => paneId !== originPaneId,
   );
   if (otherPaneId) return appendTabToPane(withSession, otherPaneId, page.id);
-  if (getLeafPaneIds(state.layout).length >= MAX_VISIBLE_PANES) {
-    return appendTabToPane(withSession, originPaneId, page.id);
-  }
-
   const newPaneId = `pane-${state.nextPaneOrdinal}`;
   const splitId = `split-${state.nextSplitOrdinal}`;
   return {
@@ -762,7 +763,7 @@ function openSession(
       originPaneId,
       newPaneId,
       splitId,
-      "vertical",
+      "right",
       50,
     ),
     activePaneId: newPaneId,
@@ -935,15 +936,18 @@ function fileTabForSession(
   ) ?? null;
 }
 
-function moveTabToNewColumn(
+function moveTabToSplit(
   state: InspectorWorkspaceState,
   tabId: string,
+  targetPaneId: PaneId,
+  direction: WorkspaceSplitDirection,
 ): InspectorWorkspaceState {
   const sourcePaneId = findTabPaneId(state, tabId);
   if (
     !sourcePaneId
-    || (state.panes[sourcePaneId]?.tabIds.length ?? 0) <= 1
-    || getLeafPaneIds(state.layout).length >= MAX_VISIBLE_PANES
+    || !state.panes[targetPaneId]
+    || (sourcePaneId === targetPaneId
+      && (state.panes[sourcePaneId]?.tabIds.length ?? 0) <= 1)
   ) return state;
   const newPaneId = `pane-${state.nextPaneOrdinal}`;
   const splitId = `split-${state.nextSplitOrdinal}`;
@@ -959,10 +963,10 @@ function moveTabToNewColumn(
     },
     layout: splitPaneNode(
       state.layout,
-      sourcePaneId,
+      targetPaneId,
       newPaneId,
       splitId,
-      "vertical",
+      direction,
       50,
     ),
     nextPaneOrdinal: state.nextPaneOrdinal + 1,
