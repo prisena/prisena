@@ -148,6 +148,9 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("Running query…");
     expect(markup).toContain(">guarded<");
     expect(markup).toContain("Browser mock");
+    expect(markup).toContain('class="structure-entrypoints__icon"');
+    expect(markup).toContain("codicon-symbol-structure");
+    expect(markup).toContain("codicon-table");
   });
 
   test("gives a Paimon table row its own activation and disclosure controls", () => {
@@ -249,7 +252,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup.match(/role="tablist"/g)).toHaveLength(2);
     expect(markup.match(/role="tabpanel"/g)).toHaveLength(3);
     expect(markup).toContain('aria-label="File and Run tabs in workspace column 1"');
-    expect(markup).toContain('aria-label="Show all tabs"');
+    expect(markup).toContain('aria-label="More Editor actions"');
     expect(markup).toContain('aria-haspopup="menu"');
     expect(markup.match(/aria-keyshortcuts="[^"]*Alt\+Shift\+ArrowLeft[^"]*"/g)).toHaveLength(2);
     expect(markup).not.toContain("PINNED");

@@ -66,6 +66,7 @@ describe("active Run context", () => {
       kind: "fileLatest",
       sessionId: "session-1",
       tabId: "file-tab",
+      sourceName: "demo.parquet",
       query: latest,
     });
   });
@@ -85,6 +86,7 @@ describe("active Run context", () => {
       kind: "runSnapshot",
       sessionId: "session-1",
       tabId: "run-tab",
+      sourceName: "demo.parquet",
       query: oldRun,
     });
   });

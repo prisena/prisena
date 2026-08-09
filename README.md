@@ -90,6 +90,18 @@ source/evidence owner. Its neutral 1px central Editor border is a deliberate
 Prisena adaptation of the pinned Modern UI geometry, not an accent or claim of
 pixel identity with VS Code.
 
+The current Panel adapter follows the pinned Code-OSS 1.132 title grammar: one
+32px row contains Evidence/Results tabs, active actions, movement,
+Maximize/Restore, and Close. Bottom Tool content does not repeat the selected
+Tab as a second header. Explorer and Outline icons come from typed resource and
+address kinds with theme-adaptive category tones; Results names the File/Run
+source it projects. The Pane toolbar keeps one visible split/move action and
+places **Open Latest to Right** in its overflow. These Browser Mock refinements
+are implemented and pass the required-size light/dark gate; native WKWebView
+reacceptance remains pending. The exact upstream seams and licensing boundary
+are recorded in the
+[Code-OSS 1.132 Panel/tab/icon research](docs/research/code-oss-1.132-panel-tabs-and-tree-icons.md).
+
 ### Session Workspace
 
 [ADR-0010](docs/decisions/0010-revision-bound-inspection-sessions.md) replaces

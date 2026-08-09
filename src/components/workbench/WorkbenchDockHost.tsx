@@ -19,6 +19,7 @@ import {
   DropdownMenu,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
 } from "../overlays/DropdownMenu";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
 
@@ -123,7 +124,7 @@ export function WorkbenchDockHost({
   const position = projection.panelPosition;
   const panelIsColumn = position !== "bottom";
   const panelSize = panel.visible ? `${panel.effectiveSize}px` : "0px";
-  const panelTrack = panel.visible ? "6px" : "0px";
+  const panelTrack = panel.visible && !projection.panelMaximized ? "6px" : "0px";
 
   const panelRegion = panel.visible && (
     <DockRegion
@@ -140,7 +141,7 @@ export function WorkbenchDockHost({
         setPanelDragTarget,
         (next) => onTransition({ type: "panel.move", position: next }),
       )}
-      onBeginDrag={(view, event) => beginToolViewPointerDrag(
+      onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
         event,
         view,
         setDraggedView,
@@ -151,10 +152,11 @@ export function WorkbenchDockHost({
           toRegion: destination.region,
           toIndex: destination.index,
         }),
+        allowInteractiveTarget,
       )}
     />
   );
-  const panelSash = panel.visible && (
+  const panelSash = panel.visible && !projection.panelMaximized && (
     <DockResizeHandle
       region="bottomPanel"
       panelPosition={position}
@@ -166,7 +168,7 @@ export function WorkbenchDockHost({
 
   return (
     <main
-      className={`workspace-shell is-panel-${position} ${draggedView ? "is-dragging-tool-view" : ""} ${panelDragTarget ? "is-moving-panel" : ""}`}
+      className={`workspace-shell is-panel-${position} ${projection.panelMaximized ? "is-panel-maximized" : ""} ${draggedView ? "is-dragging-tool-view" : ""} ${panelDragTarget ? "is-moving-panel" : ""}`}
       style={{
         "--dock-primary-size": `${primary.visible ? primary.effectiveSize : 0}px`,
         "--dock-primary-track": primary.visible ? "6px" : "0px",
@@ -189,7 +191,7 @@ export function WorkbenchDockHost({
           renderView={renderView}
           renderViewActions={renderViewActions}
           onTransition={onTransition}
-          onBeginDrag={(view, event) => beginToolViewPointerDrag(
+          onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
             event,
             view,
             setDraggedView,
@@ -200,6 +202,7 @@ export function WorkbenchDockHost({
               toRegion: destination.region,
               toIndex: destination.index,
             }),
+            allowInteractiveTarget,
           )}
         />
       )}
@@ -239,7 +242,7 @@ export function WorkbenchDockHost({
           renderView={renderView}
           renderViewActions={renderViewActions}
           onTransition={onTransition}
-          onBeginDrag={(view, event) => beginToolViewPointerDrag(
+          onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
             event,
             view,
             setDraggedView,
@@ -250,6 +253,7 @@ export function WorkbenchDockHost({
               toRegion: destination.region,
               toIndex: destination.index,
             }),
+            allowInteractiveTarget,
           )}
         />
       )}
@@ -298,7 +302,11 @@ function DockRegion({
   renderView(view: WorkbenchViewId): ReactNode;
   renderViewActions?(view: WorkbenchViewId): ReactNode;
   onTransition(transition: WorkbenchLayoutTransition): void;
-  onBeginDrag(view: WorkbenchViewId, event: ReactPointerEvent<HTMLElement>): void;
+  onBeginDrag(
+    view: WorkbenchViewId,
+    event: ReactPointerEvent<HTMLElement>,
+    allowInteractiveTarget?: boolean,
+  ): void;
   onBeginPanelDrag?(event: ReactPointerEvent<HTMLElement>): void;
 }) {
   const { t } = useI18n();
@@ -341,6 +349,8 @@ function DockRegion({
               tabIndex={activeView === view ? 0 : -1}
               className={activeView === view ? "is-active" : ""}
               data-workbench-dock-tab-view={view}
+              title={t("shell.moveView", { view: t(VIEW_META[view].title) })}
+              onPointerDown={(event) => onBeginDrag(view, event, true)}
               onClick={() => onTransition({ type: "view.reveal", view })}
               onKeyDown={(event) => {
                 const last = visibleViews.length - 1;
@@ -371,6 +381,17 @@ function DockRegion({
             <span className="workbench-dock-drop-position" aria-hidden="true" />
           )}
           <div className="workbench-dock-tabs__actions" role="presentation">
+            {activeView && renderViewActions?.(activeView)}
+            {activeView && (
+              <ViewMoveMenu
+                view={activeView}
+                region={region}
+                orderIndex={visibleViews.indexOf(activeView)}
+                orderLength={visibleViews.length}
+                onTransition={onTransition}
+                triggerIcon="move"
+              />
+            )}
             <DropdownMenu
               label={t("shell.movePanel")}
               contentClassName="workbench-tool-view-menu"
@@ -399,6 +420,29 @@ function DockRegion({
                 </DropdownMenuItem>
               ))}
             </DropdownMenu>
+            <button
+              type="button"
+              aria-label={t(projection.panelMaximized
+                ? "shell.restorePanel"
+                : "shell.maximizePanel")}
+              title={t(projection.panelMaximized
+                ? "shell.restorePanel"
+                : "shell.maximizePanel")}
+              onClick={() => onTransition({ type: "panel.toggleMaximized" })}
+            >
+              <WorkbenchIcon name={projection.panelMaximized ? "restore" : "maximize"} />
+            </button>
+            <button
+              type="button"
+              aria-label={t("shell.closePanel")}
+              title={t("shell.closePanel")}
+              onClick={() => onTransition({
+                type: "region.toggle",
+                region: "bottomPanel",
+              })}
+            >
+              <WorkbenchIcon name="close" />
+            </button>
           </div>
         </div>
       )}
@@ -465,35 +509,46 @@ function DockViewFrame({
   const { t } = useI18n();
   const meta = VIEW_META[view];
   const bodyId = `workbench-tool-view-${view}`;
+  if (region === "bottomPanel") {
+    return (
+      <article
+        className={`workbench-tool-view is-${view} is-panel-view`}
+        hidden={hidden}
+        id={dockPanelId(region, view)}
+        role="tabpanel"
+        aria-labelledby={dockTabId(region, view)}
+        data-workbench-tool-view={view}
+      >
+        <div id={bodyId} className="workbench-tool-view__body">
+          {children}
+        </div>
+      </article>
+    );
+  }
   return (
     <article
       className={`workbench-tool-view is-${view} ${collapsed ? "is-collapsed" : ""}`}
       hidden={hidden}
-      id={region === "bottomPanel" ? dockPanelId(region, view) : undefined}
-      role={region === "bottomPanel" ? "tabpanel" : undefined}
-      aria-labelledby={region === "bottomPanel" ? dockTabId(region, view) : undefined}
       data-workbench-tool-view={view}
     >
       <header
         title={t("shell.moveView", { view: t(meta.title) })}
         onPointerDown={(event) => onBeginDrag(view, event)}
       >
-        {region !== "bottomPanel" && (
-          <button
-            type="button"
-            className="workbench-tool-view__collapse"
-            aria-controls={bodyId}
-            aria-expanded={!collapsed}
-            aria-label={t(collapsed ? "shell.expandView" : "shell.collapseView", {
-              view: t(meta.title),
-            })}
-            onClick={() => onTransition({ type: "view.toggleCollapsed", view })}
-          >
-            <span className={!collapsed ? "is-expanded" : ""}>
-              <WorkbenchIcon name="chevron" />
-            </span>
-          </button>
-        )}
+        <button
+          type="button"
+          className="workbench-tool-view__collapse"
+          aria-controls={bodyId}
+          aria-expanded={!collapsed}
+          aria-label={t(collapsed ? "shell.expandView" : "shell.collapseView", {
+            view: t(meta.title),
+          })}
+          onClick={() => onTransition({ type: "view.toggleCollapsed", view })}
+        >
+          <span className={!collapsed ? "is-expanded" : ""}>
+            <WorkbenchIcon name="chevron" />
+          </span>
+        </button>
         <strong>
           <WorkbenchIcon name={meta.icon} />
           <span>{t(meta.title)}</span>
@@ -501,74 +556,101 @@ function DockViewFrame({
         <small>{t(meta.hint)}</small>
         <div className="workbench-tool-view__actions">
           {actions}
-          <DropdownMenu
-            label={t("shell.moveView", { view: t(meta.title) })}
-            contentClassName="workbench-tool-view-menu"
-            trigger={(
-              <button
-                type="button"
-                aria-label={t("shell.moveView", { view: t(meta.title) })}
-                title={t("shell.moveView", { view: t(meta.title) })}
-              >
-                <WorkbenchIcon name="more" />
-              </button>
-            )}
-          >
-            <DropdownMenuLabel>{t("shell.moveView", { view: t(meta.title) })}</DropdownMenuLabel>
-            <DropdownMenuItem
-              disabled={orderIndex === 0}
-              onSelect={() => onTransition({
-                type: "view.reorder",
-                view,
-                toIndex: orderIndex - 1,
-              })}
-            >
-              <span className="workbench-tool-view-menu__direction is-up">
-                <WorkbenchIcon name="chevron" />
-              </span>
-              <span>{t("shell.moveViewEarlier", { view: t(meta.title) })}</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={orderIndex >= orderLength - 1}
-              onSelect={() => onTransition({
-                type: "view.reorder",
-                view,
-                toIndex: orderIndex + 1,
-              })}
-            >
-              <span className="workbench-tool-view-menu__direction is-down">
-                <WorkbenchIcon name="chevron" />
-              </span>
-              <span>{t("shell.moveViewLater", { view: t(meta.title) })}</span>
-            </DropdownMenuItem>
-            {REGION_ORDER.map((target) => (
-              <DropdownMenuItem
-                key={target}
-                disabled={target === region}
-                onSelect={() => onTransition({
-                  type: "view.move",
-                  view,
-                  toRegion: target,
-                })}
-              >
-                <WorkbenchIcon name={regionIcon(target)} />
-                <span>{t("shell.moveViewTo", {
-                  view: t(meta.title),
-                  region: t(REGION_META[target].label),
-                })}</span>
-              </DropdownMenuItem>
-            ))}
-            <DropdownMenuItem onSelect={() => onTransition({ type: "reset" })}>
-              <WorkbenchIcon name="refresh" />
-              <span>{t("shell.resetToolLayout")}</span>
-            </DropdownMenuItem>
-          </DropdownMenu>
+          <ViewMoveMenu
+            view={view}
+            region={region}
+            orderIndex={orderIndex}
+            orderLength={orderLength}
+            onTransition={onTransition}
+          />
         </div>
       </header>
       <div id={bodyId} className="workbench-tool-view__body" hidden={collapsed}>
         {children}
       </div>
     </article>
+  );
+}
+
+function ViewMoveMenu({
+  view,
+  region,
+  orderIndex,
+  orderLength,
+  onTransition,
+  triggerIcon = "more",
+}: {
+  view: WorkbenchViewId;
+  region: WorkbenchRegionId;
+  orderIndex: number;
+  orderLength: number;
+  onTransition(transition: WorkbenchLayoutTransition): void;
+  triggerIcon?: WorkbenchIconName;
+}) {
+  const { t } = useI18n();
+  const meta = VIEW_META[view];
+  const label = t("shell.moveView", { view: t(meta.title) });
+  return (
+    <DropdownMenu
+      label={label}
+      contentClassName="workbench-tool-view-menu"
+      trigger={(
+        <button type="button" aria-label={label} title={label}>
+          <WorkbenchIcon name={triggerIcon} />
+        </button>
+      )}
+    >
+      <DropdownMenuLabel>{label}</DropdownMenuLabel>
+      <DropdownMenuItem
+        disabled={orderIndex === 0}
+        onSelect={() => onTransition({
+          type: "view.reorder",
+          view,
+          toIndex: orderIndex - 1,
+        })}
+      >
+        <span className="workbench-tool-view-menu__direction is-up">
+          <WorkbenchIcon name="chevron" />
+        </span>
+        <span>{t("shell.moveViewEarlier", { view: t(meta.title) })}</span>
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        disabled={orderIndex >= orderLength - 1}
+        onSelect={() => onTransition({
+          type: "view.reorder",
+          view,
+          toIndex: orderIndex + 1,
+        })}
+      >
+        <span className="workbench-tool-view-menu__direction is-down">
+          <WorkbenchIcon name="chevron" />
+        </span>
+        <span>{t("shell.moveViewLater", { view: t(meta.title) })}</span>
+      </DropdownMenuItem>
+      <DropdownMenuSeparator className="workbench-tool-view-menu__separator" />
+      {REGION_ORDER.map((target) => (
+        <DropdownMenuItem
+          key={target}
+          disabled={target === region}
+          onSelect={() => onTransition({
+            type: "view.move",
+            view,
+            toRegion: target,
+          })}
+        >
+          <WorkbenchIcon name={regionIcon(target)} />
+          <span>{t("shell.moveViewTo", {
+            view: t(meta.title),
+            region: t(REGION_META[target].label),
+          })}</span>
+        </DropdownMenuItem>
+      ))}
+      <DropdownMenuSeparator className="workbench-tool-view-menu__separator" />
+      <DropdownMenuItem onSelect={() => onTransition({ type: "reset" })}>
+        <WorkbenchIcon name="refresh" />
+        <span>{t("shell.resetToolLayout")}</span>
+      </DropdownMenuItem>
+    </DropdownMenu>
   );
 }
 
@@ -764,9 +846,13 @@ function beginToolViewPointerDrag(
   setDraggedView: (view: WorkbenchViewId | null) => void,
   setDropPlacement: (placement: ToolViewDropPlacement | null) => void,
   move: (placement: ToolViewDropPlacement) => void,
+  allowInteractiveTarget = false,
 ) {
-  if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
-  event.preventDefault();
+  if (
+    event.button !== 0
+    || (!allowInteractiveTarget && (event.target as HTMLElement).closest("button"))
+  ) return;
+  if (!allowInteractiveTarget) event.preventDefault();
   const pointerId = event.pointerId;
   const captureTarget = event.currentTarget;
   captureTarget.setPointerCapture?.(pointerId);

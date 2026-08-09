@@ -631,10 +631,10 @@ historical evidence for its baseline.
 | Gate | Result | Evidence required |
 | --- | --- | --- |
 | Owner feedback | Passed — six production-route comments accepted 2026-08-09 | ADR-0036 |
-| Working-tree implementation | Present — 2026-08-09 | Active Results union, completion reveal, named Grid slots, Explorer toggle, indexed Dock moves, Modern UI Tab/Tool header adapters |
-| Focused automated/build | Passed — 2026-08-09 | `bun test tests`: 306 passed, 0 failed, 1,574 expectations across 36 files; `bun run build` passed with only the existing chunk-size warning |
-| Browser Mock spot reacceptance | Passed (not native) — 1280×720 light, 2026-08-09 | Primary hide preserved an 858px Editor and Secondary; Activity restored Primary; preview completion selected Results; no Editor duplicate; Results moved Bottom → Secondary → Bottom |
-| Required-size light/dark matrix | Pending final recheck | 1440×920 and 1080×700, light/dark, no page overflow |
+| Working-tree implementation | Present — 2026-08-09 | Active Results union, completion reveal, named Grid slots, Explorer toggle, indexed Dock moves, one-row Modern UI Panel title, transient Panel maximize/restore, typed Explorer/Outline icons, and Tab/Tool header adapters |
+| Full automated/build reacceptance | Passed — 2026-08-09 | `bun test tests`: 330 passed, 0 failed, 1,666 expectations across 37 files; `bun run build` passed with only the existing chunk-size warning; `git diff --check` passed |
+| Browser Mock interaction reacceptance | Passed (not native) — 2026-08-09 | Activity and title toggles stayed Region-local; Results moved Bottom → Secondary by direct pointer drag and returned through reset; Panel maximize/restore preserved its size; close/reveal retained Tool placement; Results displayed typed source/Run provenance; no console warning or error |
+| Required-size light/dark matrix | Passed (not native) — 2026-08-09 | 1440×920 and 1080×700, light and dark: 32px single-row Panel title, 520px-or-wider Editor at the narrow gate, no page overflow, and theme-safe Tool/Editor/semantic icon colors |
 | Native acceptance | Pending | Real WKWebView/macOS preview/query, pointer Dock, Region toggle/resize, title drag, and source/Session matrix |
 
 ### ADR-0036 delta checklist
@@ -652,11 +652,20 @@ historical evidence for its baseline.
 - [x] Verify the pinned Modern UI values: 32px Tab strip, 24px/4px pills,
   13px/600 Tab labels, 28px Tool headers, 12px/600 Tool titles, hidden auxiliary
   header hint, and neutral theme-derived active/hover fills.
-- [ ] Repeat at 1440×920 and 1080×700 in light and dark, checking overflow,
-  focus, Tool movement, preview paging, and application warnings/errors.
+- [x] Render the Bottom Panel as one 32px title row with Tool tabs, active-View
+  actions, Move Panel, Maximize/Restore, and Close; suppress the repeated inner
+  Evidence/Results Tool header without suppressing content provenance.
+- [x] Keep one visible Editor split/move affordance and place **Open Latest to
+  Right** in the Editor overflow rather than beside the group action.
+- [x] Map Explorer resources and Outline addresses to typed icons and
+  theme-adaptive semantic tones; use indentation/disclosure, not hue, to encode
+  tree depth.
+- [x] Repeat at 1440×920 and 1080×700 in light and dark, checking overflow,
+  focus, Tool movement, Panel maximize/restore/close, result provenance, and
+  application warnings/errors.
 - [ ] Repeat the same paths in the real WKWebView and prove Tool movement and
   preview rendering trigger no extra native read, query, Session close, or Run
   mutation.
 
-Only dated evidence may change the two pending rows. Browser Mock evidence
-cannot satisfy the native row.
+Only dated native evidence may change the remaining pending row. Browser Mock
+evidence cannot satisfy the native row.

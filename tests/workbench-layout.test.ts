@@ -43,6 +43,58 @@ describe("Workbench Layout", () => {
       collapsedViews: [],
       panelPosition: "bottom",
       panelCrossSize: 320,
+      panelMaximized: false,
+    });
+  });
+
+  test("maximizes the Panel without rewriting its remembered size", () => {
+    const initial = createWorkbenchLayout();
+    const maximized = expectOk(transitionWorkbenchLayout(initial, {
+      type: "panel.toggleMaximized",
+    }));
+    expect(maximized).toMatchObject({
+      panelMaximized: true,
+      regions: { bottomPanel: { requestedSize: 220, visible: true } },
+    });
+    expect(projectWorkbenchLayout(maximized, { width: 1440, height: 920 }))
+      .toMatchObject({
+        ok: true,
+        projection: {
+          panelMaximized: true,
+          editor: { height: 0 },
+          regions: { bottomPanel: { effectiveSize: 861, visible: true } },
+        },
+      });
+    expect(transitionWorkbenchLayout(maximized, {
+      type: "panel.toggleMaximized",
+    })).toEqual({ ok: true, state: initial });
+  });
+
+  test("maximizes a side Panel across the Editor and close restores normal mode", () => {
+    const right = expectOk(transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "panel.move",
+      position: "right",
+    }));
+    const maximized = expectOk(transitionWorkbenchLayout(right, {
+      type: "panel.toggleMaximized",
+    }));
+    expect(projectWorkbenchLayout(maximized, { width: 1440, height: 920 }))
+      .toMatchObject({
+        ok: true,
+        projection: {
+          panelPosition: "right",
+          panelMaximized: true,
+          editor: { width: 0 },
+          regions: { bottomPanel: { visible: true } },
+        },
+      });
+    const closed = expectOk(transitionWorkbenchLayout(maximized, {
+      type: "region.toggle",
+      region: "bottomPanel",
+    }));
+    expect(closed).toMatchObject({
+      panelMaximized: false,
+      regions: { bottomPanel: { visible: false, requestedSize: 320 } },
     });
   });
 

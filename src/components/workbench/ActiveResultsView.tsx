@@ -29,13 +29,15 @@ export function ActiveResultsView() {
     if (!session || session.tab.kind !== "file") return null;
     return (
       <div className="active-results-view is-preview" aria-label={t("results.ariaLabel")}>
-        <ParquetInlinePreview
-          state={context.preview}
-          scope={context.preview.scope}
-          actions={session.actions}
-          height="fill"
-          showRowGroupColumn={context.showRowGroupColumn}
-        />
+        <div className="active-results-view__frame is-preview">
+          <ParquetInlinePreview
+            state={context.preview}
+            scope={context.preview.scope}
+            actions={session.actions}
+            height="fill"
+            showRowGroupColumn={context.showRowGroupColumn}
+          />
+        </div>
       </div>
     );
   }
@@ -44,26 +46,33 @@ export function ActiveResultsView() {
   const scrollKey = `tool:queryResults:${context.sessionId}:${query.runId}`;
   return (
     <div className="active-results-view" aria-label={t("results.ariaLabel")}>
-      <header>
-        <div>
-          <strong>{t(context.kind === "runSnapshot"
-            ? "evidence.runSnapshot"
-            : "evidence.latestRun")}</strong>
-          <span>{t("results.captureSummary", {
-            captured: formats.number(query.rows.length),
-            total: formats.number(query.totalRows),
-          })}</span>
+      <div className="active-results-view__frame">
+        <header>
+          <div>
+            <strong>{t(context.kind === "runSnapshot"
+              ? "evidence.runSnapshot"
+              : "evidence.latestRun")}</strong>
+            <span>{t(context.kind === "runSnapshot"
+              ? "results.runSnapshotSource"
+              : "results.fileLatestSource", {
+              source: context.sourceName,
+              runId: query.runId,
+            })} · {t("results.captureSummary", {
+                captured: formats.number(query.rows.length),
+                total: formats.number(query.totalRows),
+              })}</span>
+          </div>
+          <Tag tone="accent">{t("results.boundedPreview")}</Tag>
+        </header>
+        <div className="active-results-view__grid">
+          <ResultGrid
+            key={`${context.tabId}:${query.runId}`}
+            query={query}
+            height="fill"
+            scrollTop={scrollMemory.read(scrollKey)}
+            onScrollTopChange={(scrollTop) => scrollMemory.write(scrollKey, scrollTop)}
+          />
         </div>
-        <Tag tone="accent">{t("results.boundedPreview")}</Tag>
-      </header>
-      <div className="active-results-view__grid">
-        <ResultGrid
-          key={`${context.tabId}:${query.runId}`}
-          query={query}
-          height="fill"
-          scrollTop={scrollMemory.read(scrollKey)}
-          onScrollTopChange={(scrollTop) => scrollMemory.write(scrollKey, scrollTop)}
-        />
       </div>
     </div>
   );

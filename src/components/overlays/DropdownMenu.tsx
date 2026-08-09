@@ -69,3 +69,11 @@ export function DropdownMenuItem({
     </DropdownMenuPrimitive.Item>
   );
 }
+
+export function DropdownMenuSeparator({
+  className,
+}: {
+  className?: string;
+}) {
+  return <DropdownMenuPrimitive.Separator className={className} />;
+}

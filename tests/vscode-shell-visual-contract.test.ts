@@ -64,6 +64,25 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toContain(".panel--data { border-color: var(--semantic-data-border)");
   });
 
+  test("frames Results data and presents structural destinations as controls", () => {
+    expect(styles).toMatch(
+      /\.active-results-view__frame \{[^}]*border: 1px solid var\(--border-strong\)[^}]*border-radius: var\(--radius-inner\)/,
+    );
+    expect(styles).toMatch(
+      /\.structure-entrypoints__grid > button \{[^}]*min-height: 52px[^}]*border: 1px solid var\(--border-strong\)[^}]*border-radius: var\(--radius-inner\)/,
+    );
+    expect(styles).toContain(".structure-entrypoints__icon > .workbench-icon");
+  });
+
+  test("assigns horizontal and vertical VirtualTable scrolling to one owner each", () => {
+    expect(styles).toMatch(
+      /\.virtual-table__horizontal \{[^}]*overflow-x: auto;[^}]*overflow-y: hidden/,
+    );
+    expect(styles).toMatch(
+      /\.virtual-table__viewport \{[^}]*overflow-x: hidden;[^}]*overflow-y: auto/,
+    );
+  });
+
   test("keeps visible stylesheet text at or above the accepted floor", () => {
     const literalSizes = [
       ...styles.matchAll(/(?:font-size:\s*|font:\s*[^;]*?\s)(\d+(?:\.\d+)?)px/g),

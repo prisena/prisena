@@ -324,8 +324,8 @@ work and must preserve the durable File-or-Run Tab identity selected here:
 | Structure Inspection / Query Analysis separation from ADR-0011 | Accepted, not yet implemented |
 | Independent multi-source Query Context and Current Run semantics | Accepted, not yet implemented; visible Tab shape undecided |
 | One shared movable active-Tab Outline | Implemented and Browser Mock accepted: follows the globally active Pane/Tab, exposes a complete bounded/lazy/default-collapsed address tree, and owns no Route or evidence; native acceptance pending |
-| Movable Tool Dock Layout from ADR-0034/ADR-0035 | Implemented with local region toggles, explicit empty regions, Explorer-only Activity Bar, and four fixed Views; automated/Browser gates pass and native reacceptance remains pending |
-| Active-context Results Tool | ADR-0036 implemented with Browser Mock spot acceptance: File Tab uses its current-data preview when present and otherwise Latest successful Run, Run Tab uses its immutable snapshot, and the typed Results Route bridges to the Tool; required-size light/dark and native acceptance pending |
+| Movable Tool Dock Layout from ADR-0034/ADR-0035 | Implemented with local region toggles, explicit empty regions, Explorer-only Activity Bar, four fixed Views, one-row Panel tabs/actions, transient Panel maximize/restore, and close-without-replacement; automated/Browser gates pass and native reacceptance remains pending |
+| Active-context Results Tool | ADR-0036 implemented with required-size light/dark Browser acceptance: File Tab uses its current-data preview when present and otherwise Latest successful Run, Run Tab uses its immutable snapshot, typed provenance names that source, and the Results Route bridges to the Tool; native acceptance pending |
 | Local Workspace Roots and Workspace Explorer from ADR-0014 | Implemented discovery slice over current Tabs |
 | Open Sessions with tabless Structure Inspection Panes from ADR-0012 | Superseded before implementation |
 

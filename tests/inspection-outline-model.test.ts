@@ -23,6 +23,7 @@ import {
   InspectionSessionOutline,
   activateInspectionOutlineRow,
   activateInspectionOutlineRowFromKey,
+  inspectionOutlineRowVisual,
   loadInspectionOutlineRow,
 } from "../src/components/InspectionSessionOutline";
 import { I18nProvider } from "../src/i18n";
@@ -209,6 +210,31 @@ describe("full Inspection Outline projection", () => {
     const rows = projectInspectionOutline(session(), labels, new Set());
     expect(rows.map((row) => row.id)).toEqual(["file", "query"]);
     expect(rows[0]).toMatchObject({ expandable: true, expanded: false });
+  });
+
+  test("maps typed structural kinds to stable icons instead of coloring by depth", () => {
+    const parquet = session();
+    const rows = projectInspectionOutline(
+      parquet,
+      labels,
+      new Set(["file", "row-groups"]),
+    );
+    expect(inspectionOutlineRowVisual(
+      parquet,
+      rows.find((row) => row.id === "file")!,
+    )).toEqual({ icon: "parquet", tone: "file" });
+    expect(inspectionOutlineRowVisual(
+      parquet,
+      rows.find((row) => row.id === "schema")!,
+    )).toEqual({ icon: "schema", tone: "schema" });
+    expect(inspectionOutlineRowVisual(
+      parquet,
+      rows.find((row) => row.id === "row-group:0")!,
+    )).toEqual({ icon: "rowGroup", tone: "row-group" });
+    expect(inspectionOutlineRowVisual(
+      parquet,
+      rows.find((row) => row.id === "query")!,
+    )).toEqual({ icon: "query", tone: "query" });
   });
 
   test("makes all 320 Row Group addresses reachable instead of only the current chain", () => {

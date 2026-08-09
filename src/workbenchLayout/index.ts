@@ -33,6 +33,8 @@ export interface WorkbenchLayoutState {
    * reinterpreting a width as a height.
    */
   readonly panelCrossSize: number;
+  /** Whether the Panel temporarily replaces the Editor along its dock axis. */
+  readonly panelMaximized: boolean;
 }
 
 export type WorkbenchLayoutTransition =
@@ -60,6 +62,7 @@ export type WorkbenchLayoutTransition =
       readonly type: "panel.move";
       readonly position: WorkbenchPanelPosition;
     }
+  | { readonly type: "panel.toggleMaximized" }
   | { readonly type: "reset" };
 
 export interface InvalidWorkbenchLayoutStateError {
@@ -112,6 +115,7 @@ export interface ProjectedWorkbenchRegion {
 export interface WorkbenchLayoutProjection {
   readonly viewport: WorkbenchViewport;
   readonly panelPosition: WorkbenchPanelPosition;
+  readonly panelMaximized: boolean;
   readonly editor: {
     readonly width: number;
     readonly height: number;
@@ -168,6 +172,7 @@ export function createWorkbenchLayout(): WorkbenchLayoutState {
     collapsedViews: [],
     panelPosition: "bottom",
     panelCrossSize: 320,
+    panelMaximized: false,
   };
 }
 
@@ -181,10 +186,27 @@ export function transitionWorkbenchLayout(
   if (stateError !== null) return { ok: false, error: stateError };
 
   if (transition.type === "region.toggle") {
-    return success(updateRegion(state, transition.region, (region) => ({
+    const next = updateRegion(state, transition.region, (region) => ({
       ...region,
       visible: !region.visible,
-    })));
+    }));
+    return success(
+      transition.region === "bottomPanel"
+      && state.regions.bottomPanel.visible
+        ? { ...next, panelMaximized: false }
+        : next,
+    );
+  }
+
+  if (transition.type === "panel.toggleMaximized") {
+    if (!state.regions.bottomPanel.visible) {
+      return success(updateRegion(
+        { ...state, panelMaximized: true },
+        "bottomPanel",
+        (region) => ({ ...region, visible: true }),
+      ));
+    }
+    return success({ ...state, panelMaximized: !state.panelMaximized });
   }
 
   if (transition.type === "panel.move") {
@@ -404,10 +426,23 @@ export function projectWorkbenchLayout(
   }
 
   const panelIsColumn = state.panelPosition !== "bottom";
-  const sideProjection = projectSideRegions(state, viewport.width);
-  const panelProjection = panelIsColumn
-    ? { size: sideProjection.sizes.bottomPanel, suppressed: [] as const }
-    : projectBottomPanel(state, viewport.height);
+  const projectionState = state.panelMaximized && panelIsColumn
+    ? updateRegion(state, "bottomPanel", (region) => ({
+        ...region,
+        visible: false,
+      }))
+    : state;
+  const sideProjection = projectSideRegions(projectionState, viewport.width);
+  const panelProjection = state.panelMaximized
+    ? {
+        size: panelIsColumn
+          ? maximizedSidePanelSize(state, viewport.width, sideProjection)
+          : viewport.height - VERTICAL_CHROME,
+        suppressed: [] as const,
+      }
+    : panelIsColumn
+      ? { size: sideProjection.sizes.bottomPanel, suppressed: [] as const }
+      : projectBottomPanel(state, viewport.height);
   const effectiveSizes: Record<WorkbenchRegionId, number> = {
     primarySidebar: sideProjection.sizes.primarySidebar,
     secondarySidebar: sideProjection.sizes.secondarySidebar,
@@ -424,7 +459,9 @@ export function projectWorkbenchLayout(
     (region) => state.regions[region].visible
       && !suppressed.includes(region),
   ).length;
-  const editorWidth = viewport.width
+  const editorWidth = state.panelMaximized && panelIsColumn
+    ? 0
+    : viewport.width
     - HORIZONTAL_CHROME
     - visibleColumnCount * REGION_GAP
     - effectiveSizes.primarySidebar
@@ -432,7 +469,9 @@ export function projectWorkbenchLayout(
     - (panelIsColumn ? effectiveSizes.bottomPanel : 0);
   const panelVisible = state.regions.bottomPanel.visible
     && !suppressed.includes("bottomPanel");
-  const editorHeight = viewport.height
+  const editorHeight = state.panelMaximized && !panelIsColumn
+    ? 0
+    : viewport.height
     - VERTICAL_CHROME
     - (panelVisible && !panelIsColumn ? REGION_GAP : 0)
     - (panelIsColumn ? 0 : effectiveSizes.bottomPanel);
@@ -461,6 +500,7 @@ export function projectWorkbenchLayout(
     projection: {
       viewport,
       panelPosition: state.panelPosition,
+      panelMaximized: state.panelMaximized,
       editor: {
         width: editorWidth,
         height: editorHeight,
@@ -591,6 +631,25 @@ function projectBottomPanel(
   return { size: Math.min(panel.requestedSize, available), suppressed: [] };
 }
 
+function maximizedSidePanelSize(
+  state: WorkbenchLayoutState,
+  viewportWidth: number,
+  sideProjection: ReturnType<typeof projectSideRegions>,
+): number {
+  const visibleSidebars = SIDEBAR_IDS.filter(
+    (region) => state.regions[region].visible
+      && !sideProjection.suppressed.includes(region),
+  );
+  const sidebarWidth = visibleSidebars.reduce(
+    (total, region) => total + sideProjection.sizes[region],
+    0,
+  );
+  return viewportWidth
+    - HORIZONTAL_CHROME
+    - (visibleSidebars.length + 1) * REGION_GAP
+    - sidebarWidth;
+}
+
 export interface WorkbenchSizeBounds {
   readonly minimum: number;
   readonly maximum: number;
@@ -654,6 +713,9 @@ function validateWorkbenchLayoutState(
 
   if (!isWorkbenchPanelPosition(state.panelPosition)) {
     return invalidState("Panel position must be bottom, left, or right.");
+  }
+  if (typeof state.panelMaximized !== "boolean") {
+    return invalidState("Panel maximized state must be boolean.");
   }
   const crossBounds = panelSizeBounds(
     state.panelPosition === "bottom" ? "right" : "bottom",

@@ -5,12 +5,14 @@ export type ActiveRunContext =
       readonly kind: "fileLatest";
       readonly sessionId: string;
       readonly tabId: string;
+      readonly sourceName: string;
       readonly query: QueryResult;
     }
   | {
       readonly kind: "runSnapshot";
       readonly sessionId: string;
       readonly tabId: string;
+      readonly sourceName: string;
       readonly query: QueryResult;
     };
 
@@ -29,6 +31,7 @@ export function projectActiveRunContext(
       kind: "fileLatest",
       sessionId: session.tab.sessionId,
       tabId: session.tab.tabId,
+      sourceName: session.tab.sourceName,
       query: session.latestRun,
     } : null;
   }
@@ -36,6 +39,7 @@ export function projectActiveRunContext(
     kind: "runSnapshot",
     sessionId: session.tab.sessionId,
     tabId: session.tab.tabId,
+    sourceName: session.tab.sourceName,
     query: session.data.query,
   } : null;
 }

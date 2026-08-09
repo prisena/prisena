@@ -9,7 +9,10 @@ import {
 import { useI18n } from "../i18n";
 import type { InspectionRoute, InspectionSessionBinding } from "../types";
 import { inspectionRouteKey } from "../workbench/inspectionRoute";
-import { WorkbenchIcon } from "./primitives/WorkbenchIcon";
+import {
+  WorkbenchIcon,
+  type WorkbenchIconName,
+} from "./primitives/WorkbenchIcon";
 import {
   inspectionOutlineAncestorIds,
   projectInspectionOutline,
@@ -27,6 +30,102 @@ export interface InspectionSessionOutlineProps {
   onFocusLeave?(): void;
   id?: string;
   className?: string;
+}
+
+type InspectionOutlineTone =
+  | "file"
+  | "schema"
+  | "row-group"
+  | "column-chunk"
+  | "page"
+  | "manifest"
+  | "data-file"
+  | "query"
+  | "run"
+  | "plan"
+  | "results"
+  | "arrow"
+  | "range";
+
+export interface InspectionOutlineVisual {
+  readonly icon: WorkbenchIconName;
+  readonly tone: InspectionOutlineTone;
+}
+
+/**
+ * Adapts typed structure addresses to the pinned Codicon grammar. Colors name
+ * semantic kinds — never nesting depth — matching VS Code's Outline model.
+ */
+export function inspectionOutlineRowVisual(
+  session: InspectionSessionBinding,
+  row: InspectionOutlineRow,
+): InspectionOutlineVisual {
+  if (row.placeholder) return { icon: "range", tone: "range" };
+  if (row.activation?.kind === "manifest") {
+    return { icon: "manifest", tone: "manifest" };
+  }
+  if (row.activation?.kind === "dataFile") {
+    return { icon: "dataFile", tone: "data-file" };
+  }
+  const route = row.route;
+  if (route?.root === "query") return { icon: "query", tone: "query" };
+  if (route?.root === "run") {
+    if (route.page === "plans") return { icon: "plan", tone: "plan" };
+    if (route.page === "results") return { icon: "results", tone: "results" };
+    if (route.page === "arrow") return { icon: "arrow", tone: "arrow" };
+    return { icon: "run", tone: "run" };
+  }
+  if (route?.root === "file") {
+    const target = route.file;
+    if (target.kind === "parquetFile") {
+      return parquetOutlineVisual(target.page.page);
+    }
+    const page = target.page;
+    if (page.page === "snapshot") return { icon: "snapshot", tone: "manifest" };
+    if (page.page === "schema") return { icon: "schema", tone: "schema" };
+    if (page.page === "manifests" || page.page === "manifest") {
+      return { icon: "manifest", tone: "manifest" };
+    }
+    if (page.page === "data-file") {
+      return page.within
+        ? parquetOutlineVisual(page.within.page)
+        : { icon: "dataFile", tone: "data-file" };
+    }
+    return { icon: "paimon", tone: "file" };
+  }
+
+  const id = row.id;
+  if (id.includes("schema") || id.includes("field")) {
+    return { icon: "schema", tone: "schema" };
+  }
+  if (id.includes("manifest")) return { icon: "manifest", tone: "manifest" };
+  if (id.includes("entry") || id.includes("data-file")) {
+    return { icon: "dataFile", tone: "data-file" };
+  }
+  if (id.includes("row-group")) return { icon: "rowGroup", tone: "row-group" };
+  if (id.includes("column")) return { icon: "columnChunk", tone: "column-chunk" };
+  if (id.includes("page")) return { icon: "page", tone: "page" };
+  if (id.includes("range")) return { icon: "range", tone: "range" };
+  return {
+    icon: session.data.targetKind === "paimonTable" ? "paimon" : "parquet",
+    tone: "file",
+  };
+}
+
+function parquetOutlineVisual(
+  page: "overview" | "schema" | "schema-field" | "row-groups" | "row-group" | "column-chunk" | "page",
+): InspectionOutlineVisual {
+  if (page === "schema" || page === "schema-field") {
+    return { icon: "schema", tone: "schema" };
+  }
+  if (page === "row-groups" || page === "row-group") {
+    return { icon: "rowGroup", tone: "row-group" };
+  }
+  if (page === "column-chunk") {
+    return { icon: "columnChunk", tone: "column-chunk" };
+  }
+  if (page === "page") return { icon: "page", tone: "page" };
+  return { icon: "parquet", tone: "file" };
 }
 
 /**
@@ -263,7 +362,9 @@ export function InspectionSessionOutline({
         role="tree"
         aria-label={labels.ariaLabel}
       >
-        {rows.map((row, index) => (
+        {rows.map((row, index) => {
+          const visual = inspectionOutlineRowVisual(session, row);
+          return (
           <div
             key={row.id}
             id={`${treeId}-${row.id}`}
@@ -300,6 +401,12 @@ export function InspectionSessionOutline({
             ) : (
               <span className="inspection-session-outline__spacer" aria-hidden="true" />
             )}
+            <span
+              className={`inspection-session-outline__node-icon is-${visual.tone}`}
+              aria-hidden="true"
+            >
+              <WorkbenchIcon name={visual.icon} />
+            </span>
             {row.route ? (
               <button
                 type="button"
@@ -318,7 +425,8 @@ export function InspectionSessionOutline({
               </span>
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
     </nav>
   );

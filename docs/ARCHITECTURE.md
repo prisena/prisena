@@ -197,6 +197,22 @@ what can be moved without widening who owns layout:
   platform toggle chord (Alt, or Shift on macOS) inverts merge and split, and
   Tool insertion indicators hold their slot through a sticky middle band.
 
+The production adapter keeps Panel chrome in one Code-OSS-shaped 32px title
+row: Tool tabs, active-View actions, View/Panel movement, Maximize/Restore, and
+Close share that row. A Bottom-Panel Tool renderer therefore contributes only
+its content body and does not repeat an Evidence or Results frame header.
+`panelMaximized` is transient Dock presentation state; maximizing hides the
+Editor projection without changing Workspace state and restoring recovers the
+previous requested Panel size. Closing toggles only the Panel Region and keeps
+its Tool placement intact.
+
+Editor action ownership is likewise singular: the Pane toolbar exposes one
+split/move affordance, while **Open Latest to Right** lives in its overflow.
+Explorer and Outline rows select icons from typed resource/address kinds and
+apply theme-adaptive category tones; nesting continues to be expressed by tree
+indentation and disclosure, never by color alone. Results provenance is content
+metadata resolved from the active File/Run binding, not a second Tool title.
+
 `PaneNavigation` keeps typed Route ancestry and validation as the authority for
 the Structural Breadcrumb. Only its presentation adapts the pinned Code-OSS
 1.132 Breadcrumb geometry: compact 22px row, icon/separator ordering,
@@ -261,7 +277,7 @@ to the implementation.
 | Module | Interface | Implementation responsibility |
 | --- | --- | --- |
 | Workspace state | Workspace bindings/actions in `src/types.ts`, `workspaceActions.ts`, and reducer modules under `src/workbench/` | Own the one open Root's generation, bounded lazy entry pages, stale discovery completions, File/Run Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, global query serialization state, and categorized errors |
-| Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, and `projectWorkbenchLayout` under `src/workbenchLayout/` | Own only the four fixed Tool Views' placement/order, region/View visibility and collapse/active state, requested/effective dimensions, responsive suppression, explicit empty-region projection, Panel placement with its remembered cross-axis size, and reset defaults; own no Workspace, Route, Session, Run, evidence, or native state |
+| Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, and `projectWorkbenchLayout` under `src/workbenchLayout/` | Own only the four fixed Tool Views' placement/order, region/View visibility and collapse/active state, requested/effective dimensions, responsive suppression, explicit empty-region projection, Panel placement with its remembered cross-axis size, transient maximize/restore state, and reset defaults; own no Workspace, Route, Session, Run, evidence, or native state |
 | Workbench Tab state | Discriminated `InspectionTabBinding` plus reducer Tab state under `src/workbench/` | Bind a File Tab to one Session and mutable File-or-Query Route, or bind a Run Tab to one immutable `QueryResult` snapshot and mutable Run Route; own route-local current-data preview state only for File Tabs while Results projects it |
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest successful Run, async request guards, and native lifetime until its final File/Run Tab closes; own no durable presentation Route |
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |
@@ -271,7 +287,7 @@ to the implementation.
 | Native Paimon table inspection | `pick_paimon_table`, `get_paimon_manifests`, `get_paimon_manifest_entries`, `preview_paimon_file_rows`, `open_paimon_data_file_as_target` behind `src-tauri/src/paimon_table.rs` | Probe a directory, read its latest schema and snapshot, perform the one validated walk that both enforces open-time containment and produces structure evidence, pin the bound snapshot, and mint the opaque File Reference that is the only way to name a data file for Parquet drill-in. `activate_workspace_entry` (Native Workspace Root registry, above) runs this same open on a discovered table directory, so `pick_paimon_table` is not the only caller |
 | Native Execution Run | `execute_datafusion_run` behind `run_query` | Own logical and physical planning, the exact executed plan instance, complete drain, result capture, native Plan Artifacts, and derived Plan Projections |
 | Presentation | Scoped Workbench projections plus typed leaf props under `src/components/` | Render tables, evidence, details, and query controls without inventing or rewriting native evidence |
-| Tool Dock adapter | `WorkbenchDockHost` plus the fixed Explorer, shared Outline, `ActiveEvidenceView`, and `ActiveResultsView` renderers | Project Tool Dock state into Primary/Secondary/Bottom regions, including a labelled empty-region drop target; keep Tool drag/menu and separator interaction independent; project exact typed active-context Evidence and Results without dispatching Editor Tab or native actions |
+| Tool Dock adapter | `WorkbenchDockHost` plus the fixed Explorer, shared Outline, `ActiveEvidenceView`, and `ActiveResultsView` renderers | Project Tool Dock state into Primary/Secondary/Bottom regions, including a labelled empty-region drop target and one-row Panel title; keep Tool drag/menu, Panel maximize/close, and separator interaction independent; project exact typed active-context Evidence and Results without dispatching Editor Tab or native actions |
 | Workbench projection | `WorkbenchProjectionProvider`, `WorkbenchPaneProjectionProvider`, and `createWorkspacePaneBindingsProjector` | Distribute reducer-owned layout, Pane, and action projections without owning transitions; preserve unchanged Pane identities so unrelated Session changes do not invalidate their presentation subtrees |
 | Workspace Explorer | `WorkspaceExplorer` receives the projected Root binding, or null, and Workspace actions | Render discovery outside the Split Tree, own only expansion/disclosure state, and dispatch focus/open/fresh/refresh/remove actions without owning Tabs or evidence |
 | Structural navigation projection | `projectInspectionOutline` supplies the complete bounded/lazy shared tree; `projectInspectionNavigation` supplies the narrower current-trace picker/Command Center projection | Project only the globally active Tab into one shared default-collapsed Tool Outline, while each Pane retains an on-demand picker and Breadcrumb; load descendants through existing typed actions and own no Tab, Route, Session, or evidence |

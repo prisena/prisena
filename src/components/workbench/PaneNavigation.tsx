@@ -23,6 +23,7 @@ import { parquetPageKindLabel } from "../parquet/ParquetDetailInspector";
 import {
   DropdownMenu,
   DropdownMenuItem,
+  DropdownMenuSeparator,
 } from "../overlays/DropdownMenu";
 import {
   DraggableWorkspaceGroup,
@@ -99,22 +100,22 @@ export const PaneNavigation = memo(function PaneNavigation({
         />
         {session && (
           <div className="pane-tab-bar__actions">
-            {pane.tabs.length > 1 && (
+            {(pane.tabs.length > 1 || session.tab.kind === "file") && (
               <DropdownMenu
-                label={t("workspace.allTabsAria", { column: paneIndex + 1 })}
+                label={t("workspace.moreActions")}
                 contentClassName="pane-tab-overflow"
                 trigger={(
                   <button
                     type="button"
                     className="pane-tab-overflow__trigger"
-                    aria-label={t("workspace.allTabs")}
-                    title={t("workspace.allTabs")}
+                    aria-label={t("workspace.moreActions")}
+                    title={t("workspace.moreActions")}
                   >
                     <WorkbenchIcon name="more" />
                   </button>
                 )}
               >
-                {pane.tabs.map((tab) => {
+                {pane.tabs.length > 1 && pane.tabs.map((tab) => {
                   const title = workbenchTabTitle(tab, t);
                   const active = tab.tabId === pane.activeTabId;
                   return (
@@ -129,6 +130,23 @@ export const PaneNavigation = memo(function PaneNavigation({
                     </DropdownMenuItem>
                   );
                 })}
+                {pane.tabs.length > 1 && session.tab.kind === "file" && (
+                  <DropdownMenuSeparator className="pane-tab-overflow__separator" />
+                )}
+                {session.tab.kind === "file" && (
+                  <DropdownMenuItem
+                    className="pane-tab-overflow__item is-action"
+                    disabled={opening || runningSessionId !== null}
+                    onSelect={() => void workspaceActions.openLatestRevision(
+                      session.tab.tabId,
+                      "other-column",
+                    )}
+                  >
+                    <span aria-hidden="true"><WorkbenchIcon name="split" /></span>
+                    <strong>{t("workspace.openLatestOther")}</strong>
+                    <i aria-hidden="true" />
+                  </DropdownMenuItem>
+                )}
               </DropdownMenu>
             )}
             {session.tab.kind === "file" && (
@@ -144,18 +162,6 @@ export const PaneNavigation = memo(function PaneNavigation({
                   )}
                 >
                   <WorkbenchIcon name="refresh" />
-                </button>
-                <button
-                  type="button"
-                  disabled={opening || runningSessionId !== null}
-                  aria-label={t("workspace.openLatestOther")}
-                  title={t("workspace.openLatestOtherHelp")}
-                  onClick={() => void workspaceActions.openLatestRevision(
-                    session.tab.tabId,
-                    "other-column",
-                  )}
-                >
-                  <WorkbenchIcon name="split" />
                 </button>
               </>
             )}

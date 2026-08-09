@@ -630,7 +630,8 @@ function PaimonEntrypoints({
   const destinations = [
     {
       page: "snapshot" as const,
-      glyph: "◷",
+      icon: "snapshot" as const,
+      tone: "snapshot",
       label: t("paimon.snapshotTitle"),
       detail: overview.snapshotId === undefined
         ? t("paimon.noSnapshot")
@@ -638,7 +639,8 @@ function PaimonEntrypoints({
     },
     {
       page: "schema" as const,
-      glyph: "⌘",
+      icon: "schema" as const,
+      tone: "schema",
       label: t("paimon.schemaTitle"),
       detail: t("file.schemaSummary", {
         count: formats.number(overview.fields.length),
@@ -646,7 +648,8 @@ function PaimonEntrypoints({
     },
     {
       page: "manifests" as const,
-      glyph: "▤",
+      icon: "manifest" as const,
+      tone: "manifest",
       label: t("paimon.manifestsTitle"),
       detail: formats.number(overview.manifestCount),
     },
@@ -664,16 +667,19 @@ function PaimonEntrypoints({
         {destinations.map((item) => (
           <button
             type="button"
+            className={`is-${item.tone}`}
             key={item.page}
             onClick={() => onNavigate({
               root: "file",
               file: paimonRoute({ page: item.page }),
             })}
           >
-            <span aria-hidden="true">{item.glyph}</span>
+            <span className="structure-entrypoints__icon">
+              <WorkbenchIcon name={item.icon} />
+            </span>
             <strong>{item.label}</strong>
             <small>{item.detail}</small>
-            <i aria-hidden="true">›</i>
+            <WorkbenchIcon name="chevron" />
           </button>
         ))}
       </div>
@@ -780,31 +786,37 @@ function StructureEntrypoints({
       <div className="structure-entrypoints__grid">
         <button
           type="button"
+          className="is-schema"
           onClick={() => onNavigate({
             root: "file",
             file: parquetRoute({ page: "schema" }),
           })}
         >
-          <span aria-hidden="true">⌘</span>
+          <span className="structure-entrypoints__icon">
+            <WorkbenchIcon name="schema" />
+          </span>
           <strong>{t("nav.schema")}</strong>
           <small>{t("file.schemaSummary", {
             count: formats.number(overview.leafColumnCount),
           })}</small>
-          <i aria-hidden="true">›</i>
+          <WorkbenchIcon name="chevron" />
         </button>
         <button
           type="button"
+          className="is-row-groups"
           onClick={() => onNavigate({
             root: "file",
             file: parquetRoute({ page: "row-groups" }),
           })}
         >
-          <span aria-hidden="true">▤</span>
+          <span className="structure-entrypoints__icon">
+            <WorkbenchIcon name="rowGroup" />
+          </span>
           <strong>{t("nav.rowGroups")}</strong>
           <small>{t("file.rowGroupSummary", {
             count: formats.number(overview.rowGroupCount),
           })}</small>
-          <i aria-hidden="true">›</i>
+          <WorkbenchIcon name="chevron" />
         </button>
       </div>
     </section>

@@ -793,7 +793,9 @@ export function ResultGrid({
     label: <span className="result-header"><span>{column.name}</span><small>{column.type}</small></span>,
     width: columnIndex === 0 ? "160px" : "190px",
     minWidth: 96,
-    maxWidth: columnIndex === 0 ? 360 : 320,
+    maxWidth: columnIndex === 0
+      ? query.columns.length === 1 ? 1600 : 360
+      : 320,
     grow: columnIndex === 0 ? 1 : undefined,
     align: columnIndex > 1 ? "end" : "start",
     sortValue: (row) => row[columnIndex],

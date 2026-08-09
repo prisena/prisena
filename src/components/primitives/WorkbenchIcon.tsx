@@ -1,13 +1,20 @@
 export type WorkbenchIconName =
+  | "arrow"
   | "close"
   | "chevron"
+  | "chevronDown"
+  | "columns"
+  | "duplicate"
   | "error"
   | "evidence"
   | "explorer"
+  | "folder"
+  | "folderOpen"
   | "bottomPanel"
   | "columnChunk"
   | "dataFile"
   | "manifest"
+  | "maximize"
   | "more"
   | "move"
   | "navigate"
@@ -15,41 +22,56 @@ export type WorkbenchIconName =
   | "page"
   | "paimon"
   | "parquet"
+  | "plan"
   | "query"
   | "refresh"
+  | "range"
+  | "restore"
   | "results"
   | "root"
   | "rowGroup"
   | "run"
   | "schema"
   | "search"
+  | "snapshot"
   | "primarySidebar"
   | "secondarySidebar"
   | "split";
 
 const codiconByName: Partial<Record<WorkbenchIconName, string>> = {
+  arrow: "symbol-array",
   chevron: "chevron-right",
+  chevronDown: "chevron-down",
   close: "close",
+  columns: "split-horizontal",
+  duplicate: "copy",
   bottomPanel: "layout-panel",
   columnChunk: "symbol-field",
   dataFile: "file-binary",
   evidence: "output",
   error: "error-small",
   explorer: "files",
+  folder: "folder",
+  folderOpen: "folder-opened",
   manifest: "list-unordered",
+  maximize: "screen-full",
   more: "more",
   move: "arrow-swap",
   navigate: "arrow-right",
   outline: "list-tree",
   page: "file-binary",
+  plan: "type-hierarchy",
   query: "search",
   refresh: "refresh",
+  range: "list-ordered",
+  restore: "screen-normal",
   results: "table",
   root: "folder-opened",
   rowGroup: "table",
   run: "run",
   schema: "symbol-structure",
   search: "search",
+  snapshot: "history",
   primarySidebar: "layout-sidebar-left",
   secondarySidebar: "layout-sidebar-right",
   split: "split-horizontal",

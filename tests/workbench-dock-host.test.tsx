@@ -12,6 +12,63 @@ import {
 } from "../src/workbenchLayout";
 
 describe("Workbench Dock host", () => {
+  test("uses one Panel title row with View, maximize, and close actions", () => {
+    const state = createWorkbenchLayout();
+    const projected = projectWorkbenchLayout(state, { width: 1440, height: 920 });
+    if (!projected.ok) throw new Error("expected projection to succeed");
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <WorkbenchDockHost
+          state={state}
+          projection={projected.projection}
+          activity={null}
+          editor={<div>Editor</div>}
+          renderView={(view) => <div>{view}-content</div>}
+          onTransition={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    const panelStart = markup.indexOf('aria-label="Bottom Panel"');
+    const panelEnd = markup.indexOf("</section>", panelStart);
+    const panel = markup.slice(panelStart, panelEnd);
+    expect(panel).toContain('role="tablist"');
+    expect(panel).toContain('aria-label="Move Evidence"');
+    expect(panel).toContain('aria-label="Maximize Panel"');
+    expect(panel).toContain('aria-label="Close Panel"');
+    const activePanelStart = panel.indexOf(
+      'id="workbench-dock-panel-bottomPanel-evidence"',
+    );
+    const activePanelEnd = panel.indexOf("</article>", activePanelStart);
+    expect(panel.slice(activePanelStart, activePanelEnd)).not.toContain("<header");
+  });
+
+  test("exposes Restore Panel Size while maximized", () => {
+    const maximized = transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "panel.toggleMaximized",
+    });
+    if (!maximized.ok) throw new Error("expected maximize to succeed");
+    const projected = projectWorkbenchLayout(maximized.state, {
+      width: 1440,
+      height: 920,
+    });
+    if (!projected.ok) throw new Error("expected projection to succeed");
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <WorkbenchDockHost
+          state={maximized.state}
+          projection={projected.projection}
+          activity={null}
+          editor={<div>Editor</div>}
+          renderView={(view) => <div>{view}</div>}
+          onTransition={() => {}}
+        />
+      </I18nProvider>,
+    );
+    expect(markup).toContain("is-panel-maximized");
+    expect(markup).toContain('aria-label="Restore Panel Size"');
+  });
+
   test("resolves an exact insertion slot before, between, or after Views", () => {
     const spans = [
       { start: 0, end: 20 },
