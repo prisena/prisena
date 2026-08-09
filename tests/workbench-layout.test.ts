@@ -5,8 +5,17 @@ import {
   createWorkbenchLayout,
   projectWorkbenchLayout,
   transitionWorkbenchLayout,
+  workbenchRegionSizeBounds,
+  type WorkbenchLayoutOutcome,
   type WorkbenchLayoutState,
 } from "../src/workbenchLayout";
+
+function expectOk(outcome: WorkbenchLayoutOutcome): WorkbenchLayoutState {
+  if (!outcome.ok) {
+    throw new Error(`expected transition to succeed: ${outcome.error.message}`);
+  }
+  return outcome.state;
+}
 
 describe("Workbench Layout", () => {
   test("creates owner-approved Variant A without domain state", () => {
@@ -32,6 +41,8 @@ describe("Workbench Layout", () => {
         },
       },
       collapsedViews: [],
+      panelPosition: "bottom",
+      panelCrossSize: 320,
     });
   });
 
@@ -277,6 +288,118 @@ describe("Workbench Layout", () => {
     });
   });
 
+  test("swaps the remembered Panel size only when the dock orientation changes", () => {
+    const initial = createWorkbenchLayout();
+    const right = expectOk(transitionWorkbenchLayout(initial, {
+      type: "panel.move",
+      position: "right",
+    }));
+    // The 220px height parks in panelCrossSize; the remembered 320px becomes
+    // the live width.
+    expect(right).toMatchObject({
+      panelPosition: "right",
+      panelCrossSize: 220,
+      regions: { bottomPanel: { requestedSize: 320 } },
+    });
+
+    const widened = expectOk(transitionWorkbenchLayout(right, {
+      type: "region.resize",
+      region: "bottomPanel",
+      requestedSize: 400,
+    }));
+    const left = expectOk(transitionWorkbenchLayout(widened, {
+      type: "panel.move",
+      position: "left",
+    }));
+    // Sliding across the Editor keeps the same orientation, so the width rides
+    // along untouched.
+    expect(left).toMatchObject({
+      panelPosition: "left",
+      panelCrossSize: 220,
+      regions: { bottomPanel: { requestedSize: 400 } },
+    });
+
+    const backToBottom = expectOk(transitionWorkbenchLayout(left, {
+      type: "panel.move",
+      position: "bottom",
+    }));
+    expect(backToBottom).toMatchObject({
+      panelPosition: "bottom",
+      panelCrossSize: 400,
+      regions: { bottomPanel: { requestedSize: 220 } },
+    });
+
+    expect(transitionWorkbenchLayout(initial, {
+      type: "panel.move",
+      position: "bottom",
+    })).toEqual({ ok: true, state: initial });
+  });
+
+  test("bounds a side-docked Panel as a width and rejects Bottom-only sizes", () => {
+    const right = expectOk(transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "panel.move",
+      position: "right",
+    }));
+    expect(workbenchRegionSizeBounds(right, "bottomPanel")).toEqual({
+      minimum: 200,
+      maximum: 420,
+    });
+    expect(transitionWorkbenchLayout(right, {
+      type: "region.resize",
+      region: "bottomPanel",
+      requestedSize: 150,
+    })).toMatchObject({
+      ok: false,
+      error: { code: "invalid-size", minimum: 200, maximum: 420 },
+    });
+  });
+
+  test("charges a side-docked Panel to the width budget, not the height", () => {
+    const right = expectOk(transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "panel.move",
+      position: "right",
+    }));
+    expect(projectWorkbenchLayout(right, { width: 1800, height: 920 }))
+      .toMatchObject({
+        ok: true,
+        projection: {
+          panelPosition: "right",
+          // Width pays for three columns: 1800 - 54 chrome - 3 gaps - 280 -
+          // 360 - 320. Height only pays for the 59px chrome.
+          editor: { width: 768, height: 861 },
+          regions: { bottomPanel: { effectiveSize: 320, visible: true } },
+        },
+      });
+  });
+
+  test("suppresses a side-docked Panel before the Explorer when width runs out", () => {
+    const left = expectOk(transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "panel.move",
+      position: "left",
+    }));
+    // At 1000px the Panel only has to shrink to its 200px floor.
+    expect(projectWorkbenchLayout(left, { width: 1000, height: 900 }))
+      .toMatchObject({
+        ok: true,
+        projection: {
+          responsiveSuppression: ["secondarySidebar"],
+          regions: { bottomPanel: { effectiveSize: 200, visible: true } },
+        },
+      });
+    // At 900px it gives up its column, and the Explorer still holds.
+    expect(projectWorkbenchLayout(left, { width: 900, height: 900 }))
+      .toMatchObject({
+        ok: true,
+        projection: {
+          responsiveSuppression: ["secondarySidebar", "bottomPanel"],
+          regions: {
+            primarySidebar: { visible: true },
+            bottomPanel: { visible: false, suppressed: true },
+          },
+        },
+      });
+  });
+
   test("keeps a requested-visible Region open when its final View moves away", () => {
     const firstMove = transitionWorkbenchLayout(createWorkbenchLayout(), {
       type: "view.move",
@@ -340,8 +463,8 @@ describe("Workbench Layout", () => {
       ok: true,
       projection: {
         editor: {
-          width: 732,
-          height: 632,
+          width: 734,
+          height: 635,
           minimumWidth: 520,
           minimumHeight: 360,
         },
@@ -381,11 +504,11 @@ describe("Workbench Layout", () => {
     expect(compact).toMatchObject({
       ok: true,
       projection: {
-        editor: { width: 520, height: 412 },
+        editor: { width: 520, height: 415 },
         responsiveSuppression: [],
         regions: {
           primarySidebar: { effectiveSize: 280, visible: true },
-          secondarySidebar: { effectiveSize: 212, visible: true },
+          secondarySidebar: { effectiveSize: 214, visible: true },
           bottomPanel: { effectiveSize: 220, visible: true },
         },
       },
@@ -398,7 +521,7 @@ describe("Workbench Layout", () => {
     expect(narrow).toMatchObject({
       ok: true,
       projection: {
-        editor: { width: 558, height: 438 },
+        editor: { width: 560, height: 441 },
         responsiveSuppression: ["secondarySidebar", "bottomPanel"],
         regions: {
           primarySidebar: { effectiveSize: 280, visible: true },
@@ -422,8 +545,8 @@ describe("Workbench Layout", () => {
 
   test("suppresses both Sidebars in a stable order at the minimum projection", () => {
     expect(projectWorkbenchLayout(createWorkbenchLayout(), {
-      width: 576,
-      height: 422,
+      width: 574,
+      height: 419,
     })).toMatchObject({
       ok: true,
       projection: {
@@ -439,15 +562,15 @@ describe("Workbench Layout", () => {
 
   test("returns a typed outcome when a viewport cannot preserve the Editor", () => {
     expect(projectWorkbenchLayout(createWorkbenchLayout(), {
-      width: 575,
+      width: 573,
       height: 700,
     })).toEqual({
       ok: false,
       error: {
         code: "viewport-too-small",
         message: "Viewport cannot preserve the 520x360px Editor minimum.",
-        viewport: { width: 575, height: 700 },
-        minimumViewport: { width: 576, height: 422 },
+        viewport: { width: 573, height: 700 },
+        minimumViewport: { width: 574, height: 419 },
       },
     });
   });

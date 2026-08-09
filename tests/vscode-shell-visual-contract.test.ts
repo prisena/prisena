@@ -15,6 +15,11 @@ const inspectorWorkbench = await Bun.file(
   new URL("../src/components/InspectorWorkbench.tsx", import.meta.url),
 ).text();
 const packageJson = await Bun.file(new URL("../package.json", import.meta.url)).json();
+const sources = (await Array.fromAsync(
+  new Bun.Glob("src/**/*.tsx").scan({ cwd: new URL("..", import.meta.url).pathname }),
+).then((paths) => Promise.all(
+  paths.map((path) => Bun.file(new URL(`../${path}`, import.meta.url)).text()),
+))).join("\n");
 
 describe("VS Code-shaped Shell visual contract", () => {
   test("pins official Codicons behind one local adapter", () => {
@@ -79,8 +84,62 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(dockHost).toContain("toIndex: destination.index");
   });
 
-  test("pins Modern UI Tab, Tool header, and named Shell slot geometry", () => {
+  test("pins the surveyed Modern UI Shell part metrics as tokens", () => {
+    expect(styles).toContain("--titlebar-height: 35px;");
+    expect(styles).toContain("--statusbar-height: 22px;");
+    expect(styles).toContain("--activitybar-width: 36px;");
+    expect(styles).toContain("--activitybar-item-size: 36px;");
+    expect(styles).toContain(".app-chrome { position: relative; height: var(--titlebar-height)");
+    expect(styles).toContain(
+      "grid-template-rows: var(--titlebar-height) minmax(0, 1fr) var(--statusbar-height);",
+    );
+    // The selected Activity item is a centred 32px square inside the 36px
+    // rail, not a full-bleed strip.
+    expect(styles).toMatch(
+      /\.activity-bar__item::before \{[^}]*inset: 2px[^}]*border-radius: var\(--radius-inner\)/,
+    );
+    expect(styles).toMatch(
+      /\.activity-bar__item\.is-active::before \{[^}]*background: var\(--surface-selection-neutral\)/,
+    );
+  });
+
+  test("collapses the corner ramp to the three Modern UI steps", () => {
+    expect(styles).toContain("--radius-control: 4px;");
+    expect(styles).toContain("--radius-inner: 6px;");
+    expect(styles).toContain("--radius-outer: 8px;");
+    expect(styles).toContain("--card-radius: var(--radius-outer);");
+    // Nothing between the control and overlay steps may stay a literal. Pill
+    // and circle radii sit outside the ramp and are left alone.
+    const strayRadii = [...styles.matchAll(/border-radius: (\d+)px;/g)]
+      .map((match) => Number(match[1]))
+      .filter((size) => size >= 4 && size <= 12);
+    expect(strayRadii).toEqual([]);
+  });
+
+  test("resolves every referenced custom property to a declaration", () => {
+    const declared = new Set([
+      ...[...styles.matchAll(/(--[a-z0-9-]+):/g)].map((match) => match[1]),
+      // Layout-driven properties are declared as inline styles by the Shell
+      // and evidence components rather than in the stylesheet.
+      ...[...sources.matchAll(/"(--[a-z0-9-]+)"\s*:/g)].map((match) => match[1]),
+    ]);
+    const referenced = [...styles.matchAll(/var\((--[a-z0-9-]+)([,)])/g)]
+      // A var() with a fallback is a deliberate optional hook, not a typo.
+      .filter((match) => match[2] === ")")
+      .map((match) => match[1]);
+    expect([...new Set(referenced)].filter((name) => !declared.has(name)))
+      .toEqual([]);
+  });
+
+  test("gives the Panel one named Grid track per admitted placement", () => {
     expect(styles).toContain('grid-template: "activity primary primary-sash center secondary-sash secondary"');
+    expect(styles).toContain('.workspace-shell.is-panel-left { grid-template: "activity primary primary-sash panel panel-sash center secondary-sash secondary"');
+    expect(styles).toContain('.workspace-shell.is-panel-right { grid-template: "activity primary primary-sash center panel-sash panel secondary-sash secondary"');
+    expect(dockHost).toContain('type: "panel.move"');
+    expect(dockHost).toContain("panelPositionAt");
+  });
+
+  test("pins Modern UI Tab, Tool header, and named Shell slot geometry", () => {
     expect(styles).toContain(".workspace-center-stack { grid-area: center;");
     expect(styles).toMatch(/\.pane-tab-bar \{[^}]*height: 32px[^}]*padding: 4px 0 4px 4px/);
     expect(styles).toMatch(/\.workbench-tab \{[^}]*height: 24px[^}]*margin: 0 4px 0 0/);

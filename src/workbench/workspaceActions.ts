@@ -280,4 +280,15 @@ export type InspectorWorkspaceAction =
       direction: WorkspaceSplitDirection;
     }
   | { type: "tab/close"; tabId: string }
+  | {
+      type: "pane/move";
+      sourcePaneId: PaneId;
+      targetPaneId: PaneId;
+    }
+  | {
+      type: "pane/split";
+      sourcePaneId: PaneId;
+      targetPaneId: PaneId;
+      direction: WorkspaceSplitDirection;
+    }
   | { type: "layout/set-split-ratio"; splitId: string; ratio: number };

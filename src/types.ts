@@ -867,6 +867,12 @@ export interface InspectorWorkspaceActions {
     targetPaneId: PaneId,
     direction: WorkspaceSplitDirection,
   ): void;
+  movePaneGroup(sourcePaneId: PaneId, targetPaneId: PaneId): void;
+  splitPaneGroup(
+    sourcePaneId: PaneId,
+    targetPaneId: PaneId,
+    direction: WorkspaceSplitDirection,
+  ): void;
   openLatestRevision(
     tabId: string,
     target: "current" | "other-column",

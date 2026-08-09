@@ -13,9 +13,31 @@ import {
 
 describe("Workbench Dock host", () => {
   test("resolves an exact insertion slot before, between, or after Views", () => {
-    expect(dockInsertionIndex(10, [20, 40, 60])).toBe(0);
-    expect(dockInsertionIndex(30, [20, 40, 60])).toBe(1);
-    expect(dockInsertionIndex(70, [20, 40, 60])).toBe(3);
+    const spans = [
+      { start: 0, end: 20 },
+      { start: 20, end: 40 },
+      { start: 40, end: 60 },
+    ];
+    expect(dockInsertionIndex(2, spans)).toBe(0);
+    expect(dockInsertionIndex(22, spans)).toBe(1);
+    expect(dockInsertionIndex(70, spans)).toBe(3);
+    expect(dockInsertionIndex(58, spans)).toBe(3);
+  });
+
+  test("holds the chosen slot inside the sticky band of one View", () => {
+    const spans = [{ start: 0, end: 100 }, { start: 100, end: 200 }];
+    // Leading and trailing 40% commit outright.
+    expect(dockInsertionIndex(30, spans, 1)).toBe(0);
+    expect(dockInsertionIndex(70, spans, 0)).toBe(1);
+    // The middle 20% keeps whichever neighbouring slot was already showing,
+    // so a pointer resting near the midpoint cannot flicker between them.
+    expect(dockInsertionIndex(50, spans, 0)).toBe(0);
+    expect(dockInsertionIndex(50, spans, 1)).toBe(1);
+    // With no slot to hold, the band falls back to the midpoint split.
+    expect(dockInsertionIndex(45, spans, null)).toBe(0);
+    expect(dockInsertionIndex(55, spans, null)).toBe(1);
+    // A remembered slot that does not neighbour this View is ignored.
+    expect(dockInsertionIndex(55, spans, 2)).toBe(1);
   });
 
   test("renders an origin Region as a drop destination after its final View moves", () => {

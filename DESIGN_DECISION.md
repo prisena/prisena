@@ -48,6 +48,9 @@ Decision records:
 - [ADR-0036: Project current-data previews through Results](docs/decisions/0036-project-current-data-previews-through-results.md)
   — partially supersedes ADR-0034's empty-region, fixed-View-set, Activity Bar,
   and current-chain-only Outline clauses while preserving its layout boundary
+- [ADR-0037: Move the Panel and Editor Groups by drag, on corrected Modern UI metrics](docs/decisions/0037-move-the-panel-and-editor-groups-by-drag.md)
+  — corrects ADR-0034's Editor-hairline premise and supersedes its Bottom-only
+  Panel placement plus ADR-0029's title-bar and Activity-rail metrics
 
 ## Record policy
 

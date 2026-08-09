@@ -1300,6 +1300,97 @@ describe("Inspector Workspace state", () => {
     expect(state.layout).toEqual({ kind: "pane", paneId: "pane-1" });
   });
 
+  test("moves every Tab of a Pane in one group transition", () => {
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      opened(seed("session-b", "2026-08-01T10:01:00Z")),
+      opened(seed("session-c", "2026-08-01T10:02:00Z")),
+      {
+        type: "tab/split",
+        tabId: "session-b",
+        targetPaneId: "pane-1",
+        direction: "right",
+      },
+      { type: "tab/move", tabId: "session-c", targetPaneId: "pane-2" },
+      { type: "tab/activate", paneId: "pane-2", tabId: "session-b" },
+    );
+    expect(getPaneState(state, "pane-2")?.tabIds)
+      .toEqual(["session-b", "session-c"]);
+
+    state = reduce(state, {
+      type: "pane/move",
+      sourcePaneId: "pane-2",
+      targetPaneId: "pane-1",
+    });
+
+    expect(getPaneState(state, "pane-1")?.tabIds)
+      .toEqual(["session-a", "session-b", "session-c"]);
+    // The Tab the user was looking at stays active, not the last appended one.
+    expect(getPaneState(state, "pane-1")?.activeTabId).toBe("session-b");
+    expect(getPaneState(state, "pane-2")).toBeNull();
+    expect(state.layout).toEqual({ kind: "pane", paneId: "pane-1" });
+    expect(state.activePaneId).toBe("pane-1");
+    expect(Object.keys(state.sessions)).toHaveLength(3);
+  });
+
+  test("splits a whole group into a fresh Pane beside its target", () => {
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      opened(seed("session-b", "2026-08-01T10:01:00Z")),
+      opened(seed("session-c", "2026-08-01T10:02:00Z")),
+      {
+        type: "tab/split",
+        tabId: "session-b",
+        targetPaneId: "pane-1",
+        direction: "right",
+      },
+      { type: "tab/move", tabId: "session-c", targetPaneId: "pane-2" },
+      {
+        type: "pane/split",
+        sourcePaneId: "pane-2",
+        targetPaneId: "pane-1",
+        direction: "down",
+      },
+    );
+
+    // pane-2 emptied and contracted, leaving pane-1 stacked above pane-3.
+    expect(getPaneState(state, "pane-2")).toBeNull();
+    expect(getPaneState(state, "pane-3")?.tabIds)
+      .toEqual(["session-b", "session-c"]);
+    expect(getLeafPaneIds(state.layout)).toEqual(["pane-1", "pane-3"]);
+    expect(state.layout).toMatchObject({
+      kind: "split",
+      orientation: "horizontal",
+      first: { kind: "pane", paneId: "pane-1" },
+      second: { kind: "pane", paneId: "pane-3" },
+    });
+  });
+
+  test("refuses a group transition that would rebuild the same Pane", () => {
+    const state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+    );
+    expect(reduce(state, {
+      type: "pane/move",
+      sourcePaneId: "pane-1",
+      targetPaneId: "pane-1",
+    })).toBe(state);
+    expect(reduce(state, {
+      type: "pane/split",
+      sourcePaneId: "pane-1",
+      targetPaneId: "pane-1",
+      direction: "right",
+    })).toBe(state);
+    expect(reduce(state, {
+      type: "pane/move",
+      sourcePaneId: "pane-9",
+      targetPaneId: "pane-1",
+    })).toBe(state);
+  });
+
   test("contracts either empty side and retains one empty root Pane", () => {
     let state = reduce(
       createInspectorWorkspaceState(),

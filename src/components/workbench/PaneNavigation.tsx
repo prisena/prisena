@@ -24,7 +24,10 @@ import {
   DropdownMenu,
   DropdownMenuItem,
 } from "../overlays/DropdownMenu";
-import { SortableWorkspaceTab } from "../WorkspaceTabDnd";
+import {
+  DraggableWorkspaceGroup,
+  SortableWorkspaceTab,
+} from "../WorkspaceTabDnd";
 import {
   WorkbenchIcon,
   type WorkbenchIconName,
@@ -54,7 +57,13 @@ export const PaneNavigation = memo(function PaneNavigation({
 
   return (
     <div className="pane-managed-navigation">
-      <div className="pane-tab-bar">
+      <DraggableWorkspaceGroup
+        paneId={pane.id}
+        title={session ? workbenchTabTitle(session.tab, t) : t("workspace.emptyColumn")}
+        count={pane.tabs.length}
+      >
+        {({ ref: groupRef, dragging: groupDragging }) => (
+      <div className={`pane-tab-bar ${groupDragging ? "is-group-dragging" : ""}`}>
         <div
           className="pane-local-tabs"
           role="tablist"
@@ -78,6 +87,16 @@ export const PaneNavigation = memo(function PaneNavigation({
             />
           ))}
         </div>
+        {/* Empty strip space is the group drag handle, as in Code-OSS. Keeping
+          * it a sibling of the tablist — rather than a layer over it — avoids
+          * nesting tabs inside a draggable role. Keyboard users move a group
+          * through the split and move-to-column actions beside it. */}
+        <div
+          ref={groupRef}
+          className="pane-tab-bar__group-handle"
+          title={t("workspace.moveGroup", { column: paneIndex + 1 })}
+          aria-hidden="true"
+        />
         {session && (
           <div className="pane-tab-bar__actions">
             {pane.tabs.length > 1 && (
@@ -166,6 +185,8 @@ export const PaneNavigation = memo(function PaneNavigation({
           </div>
         )}
       </div>
+        )}
+      </DraggableWorkspaceGroup>
       {session ? (
         <SessionNavigation
           session={session}

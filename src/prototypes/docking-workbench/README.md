@@ -30,11 +30,11 @@ Command Center, the 13/12/11px type ramp, and three-dot resize sashes. The
 variants compare placement and stacking only; they no longer switch between a
 classic full-bleed shell and a modern floating shell.
 
-Prisena deliberately adds one neutral 1px hairline around the Editor host. The
-upstream Modern UI rounds the Editor content without outlining it, but the
-hairline keeps Prisena's evidence canvas distinct from the shared backdrop when
-both Side Bars and the Bottom Panel are visible. It is not an accent or focus
-perimeter.
+The Editor host carries one neutral 1px hairline. This matches upstream: Modern
+UI's `editorBorder.css` outlines the Editor Part and routes every floating card
+border to the shared `surface.border` token. ADR-0037 corrects the earlier note
+here and in ADR-0034 that described the hairline as a deliberate deviation. It
+is not an accent or focus perimeter.
 
 Every variant supports the same presentation-only interactions:
 

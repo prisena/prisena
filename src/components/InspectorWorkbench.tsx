@@ -38,7 +38,7 @@ import {
   WorkspacePaneDropSurface,
   WorkspacePaneSplitDrop,
   WorkspaceTabDnd,
-  type DraggedWorkspaceTab,
+  useWorkspaceDrag,
 } from "./WorkspaceTabDnd";
 import {
   WorkspaceExplorer,
@@ -424,14 +424,16 @@ function InspectorWorkbenchLayout({
               onActivate={workspaceActions.activateTab}
               onMove={workspaceActions.moveTab}
               onSplit={workspaceActions.splitTab}
+              onMoveGroup={workspaceActions.movePaneGroup}
+              onSplitGroup={workspaceActions.splitPaneGroup}
             >
-              {(draggedTab) => {
+              {() => {
                 const canOpenWorkspaceEntryToNewColumn = Boolean(
                   draggingWorkspaceEntry && paneCount === 1,
                 );
                 return (
                   <div className="workspace-split-host">
-                    <SplitNodeView node={layout} draggedTab={draggedTab} />
+                    <SplitNodeView node={layout} />
                     {canOpenWorkspaceEntryToNewColumn && (
                       <div className="new-column-drop-layer" aria-hidden="true">
                         <div className="new-column-drop-layer__existing" />
@@ -492,30 +494,18 @@ function assertNeverWorkbenchView(view: never): never {
   throw new Error(`Unhandled Workbench Tool View: ${view}`);
 }
 
-function SplitNodeView({
-  node,
-  draggedTab,
-}: {
-  node: WorkspaceSplitNode;
-  draggedTab: DraggedWorkspaceTab | null;
-}) {
+function SplitNodeView({ node }: { node: WorkspaceSplitNode }) {
   if (node.kind === "pane") {
     return (
       <WorkbenchPaneProjectionProvider paneId={node.paneId}>
-        <WorkspacePane draggedTab={draggedTab} />
+        <WorkspacePane />
       </WorkbenchPaneProjectionProvider>
     );
   }
-  return <WorkspaceSplit node={node} draggedTab={draggedTab} />;
+  return <WorkspaceSplit node={node} />;
 }
 
-function WorkspaceSplit({
-  node,
-  draggedTab,
-}: {
-  node: WorkspaceSplitNode;
-  draggedTab: DraggedWorkspaceTab | null;
-}) {
+function WorkspaceSplit({ node }: { node: WorkspaceSplitNode }) {
   if (node.kind !== "split") return null;
   const workspaceActions = useWorkbenchActions();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -525,23 +515,19 @@ function WorkspaceSplit({
       className={`workspace-split is-${node.orientation}`}
       style={{ "--split-first": `${node.ratio}fr`, "--split-second": `${100 - node.ratio}fr` } as CSSProperties}
     >
-      <SplitNodeView node={node.first} draggedTab={draggedTab} />
+      <SplitNodeView node={node.first} />
       <WorkspaceDivider
         orientation={node.orientation}
         ratio={node.ratio}
         containerRef={containerRef}
         onChange={(ratio) => workspaceActions.setSplitRatio(node.id, ratio)}
       />
-      <SplitNodeView node={node.second} draggedTab={draggedTab} />
+      <SplitNodeView node={node.second} />
     </div>
   );
 }
 
-const WorkspacePane = memo(function WorkspacePane({
-  draggedTab,
-}: {
-  draggedTab: DraggedWorkspaceTab | null;
-}) {
+const WorkspacePane = memo(function WorkspacePane() {
   const { t } = useI18n();
   const {
     pane,
@@ -552,11 +538,16 @@ const WorkspacePane = memo(function WorkspacePane({
   } = useWorkbenchPane();
   const workspaceActions = useWorkbenchActions();
   const workspaceEntryDrag = useWorkspaceEntryDrag();
+  const drag = useWorkspaceDrag();
   const session = pane.activeSession;
   const targetKey = `pane:${pane.id}`;
-  const canSplitDraggedTab = Boolean(
-    draggedTab
-    && (draggedTab.paneId !== pane.id || pane.tabs.length > 1),
+  // A Tab may split away from its own Pane once that Pane holds more than one;
+  // a whole group can only split against a *different* Pane, since splitting a
+  // group off itself would rebuild the same Pane.
+  const canSplitDrag = drag !== null && (
+    drag.kind === "group"
+      ? drag.paneId !== pane.id
+      : drag.paneId !== pane.id || pane.tabs.length > 1
   );
   const navigateFromNavigation = useCallback((route: InspectionRoute) => {
     if (!session) return;
@@ -577,8 +568,13 @@ const WorkspacePane = memo(function WorkspacePane({
           onMouseDown={() => workspaceActions.activatePane(pane.id)}
           onFocusCapture={() => workspaceActions.activatePane(pane.id)}
         >
-          {canSplitDraggedTab && (
-            <div className="workspace-pane-split-drop-layer" aria-hidden="true">
+          {canSplitDrag && (
+            <div
+              className={`workspace-pane-split-drop-layer ${
+                drag?.kind === "group" ? "is-group-drag" : ""
+              }`}
+              aria-hidden="true"
+            >
               {SPLIT_DIRECTIONS.map((direction) => (
                 <WorkspacePaneSplitDrop
                   key={direction}

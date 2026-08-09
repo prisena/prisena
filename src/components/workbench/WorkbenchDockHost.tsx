@@ -6,11 +6,13 @@ import {
 } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import {
-  WORKBENCH_REGION_SIZE_BOUNDS,
+  workbenchRegionSizeBounds,
   type WorkbenchLayoutProjection,
   type WorkbenchLayoutState,
   type WorkbenchLayoutTransition,
+  type WorkbenchPanelPosition,
   type WorkbenchRegionId,
+  type WorkbenchSizeBounds,
   type WorkbenchViewId,
 } from "../../workbenchLayout";
 import {
@@ -40,6 +42,18 @@ const REGION_ORDER = [
   "secondarySidebar",
   "bottomPanel",
 ] as const satisfies readonly WorkbenchRegionId[];
+
+const PANEL_POSITIONS = [
+  "left",
+  "bottom",
+  "right",
+] as const satisfies readonly WorkbenchPanelPosition[];
+
+const PANEL_POSITION_LABEL: Record<WorkbenchPanelPosition, MessageKey> = {
+  left: "shell.movePanelLeft",
+  bottom: "shell.movePanelBottom",
+  right: "shell.movePanelRight",
+};
 
 const VIEW_META: Record<WorkbenchViewId, {
   title: MessageKey;
@@ -102,20 +116,67 @@ export function WorkbenchDockHost({
 }: WorkbenchDockHostProps) {
   const [draggedView, setDraggedView] = useState<WorkbenchViewId | null>(null);
   const [dropPlacement, setDropPlacement] = useState<ToolViewDropPlacement | null>(null);
+  const [panelDragTarget, setPanelDragTarget] = useState<WorkbenchPanelPosition | null>(null);
   const primary = projection.regions.primarySidebar;
   const secondary = projection.regions.secondarySidebar;
   const panel = projection.regions.bottomPanel;
+  const position = projection.panelPosition;
+  const panelIsColumn = position !== "bottom";
+  const panelSize = panel.visible ? `${panel.effectiveSize}px` : "0px";
+  const panelTrack = panel.visible ? "6px" : "0px";
+
+  const panelRegion = panel.visible && (
+    <DockRegion
+      region="bottomPanel"
+      state={state}
+      projection={projection}
+      dropIndex={dropPlacement?.region === "bottomPanel" ? dropPlacement.index : null}
+      renderView={renderView}
+      renderViewActions={renderViewActions}
+      onTransition={onTransition}
+      onBeginPanelDrag={(event) => beginPanelPositionDrag(
+        event,
+        position,
+        setPanelDragTarget,
+        (next) => onTransition({ type: "panel.move", position: next }),
+      )}
+      onBeginDrag={(view, event) => beginToolViewPointerDrag(
+        event,
+        view,
+        setDraggedView,
+        setDropPlacement,
+        (destination) => onTransition({
+          type: "view.move",
+          view,
+          toRegion: destination.region,
+          toIndex: destination.index,
+        }),
+      )}
+    />
+  );
+  const panelSash = panel.visible && (
+    <DockResizeHandle
+      region="bottomPanel"
+      panelPosition={position}
+      bounds={workbenchRegionSizeBounds(state, "bottomPanel")}
+      value={panel.effectiveSize}
+      onTransition={onTransition}
+    />
+  );
 
   return (
     <main
-      className={`workspace-shell ${draggedView ? "is-dragging-tool-view" : ""}`}
+      className={`workspace-shell is-panel-${position} ${draggedView ? "is-dragging-tool-view" : ""} ${panelDragTarget ? "is-moving-panel" : ""}`}
       style={{
         "--dock-primary-size": `${primary.visible ? primary.effectiveSize : 0}px`,
         "--dock-primary-track": primary.visible ? "6px" : "0px",
         "--dock-secondary-size": `${secondary.visible ? secondary.effectiveSize : 0}px`,
         "--dock-secondary-track": secondary.visible ? "6px" : "0px",
-        "--dock-panel-size": `${panel.visible ? panel.effectiveSize : 0}px`,
-        "--dock-panel-track": panel.visible ? "6px" : "0px",
+        // The Panel occupies a Shell column or a centre-stack row, never both.
+        "--dock-panel-size": panelIsColumn ? panelSize : "0px",
+        "--dock-panel-track": panelIsColumn ? panelTrack : "0px",
+        "--dock-stack-panel-size": panelIsColumn ? "0px" : panelSize,
+        "--dock-stack-panel-track": panelIsColumn ? "0px" : panelTrack,
       } as React.CSSProperties}
     >
       {activity}
@@ -145,46 +206,26 @@ export function WorkbenchDockHost({
       {primary.visible && (
         <DockResizeHandle
           region="primarySidebar"
+          panelPosition={position}
+          bounds={workbenchRegionSizeBounds(state, "primarySidebar")}
           value={primary.effectiveSize}
           onTransition={onTransition}
         />
       )}
+      {panelIsColumn && position === "left" && panelRegion}
+      {panelIsColumn && position === "left" && panelSash}
       <div className="workspace-center-stack">
         <div className="workspace-editor-host">{editor}</div>
-        {panel.visible && (
-          <DockResizeHandle
-            region="bottomPanel"
-            value={panel.effectiveSize}
-            onTransition={onTransition}
-          />
-        )}
-        {panel.visible && (
-          <DockRegion
-            region="bottomPanel"
-            state={state}
-            projection={projection}
-            dropIndex={dropPlacement?.region === "bottomPanel" ? dropPlacement.index : null}
-            renderView={renderView}
-            renderViewActions={renderViewActions}
-            onTransition={onTransition}
-            onBeginDrag={(view, event) => beginToolViewPointerDrag(
-              event,
-              view,
-              setDraggedView,
-              setDropPlacement,
-              (destination) => onTransition({
-                type: "view.move",
-                view,
-                toRegion: destination.region,
-                toIndex: destination.index,
-              }),
-            )}
-          />
-        )}
+        {!panelIsColumn && panelSash}
+        {!panelIsColumn && panelRegion}
       </div>
+      {panelIsColumn && position === "right" && panelSash}
+      {panelIsColumn && position === "right" && panelRegion}
       {secondary.visible && (
         <DockResizeHandle
           region="secondarySidebar"
+          panelPosition={position}
+          bounds={workbenchRegionSizeBounds(state, "secondarySidebar")}
           value={secondary.effectiveSize}
           onTransition={onTransition}
         />
@@ -226,6 +267,15 @@ export function WorkbenchDockHost({
           </div>
         )
       ))}
+      {panelDragTarget && PANEL_POSITIONS.map((candidate) => (
+        <div
+          key={candidate}
+          className={`workbench-panel-drop-target is-${candidate} ${
+            panelDragTarget === candidate ? "is-drop-target" : ""
+          }`}
+          aria-hidden="true"
+        />
+      ))}
     </main>
   );
 }
@@ -239,6 +289,7 @@ function DockRegion({
   renderViewActions,
   onTransition,
   onBeginDrag,
+  onBeginPanelDrag,
 }: {
   region: WorkbenchRegionId;
   state: WorkbenchLayoutState;
@@ -248,6 +299,7 @@ function DockRegion({
   renderViewActions?(view: WorkbenchViewId): ReactNode;
   onTransition(transition: WorkbenchLayoutTransition): void;
   onBeginDrag(view: WorkbenchViewId, event: ReactPointerEvent<HTMLElement>): void;
+  onBeginPanelDrag?(event: ReactPointerEvent<HTMLElement>): void;
 }) {
   const { t } = useI18n();
   const projected = projection.regions[region];
@@ -272,6 +324,8 @@ function DockRegion({
           className="workbench-dock-tabs"
           role="tablist"
           aria-label={`${t(REGION_META[region].label)} · ${t("shell.toolViews")}`}
+          title={t("shell.movePanel")}
+          onPointerDown={onBeginPanelDrag}
         >
           {visibleViews.map((view, index) => (
             <Fragment key={view}>
@@ -316,6 +370,36 @@ function DockRegion({
           {dropIndex === visibleViews.length && (
             <span className="workbench-dock-drop-position" aria-hidden="true" />
           )}
+          <div className="workbench-dock-tabs__actions" role="presentation">
+            <DropdownMenu
+              label={t("shell.movePanel")}
+              contentClassName="workbench-tool-view-menu"
+              trigger={(
+                <button
+                  type="button"
+                  aria-label={t("shell.movePanel")}
+                  title={t("shell.movePanel")}
+                >
+                  <WorkbenchIcon name="more" />
+                </button>
+              )}
+            >
+              <DropdownMenuLabel>{t("shell.movePanel")}</DropdownMenuLabel>
+              {PANEL_POSITIONS.map((candidate) => (
+                <DropdownMenuItem
+                  key={candidate}
+                  disabled={candidate === projection.panelPosition}
+                  onSelect={() => onTransition({
+                    type: "panel.move",
+                    position: candidate,
+                  })}
+                >
+                  <WorkbenchIcon name={candidate === "bottom" ? "bottomPanel" : candidate === "left" ? "primarySidebar" : "secondarySidebar"} />
+                  <span>{t(PANEL_POSITION_LABEL[candidate])}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenu>
+          </div>
         </div>
       )}
       <div className="workbench-dock-region__body">
@@ -488,18 +572,37 @@ function DockViewFrame({
   );
 }
 
+/**
+ * Which pointer axis a Region's sash tracks, and whether moving along the
+ * positive direction of that axis grows or shrinks the Region. A Panel docked
+ * left grows to the right; docked right or bottom it grows the other way.
+ */
+export function dockSashGeometry(
+  region: WorkbenchRegionId,
+  panelPosition: WorkbenchPanelPosition,
+): { readonly axis: "x" | "y"; readonly grow: 1 | -1 } {
+  if (region === "primarySidebar") return { axis: "x", grow: 1 };
+  if (region === "secondarySidebar") return { axis: "x", grow: -1 };
+  if (panelPosition === "left") return { axis: "x", grow: 1 };
+  if (panelPosition === "right") return { axis: "x", grow: -1 };
+  return { axis: "y", grow: -1 };
+}
+
 function DockResizeHandle({
   region,
+  panelPosition,
+  bounds,
   value,
   onTransition,
 }: {
   region: WorkbenchRegionId;
+  panelPosition: WorkbenchPanelPosition;
+  bounds: WorkbenchSizeBounds;
   value: number;
   onTransition(transition: WorkbenchLayoutTransition): void;
 }) {
   const { t } = useI18n();
-  const bounds = WORKBENCH_REGION_SIZE_BOUNDS[region];
-  const horizontal = region === "bottomPanel";
+  const { axis, grow } = dockSashGeometry(region, panelPosition);
   const setValue = (next: number) => onTransition({
     type: "region.resize",
     region,
@@ -510,7 +613,7 @@ function DockResizeHandle({
       className={`workbench-dock-resizer is-${region}`}
       role="separator"
       aria-label={t(REGION_META[region].resize)}
-      aria-orientation={horizontal ? "horizontal" : "vertical"}
+      aria-orientation={axis === "y" ? "horizontal" : "vertical"}
       aria-valuemin={bounds.minimum}
       aria-valuemax={bounds.maximum}
       aria-valuenow={Math.round(value)}
@@ -518,12 +621,11 @@ function DockResizeHandle({
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.preventDefault();
-        const start = horizontal ? event.clientY : event.clientX;
+        const start = axis === "y" ? event.clientY : event.clientX;
         const startValue = value;
-        const direction = region === "primarySidebar" ? 1 : -1;
         const onMove = (move: PointerEvent) => {
-          const current = horizontal ? move.clientY : move.clientX;
-          setValue(startValue + ((current - start) * direction));
+          const current = axis === "y" ? move.clientY : move.clientX;
+          setValue(startValue + ((current - start) * grow));
         };
         const cleanup = () => {
           window.removeEventListener("pointermove", onMove);
@@ -535,8 +637,10 @@ function DockResizeHandle({
         window.addEventListener("pointercancel", cleanup);
       }}
       onKeyDown={(event) => {
-        const decrement = horizontal ? "ArrowDown" : "ArrowLeft";
-        const increment = horizontal ? "ArrowUp" : "ArrowRight";
+        // Arrow keys read as screen directions: the key that points away from
+        // the Region grows it, whichever edge the Region is docked against.
+        const positive = axis === "y" ? "ArrowDown" : "ArrowRight";
+        const negative = axis === "y" ? "ArrowUp" : "ArrowLeft";
         if (event.key === "Home") {
           event.preventDefault();
           setValue(bounds.minimum);
@@ -547,13 +651,111 @@ function DockResizeHandle({
           setValue(bounds.maximum);
           return;
         }
-        if (event.key !== decrement && event.key !== increment) return;
+        if (event.key !== positive && event.key !== negative) return;
         event.preventDefault();
-        const direction = event.key === increment ? 1 : -1;
-        setValue(value + direction * 12 * (region === "secondarySidebar" ? -1 : 1));
+        setValue(value + (event.key === positive ? 1 : -1) * 12 * grow);
       }}
     ><span /></div>
   );
+}
+
+/**
+ * Edge zones that mirror the `.workbench-dock-hidden-target` rectangles in
+ * styles.css. They must move together: 4px Shell inset + 36px Activity rail +
+ * 6px rail gap ahead of a 44px target, and a 44px target inset 8px from the
+ * trailing edge or 2px from the bottom.
+ */
+const HIDDEN_TARGET_LEADING_ZONE = 4 + 36 + 6 + 44;
+const HIDDEN_TARGET_TRAILING_ZONE = 8 + 44;
+const HIDDEN_TARGET_BOTTOM_ZONE = 2 + 44 + 4;
+
+/**
+ * Fraction of the Shell that each edge claims while the Panel is being moved.
+ * Matching the upstream editor drop target, the middle is a dead zone that
+ * resolves to the Panel's current placement rather than an accidental move.
+ */
+const PANEL_EDGE_THRESHOLD = 0.28;
+
+/** Resolve a pointer position inside the Shell to a Panel placement. */
+export function panelPositionAt(
+  bounds: { left: number; top: number; width: number; height: number },
+  x: number,
+  y: number,
+  current: WorkbenchPanelPosition,
+): WorkbenchPanelPosition {
+  const offsetX = (x - bounds.left) / bounds.width;
+  const offsetY = (y - bounds.top) / bounds.height;
+  if (offsetY > 1 - PANEL_EDGE_THRESHOLD) return "bottom";
+  if (offsetX < PANEL_EDGE_THRESHOLD) return "left";
+  if (offsetX > 1 - PANEL_EDGE_THRESHOLD) return "right";
+  return current;
+}
+
+/**
+ * Dragging the Panel's own tab strip repositions the whole Region, which is a
+ * different gesture from dragging a Tool View header out of it. Both share the
+ * 5px activation threshold so a click on empty strip still does nothing.
+ */
+function beginPanelPositionDrag(
+  event: ReactPointerEvent<HTMLElement>,
+  current: WorkbenchPanelPosition,
+  setTarget: (position: WorkbenchPanelPosition | null) => void,
+  move: (position: WorkbenchPanelPosition) => void,
+) {
+  if (event.button !== 0) return;
+  if ((event.target as HTMLElement).closest("button")) return;
+  event.preventDefault();
+  const pointerId = event.pointerId;
+  const startX = event.clientX;
+  const startY = event.clientY;
+  let active = false;
+  let target: WorkbenchPanelPosition | null = null;
+  const resolve = (x: number, y: number): WorkbenchPanelPosition | null => {
+    const shell = document.querySelector<HTMLElement>(".workspace-shell");
+    if (!shell) return null;
+    return panelPositionAt(shell.getBoundingClientRect(), x, y, current);
+  };
+  const onMove = (moveEvent: PointerEvent) => {
+    if (moveEvent.pointerId !== pointerId) return;
+    if (!active && Math.hypot(
+      moveEvent.clientX - startX,
+      moveEvent.clientY - startY,
+    ) >= 5) {
+      active = true;
+    }
+    if (!active) return;
+    target = resolve(moveEvent.clientX, moveEvent.clientY);
+    setTarget(target);
+  };
+  const cleanup = () => {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onCancel);
+    window.removeEventListener("blur", cleanup);
+    window.removeEventListener("keydown", onKeyDown);
+    setTarget(null);
+  };
+  const onUp = (up: PointerEvent) => {
+    if (up.pointerId !== pointerId) return;
+    const destination = active ? resolve(up.clientX, up.clientY) : null;
+    cleanup();
+    if (destination !== null && destination !== current) move(destination);
+  };
+  const onCancel = (cancel: PointerEvent) => {
+    if (cancel.pointerId !== pointerId) return;
+    cleanup();
+  };
+  const onKeyDown = (key: KeyboardEvent) => {
+    if (key.key !== "Escape") return;
+    key.preventDefault();
+    active = false;
+    cleanup();
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onCancel);
+  window.addEventListener("blur", cleanup);
+  window.addEventListener("keydown", onKeyDown);
 }
 
 function beginToolViewPointerDrag(
@@ -571,6 +773,9 @@ function beginToolViewPointerDrag(
   const startX = event.clientX;
   const startY = event.clientY;
   let active = false;
+  // Remembered across moves so the sticky band in dockInsertionIndex has a
+  // previous slot to hold on to.
+  let placement: ToolViewDropPlacement | null = null;
   const placementAt = (x: number, y: number): ToolViewDropPlacement | null => {
     const regionElement = document.elementFromPoint(x, y)
       ?.closest<HTMLElement>("[data-workbench-tool-region]");
@@ -583,7 +788,14 @@ function beginToolViewPointerDrag(
     if (region !== null && regionElement) {
       return {
         region,
-        index: toolViewInsertionIndex(regionElement, region, view, x, y),
+        index: toolViewInsertionIndex(
+          regionElement,
+          region,
+          view,
+          x,
+          y,
+          placement?.region === region ? placement.index : null,
+        ),
       };
     }
 
@@ -596,13 +808,13 @@ function beginToolViewPointerDrag(
     const regionMounted = (candidate: WorkbenchRegionId) => document.querySelector(
       `[data-workbench-tool-region="${candidate}"]`,
     ) !== null;
-    if (!regionMounted("bottomPanel") && y >= bounds.bottom - 50) {
+    if (!regionMounted("bottomPanel") && y >= bounds.bottom - HIDDEN_TARGET_BOTTOM_ZONE) {
       return { region: "bottomPanel", index: 0 };
     }
-    if (!regionMounted("primarySidebar") && x <= bounds.left + 92) {
+    if (!regionMounted("primarySidebar") && x <= bounds.left + HIDDEN_TARGET_LEADING_ZONE) {
       return { region: "primarySidebar", index: 0 };
     }
-    if (!regionMounted("secondarySidebar") && x >= bounds.right - 52) {
+    if (!regionMounted("secondarySidebar") && x >= bounds.right - HIDDEN_TARGET_TRAILING_ZONE) {
       return { region: "secondarySidebar", index: 0 };
     }
     return null;
@@ -616,7 +828,9 @@ function beginToolViewPointerDrag(
       active = true;
       setDraggedView(view);
     }
-    if (active) setDropPlacement(placementAt(moveEvent.clientX, moveEvent.clientY));
+    if (!active) return;
+    placement = placementAt(moveEvent.clientX, moveEvent.clientY);
+    setDropPlacement(placement);
   };
   const cleanup = () => {
     window.removeEventListener("pointermove", onMove);
@@ -658,6 +872,7 @@ function toolViewInsertionIndex(
   draggedView: WorkbenchViewId,
   x: number,
   y: number,
+  previousIndex: number | null,
 ): number {
   const selector = region === "bottomPanel"
     ? "[data-workbench-dock-tab-view]"
@@ -673,17 +888,45 @@ function toolViewInsertionIndex(
   return dockInsertionIndex(coordinate, items.map((item) => {
     const bounds = item.getBoundingClientRect();
     return region === "bottomPanel"
-      ? bounds.left + bounds.width / 2
-      : bounds.top + bounds.height / 2;
-  }));
+      ? { start: bounds.left, end: bounds.right }
+      : { start: bounds.top, end: bounds.bottom };
+  }), previousIndex);
 }
+
+export interface DockItemSpan {
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * Fraction of an item that commits the insertion to its leading or trailing
+ * side. The middle band between the two is sticky: it keeps whatever slot was
+ * already chosen so a pointer resting near a midpoint does not flip the
+ * indicator back and forth every frame.
+ */
+const DOCK_INSERTION_COMMIT = 0.4;
 
 export function dockInsertionIndex(
   coordinate: number,
-  itemMidpoints: readonly number[],
+  items: readonly DockItemSpan[],
+  previousIndex: number | null = null,
 ): number {
-  const index = itemMidpoints.findIndex((midpoint) => coordinate < midpoint);
-  return index === -1 ? itemMidpoints.length : index;
+  for (let index = 0; index < items.length; index += 1) {
+    const { start, end } = items[index];
+    const size = end - start;
+    if (coordinate >= end) continue;
+    if (size <= 0) return index;
+    if (coordinate < start) return index;
+    if (coordinate < start + size * DOCK_INSERTION_COMMIT) return index;
+    if (coordinate > end - size * DOCK_INSERTION_COMMIT) return index + 1;
+    // Inside the sticky band: hold the neighbouring slot we already had.
+    return previousIndex === index || previousIndex === index + 1
+      ? previousIndex
+      : coordinate < start + size / 2
+        ? index
+        : index + 1;
+  }
+  return items.length;
 }
 
 function dockTabId(region: WorkbenchRegionId, view: WorkbenchViewId): string {

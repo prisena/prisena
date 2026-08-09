@@ -904,69 +904,6 @@ export function SectionView({
   }
 }
 
-export function SideNavigator({
-  active,
-  onSelect,
-  query,
-}: {
-  active: SectionKey;
-  onSelect(section: SectionKey): void;
-  query: QueryResult | null;
-}) {
-  const { formats, t } = useI18n();
-  return (
-    <nav className="side-navigator" aria-label={t("nav.ariaLabel")}>
-      <NavGroup label={t("nav.parquet")}>
-        {sections.slice(0, 4).map((section) => (
-          <NavButton key={section.key} section={section.key} active={active === section.key} onSelect={onSelect} />
-        ))}
-      </NavGroup>
-      <NavGroup label={t("nav.dataFusion")}>
-        {sections.slice(4).map((section) => (
-          <NavButton key={section.key} section={section.key} active={active === section.key} onSelect={onSelect} disabled={!query && section.key !== "query"} />
-        ))}
-      </NavGroup>
-      {query && (
-        <button
-          className={`run-cell ${active === "plan" ? "is-active" : ""}`}
-          type="button"
-          aria-label={t("nav.openLatestRun", { runId: query.runId })}
-          aria-current={active === "plan" ? "page" : undefined}
-          onClick={() => onSelect("plan")}
-        >
-          <span className="status-light is-complete" aria-hidden="true" />
-          <span className="run-cell__copy">
-            <span className="run-cell__kicker">{t("nav.latestRun")}</span>
-            <strong>{query.runId}</strong>
-            <span>{t("nav.completed", { duration: formats.duration(query.durationMs) })}</span>
-          </span>
-        </button>
-      )}
-    </nav>
-  );
-}
-
-function NavGroup({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="nav-group"><div className="nav-group__label">{label}</div>{children}</div>;
-}
-
-function NavButton({ section, active, onSelect, disabled = false }: { section: SectionKey; active: boolean; onSelect(section: SectionKey): void; disabled?: boolean }) {
-  const { t } = useI18n();
-  const config = sections.find((item) => item.key === section)!;
-  return (
-    <button
-      className={`nav-button ${active ? "is-active" : ""}`}
-      aria-current={active ? "page" : undefined}
-      onClick={() => onSelect(section)}
-      disabled={disabled}
-    >
-      <SectionGlyph section={section} />
-      <span>{t(config.shortKey)}</span>
-      {section === "row-groups" && <kbd>⌘2</kbd>}
-    </button>
-  );
-}
-
 export function SectionTitle({ title, subtitle }: { title: string; subtitle?: string }) {
   return <div className="section-title"><h3>{title}</h3>{subtitle && <span>{subtitle}</span>}</div>;
 }

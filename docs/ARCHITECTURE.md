@@ -126,11 +126,18 @@ restores the default in-memory visibility, collapse/active state, and sizes.
 The accepted geometry follows the pinned Code-OSS Modern UI roles through
 Prisena tokens: transparent shell chrome, rounded floating Parts, compact
 neutral headers, tight gaps, neutral borders, and three-dot resize sashes.
-Prisena deliberately retains a neutral 1px border around the central Editor
-Part so the evidence canvas remains distinct when every region is present; it
-is not an active-Pane, accent, or focus perimeter. The decision adds no layout
-persistence, native command or capability, PTY/Terminal, extension registry,
-detached window, telemetry, or Code-OSS Workbench service graph.
+The central Editor Part carries a neutral 1px border, matching upstream's
+`editorBorder.css`; it is not an active-Pane, accent, or focus perimeter.
+[ADR-0037](decisions/0037-move-the-panel-and-editor-groups-by-drag.md) corrects
+the earlier ADR-0034 note that described this border as a deviation. The
+decision adds no layout persistence, native command or capability,
+PTY/Terminal, extension registry, detached window, telemetry, or Code-OSS
+Workbench service graph.
+
+Part metrics come from the same pin and live as tokens rather than literals:
+`--titlebar-height` 35px, `--statusbar-height` 22px, `--activitybar-width` 36px
+with a centred 32px square selection, and a three-step corner ramp of
+`--radius-control` 4px, `--radius-inner` 6px, and `--radius-outer` 8px.
 
 The ADR-0034 pure transition tests, complete frontend suite/build, and 1440×920 /
 1080×700 light/dark Browser Mock geometry and interaction checks passed on
@@ -168,6 +175,27 @@ boundary:
   node, and representation IDs. Shared Outline resolves those IDs against the
   active Run Tab's immutable Plan evidence before rendering the single selected
   operator Inspector; Raw and Phase Pair publish no single-node Inspector.
+
+### ADR-0037 movable Panel and group drag
+
+[ADR-0037](decisions/0037-move-the-panel-and-editor-groups-by-drag.md) widens
+what can be moved without widening who owns layout:
+
+- the Panel Region carries a `bottom`, `left`, or `right` placement plus a
+  remembered cross-axis size, both owned by the same pure Dock module. A
+  side-docked Panel becomes a column between its Sidebar and the Editor, is
+  charged to the width budget, takes Sidebar-like width bounds, and yields
+  space after the Secondary Sidebar but before the Explorer. The Shell carries
+  one named Grid template per placement;
+- the empty space in a Pane's Tab strip drags the whole Editor Group.
+  `pane/move` merges every Tab into a target Pane; `pane/split` opens one Pane
+  beside the target and lands the group there. Both compose the existing Pane
+  primitives, so an emptied Pane contracts exactly as it does on last-Tab
+  close and no Tab is ever duplicated. Group drags widen the directional edge
+  zones from 10% to 30%; and
+- drag affordances follow upstream: a 1.5s rest over a Tab reveals it, the
+  platform toggle chord (Alt, or Shift on macOS) inverts merge and split, and
+  Tool insertion indicators hold their slot through a sticky middle band.
 
 `PaneNavigation` keeps typed Route ancestry and validation as the authority for
 the Structural Breadcrumb. Only its presentation adapts the pinned Code-OSS
@@ -233,7 +261,7 @@ to the implementation.
 | Module | Interface | Implementation responsibility |
 | --- | --- | --- |
 | Workspace state | Workspace bindings/actions in `src/types.ts`, `workspaceActions.ts`, and reducer modules under `src/workbench/` | Own the one open Root's generation, bounded lazy entry pages, stale discovery completions, File/Run Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, global query serialization state, and categorized errors |
-| Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, and `projectWorkbenchLayout` under `src/workbenchLayout/` | Own only the four fixed Tool Views' placement/order, region/View visibility and collapse/active state, requested/effective dimensions, responsive suppression, explicit empty-region projection, and reset defaults; own no Workspace, Route, Session, Run, evidence, or native state |
+| Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, and `projectWorkbenchLayout` under `src/workbenchLayout/` | Own only the four fixed Tool Views' placement/order, region/View visibility and collapse/active state, requested/effective dimensions, responsive suppression, explicit empty-region projection, Panel placement with its remembered cross-axis size, and reset defaults; own no Workspace, Route, Session, Run, evidence, or native state |
 | Workbench Tab state | Discriminated `InspectionTabBinding` plus reducer Tab state under `src/workbench/` | Bind a File Tab to one Session and mutable File-or-Query Route, or bind a Run Tab to one immutable `QueryResult` snapshot and mutable Run Route; own route-local current-data preview state only for File Tabs while Results projects it |
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest successful Run, async request guards, and native lifetime until its final File/Run Tab closes; own no durable presentation Route |
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |

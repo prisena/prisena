@@ -356,6 +356,14 @@ export function App() {
       if (workspaceRef.current.opening) return;
       dispatch({ type: "tab/split", tabId, targetPaneId, direction });
     },
+    movePaneGroup(sourcePaneId, targetPaneId) {
+      if (workspaceRef.current.opening) return;
+      dispatch({ type: "pane/move", sourcePaneId, targetPaneId });
+    },
+    splitPaneGroup(sourcePaneId, targetPaneId, direction) {
+      if (workspaceRef.current.opening) return;
+      dispatch({ type: "pane/split", sourcePaneId, targetPaneId, direction });
+    },
     openLatestRevision,
     dismissError(sessionId) {
       dispatch(sessionId
