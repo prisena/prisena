@@ -1,5 +1,5 @@
 import { Fragment, type MouseEvent } from "react";
-import { useI18n, type MessageKey } from "../../i18n";
+import { useI18n } from "../../i18n";
 import { pageWindow } from "../../shared/paging";
 import type {
   InspectionPreviewState,
@@ -267,29 +267,17 @@ export function ParquetInlinePreview({
 
   if (state.loading) {
     return (
-      <Panel
-        title={t("preview.title")}
-        subtitle={t("preview.notRun")}
-        className="parquet-inline-preview"
-        surface="data"
-        actions={<ClosePreviewButton onClose={actions.dismissPreview} />}
-      >
+      <section className="parquet-inline-preview parquet-inline-preview--tool is-state">
         <div className="parquet-inline-preview__state" role="status">
           <Spinner /> <span>{t("preview.loading")}</span>
         </div>
-      </Panel>
+      </section>
     );
   }
 
   if (state.error) {
     return (
-      <Panel
-        title={t("preview.title")}
-        subtitle={t("preview.notRun")}
-        className="parquet-inline-preview"
-        surface="data"
-        actions={<ClosePreviewButton onClose={actions.dismissPreview} />}
-      >
+      <section className="parquet-inline-preview parquet-inline-preview--tool is-state">
         <div
           className="parquet-inline-preview__state is-error"
           role="alert"
@@ -298,25 +286,14 @@ export function ParquetInlinePreview({
           <strong>{t("preview.failed")}</strong>
           <span>{state.error}</span>
         </div>
-      </Panel>
+      </section>
     );
   }
 
   if (!data) return null;
   if (data.kind === "unavailable") {
     return (
-      <Panel
-        title={t("preview.title")}
-        subtitle={t("preview.notRun")}
-        className="parquet-inline-preview"
-        surface="data"
-        actions={
-          <Fragment>
-            <OriginTag origin={data.evidenceOrigin} />
-            <ClosePreviewButton onClose={actions.dismissPreview} />
-          </Fragment>
-        }
-      >
+      <section className="parquet-inline-preview parquet-inline-preview--tool is-state">
         <div className="parquet-inline-preview__state is-unavailable" role="status">
           <span aria-hidden="true">∅</span>
           <div>
@@ -326,17 +303,10 @@ export function ParquetInlinePreview({
           </div>
         </div>
         {data.warnings.length > 0 && <EvidenceWarnings warnings={data.warnings} />}
-      </Panel>
+      </section>
     );
   }
 
-  const window = pageWindow({
-    offset: data.offset,
-    limit: data.limit,
-    total: data.total,
-    itemCount: data.rows.length,
-    nextOffset: data.offset + data.rows.length,
-  });
   const dataColumns: VirtualColumn<ParquetRowsPreview["rows"][number]>[] =
     data.columns.map((column, columnIndex) => ({
       key: `${columnIndex}-${column.name}`,
@@ -384,85 +354,95 @@ export function ParquetInlinePreview({
           ...dataColumns,
         ]
       : dataColumns;
-  const semanticsKey: Record<ParquetRowsPreview["semantics"], MessageKey> = {
-    logicalRows: "preview.semanticsLogicalRows",
-    columnValues: "preview.semanticsColumnValues",
-    pageRows: "preview.semanticsPageRows",
-    physicalFileRows: "preview.semanticsPhysicalFileRows",
-  };
+  return (
+    <section className="parquet-inline-preview parquet-inline-preview--tool">
+      <div className="parquet-inline-preview__bands">
+        <div className="parquet-inline-preview__evidence" role="note">
+          <span>{t("preview.columnCapture", {
+            captured: formats.number(data.capturedLeafColumns),
+            total: formats.number(data.totalLeafColumns),
+          })}</span>
+          {data.rowRangeSource && (
+            <span>{t("preview.rowRangeSource", {
+              source: parquetRowRangeSourceLabel(data.rowRangeSource, t),
+            })}</span>
+          )}
+          {data.byteLimited && <Tag tone="warning">{t("preview.byteLimited")}</Tag>}
+        </div>
+        {data.semantics === "physicalFileRows" && (
+          <div className="physical-rows-notice">
+            <strong>{t("paimon.physicalFileRows")}</strong>
+            <span>{t("paimon.physicalFileRowsDetail")}</span>
+          </div>
+        )}
+      </div>
+      <div className="parquet-inline-preview__data">
+        {data.semantics === "columnValues" && scope.kind === "columnChunk" ? (
+          <ColumnValueVector
+            data={data}
+            rowGroup={scope.rowGroup}
+            actions={actions}
+            height={height}
+          />
+        ) : (
+          <VirtualTable
+            ariaLabel={t("preview.ariaLabel")}
+            columns={columns}
+            rows={data.rows}
+            rowKey={(_, index) => data.offset + index}
+            height={height}
+            emptyLabel={t("preview.empty")}
+          />
+        )}
+      </div>
+      {data.warnings.length > 0 && <EvidenceWarnings warnings={data.warnings} />}
+    </section>
+  );
+}
+
+export function ParquetPreviewControls({
+  state,
+  scope,
+  actions,
+}: {
+  state: InspectionPreviewState;
+  scope: ParquetPreviewScope;
+  actions: InspectorActions;
+}) {
+  const { formats, t } = useI18n();
+  const data = state.data;
+  const window = data?.kind === "rows"
+    ? pageWindow({
+        offset: data.offset,
+        limit: data.limit,
+        total: data.total,
+        itemCount: data.rows.length,
+        nextOffset: data.offset + data.rows.length,
+      })
+    : null;
 
   return (
-    <Panel
-      title={t("preview.title")}
-      subtitle={t("preview.range", {
-        first: formats.number(window.first),
-        last: formats.number(window.last),
-        total: formats.number(data.total),
-        semantics: t(semanticsKey[data.semantics]),
-      })}
-      flush
-      className="parquet-inline-preview"
-      surface="data"
-      actions={
-        <Fragment>
-          <OriginTag origin={data.evidenceOrigin} />
-          <Pager
-            offset={data.offset}
-            limit={data.limit}
-            total={data.total}
-            itemCount={data.rows.length}
-            nextOffset={data.offset + data.rows.length}
-            previousLabel={t("preview.previousPage")}
-            nextLabel={t("preview.nextPage")}
-            rangeLabel={t("preview.pagerRange", {
-              first: formats.number(window.first),
-              last: formats.number(window.last),
-              total: formats.number(data.total),
-            })}
-            onPageChange={(offset) => void actions.loadPreview(scope, offset)}
-          />
-          <ClosePreviewButton onClose={actions.dismissPreview} />
-        </Fragment>
-      }
-    >
-      <div className="parquet-inline-preview__evidence" role="note">
-        <span>{t("preview.notRun")}</span>
-        <span>{t("preview.columnCapture", {
-          captured: formats.number(data.capturedLeafColumns),
-          total: formats.number(data.totalLeafColumns),
-        })}</span>
-        {data.rowRangeSource && (
-          <span>{t("preview.rowRangeSource", {
-            source: parquetRowRangeSourceLabel(data.rowRangeSource, t),
-          })}</span>
-        )}
-        {data.byteLimited && <Tag tone="warning">{t("preview.byteLimited")}</Tag>}
-      </div>
-      {data.semantics === "physicalFileRows" && (
-        <div className="physical-rows-notice">
-          <strong>{t("paimon.physicalFileRows")}</strong>
-          <span>{t("paimon.physicalFileRowsDetail")}</span>
-        </div>
-      )}
-      {data.semantics === "columnValues" && scope.kind === "columnChunk" ? (
-        <ColumnValueVector
-          data={data}
-          rowGroup={scope.rowGroup}
-          actions={actions}
-          height={height}
-        />
-      ) : (
-        <VirtualTable
-          ariaLabel={t("preview.ariaLabel")}
-          columns={columns}
-          rows={data.rows}
-          rowKey={(_, index) => data.offset + index}
-          height={height}
-          emptyLabel={t("preview.empty")}
+    <Fragment>
+      {data && <OriginTag origin={data.evidenceOrigin} />}
+      {data?.kind === "rows" && window && (
+        <Pager
+          offset={data.offset}
+          limit={data.limit}
+          total={data.total}
+          itemCount={data.rows.length}
+          nextOffset={data.offset + data.rows.length}
+          previousLabel={t("preview.previousPage")}
+          nextLabel={t("preview.nextPage")}
+          rangeLabel={t("preview.pagerRange", {
+            first: formats.number(window.first),
+            last: formats.number(window.last),
+            total: formats.number(data.total),
+          })}
+          onPageChange={(offset) => void actions.loadPreview(scope, offset)}
         />
       )}
-      {data.warnings.length > 0 && <EvidenceWarnings warnings={data.warnings} />}
-    </Panel>
+      <ClosePreviewButton onClose={actions.dismissPreview} />
+    </Fragment>
   );
 }
 

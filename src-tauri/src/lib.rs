@@ -24,7 +24,11 @@ use tauri_plugin_dialog::DialogExt;
 ///
 /// The picker is the only thing that may introduce a path; whatever it
 /// returns still goes through the kernel's own validation.
-async fn pick_path<F>(pick: F, worker: &str) -> CommandResult<Option<PathBuf>>
+async fn pick_path<F>(
+    pick: F,
+    worker: &str,
+    non_local_path_error: &str,
+) -> CommandResult<Option<PathBuf>>
 where
     F: FnOnce() -> Option<tauri_plugin_dialog::FilePath> + Send + 'static,
 {
@@ -37,7 +41,7 @@ where
     selected
         .into_path()
         .map(Some)
-        .map_err(|_| "The selected item is not a local filesystem path".to_string())
+        .map_err(|_| non_local_path_error.to_string())
 }
 
 #[tauri::command]
@@ -53,6 +57,7 @@ async fn pick_local_workspace_root(
                 .blocking_pick_folder()
         },
         "Workspace Root picker worker",
+        "The selected Workspace Root is not a local filesystem path",
     )
     .await?;
 
@@ -106,6 +111,7 @@ async fn pick_parquet(
                 .blocking_pick_file()
         },
         "Parquet picker worker",
+        "The selected item is not a local filesystem path",
     )
     .await?;
 
@@ -132,6 +138,7 @@ async fn pick_paimon_table(
                 .blocking_pick_folder()
         },
         "Paimon table picker worker",
+        "The selected item is not a local filesystem path",
     )
     .await?;
 
@@ -387,6 +394,40 @@ mod tests {
                 let _ = fs::remove_dir_all(&self.path);
             }
         }
+    }
+
+    #[tokio::test]
+    async fn picker_path_conversion_preserves_the_callers_non_local_error_contract() {
+        let non_local_path = || {
+            Some(tauri_plugin_dialog::FilePath::Url(
+                tauri::Url::parse("https://example.invalid/not-a-local-path")
+                    .expect("test URL should parse"),
+            ))
+        };
+
+        let workspace_error = pick_path(
+            non_local_path,
+            "Workspace Root picker worker",
+            "The selected Workspace Root is not a local filesystem path",
+        )
+        .await
+        .expect_err("a non-file URL should be rejected");
+        assert_eq!(
+            workspace_error,
+            "The selected Workspace Root is not a local filesystem path"
+        );
+
+        let generic_error = pick_path(
+            non_local_path,
+            "Parquet picker worker",
+            "The selected item is not a local filesystem path",
+        )
+        .await
+        .expect_err("a non-file URL should be rejected");
+        assert_eq!(
+            generic_error,
+            "The selected item is not a local filesystem path"
+        );
     }
 
     #[tokio::test]

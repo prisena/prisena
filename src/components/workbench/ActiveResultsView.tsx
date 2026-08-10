@@ -1,8 +1,11 @@
 import { useI18n } from "../../i18n";
 import { ResultGrid } from "../InspectorViews";
-import { ParquetInlinePreview } from "../parquet/ParquetPageViews";
-import { Tag } from "../primitives/Tag";
+import {
+  ParquetInlinePreview,
+  ParquetPreviewControls,
+} from "../parquet/ParquetPageViews";
 import { useWorkbenchLayout } from "../WorkbenchProjectionContext";
+import { ActiveResultsContextRail } from "./ActiveResultsContextRail";
 import { projectActiveResultsContext } from "./activeResultsContext";
 
 /**
@@ -11,7 +14,7 @@ import { projectActiveResultsContext } from "./activeResultsContext";
  * changes preview or Run ownership.
  */
 export function ActiveResultsView() {
-  const { formats, t } = useI18n();
+  const { t } = useI18n();
   const { paneMap, activePaneId, scrollMemory } = useWorkbenchLayout();
   const session = paneMap.get(activePaneId)?.activeSession ?? null;
   const context = projectActiveResultsContext(session);
@@ -29,14 +32,26 @@ export function ActiveResultsView() {
     if (!session || session.tab.kind !== "file") return null;
     return (
       <div className="active-results-view is-preview" aria-label={t("results.ariaLabel")}>
-        <div className="active-results-view__frame is-preview">
-          <ParquetInlinePreview
-            state={context.preview}
-            scope={context.preview.scope}
-            actions={session.actions}
-            height="fill"
-            showRowGroupColumn={context.showRowGroupColumn}
+        <div className="active-results-view__frame">
+          <ActiveResultsContextRail
+            context={context}
+            controls={(
+              <ParquetPreviewControls
+                state={context.preview}
+                scope={context.preview.scope}
+                actions={session.actions}
+              />
+            )}
           />
+          <div className="active-results-view__grid active-results-view__grid--preview">
+            <ParquetInlinePreview
+              state={context.preview}
+              scope={context.preview.scope}
+              actions={session.actions}
+              height="fill"
+              showRowGroupColumn={context.showRowGroupColumn}
+            />
+          </div>
         </div>
       </div>
     );
@@ -47,23 +62,7 @@ export function ActiveResultsView() {
   return (
     <div className="active-results-view" aria-label={t("results.ariaLabel")}>
       <div className="active-results-view__frame">
-        <header>
-          <div>
-            <strong>{t(context.kind === "runSnapshot"
-              ? "evidence.runSnapshot"
-              : "evidence.latestRun")}</strong>
-            <span>{t(context.kind === "runSnapshot"
-              ? "results.runSnapshotSource"
-              : "results.fileLatestSource", {
-              source: context.sourceName,
-              runId: query.runId,
-            })} · {t("results.captureSummary", {
-                captured: formats.number(query.rows.length),
-                total: formats.number(query.totalRows),
-              })}</span>
-          </div>
-          <Tag tone="accent">{t("results.boundedPreview")}</Tag>
-        </header>
+        <ActiveResultsContextRail context={context} />
         <div className="active-results-view__grid">
           <ResultGrid
             key={`${context.tabId}:${query.runId}`}

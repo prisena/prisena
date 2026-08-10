@@ -26,7 +26,7 @@ pub const MAX_CACHED_ENTRIES_PER_ROOT: usize = 20_000;
 const MAX_ACTIVE_CURSORS_PER_ROOT: usize = 1_024;
 
 #[derive(Default)]
-pub struct WorkspaceRootRegistry {
+pub(super) struct WorkspaceRootRegistry {
     roots: BTreeMap<String, WorkspaceRoot>,
     reference_sequence: u64,
 }
@@ -204,7 +204,7 @@ struct ScannedEntry {
     relative_display_path: String,
 }
 
-pub fn prepare_local_workspace_root(path: PathBuf) -> CommandResult<(PathBuf, String)> {
+pub(super) fn prepare_local_workspace_root(path: PathBuf) -> CommandResult<(PathBuf, String)> {
     let selected_metadata = fs::symlink_metadata(&path)
         .map_err(|error| format!("Could not inspect selected Workspace Root: {error}"))?;
     if selected_metadata.file_type().is_symlink() || !selected_metadata.is_dir() {
@@ -226,7 +226,7 @@ pub fn prepare_local_workspace_root(path: PathBuf) -> CommandResult<(PathBuf, St
     Ok((path, display_name))
 }
 
-pub async fn register_local_workspace_root(
+pub(super) async fn register_local_workspace_root(
     roots: &RwLock<WorkspaceRootRegistry>,
     path: PathBuf,
     display_name: String,
@@ -269,7 +269,7 @@ pub async fn register_local_workspace_root(
     Ok(summary)
 }
 
-pub async fn list_workspace_entries_inner(
+pub(super) async fn list_workspace_entries_inner(
     state: &Workbench,
     root_id: &str,
     parent_entry_id: Option<&str>,
@@ -397,7 +397,7 @@ pub async fn list_workspace_entries_inner(
     page_cached_listing(&mut registry, root_id, parent_id, 0, effective_limit)
 }
 
-pub async fn activate_workspace_entry_inner(
+pub(super) async fn activate_workspace_entry_inner(
     state: &Workbench,
     root_id: &str,
     entry_id: &str,
@@ -421,10 +421,9 @@ pub async fn activate_workspace_entry_inner(
             .await
             .iter()
             .filter(|(_, session)| match session {
-                InspectionSession::Parquet(parquet) => {
-                    parquet.subject.path == validated.path
-                        && parquet.subject.stamp == validated.stamp
-                }
+                InspectionSession::Parquet(parquet) => parquet
+                    .subject
+                    .matches_revision(&validated.path, validated.stamp),
                 // A Paimon table Session that happens to contain this file is a
                 // different Inspection Target, not this one (ADR-0021).
                 InspectionSession::Paimon(_) => false,
@@ -449,7 +448,7 @@ pub async fn activate_workspace_entry_inner(
         .await
         .map_err(|error| format!("Parquet inspection worker failed: {error}"))??;
     ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
-    if current.subject.path != snapshot.entry_path {
+    if current.subject.path() != snapshot.entry_path {
         return Err(
             "The Workspace file resolved to a different location while it was being opened. Try again."
                 .to_string(),
@@ -530,7 +529,7 @@ async fn activate_paimon_table(
     })
 }
 
-pub async fn remove_workspace_root_inner(
+pub(super) async fn remove_workspace_root_inner(
     roots: &RwLock<WorkspaceRootRegistry>,
     root_id: &str,
 ) -> bool {

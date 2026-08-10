@@ -12,6 +12,7 @@ import type {
 } from "../types";
 import {
   addressedParquetPage,
+  addressedParquetSubjectKey,
   inspectionRouteKey,
   normalizeFileTabRoute,
   parquetRoute,
@@ -98,6 +99,7 @@ export function createInspectorWorkspaceState(
       latestRun: initialData.query,
       metadata: {
         ...emptyMetadata(),
+        parquetSubjectKey: "session",
         rowGroups: initialData.rowGroups,
         rowGroupOffset: initialData.rowGroupOffset,
         rowGroupLimit: initialData.rowGroupLimit,
@@ -220,6 +222,7 @@ export function inspectorWorkspaceReducer(
       return startMetadataRequest(state, action.sessionId, {
         kind: "rowGroups",
         requestId: action.requestId,
+        subjectKey: action.subjectKey,
         offset: action.offset,
         limit: action.limit,
       });
@@ -228,6 +231,7 @@ export function inspectorWorkspaceReducer(
         if (!metadataRequestMatches(session.pendingMetadata, {
           kind: "rowGroups",
           requestId: action.requestId,
+          subjectKey: action.subjectKey,
           offset: action.page.offset,
           limit: action.page.limit,
         })) return session;
@@ -238,6 +242,7 @@ export function inspectorWorkspaceReducer(
           errorCategory: null,
           metadata: {
             ...session.metadata,
+            parquetSubjectKey: action.subjectKey,
             rowGroups: action.page.items,
             rowGroupOffset: action.page.offset,
             rowGroupLimit: action.page.limit,
@@ -252,6 +257,7 @@ export function inspectorWorkspaceReducer(
         metadataRequestMatches(session.pendingMetadata, {
           kind: "rowGroups",
           requestId: action.requestId,
+          subjectKey: action.subjectKey,
           offset: action.offset,
           limit: action.limit,
         })
@@ -354,9 +360,14 @@ export function inspectorWorkspaceReducer(
           : session
       ));
     case "metadata/column-chunks-started":
+      if (
+        state.sessions[action.sessionId]?.metadata.parquetSubjectKey
+          !== action.subjectKey
+      ) return state;
       return startMetadataRequest(state, action.sessionId, {
         kind: "columnChunks",
         requestId: action.requestId,
+        subjectKey: action.subjectKey,
         rowGroup: action.rowGroup,
         offset: action.offset,
         limit: action.limit,
@@ -366,6 +377,7 @@ export function inspectorWorkspaceReducer(
         if (!metadataRequestMatches(session.pendingMetadata, {
           kind: "columnChunks",
           requestId: action.requestId,
+          subjectKey: action.subjectKey,
           rowGroup: action.rowGroup,
           offset: action.page.offset,
           limit: action.page.limit,
@@ -387,6 +399,7 @@ export function inspectorWorkspaceReducer(
         metadataRequestMatches(session.pendingMetadata, {
           kind: "columnChunks",
           requestId: action.requestId,
+          subjectKey: action.subjectKey,
           rowGroup: action.rowGroup,
           offset: action.offset,
           limit: action.limit,
@@ -400,6 +413,10 @@ export function inspectorWorkspaceReducer(
           : session
       ));
     case "metadata/pages-started":
+      if (
+        state.sessions[action.sessionId]?.metadata.parquetSubjectKey
+          !== addressedParquetSubjectKey(action.route)
+      ) return state;
       return startMetadataRequest(state, action.sessionId, {
         kind: "pages",
         requestId: action.requestId,
@@ -693,10 +710,15 @@ function openSession(
   const candidateRoute = action.session.route
     ?? copiedFileTab?.route
     ?? { root: "file", file: parquetRoute({ page: "overview" }) };
+  const metadata = cloneMetadata(action.session.metadata ?? emptyMetadata());
+  if (
+    action.session.overview.targetKind === "parquetFile"
+    && metadata.parquetSubjectKey === null
+  ) metadata.parquetSubjectKey = "session";
   const session: InspectionSessionState = {
     id: sessionId,
     overview: cloneOverview(action.session.overview),
-    metadata: cloneMetadata(action.session.metadata ?? emptyMetadata()),
+    metadata,
     queryDraft: action.session.queryDraft
       ?? copied?.queryDraft
       ?? latestRun?.sql
@@ -1267,6 +1289,7 @@ function cloneMetadata(
 
 function emptyMetadata(): InspectionSessionMetadataState {
   return {
+    parquetSubjectKey: null,
     rowGroups: [],
     rowGroupOffset: 0,
     rowGroupLimit: DEFAULT_PAGE_SIZE,
@@ -1358,10 +1381,12 @@ function sameMetadataTarget(
   switch (left.kind) {
     case "rowGroups":
       return right.kind === "rowGroups"
+        && left.subjectKey === right.subjectKey
         && left.offset === right.offset
         && left.limit === right.limit;
     case "columnChunks":
       return right.kind === "columnChunks"
+        && left.subjectKey === right.subjectKey
         && left.rowGroup === right.rowGroup
         && left.offset === right.offset
         && left.limit === right.limit;

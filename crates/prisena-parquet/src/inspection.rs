@@ -21,7 +21,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thrift::protocol::TCompactInputProtocol;
 
-use prisena_model::{CommandResult, ParquetSubject, ensure_unchanged, truncate_chars};
+use prisena_model::{CommandResult, truncate_chars};
+
+use crate::{ParquetSubject, ensure_unchanged};
 
 const DEFAULT_PAGE_METADATA_LIMIT: usize = 100;
 const MAX_PAGE_METADATA_LIMIT: usize = 500;
@@ -248,11 +250,6 @@ pub fn get_parquet_pages(
     })
 }
 
-/// Inline preview of one Paimon data file.
-///
-/// This is the same read as the whole-file Parquet preview; only its label
-/// differs, because the rows mean something different here. Reusing one
-/// implementation keeps one preview contract rather than two (ADR-0025).
 /// Relabel a preview taken through a Paimon File Reference.
 ///
 /// Every row read through such a reference is a row of one data file, whatever
@@ -260,7 +257,7 @@ pub fn get_parquet_pages(
 /// "logical rows" would invite the exact misreading the Physical File Rows label
 /// exists to prevent: that these are the table's merged rows. Column-value and
 /// Page scopes already name something unambiguously file-internal.
-pub fn relabel_as_physical_file_rows(preview: &mut ParquetDataPreview) {
+fn relabel_as_physical_file_rows(preview: &mut ParquetDataPreview) {
     if let ParquetDataPreview::Rows { semantics, .. } = preview
         && matches!(semantics, PreviewSemantics::LogicalRows)
     {
@@ -268,16 +265,19 @@ pub fn relabel_as_physical_file_rows(preview: &mut ParquetDataPreview) {
     }
 }
 
-pub fn preview_physical_file_rows(
+/// Preview a Parquet sub-scope addressed through a Paimon File Reference.
+///
+/// This performs the same bounded read as a standalone file, but labels every
+/// logical-row window as physical file rows so it cannot be mistaken for the
+/// table provider's merged result (ADR-0025).
+pub fn preview_referenced_parquet_data(
     current: &ParquetSubject,
+    scope: ParquetPreviewScope,
     offset: usize,
     requested_limit: usize,
 ) -> CommandResult<ParquetDataPreview> {
-    let mut preview =
-        preview_parquet_data(current, ParquetPreviewScope::File, offset, requested_limit)?;
-    if let ParquetDataPreview::Rows { semantics, .. } = &mut preview {
-        *semantics = PreviewSemantics::PhysicalFileRows;
-    }
+    let mut preview = preview_parquet_data(current, scope, offset, requested_limit)?;
+    relabel_as_physical_file_rows(&mut preview);
     Ok(preview)
 }
 

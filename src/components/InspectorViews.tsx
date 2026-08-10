@@ -38,7 +38,9 @@ import { PrisenaMark } from "./PrisenaMark";
 import { DefinitionRows } from "./primitives/DefinitionRows";
 import { DrillLink } from "./primitives/DrillLink";
 import { FolderGlyph } from "./primitives/FolderGlyph";
-import { PlayGlyph } from "./primitives/PlayGlyph";
+import { OverviewDetailCard } from "./primitives/OverviewDetailCard";
+import { OverviewMetricStrip } from "./primitives/OverviewMetrics";
+import { QueryActionButton } from "./primitives/QueryActionButton";
 import { Spinner } from "./primitives/Spinner";
 import { WorkbenchIcon } from "./primitives/WorkbenchIcon";
 import { Tag } from "./primitives/Tag";
@@ -112,12 +114,14 @@ export function OpenSourceMenu({
   busy,
   disabled = busy,
   iconOnly = false,
+  triggerLabel = "app.openSource",
   onOpen,
   onOpenPaimonTable,
 }: {
   busy: boolean;
   disabled?: boolean;
   iconOnly?: boolean;
+  triggerLabel?: MessageKey;
   onOpen(): void;
   onOpenPaimonTable(): void;
 }) {
@@ -135,7 +139,7 @@ export function OpenSourceMenu({
                 disabled={disabled}
               >
                 {busy ? <Spinner /> : <FolderGlyph />}
-                {!iconOnly && t("app.openSource")}
+                {!iconOnly && t(triggerLabel)}
                 {!iconOnly && <MenuChevronGlyph />}
               </button>
             )}
@@ -234,15 +238,51 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
   return (
     <div className="overview-panel">
       <SourceHero overview={overview} onOpen={() => undefined} busy={false} />
-      <div className="kpi-strip">
-        <Kpi label={t("overview.rows")} value={formats.compact(overview.rowCount)} detail={formats.number(overview.rowCount)} />
-        <Kpi label={t("overview.rowGroups")} value={formats.number(overview.rowGroupCount)} detail={t("overview.footerMetadata")} />
-        <Kpi label={t("overview.leafColumns")} value={formats.number(overview.leafColumnCount)} detail={t("overview.physicalLeaves")} />
-        <Kpi label={t("overview.fileSize")} value={formats.bytes(overview.fileSize)} detail={t("overview.compressedDetail", { ratio: formats.decimal(compression, 2) })} />
-      </div>
+      <OverviewMetricStrip
+        metrics={[
+          {
+            id: "rows",
+            icon: "results",
+            tone: "data",
+            label: t("overview.rows"),
+            value: formats.compact(overview.rowCount),
+            detail: formats.number(overview.rowCount),
+          },
+          {
+            id: "row-groups",
+            icon: "rowGroup",
+            tone: "row-group",
+            label: t("overview.rowGroups"),
+            value: formats.number(overview.rowGroupCount),
+            detail: t("overview.footerMetadata"),
+          },
+          {
+            id: "leaf-columns",
+            icon: "schema",
+            tone: "schema",
+            label: t("overview.leafColumns"),
+            value: formats.number(overview.leafColumnCount),
+            detail: t("overview.physicalLeaves"),
+          },
+          {
+            id: "file-size",
+            icon: "parquet",
+            tone: "file",
+            label: t("overview.fileSize"),
+            value: formats.bytes(overview.fileSize),
+            detail: t("overview.compressedDetail", {
+              ratio: formats.decimal(compression, 2),
+            }),
+          },
+        ]}
+      />
       <div className="overview-details">
-        <section>
-          <SectionTitle title={t("overview.format")} subtitle={t("overview.observedFromFooter")} />
+        <OverviewDetailCard
+          icon="parquet"
+          tone="file"
+          title={t("overview.format")}
+          subtitle={t("overview.observedFromFooter")}
+        >
           <DefinitionRows
             rows={[
               [t("overview.parquetVersion"), overview.parquetVersion],
@@ -251,9 +291,13 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
               [t("overview.observed"), overview.modifiedAt],
             ]}
           />
-        </section>
-        <section>
-          <SectionTitle title={t("overview.encodingIndexes")} subtitle={t("overview.availabilityNotLoadState")} />
+        </OverviewDetailCard>
+        <OverviewDetailCard
+          icon="columnChunk"
+          tone="column"
+          title={t("overview.encodingIndexes")}
+          subtitle={t("overview.availabilityNotLoadState")}
+        >
           <DefinitionRows
             rows={[
               [
@@ -267,9 +311,13 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
               [t("overview.bloomFilter"), overview.hasBloomFilter ? t("overview.present") : t("overview.notPresent")],
             ]}
           />
-        </section>
-        <section>
-          <SectionTitle title={t("overview.storage")} subtitle={t("overview.distinctByteSemantics")} />
+        </OverviewDetailCard>
+        <OverviewDetailCard
+          icon="dataFile"
+          tone="data"
+          title={t("overview.storage")}
+          subtitle={t("overview.distinctByteSemantics")}
+        >
           <DefinitionRows
             rows={[
               [t("overview.compressed"), formats.bytes(overview.compressedBytes)],
@@ -287,7 +335,7 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
               [t("overview.revisionBinding"), t("overview.verified")],
             ]}
           />
-        </section>
+        </OverviewDetailCard>
       </div>
       {overview.warnings.length > 0 && (
         <div className="notice-row">
@@ -494,8 +542,6 @@ export function RowGroupTable({
         columns={columns}
         rows={data.rowGroups}
         rowKey={(row) => row.ordinal}
-        selectedKey={ui.selectedRowGroup}
-        onSelect={(row) => void actions.selectRowGroup(row.ordinal)}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
         height={height}
@@ -611,7 +657,11 @@ function ColumnChunkCards({
             </button>
           </header>
           <div className="column-chunk-card__type">
-            <StorageTypePair physical={chunk.physicalType} logical={chunk.logicalType} />
+            <StorageTypePair
+              physical={chunk.physicalType}
+              logical={chunk.logicalType}
+              scrollable
+            />
           </div>
           <dl>
             <div><dt>{t("columns.values")}</dt><dd>{formats.number(chunk.values)}</dd></div>
@@ -652,7 +702,8 @@ export function QueryEditor({
   sessionId,
   query,
   sql,
-  busy,
+  running,
+  disabled = false,
   sourceName,
   completionFields,
   onSqlChange,
@@ -665,7 +716,10 @@ export function QueryEditor({
   sessionId: string;
   query: QueryResult | null;
   sql: string;
-  busy: boolean;
+  /** True only while this editor's SQL is executing. */
+  running: boolean;
+  /** Disabled by work outside this editor, without claiming this query runs. */
+  disabled?: boolean;
   sourceName?: string;
   /** Column paths this target's query surface exposes, for completion. */
   completionFields: readonly string[];
@@ -690,14 +744,14 @@ export function QueryEditor({
       className="query-editor-panel"
       presentation="editorSection"
       actions={
-        <button
-          className="run-button"
-          disabled={busy || !sql.trim() || Boolean(unavailableReason)}
+        <QueryActionButton
+          busy={running}
+          disabled={disabled || !sql.trim() || Boolean(unavailableReason)}
           title={unavailableReason ?? undefined}
-          onClick={() => void onRun(sql)}
-        >
-          {busy ? <Spinner /> : <PlayGlyph />} {busy ? t("query.running") : t("query.runObserve")}
-        </button>
+          label={t("query.runObserve")}
+          busyLabel={t("query.running")}
+          onAction={() => void onRun(sql)}
+        />
       }
     >
       <div
@@ -890,7 +944,8 @@ export function SectionView({
         sessionId={overview.sessionId}
         query={data.query}
         sql={ui.queryDraft}
-        busy={ui.busy === "query"}
+        running={ui.busy === "query"}
+        disabled={ui.busy !== null && ui.busy !== "query"}
         sourceName={data.overview?.sourceName}
         completionFields={sqlCompletionFields(overview.schema)}
         onSqlChange={actions.updateQueryDraft}
@@ -908,10 +963,6 @@ export function SectionView({
 
 export function SectionTitle({ title, subtitle }: { title: string; subtitle?: string }) {
   return <div className="section-title"><h3>{title}</h3>{subtitle && <span>{subtitle}</span>}</div>;
-}
-
-function Kpi({ label, value, detail }: { label: string; value: string; detail: string }) {
-  return <div className="kpi"><span>{label}</span><strong>{value}</strong><small title={detail}>{detail}</small></div>;
 }
 
 function Coverage({ value }: { value: number }) {

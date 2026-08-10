@@ -23,16 +23,16 @@ echo "== Frontend tests =="
 (cd "$repository_dir" && bun run test:frontend)
 
 echo "== Rust format =="
-(cd "$repository_dir/src-tauri" && cargo fmt --all -- --check)
+(cd "$repository_dir" && cargo fmt --all -- --check)
 
 echo "== Rust tests =="
-(cd "$repository_dir/src-tauri" && cargo test --lib --locked)
+(cd "$repository_dir" && cargo test --workspace --locked)
 
 echo "== Rust Clippy =="
-(cd "$repository_dir/src-tauri" && cargo clippy --all-targets --locked -- -D warnings)
+(cd "$repository_dir" && cargo clippy --workspace --all-targets --locked -- -D warnings)
 
 echo "== Disposable native fixture and query smoke =="
-(cd "$repository_dir/src-tauri" && cargo run --locked --example generate_demo_parquet -- "$smoke_dir/prisena-demo.parquet")
+(cd "$repository_dir" && cargo run -p prisena-core --locked --example generate_demo_parquet -- "$smoke_dir/prisena-demo.parquet")
 
 echo "== Diff check =="
 (cd "$repository_dir" && git diff --check)

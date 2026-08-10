@@ -8,6 +8,12 @@ members = [
     "src-tauri",
 ]
 resolver = "2"
-# The GPUI route spike keeps its own workspace and lockfile so the zed/gpui
-# dependency graph never enters this application's resolution (map #81).
+# Keep any future throwaway route evaluation under spikes/ outside the
+# application's dependency graph.
 exclude = ["spikes"]
+
+[workspace.dependencies]
+# ADR-0003 keeps the engine on the published crates.io release. Define shared
+# engine-facing versions once so the concern crates cannot drift independently.
+datafusion = "54.1.0"
+paimon-datafusion = "0.3"

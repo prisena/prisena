@@ -1,12 +1,12 @@
 # Prototype Governance
 
 - **Status:** Active inventory
-- **Reviewed:** 2026-08-08
+- **Reviewed:** 2026-08-10
 
 Throwaway routes answer bounded design questions. They are never runtime or
 native evidence, do not define product state, and stop evolving after their
-learning either graduates or is rejected. A retained prototype is disposable
-decision evidence, not a parallel implementation.
+learning graduates, is rejected, or the route is parked. A retained prototype
+is disposable decision evidence, not a parallel implementation.
 
 | Prototype | Decision state | Production outcome | Archive condition |
 | --- | --- | --- | --- |
@@ -18,7 +18,7 @@ decision evidence, not a parallel implementation.
 | `theme-chrome` | Superseded | ADR-0029 selected the VS Code-shaped Shell on macOS-native chrome; the token retune landed instead of a session-only theme-pack flow | Archived 2026-08-07 by ADR-0029; assets removed from the tree, history retains them |
 | `vscode-shell` | Graduated and archived | Variant A plus the owner-requested shared active-Tab Outline graduated through #77–#79 and passed #80 native acceptance | Archived 2026-08-08; disposable route/assets removed, ADR-0031 and git history retain the evidence |
 | `docking-workbench` | Graduated; frozen for native recheck | [ADR-0034](decisions/0034-adopt-a-presentation-only-tool-dock-layout.md) Variant A is implemented with movable Explorer, active-Tab Outline, and real active-context Evidence projections across Primary/Secondary/Bottom regions; automated/browser gates pass and native acceptance remains explicit pending | Retain only through the native recheck, then archive the disposable route/assets; ADR-0034, acceptance record, and history remain durable evidence |
-| `spikes/gpui-workbench` | Open | None yet — this is a route evaluation, not a design study. It is a separate Cargo workspace with its own toolchain pin and lockfile, excluded from the application's dependency graph | Archive when the route ADR ([issue #87](https://github.com/prisena/prisena/issues/87)) records adopt / reject / park; delete `spikes/` on reject or park |
+| `spikes/gpui-workbench` | Parked and archived | [ADR-0038](decisions/0038-park-the-gpui-native-workbench-route.md) keeps Tauri and React as the active route while preserving the shell-independent Rust kernel and explicit GPUI revisit conditions | Archived 2026-08-10; disposable workspace removed, while ADR-0038, the integration-seam research, map and child-issue records, and earlier scaffold commits retain the evidence they captured |
 
 New prototype work must add an owner question, decision deadline or triggering
 milestone, and archive condition to its README before growing beyond a minimal

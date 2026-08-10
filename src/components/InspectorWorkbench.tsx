@@ -46,8 +46,8 @@ import {
 } from "./WorkspaceExplorer";
 import {
   AppChrome,
+  OpenSourceMenu,
 } from "./InspectorViews";
-import { FolderGlyph } from "./primitives/FolderGlyph";
 import { WorkbenchIcon } from "./primitives/WorkbenchIcon";
 import { AppearanceMenu } from "./AppearanceMenu";
 import {
@@ -656,6 +656,7 @@ const WorkspacePane = memo(function WorkspacePane() {
           busy={opening || runningSessionId !== null}
           onOpen={() => void workspaceActions.openFile()}
           onOpenPaimonTable={() => void workspaceActions.openPaimonTable()}
+          onOpenWorkspaceRoot={() => void workspaceActions.pickWorkspaceRoot()}
         />
           )}
         </section>
@@ -755,10 +756,12 @@ function EmptyColumn({
   busy,
   onOpen,
   onOpenPaimonTable,
+  onOpenWorkspaceRoot,
 }: {
   busy: boolean;
   onOpen(): void;
   onOpenPaimonTable(): void;
+  onOpenWorkspaceRoot(): void;
 }) {
   const { t } = useI18n();
   return (
@@ -766,19 +769,20 @@ function EmptyColumn({
       <span className="document-icon" aria-hidden="true"><WorkbenchIcon name="parquet" /></span>
       <h1>{t("workspace.emptyTitle")}</h1>
       <p>{t("workspace.emptyMessage")}</p>
-      {/* The same source types the title-bar Open menu offers; an empty
-          workspace is the one place a reader most needs the full choice. */}
       <div className="workspace-empty-column__actions">
-        <button className="primary-button" type="button" disabled={busy} onClick={onOpen}>
-          <FolderGlyph /> {t("source.chooseParquet")}
-        </button>
+        <OpenSourceMenu
+          busy={busy}
+          triggerLabel="workspace.openFile"
+          onOpen={onOpen}
+          onOpenPaimonTable={onOpenPaimonTable}
+        />
         <button
-          className="ghost-button"
+          className="ghost-button workspace-open-folder-button"
           type="button"
           disabled={busy}
-          onClick={onOpenPaimonTable}
+          onClick={onOpenWorkspaceRoot}
         >
-          <FolderGlyph /> {t("source.choosePaimonTable")}
+          <WorkbenchIcon name="folderOpen" /> {t("workspace.openFolder")}
         </button>
       </div>
     </div>

@@ -23,7 +23,6 @@ export interface InspectionNavigationLabels {
   run: string;
   runSummary: string;
   plans: string;
-  results: string;
   arrow: string;
   rowGroup(ordinal: number): string;
   rowGroupRange(start: number, end: number): string;
@@ -76,7 +75,6 @@ export function projectInspectionNavigation(
       children: [
         leaf("run:summary", labels.runSummary, { root: "run", page: "summary" }),
         leaf("run:plans", labels.plans, { root: "run", page: "plans" }),
-        leaf("run:results", labels.results, { root: "run", page: "results" }),
         leaf("run:arrow", labels.arrow, { root: "run", page: "arrow" }),
       ],
     }];

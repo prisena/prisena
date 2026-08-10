@@ -91,6 +91,9 @@ describe("Inspector Workbench shell", () => {
     const markup = renderWorkbench([pane], { kind: "pane", paneId: pane.id });
 
     expect(markup).toContain("Open a file to begin inspecting");
+    expect(markup).toContain(">Open File…<");
+    expect(markup).toContain("Open Folder…</button>");
+    expect(markup).toContain('aria-label="Open local source"');
     expect(markup).toContain('data-tauri-drag-region="deep"');
     expect(markup).toContain('class="app-chrome__native-controls"');
     expect(markup).not.toContain('class="traffic-lights"');
@@ -151,6 +154,8 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('class="structure-entrypoints__icon"');
     expect(markup).toContain("codicon-symbol-structure");
     expect(markup).toContain("codicon-table");
+    expect(markup.match(/class="kpi__icon"/g)).toHaveLength(4);
+    expect(markup.match(/class="overview-detail-card is-/g)).toHaveLength(3);
   });
 
   test("gives a Paimon table row its own activation and disclosure controls", () => {
@@ -293,6 +298,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain("Latest successful Run");
     expect(markup).not.toContain(">File</button>");
     expect(markup).not.toContain(">Query</button>");
+    expect(extractSharedOutline(markup)).not.toContain(">Results</button>");
     const outlineTool = extractToolView(markup, "activeTabOutline");
     expect(outlineTool).toContain('class="plan-node-inspector"');
     expect(markup.match(/class="plan-node-inspector"/g)).toHaveLength(1);
@@ -325,7 +331,9 @@ describe("Inspector Workbench shell", () => {
     expect(markup.match(/role="tablist"/g)).toHaveLength(3);
     expect(markup.match(/data-workspace-tab=/g)).toHaveLength(2);
     expect(markup.match(/role="tabpanel"/g)).toHaveLength(4);
-    expect(markup.match(/role="region"/g)).toHaveLength(2);
+    expect(
+      markup.match(/<section[^>]*class="workspace-column [^"]*" role="region"/g),
+    ).toHaveLength(2);
     expect(markup.match(/class="workspace-split-divider[^"]*"/g)).toHaveLength(1);
     expect(markup.match(/class="inspection-session-outline shared-tab-outline__tree"/g)).toHaveLength(1);
     expect(markup).not.toContain('class="inspection-session-outline__toggle"');
@@ -370,19 +378,56 @@ describe("Inspector Workbench shell", () => {
   });
 
   test("keeps bounded result cells in the movable Results Tool instead of the Editor", () => {
+    const fullSql = [
+      "SELECT vendor_id, pickup_at, passenger_count, trip_distance, fare_amount, payment_type",
+      "FROM data",
+      "WHERE pickup_at >= timestamp '2025-01-01'",
+      "ORDER BY pickup_at DESC",
+    ].join("\n");
+    const query = { ...mockQueryResult, sql: fullSql };
     const markup = renderWorkbench(
       [pane("pane-results", session(
         "session-results",
         { root: "run", page: "results" },
-        mockQueryResult,
+        query,
       ))],
       { kind: "pane", paneId: "pane-results" },
     );
     const resultsTool = extractToolView(markup, "queryResults");
     expect(resultsTool).toContain('class="virtual-table is-fill"');
     expect(resultsTool).toContain("This Run snapshot");
+    expect(resultsTool).toContain('class="active-results-view__context"');
+    expect(resultsTool).toContain("Query result context");
+    expect(resultsTool).toContain(mockQueryResult.runId);
+    expect(resultsTool).toContain("SQL");
+    expect(resultsTool).toContain(
+      "SELECT vendor_id, pickup_at, passenger_count, trip_distance, fare_amount, payment_type",
+    );
+    expect(resultsTool).toContain("ORDER BY pickup_at DESC");
+    expect(resultsTool).toContain('class="active-results-view__sql-scroll"');
+    expect(resultsTool).toContain('role="region" aria-label="SQL" tabindex="0"');
     expect(markup.replace(resultsTool, "")).not.toContain('class="virtual-table is-fill"');
     expect(markup).toContain('class="results-tool-bridge"');
+  });
+
+  test("keeps Results out of Run Summary navigation because the Tool owns it", () => {
+    const markup = renderWorkbench(
+      [pane("pane-summary", session(
+        "run-summary",
+        { root: "run", page: "summary" },
+        mockQueryResult,
+      ))],
+      { kind: "pane", paneId: "pane-summary" },
+    );
+    const destinations = markup.match(
+      /<div class="run-destination-grid">[\s\S]*?<\/div>/,
+    )?.[0];
+
+    expect(destinations).toBeDefined();
+    expect(destinations).toContain(">Plans</strong>");
+    expect(destinations).toContain(">Arrow</strong>");
+    expect(destinations).not.toContain(">Results</strong>");
+    expect(extractSharedOutline(markup)).not.toContain(">Results</button>");
   });
 
   test("keeps Run navigation out of a File Tab while the separate Evidence Tool may restate its Latest Run", () => {
@@ -396,6 +441,7 @@ describe("Inspector Workbench shell", () => {
       { kind: "pane", paneId: "pane-1" },
     );
     const outline = extractSharedOutline(markup);
+    const resultsTool = extractToolView(markup, "queryResults");
 
     expect(outline).toBeDefined();
     expect(outline).not.toContain("Latest Run");
@@ -446,7 +492,7 @@ describe("Inspector Workbench shell", () => {
     expect(outline).not.toContain("tip_amount");
   });
 
-  test("shows every Row Group and every Column address under the active group", () => {
+  test("ranges Row Groups while showing every Column address under the active group", () => {
     const current = session("session-column", {
       root: "file",
       file: parquetRoute({ page: "column-chunk", rowGroup: 12, column: 9 }),
@@ -467,9 +513,12 @@ describe("Inspector Workbench shell", () => {
     const outline = extractSharedOutline(markup);
 
     expect(outline).toBeDefined();
+    expect(outline).toContain("Row Groups 0–99");
+    expect(outline).toContain("Row Groups 100–199");
+    expect(outline).toContain("Row Groups 300–319");
     expect(outline).toContain("Row Group #0");
     expect(outline).toContain("Row Group #12");
-    expect(outline).toContain("Row Group #319");
+    expect(outline).not.toContain("Row Group #319");
     expect(outline).toContain('aria-current="location"');
     expect(outline).toContain(">pickup_location.borough</button>");
     expect(outline).toContain("vendor_id");
@@ -602,7 +651,7 @@ describe("Inspector Workbench shell", () => {
       expect(markup).toContain("Read a bounded data window below");
       if (index === 0) {
         const previewButton = markup.match(
-          /<button type="button" class="parquet-preview-button"[\s\S]*?<\/button>/,
+          /<button type="button" class="query-action-button"[\s\S]*?<\/button>/,
         )?.[0];
         expect(previewButton).toContain("<svg");
         expect(previewButton).not.toContain("▦");
@@ -678,8 +727,11 @@ describe("Inspector Workbench shell", () => {
       },
     };
     current.data.preview = {
+      scope: { kind: "page", rowGroup: 0, column: 6, page: 1 },
       scopeKey: "page:0:6:1",
       requestId: "preview-page-1",
+      offset: 0,
+      limit: 2,
       loading: false,
       error: null,
       data: {
@@ -708,16 +760,26 @@ describe("Inspector Workbench shell", () => {
       /<nav class="structural-breadcrumbs"[\s\S]*?<\/nav>/,
     )?.[0];
     const outline = extractSharedOutline(markup);
+    const resultsTool = extractToolView(markup, "queryResults");
 
     expect(breadcrumbs).toContain("Row Group #0");
     expect(breadcrumbs).toContain("Data Page V1");
     expect(outline).toContain("Page #1 · Data Page V1");
     expect(markup).toContain("Page identity");
-    expect(markup).toContain("Current data");
-    expect(markup).toContain("panel--data");
-    expect(markup).toContain(">Data</span>");
-    expect(markup).toContain("Inline inspection only · does not create a Run or Plan");
-    expect(markup).toContain('aria-label="Next current-data page"');
+    expect(resultsTool.match(/Current data/g)).toHaveLength(1);
+    expect(resultsTool).toContain('aria-label="Current-data context"');
+    expect(resultsTool).toContain("Row Group #0 · Column Chunk #6 · Page #1");
+    expect(resultsTool).toContain(mockOverview.sourceName);
+    expect(resultsTool).toContain(mockOverview.sourceRevision);
+    expect(resultsTool).toContain("1–2 of 4 · rows represented by this Data Page");
+    expect(resultsTool).toContain('class="active-results-view__grid active-results-view__grid--preview"');
+    expect(resultsTool).toContain("parquet-inline-preview--tool");
+    expect(resultsTool).not.toContain("panel--data");
+    expect(resultsTool).not.toContain("panel__header");
+    expect(resultsTool).toContain("No Run or Plan is created");
+    expect(resultsTool).toContain("Native evidence");
+    expect(resultsTool).toContain('aria-label="Next current-data page"');
+    expect(resultsTool).toContain('aria-label="Close current data preview"');
     expect(markup.indexOf("Page identity")).toBeLessThan(markup.indexOf("Current data"));
   });
 
@@ -727,8 +789,11 @@ describe("Inspector Workbench shell", () => {
       file: parquetRoute({ page: "row-groups" }),
     });
     collection.data.preview = {
+      scope: { kind: "file" },
       scopeKey: "file",
       requestId: "preview-row-groups",
+      offset: 0,
+      limit: 2,
       loading: false,
       error: null,
       data: {
@@ -770,6 +835,7 @@ describe("Inspector Workbench shell", () => {
     detail.data.rowGroups = [mockRowGroups[12]];
     detail.data.preview = {
       ...collection.data.preview,
+      scope: { kind: "rowGroup", rowGroup: 12 },
       scopeKey: "row-group:12",
       requestId: "preview-row-group-12",
       data: collection.data.preview.data
@@ -920,20 +986,21 @@ describe("Inspector Workbench shell", () => {
   });
 });
 
-describe("a Run's Target Binding", () => {
-  test("names the Revision the Run read, on the Run itself", () => {
+describe("a Run's evidence projection", () => {
+  test("keeps target evidence in the Bottom Tool instead of duplicating it in Summary", () => {
     const current = session("session-run", { root: "run", page: "summary" }, mockQueryResult);
     const markup = renderWorkbench(
       [pane("pane-1", current)],
       { kind: "pane", paneId: "pane-1" },
     );
 
-    expect(markup).toContain("What this Run read");
-    expect(markup).toContain("Target Revision");
+    expect(markup).not.toContain("What this Run read");
+    expect(markup).toContain("This Run snapshot");
+    expect(markup).toContain(mockQueryResult.runId);
     expect(markup).toContain(mockOverview.sourceRevision);
   });
 
-  test("adds the snapshot and schema a Paimon Run was pinned to", () => {
+  test("does not recreate Paimon binding fields in the Editor", () => {
     const current = session("session-run", { root: "run", page: "summary" }, {
       ...mockQueryResult,
       targetBinding: {
@@ -950,13 +1017,21 @@ describe("a Run's Target Binding", () => {
       { kind: "pane", paneId: "pane-1" },
     );
 
-    // As numbers, not only inside the label, so nothing has to parse it back.
-    expect(markup).toContain("<dt>Snapshot ID</dt><dd>4</dd>");
-    expect(markup).toContain("<dt>Schema ID</dt><dd>1</dd>");
-    expect(markup).toContain("<dt>Branch</dt><dd>main</dd>");
+    expect(markup).not.toContain("What this Run read");
+    expect(markup).not.toContain("<dt>Snapshot ID</dt>");
+    expect(markup).not.toContain("<dt>Schema ID</dt>");
+    expect(markup).not.toContain("<dt>Branch</dt>");
+    expect(current.data.query?.targetBinding).toEqual({
+      targetKind: "paimonTable",
+      sourceName: "pk_mor",
+      sourceRevision: "main@snapshot-4·schema-1",
+      branch: "main",
+      snapshotId: 4,
+      schemaId: 1,
+    });
   });
 
-  test("says nothing rather than inventing a Revision when the Run carries none", () => {
+  test("still invents no binding when the Run carries none", () => {
     const current = session("session-run", { root: "run", page: "summary" }, {
       ...mockQueryResult,
       targetBinding: null,
@@ -1343,7 +1418,7 @@ describe("the read-data control across every route", () => {
       { kind: "pane", paneId: "pane-1" },
     );
     const button = markup.match(
-      /<button[^>]*class="parquet-preview-button"[^>]*>[\s\S]*?<\/button>/,
+      /<button[^>]*class="query-action-button"[^>]*>[\s\S]*?<\/button>/,
     )?.[0];
     return {
       present: Boolean(button),
@@ -1479,6 +1554,25 @@ describe("Snapshot and Schema pages", () => {
 });
 
 describe("Paimon session outline", () => {
+  test("offers Query beside Paimon's native structure destinations", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        { root: "file", file: paimonRoute({ page: "overview" }) },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const entrypoints = markup.match(
+      /<section class="structure-entrypoints"[\s\S]*?<\/section>/,
+    )?.[0];
+
+    expect(entrypoints).toBeDefined();
+    expect(entrypoints).toContain("PAIMON TABLE STRUCTURE");
+    expect(entrypoints).toContain(">Query</strong>");
+    expect(entrypoints).toContain("Read the bound snapshot as data");
+    expect(entrypoints).toContain("is-query");
+  });
+
   test("carries the native levels and Query, which every File Tab has", () => {
     const markup = renderWorkbench(
       [pane("pane-1", paimonSession(

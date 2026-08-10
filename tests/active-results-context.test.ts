@@ -76,6 +76,8 @@ describe("active Results context", () => {
       kind: "filePreview",
       sessionId: "session-1",
       tabId: "file-tab",
+      sourceName: "demo.parquet",
+      sourceRevision: "revision-1",
       preview,
       showRowGroupColumn: true,
     });

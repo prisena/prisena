@@ -18,7 +18,6 @@ import type {
   ParquetInspectorData,
   ParquetPreviewScope,
   QueryResult,
-  RunTargetBinding,
   SchemaField,
 } from "../../types";
 import {
@@ -40,7 +39,7 @@ import {
 } from "../InspectorViews";
 import { Panel } from "../Panel";
 import { DefinitionRows } from "../primitives/DefinitionRows";
-import { PlayGlyph } from "../primitives/PlayGlyph";
+import { QueryActionButton } from "../primitives/QueryActionButton";
 import { Tag } from "../primitives/Tag";
 import { SqlHighlightedCode, sqlCompletionFields } from "../SqlEditor";
 import { StorageTypeTag } from "../StorageSemantics";
@@ -61,7 +60,10 @@ import {
 } from "../paimon/PaimonStructureViews";
 import type { ViewportHeight } from "../VirtualTable";
 import { PlanPane } from "../plan/PlanPane";
-import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import {
+  WorkbenchIcon,
+  type WorkbenchIconName,
+} from "../primitives/WorkbenchIcon";
 import {
   useWorkbenchActions,
   useWorkbenchPane,
@@ -192,7 +194,8 @@ function SessionRouteView({
         sessionId={sessionReference.sessionId}
         query={null}
         sql={ui.queryDraft}
-        busy={ui.busy === "query" || queryBlocked}
+        running={ui.busy === "query"}
+        disabled={queryBlocked || (ui.busy !== null && ui.busy !== "query")}
         sourceName={sessionReference.sourceName}
         completionFields={queryCompletionFields(data)}
         error={ui.error}
@@ -627,10 +630,18 @@ function PaimonEntrypoints({
   onNavigate(route: InspectionRoute): void;
 }) {
   const { formats, t } = useI18n();
-  const destinations = [
+  const destinations: Array<{
+    key: string;
+    route: InspectionRoute;
+    icon: WorkbenchIconName;
+    tone: string;
+    label: string;
+    detail: string;
+  }> = [
     {
-      page: "snapshot" as const,
-      icon: "snapshot" as const,
+      key: "snapshot",
+      route: { root: "file", file: paimonRoute({ page: "snapshot" }) },
+      icon: "snapshot",
       tone: "snapshot",
       label: t("paimon.snapshotTitle"),
       detail: overview.snapshotId === undefined
@@ -638,8 +649,9 @@ function PaimonEntrypoints({
         : `#${formats.number(overview.snapshotId)}`,
     },
     {
-      page: "schema" as const,
-      icon: "schema" as const,
+      key: "schema",
+      route: { root: "file", file: paimonRoute({ page: "schema" }) },
+      icon: "schema",
       tone: "schema",
       label: t("paimon.schemaTitle"),
       detail: t("file.schemaSummary", {
@@ -647,11 +659,22 @@ function PaimonEntrypoints({
       }),
     },
     {
-      page: "manifests" as const,
-      icon: "manifest" as const,
+      key: "manifests",
+      route: { root: "file", file: paimonRoute({ page: "manifests" }) },
+      icon: "manifest",
       tone: "manifest",
       label: t("paimon.manifestsTitle"),
       detail: formats.number(overview.manifestCount),
+    },
+    {
+      key: "query",
+      route: { root: "query" },
+      icon: "query",
+      tone: "query",
+      label: t("nav.query"),
+      detail: t(overview.query.status === "enabled"
+        ? "paimon.queryReady"
+        : "paimon.queryDisabled"),
     },
   ];
   return (
@@ -660,7 +683,7 @@ function PaimonEntrypoints({
       aria-labelledby="structure-entrypoints-title"
     >
       <div>
-        <span className="eyebrow">{t("file.nativeStructure")}</span>
+        <span className="eyebrow">{t("paimon.nativeStructure")}</span>
         <h2 id="structure-entrypoints-title">{t("file.browseStructure")}</h2>
       </div>
       <div className="structure-entrypoints__grid">
@@ -668,11 +691,8 @@ function PaimonEntrypoints({
           <button
             type="button"
             className={`is-${item.tone}`}
-            key={item.page}
-            onClick={() => onNavigate({
-              root: "file",
-              file: paimonRoute({ page: item.page }),
-            })}
+            key={item.key}
+            onClick={() => onNavigate(item.route)}
           >
             <span className="structure-entrypoints__icon">
               <WorkbenchIcon name={item.icon} />
@@ -722,16 +742,14 @@ function ParquetRoutePage({
           <span className="eyebrow">{t("preview.routeKicker")}</span>
           <p>{t("preview.routeHelp")}</p>
         </div>
-        <button
-          type="button"
-          className="parquet-preview-button"
-          aria-controls="workbench-tool-view-queryResults"
-          disabled={ui.busy !== null}
-          onClick={() => void actions.loadPreview(scope, 0)}
-        >
-          {loading ? <span className="spinner" aria-hidden="true" /> : <PlayGlyph />}
-          {loading ? t("preview.querying") : t("preview.queryCurrentData")}
-        </button>
+        <QueryActionButton
+          busy={loading}
+          disabled={ui.busy !== null && !loading}
+          controlsId="workbench-tool-view-queryResults"
+          label={t("preview.queryCurrentData")}
+          busyLabel={t("preview.querying")}
+          onAction={() => void actions.loadPreview(scope, 0)}
+        />
       </div>
       <div className="parquet-route-page__content">{children}</div>
     </div>
@@ -904,7 +922,7 @@ function RunSummary({
     );
   }
   const destinations: Array<{
-    page: "plans" | "results" | "arrow";
+    page: "plans" | "arrow";
     label: string;
     detail: string;
     glyph: string;
@@ -914,15 +932,6 @@ function RunSummary({
       label: t("nav.plans"),
       detail: t("run.planSummary", { count: query.planEvidence.artifacts.length }),
       glyph: "⌘",
-    },
-    {
-      page: "results",
-      label: t("nav.results"),
-      detail: t("run.resultSummary", {
-        captured: query.rows.length,
-        total: query.totalRows,
-      }),
-      glyph: "▦",
     },
     {
       page: "arrow",
@@ -957,7 +966,6 @@ function RunSummary({
         </div>
         <SqlHighlightedCode className="run-sql-evidence" value={query.sql} />
       </Panel>
-      <RunTargetBindingPanel binding={query.targetBinding} />
       <div className="run-destination-grid">
         {destinations.map((item) => (
           <button
@@ -978,36 +986,6 @@ function RunSummary({
 
 function RunKpi({ label, value }: { label: string; value: string }) {
   return <div><span>{label}</span><strong>{value}</strong></div>;
-}
-
-/**
- * What this Run read. A Run Tab outlives the navigation that produced it, so
- * the Revision has to be stated here rather than inferred from whatever Session
- * happens to be open beside it (ADR-0027).
- */
-function RunTargetBindingPanel({ binding }: { binding: RunTargetBinding | null }) {
-  const { formats, t } = useI18n();
-  if (!binding) return null;
-  const rows: Array<[string, ReactNode]> = [
-    [t("run.bindingSource"), binding.sourceName],
-    [t("run.bindingRevision"), <code key="revision">{binding.sourceRevision}</code>],
-  ];
-  if (binding.targetKind === "paimonTable") {
-    rows.push(
-      [t("run.bindingBranch"), binding.branch],
-      [t("run.bindingSnapshot"), formats.number(binding.snapshotId)],
-      [t("run.bindingSchema"), formats.number(binding.schemaId)],
-    );
-  }
-  return (
-    <Panel
-      title={t("run.bindingTitle")}
-      subtitle={t("run.bindingSubtitle")}
-      surface="metadata"
-    >
-      <DefinitionRows rows={rows} />
-    </Panel>
-  );
 }
 
 function MissingRoute({ message }: { message: string }) {

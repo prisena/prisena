@@ -21,7 +21,6 @@ export function inspectionNavigationLabels(
     run: t("workspace.rootRun"),
     runSummary: t("workspace.outlineRunSummary"),
     plans: t("nav.plans"),
-    results: t("nav.results"),
     arrow: t("nav.arrow"),
     rowGroup: (rowGroup) => t("inspector.rowGroup", { rowGroup }),
     rowGroupRange: (start, end) => t("workspace.outlineRowGroupRange", { start, end }),

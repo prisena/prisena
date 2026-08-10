@@ -57,6 +57,16 @@ export function addressedFileReference(
     : undefined;
 }
 
+/** Identifies which Session-local Parquet subject owns retained windows. */
+export function addressedParquetSubjectKey(
+  route: InspectionRoute,
+): string | null {
+  if (route.root !== "file") return null;
+  if (route.file.kind === "parquetFile") return "session";
+  const fileReference = addressedFileReference(route);
+  return fileReference === undefined ? null : `file:${fileReference}`;
+}
+
 function paimonRouteKey(page: PaimonTableRoute): string {
   switch (page.page) {
     case "manifest":

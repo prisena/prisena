@@ -8,6 +8,7 @@ import type {
   InspectorData,
   InspectorUiState,
   PaneId,
+  ParquetLevels,
   SectionKey,
   TargetKind,
   WorkspaceEntryBinding,
@@ -18,6 +19,7 @@ import type {
 import {
   addressedFileReference,
   addressedParquetPage,
+  addressedParquetSubjectKey,
   paimonRoutePage,
 } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
@@ -47,6 +49,15 @@ export interface ProjectedWorkspacePane {
   activeTabId: string | null;
   activeSession: ProjectedInspectionSession | null;
 }
+
+const EMPTY_PARQUET_LEVELS: ParquetLevels = {
+  rowGroups: [],
+  rowGroupOffset: 0,
+  rowGroupLimit: 100,
+  rowGroupTotal: 0,
+  columnChunks: {},
+  pages: {},
+};
 
 export function resolveWorkspaceEntryPlacement(
   state: InspectorWorkspaceState,
@@ -228,14 +239,17 @@ export function projectSessionState(
         // on having already navigated deeper would leave nothing to navigate
         // deeper *from*.
         nested: addressedFileReference(tab.route)
-          ? {
-              rowGroups: session.metadata.rowGroups,
-              rowGroupOffset: session.metadata.rowGroupOffset,
-              rowGroupLimit: session.metadata.rowGroupLimit,
-              rowGroupTotal: session.metadata.rowGroupTotal,
-              columnChunks: session.metadata.columnChunks,
-              pages: session.metadata.pages,
-            }
+          ? session.metadata.parquetSubjectKey
+              === addressedParquetSubjectKey(tab.route)
+            ? {
+                rowGroups: session.metadata.rowGroups,
+                rowGroupOffset: session.metadata.rowGroupOffset,
+                rowGroupLimit: session.metadata.rowGroupLimit,
+                rowGroupTotal: session.metadata.rowGroupTotal,
+                columnChunks: session.metadata.columnChunks,
+                pages: session.metadata.pages,
+              }
+            : EMPTY_PARQUET_LEVELS
           : null,
         preview,
         query,
@@ -485,6 +499,9 @@ function selectedColumnFromRoute(
   if (!filePage || (filePage.page !== "column-chunk" && filePage.page !== "page")) {
     return null;
   }
+  if (
+    session.metadata.parquetSubjectKey !== addressedParquetSubjectKey(route)
+  ) return null;
   return session.metadata.columnChunks[filePage.rowGroup]?.items.find(
     (column) => column.ordinal === filePage.column,
   ) ?? null;

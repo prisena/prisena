@@ -4,6 +4,8 @@ import { Pager } from "../Pager";
 import { SectionTitle } from "../InspectorViews";
 import { DefinitionRows } from "../primitives/DefinitionRows";
 import { DrillLink } from "../primitives/DrillLink";
+import { OverviewDetailCard } from "../primitives/OverviewDetailCard";
+import { OverviewMetricStrip } from "../primitives/OverviewMetrics";
 import { Tag } from "../primitives/Tag";
 import { StorageTypeTag } from "../StorageSemantics";
 import {
@@ -36,41 +38,56 @@ export function PaimonOverviewPanel({
   const { formats, t } = useI18n();
   return (
     <div className="overview-panel">
-      <div className="kpi-strip">
-        <Kpi
-          label={t("paimon.snapshot")}
-          value={overview.snapshotId === undefined
-            ? t("paimon.noSnapshot")
-            : `#${formats.number(overview.snapshotId)}`}
-          detail={t("paimon.branchDetail", { branch: overview.branch })}
-        />
-        <Kpi
-          label={t("paimon.records")}
-          value={overview.totalRecordCount === undefined
-            ? "—"
-            : formats.compact(overview.totalRecordCount)}
-          detail={t("paimon.recordsDetail")}
-        />
-        <Kpi
-          label={t("paimon.dataFiles")}
-          value={formats.number(overview.dataFileCount)}
-          detail={t("paimon.dataFilesDetail", {
-            manifests: formats.number(overview.manifestCount),
-          })}
-        />
-        <Kpi
-          label={t("paimon.declaredBytes")}
-          value={formats.bytes(overview.fileSize)}
-          detail={t("paimon.declaredBytesDetail")}
-        />
-      </div>
+      <OverviewMetricStrip
+        metrics={[
+          {
+            id: "snapshot",
+            icon: "snapshot",
+            tone: "snapshot",
+            label: t("paimon.snapshot"),
+            value: overview.snapshotId === undefined
+              ? t("paimon.noSnapshot")
+              : `#${formats.number(overview.snapshotId)}`,
+            detail: t("paimon.branchDetail", { branch: overview.branch }),
+          },
+          {
+            id: "records",
+            icon: "results",
+            tone: "data",
+            label: t("paimon.records"),
+            value: overview.totalRecordCount === undefined
+              ? "—"
+              : formats.compact(overview.totalRecordCount),
+            detail: t("paimon.recordsDetail"),
+          },
+          {
+            id: "data-files",
+            icon: "dataFile",
+            tone: "data-file",
+            label: t("paimon.dataFiles"),
+            value: formats.number(overview.dataFileCount),
+            detail: t("paimon.dataFilesDetail", {
+              manifests: formats.number(overview.manifestCount),
+            }),
+          },
+          {
+            id: "declared-bytes",
+            icon: "manifest",
+            tone: "manifest",
+            label: t("paimon.declaredBytes"),
+            value: formats.bytes(overview.fileSize),
+            detail: t("paimon.declaredBytesDetail"),
+          },
+        ]}
+      />
 
-      <div className="overview-details">
-        <section>
-          <SectionTitle
-            title={t("paimon.binding")}
-            subtitle={t("paimon.bindingSubtitle")}
-          />
+      <div className="overview-details paimon-overview-details">
+        <OverviewDetailCard
+          icon="snapshot"
+          tone="snapshot"
+          title={t("paimon.binding")}
+          subtitle={t("paimon.bindingSubtitle")}
+        >
           <DefinitionRows
             rows={[
               [t("paimon.revision"), <code>{overview.sourceRevision}</code>],
@@ -81,13 +98,14 @@ export function PaimonOverviewPanel({
               [t("paimon.committedAt"), overview.modifiedAt || "—"],
             ]}
           />
-        </section>
+        </OverviewDetailCard>
 
-        <section>
-          <SectionTitle
-            title={t("paimon.tableShape")}
-            subtitle={t("paimon.tableShapeSubtitle")}
-          />
+        <OverviewDetailCard
+          icon="schema"
+          tone="schema"
+          title={t("paimon.tableShape")}
+          subtitle={t("paimon.tableShapeSubtitle")}
+        >
           <DefinitionRows
             rows={[
               [
@@ -109,13 +127,14 @@ export function PaimonOverviewPanel({
               ],
             ]}
           />
-        </section>
+        </OverviewDetailCard>
 
-        <section>
-          <SectionTitle
-            title={t("paimon.walk")}
-            subtitle={t("paimon.walkSubtitle")}
-          />
+        <OverviewDetailCard
+          icon="manifest"
+          tone="manifest"
+          title={t("paimon.walk")}
+          subtitle={t("paimon.walkSubtitle")}
+        >
           <DefinitionRows
             rows={[
               [
@@ -129,21 +148,26 @@ export function PaimonOverviewPanel({
               [t("paimon.queryState"), <QueryStateTag overview={overview} />],
             ]}
           />
-        </section>
+        </OverviewDetailCard>
+
+        {overview.options.length > 0 && (
+          <OverviewDetailCard
+            icon="paimon"
+            tone="file"
+            title={t("paimon.options")}
+            subtitle={t("paimon.optionsSubtitle")}
+          >
+            <DefinitionRows
+              rows={overview.options.map((option) => [
+                option.key,
+                <code>{option.value}</code>,
+              ])}
+            />
+          </OverviewDetailCard>
+        )}
       </div>
 
       <ContainmentNotice containment={overview.containment} />
-
-      {overview.options.length > 0 && (
-        <Panel title={t("paimon.options")} subtitle={t("paimon.optionsSubtitle")}>
-          <DefinitionRows
-            rows={overview.options.map((option) => [
-              option.key,
-              <code>{option.value}</code>,
-            ])}
-          />
-        </Panel>
-      )}
     </div>
   );
 }
@@ -226,36 +250,50 @@ export function PaimonSnapshotPanel({
   }
   return (
     <div className="snapshot-page">
-      <div className="kpi-strip">
-        <Kpi
-          label={t("paimon.snapshotId")}
-          value={`#${formats.number(overview.snapshotId)}`}
-          detail={t("paimon.branchDetail", { branch: overview.branch })}
-        />
-        <Kpi
-          label={t("paimon.commitKind")}
-          value={overview.commitKind ?? "—"}
-          detail={overview.modifiedAt || "—"}
-        />
-        <Kpi
-          label={t("paimon.records")}
-          value={overview.totalRecordCount === undefined
-            ? "—"
-            : formats.compact(overview.totalRecordCount)}
-          detail={overview.deltaRecordCount === undefined
-            ? t("paimon.recordsDetail")
-            : t("paimon.deltaRecordsDetail", {
-              count: formats.number(overview.deltaRecordCount),
-            })}
-        />
-        <Kpi
-          label={t("paimon.manifestsTitle")}
-          value={formats.number(overview.manifestCount)}
-          detail={t("paimon.dataFilesDetail", {
-            manifests: formats.number(overview.dataFileCount),
-          })}
-        />
-      </div>
+      <OverviewMetricStrip
+        metrics={[
+          {
+            id: "snapshot",
+            icon: "snapshot",
+            tone: "snapshot",
+            label: t("paimon.snapshotId"),
+            value: `#${formats.number(overview.snapshotId)}`,
+            detail: t("paimon.branchDetail", { branch: overview.branch }),
+          },
+          {
+            id: "commit-kind",
+            icon: "evidence",
+            tone: "file",
+            label: t("paimon.commitKind"),
+            value: overview.commitKind ?? "—",
+            detail: overview.modifiedAt || "—",
+          },
+          {
+            id: "records",
+            icon: "results",
+            tone: "data",
+            label: t("paimon.records"),
+            value: overview.totalRecordCount === undefined
+              ? "—"
+              : formats.compact(overview.totalRecordCount),
+            detail: overview.deltaRecordCount === undefined
+              ? t("paimon.recordsDetail")
+              : t("paimon.deltaRecordsDetail", {
+                count: formats.number(overview.deltaRecordCount),
+              }),
+          },
+          {
+            id: "manifests",
+            icon: "manifest",
+            tone: "manifest",
+            label: t("paimon.manifestsTitle"),
+            value: formats.number(overview.manifestCount),
+            detail: t("paimon.manifestDataFilesDetail", {
+              count: formats.number(overview.dataFileCount),
+            }),
+          },
+        ]}
+      />
 
       <Panel
         title={t("paimon.snapshotDeclares")}
@@ -767,24 +805,6 @@ function DrillInState({
           : t("paimon.drillInNotImplemented")}
       </Tag>
       <p>{entry.drillIn.reason}</p>
-    </div>
-  );
-}
-
-function Kpi({
-  label,
-  value,
-  detail,
-}: {
-  label: string;
-  value: string;
-  detail: string;
-}) {
-  return (
-    <div className="kpi">
-      <span>{label}</span>
-      <strong>{value}</strong>
-      <small title={detail}>{detail}</small>
     </div>
   );
 }

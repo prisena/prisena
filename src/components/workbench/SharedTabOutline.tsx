@@ -88,6 +88,7 @@ export function SharedTabOutline({
       >
         {session && (
           <InspectionSessionOutline
+            key={session.tab.tabId}
             className="shared-tab-outline__tree"
             session={session}
             labels={inspectionNavigationLabels(session, t)}

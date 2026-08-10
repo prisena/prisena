@@ -26,6 +26,8 @@ export interface ScrollPosition {
 }
 
 export interface InspectionSessionMetadataState {
+  /** Subject that owns the bounded Parquet windows below. */
+  parquetSubjectKey: string | null;
   rowGroups: RowGroup[];
   rowGroupOffset: number;
   rowGroupLimit: number;
@@ -56,12 +58,14 @@ export type InspectionMetadataRequest =
   | {
       kind: "rowGroups";
       requestId: string;
+      subjectKey: string;
       offset: number;
       limit: number;
     }
   | {
       kind: "columnChunks";
       requestId: string;
+      subjectKey: string;
       rowGroup: number;
       offset: number;
       limit: number;

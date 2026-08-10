@@ -20,26 +20,36 @@ const TABLE_NAME: &str = "data";
 
 pub mod workspace_root;
 
-/// The kernel is the one entry point a frontend needs: the per-concern crates
-/// are re-exported here so a shell depends on `prisena-core` alone, while a
-/// narrower consumer — a CLI that only reads footers, say — can still depend
-/// on `prisena-parquet` directly.
-pub use prisena_model as model;
-pub use prisena_paimon as paimon_table;
-pub use prisena_parquet as parquet_inspection;
-pub use prisena_query as execution_run;
+/// Compatibility namespaces expose only shell-facing evidence types. The
+/// kernel no longer re-exports each leaf module's whole interface; a narrower
+/// Rust consumer can depend on the corresponding crate directly.
+pub mod model {
+    pub use prisena_model::{CommandResult, FileStamp};
+}
+
+pub mod paimon_table {
+    pub use prisena_paimon::{PaimonManifestEntryPage, PaimonManifestPage, PaimonOverview};
+}
+
+pub mod parquet_inspection {
+    pub use prisena_parquet::{
+        ColumnChunkPage, ParquetDataPreview, ParquetOverview, ParquetPagePage, ParquetPreviewScope,
+        RowGroupPage,
+    };
+}
+
+pub mod execution_run {
+    pub use prisena_query::{ArrowBatchSummary, PlanEvidence, ResultColumn};
+}
 
 pub use prisena_model::CommandResult;
-use prisena_model::{
-    FileStamp, ParquetSubject, elapsed_millis, ensure_unchanged, file_stamp, make_scoped_id,
-    page_bounds, source_revision,
-};
+use prisena_model::{FileStamp, elapsed_millis, file_stamp, make_scoped_id, source_revision};
 use prisena_paimon::{
     PaimonManifestEntryPage, PaimonManifestPage, PaimonOverview, PaimonSession, open_paimon_table,
 };
 use prisena_parquet::{
     ColumnChunkPage, ParquetDataPreview, ParquetOverview, ParquetPagePage, ParquetPreviewScope,
-    RowGroupPage, build_overview, column_chunk_summary, load_parquet_subject, row_group_summary,
+    ParquetSubject, RowGroupPage, ensure_unchanged, inspect_parquet_file,
 };
 use prisena_query::{ArrowBatchSummary, PlanEvidence, ResultColumn};
 
@@ -111,7 +121,7 @@ pub async fn remove_workspace_root(state: &Workbench, root_id: String) -> Comman
 }
 
 #[derive(Clone)]
-pub struct ParquetSession {
+struct ParquetSession {
     subject: ParquetSubject,
     overview: FileOverview,
 }
@@ -120,7 +130,7 @@ pub struct ParquetSession {
 /// above this type — open, close, Revision validation, paging, the preview
 /// envelope, containment — is shared; everything below it stays format-native.
 #[derive(Clone)]
-pub enum InspectionSession {
+enum InspectionSession {
     Parquet(ParquetSession),
     Paimon(Arc<PaimonSession>),
 }
@@ -221,14 +231,6 @@ impl FileOverview {
             Self::PaimonTable(overview) => &overview.source_revision,
         }
     }
-
-    #[cfg(test)]
-    fn expect_parquet(&self) -> &ParquetOverview {
-        match self {
-            Self::ParquetFile(overview) => overview,
-            Self::PaimonTable(_) => panic!("expected a Parquet file target"),
-        }
-    }
 }
 
 /// What a Run read, recorded on the Run itself.
@@ -311,7 +313,7 @@ pub async fn open_latest_revision(
     let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
     let opened = match inspection_session(state, session_id).await? {
         InspectionSession::Parquet(session) => {
-            let path = session.subject.path;
+            let path = session.subject.path().to_path_buf();
             let reloaded = tokio::task::spawn_blocking(move || load_parquet(path, session_number))
                 .await
                 .map_err(|error| format!("Parquet inspection worker failed: {error}"))??;
@@ -341,21 +343,7 @@ pub async fn get_row_groups(
     limit: usize,
 ) -> CommandResult<RowGroupPage> {
     let current = parquet_subject(state, &session_id, file_reference.as_deref()).await?;
-    ensure_unchanged(&current)?;
-    let total = current.metadata.num_row_groups();
-    let (start, end, effective_limit) = page_bounds(total, offset, limit);
-    let items = current.metadata.row_groups()[start..end]
-        .iter()
-        .enumerate()
-        .map(|(relative, row_group)| row_group_summary(start + relative, row_group))
-        .collect();
-
-    Ok(RowGroupPage {
-        offset: start,
-        limit: effective_limit,
-        total,
-        items,
-    })
+    prisena_parquet::get_row_groups(&current, offset, limit)
 }
 
 pub async fn get_column_chunks(
@@ -367,42 +355,7 @@ pub async fn get_column_chunks(
     limit: usize,
 ) -> CommandResult<ColumnChunkPage> {
     let current = parquet_subject(state, &session_id, file_reference.as_deref()).await?;
-    ensure_unchanged(&current)?;
-    let group = current
-        .metadata
-        .row_groups()
-        .get(row_group)
-        .ok_or_else(|| {
-            format!(
-                "Row group {row_group} does not exist (file has {} row groups)",
-                current.metadata.num_row_groups()
-            )
-        })?;
-    let total = group.num_columns();
-    let (start, end, effective_limit) = page_bounds(total, offset, limit);
-    let items = group.columns()[start..end]
-        .iter()
-        .enumerate()
-        .map(|(relative, column)| {
-            let ordinal = start + relative;
-            let offset_index_loaded = column.offset_index_offset().is_some()
-                && current
-                    .metadata
-                    .offset_index()
-                    .and_then(|groups| groups.get(row_group))
-                    .and_then(|columns| columns.get(ordinal))
-                    .is_some();
-            column_chunk_summary(row_group, ordinal, column, offset_index_loaded)
-        })
-        .collect();
-
-    Ok(ColumnChunkPage {
-        row_group,
-        offset: start,
-        limit: effective_limit,
-        total,
-        items,
-    })
+    prisena_parquet::get_column_chunks(&current, row_group, offset, limit)
 }
 
 pub async fn get_parquet_pages(
@@ -433,11 +386,11 @@ pub async fn preview_parquet_data(
     let current = parquet_subject(state, &session_id, file_reference.as_deref()).await?;
     let through_reference = file_reference.is_some();
     tokio::task::spawn_blocking(move || {
-        let mut preview = prisena_parquet::preview_parquet_data(&current, scope, offset, limit)?;
         if through_reference {
-            prisena_parquet::relabel_as_physical_file_rows(&mut preview);
+            prisena_parquet::preview_referenced_parquet_data(&current, scope, offset, limit)
+        } else {
+            prisena_parquet::preview_parquet_data(&current, scope, offset, limit)
         }
-        Ok(preview)
     })
     .await
     .map_err(|error| format!("Parquet data preview worker failed: {error}"))?
@@ -456,7 +409,7 @@ pub async fn open_paimon_data_file_as_target(
 ) -> CommandResult<FileOverview> {
     let subject = parquet_subject(state, &session_id, Some(&file_reference)).await?;
     let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
-    let path = subject.path;
+    let path = subject.path().to_path_buf();
     let opened = tokio::task::spawn_blocking(move || load_parquet(path, session_number))
         .await
         .map_err(|error| format!("Parquet inspection worker failed: {error}"))??;
@@ -496,7 +449,12 @@ pub async fn preview_paimon_file_rows(
 ) -> CommandResult<ParquetDataPreview> {
     let current = parquet_subject(state, &session_id, Some(&file_reference)).await?;
     tokio::task::spawn_blocking(move || {
-        prisena_parquet::preview_physical_file_rows(&current, offset, limit)
+        prisena_parquet::preview_referenced_parquet_data(
+            &current,
+            ParquetPreviewScope::File,
+            offset,
+            limit,
+        )
     })
     .await
     .map_err(|error| format!("Paimon file row preview worker failed: {error}"))?
@@ -545,7 +503,7 @@ pub async fn run_query(
             ensure_unchanged(&parquet.subject)?;
             let path = parquet
                 .subject
-                .path
+                .path()
                 .to_str()
                 .ok_or_else(|| "The selected file path is not valid UTF-8".to_string())?;
             context
@@ -646,17 +604,7 @@ async fn parquet_subject(
 }
 
 fn load_parquet(path: PathBuf, session_number: u64) -> CommandResult<ParquetSession> {
-    let (subject, footer_bytes, offset_index_warning) = load_parquet_subject(&path)?;
-    let mut overview = build_overview(
-        &subject.path,
-        subject.stamp,
-        footer_bytes,
-        &subject.metadata,
-        session_number,
-    );
-    if let Some(warning) = offset_index_warning {
-        overview.warnings.push(warning);
-    }
+    let (subject, overview) = inspect_parquet_file(&path, session_number)?;
     Ok(ParquetSession {
         subject,
         overview: FileOverview::ParquetFile(Box::new(overview)),
@@ -666,9 +614,6 @@ fn load_parquet(path: PathBuf, session_number: u64) -> CommandResult<ParquetSess
 #[cfg(test)]
 mod tests {
     use super::*;
-    use datafusion::arrow::util::display::array_value_to_string;
-    use datafusion::physical_plan::execute_stream;
-    use futures::StreamExt;
     use prisena_model::{DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE};
     use std::path::Path;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -684,347 +629,25 @@ mod tests {
         insert_session(state, InspectionSession::Parquet(current)).await
     }
 
-    #[test]
-    fn inspects_real_parquet_metadata() {
-        let current = load_parquet(parquet_fixture(), 1).expect("fixture should open");
-        assert_eq!(current.overview.expect_parquet().row_count, 6_000);
-        assert_eq!(current.overview.expect_parquet().row_group_count, 12);
-        assert_eq!(current.overview.expect_parquet().leaf_column_count, 15);
-        assert!(current.overview.expect_parquet().has_column_index);
-        assert!(current.overview.expect_parquet().has_offset_index);
-        assert!(current.overview.expect_parquet().has_bloom_filter);
-        assert!(!current.overview.expect_parquet().schema.is_empty());
-
-        let group = current.subject.metadata.row_group(0);
-        let summary = row_group_summary(0, group);
-        assert_eq!(summary.ordinal, 0);
-        assert!(summary.rows > 0);
-        assert!(summary.columns > 0);
-        assert_eq!(
-            summary.sort_key.as_deref(),
-            Some("pickup_at ASC NULLS LAST")
-        );
-
-        let chunk = column_chunk_summary(0, 0, group.column(0), true);
-        assert_eq!(chunk.row_group, 0);
-        assert_eq!(chunk.ordinal, 0);
-        assert!(!chunk.path.is_empty());
-
-        let json = serde_json::to_value(current.overview.expect_parquet())
-            .expect("overview should serialize");
-        assert!(json.get("sourcePath").is_some());
-        assert!(json.get("rowGroupCount").is_some());
-        assert!(json.get("leafColumnCount").is_some());
-    }
-
-    #[test]
-    fn paginates_wide_column_windows_without_truncation() {
-        assert_eq!(page_bounds(257, 0, 100), (0, 100, 100));
-        assert_eq!(page_bounds(257, 100, 100), (100, 200, 100));
-        assert_eq!(page_bounds(257, 200, 100), (200, 257, 100));
-        assert_eq!(page_bounds(257, 257, 100), (257, 257, 100));
-    }
-
-    #[test]
-    fn exposes_dictionary_and_data_pages_as_the_deepest_parquet_level() {
-        let current = load_parquet(parquet_fixture(), 3).expect("fixture should open");
-        let page = prisena_parquet::get_parquet_pages(&current.subject, 0, 0, 0, 100)
-            .expect("fixture pages should scan");
-        let json = serde_json::to_value(page).expect("Page payload should serialize");
-        let items = json["items"]
-            .as_array()
-            .expect("Page items should be an array");
-
-        assert!(json["total"].as_u64().unwrap() >= 2);
-        assert!(items.iter().any(|item| item["kind"] == "dictionary"));
-        assert!(
-            items
-                .iter()
-                .any(|item| { item["kind"] == "dataPageV1" || item["kind"] == "dataPageV2" })
-        );
-        assert!(items.iter().any(|item| item["previewAvailable"] == true));
-        assert!(items[0].get("headerBytes").is_some());
-        assert!(items[0].get("compressedBytes").is_some());
-        assert!(items[0].get("uncompressedBytes").is_some());
-
-        let dictionary = items
-            .iter()
-            .find(|item| item["kind"] == "dictionary")
-            .and_then(|item| item["ordinal"].as_u64())
-            .unwrap() as usize;
-        let unavailable = prisena_parquet::preview_parquet_data(
-            &current.subject,
-            ParquetPreviewScope::Page {
-                row_group: 0,
-                column: 0,
-                page: dictionary,
-            },
-            0,
-            10,
-        )
-        .expect("Dictionary Page preview should return an explicit unavailable result");
-        let unavailable = serde_json::to_value(unavailable).unwrap();
-        assert_eq!(unavailable["kind"], "unavailable");
-        assert_eq!(unavailable["code"], "pageNotData");
-    }
-
-    #[test]
-    fn previews_a_data_page_with_independent_row_pagination() {
-        let current = load_parquet(parquet_fixture(), 4).expect("fixture should open");
-        let pages = prisena_parquet::get_parquet_pages(&current.subject, 0, 0, 0, 100)
-            .expect("fixture pages should scan");
-        let json = serde_json::to_value(pages).expect("Page payload should serialize");
-        let page = json["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|page| page["previewAvailable"] == true)
-            .and_then(|page| page["ordinal"].as_u64())
-            .expect("fixture should expose a previewable data page") as usize;
-
-        let first = prisena_parquet::preview_parquet_data(
-            &current.subject,
-            ParquetPreviewScope::Page {
-                row_group: 0,
-                column: 0,
-                page,
-            },
-            0,
-            7,
-        )
-        .expect("first Page window should load");
-        let second = prisena_parquet::preview_parquet_data(
-            &current.subject,
-            ParquetPreviewScope::Page {
-                row_group: 0,
-                column: 0,
-                page,
-            },
-            7,
-            7,
-        )
-        .expect("second Page window should load");
-        let first = serde_json::to_value(first).unwrap();
-        let second = serde_json::to_value(second).unwrap();
-
-        assert_eq!(first["kind"], "rows");
-        assert_eq!(first["semantics"], "pageRows");
-        assert_eq!(first["offset"], 0);
-        assert_eq!(first["limit"], 7);
-        assert_eq!(first["rows"].as_array().unwrap().len(), 7);
-        assert_eq!(second["offset"], 7);
-        assert_eq!(second["rows"].as_array().unwrap().len(), 7);
-        assert_ne!(first["rows"], second["rows"]);
-        assert_eq!(first["rowRangeSource"], "offsetIndex");
-    }
-
-    #[test]
-    fn preview_scopes_validate_boundaries_and_clamp_collection_limits() {
-        let current = load_parquet(parquet_fixture(), 5).expect("fixture should open");
-        let preview = |scope, offset, limit| {
-            serde_json::to_value(
-                prisena_parquet::preview_parquet_data(&current.subject, scope, offset, limit)
-                    .expect("preview should load"),
-            )
-            .unwrap()
-        };
-
-        let file = preview(ParquetPreviewScope::File, 5_995, 200);
-        assert_eq!(file["total"], 6_000);
-        assert_eq!(file["offset"], 5_995);
-        assert_eq!(file["limit"], 100);
-        assert_eq!(file["rows"].as_array().unwrap().len(), 5);
-        assert_eq!(
-            file["rowGroupOrdinals"],
-            serde_json::json!([11, 11, 11, 11, 11])
-        );
-
-        let row_group_boundary = preview(ParquetPreviewScope::File, 495, 10);
-        assert_eq!(
-            row_group_boundary["rowGroupOrdinals"],
-            serde_json::json!([0, 0, 0, 0, 0, 1, 1, 1, 1, 1])
-        );
-
-        let default_window = preview(ParquetPreviewScope::File, 0, 0);
-        assert_eq!(default_window["limit"], 50);
-        assert_eq!(default_window["rows"].as_array().unwrap().len(), 50);
-
-        let field = preview(
-            ParquetPreviewScope::SchemaField {
-                field_path: "trip_id".to_string(),
-            },
-            0,
-            3,
-        );
-        assert_eq!(field["capturedLeafColumns"], 1);
-        assert_eq!(field["totalLeafColumns"], 1);
-        assert_eq!(field["rows"].as_array().unwrap().len(), 3);
-
-        let row_group = preview(ParquetPreviewScope::RowGroup { row_group: 11 }, 495, 20);
-        assert_eq!(row_group["total"], 500);
-        assert_eq!(row_group["rows"].as_array().unwrap().len(), 5);
-        assert_eq!(
-            row_group["rowGroupOrdinals"],
-            serde_json::json!([11, 11, 11, 11, 11])
-        );
-
-        let column = preview(
-            ParquetPreviewScope::ColumnChunk {
-                row_group: 0,
-                column: 0,
-            },
-            498,
-            10,
-        );
-        assert_eq!(column["semantics"], "columnValues");
-        assert_eq!(column["total"], 500);
-        assert_eq!(column["rows"].as_array().unwrap().len(), 2);
-        assert_eq!(column["rowGroupOrdinals"], serde_json::json!([0, 0]));
-
-        let metadata_page =
-            prisena_parquet::get_parquet_pages(&current.subject, 0, 0, 0, usize::MAX)
-                .expect("Page metadata should load");
-        assert_eq!(serde_json::to_value(metadata_page).unwrap()["limit"], 500);
-        let default_metadata_page =
-            prisena_parquet::get_parquet_pages(&current.subject, 0, 0, 0, 0)
-                .expect("default Page metadata window should load");
-        assert_eq!(
-            serde_json::to_value(default_metadata_page).unwrap()["limit"],
-            100
-        );
-
-        assert!(prisena_parquet::get_parquet_pages(&current.subject, 99, 0, 0, 10).is_err());
-        assert!(prisena_parquet::get_parquet_pages(&current.subject, 0, 99, 0, 10).is_err());
-        assert!(
-            prisena_parquet::preview_parquet_data(
-                &current.subject,
-                ParquetPreviewScope::SchemaField {
-                    field_path: "missing.field".to_string(),
-                },
-                0,
-                10,
-            )
-            .is_err()
-        );
-        let oversized_field_path = "x".repeat(4_097);
-        let oversized_field_error = prisena_parquet::preview_parquet_data(
-            &current.subject,
-            ParquetPreviewScope::SchemaField {
-                field_path: oversized_field_path,
-            },
-            0,
-            10,
-        )
-        .expect_err("oversized schema field paths should be rejected");
-        assert!(oversized_field_error.contains("4096-character"));
-        assert!(
-            prisena_parquet::preview_parquet_data(
-                &current.subject,
-                ParquetPreviewScope::RowGroup { row_group: 99 },
-                0,
-                10,
-            )
-            .is_err()
-        );
-        assert!(
-            prisena_parquet::preview_parquet_data(
-                &current.subject,
-                ParquetPreviewScope::ColumnChunk {
-                    row_group: 0,
-                    column: 99,
-                },
-                0,
-                10,
-            )
-            .is_err()
-        );
-        assert!(
-            prisena_parquet::preview_parquet_data(
-                &current.subject,
-                ParquetPreviewScope::Page {
-                    row_group: 0,
-                    column: 0,
-                    page: 99_999,
-                },
-                0,
-                10,
-            )
-            .is_err()
-        );
-    }
-
     #[tokio::test]
-    async fn executes_real_datafusion_query_to_terminal_metrics() {
-        let path = parquet_fixture();
-        let expected_rows = load_parquet(path.clone(), 2)
-            .expect("fixture metadata should open")
-            .overview
-            .expect_parquet()
-            .row_count
-            .to_string();
-        let context = SessionContext::new();
-        context
-            .register_parquet(
-                TABLE_NAME,
-                path.to_str().expect("fixture path should be UTF-8"),
-                ParquetReadOptions::default(),
-            )
-            .await
-            .expect("fixture should register");
+    async fn run_query_rejects_ddl_dml_and_non_query_statements() {
+        let state = Workbench::default();
+        let overview = insert_fixture_session(&state).await;
 
-        let dataframe = context
-            .sql("SELECT trip_id FROM data")
-            .await
-            .expect("query should plan");
-        let physical = dataframe
-            .create_physical_plan()
-            .await
-            .expect("physical plan should build");
-        let mut stream =
-            execute_stream(Arc::clone(&physical), context.task_ctx()).expect("query should start");
-        let mut values = Vec::new();
-
-        while let Some(batch) = stream.next().await {
-            let batch = batch.expect("query batch should succeed");
-            for row in 0..batch.num_rows() {
-                values.push(
-                    array_value_to_string(batch.column(0).as_ref(), row)
-                        .expect("count should format"),
-                );
-            }
+        for statement in [
+            "CREATE TABLE forbidden (value INT)",
+            "INSERT INTO data VALUES (1)",
+            "SET datafusion.execution.batch_size = 1",
+        ] {
+            let error = run_query(&state, overview.session_id(), statement.to_string(), 5)
+                .await
+                .err()
+                .unwrap_or_else(|| panic!("run_query should reject `{statement}`"));
+            assert!(
+                error.contains("SQL planning failed"),
+                "{statement}: {error}"
+            );
         }
-
-        assert_eq!(values.len().to_string(), expected_rows);
-        let metrics =
-            datafusion::physical_plan::display::DisplayableExecutionPlan::with_full_metrics(
-                physical.as_ref(),
-            )
-            .indent(true)
-            .to_string();
-        assert!(metrics.contains("DataSourceExec"));
-        assert!(metrics.contains("output_rows"));
-    }
-
-    #[tokio::test]
-    async fn read_only_sql_options_reject_mutating_statements() {
-        let context = SessionContext::new();
-        let options = SQLOptions::new()
-            .with_allow_ddl(false)
-            .with_allow_dml(false)
-            .with_allow_statements(false);
-
-        assert!(
-            context
-                .sql_with_options("CREATE TABLE forbidden (value INT)", options)
-                .await
-                .is_err()
-        );
-        assert!(
-            context
-                .sql_with_options("INSERT INTO forbidden VALUES (1)", options)
-                .await
-                .is_err()
-        );
     }
 
     #[tokio::test]
@@ -1367,10 +990,17 @@ mod tests {
         let subject = parquet_subject(&state, overview.session_id(), Some(&reference))
             .await
             .expect("a walk-minted reference should resolve");
-        assert!(subject.metadata.num_row_groups() >= 1);
+        let groups = prisena_parquet::get_row_groups(&subject, 0, 1)
+            .expect("the referenced Parquet file should expose Row Groups");
+        assert!(groups.total >= 1);
 
-        let preview =
-            prisena_parquet::preview_physical_file_rows(&subject, 0, 5).expect("rows preview");
+        let preview = prisena_parquet::preview_referenced_parquet_data(
+            &subject,
+            ParquetPreviewScope::File,
+            0,
+            5,
+        )
+        .expect("rows preview");
         let preview = serde_json::to_value(preview).expect("preview should serialize");
         assert_eq!(preview["kind"], "rows");
         // The label is what stops a reader from mistaking file rows for the

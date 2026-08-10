@@ -174,7 +174,7 @@ export function WorkbenchDockHost({
         "--dock-primary-track": primary.visible ? "6px" : "0px",
         "--dock-secondary-size": `${secondary.visible ? secondary.effectiveSize : 0}px`,
         "--dock-secondary-track": secondary.visible ? "6px" : "0px",
-        // The Panel occupies a Shell column or a centre-stack row, never both.
+        // The Panel occupies a Shell column or a Shell row, never both.
         "--dock-panel-size": panelIsColumn ? panelSize : "0px",
         "--dock-panel-track": panelIsColumn ? panelTrack : "0px",
         "--dock-stack-panel-size": panelIsColumn ? "0px" : panelSize,
@@ -219,9 +219,9 @@ export function WorkbenchDockHost({
       {panelIsColumn && position === "left" && panelSash}
       <div className="workspace-center-stack">
         <div className="workspace-editor-host">{editor}</div>
-        {!panelIsColumn && panelSash}
-        {!panelIsColumn && panelRegion}
       </div>
+      {!panelIsColumn && panelSash}
+      {!panelIsColumn && panelRegion}
       {panelIsColumn && position === "right" && panelSash}
       {panelIsColumn && position === "right" && panelRegion}
       {secondary.visible && (

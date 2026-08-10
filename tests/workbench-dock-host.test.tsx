@@ -43,6 +43,93 @@ describe("Workbench Dock host", () => {
     expect(panel.slice(activePanelStart, activePanelEnd)).not.toContain("<header");
   });
 
+  test("mounts a bottom Panel beside the center stack at the Shell grid seam", () => {
+    const state = createWorkbenchLayout();
+    const projected = projectWorkbenchLayout(state, { width: 1440, height: 920 });
+    if (!projected.ok) throw new Error("expected projection to succeed");
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <WorkbenchDockHost
+          state={state}
+          projection={projected.projection}
+          activity={<div>Activity</div>}
+          editor={<div data-editor-marker="true">Editor</div>}
+          renderView={(view) => <div>{view}-content</div>}
+          onTransition={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    const closedCenterStack = [
+      '<div class="workspace-center-stack">',
+      '<div class="workspace-editor-host">',
+      '<div data-editor-marker="true">Editor</div>',
+      "</div>",
+      "</div>",
+    ].join("");
+    const centerEnd = markup.indexOf(closedCenterStack) + closedCenterStack.length;
+    const sashStart = markup.indexOf(
+      'class="workbench-dock-resizer is-bottomPanel"',
+    );
+    const panelStart = markup.indexOf(
+      'class="workbench-dock-region is-bottomPanel is-tabbed',
+    );
+
+    expect(markup).toContain(closedCenterStack);
+    expect(centerEnd).toBeGreaterThan(closedCenterStack.length - 1);
+    expect(sashStart).toBeGreaterThan(centerEnd);
+    expect(panelStart).toBeGreaterThan(sashStart);
+    expect(markup.slice(sashStart, panelStart)).toContain(
+      'aria-orientation="horizontal"',
+    );
+  });
+
+  test("keeps side-docked Panel ordering and vertical resize geometry", () => {
+    for (const position of ["left", "right"] as const) {
+      const moved = transitionWorkbenchLayout(createWorkbenchLayout(), {
+        type: "panel.move",
+        position,
+      });
+      if (!moved.ok) throw new Error(`expected ${position} move to succeed`);
+      const projected = projectWorkbenchLayout(moved.state, {
+        width: 1440,
+        height: 920,
+      });
+      if (!projected.ok) throw new Error("expected projection to succeed");
+      const markup = renderToStaticMarkup(
+        <I18nProvider>
+          <WorkbenchDockHost
+            state={moved.state}
+            projection={projected.projection}
+            activity={null}
+            editor={<div>Editor</div>}
+            renderView={(view) => <div>{view}</div>}
+            onTransition={() => {}}
+          />
+        </I18nProvider>,
+      );
+      const centerStart = markup.indexOf('class="workspace-center-stack"');
+      const panelStart = markup.indexOf(
+        'class="workbench-dock-region is-bottomPanel is-tabbed',
+      );
+      const sashStart = markup.indexOf(
+        'class="workbench-dock-resizer is-bottomPanel"',
+      );
+
+      expect(centerStart).toBeGreaterThan(-1);
+      expect(panelStart).toBeGreaterThan(-1);
+      expect(sashStart).toBeGreaterThan(-1);
+      expect(
+        position === "left"
+          ? panelStart < sashStart && sashStart < centerStart
+          : centerStart < sashStart && sashStart < panelStart,
+      ).toBe(true);
+      expect(markup.slice(sashStart, sashStart + 500)).toContain(
+        'aria-orientation="vertical"',
+      );
+    }
+  });
+
   test("exposes Restore Panel Size while maximized", () => {
     const maximized = transitionWorkbenchLayout(createWorkbenchLayout(), {
       type: "panel.toggleMaximized",

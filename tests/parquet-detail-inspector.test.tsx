@@ -4,6 +4,10 @@ import {
   ParquetDetailInspector,
   ParquetPageDetails,
 } from "../src/components/parquet/ParquetDetailInspector";
+import {
+  ColumnChunkTable,
+  RowGroupTable,
+} from "../src/components/InspectorViews";
 import { ParquetPageTable } from "../src/components/parquet/ParquetPageViews";
 import { I18nProvider } from "../src/i18n";
 import {
@@ -14,8 +18,8 @@ import {
 } from "../src/mockData";
 import type {
   InspectorActions,
-  InspectorData,
   InspectorUiState,
+  ParquetInspectorData,
 } from "../src/types";
 
 const actions: InspectorActions = {
@@ -35,7 +39,7 @@ const actions: InspectorActions = {
 };
 
 const chunks = makeMockColumnChunks(0);
-const data: InspectorData = {
+const data: ParquetInspectorData = {
   targetKind: "parquetFile",
   overview: mockOverview,
   rowGroups: [mockRowGroups[0]],
@@ -80,6 +84,11 @@ describe("ParquetDetailInspector", () => {
     });
 
     expect(markup).toContain("Native Row Group metadata");
+    expect(markup).toContain("parquet-detail-surface is-tone-row-group");
+    expect(markup).toContain("parquet-detail-header is-tone-row-group");
+    expect(markup).toContain('data-card-count="3"');
+    expect(markup).toContain("is-row-group parquet-detail-card");
+    expect(markup).toContain("codicon-table");
     expect(markup).toContain("Total byte size");
     expect(markup).toContain("Index coverage");
     expect(markup).toContain("Bloom coverage");
@@ -91,6 +100,33 @@ describe("ParquetDetailInspector", () => {
     expect(evidencePath(markup)).not.toContain("<button");
   });
 
+  test("drills into a Row Group only through its ordinal button", () => {
+    const ui: InspectorUiState = {
+      activeSection: "row-groups",
+      selectedRowGroup: null,
+      selectedColumn: null,
+      queryDraft: "SELECT * FROM data",
+      busy: null,
+      error: null,
+      errorCategory: null,
+    };
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <RowGroupTable data={data} ui={ui} actions={actions} height={96} />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain('role="table" aria-label="Parquet row groups"');
+    expect(markup).not.toContain('role="grid" aria-label="Parquet row groups"');
+    expect(markup).not.toContain("aria-activedescendant");
+    expect(markup).not.toContain("aria-selected");
+    expect(markup.match(/aria-label="Open Row Group #[0-9]+"/g))
+      .toHaveLength(data.rowGroups.length);
+    expect(markup).toContain('class="table-drill-link"');
+    expect(markup).toContain('aria-label="Sort current window by RG"');
+    expect(markup).toContain('aria-label="Resize RG column"');
+  });
+
   test("shows Column Chunk statistics and each auxiliary-structure state", () => {
     const markup = renderInspector({
       activeSection: "columns",
@@ -99,6 +135,13 @@ describe("ParquetDetailInspector", () => {
     });
 
     expect(markup).toContain("Native Column Chunk metadata");
+    expect(markup).toContain("parquet-detail-surface is-tone-column");
+    expect(markup).toContain("parquet-detail-header is-tone-column");
+    expect(markup).toContain('data-card-count="4"');
+    expect(markup).toContain("is-column parquet-detail-card");
+    expect(markup).toContain("is-data parquet-detail-card");
+    expect(markup).toContain("is-file parquet-detail-card");
+    expect(markup).toContain("is-schema parquet-detail-card");
     expect(markup).toContain("Statistics");
     expect(markup).toContain("Minimum");
     expect(markup).toContain("Maximum");
@@ -136,11 +179,40 @@ describe("ParquetDetailInspector", () => {
     );
 
     expect(markup).toContain("Physical order includes Dictionary and Index Pages");
+    expect(markup).toContain("parquet-detail-surface is-tone-page is-page");
+    expect(markup).toContain("parquet-detail-header is-tone-page");
+    expect(markup).toContain('data-card-count="4"');
+    expect(markup).toContain("is-page parquet-detail-card");
     expect(markup).toContain("Physical ordinal");
     expect(markup).toContain("Data Page ordinal");
     expect(markup).toContain("Parquet Offset Index");
     expect(markup).toContain("No Run or Plan is created");
     expect(markup).toContain("Physical Page #1 header");
+  });
+
+  test("marks full storage type pairs for overflow-aware scrolling in bounded Column cards", () => {
+    const ui: InspectorUiState = {
+      activeSection: "columns",
+      selectedRowGroup: 0,
+      selectedColumn: null,
+      queryDraft: "SELECT * FROM data",
+      busy: null,
+      error: null,
+      errorCategory: null,
+    };
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <ColumnChunkTable data={data} ui={ui} actions={actions} height={220} />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain("storage-type-pair is-scrollable");
+    expect(markup).not.toContain('role="region"');
+    expect(markup).not.toContain('tabindex="0"');
+    expect(markup).toContain(
+      'aria-label="BYTE_ARRAY → Dictionary(Int8, Utf8)"',
+    );
+    expect(markup).toContain(">Dictionary(Int8, Utf8)</code>");
   });
 
   test("shows an explicit empty row range without inventing first–first", () => {

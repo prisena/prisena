@@ -1,7 +1,0 @@
-# zed's own pin at the surveyed rev. gpui-component declares only edition 2024,
-# so the practical floor is whatever the pinned gpui needs, and zed states
-# 1.97.1. The application at the repository root stays on its own 1.91 pin.
-[toolchain]
-channel = "1.97.1"
-profile = "minimal"
-components = ["rustfmt", "clippy"]

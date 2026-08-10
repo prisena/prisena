@@ -52,6 +52,8 @@ export interface InspectionOutlineVisual {
   readonly tone: InspectionOutlineTone;
 }
 
+const EMPTY_OUTLINE_IDS: ReadonlySet<string> = new Set();
+
 /**
  * Adapts typed structure addresses to the pinned Codicon grammar. Colors name
  * semantic kinds — never nesting depth — matching VS Code's Outline model.
@@ -199,12 +201,6 @@ export function loadInspectionOutlineRow(
 ): void | Promise<void> {
   const load: InspectionOutlineLoad | undefined = row.loadOnExpand;
   if (!load) return;
-  if (load.kind === "columnChunks") {
-    return session.actions.loadColumnChunkPage(
-      load.rowGroup,
-      load.offset,
-    );
-  }
   if (session.actions.targetKind !== "paimonTable") return;
   if (load.kind === "manifests") {
     return session.actions.loadManifestPage(load.offset);
@@ -212,6 +208,17 @@ export function loadInspectionOutlineRow(
   if (load.kind === "manifestEntries") {
     return session.actions.loadManifestEntryPage(load.manifest, load.offset);
   }
+}
+
+export function resolveInspectionOutlineExpandedIds(
+  userExpandedIds: ReadonlySet<string>,
+  routeAncestorIds: ReadonlySet<string>,
+  collapsedRouteAncestorIds: ReadonlySet<string> = new Set(),
+): ReadonlySet<string> {
+  const expanded = new Set(userExpandedIds);
+  for (const id of routeAncestorIds) expanded.add(id);
+  for (const id of collapsedRouteAncestorIds) expanded.delete(id);
+  return expanded;
 }
 
 /**
@@ -229,31 +236,36 @@ export function InspectionSessionOutline({
 }: InspectionSessionOutlineProps) {
   const { t } = useI18n();
   const treeId = useId().replaceAll(":", "");
-  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
-    () => new Set(inspectionOutlineAncestorIds(session)),
+  const [userExpandedIds, setUserExpandedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
   );
+  const [routeCollapse, setRouteCollapse] = useState<{
+    readonly routeKey: string;
+    readonly ids: ReadonlySet<string>;
+  }>(() => ({ routeKey: "", ids: new Set() }));
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const routeKey = inspectionRouteKey(session.route);
+  const routeAncestorIds = useMemo(
+    () => new Set(inspectionOutlineAncestorIds(session)),
+    [routeKey, session.data],
+  );
+  const collapsedRouteAncestorIds = routeCollapse.routeKey === routeKey
+    ? routeCollapse.ids
+    : EMPTY_OUTLINE_IDS;
+  const expandedIds = useMemo(
+    () => resolveInspectionOutlineExpandedIds(
+      userExpandedIds,
+      routeAncestorIds,
+      collapsedRouteAncestorIds,
+    ),
+    [collapsedRouteAncestorIds, routeAncestorIds, userExpandedIds],
+  );
 
   useEffect(() => {
-    setExpandedIds(new Set(inspectionOutlineAncestorIds(session)));
+    setUserExpandedIds(new Set());
+    setRouteCollapse({ routeKey: "", ids: new Set() });
     setFocusedId(null);
   }, [session.tab.tabId]);
-
-  useEffect(() => {
-    const ancestors = inspectionOutlineAncestorIds(session);
-    if (ancestors.length === 0) return;
-    setExpandedIds((current) => {
-      const next = new Set(current);
-      let changed = false;
-      for (const ancestor of ancestors) {
-        if (next.has(ancestor)) continue;
-        next.add(ancestor);
-        changed = true;
-      }
-      return changed ? next : current;
-    });
-  }, [routeKey, session]);
 
   const rows = useMemo(
     () => projectInspectionOutline(session, labels, expandedIds),
@@ -270,17 +282,25 @@ export function InspectionSessionOutline({
 
   const toggle = (row: InspectionOutlineRow) => {
     if (!row.expandable) return;
-    const opening = !expandedIds.has(row.id);
-    setExpandedIds((current) => {
+    const opening = !row.expanded;
+    setUserExpandedIds((current) => {
       const next = new Set(current);
-      if (next.has(row.id)) next.delete(row.id);
-      else next.add(row.id);
+      if (opening) next.add(row.id);
+      else next.delete(row.id);
       return next;
     });
-    // Parquet level expansion enters the typed Route seam because those
-    // windows are retained for the addressed file. Paimon Manifest pages are
-    // safely keyed by Manifest, while a data-file expansion uses the existing
-    // select action that binds both its Route and nested evidence window.
+    setRouteCollapse((current) => {
+      const currentIds = current.routeKey === routeKey
+        ? current.ids
+        : new Set<string>();
+      const next = new Set(currentIds);
+      if (routeAncestorIds.has(row.id) && !opening) next.add(row.id);
+      else next.delete(row.id);
+      return { routeKey, ids: next };
+    });
+    // Paimon collection disclosure uses caches keyed by its structural owner.
+    // Parquet disclosure never swaps the Editor's single route-local evidence
+    // window; activating a typed address performs that load instead.
     if (opening) void loadInspectionOutlineRow(session, row, onNavigate);
   };
   const focusRow = (index: number) => {
@@ -368,7 +388,7 @@ export function InspectionSessionOutline({
           <div
             key={row.id}
             id={`${treeId}-${row.id}`}
-            className={`inspection-session-outline__row ${row.current ? "is-current" : ""} ${row.placeholder ? "is-placeholder" : ""}`}
+            className={`inspection-session-outline__row ${row.current ? "is-current" : ""} ${row.placeholder ? "is-placeholder" : ""} ${row.route ? "is-navigable" : ""}`}
             role="treeitem"
             tabIndex={effectiveFocusedId === row.id ? 0 : -1}
             aria-level={row.depth + 1}
@@ -377,6 +397,11 @@ export function InspectionSessionOutline({
             style={{ "--outline-depth": row.depth } as CSSProperties}
             onFocus={() => setFocusedId(row.id)}
             onKeyDown={(event) => onTreeKeyDown(event, row, index)}
+            onClick={(event) => {
+              if (!row.route) return;
+              event.currentTarget.focus();
+              void activateInspectionOutlineRow(session, row, onNavigate);
+            }}
           >
             {row.expandable ? (
               <button
@@ -390,6 +415,7 @@ export function InspectionSessionOutline({
                   { item: row.label },
                 )}
                 onClick={(event) => {
+                  event.stopPropagation();
                   event.currentTarget.parentElement?.focus();
                   toggle(row);
                 }}
@@ -412,10 +438,6 @@ export function InspectionSessionOutline({
                 type="button"
                 tabIndex={-1}
                 className="inspection-session-outline__route"
-                onClick={(event) => {
-                  event.currentTarget.parentElement?.focus();
-                  void activateInspectionOutlineRow(session, row, onNavigate);
-                }}
               >
                 {row.label}
               </button>

@@ -194,15 +194,16 @@ files and runs DataFusion.
 - network access to the JavaScript and crates.io registries on the first build,
   or an already populated local dependency cache.
 
-The Rust manifest targets the published crates.io DataFusion `54.1.0` release.
-Because this is an application, the committed `Cargo.lock` fixes the resolved
-DataFusion and transitive Arrow/Parquet versions for reproducible builds. No
-sibling DataFusion source checkout is required. Apache Paimon table inspection
-adds the `paimon` and `paimon-datafusion` crates at `0.3`, which require
-DataFusion `^54` and so needed no engine upgrade.
+The root Cargo workspace selects the published crates.io DataFusion `54.1.0`
+release once for every engine-facing crate. Because this is an application, the
+committed root `Cargo.lock` fixes the resolved DataFusion and transitive
+Arrow/Parquet versions for reproducible builds. No sibling DataFusion source
+checkout is required.
+Apache Paimon table inspection adds the `paimon` and `paimon-datafusion` crates
+at `0.3`, which require DataFusion `^54` and so needed no engine upgrade.
 
 The first build downloads JavaScript and Rust dependencies and may create
-several gigabytes of debug output under `src-tauri/target/`.
+several gigabytes of debug output under `target/`.
 
 ## Quick start
 
@@ -379,8 +380,7 @@ The tracked fixture is
 Regenerate a disposable copy without changing the tracked fixture:
 
 ```bash
-cd src-tauri
-cargo run --locked --example generate_demo_parquet -- \
+cargo run -p prisena-core --locked --example generate_demo_parquet -- \
   /tmp/prisena-demo.parquet
 ```
 
@@ -413,10 +413,9 @@ Run the complete automated verification set from the repository root:
 bun run build
 bun run test:frontend
 
-cd src-tauri
 cargo fmt --all -- --check
-cargo test --lib --locked
-cargo clippy --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
 Current automated coverage includes the pure Plan Map, Metric Profile, and
@@ -599,13 +598,14 @@ waiting behind hidden flags.
 |   |-- workbench/               reducer, state, selectors, Route, Split Tree, and projection seams
 |   |-- i18n/                    typed English catalog and formatters
 |   `-- theme/                   mode and accent state
+|-- crates/                      frontend-independent Rust kernel
+|   |-- prisena-model/           shared types and pure helpers
+|   |-- prisena-parquet/         Parquet evidence, Pages, and inline-data inspection
+|   |-- prisena-paimon/          validated Paimon walk and table evidence
+|   |-- prisena-query/           DataFusion execution and Plan evidence capture
+|   `-- prisena-core/            Session kernel, Workspace discovery, and format composition
 |-- src-tauri/
-|   |-- src/lib.rs               Tauri command façade and metadata implementation
-|   |-- src/execution_run.rs     DataFusion execution and Plan evidence capture
-|   |-- src/parquet_inspection.rs bounded physical Page and inline-data inspection
-|   |-- src/paimon_table.rs      revision-bound Paimon table inspection and containment gate
-|   |-- src/workspace_root.rs    bounded local Workspace discovery registry
-|   |-- examples/                reproducible Parquet fixture generator
+|   |-- src/lib.rs               thin Tauri command façade, native pickers, and app lifecycle
 |   `-- capabilities/            minimal Tauri permissions
 |-- test-data/                   tracked Parquet fixture plus tracked Paimon table fixtures
 |-- tests/                       frontend model and SSR presentation-module tests

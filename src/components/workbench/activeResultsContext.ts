@@ -12,6 +12,8 @@ export type ActiveResultsContext =
       readonly kind: "filePreview";
       readonly sessionId: string;
       readonly tabId: string;
+      readonly sourceName: string;
+      readonly sourceRevision: string;
       readonly preview: InspectionPreviewState;
       readonly showRowGroupColumn: boolean;
     }
@@ -31,6 +33,8 @@ export function projectActiveResultsContext(
       kind: "filePreview",
       sessionId: session.tab.sessionId,
       tabId: session.tab.tabId,
+      sourceName: session.tab.sourceName,
+      sourceRevision: session.tab.sourceRevision,
       preview: session.data.preview,
       showRowGroupColumn: session.route.root === "file"
         && session.route.file.kind === "parquetFile"

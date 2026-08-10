@@ -40,7 +40,12 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toContain(".workbench-dock-region { position: relative;");
     expect(styles).toContain("background: var(--surface-tool)");
     expect(styles).toContain(".workspace-editor-host { min-width: 0;");
-    expect(styles).toContain("border: 1px solid var(--border-editor)");
+    expect(styles).toMatch(
+      /\.workspace-editor-host \{[^}]*border: 1px solid var\(--card-border\)/,
+    );
+    expect(styles).toMatch(
+      /\.workbench-dock-region \{[^}]*border: 1px solid var\(--card-border\)/,
+    );
     expect(styles).toContain(".workspace-column { position: relative;");
     expect(styles).toContain("background: var(--surface-workbench)");
   });
@@ -152,6 +157,8 @@ describe("VS Code-shaped Shell visual contract", () => {
 
   test("gives the Panel one named Grid track per admitted placement", () => {
     expect(styles).toContain('grid-template: "activity primary primary-sash center secondary-sash secondary"');
+    expect(styles).toContain('"activity panel-sash panel-sash panel-sash panel-sash panel-sash"');
+    expect(styles).toContain('"activity panel panel panel panel panel"');
     expect(styles).toContain('.workspace-shell.is-panel-left { grid-template: "activity primary primary-sash panel panel-sash center secondary-sash secondary"');
     expect(styles).toContain('.workspace-shell.is-panel-right { grid-template: "activity primary primary-sash center panel-sash panel secondary-sash secondary"');
     expect(dockHost).toContain('type: "panel.move"');
@@ -166,6 +173,11 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(/\.workbench-tool-view > header \{[^}]*height: 28px/);
     expect(styles).toMatch(/\.workbench-tool-view > header > strong \{[^}]*font-size: 12px; font-weight: 600/);
     expect(styles).toContain(".workbench-tool-view > header > small { display: none; }");
+    expect(styles).toContain('.workbench-dock-tabs > button[role="tab"] {');
+    expect(styles).not.toContain(".workbench-dock-tabs button { min-width: 72px");
+    expect(styles).toMatch(
+      /\.workbench-dock-tabs__actions > button,[^}]*min-width: 22px; max-width: 22px/,
+    );
   });
 
   test("reports requested Region visibility when responsive layout suppresses it", () => {
@@ -185,7 +197,18 @@ describe("VS Code-shaped Shell visual contract", () => {
       ".session-route-bar { min-width: 0; height: 22px;",
     );
     expect(styles).toMatch(/\.structural-breadcrumbs \{[^}]*font-size: 13px/);
-    expect(styles).toMatch(/\.structural-breadcrumbs li \{[^}]*max-width: 80%/);
+    expect(styles).toMatch(
+      /\.structural-breadcrumbs ol \{[^}]*width: max-content; max-width: 100%/,
+    );
+    expect(styles).toMatch(
+      /\.structural-breadcrumbs li \{[^}]*max-width: 100%; flex: 0 4 auto/,
+    );
+    expect(styles).toMatch(
+      /\.structural-breadcrumbs li:last-child \{[^}]*flex-shrink: 1/,
+    );
+    expect(styles).not.toContain(
+      ".structural-breadcrumbs li { min-width: 0; max-width: 80%",
+    );
     expect(styles).toContain(
       ".structural-breadcrumbs li:last-child .structural-breadcrumbs__separator { display: none; }",
     );
@@ -203,6 +226,50 @@ describe("VS Code-shaped Shell visual contract", () => {
     );
     expect(paneNavigation).toContain('<WorkbenchIcon name="chevron" />');
     expect(paneNavigation).toContain("structural-breadcrumbs__item-icon");
+    expect(paneNavigation).toContain("title={item.label}");
     expect(paneNavigation).toContain("renderTrigger={(open)");
+  });
+
+  test("normalizes Overview metric glyphs into one centered 16px visual box", () => {
+    expect(styles).toMatch(
+      /\.kpi \{[^}]*grid-template-columns: 28px minmax\(0, 1fr\)/,
+    );
+    expect(styles).toMatch(
+      /\.kpi__icon \{[^}]*box-sizing: border-box; width: 28px; height: 28px;[^}]*align-self: center/,
+    );
+    expect(styles).toMatch(
+      /\.kpi__icon > \.workbench-icon \{[^}]*width: 16px; height: 16px;[^}]*line-height: 16px/,
+    );
+  });
+
+  test("keeps complete SQL and current-data context inside the shared Results frame", () => {
+    expect(styles).toMatch(
+      /\.active-results-view__sql-scroll \{[^}]*max-height: 168px[^}]*overflow: auto/,
+    );
+    expect(styles).toMatch(
+      /\.active-results-view__grid--preview > \.parquet-inline-preview--tool \{[^}]*height: 100%/,
+    );
+    expect(styles).toMatch(
+      /\.parquet-inline-preview--tool \{[^}]*display: grid[^}]*grid-template-rows: auto minmax\(0, 1fr\) auto/,
+    );
+    expect(styles).toMatch(
+      /\.active-results-view__context-actions \{[^}]*display: flex[^}]*flex-wrap: wrap/,
+    );
+    expect(styles).not.toContain(".active-results-view__sql > code");
+    expect(styles).not.toContain("-webkit-line-clamp");
+  });
+
+  test("uses one responsive card grammar for every Parquet structure level", () => {
+    expect(styles).toContain(".overview-detail-card.is-row-group");
+    expect(styles).toContain(".overview-detail-card.is-page");
+    expect(styles).toMatch(
+      /\.parquet-detail-header \{[^}]*grid-template-columns: 28px minmax\(0, 1fr\) auto/,
+    );
+    expect(styles).toMatch(
+      /\.parquet-detail-cards\[data-card-count="4"\] \{[^}]*repeat\(4, minmax\(0, 1fr\)\)/,
+    );
+    expect(styles).toMatch(
+      /\.storage-type-pair\.is-scrollable \{[^}]*overflow-x: auto[^}]*scrollbar-width: thin/,
+    );
   });
 });

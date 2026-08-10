@@ -46,7 +46,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .nth(1)
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test-data/prisena-demo.parquet")
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-data/prisena-demo.parquet")
         });
     let output = output.canonicalize().or_else(|_| {
         let parent = output.parent().ok_or("output has no parent directory")?;

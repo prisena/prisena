@@ -396,7 +396,12 @@ function Breadcrumbs({
               <span className="structural-breadcrumbs__item-icon">
                 <WorkbenchIcon name={breadcrumbIcon(item.tone, session)} />
               </span>
-              <span className="structural-breadcrumbs__item-label">{item.label}</span>
+              <span
+                className="structural-breadcrumbs__item-label"
+                title={item.label}
+              >
+                {item.label}
+              </span>
             </>
           );
           return (

@@ -21,14 +21,19 @@ source repository.
   Workspace discovery. The format crates never call each other — `prisena-core`
   composes them — with one honest exception: a Paimon data file is a Parquet
   file, so `prisena-paimon` reuses the Parquet footer loader. `prisena-core`
-  re-exports its siblings so a shell can depend on the kernel alone, while a
-  narrower consumer such as a CLI can depend on one leaf crate directly. `src-tauri` is one consumer of that
+  selectively re-exports shell-facing evidence types so a shell can depend on
+  the kernel alone, while a narrower consumer such as a CLI can depend on one
+  leaf crate directly. `src-tauri` is one consumer of that
   kernel and owns only the command facade, the native pickers, and the app
   lifecycle. `spikes/` is excluded from the workspace so a route evaluation can
-  pin its own dependency graph.
-- `crates/prisena-query/Cargo.toml` targets the published crates.io DataFusion
-  `54.1.0` release. The workspace `Cargo.lock` at the repository root fixes the
-  exact resolved application graph for `crates/prisena-core` and `src-tauri`.
+  pin its own dependency graph. This is a module-ownership and
+  selective-consumer split, not a lightweight-dependency claim: the Tauri
+  application depends on `prisena-core`, which composes the complete kernel
+  graph. ADR-0039 records the split.
+- The root workspace dependency policy selects the published crates.io
+  DataFusion `54.1.0` release, and engine-facing crates inherit it. The
+  workspace `Cargo.lock` at the repository root fixes the
+  exact resolved application graph for all workspace crates and `src-tauri`.
   Do not replace this dependency with a local path or Git revision without an
   explicit dependency-policy decision.
 - ADR-0022 accepts `paimon` and `paimon-datafusion` `0.3` for the Paimon table
@@ -146,9 +151,9 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest Run pointer, and native lifetime until its final File/Run Tab closes |
 | Source adapter | `inspectorApi` in `src/api.ts` | Normalize either Tauri command payloads or browser mock payloads |
 | Native Workspace Root registry | `crates/prisena-core/src/workspace_root.rs` | Own the one authorized local-directory Root, bounded lazy enumeration, opaque references, generation invalidation, candidate activation (including opening a Paimon table candidate as a Session), and discovery-only removal |
-| Native Session registry | The `Workbench` kernel in `crates/prisena-core/src/lib.rs` | Own Session creation/lookup/close, target-kind dispatch, stored-path or pinned-snapshot refresh, stamp validation, metadata/Page/inline-data paging, query execution, and evidence capture |
-| Native Parquet inspection | `get_parquet_pages` and `preview_parquet_data` behind `crates/prisena-parquet/` | Own bounded physical Page-header scanning, Page-row evidence qualification, projected value decoding, and explicit unavailable results without creating a Run |
-| Native Paimon table inspection | `open_paimon_table_directory`, `get_paimon_manifests`, `get_paimon_manifest_entries`, `preview_paimon_file_rows`, and `open_paimon_data_file_as_target` behind `crates/prisena-paimon/src/lib.rs` | Own the validated walk that enforces open-time containment and produces structure evidence in one traversal, the pinned-snapshot Target Revision, the opaque File Reference that gates Parquet drill-in, and Physical File Rows preview |
+| Native Session registry | The `Workbench` kernel in `crates/prisena-core/src/lib.rs` | Own Session creation/lookup/close, target-kind dispatch, stored-path or pinned-snapshot refresh, operation routing, query serialization, and evidence composition |
+| Native Parquet inspection | The `prisena-parquet` module interface, reached after `prisena-core` resolves a Session and optional File Reference | Own the Parquet subject and stamp validation, footer Overview and Schema, bounded Row Group and Column Chunk evidence, physical Page-header scanning, Page-row evidence qualification, projected value decoding, and explicit unavailable results without creating a Run |
+| Native Paimon table inspection | The `prisena-paimon` module interface, reached through the matching `prisena-core` Session façade operations | Own the validated walk that enforces open-time containment and produces structure evidence in one traversal, the pinned-snapshot Target Revision, the opaque File Reference that gates Parquet drill-in, and Physical File Rows preview |
 | Native command façade | Seventeen explicitly registered commands in `src-tauri/src/lib.rs` | Expose the kernel to the WebView and own the native pickers; hold no inspection, evidence, or execution behaviour of their own |
 | Native Execution Run | `execute_datafusion_run` in `crates/prisena-query/src/lib.rs` | Own planning, the exact executed physical Plan, complete drain, bounded Plan evidence, results, and Arrow summaries |
 | Presentation | `src/components/` | Render typed state without inventing evidence |
@@ -431,8 +436,8 @@ Build and type-check the frontend:
 bun run build
 ```
 
-Verify Rust (from the repository root; the workspace holds
-`crates/prisena-core` and `src-tauri`):
+Verify Rust from the repository root. The workspace holds all five kernel
+crates plus the `src-tauri` adapter:
 
 ```bash
 cargo fmt --all -- --check
@@ -536,7 +541,7 @@ minimum `1080 x 700` window in both light and dark modes.
 
 - Preserve `bun.lock` and the root `Cargo.lock`; this is an application, not a
   published library.
-- Do not commit `node_modules/`, `dist/`, `src-tauri/target/`,
+- Do not commit `node_modules/`, `dist/`, the root `target/`,
   `src-tauri/gen/`, `src-tauri/icons/icon.png`, environment files, logs, or
   macOS metadata.
 - `test-data/prisena-demo.parquet` is an intentional tracked fixture, and

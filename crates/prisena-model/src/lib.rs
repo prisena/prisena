@@ -5,11 +5,8 @@
 //! never on each other's internals.
 
 use std::fmt::Debug;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
-
-use datafusion::parquet::file::metadata::ParquetMetaData;
 
 /// Every fallible kernel operation reports a message the frontend can show
 /// verbatim; the shells never invent their own wording for a backend failure.
@@ -23,33 +20,6 @@ pub const MAX_PAGE_SIZE: usize = 500;
 pub struct FileStamp {
     pub bytes: u64,
     pub modified_nanos: u128,
-}
-
-/// One physical Parquet file a Session has authorized reads of.
-///
-/// A Parquet Session's subject is the file it opened. A Paimon Session mints one
-/// of these only when the validated walk resolves a File Reference, which is
-/// what extends containment to drill-in by construction (ADR-0026).
-#[derive(Clone)]
-pub struct ParquetSubject {
-    pub path: PathBuf,
-    pub stamp: FileStamp,
-    pub metadata: Arc<ParquetMetaData>,
-}
-
-pub fn ensure_unchanged(current: &ParquetSubject) -> CommandResult<()> {
-    let metadata = current
-        .path
-        .metadata()
-        .map_err(|error| format!("The selected file is no longer accessible: {error}"))?;
-    let observed = file_stamp(&metadata)?;
-    if observed != current.stamp {
-        return Err(
-            "The selected file changed after it was opened. Use Open Latest Revision before inspecting or running SQL."
-                .to_string(),
-        );
-    }
-    Ok(())
 }
 
 pub fn file_stamp(metadata: &std::fs::Metadata) -> CommandResult<FileStamp> {
@@ -127,4 +97,19 @@ pub fn truncate_chars(value: String, max_chars: usize) -> String {
     let mut output: String = value.chars().take(max_chars).collect();
     output.push('…');
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_bounds_default_clamp_and_reach_the_collection_end() {
+        assert_eq!(page_bounds(257, 0, 100), (0, 100, 100));
+        assert_eq!(page_bounds(257, 100, 100), (100, 200, 100));
+        assert_eq!(page_bounds(257, 200, 100), (200, 257, 100));
+        assert_eq!(page_bounds(257, 257, 100), (257, 257, 100));
+        assert_eq!(page_bounds(257, 0, 0), (0, 100, 100));
+        assert_eq!(page_bounds(257, 0, usize::MAX), (0, 257, 500));
+    }
 }

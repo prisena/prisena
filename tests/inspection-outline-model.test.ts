@@ -8,6 +8,7 @@ import {
   mockOverview,
   mockPaimonManifests,
   mockPaimonOverview,
+  mockQueryResult,
   mockRowGroups,
 } from "../src/mockData";
 import type {
@@ -25,6 +26,7 @@ import {
   activateInspectionOutlineRowFromKey,
   inspectionOutlineRowVisual,
   loadInspectionOutlineRow,
+  resolveInspectionOutlineExpandedIds,
 } from "../src/components/InspectionSessionOutline";
 import { I18nProvider } from "../src/i18n";
 import type { InspectionNavigationLabels } from "../src/components/workbench/inspectionNavigationModel";
@@ -39,7 +41,6 @@ const labels: InspectionNavigationLabels = {
   run: "Run",
   runSummary: "Summary",
   plans: "Plans",
-  results: "Results",
   arrow: "Arrow",
   rowGroup: (ordinal) => `Row Group #${ordinal}`,
   rowGroupRange: (start, end) => `Row Groups ${start}-${end}`,
@@ -212,12 +213,37 @@ describe("full Inspection Outline projection", () => {
     expect(rows[0]).toMatchObject({ expandable: true, expanded: false });
   });
 
+  test("keeps Results in its Tool instead of projecting a duplicate Run leaf", () => {
+    const base = session();
+    const route = { root: "run", page: "summary" } as const;
+    const run: InspectionSessionBinding = {
+      ...base,
+      tab: {
+        ...base.tab,
+        tabId: "run-tab",
+        kind: "run",
+        route,
+        runId: mockQueryResult.runId,
+      },
+      route,
+      data: { ...base.data, query: mockQueryResult },
+      latestRun: mockQueryResult,
+    };
+    const rows = projectInspectionOutline(run, labels, new Set(["run"]));
+    expect(rows.map((row) => row.id)).toEqual([
+      "run",
+      "run:summary",
+      "run:plans",
+      "run:arrow",
+    ]);
+  });
+
   test("maps typed structural kinds to stable icons instead of coloring by depth", () => {
     const parquet = session();
     const rows = projectInspectionOutline(
       parquet,
       labels,
-      new Set(["file", "row-groups"]),
+      new Set(["file", "row-groups", "row-group-range:0:99"]),
     );
     expect(inspectionOutlineRowVisual(
       parquet,
@@ -237,17 +263,30 @@ describe("full Inspection Outline projection", () => {
     )).toEqual({ icon: "query", tone: "query" });
   });
 
-  test("makes all 320 Row Group addresses reachable instead of only the current chain", () => {
+  test("keeps 320 Row Group addresses reachable behind bounded ranges", () => {
     const rows = projectInspectionOutline(
       session(),
       labels,
       new Set(["file", "row-groups"]),
     );
-    const groups = rows.filter((row) => row.id.startsWith("row-group:"));
-    expect(groups).toHaveLength(320);
-    expect(groups[0].id).toBe("row-group:0");
+    const ranges = rows.filter((row) => row.id.startsWith("row-group-range:"));
+    expect(ranges.map((row) => row.id)).toEqual([
+      "row-group-range:0:99",
+      "row-group-range:100:199",
+      "row-group-range:200:299",
+      "row-group-range:300:319",
+    ]);
+    expect(rows.some((row) => row.id.startsWith("row-group:"))).toBe(false);
+
+    const opened = projectInspectionOutline(
+      session(),
+      labels,
+      new Set(["file", "row-groups", "row-group-range:300:319"]),
+    );
+    const groups = opened.filter((row) => row.id.startsWith("row-group:"));
+    expect(groups).toHaveLength(20);
+    expect(groups[0].id).toBe("row-group:300");
     expect(groups.at(-1)?.id).toBe("row-group:319");
-    expect(groups.every((row) => !row.expanded)).toBe(true);
   });
 
   test("projects the complete captured Schema rather than only current ancestry", () => {
@@ -339,7 +378,11 @@ describe("full Inspection Outline projection", () => {
       },
     });
     const ancestors = inspectionOutlineAncestorIds(active);
-    expect(ancestors).toEqual(["file", "row-groups"]);
+    expect(ancestors).toEqual([
+      "file",
+      "row-groups",
+      "row-group-range:100:199",
+    ]);
     const rows = projectInspectionOutline(active, labels, new Set(ancestors));
     expect(rows.find((row) => row.id === "row-group:123")).toMatchObject({
       current: true,
@@ -355,16 +398,16 @@ describe("full Inspection Outline projection", () => {
       labels,
       new Set(["file", "row-groups"]),
     ).filter((row) => row.depth === 2 && row.id.startsWith("row-group-range:"));
-    expect(top).toHaveLength(101);
-    expect(top[0].id).toBe("row-group-range:0:999999");
+    expect(top).toHaveLength(2);
+    expect(top[0].id).toBe("row-group-range:0:99999999");
 
     const second = projectInspectionOutline(
       large,
       labels,
-      new Set(["file", "row-groups", "row-group-range:0:999999"]),
+      new Set(["file", "row-groups", "row-group-range:0:99999999"]),
     ).filter((row) => row.depth === 3 && row.id.startsWith("row-group-range:"));
     expect(second).toHaveLength(100);
-    expect(second[0].id).toBe("row-group-range:0:9999");
+    expect(second[0].id).toBe("row-group-range:0:999999");
 
     const active = session({
       root: "file",
@@ -376,6 +419,7 @@ describe("full Inspection Outline projection", () => {
     expect(inspectionOutlineAncestorIds(active)).toEqual([
       "file",
       "row-groups",
+      "row-group-range:0:99999999",
       "row-group-range:12000000:12999999",
       "row-group-range:12340000:12349999",
       "row-group-range:12345600:12345699",
@@ -393,13 +437,16 @@ describe("Paimon Inspection Outline projection", () => {
     const rows = projectInspectionOutline(
       paimonSession(),
       labels,
-      new Set(["file", "schema", "manifests", "manifest-page:0:2"]),
+      new Set(["file", "schema", "manifests"]),
     );
     expect(rows.some((row) => row.id === "snapshot")).toBe(true);
     expect(rows.filter((row) => row.id.startsWith("paimon-schema-field:")))
       .toHaveLength(mockPaimonOverview.fields.length);
     expect(rows.filter((row) => row.id.startsWith("manifest:")))
       .toHaveLength(mockPaimonManifests.length);
+    expect(rows.filter((row) => row.id.startsWith("manifest:"))
+      .every((row) => row.depth === 2)).toBe(true);
+    expect(rows.some((row) => row.id.startsWith("manifest-page:"))).toBe(false);
   });
 
   test("projects every loaded entry with its walk-minted typed Route", () => {
@@ -424,13 +471,13 @@ describe("Paimon Inspection Outline projection", () => {
       new Set([
         "file",
         "manifests",
-        "manifest-page:0:2",
         "manifest:mf-0",
-        "entry-page:mf-0:0:4",
       ]),
     );
     const dataFiles = rows.filter((row) => row.id.startsWith("data-file:mf-0:"));
     expect(dataFiles).toHaveLength(entries.length);
+    expect(dataFiles.every((row) => row.depth === 3)).toBe(true);
+    expect(rows.some((row) => row.id.startsWith("entry-page:"))).toBe(false);
     expect(dataFiles[0].route).toEqual({
       root: "file",
       file: {
@@ -451,6 +498,123 @@ describe("Paimon Inspection Outline projection", () => {
       && dataFiles.at(-1)?.route?.file.page.page === "data-file"
       ? dataFiles.at(-1)?.route?.file.page.fileReference
       : "not-a-data-file").toBeNull();
+  });
+
+  test("loads an unloaded single entry page from its Manifest disclosure", async () => {
+    const manifest = { ...manifestAt(0), entryCount: 5 };
+    const route: InspectionRoute = {
+      root: "file",
+      file: {
+        kind: "paimonTable",
+        page: {
+          page: "data-file",
+          manifest: manifest.reference,
+          entry: 2,
+          fileReference: "df-2",
+          within: null,
+        },
+      },
+    };
+    const calls: Array<[string, number]> = [];
+    const actions = {
+      targetKind: "paimonTable",
+      loadManifestEntryPage: async (reference: string, offset: number) => {
+        calls.push([reference, offset]);
+      },
+    } as InspectionSessionBinding["actions"];
+    const current = paimonSession({
+      route,
+      actions,
+      data: {
+        overview: { ...mockPaimonOverview, manifestCount: 1 },
+        manifests: { offset: 0, limit: 100, total: 1, items: [manifest] },
+      },
+    });
+
+    expect(inspectionOutlineAncestorIds(current)).toEqual([
+      "file",
+      "manifests",
+      `manifest:${manifest.reference}`,
+    ]);
+    const collapsed = projectInspectionOutline(
+      current,
+      labels,
+      new Set(["file", "manifests"]),
+    );
+    const manifestRow = collapsed.find(
+      (row) => row.id === `manifest:${manifest.reference}`,
+    )!;
+    expect(manifestRow.loadOnExpand).toEqual({
+      kind: "manifestEntries",
+      manifest: manifest.reference,
+      offset: 0,
+    });
+    await loadInspectionOutlineRow(current, manifestRow, () => {
+      throw new Error("Manifest disclosure must not navigate");
+    });
+    expect(calls).toEqual([[manifest.reference, 0]]);
+
+    const expanded = projectInspectionOutline(
+      { ...current, ui: { ...current.ui, busy: "manifests" } },
+      labels,
+      new Set(["file", "manifests", `manifest:${manifest.reference}`]),
+    );
+    expect(expanded.find((row) => row.id === `entry-loading:${manifest.reference}`))
+      .toMatchObject({ label: "Loading", depth: 3, placeholder: true });
+    expect(expanded.some((row) => row.id.startsWith("entry-page:"))).toBe(false);
+    expect(expanded.find(
+      (row) => row.id === `data-file:${manifest.reference}:2`,
+    )).toMatchObject({ current: true, depth: 3 });
+
+    const settled = projectInspectionOutline(
+      current,
+      labels,
+      new Set(["file", "manifests", `manifest:${manifest.reference}`]),
+    );
+    expect(settled.some((row) => row.id.startsWith("entry-loading:"))).toBe(false);
+
+    const expandedRange = projectInspectionOutline(
+      current,
+      labels,
+      new Set([
+        "file",
+        "manifests",
+        `manifest:${manifest.reference}`,
+        `entry-page:${manifest.reference}:0:4`,
+      ]),
+    );
+    expect(expandedRange.filter(
+      (row) => row.id === `data-file:${manifest.reference}:2`,
+    )).toEqual([
+      expect.objectContaining({ current: true, depth: 3 }),
+    ]);
+  });
+
+  test("keeps the bounded entry page when the retained single page is incomplete", () => {
+    const entries = makeMockPaimonEntries("mf-0").slice(0, 4);
+    const rows = projectInspectionOutline(
+      paimonSession({
+        data: {
+          manifestEntries: {
+            "mf-0": {
+              manifest: "mf-0",
+              manifestFileName: mockPaimonManifests[0].fileName,
+              offset: 0,
+              limit: 100,
+              total: 5,
+              items: entries,
+              entries: { status: "decoded" },
+            },
+          },
+        },
+      }),
+      labels,
+      new Set(["file", "manifests", "manifest:mf-0"]),
+    );
+
+    expect(rows.find((row) => row.id === "entry-page:mf-0:0:4"))
+      .toMatchObject({ depth: 3, expandable: true, expanded: false });
+    expect(rows.some((row) => row.id.startsWith("data-file:mf-0:"))).toBe(false);
   });
 
   test("retains an exact current data-file Route outside loaded pages and exposes nested Parquet addresses", () => {
@@ -539,9 +703,7 @@ describe("Paimon Inspection Outline projection", () => {
       new Set([
         "file",
         "manifests",
-        "manifest-page:0:2",
         "manifest:mf-0",
-        "entry-page:mf-0:0:4",
       ]),
     );
     const manifest = rows.find((row) => row.id === "manifest:mf-1")!;
@@ -696,7 +858,6 @@ describe("paged Paimon Outline addresses", () => {
     expect(ancestors).toEqual([
       "file",
       "manifests",
-      "manifest-page:0:0",
       `manifest:${manifest.reference}`,
       `entry-page:${manifest.reference}:200:249`,
     ]);
@@ -711,10 +872,50 @@ describe("paged Paimon Outline addresses", () => {
     });
     expect(calls).toEqual([[manifest.reference, 100]]);
   });
+
+  test("keeps the current data file visible after its entry cache is evicted", () => {
+    const manifest = { ...manifestAt(0), entryCount: 250 };
+    const route: InspectionRoute = {
+      root: "file",
+      file: {
+        kind: "paimonTable",
+        page: {
+          page: "data-file",
+          manifest: manifest.reference,
+          entry: 142,
+          fileReference: "df-142",
+          within: null,
+        },
+      },
+    };
+    const current = paimonSession({
+      route,
+      data: {
+        overview: { ...mockPaimonOverview, manifestCount: 250 },
+        manifests: {
+          offset: 0,
+          limit: 100,
+          total: 250,
+          items: [manifest, ...Array.from(
+            { length: 99 },
+            (_, index) => manifestAt(index + 1),
+          )],
+        },
+        manifestEntries: {},
+      },
+    });
+    const ancestors = inspectionOutlineAncestorIds(current);
+    expect(ancestors).toContain(`entry-page:${manifest.reference}:100:199`);
+
+    const rows = projectInspectionOutline(current, labels, new Set(ancestors));
+    expect(rows.find(
+      (row) => row.id === `data-file:${manifest.reference}:142`,
+    )).toMatchObject({ current: true });
+  });
 });
 
 describe("Outline disclosure ownership and accessibility", () => {
-  test("metadata disclosure loads directly without changing the Editor Route", async () => {
+  test("Parquet disclosure never swaps the Editor's route-local evidence window", async () => {
     const calls: Array<[number, number]> = [];
     const actions = {
       targetKind: "parquetFile",
@@ -726,12 +927,12 @@ describe("Outline disclosure ownership and accessibility", () => {
     const rows = projectInspectionOutline(
       current,
       labels,
-      new Set(["file", "row-groups"]),
+      new Set(["file", "row-groups", "row-group-range:0:99"]),
     );
     const rowGroup = rows.find((row) => row.id === "row-group:0")!;
     const navigated: InspectionRoute[] = [];
     await loadInspectionOutlineRow(current, rowGroup, (route) => navigated.push(route));
-    expect(calls).toEqual([[0, 0]]);
+    expect(calls).toEqual([]);
     expect(navigated).toEqual([]);
 
     const wide: InspectionSessionBinding = {
@@ -748,14 +949,19 @@ describe("Outline disclosure ownership and accessibility", () => {
     const ranged = projectInspectionOutline(
       wide,
       labels,
-      new Set(["file", "row-groups", "row-group:0"]),
+      new Set([
+        "file",
+        "row-groups",
+        "row-group-range:0:99",
+        "row-group:0",
+      ]),
     ).find((row) => row.id === "column-range:0:100:199")!;
     await loadInspectionOutlineRow(wide, ranged, (route) => navigated.push(route));
-    expect(calls).toEqual([[0, 0], [0, 100]]);
+    expect(calls).toEqual([]);
     expect(navigated).toEqual([]);
   });
 
-  test("a non-addressed Column discloses only a placeholder and never navigates", async () => {
+  test("a non-addressed Column has no disclosure or fake loading state", async () => {
     const base = session();
     const pages = makeMockParquetPages(0, 0);
     const withRetainedPages: InspectionSessionBinding = {
@@ -780,15 +986,87 @@ describe("Outline disclosure ownership and accessibility", () => {
     const rows = projectInspectionOutline(
       withRetainedPages,
       labels,
-      new Set(["file", "row-groups", "row-group:0", "column:0:0"]),
+      new Set([
+        "file",
+        "row-groups",
+        "row-group-range:0:99",
+        "row-group:0",
+        "column:0:0",
+      ]),
     );
     const column = rows.find((row) => row.id === "column:0:0")!;
+    expect(column).toMatchObject({
+      expandable: false,
+      expanded: false,
+    });
     expect(column.loadOnExpand).toBeUndefined();
-    expect(rows.some((row) => row.id === "page-loading:0:0")).toBe(true);
+    expect(rows.some((row) => row.id === "page-loading:0:0")).toBe(false);
     expect(rows.some((row) => row.id.startsWith("page:0:0:"))).toBe(false);
     const navigated: InspectionRoute[] = [];
     await loadInspectionOutlineRow(withRetainedPages, column, (route) => navigated.push(route));
     expect(navigated).toEqual([]);
+  });
+
+  test("only an addressed Column with an active Page request shows loading", () => {
+    const route: InspectionRoute = {
+      root: "file",
+      file: {
+        kind: "parquetFile",
+        page: { page: "column-chunk", rowGroup: 0, column: 0 },
+      },
+    };
+    const base = session(route);
+    const loading: InspectionSessionBinding = {
+      ...base,
+      ui: { ...base.ui, busy: "pages" },
+    };
+    const expanded = new Set([
+      "file",
+      "row-groups",
+      "row-group-range:0:99",
+      "row-group:0",
+      "column:0:0",
+    ]);
+    const loadingRows = projectInspectionOutline(loading, labels, expanded);
+    expect(loadingRows.find((row) => row.id === "column:0:0"))
+      .toMatchObject({ expandable: true, expanded: true });
+    expect(loadingRows.some((row) => row.id === "page-loading:0:0")).toBe(true);
+
+    const readyRows = projectInspectionOutline(base, labels, expanded);
+    expect(readyRows.find((row) => row.id === "column:0:0"))
+      .toMatchObject({ expandable: false, expanded: false });
+    expect(readyRows.some((row) => row.id === "page-loading:0:0")).toBe(false);
+  });
+
+  test("derives Route ancestors without retaining stale automatic disclosure", () => {
+    const userExpanded = new Set(["row-group:42"]);
+    const pageAncestors = new Set([
+      "file",
+      "row-groups",
+      "row-group:8",
+      "column:8:1",
+    ]);
+    const pageExpanded = resolveInspectionOutlineExpandedIds(
+      userExpanded,
+      pageAncestors,
+    );
+    expect(pageExpanded).toEqual(new Set([
+      "row-group:42",
+      "file",
+      "row-groups",
+      "row-group:8",
+      "column:8:1",
+    ]));
+
+    const rowGroupExpanded = resolveInspectionOutlineExpandedIds(
+      userExpanded,
+      new Set(["file", "row-groups"]),
+    );
+    expect(rowGroupExpanded).toEqual(new Set([
+      "row-group:42",
+      "file",
+      "row-groups",
+    ]));
   });
 
   test("a switched-away data file drops disclosure state when it has no renderable children", () => {
@@ -829,15 +1107,44 @@ describe("Outline disclosure ownership and accessibility", () => {
     const rows = projectInspectionOutline(current, labels, new Set([
       "file",
       "manifests",
-      "manifest-page:0:0",
       `manifest:${manifest.reference}`,
-      `entry-page:${manifest.reference}:0:1`,
       `data-file:${manifest.reference}:0`,
     ]));
+    expect(inspectionOutlineAncestorIds(current)).toEqual([
+      "file",
+      "manifests",
+      `manifest:${manifest.reference}`,
+    ]);
+    expect(rows.some((row) => row.id.startsWith("entry-page:"))).toBe(false);
     expect(rows.find((row) => row.id === `data-file:${manifest.reference}:0`))
       .toMatchObject({ expandable: false, expanded: false });
     expect(rows.find((row) => row.id === `data-file:${manifest.reference}:1`))
       .toMatchObject({ expandable: true, expanded: false });
+  });
+
+  test("does not advertise disclosure for an uncached nested Row Group", () => {
+    const route: InspectionRoute = {
+      root: "file",
+      file: {
+        kind: "paimonTable",
+        page: {
+          page: "data-file",
+          manifest: "mf-current",
+          entry: 742,
+          fileReference: "df-current",
+          within: { page: "row-group", rowGroup: 100 },
+        },
+      },
+    };
+    const current = paimonSession({ route, data: { nested: nestedLevels(101) } });
+    const rows = projectInspectionOutline(
+      current,
+      labels,
+      new Set(inspectionOutlineAncestorIds(current)),
+    );
+    expect(rows.find(
+      (row) => row.id === "nested-row-group:mf-current:742:100",
+    )).toMatchObject({ current: true, expandable: false, expanded: false });
   });
 
   test("the tree owns an accessible name independently of its nav wrapper", () => {
