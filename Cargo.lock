@@ -4638,6 +4638,19 @@ dependencies = [
 name = "prisena"
 version = "0.1.0"
 dependencies = [
+ "prisena-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tokio",
+]
+
+[[package]]
+name = "prisena-core"
+version = "0.1.0"
+dependencies = [
  "chrono",
  "datafusion",
  "futures",
@@ -4645,9 +4658,6 @@ dependencies = [
  "paimon-datafusion",
  "serde",
  "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
  "thrift",
  "tokio",
 ]

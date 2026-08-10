@@ -270,6 +270,16 @@ general window mutation commands.
 
 ## Modules and interfaces
 
+`crates/prisena-core` is the frontend-independent inspection kernel: Workspace
+discovery, Inspection Sessions, Parquet and Paimon evidence, and DataFusion
+execution, with no dependency on Tauri or any other shell. `src-tauri` is one
+consumer of that kernel — it owns the seventeen registered commands, the native
+pickers that obtain the user's authorization for a path, and the application
+lifecycle, and holds no inspection behaviour of its own. Choosing a path is the
+shell's job because only the shell can obtain that authorization; validating it
+is the kernel's, so no frontend can widen discovery by handing over a string.
+
+
 The architecture favors deep modules: callers learn a small interface while
 file parsing, normalization, execution, and rendering complexity remain local
 to the implementation.
@@ -281,10 +291,10 @@ to the implementation.
 | Workbench Tab state | Discriminated `InspectionTabBinding` plus reducer Tab state under `src/workbench/` | Bind a File Tab to one Session and mutable File-or-Query Route, or bind a Run Tab to one immutable `QueryResult` snapshot and mutable Run Route; own route-local current-data preview state only for File Tabs while Results projects it |
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest successful Run, async request guards, and native lifetime until its final File/Run Tab closes; own no durable presentation Route |
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |
-| Native Workspace Root registry | Four discovery commands backed by `src-tauri/src/workspace_root.rs` | Own the one authorized local-directory Root, opaque references, generation-scoped lazy listings, and bounded discovery caches; activating a table candidate also opens and pins it as a Paimon Session (ADR-0021's amendment), so this module is a second entry point into Session creation, not only discovery |
-| Native Session registry | Session-scoped commands in `src-tauri/src/lib.rs` | Create, look up, dispatch by target kind, stamp- or snapshot-validate, and close revision-bound Parquet or Paimon Inspection Sessions |
+| Native Workspace Root registry | Four discovery commands backed by `crates/prisena-core/src/workspace_root.rs` | Own the one authorized local-directory Root, opaque references, generation-scoped lazy listings, and bounded discovery caches; activating a table candidate also opens and pins it as a Paimon Session (ADR-0021's amendment), so this module is a second entry point into Session creation, not only discovery |
+| Native Session registry | The `Workbench` kernel in `crates/prisena-core/src/lib.rs` | Create, look up, dispatch by target kind, stamp- or snapshot-validate, and close revision-bound Parquet or Paimon Inspection Sessions |
 | Native Parquet inspection | `pick_parquet`, `open_latest_revision`, `close_inspection_session`, `get_row_groups`, `get_column_chunks`, `get_parquet_pages`, `preview_parquet_data` | File identity, footer metadata, bounded physical Page inventory, revision-scoped inline-data paging, and explicit unavailable evidence |
-| Native Paimon table inspection | `pick_paimon_table`, `get_paimon_manifests`, `get_paimon_manifest_entries`, `preview_paimon_file_rows`, `open_paimon_data_file_as_target` behind `src-tauri/src/paimon_table.rs` | Probe a directory, read its latest schema and snapshot, perform the one validated walk that both enforces open-time containment and produces structure evidence, pin the bound snapshot, and mint the opaque File Reference that is the only way to name a data file for Parquet drill-in. `activate_workspace_entry` (Native Workspace Root registry, above) runs this same open on a discovered table directory, so `pick_paimon_table` is not the only caller |
+| Native Paimon table inspection | `open_paimon_table_directory`, `get_paimon_manifests`, `get_paimon_manifest_entries`, `preview_paimon_file_rows`, `open_paimon_data_file_as_target` behind `crates/prisena-core/src/paimon_table.rs` | Probe a directory, read its latest schema and snapshot, perform the one validated walk that both enforces open-time containment and produces structure evidence, pin the bound snapshot, and mint the opaque File Reference that is the only way to name a data file for Parquet drill-in. `activate_workspace_entry` (Native Workspace Root registry, above) runs this same open on a discovered table directory, so `pick_paimon_table` is not the only caller |
 | Native Execution Run | `execute_datafusion_run` behind `run_query` | Own logical and physical planning, the exact executed plan instance, complete drain, result capture, native Plan Artifacts, and derived Plan Projections |
 | Presentation | Scoped Workbench projections plus typed leaf props under `src/components/` | Render tables, evidence, details, and query controls without inventing or rewriting native evidence |
 | Tool Dock adapter | `WorkbenchDockHost` plus the fixed Explorer, shared Outline, `ActiveEvidenceView`, and `ActiveResultsView` renderers | Project Tool Dock state into Primary/Secondary/Bottom regions, including a labelled empty-region drop target and one-row Panel title; keep Tool drag/menu, Panel maximize/close, and separator interaction independent; project exact typed active-context Evidence and Results without dispatching Editor Tab or native actions |
@@ -299,7 +309,7 @@ to the implementation.
 | Theme | `ThemeProvider` / `useTheme` | Resolve system/light/dark mode and accent tokens for this session |
 | Language | `I18nProvider` / `useI18n` | Typed static copy, interpolation, document locale, and formatters |
 
-`src-tauri/src/paimon_table.rs` opens a Paimon table directory as a second
+`crates/prisena-core/src/paimon_table.rs` opens a Paimon table directory as a second
 Inspection Target kind behind the same Session seam, rather than through a new
 per-command structure interface. `open_paimon_table` probes for a
 `schema/schema-N` file, reads the latest schema and the latest `main`-branch

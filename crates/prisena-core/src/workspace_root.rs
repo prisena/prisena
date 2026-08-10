@@ -13,20 +13,20 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::RwLock;
 
 use super::{
-    AppState, CommandResult, FileOverview, FileStamp, InspectionSession, file_stamp,
+    CommandResult, FileOverview, FileStamp, InspectionSession, Workbench, file_stamp,
     insert_session, load_parquet, make_scoped_id, source_revision,
 };
 
-pub(super) const DEFAULT_WORKSPACE_PAGE_LIMIT: usize = 100;
-pub(super) const MAX_WORKSPACE_PAGE_LIMIT: usize = 500;
-pub(super) const MAX_DIRECTORY_SCAN_ENTRIES: usize = 10_000;
-pub(super) const MAX_VISIBLE_ENTRIES_PER_DIRECTORY: usize = 5_000;
-pub(super) const MAX_CACHED_DIRECTORIES_PER_ROOT: usize = 256;
-pub(super) const MAX_CACHED_ENTRIES_PER_ROOT: usize = 20_000;
+pub const DEFAULT_WORKSPACE_PAGE_LIMIT: usize = 100;
+pub const MAX_WORKSPACE_PAGE_LIMIT: usize = 500;
+pub const MAX_DIRECTORY_SCAN_ENTRIES: usize = 10_000;
+pub const MAX_VISIBLE_ENTRIES_PER_DIRECTORY: usize = 5_000;
+pub const MAX_CACHED_DIRECTORIES_PER_ROOT: usize = 256;
+pub const MAX_CACHED_ENTRIES_PER_ROOT: usize = 20_000;
 const MAX_ACTIVE_CURSORS_PER_ROOT: usize = 1_024;
 
 #[derive(Default)]
-pub(super) struct WorkspaceRootRegistry {
+pub struct WorkspaceRootRegistry {
     roots: BTreeMap<String, WorkspaceRoot>,
     reference_sequence: u64,
 }
@@ -61,33 +61,38 @@ struct CursorRecord {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PickLocalWorkspaceRootResponse {
+pub struct PickLocalWorkspaceRootResponse {
     canceled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     root: Option<LocalWorkspaceRoot>,
 }
 
 impl PickLocalWorkspaceRootResponse {
-    pub(super) fn canceled() -> Self {
+    pub fn canceled() -> Self {
         Self {
             canceled: true,
             root: None,
         }
     }
 
-    pub(super) fn selected(root: LocalWorkspaceRoot) -> Self {
+    pub fn selected(root: LocalWorkspaceRoot) -> Self {
         Self {
             canceled: false,
             root: Some(root),
         }
     }
+
+    /// The registered Root, when the shell's picker was not dismissed.
+    pub fn root(&self) -> Option<&LocalWorkspaceRoot> {
+        self.root.as_ref()
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct LocalWorkspaceRoot {
+pub struct LocalWorkspaceRoot {
     kind: WorkspaceRootKind,
-    root_id: String,
+    pub root_id: String,
     display_name: String,
     display_path: String,
 }
@@ -100,7 +105,7 @@ enum WorkspaceRootKind {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct WorkspaceEntryPage {
+pub struct WorkspaceEntryPage {
     root_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     parent_entry_id: Option<String>,
@@ -134,14 +139,14 @@ enum WorkspaceEntryKind {
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum WorkspaceActivationMode {
+pub enum WorkspaceActivationMode {
     FocusOrOpen,
     Fresh,
 }
 
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub(super) enum WorkspaceEntryActivation {
+pub enum WorkspaceEntryActivation {
     Existing {
         #[serde(rename = "sessionIds")]
         session_ids: Vec<String>,
@@ -199,7 +204,7 @@ struct ScannedEntry {
     relative_display_path: String,
 }
 
-pub(super) fn prepare_local_workspace_root(path: PathBuf) -> CommandResult<(PathBuf, String)> {
+pub fn prepare_local_workspace_root(path: PathBuf) -> CommandResult<(PathBuf, String)> {
     let selected_metadata = fs::symlink_metadata(&path)
         .map_err(|error| format!("Could not inspect selected Workspace Root: {error}"))?;
     if selected_metadata.file_type().is_symlink() || !selected_metadata.is_dir() {
@@ -221,7 +226,7 @@ pub(super) fn prepare_local_workspace_root(path: PathBuf) -> CommandResult<(Path
     Ok((path, display_name))
 }
 
-pub(super) async fn register_local_workspace_root(
+pub async fn register_local_workspace_root(
     roots: &RwLock<WorkspaceRootRegistry>,
     path: PathBuf,
     display_name: String,
@@ -264,8 +269,8 @@ pub(super) async fn register_local_workspace_root(
     Ok(summary)
 }
 
-pub(super) async fn list_workspace_entries_inner(
-    state: &AppState,
+pub async fn list_workspace_entries_inner(
+    state: &Workbench,
     root_id: &str,
     parent_entry_id: Option<&str>,
     cursor: Option<&str>,
@@ -363,11 +368,10 @@ pub(super) async fn list_workspace_entries_inner(
     };
 
     if needs_scan {
-        let scanned = tauri::async_runtime::spawn_blocking(move || {
-            scan_directory(&root_path, &directory_path)
-        })
-        .await
-        .map_err(|error| format!("Workspace directory worker failed: {error}"))??;
+        let scanned =
+            tokio::task::spawn_blocking(move || scan_directory(&root_path, &directory_path))
+                .await
+                .map_err(|error| format!("Workspace directory worker failed: {error}"))??;
 
         let mut registry = state.workspace_roots.write().await;
         ensure_generation(&registry, root_id, generation)?;
@@ -393,8 +397,8 @@ pub(super) async fn list_workspace_entries_inner(
     page_cached_listing(&mut registry, root_id, parent_id, 0, effective_limit)
 }
 
-pub(super) async fn activate_workspace_entry_inner(
-    state: &AppState,
+pub async fn activate_workspace_entry_inner(
+    state: &Workbench,
     root_id: &str,
     entry_id: &str,
     mode: WorkspaceActivationMode,
@@ -405,7 +409,7 @@ pub(super) async fn activate_workspace_entry_inner(
     }
     let validation_snapshot = snapshot.clone();
     let validated =
-        tauri::async_runtime::spawn_blocking(move || validate_workspace_file(&validation_snapshot))
+        tokio::task::spawn_blocking(move || validate_workspace_file(&validation_snapshot))
             .await
             .map_err(|error| format!("Workspace activation worker failed: {error}"))??;
     ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
@@ -441,7 +445,7 @@ pub(super) async fn activate_workspace_entry_inner(
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         + 1;
     let path = validated.path;
-    let current = tauri::async_runtime::spawn_blocking(move || load_parquet(path, session_number))
+    let current = tokio::task::spawn_blocking(move || load_parquet(path, session_number))
         .await
         .map_err(|error| format!("Parquet inspection worker failed: {error}"))??;
     ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
@@ -464,12 +468,12 @@ pub(super) async fn activate_workspace_entry_inner(
 /// directory can still hold different snapshots, so focus-or-open matches on
 /// the directory alone and lets the caller see the Revision each one bound.
 async fn activate_paimon_table(
-    state: &AppState,
+    state: &Workbench,
     snapshot: EntrySnapshot,
     mode: WorkspaceActivationMode,
 ) -> CommandResult<WorkspaceEntryActivation> {
     let validation_snapshot = snapshot.clone();
-    let table_dir = tauri::async_runtime::spawn_blocking(move || {
+    let table_dir = tokio::task::spawn_blocking(move || {
         validate_workspace_directory(
             &validation_snapshot.root_path,
             &validation_snapshot.entry_path,
@@ -526,7 +530,7 @@ async fn activate_paimon_table(
     })
 }
 
-pub(super) async fn remove_workspace_root_inner(
+pub async fn remove_workspace_root_inner(
     roots: &RwLock<WorkspaceRootRegistry>,
     root_id: &str,
 ) -> bool {
@@ -977,7 +981,7 @@ mod tests {
         }
     }
 
-    async fn add_test_root(state: &AppState, path: &Path) -> LocalWorkspaceRoot {
+    async fn add_test_root(state: &Workbench, path: &Path) -> LocalWorkspaceRoot {
         let (canonical, name) = prepare_local_workspace_root(path.to_path_buf())
             .expect("test Workspace Root should validate");
         register_local_workspace_root(&state.workspace_roots, canonical, name)
@@ -985,7 +989,7 @@ mod tests {
             .expect("test Workspace Root should register")
     }
 
-    async fn list_root(state: &AppState, root_id: &str, limit: usize) -> WorkspaceEntryPage {
+    async fn list_root(state: &Workbench, root_id: &str, limit: usize) -> WorkspaceEntryPage {
         list_workspace_entries_inner(state, root_id, None, None, Some(limit))
             .await
             .expect("root directory should list")
@@ -993,7 +997,7 @@ mod tests {
 
     #[tokio::test]
     async fn registering_a_root_replaces_the_one_already_open() {
-        let state = AppState::default();
+        let state = Workbench::default();
         let first_directory = TestDirectory::new("root-first");
         let second_directory = TestDirectory::new("root-second");
 
@@ -1019,7 +1023,7 @@ mod tests {
 
     #[tokio::test]
     async fn directory_pages_are_sorted_bounded_and_cursor_scoped() {
-        let state = AppState::default();
+        let state = Workbench::default();
         let directory = TestDirectory::new("paging");
         for ordinal in (0..205).rev() {
             File::create(directory.path.join(format!("item-{ordinal:03}.parquet")))
@@ -1080,7 +1084,7 @@ mod tests {
 
     #[tokio::test]
     async fn refreshing_root_invalidates_entries_but_child_listing_keeps_generation() {
-        let state = AppState::default();
+        let state = Workbench::default();
         let directory = TestDirectory::new("generation");
         fs::create_dir(directory.path.join("nested")).expect("nested directory should exist");
         File::create(directory.path.join("nested/child.parquet"))
@@ -1132,7 +1136,7 @@ mod tests {
     async fn listing_ignores_symlinks_and_unsupported_files_and_scopes_entries_to_roots() {
         use std::os::unix::fs::symlink;
 
-        let state = AppState::default();
+        let state = Workbench::default();
         let first_directory = TestDirectory::new("filters-a");
         let second_directory = TestDirectory::new("filters-b");
         File::create(first_directory.path.join("visible.PQ")).expect("candidate should be created");
@@ -1192,10 +1196,10 @@ mod tests {
 
     #[tokio::test]
     async fn activation_modes_focus_exact_revision_and_root_removal_keeps_sessions() {
-        let state = AppState::default();
+        let state = Workbench::default();
         let directory = TestDirectory::new("activation");
         let fixture =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test-data/prisena-demo.parquet");
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-data/prisena-demo.parquet");
         fs::copy(&fixture, directory.path.join("sample.parquet"))
             .expect("fixture should copy into Workspace Root");
         let root = add_test_root(&state, &directory.path).await;
@@ -1296,109 +1300,6 @@ mod tests {
         assert!(activation_json.get("session_ids").is_none());
     }
 
-    #[tokio::test]
-    async fn tauri_facades_accept_camel_case_refs_and_activation_mode() {
-        use serde_json::json;
-        use tauri::ipc::{CallbackFn, InvokeBody};
-        use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
-        use tauri::webview::InvokeRequest;
-        use tauri::{WebviewUrl, WebviewWindowBuilder};
-
-        let state = AppState::default();
-        let directory = TestDirectory::new("ipc");
-        let fixture =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test-data/prisena-demo.parquet");
-        fs::copy(&fixture, directory.path.join("ipc.parquet"))
-            .expect("fixture should copy into Workspace Root");
-        let root = add_test_root(&state, &directory.path).await;
-        let root_id = root.root_id;
-
-        let app = mock_builder()
-            .manage(state)
-            .invoke_handler(tauri::generate_handler![
-                crate::list_workspace_entries,
-                crate::activate_workspace_entry,
-                crate::remove_workspace_root
-            ])
-            .build(mock_context(noop_assets()))
-            .expect("mock Tauri app should build");
-        let webview = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
-            .build()
-            .expect("mock Tauri WebView should build");
-        let request = |cmd: &str, body: serde_json::Value| InvokeRequest {
-            cmd: cmd.to_string(),
-            callback: CallbackFn(0),
-            error: CallbackFn(1),
-            url: "tauri://localhost".parse().expect("test URL should parse"),
-            body: InvokeBody::Json(body),
-            headers: Default::default(),
-            invoke_key: INVOKE_KEY.to_string(),
-        };
-
-        let page = get_ipc_response(
-            &webview,
-            request(
-                "list_workspace_entries",
-                json!({ "rootId": root_id, "limit": 1 }),
-            ),
-        )
-        .expect("list command should accept camelCase rootId")
-        .deserialize::<serde_json::Value>()
-        .expect("list response should deserialize");
-        assert_eq!(page["rootId"], root_id);
-        assert_eq!(page["items"][0]["kind"], "parquetCandidate");
-        assert!(page["items"][0].get("entryId").is_some());
-        assert!(page["items"][0].get("entry_id").is_none());
-        let entry_id = page["items"][0]["entryId"]
-            .as_str()
-            .expect("entryId should be a string")
-            .to_string();
-
-        let opened = get_ipc_response(
-            &webview,
-            request(
-                "activate_workspace_entry",
-                json!({
-                    "rootId": root_id,
-                    "entryId": entry_id,
-                    "mode": "fresh"
-                }),
-            ),
-        )
-        .expect("fresh command should accept camelCase refs and mode")
-        .deserialize::<serde_json::Value>()
-        .expect("activation response should deserialize");
-        assert_eq!(opened["kind"], "opened");
-        assert!(opened["overview"].get("sessionId").is_some());
-
-        let existing = get_ipc_response(
-            &webview,
-            request(
-                "activate_workspace_entry",
-                json!({
-                    "rootId": root_id,
-                    "entryId": entry_id,
-                    "mode": "focusOrOpen"
-                }),
-            ),
-        )
-        .expect("focus-or-open command should deserialize")
-        .deserialize::<serde_json::Value>()
-        .expect("focus response should deserialize");
-        assert_eq!(existing["kind"], "existing");
-        assert_eq!(existing["sessionIds"].as_array().unwrap().len(), 1);
-        assert!(existing.get("sourceRevision").is_some());
-
-        let removed = get_ipc_response(
-            &webview,
-            request("remove_workspace_root", json!({ "rootId": root_id })),
-        )
-        .expect("remove command should accept camelCase rootId")
-        .deserialize::<bool>()
-        .expect("remove response should deserialize");
-        assert!(removed);
-    }
-
     fn copy_tree_into(source: &Path, destination: &Path) {
         fs::create_dir_all(destination).expect("fixture copy target should be creatable");
         for entry in fs::read_dir(source).expect("fixture should be readable") {
@@ -1414,10 +1315,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_paimon_table_directory_is_discovered_and_activates_as_a_table() {
-        let state = AppState::default();
+        let state = Workbench::default();
         let directory = TestDirectory::new("paimon-discovery");
         copy_tree_into(
-            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test-data/paimon/pk_mor"),
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-data/paimon/pk_mor"),
             &directory.path.join("pk_mor"),
         );
         fs::create_dir(directory.path.join("plain")).expect("plain directory should be created");
@@ -1483,7 +1384,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_plain_directory_still_cannot_be_activated() {
-        let state = AppState::default();
+        let state = Workbench::default();
         let directory = TestDirectory::new("paimon-plain");
         fs::create_dir(directory.path.join("plain")).expect("plain directory should be created");
         let root = add_test_root(&state, &directory.path).await;
@@ -1503,10 +1404,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_paimon_table_directory_still_expands_to_its_own_files() {
-        let state = AppState::default();
+        let state = Workbench::default();
         let directory = TestDirectory::new("paimon-expand");
         copy_tree_into(
-            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test-data/paimon/pk_mor"),
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-data/paimon/pk_mor"),
             &directory.path.join("pk_mor"),
         );
         let root = add_test_root(&state, &directory.path).await;
@@ -1565,10 +1466,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_parquet_candidate_still_cannot_be_listed() {
-        let state = AppState::default();
+        let state = Workbench::default();
         let directory = TestDirectory::new("paimon-file-listing");
         let fixture =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test-data/prisena-demo.parquet");
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-data/prisena-demo.parquet");
         fs::copy(&fixture, directory.path.join("sample.parquet"))
             .expect("fixture should copy into Workspace Root");
         let root = add_test_root(&state, &directory.path).await;

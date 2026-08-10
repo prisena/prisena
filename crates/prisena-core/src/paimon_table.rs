@@ -118,7 +118,7 @@ enum ContainmentStatus {
 /// the table actually asked for (ADR-0023).
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ContainmentRejection {
+pub struct ContainmentRejection {
     scope: &'static str,
     origin: String,
     rejected_path: String,
@@ -127,7 +127,7 @@ pub(super) struct ContainmentRejection {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ContainmentReport {
+pub struct ContainmentReport {
     status: ContainmentStatus,
     validated_entries: usize,
     validated_bytes: u64,
@@ -139,7 +139,7 @@ pub(super) struct ContainmentReport {
 /// failure of a particular query (ADR-0027).
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
-pub(super) enum QueryAvailability {
+pub enum QueryAvailability {
     Enabled,
     #[serde(rename_all = "camelCase")]
     Disabled {
@@ -149,7 +149,7 @@ pub(super) enum QueryAvailability {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PaimonField {
+pub struct PaimonField {
     id: i32,
     name: String,
     data_type: String,
@@ -162,7 +162,7 @@ pub(super) struct PaimonField {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PaimonOption {
+pub struct PaimonOption {
     key: String,
     value: String,
 }
@@ -172,17 +172,17 @@ pub(super) struct PaimonOption {
 /// decoder output at the crate's pinned version (ADR-0024).
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PaimonOverview {
-    pub(super) session_id: String,
-    pub(super) source_name: String,
-    pub(super) source_path: String,
-    pub(super) source_revision: String,
+pub struct PaimonOverview {
+    pub session_id: String,
+    pub source_name: String,
+    pub source_path: String,
+    pub source_revision: String,
     file_size: u64,
     modified_at: String,
-    pub(super) branch: String,
+    pub branch: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) snapshot_id: Option<i64>,
-    pub(super) schema_id: i64,
+    pub snapshot_id: Option<i64>,
+    pub schema_id: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     snapshot_version: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -218,7 +218,7 @@ pub(super) struct PaimonOverview {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PaimonManifest {
+pub struct PaimonManifest {
     reference: String,
     file_name: String,
     role: ManifestRole,
@@ -247,7 +247,7 @@ pub(super) struct PaimonManifest {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
-pub(super) enum EntryAvailability {
+pub enum EntryAvailability {
     Decoded,
     /// A manifest that fails to decode degrades this part of the structure
     /// rather than failing the open; query is refused whole-table instead.
@@ -261,7 +261,7 @@ pub(super) enum EntryAvailability {
 /// route. The File Reference exists only in the `available` case.
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
-pub(super) enum DrillIn {
+pub enum DrillIn {
     #[serde(rename_all = "camelCase")]
     Available { file_reference: String },
     #[serde(rename_all = "camelCase")]
@@ -272,7 +272,7 @@ pub(super) enum DrillIn {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PaimonManifestEntry {
+pub struct PaimonManifestEntry {
     ordinal: usize,
     kind: &'static str,
     bucket: i32,
@@ -311,7 +311,7 @@ pub(super) struct PaimonManifestEntry {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PaimonManifestPage {
+pub struct PaimonManifestPage {
     offset: usize,
     limit: usize,
     total: usize,
@@ -320,7 +320,7 @@ pub(super) struct PaimonManifestPage {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PaimonManifestEntryPage {
+pub struct PaimonManifestEntryPage {
     manifest: String,
     manifest_file_name: String,
     offset: usize,
@@ -434,7 +434,7 @@ impl ValidatedWalk {
 }
 
 /// One opened Paimon table, bound to one snapshot for the Session's lifetime.
-pub(super) struct PaimonSession {
+pub struct PaimonSession {
     table_dir: PathBuf,
     snapshot_id: Option<i64>,
     overview: PaimonOverview,
@@ -449,11 +449,11 @@ pub(super) struct PaimonSession {
 }
 
 impl PaimonSession {
-    pub(super) fn overview(&self) -> &PaimonOverview {
+    pub fn overview(&self) -> &PaimonOverview {
         &self.overview
     }
 
-    pub(super) fn table_dir(&self) -> &Path {
+    pub fn table_dir(&self) -> &Path {
         &self.table_dir
     }
 
@@ -462,7 +462,7 @@ impl PaimonSession {
     /// A committed snapshot is immutable, so a concurrent writer committing a
     /// new one does not invalidate this Session. Expiration does, and is named
     /// as the cause (ADR-0028).
-    pub(super) fn ensure_snapshot_present(&self) -> CommandResult<()> {
+    pub fn ensure_snapshot_present(&self) -> CommandResult<()> {
         let Some(snapshot_id) = self.snapshot_id else {
             return Ok(());
         };
@@ -479,7 +479,7 @@ impl PaimonSession {
     }
 
     /// The pinned table, or the reason query is unavailable.
-    pub(super) fn queryable(&self) -> Result<&Table, String> {
+    pub fn queryable(&self) -> Result<&Table, String> {
         if let Some(reason) = &self.query_block {
             return Err(reason.clone());
         }
@@ -488,7 +488,7 @@ impl PaimonSession {
         })
     }
 
-    pub(super) fn manifests_page(&self, offset: usize, limit: usize) -> PaimonManifestPage {
+    pub fn manifests_page(&self, offset: usize, limit: usize) -> PaimonManifestPage {
         let total = self.walk.manifests.len();
         let (start, end, effective_limit) = page_bounds(total, offset, limit);
         PaimonManifestPage {
@@ -502,7 +502,7 @@ impl PaimonSession {
         }
     }
 
-    pub(super) fn manifest_entries_page(
+    pub fn manifest_entries_page(
         &self,
         manifest: &str,
         offset: usize,
@@ -532,7 +532,7 @@ impl PaimonSession {
     ///
     /// A reference the walk did not mint is rejected here; that rejection is
     /// what makes containment on the drill-in path structural.
-    pub(super) fn parquet_subject(&self, file_reference: &str) -> CommandResult<ParquetSubject> {
+    pub fn parquet_subject(&self, file_reference: &str) -> CommandResult<ParquetSubject> {
         let walked = self.walk.data_files.get(file_reference).ok_or_else(|| {
             "That file reference was not produced by this session's validated walk".to_string()
         })?;
@@ -562,7 +562,7 @@ impl PaimonSession {
 }
 
 /// Probe, open, walk, and pin one table directory.
-pub(super) async fn open_paimon_table(
+pub async fn open_paimon_table(
     table_dir: PathBuf,
     session_number: u64,
 ) -> CommandResult<PaimonSession> {
@@ -685,7 +685,7 @@ pub(super) async fn open_paimon_table(
 /// Discovery only needs the yes-or-no answer, and must stay cheap enough to run
 /// once per directory in a listing, so it reuses the same probe the open path
 /// runs rather than a second rule that could drift from it.
-pub(super) fn is_paimon_table_directory(directory: &Path) -> bool {
+pub fn is_paimon_table_directory(directory: &Path) -> bool {
     probe_schema_directory(directory).is_ok()
 }
 
@@ -1378,7 +1378,7 @@ mod tests {
         // `/` and rejects any operation path containing `..`, so an uncanonical
         // fixture path fails for a reason that has nothing to do with the test.
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../test-data/paimon/append_only")
+            .join("../../test-data/paimon/append_only")
             .canonicalize()
             .expect("the fixture table should exist")
     }

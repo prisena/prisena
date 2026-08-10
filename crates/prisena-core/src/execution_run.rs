@@ -49,34 +49,34 @@ const MAX_WARNINGS_PER_SCOPE: usize = 16;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ResultColumn {
-    pub(super) name: String,
+pub struct ResultColumn {
+    pub name: String,
     #[serde(rename = "type")]
-    pub(super) data_type: String,
+    pub data_type: String,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ArrowBatchSummary {
-    pub(super) id: String,
-    pub(super) partition: usize,
-    pub(super) sequence: usize,
-    pub(super) rows: usize,
-    pub(super) columns: usize,
-    pub(super) logical_bytes: usize,
-    pub(super) allocation_bytes: usize,
-    pub(super) null_count: usize,
-    pub(super) schema_fingerprint: String,
-    pub(super) layout_signature: String,
+pub struct ArrowBatchSummary {
+    pub id: String,
+    pub partition: usize,
+    pub sequence: usize,
+    pub rows: usize,
+    pub columns: usize,
+    pub logical_bytes: usize,
+    pub allocation_bytes: usize,
+    pub null_count: usize,
+    pub schema_fingerprint: String,
+    pub layout_signature: String,
 }
 
-pub(super) struct ExecutionRunOutput {
-    pub(super) plan_evidence: PlanEvidence,
-    pub(super) columns: Vec<ResultColumn>,
-    pub(super) rows: Vec<Vec<Value>>,
-    pub(super) total_rows: u64,
-    pub(super) total_batches: usize,
-    pub(super) batches: Vec<ArrowBatchSummary>,
+pub struct ExecutionRunOutput {
+    pub plan_evidence: PlanEvidence,
+    pub columns: Vec<ResultColumn>,
+    pub rows: Vec<Vec<Value>>,
+    pub total_rows: u64,
+    pub total_batches: usize,
+    pub batches: Vec<ArrowBatchSummary>,
 }
 
 /// Versioned evidence bundle for one terminal execution run.
@@ -85,7 +85,7 @@ pub(super) struct ExecutionRunOutput {
 /// not claim a byte bound for the complete `QueryResult` response.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PlanEvidence {
+pub struct PlanEvidence {
     schema_version: u16,
     producer: PlanProducer,
     limits: PlanEvidenceLimits,
@@ -346,7 +346,7 @@ impl ProjectionBuild {
     }
 }
 
-pub(super) async fn execute_datafusion_run(
+pub async fn execute_datafusion_run(
     context: &SessionContext,
     dataframe: DataFrame,
     run_id: &str,
@@ -1146,7 +1146,7 @@ mod tests {
     #[tokio::test]
     async fn native_fixture_smoke_captures_plan_results_and_batches() {
         let fixture =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test-data/prisena-demo.parquet");
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-data/prisena-demo.parquet");
         let context = SessionContext::new();
         context
             .register_parquet(

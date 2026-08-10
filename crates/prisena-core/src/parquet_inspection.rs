@@ -43,7 +43,7 @@ const PREVIEW_RESPONSE_RESERVE_BYTES: usize = 64 * 1_024;
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-pub(super) enum ParquetPreviewScope {
+pub enum ParquetPreviewScope {
     File,
     SchemaField {
         field_path: String,
@@ -64,7 +64,7 @@ pub(super) enum ParquetPreviewScope {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ParquetPagePage {
+pub struct ParquetPagePage {
     row_group: usize,
     column: usize,
     offset: usize,
@@ -117,7 +117,7 @@ enum ParquetPageKind {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum RowRangeSource {
+pub enum RowRangeSource {
     OffsetIndex,
     PageHeader,
     FlatValueCount,
@@ -130,7 +130,7 @@ pub(super) enum RowRangeSource {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-pub(super) enum ParquetDataPreview {
+pub enum ParquetDataPreview {
     Rows {
         evidence_origin: &'static str,
         semantics: PreviewSemantics,
@@ -157,7 +157,7 @@ pub(super) enum ParquetDataPreview {
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum PreviewSemantics {
+pub enum PreviewSemantics {
     LogicalRows,
     ColumnValues,
     PageRows,
@@ -169,7 +169,7 @@ pub(super) enum PreviewSemantics {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PreviewColumn {
+pub struct PreviewColumn {
     name: String,
     #[serde(rename = "type")]
     data_type: String,
@@ -222,7 +222,7 @@ impl BoundedWarnings {
     }
 }
 
-pub(super) fn get_parquet_pages(
+pub fn get_parquet_pages(
     current: &ParquetSubject,
     row_group: usize,
     column: usize,
@@ -260,7 +260,7 @@ pub(super) fn get_parquet_pages(
 /// "logical rows" would invite the exact misreading the Physical File Rows label
 /// exists to prevent: that these are the table's merged rows. Column-value and
 /// Page scopes already name something unambiguously file-internal.
-pub(super) fn relabel_as_physical_file_rows(preview: &mut ParquetDataPreview) {
+pub fn relabel_as_physical_file_rows(preview: &mut ParquetDataPreview) {
     if let ParquetDataPreview::Rows { semantics, .. } = preview
         && matches!(semantics, PreviewSemantics::LogicalRows)
     {
@@ -268,7 +268,7 @@ pub(super) fn relabel_as_physical_file_rows(preview: &mut ParquetDataPreview) {
     }
 }
 
-pub(super) fn preview_physical_file_rows(
+pub fn preview_physical_file_rows(
     current: &ParquetSubject,
     offset: usize,
     requested_limit: usize,
@@ -281,7 +281,7 @@ pub(super) fn preview_physical_file_rows(
     Ok(preview)
 }
 
-pub(super) fn preview_parquet_data(
+pub fn preview_parquet_data(
     current: &ParquetSubject,
     scope: ParquetPreviewScope,
     offset: usize,
