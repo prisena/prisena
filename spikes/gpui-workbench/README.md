@@ -42,31 +42,38 @@ directory only. The application at the repository root keeps its own Rust
 1.91 pin, and `spikes/` is excluded from the root Cargo workspace, so the
 zed/gpui dependency graph never enters the application's resolution.
 
-## The patched dock
+## The card-geometry patch — prepared, not applied
 
-gpui-component's theme covers colour and corner radius, but the dock's
-geometry is fixed: `TabPanel` fills its region with no radius or border, and
-`DockArea` composes regions flush with no gutter. ADR-0030's floating-card
-grammar is therefore not reachable through configuration, and
-[issue #88](https://github.com/prisena/prisena/issues/88) chose to patch the
-pinned dependency rather than fork the layout or rebuild the dock.
+The spike currently builds against **stock** gpui-component. Visual grammar
+is deliberately a later step: the kernel wiring is what the route ADR needs
+first.
 
-The patch adds a `DockGeometry` option next to the `PanelStyle` the dock
-already carries — `gap`, `panel_radius`, `panel_border` — defaulting to the
-existing flush layout so nothing changes for anyone who does not opt in. 92
-lines across three files, deliberately shaped as something upstream could
-take.
+The work is banked, not lost. gpui-component's theme covers colour and corner
+radius, but the dock's geometry is fixed — `TabPanel` fills its region with no
+radius or border, and `DockArea` composes regions flush with no gutter — so
+ADR-0030's floating cards are unreachable through configuration.
+[Issue #88](https://github.com/prisena/prisena/issues/88) chose patching over
+forking the layout or rebuilding the dock, and
+`patches/0001-dock-card-geometry.patch` is that patch, already written and
+proven to build and run: a `DockGeometry` option (`gap`, `panel_radius`,
+`panel_border`) beside the `PanelStyle` the dock already carries, read by
+`TabPanel` the same way, defaulting to the existing flush layout so no
+existing caller changes. 92 lines across three files, shaped so it could be
+offered upstream.
 
-Recreate the checkout the `[patch]` points at:
+To turn it on:
 
 ```bash
-./setup-patched-dep.sh
+./setup-patched-dep.sh          # clones gpui-component at the locked rev, applies patches/
 ```
 
-It clones gpui-component at the locked rev beside this workspace (not inside
-it — Cargo would adopt it and break its `workspace.package` inheritance) and
-applies `patches/*.patch`. The checkout is gitignored; the patch is the
-tracked artifact.
+then restore the `[patch."https://github.com/longbridge/gpui-component"]`
+section (with the sibling `gpui-component-assets` and `-macros` entries — a
+`links` crate resolved twice otherwise fails) and construct the dock with
+`.dock_geometry(DockGeometry::card(px(8.), px(8.)))`. The checkout is
+gitignored and must live *beside* this workspace, not inside it: Cargo adopts
+a nested path patch into the outer workspace and breaks its
+`workspace.package` inheritance.
 
 ## Dependency pinning
 
