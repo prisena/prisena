@@ -41,7 +41,8 @@ vite.config.*.timestamp-*
 # Rust and Tauri generated output
 /src-tauri/gen/
 /src-tauri/target/
-/src-tauri/icons/icon.png
+# The whole icon set is rasterised from the mark by `bun run icon`.
+/src-tauri/icons/
 
 # Environment files
 .env

@@ -1,298 +1,586 @@
 import { useId } from "react";
 
+// The mark is the optical stack: three inspection layers pierced by one focused
+// beam. Geometry is derived once at module load from a single plane projection,
+// so every slab, hole, and the tile itself share the same perspective and the
+// same corner language. Color lives in CSS variables; the shapes do not change
+// between themes.
+
+const VIEW = 512;
+const CX = VIEW / 2;
+
+const GEOM = {
+  y0: 68, // screen y of the top slab's back edge
+  pitch: 96, // screen gap to the next slab, before it spreads
+  halfW: 155, // half width of the top slab, the narrowest one
+  squash: 0.43, // vertical foreshortening of the horizontal plane
+  persp: 0.34, // camera tilt down the depth axis: far edge against near edge
+  yaw: 0, // camera swing off the centre line; 0 keeps the mark symmetric
+  thick: 32, // thickness of the top slab, the thinnest one
+  spread: 1.13, // width growth per slab: the stack widens into its base
+  thicken: 1.18, // thickness growth per slab, steeper than the width
+  slabExponent: 5.2, // superellipse exponent of a slab
+  tileExponent: 5, // superellipse exponent of the tile
+  holeRatio: 0.335, // hole radius as a fraction of the slab half width
+  beamCore: 10, // beam core width
+  beamGlow: 30, // beam glow half width
+  tileRadius: 255, // half size of the tile, one unit inside the view box
+} as const;
+
+type Point = readonly [number, number];
+type Shape = { start: Point; segments: { c1: Point; c2: Point; p: Point }[] };
+type Slab = {
+  top: string;
+  bore: string;
+  thick: number;
+  yBack: number;
+  depth: number;
+  halfW: number;
+  hole: { cy: number; rx: number; ry: number };
+};
+
+const round = (n: number) => Math.round(n * 100) / 100;
+const pair = (p: Point) => `${round(p[0])} ${round(p[1])}`;
+
+// A superellipse |x|^n + |y|^n = 1, sampled and fitted with Catmull-Rom derived
+// cubics. Unit space, so a caller can project it before it becomes path data.
+function unitSuperellipse(exponent: number, samples = 24): Shape {
+  const points: Point[] = [];
+  for (let i = 0; i < samples; i += 1) {
+    const t = (i / samples) * Math.PI * 2;
+    const c = Math.cos(t);
+    const s = Math.sin(t);
+    points.push([
+      Math.sign(c) * Math.abs(c) ** (2 / exponent),
+      Math.sign(s) * Math.abs(s) ** (2 / exponent),
+    ]);
+  }
+  const at = (i: number) => points[(i + samples) % samples];
+  const segments = points.map((_, i) => {
+    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    return {
+      c1: [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6] as Point,
+      c2: [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6] as Point,
+      p: p2,
+    };
+  });
+  return { start: points[0], segments };
+}
+
+const SLAB_SHAPE = unitSuperellipse(GEOM.slabExponent);
+const TILE_SHAPE = unitSuperellipse(GEOM.tileExponent);
+// Exponent 2 is a plain circle: the bore is round on the slab's own plane, and
+// only the shared projection makes it read wider at the near edge.
+const BORE_SHAPE = unitSuperellipse(2);
+
+function pathFrom(shape: Shape, map: (p: Point) => Point) {
+  let d = `M${pair(map(shape.start))}`;
+  for (const s of shape.segments) {
+    d += ` C${pair(map(s.c1))} ${pair(map(s.c2))} ${pair(map(s.p))}`;
+  }
+  return `${d} Z`;
+}
+
+// Normalised so the near edge of a plane lands exactly at halfW * squash,
+// which keeps the layout arithmetic below readable.
+const PERSP_NORM = 1 / (1 - GEOM.persp);
+// How far the far and near edges of a plane reach from its centre, per unit of
+// halfW. The near edge reaches further: that is the whole point of the divide.
+const BACK_REACH = GEOM.squash / ((1 + GEOM.persp) * PERSP_NORM);
+const FRONT_REACH = GEOM.squash / ((1 - GEOM.persp) * PERSP_NORM);
+const PLANE_DEPTH = BACK_REACH + FRONT_REACH;
+
+// One horizontal plane under a real projective divide. `persp` tilts the camera
+// down the depth axis, `yaw` swings it off the centre line, so the near right
+// corner of every plane is the closest thing to the lens and the far left the
+// most distant. Without the yaw term the mark is a flat, mirror-symmetric
+// elevation: the panes narrow toward the back but never lean.
+function planeMap(halfW: number, yMid: number, originX: number) {
+  return ([x, y]: Point): Point => {
+    const w = (1 - GEOM.persp * y - GEOM.yaw * x) * PERSP_NORM;
+    return [originX + (x * halfW) / w, yMid + (y * halfW * GEOM.squash) / w];
+  };
+}
+
+// The yaw pushes every plane to the right by an amount proportional to its own
+// width, which leaves the beam axis and the stack's visual mass pulling in
+// opposite directions. Correcting the full lean centres the mass but throws the
+// beam well off the tile's centre line; correcting none does the reverse. Split
+// it, so neither is far enough off to read as a mistake.
+const AXIS = (() => {
+  const widest = GEOM.halfW * GEOM.spread ** 2;
+  const map = planeMap(widest, 0, 0);
+  const xs = [SLAB_SHAPE.start, ...SLAB_SHAPE.segments.map((s) => s.p)].map((p) => map(p)[0]);
+  const lean = (Math.min(...xs) + Math.max(...xs)) / 2;
+  return CX - lean * 0.55;
+})();
+
+function slab(index: number): Slab {
+  const scale = GEOM.spread ** index;
+  const halfW = GEOM.halfW * scale;
+  const depth = halfW * PLANE_DEPTH;
+  // The gap to the slab above opens up along with the slabs themselves.
+  let yBack = GEOM.y0;
+  for (let k = 0; k < index; k += 1) yBack += GEOM.pitch * GEOM.spread ** k;
+  const yMid = yBack + halfW * BACK_REACH;
+  const map = planeMap(halfW, yMid, AXIS);
+  return {
+    top: pathFrom(SLAB_SHAPE, map),
+    bore: pathFrom(BORE_SHAPE, ([x, y]) => map([x * GEOM.holeRatio, y * GEOM.holeRatio])),
+    thick: GEOM.thick * GEOM.thicken ** index,
+    yBack,
+    depth,
+    halfW,
+    hole: {
+      cy: yMid,
+      rx: (GEOM.holeRatio * halfW) / PERSP_NORM,
+      ry: (GEOM.holeRatio * halfW * PLANE_DEPTH) / 2,
+    },
+  };
+}
+
+const SLABS = [slab(0), slab(1), slab(2)];
+// The stack is seen from above, so the top slab is the nearest one: paint from
+// the bottom of the stack upward and let each slab occlude the one under it.
+// The widening base still sits behind, which is what reads as a pedestal.
+const PAINT_ORDER = SLABS.map((slab, index) => ({
+  slab,
+  index,
+  above: SLABS[index - 1] as Slab | undefined,
+})).reverse();
+const TILE = pathFrom(TILE_SHAPE, ([x, y]) => [
+  CX + x * GEOM.tileRadius,
+  CX + y * GEOM.tileRadius,
+]);
+const STACK_BOTTOM = SLABS[2].yBack + SLABS[2].depth + SLABS[2].thick;
+const BEAM_ENTRY = SLABS[0].hole.cy;
+const BEAM_EXIT = STACK_BOTTOM - 26;
+
+// The free-air glow is a cone, not a bar: it is tightest at the bore it is
+// entering or leaving and opens out into the tile.
+const cone = (yNarrow: number, yWide: number) => {
+  const narrow = GEOM.beamGlow * 0.85;
+  const wide = GEOM.beamGlow * 2.4;
+  return (
+    `M${round(AXIS - narrow)} ${round(yNarrow)} L${round(AXIS + narrow)} ${round(yNarrow)} ` +
+    `L${round(AXIS + wide)} ${round(yWide)} L${round(AXIS - wide)} ${round(yWide)} Z`
+  );
+};
+const BEAM_CONE_ABOVE = cone(BEAM_ENTRY, 0);
+const BEAM_CONE_BELOW = cone(BEAM_EXIT, VIEW);
+
 export function PrisenaMark() {
   const instanceId = useId().replaceAll(":", "");
   const id = (name: string) => `${instanceId}-${name}`;
+  const url = (name: string) => `url(#${id(name)})`;
 
   return (
     <span className="product-mark" aria-hidden="true">
       <svg
         className="product-mark__svg"
-        viewBox="0 0 48 48"
+        viewBox={`0 0 ${VIEW} ${VIEW}`}
         role="presentation"
         shapeRendering="geometricPrecision"
       >
         <defs>
-          <linearGradient id={id("tile")} x1="5" y1="2" x2="43" y2="47" gradientUnits="userSpaceOnUse">
+          <linearGradient id={id("tile")} x1="0" y1="0" x2="0" y2={VIEW} gradientUnits="userSpaceOnUse">
             <stop stopColor="var(--product-mark-tile-start)" />
-            <stop offset="0.46" stopColor="var(--product-mark-tile-mid)" />
+            <stop offset="0.5" stopColor="var(--product-mark-tile-mid)" />
             <stop offset="1" stopColor="var(--product-mark-tile-end)" />
           </linearGradient>
-          <linearGradient id={id("tile-rim")} x1="8" y1="3" x2="39" y2="47" gradientUnits="userSpaceOnUse">
-            <stop stopColor="var(--product-mark-rim-start)" stopOpacity="0.58" />
-            <stop offset="0.3" stopColor="var(--product-mark-rim-mid)" stopOpacity="0.14" />
-            <stop offset="0.7" stopColor="#2558a6" stopOpacity="0.06" />
-            <stop offset="1" stopColor="var(--product-mark-rim-end)" stopOpacity="0.6" />
-          </linearGradient>
           <radialGradient
-            id={id("ambient")}
+            id={id("halo")}
             cx="0"
             cy="0"
             r="1"
-            gradientTransform="translate(27 22) rotate(90) scale(25)"
+            gradientUnits="userSpaceOnUse"
+            gradientTransform={`translate(${round(AXIS)} 140) scale(280 250)`}
           >
-            <stop stopColor="var(--product-mark-ambient-start)" stopOpacity="0.22" />
-            <stop offset="0.42" stopColor="var(--product-mark-ambient-mid)" stopOpacity="0.12" />
+            <stop stopColor="var(--product-mark-halo)" stopOpacity="0.22" />
+            <stop offset="0.6" stopColor="var(--product-mark-halo-far)" stopOpacity="0.1" />
             <stop offset="1" stopColor="var(--product-mark-tile-end)" stopOpacity="0" />
           </radialGradient>
-
-          <linearGradient id={id("glass-blue")} x1="7" y1="10" x2="17" y2="40" gradientUnits="userSpaceOnUse">
-            <stop stopColor="var(--product-mark-glass-blue-highlight)" stopOpacity="0.78" />
-            <stop offset="0.16" stopColor="var(--product-mark-glass-blue)" stopOpacity="0.48" />
-            <stop offset="0.5" stopColor="#155bc8" stopOpacity="0.16" />
-            <stop offset="0.8" stopColor="#0b337d" stopOpacity="0.34" />
-            <stop offset="1" stopColor="#42d9ff" stopOpacity="0.54" />
-          </linearGradient>
-          <linearGradient id={id("glass-violet")} x1="14" y1="7" x2="25" y2="41" gradientUnits="userSpaceOnUse">
-            <stop stopColor="var(--product-mark-glass-violet-highlight)" stopOpacity="0.82" />
-            <stop offset="0.17" stopColor="var(--product-mark-glass-violet)" stopOpacity="0.52" />
-            <stop offset="0.5" stopColor="#6e37d4" stopOpacity="0.18" />
-            <stop offset="0.82" stopColor="#461b91" stopOpacity="0.37" />
-            <stop offset="1" stopColor="#e05bff" stopOpacity="0.58" />
-          </linearGradient>
-          <linearGradient id={id("glass-teal")} x1="23" y1="11" x2="33" y2="39" gradientUnits="userSpaceOnUse">
-            <stop stopColor="var(--product-mark-glass-teal-highlight)" stopOpacity="0.84" />
-            <stop offset="0.17" stopColor="var(--product-mark-glass-teal)" stopOpacity="0.5" />
-            <stop offset="0.5" stopColor="#087f88" stopOpacity="0.15" />
-            <stop offset="0.82" stopColor="#07515f" stopOpacity="0.34" />
-            <stop offset="1" stopColor="#52ffd2" stopOpacity="0.57" />
-          </linearGradient>
-          <linearGradient id={id("glass-side-blue")} x1="13" y1="10" x2="17" y2="39" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#bdf7ff" stopOpacity="0.5" />
-            <stop offset="0.5" stopColor="#1261c3" stopOpacity="0.3" />
-            <stop offset="1" stopColor="#19d7ff" stopOpacity="0.66" />
-          </linearGradient>
-          <linearGradient id={id("glass-side-violet")} x1="22" y1="8" x2="26" y2="41" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#f1ddff" stopOpacity="0.52" />
-            <stop offset="0.5" stopColor="#6930b8" stopOpacity="0.34" />
-            <stop offset="1" stopColor="#df63ff" stopOpacity="0.68" />
-          </linearGradient>
-          <linearGradient id={id("glass-side-teal")} x1="30" y1="11" x2="34" y2="39" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#d7fff7" stopOpacity="0.53" />
-            <stop offset="0.5" stopColor="#087783" stopOpacity="0.3" />
-            <stop offset="1" stopColor="#5bffd9" stopOpacity="0.66" />
-          </linearGradient>
-
-          <linearGradient id={id("beam")} x1="2" y1="24" x2="46" y2="24" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#ffb12f" />
-            <stop offset="0.23" stopColor="#ff4a72" />
-            <stop offset="0.47" stopColor="#f33aff" />
-            <stop offset="0.7" stopColor="#6f6cff" />
-            <stop offset="1" stopColor="#28f3ff" />
-          </linearGradient>
-          <linearGradient id={id("lens-side")} x1="33" y1="17" x2="43" y2="33" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#d8fbff" stopOpacity="0.46" />
-            <stop offset="0.42" stopColor="#2388d7" stopOpacity="0.32" />
-            <stop offset="0.76" stopColor="#112f72" stopOpacity="0.48" />
-            <stop offset="1" stopColor="#36e7ff" stopOpacity="0.72" />
-          </linearGradient>
-          <linearGradient id={id("lens-body")} x1="32" y1="17" x2="40" y2="31" gradientUnits="userSpaceOnUse">
-            <stop stopColor="var(--product-mark-lens-highlight)" stopOpacity="0.68" />
-            <stop offset="0.2" stopColor="var(--product-mark-lens)" stopOpacity="0.38" />
-            <stop offset="0.5" stopColor="#2662bd" stopOpacity="0.14" />
-            <stop offset="0.78" stopColor="#092354" stopOpacity="0.4" />
-            <stop offset="1" stopColor="#53ecff" stopOpacity="0.48" />
-          </linearGradient>
           <radialGradient
-            id={id("lens-core")}
+            id={id("floor")}
             cx="0"
             cy="0"
             r="1"
-            gradientTransform="translate(34.4 21.6) rotate(78) scale(9 5.1)"
+            gradientUnits="userSpaceOnUse"
+            gradientTransform={`translate(${round(AXIS)} ${round(STACK_BOTTOM + 34)}) scale(190 86)`}
           >
-            <stop stopColor="#d5fbff" stopOpacity="0.44" />
-            <stop offset="0.32" stopColor="#55b4f3" stopOpacity="0.15" />
-            <stop offset="0.74" stopColor="#0b285e" stopOpacity="0.3" />
-            <stop offset="1" stopColor="#06132f" stopOpacity="0.52" />
-          </radialGradient>
-          <radialGradient id={id("focus")} cx="0" cy="0" r="1">
-            <stop stopColor="#eaffff" stopOpacity="0.96" />
-            <stop offset="0.2" stopColor="#6fffff" stopOpacity="0.8" />
-            <stop offset="0.52" stopColor="#8956ff" stopOpacity="0.38" />
-            <stop offset="1" stopColor="#29ebff" stopOpacity="0" />
+            <stop stopColor="var(--product-mark-glow)" stopOpacity="0.36" />
+            <stop offset="1" stopColor="var(--product-mark-glow)" stopOpacity="0" />
           </radialGradient>
 
-          <path
-            id={id("plate-blue")}
-            d="M7.8 14.1C7.8 12.8 8.5 11.8 9.7 11.2L12.3 10C13.8 9.3 14.9 10.2 14.9 11.8V35.1C14.9 36.6 14.1 37.7 12.7 38.4L10.2 39.5C8.8 40.2 7.8 39.3 7.8 37.7Z"
-          />
-          <path
-            id={id("plate-violet")}
-            d="M14.7 11.8C14.7 10.3 15.5 9.2 16.9 8.5L20.2 7C22 6.2 23.4 7.2 23.4 9.1V37.8C23.4 39.5 22.5 40.7 20.9 41.5L17.8 42.9C16.1 43.7 14.7 42.7 14.7 40.8Z"
-          />
-          <path
-            id={id("plate-teal")}
-            d="M23 14.5C23 13.1 23.8 12.1 25 11.5L27.9 10.2C29.5 9.5 30.7 10.4 30.7 12.1V35.2C30.7 36.8 29.9 37.9 28.4 38.6L25.8 39.8C24.2 40.5 23 39.6 23 37.9Z"
-          />
+          {/* Glass body: thinnest where the surface faces the camera, denser at
+              the grazing front edge. The tile and the refracted beam read
+              through it. */}
+          <linearGradient id={id("face")} x1="0.12" y1="0" x2="0.62" y2="1">
+            <stop stopColor="var(--product-mark-slab-lit)" stopOpacity="0.88" />
+            <stop offset="0.42" stopColor="var(--product-mark-slab)" stopOpacity="0.5" />
+            <stop offset="1" stopColor="var(--product-mark-slab-far)" stopOpacity="0.88" />
+          </linearGradient>
+          {/* The extruded edge is the deepest light path through the material,
+              so it stays the most saturated and the most opaque. */}
+          <linearGradient id={id("side")} x1="0" y1="0" x2="0" y2="1">
+            <stop stopColor="var(--product-mark-slab-side)" stopOpacity="0.95" />
+            <stop offset="0.62" stopColor="var(--product-mark-slab-side-deep)" />
+            <stop offset="1" stopColor="var(--product-mark-slab-side-bounce)" />
+          </linearGradient>
+          {/* Fresnel: an inner bevel that lights up where the surface turns
+              away from the camera. */}
+          <linearGradient id={id("bevel")} x1="0.18" y1="0" x2="0.5" y2="1">
+            <stop stopColor="var(--product-mark-rim)" stopOpacity="0.72" />
+            <stop offset="0.17" stopColor="var(--product-mark-rim)" stopOpacity="0.06" />
+            <stop offset="0.72" stopColor="var(--product-mark-beam)" stopOpacity="0.18" />
+            <stop offset="1" stopColor="var(--product-mark-rim-edge)" stopOpacity="0.55" />
+          </linearGradient>
+          {/* The soft reflection of the light source lying on the polished top
+              surface, offset to the back left. */}
+          <radialGradient
+            id={id("specular")}
+            cx="0"
+            cy="0"
+            r="1"
+            gradientTransform="translate(0.5 0.5) scale(0.5)"
+          >
+            <stop stopColor="var(--product-mark-rim)" stopOpacity="0.34" />
+            <stop offset="0.55" stopColor="var(--product-mark-rim)" stopOpacity="0.09" />
+            <stop offset="1" stopColor="var(--product-mark-rim)" stopOpacity="0" />
+          </radialGradient>
+          <linearGradient id={id("tile-sheen")} x1="0" y1="0" x2="0.3" y2="1">
+            <stop stopColor="var(--product-mark-rim)" stopOpacity="0.3" />
+            <stop offset="0.28" stopColor="var(--product-mark-rim)" stopOpacity="0.04" />
+            <stop offset="1" stopColor="var(--product-mark-rim)" stopOpacity="0" />
+          </linearGradient>
+          <linearGradient id={id("face-rim")} x1="0" y1="0" x2="0.25" y2="1">
+            <stop stopColor="var(--product-mark-rim)" stopOpacity="0.95" />
+            <stop offset="0.35" stopColor="var(--product-mark-rim-soft)" stopOpacity="0.42" />
+            <stop offset="1" stopColor="var(--product-mark-rim-soft)" stopOpacity="0.4" />
+          </linearGradient>
+          <linearGradient id={id("side-rim")} x1="0" y1="0" x2="0" y2="1">
+            <stop stopColor="var(--product-mark-rim-soft)" stopOpacity="0" />
+            <stop offset="0.62" stopColor="var(--product-mark-rim-soft)" stopOpacity="0.26" />
+            <stop offset="1" stopColor="var(--product-mark-rim-edge)" stopOpacity="0.62" />
+          </linearGradient>
 
-          <clipPath id={id("plate-blue-clip")}>
-            <use href={`#${id("plate-blue")}`} />
-          </clipPath>
-          <clipPath id={id("plate-violet-clip")}>
-            <use href={`#${id("plate-violet")}`} />
-          </clipPath>
-          <clipPath id={id("plate-teal-clip")}>
-            <use href={`#${id("plate-teal")}`} />
-          </clipPath>
-          <clipPath id={id("lens-clip")}>
-            <ellipse cx="35.7" cy="24" rx="5.55" ry="7.45" />
-          </clipPath>
+          <linearGradient id={id("bore")} x1="0" y1="0" x2="0" y2="1">
+            <stop stopColor="var(--product-mark-bore-lit)" />
+            <stop offset="1" stopColor="var(--product-mark-bore)" />
+          </linearGradient>
+          <linearGradient id={id("hole-rim")} x1="0" y1="0" x2="0" y2="1">
+            <stop stopColor="var(--product-mark-rim-soft)" stopOpacity="0.55" />
+            <stop offset="0.55" stopColor="var(--product-mark-beam)" stopOpacity="0.42" />
+            <stop offset="1" stopColor="var(--product-mark-beam-pale)" stopOpacity="0.65" />
+          </linearGradient>
+          <radialGradient
+            id={id("spill")}
+            cx="0"
+            cy="0"
+            r="1"
+            gradientTransform="translate(0.5 0.5) scale(0.5)"
+          >
+            <stop stopColor="var(--product-mark-beam)" stopOpacity="0.3" />
+            <stop offset="0.5" stopColor="var(--product-mark-glow)" stopOpacity="0.08" />
+            <stop offset="1" stopColor="var(--product-mark-glow)" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient
+            id={id("flare")}
+            cx="0"
+            cy="0"
+            r="1"
+            gradientTransform="translate(0.5 0.5) scale(0.5)"
+          >
+            <stop stopColor="var(--product-mark-beam-core)" stopOpacity="0.5" />
+            <stop offset="0.3" stopColor="var(--product-mark-beam-pale)" stopOpacity="0.24" />
+            <stop offset="1" stopColor="var(--product-mark-glow)" stopOpacity="0" />
+          </radialGradient>
+
+          <linearGradient id={id("beam-x")} x1="0" y1="0" x2="1" y2="0">
+            <stop stopColor="var(--product-mark-glow)" stopOpacity="0" />
+            <stop offset="0.3" stopColor="var(--product-mark-beam)" stopOpacity="0.5" />
+            <stop offset="0.5" stopColor="var(--product-mark-beam-pale)" stopOpacity="0.95" />
+            <stop offset="0.7" stopColor="var(--product-mark-beam)" stopOpacity="0.5" />
+            <stop offset="1" stopColor="var(--product-mark-glow)" stopOpacity="0" />
+          </linearGradient>
+          <linearGradient id={id("beam-y")} x1="0" y1="0" x2="0" y2={VIEW} gradientUnits="userSpaceOnUse">
+            <stop stopColor="var(--product-mark-beam-pale)" />
+            <stop offset="0.2" stopColor="var(--product-mark-beam-core)" />
+            <stop offset="0.85" stopColor="var(--product-mark-beam-core)" />
+            <stop offset="1" stopColor="var(--product-mark-beam-pale)" />
+          </linearGradient>
+          <linearGradient
+            id={id("beam-fade")}
+            x1="0"
+            y1="0"
+            x2="0"
+            y2={VIEW}
+            gradientUnits="userSpaceOnUse"
+          >
+            <stop stopColor="var(--product-mark-beam-air)" stopOpacity="0.5" />
+            <stop offset="0.14" stopColor="var(--product-mark-beam-air)" stopOpacity="0.94" />
+            <stop offset="0.88" stopColor="var(--product-mark-beam-air)" stopOpacity="0.9" />
+            <stop offset="1" stopColor="var(--product-mark-beam-pale)" stopOpacity="0.2" />
+          </linearGradient>
+
+          {/* Refraction. The beam is copied inside each slab and bent by a low
+              amplitude noise field. This filters the SVG's own SourceGraphic —
+              it deliberately does not route a reference filter through CSS
+              backdrop-filter, which current WebKit drops. Bounds are pinned to
+              the stack so the displacement buffer stays small. */}
+          <filter
+            id={id("liquid")}
+            x="60"
+            y="70"
+            width="392"
+            height="390"
+            filterUnits="userSpaceOnUse"
+            colorInterpolationFilters="sRGB"
+          >
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.013 0.031"
+              numOctaves="2"
+              seed="11"
+              result="noise"
+            />
+            <feGaussianBlur in="noise" stdDeviation="2.4" result="soft-noise" />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="soft-noise"
+              scale="19"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+            <feGaussianBlur stdDeviation="1.4" />
+          </filter>
+          <filter id={id("cast")} x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="11" />
+          </filter>
+          <filter id={id("bloom")} x="-70%" y="-20%" width="240%" height="140%">
+            <feGaussianBlur stdDeviation="9" />
+          </filter>
+          <filter id={id("streak-bloom")} x="-20%" y="-600%" width="140%" height="1300%">
+            <feGaussianBlur stdDeviation="2.6" />
+          </filter>
+          <filter id={id("depth")} x="-30%" y="-25%" width="160%" height="170%">
+            <feDropShadow
+              dx="0"
+              dy="12"
+              stdDeviation="10"
+              floodColor="var(--product-mark-cast)"
+              floodOpacity="0.7"
+            />
+          </filter>
+
           <clipPath id={id("tile-clip")}>
-            <rect x="1" y="1" width="46" height="46" rx="12" />
+            <path d={TILE} />
           </clipPath>
+          {SLABS.map((s, i) => (
+            <clipPath key={`top-clip-${i}`} id={id(`top${i}`)}>
+              <path d={s.top} />
+            </clipPath>
+          ))}
+          {SLABS.map((s, i) => (
+            <clipPath key={`side-clip-${i}`} id={id(`side${i}`)}>
+              <path d={s.top} transform={`translate(0 ${round(s.thick)})`} />
+            </clipPath>
+          ))}
+          {SLABS.map((s, i) => (
+            <clipPath key={`slab-clip-${i}`} id={id(`slab${i}`)}>
+              <path d={s.top} />
+              <path d={s.top} transform={`translate(0 ${round(s.thick)})`} />
+            </clipPath>
+          ))}
+          {SLABS.map((s, i) => (
+            <clipPath key={`hole-clip-${i}`} id={id(`hole${i}`)}>
+              <path d={s.bore} />
+            </clipPath>
+          ))}
 
-          <filter id={id("beam-glow")} x="-20%" y="-300%" width="140%" height="700%">
-            <feGaussianBlur stdDeviation="1.35" />
-          </filter>
-          <filter id={id("edge-glow")} x="-80%" y="-30%" width="260%" height="160%">
-            <feGaussianBlur stdDeviation="0.72" />
-          </filter>
-          <filter id={id("lens-glow")} x="-80%" y="-80%" width="260%" height="260%">
-            <feGaussianBlur stdDeviation="1.05" />
-          </filter>
-          <filter id={id("soft-shadow")} x="-70%" y="-40%" width="240%" height="200%">
-            <feDropShadow dx="0.45" dy="1.1" stdDeviation="1.1" floodColor="#010614" floodOpacity="0.66" />
-          </filter>
-          <filter
-            id={id("liquid-blue")}
-            x="0"
-            y="0"
-            width="48"
-            height="48"
-            filterUnits="userSpaceOnUse"
-            colorInterpolationFilters="sRGB"
-          >
-            <feTurbulence type="fractalNoise" baseFrequency="0.052 0.17" numOctaves="2" seed="11" result="noise" />
-            <feGaussianBlur in="noise" stdDeviation="0.22" result="soft-noise" />
-            <feDisplacementMap in="SourceGraphic" in2="soft-noise" scale="1.1" xChannelSelector="R" yChannelSelector="G" />
-          </filter>
-          <filter
-            id={id("liquid-violet")}
-            x="0"
-            y="0"
-            width="48"
-            height="48"
-            filterUnits="userSpaceOnUse"
-            colorInterpolationFilters="sRGB"
-          >
-            <feTurbulence type="fractalNoise" baseFrequency="0.065 0.13" numOctaves="2" seed="19" result="noise" />
-            <feGaussianBlur in="noise" stdDeviation="0.28" result="soft-noise" />
-            <feDisplacementMap in="SourceGraphic" in2="soft-noise" scale="1.35" xChannelSelector="R" yChannelSelector="B" />
-          </filter>
-          <filter
-            id={id("liquid-teal")}
-            x="0"
-            y="0"
-            width="48"
-            height="48"
-            filterUnits="userSpaceOnUse"
-            colorInterpolationFilters="sRGB"
-          >
-            <feTurbulence type="fractalNoise" baseFrequency="0.046 0.2" numOctaves="2" seed="29" result="noise" />
-            <feGaussianBlur in="noise" stdDeviation="0.2" result="soft-noise" />
-            <feDisplacementMap in="SourceGraphic" in2="soft-noise" scale="0.95" xChannelSelector="B" yChannelSelector="G" />
-          </filter>
-          <filter
-            id={id("liquid-lens")}
-            x="0"
-            y="0"
-            width="48"
-            height="48"
-            filterUnits="userSpaceOnUse"
-            colorInterpolationFilters="sRGB"
-          >
-            <feTurbulence type="fractalNoise" baseFrequency="0.055 0.14" numOctaves="2" seed="37" result="noise" />
-            <feGaussianBlur in="noise" stdDeviation="0.32" result="soft-noise" />
-            <feDisplacementMap in="SourceGraphic" in2="soft-noise" scale="1.5" xChannelSelector="R" yChannelSelector="B" />
-          </filter>
+          {/* Dispersion. Each pane takes the beam apart at a different
+              wavelength, so the light it spills and the flare across its bore
+              carry that pane's own hue. */}
+          {SLABS.map((_, i) => (
+            <radialGradient
+              key={`spill-${i}`}
+              id={id(`spill${i}`)}
+              cx="0"
+              cy="0"
+              r="1"
+              gradientTransform="translate(0.5 0.5) scale(0.5)"
+            >
+              <stop stopColor={`var(--product-mark-spectrum-${i})`} stopOpacity="0.42" />
+              <stop offset="0.45" stopColor={`var(--product-mark-spectrum-${i})`} stopOpacity="0.13" />
+              <stop offset="1" stopColor={`var(--product-mark-spectrum-${i})`} stopOpacity="0" />
+            </radialGradient>
+          ))}
+          {SLABS.map((_, i) => (
+            <linearGradient key={`refract-${i}`} id={id(`refract${i}`)} x1="0" y1="0" x2="1" y2="0">
+              <stop stopColor={`var(--product-mark-spectrum-${i})`} stopOpacity="0" />
+              <stop offset="0.26" stopColor={`var(--product-mark-spectrum-${i})`} stopOpacity="0.62" />
+              <stop offset="0.5" stopColor="var(--product-mark-beam-pale)" stopOpacity="0.92" />
+              <stop offset="0.74" stopColor={`var(--product-mark-spectrum-${i})`} stopOpacity="0.62" />
+              <stop offset="1" stopColor={`var(--product-mark-spectrum-${i})`} stopOpacity="0" />
+            </linearGradient>
+          ))}
+          {SLABS.map((_, i) => (
+            <linearGradient key={`streak-${i}`} id={id(`streak${i}`)} x1="0" y1="0" x2="1" y2="0">
+              <stop stopColor={`var(--product-mark-spectrum-${i})`} stopOpacity="0" />
+              <stop offset="0.3" stopColor={`var(--product-mark-spectrum-${i})`} stopOpacity="0.55" />
+              <stop offset="0.5" stopColor="var(--product-mark-beam-pale)" stopOpacity="0.95" />
+              <stop offset="0.7" stopColor={`var(--product-mark-spectrum-${i})`} stopOpacity="0.55" />
+              <stop offset="1" stopColor={`var(--product-mark-spectrum-${i})`} stopOpacity="0" />
+            </linearGradient>
+          ))}
         </defs>
 
-        <rect x="1" y="1" width="46" height="46" rx="12" fill={`url(#${id("tile")})`} />
-        <g clipPath={`url(#${id("tile-clip")})`}>
-          <circle cx="27" cy="22" r="25" fill={`url(#${id("ambient")})`} />
+        <path d={TILE} fill={url("tile")} />
+        <g clipPath={url("tile-clip")}>
+          <rect x="0" y="0" width={VIEW} height={VIEW} fill={url("halo")} />
 
-          <path
-            d="M2 24.5C13.5 23.7 24.6 24.7 45.8 23.9"
-            stroke={`url(#${id("beam")})`}
-            strokeWidth="5.2"
-            strokeLinecap="round"
-            opacity="0.5"
-            filter={`url(#${id("beam-glow")})`}
-          />
-          <path
-            d="M2 24.5C13.5 23.7 24.6 24.7 45.8 23.9"
-            stroke={`url(#${id("beam")})`}
-            strokeWidth="0.95"
-            strokeLinecap="round"
-            opacity="0.88"
+          <rect x="0" y="0" width={VIEW} height={VIEW} fill={url("floor")} />
+          <path d={BEAM_CONE_BELOW} fill={url("beam-x")} opacity="0.6" filter={url("bloom")} />
+          <rect
+            x={round(AXIS - GEOM.beamCore / 2)}
+            y={round(BEAM_EXIT)}
+            width={GEOM.beamCore}
+            height={round(VIEW - BEAM_EXIT)}
+            fill={url("beam-fade")}
           />
 
-          <g filter={`url(#${id("soft-shadow")})`}>
-            <use href={`#${id("plate-blue")}`} transform="translate(1 0.7)" fill={`url(#${id("glass-side-blue")})`} stroke="#2bc8ff" strokeOpacity="0.54" strokeWidth="0.62" />
-            <use href={`#${id("plate-violet")}`} transform="translate(1.1 0.75)" fill={`url(#${id("glass-side-violet")})`} stroke="#b653ff" strokeOpacity="0.56" strokeWidth="0.64" />
-            <use href={`#${id("plate-teal")}`} transform="translate(0.95 0.7)" fill={`url(#${id("glass-side-teal")})`} stroke="#36f2cd" strokeOpacity="0.56" strokeWidth="0.62" />
+          <g filter={url("depth")}>
+            {PAINT_ORDER.map(({ slab: s, index: i, above }) => {
+              return (
+                <g key={`slab-${i}`}>
+                  {/* Light piping: what the pane traps escapes along its rim
+                      in that pane's own hue. */}
+                  <path
+                    d={s.top}
+                    fill="none"
+                    stroke={`var(--product-mark-spectrum-${i})`}
+                    strokeWidth="4"
+                    filter={url("bloom")}
+                    style={{ strokeOpacity: "var(--product-mark-piping)" }}
+                  />
+                  <path d={s.top} transform={`translate(0 ${round(s.thick)})`} fill={url("side")} />
+                  <g clipPath={url(`side${i}`)}>
+                    <path
+                      d={s.top}
+                      transform={`translate(0 ${round(s.thick)})`}
+                      fill="none"
+                      stroke={url("side-rim")}
+                      strokeWidth="3.4"
+                    />
+                  </g>
+                  <g clipPath={url(`top${i}`)}>
+                    <g filter={url("liquid")}>
+                      <rect
+                        x={round(AXIS - GEOM.beamGlow * 1.8)}
+                        y="0"
+                        width={round(GEOM.beamGlow * 3.6)}
+                        height={VIEW}
+                        fill={url(`refract${i}`)}
+                        opacity="0.55"
+                      />
+                    </g>
+                  </g>
+                  <path d={s.top} fill={url("face")} />
+                  {above && (
+                    <g clipPath={url(`slab${i}`)}>
+                      <path
+                        d={above.top}
+                        transform={`translate(0 ${round(above.thick + 5)})`}
+                        fill="var(--product-mark-cast)"
+                        fillOpacity="0.32"
+                        filter={url("cast")}
+                      />
+                    </g>
+                  )}
+                  <g clipPath={url(`top${i}`)}>
+                    <ellipse
+                      cx={round(AXIS - s.halfW * 0.44)}
+                      cy={round(s.yBack + s.depth * 0.32)}
+                      rx={round(s.halfW * 0.36)}
+                      ry={round(s.depth * 0.15)}
+                      transform={`rotate(-11 ${round(AXIS - s.halfW * 0.44)} ${round(s.yBack + s.depth * 0.32)})`}
+                      fill={url("specular")}
+                    />
+                  </g>
+                  <ellipse
+                    cx={round(AXIS)}
+                    cy={round(s.hole.cy)}
+                    rx={round(s.hole.rx * 2.4)}
+                    ry={round(s.hole.ry * 3.2)}
+                    fill={url(`spill${i}`)}
+                  />
+                  <g clipPath={url(`top${i}`)}>
+                    <path d={s.top} fill="none" stroke={url("bevel")} strokeWidth="7" />
+                  </g>
+                  <path d={s.top} fill="none" stroke={url("face-rim")} strokeWidth="1.8" />
+                  <g clipPath={url(`hole${i}`)}>
+                    <rect x="0" y="0" width={VIEW} height={VIEW} fill={url("bore")} />
+                    <path
+                      d={s.bore}
+                      transform={`translate(0 ${round(s.thick)})`}
+                      fill="var(--product-mark-bore-deep)"
+                    />
+                    <rect
+                      x={round(AXIS - GEOM.beamGlow)}
+                      y="0"
+                      width={round(GEOM.beamGlow * 2)}
+                      height={VIEW}
+                      fill={url("beam-x")}
+                    />
+                    <rect
+                      x={round(AXIS - GEOM.beamCore / 2)}
+                      y="0"
+                      width={GEOM.beamCore}
+                      height={VIEW}
+                      fill={url("beam-y")}
+                    />
+                  </g>
+                  <path d={s.bore} fill="none" stroke={url("hole-rim")} strokeWidth="1.6" />
+                  <ellipse
+                    cx={round(AXIS)}
+                    cy={round(s.hole.cy)}
+                    rx={round(s.hole.rx * 1.7)}
+                    ry={round(s.hole.ry * 2.2)}
+                    fill={url("flare")}
+                  />
+                  {/* The anamorphic streak the bore throws sideways when the
+                      beam clears it. */}
+                  <rect
+                    x={round(AXIS - s.hole.rx * 1.85)}
+                    y={round(s.hole.cy - 1.9)}
+                    width={round(s.hole.rx * 3.7)}
+                    height="2.6"
+                    fill={url(`streak${i}`)}
+                    filter={url("streak-bloom")}
+                  />
+                </g>
+              );
+            })}
           </g>
 
-          <g opacity="0.7" filter={`url(#${id("edge-glow")})`}>
-            <use href={`#${id("plate-blue")}`} fill="none" stroke="#43c9ff" strokeWidth="1.55" />
-            <use href={`#${id("plate-violet")}`} fill="none" stroke="#b464ff" strokeWidth="1.65" />
-            <use href={`#${id("plate-teal")}`} fill="none" stroke="#48f4d3" strokeWidth="1.55" />
-          </g>
+          <path d={BEAM_CONE_ABOVE} fill={url("beam-x")} opacity="0.55" filter={url("bloom")} />
+          <rect
+            x={round(AXIS - GEOM.beamCore / 2)}
+            y="0"
+            width={GEOM.beamCore}
+            height={round(BEAM_ENTRY)}
+            fill={url("beam-fade")}
+          />
 
-          <use href={`#${id("plate-blue")}`} fill={`url(#${id("glass-blue")})`} stroke="#a4edff" strokeOpacity="0.86" strokeWidth="0.72" />
-          <use href={`#${id("plate-violet")}`} fill={`url(#${id("glass-violet")})`} stroke="#e1c0ff" strokeOpacity="0.88" strokeWidth="0.76" />
-          <use href={`#${id("plate-teal")}`} fill={`url(#${id("glass-teal")})`} stroke="#c7fff2" strokeOpacity="0.9" strokeWidth="0.74" />
-
-          <g clipPath={`url(#${id("plate-blue-clip")})`} filter={`url(#${id("liquid-blue")})`}>
-            <path d="M2 25C13.8 23.3 24.5 24.4 46 23.8" stroke="#ff487b" strokeWidth="2.5" strokeLinecap="round" opacity="0.58" />
-            <path d="M2 24.2C14.2 23.9 24 24.8 46 24" stroke="#ffc04d" strokeWidth="0.58" strokeLinecap="round" opacity="0.95" />
-            <path d="M2 25.1C14.2 24.7 24 25 46 24.3" stroke="#ff39dc" strokeWidth="0.48" strokeLinecap="round" opacity="0.82" />
-          </g>
-          <g clipPath={`url(#${id("plate-violet-clip")})`} filter={`url(#${id("liquid-violet")})`}>
-            <path d="M2 25C13.8 23.3 24.5 24.4 46 23.8" stroke="#a64dff" strokeWidth="2.35" strokeLinecap="round" opacity="0.62" />
-            <path d="M2 24.1C14.2 24.5 24 23.9 46 24" stroke="#ff60d6" strokeWidth="0.62" strokeLinecap="round" opacity="0.92" />
-            <path d="M2 25.2C14.2 24.2 24 25.2 46 24.3" stroke="#6b8cff" strokeWidth="0.52" strokeLinecap="round" opacity="0.88" />
-          </g>
-          <g clipPath={`url(#${id("plate-teal-clip")})`} filter={`url(#${id("liquid-teal")})`}>
-            <path d="M2 24.8C13.8 23.5 24.5 24.6 46 23.9" stroke="#2eeec8" strokeWidth="2.15" strokeLinecap="round" opacity="0.62" />
-            <path d="M2 24C14.2 24.4 24 23.8 46 23.9" stroke="#6effff" strokeWidth="0.6" strokeLinecap="round" opacity="0.96" />
-            <path d="M2 25.1C14.2 24.1 24 25.1 46 24.2" stroke="#637cff" strokeWidth="0.46" strokeLinecap="round" opacity="0.8" />
-          </g>
-
-          <g fill="none" strokeLinecap="round">
-            <path d="M8.5 14.2C8.5 13.2 9.1 12.5 10 12.1L12.5 10.9C13.1 10.6 13.6 10.6 14 10.9" stroke="#ffffff" strokeOpacity="0.78" strokeWidth="0.56" />
-            <path d="M15.5 11.9C15.5 10.8 16.1 10 17.2 9.5L20.5 8C21.2 7.7 21.8 7.7 22.3 8" stroke="#fff7ff" strokeOpacity="0.82" strokeWidth="0.6" />
-            <path d="M23.8 14.6C23.8 13.6 24.4 12.9 25.3 12.4L28.1 11.2C28.8 10.9 29.4 11 29.8 11.3" stroke="#f1fffb" strokeOpacity="0.84" strokeWidth="0.58" />
-            <path d="M14.1 14V34.8C14.1 36.2 13.4 37 12.3 37.6" stroke="#61e0ff" strokeOpacity="0.54" strokeWidth="0.5" />
-            <path d="M22.5 11.3V37.4C22.5 38.8 21.8 39.8 20.5 40.4" stroke="#ee79ff" strokeOpacity="0.56" strokeWidth="0.52" />
-            <path d="M29.8 14.4V34.9C29.8 36.2 29.2 37.1 28 37.7" stroke="#72ffe3" strokeOpacity="0.58" strokeWidth="0.5" />
-          </g>
-
-          <ellipse cx="36.75" cy="24.7" rx="5.65" ry="7.5" fill={`url(#${id("lens-side")})`} stroke="#3bdfff" strokeOpacity="0.68" strokeWidth="0.72" />
-          <ellipse cx="36.75" cy="24.7" rx="6.2" ry="8" fill="#36d8ff" fillOpacity="0.11" filter={`url(#${id("lens-glow")})`} />
-          <ellipse cx="35.7" cy="24" rx="5.55" ry="7.45" fill={`url(#${id("lens-body")})`} stroke="#b8f5ff" strokeOpacity="0.94" strokeWidth="0.82" />
-          <ellipse cx="35.7" cy="24" rx="4.45" ry="6.1" fill={`url(#${id("lens-core")})`} stroke="#dcfbff" strokeOpacity="0.44" strokeWidth="0.42" />
-
-          <g clipPath={`url(#${id("lens-clip")})`} filter={`url(#${id("liquid-lens")})`}>
-            <path d="M2 24.9C14 23.6 25.8 24.7 46 23.8" stroke="#30e9ff" strokeWidth="2.8" strokeLinecap="round" opacity="0.58" />
-            <path d="M2 23.8C14 24.6 26 23.3 46 24" stroke="#e85bff" strokeWidth="0.62" strokeLinecap="round" opacity="0.88" />
-            <path d="M2 25C14 24.2 26 25.2 46 24.2" stroke="#6f7bff" strokeWidth="0.52" strokeLinecap="round" opacity="0.86" />
-            <path d="M2 24.3C14 24.1 26 24.1 46 23.95" stroke="#d6ffff" strokeWidth="0.48" strokeLinecap="round" opacity="0.94" />
-          </g>
-
-          <path d="M32.3 19.2C33.3 17.7 35 17 36.7 17.3" fill="none" stroke="#ffffff" strokeOpacity="0.78" strokeWidth="0.58" strokeLinecap="round" />
-          <path d="M39.7 26.3C39.3 29.3 37.5 31 35.5 31.4" fill="none" stroke="#58efff" strokeOpacity="0.6" strokeWidth="0.52" strokeLinecap="round" />
-
-          <path d="M35.7 24C39.5 24 42.8 24 46 23.95" stroke="#31ecff" strokeWidth="2.5" strokeLinecap="round" opacity="0.46" filter={`url(#${id("beam-glow")})`} />
-          <path d="M35.7 24C39.5 24 42.8 24 46 23.95" stroke="#86fbff" strokeWidth="0.72" strokeLinecap="round" opacity="0.96" />
-
-          <ellipse cx="35.7" cy="24" rx="2.75" ry="3.55" fill={`url(#${id("focus")})`} opacity="0.78" />
-          <path d="M33.1 24h5.1M35.7 21.6v4.8" stroke="#eaffff" strokeOpacity="0.78" strokeWidth="0.46" strokeLinecap="round" />
-          <circle cx="35.7" cy="24" r="0.56" fill="#eaffff" fillOpacity="0.94" />
+          <path d={TILE} fill="none" stroke={url("tile-sheen")} strokeWidth="6" />
         </g>
-
-        <rect x="1.4" y="1.4" width="45.2" height="45.2" rx="11.6" fill="none" stroke={`url(#${id("tile-rim")})`} strokeWidth="0.82" />
-        <path d="M9.5 3.3h23.8c6.5 0 10 3.1 11.4 8.1" fill="none" stroke="#e3f4ff" strokeOpacity="0.18" strokeWidth="0.72" strokeLinecap="round" />
+        <path
+          d={TILE}
+          fill="none"
+          stroke="var(--product-mark-tile-rim)"
+          strokeOpacity="0.16"
+          strokeWidth="2"
+        />
       </svg>
     </span>
   );

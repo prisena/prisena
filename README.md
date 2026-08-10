@@ -19,6 +19,12 @@ its metadata to query plans and a focused result. The editable visual asset is
 available at [docs/assets/prisena-optical-layer-concept.blend](docs/assets/prisena-optical-layer-concept.blend);
 the image is the 1024px rendered brand foundation.
 
+What ships is a second reading of the same idea: [`PrisenaMark`](src/components/PrisenaMark.tsx)
+draws three glass panes pierced by one focused beam as a single inline SVG,
+deriving every pane, bore, and the tile from one shared plane projection. It is
+the title-bar mark and, through `bun run icon`, the source of the bundled
+application icon — the artwork exists once, in the component.
+
 ## Project status
 
 | Area | Current state |
@@ -33,7 +39,7 @@ the image is the 1024px rendered brand foundation.
 | Results | Fully drained execution with a bounded 500-row preview |
 | Arrow | Total output batch count and up to 64 batch summaries |
 | Persistence | In-memory Roots, Tabs, Sessions, and open Run snapshots only; no persisted Workspace, layout, Revision, or Run history |
-| Distribution | No packaged, signed, or notarized application |
+| Distribution | `tauri build` produces a local `.app` carrying the generated application icon; it is neither signed nor notarized |
 
 See [Product Map](docs/PRODUCT_MAP.md) for the complete current/deferred
 capability map and [Architecture](docs/ARCHITECTURE.md) for runtime contracts.

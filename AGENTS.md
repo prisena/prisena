@@ -483,7 +483,7 @@ minimum `1080 x 700` window in both light and dark modes.
 - Preserve `bun.lock` and `src-tauri/Cargo.lock`; this is an application, not a
   published library.
 - Do not commit `node_modules/`, `dist/`, `src-tauri/target/`,
-  `src-tauri/gen/`, `src-tauri/icons/icon.png`, environment files, logs, or
+  `src-tauri/gen/`, `src-tauri/icons/`, environment files, logs, or
   macOS metadata.
 - `test-data/prisena-demo.parquet` is an intentional tracked fixture, and
   `test-data/paimon/` is an intentional tracked fixture set alongside it:
@@ -494,8 +494,9 @@ minimum `1080 x 700` window in both light and dark modes.
   fixtures are reproducible only from the Java Paimon/Spark pipeline in
   `docs/research/paimon-snapshot-correctness-verification.md`, not from a
   Rust example; do not hand-edit their tracked Avro/ORC bytes.
-- Do not hand-edit generated Tauri schemas, the generated development icon, or
-  build output.
+- Do not hand-edit generated Tauri schemas or build output. The application
+  icon set is rasterised from `PrisenaMark` by `scripts/generate-app-icon.ts`;
+  change the component, not `src-tauri/icons/`.
 - Never commit secrets or machine-specific credentials.
 - Preserve unrelated user changes and keep changes focused.
 

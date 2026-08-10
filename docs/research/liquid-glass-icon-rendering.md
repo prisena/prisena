@@ -1,6 +1,26 @@
 # Liquid Glass Rendering for the Prisena Mark
 
+Status: research snapshot, 2026-08-03, with an implementation note added
+2026-08-09. Its recommendation was adopted; the composition it assumed was not.
+
 Research date: 2026-08-03
+
+Update, 2026-08-09: the recommended technique shipped, on a different subject.
+The mark is now the optical stack — three glass panes pierced by one focused
+beam — drawn in a `512 512` view box, where every pane, bore, and the tile share
+one plane projection, and the panes widen and thicken downward so the stack
+reads as a pedestal. Each pane refracts a clipped copy of the beam through the
+single reused `feTurbulence -> feDisplacementMap -> feGaussianBlur` chain
+described below, with the filter region pinned in user space to the stack, and
+each pane does it at its own wavelength: the light it spills onto its surface,
+the flare across its bore, and the light it pipes out of its rim all carry that
+pane's hue, which is where the prism in the product name shows up.
+No SVG reference filter is routed through CSS `backdrop-filter`, and no Liquid
+Glass, canvas, or 3D dependency was added. What changed against the sections
+below: there is no front lens, the plates are a stack rather than a row, and the
+two themes now differ only in palette, not geometry — the light variant keeps
+its bores dark so the beam core still burns white inside them, and carries the
+free-air run of the beam on saturation instead of brightness.
 
 ## Recommendation
 

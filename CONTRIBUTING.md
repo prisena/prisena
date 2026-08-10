@@ -45,6 +45,7 @@ DataFusion checkout.
 | `bun run tauri dev` | Native Tauri development app | Real local Parquet and DataFusion execution |
 | `bun run dev` | Browser-only Vite preview | Mock data only |
 | `bun run build` | TypeScript check and production frontend build | Compile-time verification, no native execution |
+| `bun run icon` | Rasterise the application icon set from `PrisenaMark` | Regenerates ignored output under `src-tauri/icons/`; `tauri build` runs it for you |
 | `bun run test:frontend` | Bun frontend model tests | Workspace/Session ownership plus pure Plan Map and Metric Profile identity, ordering, navigation, and window behavior |
 
 Never use the browser-only preview as proof that file selection, native IPC,
