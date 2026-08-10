@@ -616,6 +616,7 @@ export interface ParquetLevelActions {
     rowGroup: number,
     column: number,
     offset: number,
+    owner?: "route" | "outline",
   ): Promise<void>;
   selectParquetPage(page: ParquetPage): void;
 }
@@ -652,6 +653,7 @@ export interface InspectorUiState {
     | "columns"
     | "pages"
     | "manifests"
+    | "outline-pages"
     | "preview"
     | "query"
     | null;
@@ -816,6 +818,15 @@ export interface InspectionSessionBinding {
   tab: InspectionTabBinding;
   route: InspectionRoute;
   data: InspectorData;
+  /** Bounded Session evidence loaded lazily by the shared Outline. */
+  outline?: {
+    pages: Record<string, ParquetPagePage>;
+    pendingPage: {
+      rowGroup: number;
+      column: number;
+      offset: number;
+    } | null;
+  };
   /** Session-owned latest successful Run; distinct from a Run Tab's snapshot. */
   latestRun: QueryResult | null;
   ui: InspectorUiState;

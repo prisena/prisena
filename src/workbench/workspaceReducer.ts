@@ -35,6 +35,7 @@ import {
 } from "./workspaceSelectors";
 import {
   type InspectionMetadataRequest,
+  type InspectionOutlinePageRequest,
   type InspectionSessionMetadataState,
   type InspectionSessionState,
   type InspectionTabState,
@@ -55,6 +56,7 @@ import {
 
 const INITIAL_PANE_ID = "pane-1";
 const DEFAULT_PAGE_SIZE = 100;
+const OUTLINE_PAGE_WINDOW_LIMIT = 4;
 
 export type { InspectorWorkspaceAction } from "./workspaceActions";
 
@@ -238,6 +240,7 @@ export function inspectorWorkspaceReducer(
         return {
           ...session,
           pendingMetadata: null,
+          pendingOutlinePage: null,
           error: null,
           errorCategory: null,
           metadata: {
@@ -249,6 +252,7 @@ export function inspectorWorkspaceReducer(
             rowGroupTotal: action.page.total,
             columnChunks: {},
             pages: {},
+            outlinePages: {},
           },
         };
       });
@@ -509,6 +513,70 @@ export function inspectorWorkspaceReducer(
             : session.errorCategory,
         };
       });
+    case "metadata/outline-pages-started":
+      if (
+        state.sessions[action.sessionId]?.metadata.parquetSubjectKey
+          !== action.subjectKey
+      ) return state;
+      return startOutlinePageRequest(state, action.sessionId, {
+        requestId: action.requestId,
+        subjectKey: action.subjectKey,
+        rowGroup: action.rowGroup,
+        column: action.column,
+        offset: action.offset,
+        limit: action.limit,
+      });
+    case "metadata/outline-pages-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.metadata.parquetSubjectKey !== action.subjectKey
+          || !outlinePageRequestMatches(session.pendingOutlinePage, {
+            requestId: action.requestId,
+            subjectKey: action.subjectKey,
+            rowGroup: action.page.rowGroup,
+            column: action.page.column,
+            offset: action.page.offset,
+            limit: action.page.limit,
+          })
+        ) return session;
+        const key = parquetPageCollectionKey(
+          action.page.rowGroup,
+          action.page.column,
+        );
+        return {
+          ...session,
+          pendingOutlinePage: null,
+          error: null,
+          errorCategory: null,
+          metadata: {
+            ...session.metadata,
+            outlinePages: retainOutlinePageWindow(
+              session.metadata.outlinePages,
+              key,
+              action.page,
+            ),
+          },
+        };
+      });
+    case "metadata/outline-pages-failed":
+      return updateSession(state, action.sessionId, (session) => (
+        session.metadata.parquetSubjectKey === action.subjectKey
+        && outlinePageRequestMatches(session.pendingOutlinePage, {
+          requestId: action.requestId,
+          subjectKey: action.subjectKey,
+          rowGroup: action.rowGroup,
+          column: action.column,
+          offset: action.offset,
+          limit: action.limit,
+        })
+          ? {
+              ...session,
+              pendingOutlinePage: null,
+              error: action.error,
+              errorCategory: "metadata",
+            }
+          : session
+      ));
     case "preview/started":
       if (
         state.tabs[action.tabId]?.sessionId !== action.sessionId
@@ -725,6 +793,7 @@ function openSession(
       ?? defaultQueryForOverview(action.session.overview),
     latestRun,
     pendingMetadata: null,
+    pendingOutlinePage: null,
     closeRequest: null,
     error: null,
     errorCategory: null,
@@ -886,16 +955,24 @@ function navigateWorkspaceTab(
     route,
     preview: previousScope === nextScope ? fileTab.preview : null,
   });
-  const pending = session.pendingMetadata;
-  return pending?.kind === "pages"
-      && inspectionRouteKey(pending.route) !== inspectionRouteKey(route)
-    ? updateSession(navigated, session.id, (current) => ({
-        ...current,
-        pendingMetadata: current.pendingMetadata?.kind === "pages"
-          ? null
-          : current.pendingMetadata,
-      }))
-    : navigated;
+  const cancelRoutePages = session.pendingMetadata?.kind === "pages"
+    && inspectionRouteKey(session.pendingMetadata.route) !== inspectionRouteKey(route);
+  const nextSubjectKey = session.overview.targetKind === "parquetFile"
+    ? "session"
+    : addressedParquetSubjectKey(route);
+  const changeOutlineSubject = nextSubjectKey !== null
+    && session.metadata.parquetSubjectKey !== nextSubjectKey;
+  if (!cancelRoutePages && !changeOutlineSubject) return navigated;
+  return updateSession(navigated, session.id, (current) => ({
+    ...current,
+    pendingMetadata: cancelRoutePages && current.pendingMetadata?.kind === "pages"
+      ? null
+      : current.pendingMetadata,
+    pendingOutlinePage: changeOutlineSubject ? null : current.pendingOutlinePage,
+    metadata: changeOutlineSubject
+      ? { ...current.metadata, outlinePages: {} }
+      : current.metadata,
+  }));
 }
 
 function createRunTab(
@@ -1284,6 +1361,12 @@ function cloneMetadata(
         { ...page, items: page.items.map((item) => ({ ...item })), warnings: [...page.warnings] },
       ]),
     ),
+    outlinePages: Object.fromEntries(
+      Object.entries(metadata.outlinePages ?? {}).map(([key, page]) => [
+        key,
+        { ...page, items: page.items.map((item) => ({ ...item })), warnings: [...page.warnings] },
+      ]),
+    ),
   };
 }
 
@@ -1296,6 +1379,7 @@ function emptyMetadata(): InspectionSessionMetadataState {
     rowGroupTotal: 0,
     columnChunks: {},
     pages: {},
+    outlinePages: {},
     manifests: null,
     manifestEntries: {},
   };
@@ -1359,6 +1443,7 @@ function startSessionClose(
   return updateSession(withoutPreview, action.sessionId, (current) => ({
     ...current,
     pendingMetadata: null,
+    pendingOutlinePage: null,
     closeRequest: { requestId: action.requestId, tabId: action.tabId },
     error: null,
     errorCategory: null,
@@ -1407,6 +1492,58 @@ function sameMetadataTarget(
         && left.offset === right.offset
         && left.limit === right.limit;
   }
+}
+
+function retainOutlinePageWindow(
+  current: InspectionSessionMetadataState["outlinePages"],
+  key: string,
+  page: InspectionSessionMetadataState["outlinePages"][string],
+): InspectionSessionMetadataState["outlinePages"] {
+  const entries = Object.entries(current).filter(([candidate]) => candidate !== key);
+  return Object.fromEntries([
+    ...entries,
+    [key, page] as const,
+  ].slice(-OUTLINE_PAGE_WINDOW_LIMIT));
+}
+
+function startOutlinePageRequest(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+  request: InspectionOutlinePageRequest,
+): InspectorWorkspaceState {
+  const session = state.sessions[sessionId];
+  if (
+    !session
+    || session.closeRequest !== null
+    || state.runningSessionId === sessionId
+    || outlinePageRequestHasTarget(session.pendingOutlinePage, request)
+  ) return state;
+  return updateSession(state, sessionId, (current) => ({
+    ...current,
+    pendingOutlinePage: request,
+    error: null,
+    errorCategory: null,
+  }));
+}
+
+function outlinePageRequestMatches(
+  current: InspectionOutlinePageRequest | null,
+  terminal: InspectionOutlinePageRequest,
+): boolean {
+  return current?.requestId === terminal.requestId
+    && outlinePageRequestHasTarget(current, terminal);
+}
+
+function outlinePageRequestHasTarget(
+  left: InspectionOutlinePageRequest | null,
+  right: InspectionOutlinePageRequest,
+): boolean {
+  return left !== null
+    && left.subjectKey === right.subjectKey
+    && left.rowGroup === right.rowGroup
+    && left.column === right.column
+    && left.offset === right.offset
+    && left.limit === right.limit;
 }
 
 type PreviewRequestAction = Extract<

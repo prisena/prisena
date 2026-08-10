@@ -233,6 +233,34 @@ export type InspectorWorkspaceAction =
       error: string;
     }
   | {
+      type: "metadata/outline-pages-started";
+      sessionId: string;
+      requestId: string;
+      subjectKey: string;
+      rowGroup: number;
+      column: number;
+      offset: number;
+      limit: number;
+    }
+  | {
+      type: "metadata/outline-pages-loaded";
+      sessionId: string;
+      requestId: string;
+      subjectKey: string;
+      page: ParquetPagePage;
+    }
+  | {
+      type: "metadata/outline-pages-failed";
+      sessionId: string;
+      requestId: string;
+      subjectKey: string;
+      rowGroup: number;
+      column: number;
+      offset: number;
+      limit: number;
+      error: string;
+    }
+  | {
       type: "preview/started";
       sessionId: string;
       tabId: string;

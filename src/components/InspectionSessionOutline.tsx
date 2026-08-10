@@ -201,6 +201,14 @@ export function loadInspectionOutlineRow(
 ): void | Promise<void> {
   const load: InspectionOutlineLoad | undefined = row.loadOnExpand;
   if (!load) return;
+  if (load.kind === "parquetPages") {
+    return session.actions.loadParquetPagePage(
+      load.rowGroup,
+      load.column,
+      load.offset,
+      "outline",
+    );
+  }
   if (session.actions.targetKind !== "paimonTable") return;
   if (load.kind === "manifests") {
     return session.actions.loadManifestPage(load.offset);
@@ -298,9 +306,9 @@ export function InspectionSessionOutline({
       else next.delete(row.id);
       return { routeKey, ids: next };
     });
-    // Paimon collection disclosure uses caches keyed by its structural owner.
-    // Parquet disclosure never swaps the Editor's single route-local evidence
-    // window; activating a typed address performs that load instead.
+    // Collection disclosure uses bounded caches keyed by its structural owner.
+    // Parquet disclosure loads an Outline-owned page without changing the
+    // Editor Route or replacing its route-local evidence window.
     if (opening) void loadInspectionOutlineRow(session, row, onNavigate);
   };
   const focusRow = (index: number) => {

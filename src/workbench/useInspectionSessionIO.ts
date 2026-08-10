@@ -318,15 +318,24 @@ export function useInspectionSessionIO({
     rowGroup: number,
     column: number,
     offset: number,
+    owner: "route" | "outline" = "route",
   ) => {
-    if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) {
+    const fileReference = addressedFileReference(route);
+    const subjectKey = parquetSubjectKey(fileReference);
+    const routeOwned = owner === "route";
+    if (
+      routeOwned
+        ? !inspectionRouteIsOpen(workspaceRef.current, sessionId, route)
+        : getSessionState(workspaceRef.current, sessionId)?.metadata.parquetSubjectKey
+            !== subjectKey
+    ) {
       return Promise.resolve();
     }
     const key = metadataRequestKey(
-      "pages",
+      routeOwned ? "pages" : "outlinePages",
       sessionId,
-      addressedFileReference(route),
-      inspectionRouteKey(route),
+      subjectKey,
+      routeOwned ? inspectionRouteKey(route) : undefined,
       rowGroup,
       column,
       offset,
@@ -334,32 +343,57 @@ export function useInspectionSessionIO({
     );
     const routeKey = inspectionRouteKey(route);
     return metadataRequestsRef.current.run(
-      sessionId,
+      routeOwned ? sessionId : `${sessionId}:outline`,
       key,
       () => {
-        const pending = getSessionState(workspaceRef.current, sessionId)
-          ?.pendingMetadata;
-        return pending?.kind === "pages"
-          && inspectionRouteKey(pending.route) === routeKey
+        const session = getSessionState(workspaceRef.current, sessionId);
+        if (routeOwned) {
+          const pending = session?.pendingMetadata;
+          return pending?.kind === "pages"
+            && inspectionRouteKey(pending.route) === routeKey
+            && pending.rowGroup === rowGroup
+            && pending.column === column
+            && pending.offset === offset
+            && pending.limit === PARQUET_PAGE_SIZE;
+        }
+        const pending = session?.pendingOutlinePage;
+        return pending?.subjectKey === subjectKey
           && pending.rowGroup === rowGroup
           && pending.column === column
           && pending.offset === offset
           && pending.limit === PARQUET_PAGE_SIZE;
       },
       async () => {
-        if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
+        if (
+          routeOwned
+            ? !inspectionRouteIsOpen(workspaceRef.current, sessionId, route)
+            : getSessionState(workspaceRef.current, sessionId)?.metadata.parquetSubjectKey
+                !== subjectKey
+        ) return;
         metadataRequestSequenceRef.current += 1;
         const requestId = `metadata-${metadataRequestSequenceRef.current}`;
-        if (!dispatch({
-          type: "metadata/pages-started",
-          sessionId,
-          route,
-          requestId,
-          rowGroup,
-          column,
-          offset,
-          limit: PARQUET_PAGE_SIZE,
-        })) return;
+        const started = routeOwned
+          ? dispatch({
+              type: "metadata/pages-started",
+              sessionId,
+              route,
+              requestId,
+              rowGroup,
+              column,
+              offset,
+              limit: PARQUET_PAGE_SIZE,
+            })
+          : dispatch({
+              type: "metadata/outline-pages-started",
+              sessionId,
+              requestId,
+              subjectKey,
+              rowGroup,
+              column,
+              offset,
+              limit: PARQUET_PAGE_SIZE,
+            });
+        if (!started) return;
         try {
           const page = await inspectorApi.getParquetPages(
             sessionId,
@@ -367,27 +401,51 @@ export function useInspectionSessionIO({
             column,
             offset,
             PARQUET_PAGE_SIZE,
-            addressedFileReference(route),
+            fileReference,
           );
-          dispatch({
-            type: "metadata/pages-loaded",
-            sessionId,
-            requestId,
-            route,
-            page,
-          });
+          if (routeOwned) {
+            dispatch({
+              type: "metadata/pages-loaded",
+              sessionId,
+              requestId,
+              route,
+              page,
+            });
+          } else {
+            dispatch({
+              type: "metadata/outline-pages-loaded",
+              sessionId,
+              requestId,
+              subjectKey,
+              page,
+            });
+          }
         } catch (error) {
-          dispatch({
-            type: "metadata/pages-failed",
-            sessionId,
-            requestId,
-            route,
-            rowGroup,
-            column,
-            offset,
-            limit: PARQUET_PAGE_SIZE,
-            error: errorMessage(error),
-          });
+          if (routeOwned) {
+            dispatch({
+              type: "metadata/pages-failed",
+              sessionId,
+              requestId,
+              route,
+              rowGroup,
+              column,
+              offset,
+              limit: PARQUET_PAGE_SIZE,
+              error: errorMessage(error),
+            });
+          } else {
+            dispatch({
+              type: "metadata/outline-pages-failed",
+              sessionId,
+              requestId,
+              subjectKey,
+              rowGroup,
+              column,
+              offset,
+              limit: PARQUET_PAGE_SIZE,
+              error: errorMessage(error),
+            });
+          }
         }
       },
     );

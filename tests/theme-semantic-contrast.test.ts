@@ -44,6 +44,22 @@ describe("semantic theme contrast", () => {
     ]);
   });
 
+  test("routes static SQL highlighting through the semantic SQL palette", () => {
+    for (const role of [
+      "keyword",
+      "identifier",
+      "string",
+      "number",
+      "comment",
+      "operator",
+      "punctuation",
+    ]) {
+      expect(css).toContain(
+        `.sql-token--${role} { color: var(--sql-syntax-${role})`,
+      );
+    }
+  });
+
   test("keeps small storage tags readable on table and inspector surfaces", () => {
     for (const tokens of [darkTokens, lightTokens]) {
       for (const name of storageTokenNames) {

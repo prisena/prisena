@@ -29,6 +29,12 @@ const ROW_GROUP_DIRECT_CHILD_LIMIT = 100;
 const RANGE_SIZE = 100;
 
 export type InspectionOutlineLoad =
+  | {
+      readonly kind: "parquetPages";
+      readonly rowGroup: number;
+      readonly column: number;
+      readonly offset: number;
+    }
   | { readonly kind: "manifests"; readonly offset: number }
   | {
       readonly kind: "manifestEntries";
@@ -115,6 +121,7 @@ export function projectInspectionOutline(
   const projection = standaloneParquetProjection(
     session.data,
     session.ui.busy === "pages",
+    session.outline,
   );
   const fileRoute: InspectionRoute = {
     root: "file",
@@ -590,6 +597,7 @@ function appendPaimonDataFile(
       nested,
       dataFile,
       session.ui.busy === "pages",
+      session.outline,
       labels,
       depth + 1,
       expandedIds,
@@ -603,6 +611,7 @@ function appendNestedParquet(
   levels: ParquetLevels,
   dataFile: Extract<PaimonTableRoute, { page: "data-file" }>,
   pagesLoading: boolean,
+  outline: InspectionSessionBinding["outline"],
   labels: InspectionNavigationLabels,
   depth: number,
   expandedIds: ReadonlySet<string>,
@@ -613,6 +622,7 @@ function appendNestedParquet(
     levels,
     dataFile,
     pagesLoading,
+    outline,
   );
   const id = nestedRowGroupsId(dataFile.manifest, dataFile.entry);
   const route = projection.buildRoute({ page: "row-groups" });
@@ -860,6 +870,7 @@ function appendSchemaCollection(
 
 interface ParquetAddressProjection {
   readonly levels: ParquetLevels;
+  readonly outline: InspectionSessionBinding["outline"];
   readonly idPrefix: "" | "nested-";
   readonly idContext: readonly (string | number)[];
   readonly fallbackColumnTotal: number;
@@ -870,9 +881,11 @@ interface ParquetAddressProjection {
 function standaloneParquetProjection(
   data: ParquetInspectorData,
   pagesLoading = false,
+  outline?: InspectionSessionBinding["outline"],
 ): ParquetAddressProjection {
   return {
     levels: data,
+    outline,
     idPrefix: "",
     idContext: [],
     fallbackColumnTotal: data.overview?.leafColumnCount ?? 0,
@@ -885,10 +898,12 @@ function nestedParquetProjection(
   levels: ParquetLevels,
   dataFile: Extract<PaimonTableRoute, { page: "data-file" }>,
   pagesLoading = false,
+  outline?: InspectionSessionBinding["outline"],
 ): ParquetAddressProjection {
   const base = { ...dataFile, within: null };
   return {
     levels,
+    outline,
     idPrefix: "nested-",
     idContext: [dataFile.manifest, dataFile.entry],
     fallbackColumnTotal: 0,
@@ -1051,12 +1066,35 @@ function appendColumn(
   const columnKey = inspectionRouteKey(route);
   const isAddressedColumn = currentKey === columnKey
     || currentKey.startsWith(`${columnKey}/pages/`);
-  const page = isAddressedColumn
-    ? projection.levels.pages[parquetPageCollectionKey(rowGroup, ordinal)]
+  const pageKey = parquetPageCollectionKey(rowGroup, ordinal);
+  const routePage = isAddressedColumn
+    ? projection.levels.pages[pageKey]
     : undefined;
-  const expandable = isAddressedColumn
-    && (page !== undefined || projection.pagesLoading);
-  const expanded = expandable && expandedIds.has(id);
+  const page = routePage ?? projection.outline?.pages[pageKey];
+  const routeLoading = isAddressedColumn && projection.pagesLoading;
+  const outlinePending = projection.outline?.pendingPage;
+  const outlineLoading = Boolean(
+    outlinePending?.rowGroup === rowGroup
+      && outlinePending.column === ordinal,
+  );
+  // Every physical Column address can disclose Pages. A retained bounded page
+  // or the exact in-flight request keeps it visibly open; if the cache evicts
+  // the page, the row falls back to collapsed and can be loaded again.
+  const expandable = page?.total !== 0;
+  const expanded = expandable
+    && expandedIds.has(id)
+    && (page !== undefined || routeLoading || outlineLoading);
+  const loadOnExpand = expandable
+    && page === undefined
+    && !routeLoading
+    && !outlineLoading
+    ? {
+        kind: "parquetPages" as const,
+        rowGroup,
+        column: ordinal,
+        offset: 0,
+      }
+    : undefined;
   rows.push({
     id,
     label: column?.path ?? labels.columnChunk(ordinal),
@@ -1065,6 +1103,7 @@ function appendColumn(
     current: inspectionRouteKey(route) === currentKey,
     expandable,
     expanded,
+    loadOnExpand,
   });
   if (!expanded) return;
   if (!page) {
@@ -1202,7 +1241,9 @@ function appendPages(
   projection: ParquetAddressProjection,
   currentKey: string,
 ) {
-  const page = projection.levels.pages[parquetPageCollectionKey(rowGroup, column)];
+  const pageKey = parquetPageCollectionKey(rowGroup, column);
+  const page = projection.levels.pages[pageKey]
+    ?? projection.outline?.pages[pageKey];
   for (let ordinal = start; ordinal < end; ordinal += 1) {
     const evidence = page?.items.find((item) => item.ordinal === ordinal);
     const route = projection.buildRoute({

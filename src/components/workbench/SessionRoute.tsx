@@ -64,6 +64,7 @@ import {
   WorkbenchIcon,
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
+import { WorkbenchLoadingState } from "./WorkbenchLoadingState";
 import {
   useWorkbenchActions,
   useWorkbenchPane,
@@ -188,6 +189,28 @@ function SessionRouteView({
   const tableKey = `${sessionReference.sessionId}:${inspectionRouteKey(route)}:table`;
   const tableScroll = scrollMemory.read(tableKey);
   const rememberTableScroll = (value: number) => scrollMemory.write(tableKey, value);
+  const structureLoadingMessage = route.root !== "file"
+    ? null
+    : ui.busy === "row-groups"
+      ? t("route.readingRowGroups")
+      : ui.busy === "columns"
+        ? t("route.readingColumnChunks")
+        : ui.busy === "pages"
+          ? t("route.readingPages")
+          : ui.busy === "manifests"
+            ? t("route.readingManifests")
+            : ui.busy === "opening"
+              ? t("workspace.openingMessage")
+              : null;
+  if (structureLoadingMessage !== null) {
+    return (
+      <WorkbenchLoadingState
+        className="is-structure"
+        title={t("route.loadingTitle")}
+        message={structureLoadingMessage}
+      />
+    );
+  }
   if (route.root === "query") {
     return (
       <QueryEditor

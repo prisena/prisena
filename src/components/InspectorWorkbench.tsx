@@ -22,6 +22,7 @@ import {
 } from "../workbench/inspectionRoute";
 import {
   createWorkbenchLayout,
+  createWelcomeWorkbenchLayout,
   projectWorkbenchLayout,
   transitionWorkbenchLayout,
   type WorkbenchLayoutProjection,
@@ -73,6 +74,7 @@ import { SharedTabOutline } from "./workbench/SharedTabOutline";
 import { ActiveEvidenceView } from "./workbench/ActiveEvidenceView";
 import { ActiveResultsView } from "./workbench/ActiveResultsView";
 import { WorkbenchDockHost } from "./workbench/WorkbenchDockHost";
+import { WorkbenchLoadingState } from "./workbench/WorkbenchLoadingState";
 import { PlanInspectorProjectionProvider } from "./plan/PlanInspectorProjectionContext";
 
 const DEFAULT_WORKBENCH_VIEWPORT = { width: 1440, height: 920 };
@@ -175,10 +177,12 @@ function InspectorWorkbenchLayout({
   >(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const workbenchRef = useRef<HTMLDivElement>(null);
+  const startsOnWelcome = workspaceRoot === null
+    && [...paneMap.values()].every((pane) => pane.tabs.length === 0);
   const [dockLayout, dispatchDockLayout] = useReducer(
     workbenchLayoutReducer,
-    undefined,
-    createWorkbenchLayout,
+    startsOnWelcome,
+    createInitialWorkbenchLayout,
   );
   const [workbenchViewport, setWorkbenchViewport] = useState(
     DEFAULT_WORKBENCH_VIEWPORT,
@@ -208,6 +212,14 @@ function InspectorWorkbenchLayout({
   const applyDockTransition = useCallback((transition: WorkbenchLayoutTransition) => {
     dispatchDockLayout(transition);
   }, []);
+  const currentRootId = workspaceRoot?.rootId ?? null;
+  const previousRootId = useRef(currentRootId);
+  useEffect(() => {
+    const previous = previousRootId.current;
+    previousRootId.current = currentRootId;
+    if (currentRootId === null || currentRootId === previous) return;
+    applyDockTransition({ type: "view.reveal", view: "workspaceExplorer" });
+  }, [applyDockTransition, currentRootId]);
   const activeDockViews = useMemo(
     () => visibleWorkbenchViews(dockLayout, dockProjection),
     [dockLayout, dockProjection],
@@ -376,6 +388,8 @@ function InspectorWorkbenchLayout({
             <ActivityBar
               explorerActive={explorerVisible}
               onToggleExplorer={toggleExplorer}
+              openFolderDisabled={sourceOpenBlocked}
+              onOpenFolder={() => void workspaceActions.pickWorkspaceRoot()}
             />
           )}
           renderView={(view) => {
@@ -559,7 +573,7 @@ const WorkspacePane = memo(function WorkspacePane() {
       {({ ref, dropTarget: tabDropTarget }) => (
         <section
           ref={ref}
-          className={`workspace-column ${session ? inspectionLevelClass(session.route) : ""} ${active ? "is-active" : ""} ${tabDropTarget ? "is-tab-drop-target" : ""}`}
+          className={`workspace-column ${session ? inspectionLevelClass(session.route) : "is-welcome"} ${active ? "is-active" : ""} ${tabDropTarget ? "is-tab-drop-target" : ""}`}
           role="region"
           aria-label={t("workspace.columnAria", { column: paneIndex + 1 })}
           data-pane-id={pane.id}
@@ -596,7 +610,7 @@ const WorkspacePane = memo(function WorkspacePane() {
               ))}
             </div>
           )}
-          <DocumentTabDropTarget
+          {session && <DocumentTabDropTarget
             label={t("workspace.dropTabInColumn", { column: paneIndex + 1 })}
             active={workspaceEntryDrag.dropTarget === targetKey}
             onActiveChange={(next) => (
@@ -614,7 +628,7 @@ const WorkspacePane = memo(function WorkspacePane() {
             <PaneNavigation
               onNavigate={navigateFromNavigation}
             />
-          </DocumentTabDropTarget>
+          </DocumentTabDropTarget>}
           {workspaceEntryDrag.entry && (
         <div className="workspace-entry-pane-drop-layer" aria-hidden="true">
           <DocumentTabDropTarget
@@ -640,7 +654,13 @@ const WorkspacePane = memo(function WorkspacePane() {
           </DocumentTabDropTarget>
         </div>
       )}
-          {session ? (
+          {opening && active ? (
+        <WorkbenchLoadingState
+          className="is-opening-local"
+          title={t("workspace.openingTitle")}
+          message={t("workspace.openingMessage")}
+        />
+      ) : session ? (
         <div
           className={`inspection-session-surface ${inspectionLevelClass(session.route)}`}
           id={inspectionPanelId(session.tab.tabId)}
@@ -653,7 +673,7 @@ const WorkspacePane = memo(function WorkspacePane() {
         </div>
       ) : (
         <EmptyColumn
-          busy={opening || runningSessionId !== null}
+          busy={runningSessionId !== null}
           onOpen={() => void workspaceActions.openFile()}
           onOpenPaimonTable={() => void workspaceActions.openPaimonTable()}
           onOpenWorkspaceRoot={() => void workspaceActions.pickWorkspaceRoot()}
@@ -678,6 +698,14 @@ function workbenchLayoutReducer(
 ): WorkbenchLayoutState {
   const outcome = transitionWorkbenchLayout(state, transition);
   return outcome.ok ? outcome.state : state;
+}
+
+function createInitialWorkbenchLayout(
+  startsOnWelcome: boolean,
+): WorkbenchLayoutState {
+  return startsOnWelcome
+    ? createWelcomeWorkbenchLayout()
+    : createWorkbenchLayout();
 }
 
 function projectWorkbenchLayoutOrMinimum(
@@ -766,25 +794,50 @@ function EmptyColumn({
   const { t } = useI18n();
   return (
     <div className="workspace-empty-column">
-      <span className="document-icon" aria-hidden="true"><WorkbenchIcon name="parquet" /></span>
-      <h1>{t("workspace.emptyTitle")}</h1>
-      <p>{t("workspace.emptyMessage")}</p>
-      <div className="workspace-empty-column__actions">
-        <OpenSourceMenu
-          busy={busy}
-          triggerLabel="workspace.openFile"
-          onOpen={onOpen}
-          onOpenPaimonTable={onOpenPaimonTable}
-        />
-        <button
-          className="ghost-button workspace-open-folder-button"
-          type="button"
-          disabled={busy}
-          onClick={onOpenWorkspaceRoot}
-        >
-          <WorkbenchIcon name="folderOpen" /> {t("workspace.openFolder")}
-        </button>
+      <div className="workspace-welcome__hero">
+        <span className="workspace-welcome__mark" aria-hidden="true">
+          <WorkbenchIcon name="parquet" />
+        </span>
+        <div>
+          <span className="eyebrow">{t("workspace.welcomeKicker")}</span>
+          <h1>{t("workspace.welcomeTitle")}</h1>
+          <p>{t("workspace.welcomeMessage")}</p>
+        </div>
       </div>
+      <section className="workspace-welcome__start" aria-label={t("workspace.welcomeStart")}>
+        <h2>{t("workspace.welcomeStart")}</h2>
+        <div className="workspace-empty-column__actions">
+          <article className="workspace-welcome__action-card">
+            <span aria-hidden="true"><WorkbenchIcon name="parquet" /></span>
+            <div>
+              <strong>{t("workspace.welcomeTargetTitle")}</strong>
+              <small>{t("workspace.welcomeTargetHelp")}</small>
+            </div>
+            <OpenSourceMenu
+              busy={busy}
+              triggerLabel="workspace.openFile"
+              onOpen={onOpen}
+              onOpenPaimonTable={onOpenPaimonTable}
+            />
+          </article>
+          <article className="workspace-welcome__action-card">
+            <span aria-hidden="true"><WorkbenchIcon name="folderOpen" /></span>
+            <div>
+              <strong>{t("workspace.welcomeFolderTitle")}</strong>
+              <small>{t("workspace.welcomeFolderHelp")}</small>
+            </div>
+            <button
+              className="ghost-button workspace-open-folder-button"
+              type="button"
+              disabled={busy}
+              onClick={onOpenWorkspaceRoot}
+            >
+              <WorkbenchIcon name="folderOpen" /> {t("workspace.openFolder")}
+            </button>
+          </article>
+        </div>
+      </section>
+      <p className="workspace-welcome__footnote">{t("workspace.welcomeFootnote")}</p>
     </div>
   );
 }

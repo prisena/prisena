@@ -5,6 +5,7 @@ import type {
   ParquetPreviewScope,
   ParquetPreviewSemantics,
 } from "../../types";
+import { SqlHighlightedCode } from "../SqlEditor";
 import { Tag } from "../primitives/Tag";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import type { ActiveResultsContext } from "./activeResultsContext";
@@ -112,13 +113,14 @@ function ContextRail({
       {sql && (
         <div className="active-results-view__sql">
           <span>{sql.label}</span>
-          <pre
+          <SqlHighlightedCode
             className="active-results-view__sql-scroll"
+            value={sql.text}
             role="region"
             aria-label={sql.label}
             tabIndex={0}
             onKeyDown={scrollEvidenceRegion}
-          ><code>{sql.text}</code></pre>
+          />
         </div>
       )}
       {controls && (

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   WORKBENCH_REGION_SIZE_BOUNDS,
   createWorkbenchLayout,
+  createWelcomeWorkbenchLayout,
   projectWorkbenchLayout,
   transitionWorkbenchLayout,
   workbenchRegionSizeBounds,
@@ -44,6 +45,83 @@ describe("Workbench Layout", () => {
       panelPosition: "bottom",
       panelCrossSize: 320,
       panelMaximized: false,
+    });
+  });
+
+  test("creates a closed Welcome preset without rewriting Reset placement", () => {
+    const reset = createWorkbenchLayout();
+    const welcome = createWelcomeWorkbenchLayout();
+
+    expect(welcome).toEqual({
+      ...reset,
+      regions: {
+        primarySidebar: { ...reset.regions.primarySidebar, visible: false },
+        secondarySidebar: { ...reset.regions.secondarySidebar, visible: false },
+        bottomPanel: { ...reset.regions.bottomPanel, visible: false },
+      },
+    });
+    expect(reset.regions.primarySidebar.visible).toBe(true);
+    expect(reset.regions.secondarySidebar.visible).toBe(true);
+    expect(reset.regions.bottomPanel.visible).toBe(true);
+    expect(projectWorkbenchLayout(welcome, { width: 1440, height: 920 }))
+      .toMatchObject({
+        ok: true,
+        projection: {
+          editor: { width: 1386, height: 861 },
+          responsiveSuppression: [],
+          regions: {
+            primarySidebar: {
+              requestedVisible: false,
+              visible: false,
+              suppressed: false,
+              requestedSize: 280,
+              effectiveSize: 0,
+            },
+            secondarySidebar: {
+              requestedVisible: false,
+              visible: false,
+              suppressed: false,
+              requestedSize: 360,
+              effectiveSize: 0,
+            },
+            bottomPanel: {
+              requestedVisible: false,
+              visible: false,
+              suppressed: false,
+              requestedSize: 220,
+              effectiveSize: 0,
+            },
+          },
+        },
+      });
+  });
+
+  test("reveals from Welcome locally while Reset restores every default Region", () => {
+    const welcome = createWelcomeWorkbenchLayout();
+    const revealed = transitionWorkbenchLayout(welcome, {
+      type: "view.reveal",
+      view: "workspaceExplorer",
+    });
+
+    expect(revealed).toMatchObject({
+      ok: true,
+      state: {
+        collapsedViews: [],
+        regions: {
+          primarySidebar: {
+            views: ["workspaceExplorer"],
+            activeViewId: "workspaceExplorer",
+            visible: true,
+            requestedSize: 280,
+          },
+          secondarySidebar: { visible: false },
+          bottomPanel: { visible: false },
+        },
+      },
+    });
+    expect(transitionWorkbenchLayout(welcome, { type: "reset" })).toEqual({
+      ok: true,
+      state: createWorkbenchLayout(),
     });
   });
 

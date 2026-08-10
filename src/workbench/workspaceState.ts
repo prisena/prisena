@@ -36,6 +36,8 @@ export interface InspectionSessionMetadataState {
   columnChunks: Record<number, ColumnChunkPage>;
   /** Retains only the currently reachable bounded physical Page window. */
   pages: Record<string, ParquetPagePage>;
+  /** Small bounded cache populated only by explicit Outline disclosure. */
+  outlinePages: Record<string, ParquetPagePage>;
   /**
    * Manifests of a Paimon Session's bound snapshot, and the entries of the
    * manifests it has opened. The Parquet windows above serve double duty as the
@@ -45,11 +47,22 @@ export interface InspectionSessionMetadataState {
   manifestEntries: Record<string, PaimonManifestEntryPage>;
 }
 
+/** One non-navigating physical Page inventory request owned by Outline. */
+export interface InspectionOutlinePageRequest {
+  requestId: string;
+  subjectKey: string;
+  rowGroup: number;
+  column: number;
+  offset: number;
+  limit: number;
+}
+
 export type InspectionSessionBusy =
   | "row-groups"
   | "columns"
   | "pages"
   | "manifests"
+  | "outline-pages"
   | "preview"
   | "query"
   | null;
@@ -99,8 +112,10 @@ export interface InspectionSessionState {
   metadata: InspectionSessionMetadataState;
   queryDraft: string;
   latestRun: QueryResult | null;
-  /** Sole admission and completion authority for Session metadata effects. */
+  /** Admission and completion authority for route-owned metadata effects. */
   pendingMetadata: InspectionMetadataRequest | null;
+  /** Independent from route-owned metadata so disclosure cannot swallow navigation. */
+  pendingOutlinePage: InspectionOutlinePageRequest | null;
   /** Retains the final Tab until the matching native close succeeds. */
   closeRequest: { requestId: string; tabId: string } | null;
   error: string | null;

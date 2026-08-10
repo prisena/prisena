@@ -238,10 +238,22 @@ export function App() {
     selectColumn(column: ColumnChunk) {
       selectColumn(tabId, column);
     },
-    loadParquetPagePage(rowGroup: number, column: number, offset: number) {
+    loadParquetPagePage(
+      rowGroup: number,
+      column: number,
+      offset: number,
+      owner: "route" | "outline" = "route",
+    ) {
       const route = routeOf();
       return route
-        ? loadParquetPagePage(sessionId, route, rowGroup, column, offset)
+        ? loadParquetPagePage(
+            sessionId,
+            route,
+            rowGroup,
+            column,
+            offset,
+            owner,
+          )
         : Promise.resolve();
     },
     selectParquetPage(page: ParquetPage) {

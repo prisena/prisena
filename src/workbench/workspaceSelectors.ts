@@ -20,12 +20,14 @@ import {
   addressedFileReference,
   addressedParquetPage,
   addressedParquetSubjectKey,
+  inspectionRouteKey,
   paimonRoutePage,
 } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
 import {
   createEmptyWorkspaceEntryCollection,
   workspaceCollectionKey,
+  type InspectionMetadataRequest,
   type InspectionSessionState,
   type InspectionSessionBusy,
   type InspectionTabState,
@@ -39,6 +41,7 @@ export interface ProjectedInspectionSession {
   tab: InspectionTabBinding;
   route: InspectionRoute;
   data: InspectorData;
+  outline?: InspectionSessionBinding["outline"];
   latestRun: InspectionSessionBinding["latestRun"];
   ui: InspectorUiState;
 }
@@ -216,6 +219,23 @@ export function projectSessionState(
   const selectedColumn = selectedColumnFromRoute(session, tab.route);
   const preview = tab.kind === "file" ? tab.preview : null;
   const query = tab.kind === "run" ? tab.run : null;
+  const outlineSubjectKey = session.overview.targetKind === "parquetFile"
+    ? "session"
+    : addressedParquetSubjectKey(tab.route);
+  const pendingOutlinePage = session.pendingOutlinePage;
+  const outline = outlineSubjectKey !== null
+    && session.metadata.parquetSubjectKey === outlineSubjectKey
+    ? {
+        pages: session.metadata.outlinePages,
+        pendingPage: pendingOutlinePage?.subjectKey === outlineSubjectKey
+          ? {
+              rowGroup: pendingOutlinePage.rowGroup,
+              column: pendingOutlinePage.column,
+              offset: pendingOutlinePage.offset,
+            }
+          : null,
+      }
+    : undefined;
   const data: InspectorData = session.overview.targetKind === "parquetFile"
     ? {
         targetKind: "parquetFile",
@@ -258,6 +278,7 @@ export function projectSessionState(
     tab: projectInspectionTab(tab, session),
     route: tab.route,
     data,
+    outline,
     latestRun: session.latestRun,
     ui: {
       activeSection: sectionFromRoute(tab.route),
@@ -340,16 +361,105 @@ export function inspectionSessionBusy(
   const tab = state.tabs[tabId];
   if (!tab) return null;
   if (state.runningSessionId === tab.sessionId) return "query";
-  const request = state.sessions[tab.sessionId]?.pendingMetadata;
-  if (request?.kind === "rowGroups") return "row-groups";
-  if (request?.kind === "columnChunks") return "columns";
-  if (request?.kind === "pages") return "pages";
-  // Without these two a manifest window in flight reported no activity at all,
-  // so its own Pager stayed enabled and could fire again mid-request.
-  if (request?.kind === "manifests" || request?.kind === "manifestEntries") {
-    return "manifests";
-  }
+  const session = state.sessions[tab.sessionId];
+  if (!session) return null;
+  const metadataBusy = routeMetadataBusy(session, tab.route);
+  if (metadataBusy !== null) return metadataBusy;
+  // Outline uses an independent request lane. It must disable conflicting
+  // Session actions without replacing the ready Editor Route with a loader.
+  if (session.pendingOutlinePage) return "outline-pages";
   return tab.kind === "file" && tab.preview?.loading ? "preview" : null;
+}
+
+function routeMetadataBusy(
+  session: InspectionSessionState,
+  route: InspectionRoute,
+): InspectionSessionBusy {
+  const request = session.pendingMetadata;
+  if (!request) return null;
+  if (route.root === "run") return null;
+  if (route.root === "query") return metadataRequestBusyKind(request);
+
+  switch (request.kind) {
+    case "rowGroups": {
+      if (addressedParquetSubjectKey(route) !== request.subjectKey) return null;
+      const page = addressedParquetPage(route);
+      if (page === null) {
+        return paimonRoutePage(route.file)?.page === "data-file"
+          ? "row-groups"
+          : null;
+      }
+      if (
+        page.page === "overview"
+        || page.page === "schema"
+        || page.page === "schema-field"
+      ) {
+        const initialWindowMissing = session.metadata.parquetSubjectKey
+            !== request.subjectKey
+          || session.metadata.rowGroups.length === 0;
+        return initialWindowMissing ? "row-groups" : null;
+      }
+      if (page.page === "row-groups") return "row-groups";
+      return ordinalInWindow(page.rowGroup, request.offset, request.limit)
+        ? "row-groups"
+        : null;
+    }
+    case "columnChunks": {
+      if (addressedParquetSubjectKey(route) !== request.subjectKey) return null;
+      const page = addressedParquetPage(route);
+      if (!page) return null;
+      if (page.page === "row-group") {
+        return page.rowGroup === request.rowGroup ? "columns" : null;
+      }
+      if (page.page === "column-chunk" || page.page === "page") {
+        return page.rowGroup === request.rowGroup
+          && ordinalInWindow(page.column, request.offset, request.limit)
+          ? "columns"
+          : null;
+      }
+      return null;
+    }
+    case "pages":
+      return inspectionRouteKey(request.route) === inspectionRouteKey(route)
+        ? "pages"
+        : null;
+    case "manifests": {
+      const page = paimonRoutePage(route.file);
+      if (!page) return null;
+      if (page.page === "overview") {
+        return session.metadata.manifests === null ? "manifests" : null;
+      }
+      return page.page === "manifests"
+        || page.page === "manifest"
+        || page.page === "data-file"
+        ? "manifests"
+        : null;
+    }
+    case "manifestEntries": {
+      const page = paimonRoutePage(route.file);
+      return page
+        && (page.page === "manifest" || page.page === "data-file")
+        && page.manifest === request.manifest
+        ? "manifests"
+        : null;
+    }
+  }
+}
+
+function metadataRequestBusyKind(
+  request: InspectionMetadataRequest,
+): Exclude<InspectionSessionBusy, "outline-pages" | "preview" | "query" | null> {
+  switch (request.kind) {
+    case "rowGroups": return "row-groups";
+    case "columnChunks": return "columns";
+    case "pages": return "pages";
+    case "manifests":
+    case "manifestEntries": return "manifests";
+  }
+}
+
+function ordinalInWindow(ordinal: number, offset: number, limit: number): boolean {
+  return ordinal >= offset && ordinal < offset + limit;
 }
 
 export function sessionHasPendingActivity(
@@ -357,9 +467,11 @@ export function sessionHasPendingActivity(
   sessionId: string,
 ): boolean {
   if (state.runningSessionId === sessionId) return true;
+  const session = state.sessions[sessionId];
   if (
-    state.sessions[sessionId]?.pendingMetadata
-    || state.sessions[sessionId]?.closeRequest
+    session?.pendingMetadata
+    || session?.pendingOutlinePage
+    || session?.closeRequest
   ) return true;
   return Object.values(state.tabs).some(
     (tab) => tab.sessionId === sessionId

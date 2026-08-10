@@ -176,6 +176,23 @@ export function createWorkbenchLayout(): WorkbenchLayoutState {
   };
 }
 
+/**
+ * Startup-only preset for the empty Welcome surface. View assignment and
+ * remembered sizes stay identical to Reset Layout; only the three Regions are
+ * initially closed. Once mounted, normal Tool Dock transitions own visibility.
+ */
+export function createWelcomeWorkbenchLayout(): WorkbenchLayoutState {
+  const reset = createWorkbenchLayout();
+  return {
+    ...reset,
+    regions: {
+      primarySidebar: { ...reset.regions.primarySidebar, visible: false },
+      secondarySidebar: { ...reset.regions.secondarySidebar, visible: false },
+      bottomPanel: { ...reset.regions.bottomPanel, visible: false },
+    },
+  };
+}
+
 export function transitionWorkbenchLayout(
   state: WorkbenchLayoutState,
   transition: WorkbenchLayoutTransition,

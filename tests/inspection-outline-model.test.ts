@@ -961,27 +961,64 @@ describe("Outline disclosure ownership and accessibility", () => {
     expect(navigated).toEqual([]);
   });
 
-  test("a non-addressed Column has no disclosure or fake loading state", async () => {
+  test("loads a non-addressed Column's Pages from disclosure without navigating", async () => {
+    const calls: Array<[number, number, number, "route" | "outline" | undefined]> = [];
+    const base = session();
+    const current: InspectionSessionBinding = {
+      ...base,
+      actions: {
+        targetKind: "parquetFile",
+        loadParquetPagePage: async (rowGroup, column, offset, owner) => {
+          calls.push([rowGroup, column, offset, owner]);
+        },
+      } as InspectionSessionBinding["actions"],
+    };
+    const rows = projectInspectionOutline(
+      current,
+      labels,
+      new Set([
+        "file",
+        "row-groups",
+        "row-group-range:0:99",
+        "row-group:0",
+      ]),
+    );
+    const column = rows.find((row) => row.id === "column:0:0")!;
+    expect(column).toMatchObject({
+      expandable: true,
+      expanded: false,
+      loadOnExpand: {
+        kind: "parquetPages",
+        rowGroup: 0,
+        column: 0,
+        offset: 0,
+      },
+    });
+    const navigated: InspectionRoute[] = [];
+    await loadInspectionOutlineRow(current, column, (route) => navigated.push(route));
+    expect(calls).toEqual([[0, 0, 0, "outline"]]);
+    expect(navigated).toEqual([]);
+  });
+
+  test("projects cached Outline Pages under a non-addressed Column", () => {
     const base = session();
     const pages = makeMockParquetPages(0, 0);
     const withRetainedPages: InspectionSessionBinding = {
       ...base,
-      data: base.data.targetKind === "parquetFile"
-        ? {
-            ...base.data,
-            pages: {
-              [parquetPageCollectionKey(0, 0)]: {
-                rowGroup: 0,
-                column: 0,
-                offset: 0,
-                limit: 100,
-                total: pages.length,
-                items: pages,
-                warnings: [],
-              },
-            },
-          }
-        : base.data,
+      outline: {
+        pages: {
+          [parquetPageCollectionKey(0, 0)]: {
+            rowGroup: 0,
+            column: 0,
+            offset: 0,
+            limit: 100,
+            total: pages.length,
+            items: pages,
+            warnings: [],
+          },
+        },
+        pendingPage: null,
+      },
     };
     const rows = projectInspectionOutline(
       withRetainedPages,
@@ -994,20 +1031,53 @@ describe("Outline disclosure ownership and accessibility", () => {
         "column:0:0",
       ]),
     );
-    const column = rows.find((row) => row.id === "column:0:0")!;
-    expect(column).toMatchObject({
-      expandable: false,
-      expanded: false,
+    expect(rows.find((row) => row.id === "column:0:0")).toMatchObject({
+      expandable: true,
+      expanded: true,
+      loadOnExpand: undefined,
     });
-    expect(column.loadOnExpand).toBeUndefined();
-    expect(rows.some((row) => row.id === "page-loading:0:0")).toBe(false);
-    expect(rows.some((row) => row.id.startsWith("page:0:0:"))).toBe(false);
-    const navigated: InspectionRoute[] = [];
-    await loadInspectionOutlineRow(withRetainedPages, column, (route) => navigated.push(route));
-    expect(navigated).toEqual([]);
+    expect(rows.some((row) => row.id.startsWith("page:0:0:"))).toBe(true);
   });
 
-  test("only an addressed Column with an active Page request shows loading", () => {
+  test("shows Outline loading only beneath the requested Column", () => {
+    const base = session();
+    const loading: InspectionSessionBinding = {
+      ...base,
+      outline: {
+        pages: {},
+        pendingPage: { rowGroup: 0, column: 0, offset: 0 },
+      },
+    };
+    const rows = projectInspectionOutline(
+      loading,
+      labels,
+      new Set([
+        "file",
+        "row-groups",
+        "row-group-range:0:99",
+        "row-group:0",
+        "column:0:0",
+        "column:0:1",
+      ]),
+    );
+    expect(rows.find((row) => row.id === "column:0:0"))
+      .toMatchObject({ expandable: true, expanded: true });
+    expect(rows.find((row) => row.id === "column:0:1"))
+      .toMatchObject({
+        expandable: true,
+        expanded: false,
+        loadOnExpand: {
+          kind: "parquetPages",
+          rowGroup: 0,
+          column: 1,
+          offset: 0,
+        },
+      });
+    expect(rows.some((row) => row.id === "page-loading:0:0")).toBe(true);
+    expect(rows.some((row) => row.id === "page-loading:0:1")).toBe(false);
+  });
+
+  test("keeps an addressed Column expandable after its Route load settles", () => {
     const route: InspectionRoute = {
       root: "file",
       file: {
@@ -1034,7 +1104,16 @@ describe("Outline disclosure ownership and accessibility", () => {
 
     const readyRows = projectInspectionOutline(base, labels, expanded);
     expect(readyRows.find((row) => row.id === "column:0:0"))
-      .toMatchObject({ expandable: false, expanded: false });
+      .toMatchObject({
+        expandable: true,
+        expanded: false,
+        loadOnExpand: {
+          kind: "parquetPages",
+          rowGroup: 0,
+          column: 0,
+          offset: 0,
+        },
+      });
     expect(readyRows.some((row) => row.id === "page-loading:0:0")).toBe(false);
   });
 
