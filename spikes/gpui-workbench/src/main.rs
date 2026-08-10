@@ -13,7 +13,7 @@ use gpui::{
 use gpui_component::{
     ActiveTheme as _, Root, Sizable as _, StyledExt as _, ThemeMode, TitleBar,
     button::{Button, ButtonVariants as _},
-    dock::{DockArea, DockItem, Panel, PanelEvent},
+    dock::{DockArea, DockGeometry, DockItem, Panel, PanelEvent},
     theme::Theme,
 };
 use gpui_component_assets::Assets;
@@ -101,8 +101,12 @@ struct Workbench {
 
 impl Workbench {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let dock_area =
-            cx.new(|cx| DockArea::new(DOCK_ID, Some(DOCK_VERSION), window, cx));
+        // ADR-0030's floating-card grammar: an 8px gutter and 8px radius, so
+        // the Explorer and each editor group read as cards on a backdrop.
+        let dock_area = cx.new(|cx| {
+            DockArea::new(DOCK_ID, Some(DOCK_VERSION), window, cx)
+                .dock_geometry(DockGeometry::card(px(8.), px(8.)))
+        });
         let weak = dock_area.downgrade();
 
         let center = DockItem::tabs(

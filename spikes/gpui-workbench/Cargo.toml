@@ -26,3 +26,14 @@ gpui_tokio = { git = "https://github.com/zed-industries/zed" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# The dock's card geometry (issue #88). ../gpui-component-patched is created
+# by ./setup-patched-dep.sh at the same rev the lockfile pins — it lives beside
+# this workspace, not inside it, so Cargo lets it keep its own workspace root.
+# The reviewable artifact is the diff in patches/.
+[patch."https://github.com/longbridge/gpui-component"]
+gpui-component = { path = "../gpui-component-patched/crates/ui" }
+# Sibling crates from the same source must come from the same checkout, or the
+# assets crate's `links` key resolves twice.
+gpui-component-assets = { path = "../gpui-component-patched/crates/assets" }
+gpui-component-macros = { path = "../gpui-component-patched/crates/macros" }

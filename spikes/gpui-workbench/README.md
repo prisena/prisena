@@ -42,6 +42,32 @@ directory only. The application at the repository root keeps its own Rust
 1.91 pin, and `spikes/` is excluded from the root Cargo workspace, so the
 zed/gpui dependency graph never enters the application's resolution.
 
+## The patched dock
+
+gpui-component's theme covers colour and corner radius, but the dock's
+geometry is fixed: `TabPanel` fills its region with no radius or border, and
+`DockArea` composes regions flush with no gutter. ADR-0030's floating-card
+grammar is therefore not reachable through configuration, and
+[issue #88](https://github.com/prisena/prisena/issues/88) chose to patch the
+pinned dependency rather than fork the layout or rebuild the dock.
+
+The patch adds a `DockGeometry` option next to the `PanelStyle` the dock
+already carries — `gap`, `panel_radius`, `panel_border` — defaulting to the
+existing flush layout so nothing changes for anyone who does not opt in. 92
+lines across three files, deliberately shaped as something upstream could
+take.
+
+Recreate the checkout the `[patch]` points at:
+
+```bash
+./setup-patched-dep.sh
+```
+
+It clones gpui-component at the locked rev beside this workspace (not inside
+it — Cargo would adopt it and break its `workspace.package` inheritance) and
+applies `patches/*.patch`. The checkout is gitignored; the patch is the
+tracked artifact.
+
 ## Dependency pinning
 
 `gpui-component` is pinned by `rev`. `gpui`, `gpui_platform`, and `gpui_tokio`

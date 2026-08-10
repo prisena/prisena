@@ -77,3 +77,6 @@ vite.config.*.timestamp-*
 
 # Local agent/session tooling, not project configuration.
 /.claude/
+
+# Recreated by spikes/gpui-workbench/setup-patched-dep.sh; the patch itself is tracked.
+/spikes/gpui-component-patched/
