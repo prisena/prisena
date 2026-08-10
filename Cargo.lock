@@ -4654,11 +4654,61 @@ dependencies = [
  "chrono",
  "datafusion",
  "futures",
+ "paimon-datafusion",
+ "prisena-model",
+ "prisena-paimon",
+ "prisena-parquet",
+ "prisena-query",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "prisena-model"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "datafusion",
+]
+
+[[package]]
+name = "prisena-paimon"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "datafusion",
  "paimon",
  "paimon-datafusion",
+ "prisena-model",
+ "prisena-parquet",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "prisena-parquet"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "datafusion",
+ "prisena-model",
  "serde",
  "serde_json",
  "thrift",
+ "tokio",
+]
+
+[[package]]
+name = "prisena-query"
+version = "0.1.0"
+dependencies = [
+ "datafusion",
+ "futures",
+ "prisena-model",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

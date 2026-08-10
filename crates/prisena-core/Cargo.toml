@@ -7,15 +7,20 @@ edition = "2024"
 rust-version = "1.91"
 
 [dependencies]
+# The kernel composes the per-concern crates; it owns Sessions, Workspace
+# discovery, and the union across formats, and no evidence logic of its own.
+prisena-model = { path = "../prisena-model" }
+prisena-paimon = { path = "../prisena-paimon" }
+prisena-parquet = { path = "../prisena-parquet" }
+prisena-query = { path = "../prisena-query" }
+# Registering a pinned Paimon table as the read-only `data` table happens where
+# Sessions meet execution, so the kernel keeps this one provider dependency.
+paimon-datafusion = "0.3"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 datafusion = "54.1.0"
-futures = "0.3"
-# ADR-0022 adopts these under a bounded dependency policy. Default features are
-# kept on purpose: paimon-datafusion restores them through feature unification,
-# so declaring anything narrower would be a claim the build cannot honour.
-paimon = "0.3"
-paimon-datafusion = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-thrift = { version = "0.17", default-features = false }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
+
+[dev-dependencies]
+futures = "0.3"

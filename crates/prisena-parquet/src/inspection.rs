@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thrift::protocol::TCompactInputProtocol;
 
-use super::{CommandResult, ParquetSubject, ensure_unchanged, truncate_chars};
+use prisena_model::{CommandResult, ParquetSubject, ensure_unchanged, truncate_chars};
 
 const DEFAULT_PAGE_METADATA_LIMIT: usize = 100;
 const MAX_PAGE_METADATA_LIMIT: usize = 500;

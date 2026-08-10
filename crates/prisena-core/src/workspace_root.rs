@@ -512,7 +512,7 @@ async fn activate_paimon_table(
         .session_sequence
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         + 1;
-    let opened = super::paimon_table::open_paimon_table(table_dir.clone(), session_number).await?;
+    let opened = prisena_paimon::open_paimon_table(table_dir.clone(), session_number).await?;
     ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
     if opened.table_dir() != table_dir {
         return Err(
@@ -571,7 +571,7 @@ fn scan_directory(root_path: &Path, directory_path: &Path) -> CommandResult<Scan
             continue;
         }
         let kind = if file_type.is_dir() {
-            if super::paimon_table::is_paimon_table_directory(&entry.path()) {
+            if prisena_paimon::is_paimon_table_directory(&entry.path()) {
                 WorkspaceEntryKind::PaimonTableCandidate
             } else {
                 WorkspaceEntryKind::Directory

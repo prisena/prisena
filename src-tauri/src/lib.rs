@@ -9,15 +9,14 @@
 use std::path::PathBuf;
 
 use prisena_core::paimon_table::{PaimonManifestEntryPage, PaimonManifestPage};
-use prisena_core::parquet_inspection::{ParquetDataPreview, ParquetPagePage, ParquetPreviewScope};
+use prisena_core::parquet_inspection::{
+    ColumnChunkPage, ParquetDataPreview, ParquetPagePage, ParquetPreviewScope, RowGroupPage,
+};
 use prisena_core::workspace_root::{
     PickLocalWorkspaceRootResponse, WorkspaceActivationMode, WorkspaceEntryActivation,
     WorkspaceEntryPage,
 };
-use prisena_core::{
-    ColumnChunkPage, CommandResult, FileOverview, OpenFileResponse, QueryResult, RowGroupPage,
-    Workbench,
-};
+use prisena_core::{CommandResult, FileOverview, OpenFileResponse, QueryResult, Workbench};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 

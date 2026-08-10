@@ -1,0 +1,11 @@
+[package]
+name = "prisena-model"
+version = "0.1.0"
+description = "Shared Prisena types and pure helpers, independent of any frontend or format module"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.91"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+datafusion = "54.1.0"

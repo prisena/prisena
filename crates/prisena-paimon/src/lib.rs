@@ -35,7 +35,7 @@ use paimon::spec::{
 use paimon::table::{SchemaManager, Table};
 use serde::Serialize;
 
-use super::{CommandResult, ParquetSubject, make_scoped_id, page_bounds, truncate_chars};
+use prisena_model::{CommandResult, ParquetSubject, make_scoped_id, page_bounds, truncate_chars};
 
 /// Only `main` is reachable in this slice. The selector exists so branch and tag
 /// support can be added without changing the Revision's shape (ADR-0028).
@@ -547,8 +547,8 @@ impl PaimonSession {
             return Ok(subject);
         }
 
-        let (subject, _footer_bytes, _warning) = super::load_parquet_subject(&walked.path)
-            .map_err(|error| {
+        let (subject, _footer_bytes, _warning) =
+            prisena_parquet::load_parquet_subject(&walked.path).map_err(|error| {
                 format!(
                     "Data file `{}` could not be read as Parquet: {error}",
                     walked.file_name

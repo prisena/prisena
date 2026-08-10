@@ -1,0 +1,17 @@
+[package]
+name = "prisena-query"
+version = "0.1.0"
+description = "DataFusion planning, execution, Plan evidence, and Arrow batch summaries"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.91"
+
+[dependencies]
+prisena-model = { path = "../prisena-model" }
+datafusion = "54.1.0"
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

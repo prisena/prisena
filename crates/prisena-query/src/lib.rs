@@ -24,7 +24,7 @@ use futures::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{CommandResult, fnv1a, truncate_chars};
+use prisena_model::{CommandResult, fnv1a, truncate_chars};
 
 const MAX_PREVIEW_ROWS: usize = 500;
 const MAX_BATCH_SUMMARIES: usize = 64;

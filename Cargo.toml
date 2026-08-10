@@ -1,5 +1,12 @@
 [workspace]
-members = ["crates/prisena-core", "src-tauri"]
+members = [
+    "crates/prisena-core",
+    "crates/prisena-model",
+    "crates/prisena-paimon",
+    "crates/prisena-parquet",
+    "crates/prisena-query",
+    "src-tauri",
+]
 resolver = "2"
 # The GPUI route spike keeps its own workspace and lockfile so the zed/gpui
 # dependency graph never enters this application's resolution (map #81).
