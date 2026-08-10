@@ -1,0 +1,112 @@
+import { useState } from "react";
+import { useI18n } from "../../i18n";
+import type { InspectionRoute } from "../../types";
+import { InspectionSessionOutline } from "../InspectionSessionOutline";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import {
+  useWorkbenchActions,
+  useWorkbenchLayout,
+} from "../WorkbenchProjectionContext";
+import { inspectionNavigationLabels } from "./inspectionNavigationLabels";
+import { workbenchTabTitle } from "./workbenchTabPresentation";
+import { PlanNodeInspector } from "../plan/PlanNodeInspector";
+import {
+  usePlanInspectorProjection,
+  resolvePlanInspectorEvidence,
+} from "../plan/PlanInspectorProjectionContext";
+
+const SHARED_OUTLINE_ID = "shared-active-tab-outline";
+
+/**
+ * One Tool-surface projection of the active Pane's active Tab. It owns only
+ * its collapsed presentation state; typed navigation still enters the
+ * Workspace action seam and the reducer remains the Route authority.
+ */
+export function SharedTabOutline({
+  showHeader = true,
+  expanded: controlledExpanded,
+  onExpandedChange,
+}: {
+  showHeader?: boolean;
+  expanded?: boolean;
+  onExpandedChange?(expanded: boolean): void;
+} = {}) {
+  const { t } = useI18n();
+  const { paneMap, activePaneId } = useWorkbenchLayout();
+  const workspaceActions = useWorkbenchActions();
+  const [localExpanded, setLocalExpanded] = useState(true);
+  const expanded = controlledExpanded ?? localExpanded;
+  const setExpanded = (next: boolean) => {
+    if (controlledExpanded === undefined) setLocalExpanded(next);
+    onExpandedChange?.(next);
+  };
+  const session = paneMap.get(activePaneId)?.activeSession ?? null;
+  const planSelection = usePlanInspectorProjection(session?.tab.tabId ?? null);
+  const planInspector = session
+    && session.tab.kind === "run"
+    && session.route.root === "run"
+    && session.route.page === "plans"
+    && session.data.query !== null
+    ? resolvePlanInspectorEvidence(session.data.query, planSelection)
+    : null;
+  const visible = expanded && session !== null;
+  const navigate = (route: InspectionRoute) => {
+    if (!session || session.tab.closing) return;
+    workspaceActions.navigate(session.tab.tabId, route);
+  };
+
+  return (
+    <section
+      className={`shared-tab-outline ${showHeader ? "" : "is-content-only"} ${visible ? "is-expanded" : ""}`}
+      aria-label={t("workspace.outlineHeading")}
+    >
+      {showHeader && (
+        <header>
+          <button
+            type="button"
+            aria-controls={SHARED_OUTLINE_ID}
+            aria-expanded={visible}
+            disabled={!session}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <span className={visible ? "is-expanded" : ""} aria-hidden="true">
+              <WorkbenchIcon name="chevron" />
+            </span>
+            <strong>{t("workspace.outlineHeading")}</strong>
+          </button>
+          <small title={session ? workbenchTabTitle(session.tab, t) : undefined}>
+            {session
+              ? workbenchTabTitle(session.tab, t)
+              : t("workspace.outlineNoActiveTab")}
+          </small>
+        </header>
+      )}
+      <div
+        id={SHARED_OUTLINE_ID}
+        className={planInspector ? "has-plan-inspector" : undefined}
+        hidden={!visible}
+      >
+        {session && (
+          <InspectionSessionOutline
+            className="shared-tab-outline__tree"
+            session={session}
+            labels={inspectionNavigationLabels(session, t)}
+            onNavigate={navigate}
+          />
+        )}
+        {planInspector && (
+          <div className="shared-tab-outline__plan-inspector">
+            <PlanNodeInspector
+              artifact={planInspector.artifact}
+              node={planInspector.node}
+              tabIndex={0}
+            />
+          </div>
+        )}
+      </div>
+      {!showHeader && !session && (
+        <p className="shared-tab-outline__empty">{t("workspace.outlineNoActiveTab")}</p>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,106 @@
+import { describe, expect, test } from "bun:test";
+import { mockOverview, mockQueryResult } from "../src/mockData";
+import type { InspectionSessionBinding, InspectionTabBinding, QueryResult } from "../src/types";
+import { projectActiveRunContext } from "../src/components/workbench/activeRunContext";
+
+function query(runId: string): QueryResult {
+  return { ...mockQueryResult, runId };
+}
+
+function session(
+  tab: InspectionTabBinding,
+  dataQuery: QueryResult | null,
+  latestRun: QueryResult | null,
+): InspectionSessionBinding {
+  return {
+    tab,
+    route: tab.route,
+    data: {
+      targetKind: "parquetFile",
+      overview: mockOverview,
+      rowGroups: [],
+      rowGroupOffset: 0,
+      rowGroupLimit: 100,
+      rowGroupTotal: mockOverview.rowGroupCount,
+      columnChunks: {},
+      pages: {},
+      preview: null,
+      query: dataQuery,
+    },
+    latestRun,
+    ui: {
+      busy: null,
+      error: null,
+      errorCategory: null,
+      queryDraft: "select * from data",
+    },
+    actions: {} as InspectionSessionBinding["actions"],
+  };
+}
+
+const reference = {
+  sessionId: "session-1",
+  targetKind: "parquetFile" as const,
+  sourceName: "demo.parquet",
+  sourcePath: "/demo.parquet",
+  sourceRevision: "revision-1",
+  fileSize: 1,
+  modifiedAt: "2026-08-08T00:00:00Z",
+  openedAt: "2026-08-08T00:00:00Z",
+  duplicateOrdinal: 1,
+  hasError: false,
+  closing: false,
+};
+
+describe("active Run context", () => {
+  test("projects a File Tab's Latest successful Run", () => {
+    const latest = query("run-latest");
+    const active = session({
+      ...reference,
+      kind: "file",
+      tabId: "file-tab",
+      route: { root: "query" },
+    }, null, latest);
+
+    expect(projectActiveRunContext(active)).toEqual({
+      kind: "fileLatest",
+      sessionId: "session-1",
+      tabId: "file-tab",
+      sourceName: "demo.parquet",
+      query: latest,
+    });
+  });
+
+  test("keeps an old Run Tab on its immutable snapshot", () => {
+    const oldRun = query("run-old");
+    const newerRun = query("run-new");
+    const active = session({
+      ...reference,
+      kind: "run",
+      tabId: "run-tab",
+      runId: oldRun.runId,
+      route: { root: "run", page: "results" },
+    }, oldRun, newerRun);
+
+    expect(projectActiveRunContext(active)).toEqual({
+      kind: "runSnapshot",
+      sessionId: "session-1",
+      tabId: "run-tab",
+      sourceName: "demo.parquet",
+      query: oldRun,
+    });
+  });
+
+  test("fails closed when a Run Tab has no bound snapshot", () => {
+    const active = session({
+      ...reference,
+      kind: "run",
+      tabId: "run-tab",
+      runId: "run-missing",
+      route: { root: "run", page: "results" },
+    }, null, query("run-new"));
+
+    expect(projectActiveRunContext(active)).toBeNull();
+    expect(projectActiveRunContext(null)).toBeNull();
+  });
+});

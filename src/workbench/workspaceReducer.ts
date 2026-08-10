@@ -7,6 +7,7 @@ import type {
   QueryResult,
   RunTabRoute,
   SchemaField,
+  WorkspaceSplitDirection,
   WorkspaceSplitNode,
 } from "../types";
 import {
@@ -53,7 +54,6 @@ import {
 
 const INITIAL_PANE_ID = "pane-1";
 const DEFAULT_PAGE_SIZE = 100;
-const MAX_VISIBLE_PANES = 2;
 
 export type { InspectorWorkspaceAction } from "./workspaceActions";
 
@@ -642,9 +642,14 @@ export function inspectorWorkspaceReducer(
         action.targetPaneId,
         action.targetIndex,
       );
-    case "tab/move-to-new-column":
+    case "tab/split":
       if (state.sessions[state.tabs[action.tabId]?.sessionId]?.closeRequest) return state;
-      return moveTabToNewColumn(state, action.tabId);
+      return moveTabToSplit(
+        state,
+        action.tabId,
+        action.targetPaneId,
+        action.direction,
+      );
     case "tab/close": {
       const tab = state.tabs[action.tabId];
       if (!tab) return state;
@@ -654,6 +659,15 @@ export function inspectorWorkspaceReducer(
         ? state
         : closeWorkspaceTab(state, action.tabId);
     }
+    case "pane/move":
+      return movePaneGroup(state, action.sourcePaneId, action.targetPaneId);
+    case "pane/split":
+      return splitPaneGroup(
+        state,
+        action.sourcePaneId,
+        action.targetPaneId,
+        action.direction,
+      );
     case "layout/set-split-ratio":
       return {
         ...state,
@@ -741,10 +755,6 @@ function openSession(
     (paneId) => paneId !== originPaneId,
   );
   if (otherPaneId) return appendTabToPane(withSession, otherPaneId, page.id);
-  if (getLeafPaneIds(state.layout).length >= MAX_VISIBLE_PANES) {
-    return appendTabToPane(withSession, originPaneId, page.id);
-  }
-
   const newPaneId = `pane-${state.nextPaneOrdinal}`;
   const splitId = `split-${state.nextSplitOrdinal}`;
   return {
@@ -762,7 +772,7 @@ function openSession(
       originPaneId,
       newPaneId,
       splitId,
-      "vertical",
+      "right",
       50,
     ),
     activePaneId: newPaneId,
@@ -935,15 +945,18 @@ function fileTabForSession(
   ) ?? null;
 }
 
-function moveTabToNewColumn(
+function moveTabToSplit(
   state: InspectorWorkspaceState,
   tabId: string,
+  targetPaneId: PaneId,
+  direction: WorkspaceSplitDirection,
 ): InspectorWorkspaceState {
   const sourcePaneId = findTabPaneId(state, tabId);
   if (
     !sourcePaneId
-    || (state.panes[sourcePaneId]?.tabIds.length ?? 0) <= 1
-    || getLeafPaneIds(state.layout).length >= MAX_VISIBLE_PANES
+    || !state.panes[targetPaneId]
+    || (sourcePaneId === targetPaneId
+      && (state.panes[sourcePaneId]?.tabIds.length ?? 0) <= 1)
   ) return state;
   const newPaneId = `pane-${state.nextPaneOrdinal}`;
   const splitId = `split-${state.nextSplitOrdinal}`;
@@ -959,16 +972,82 @@ function moveTabToNewColumn(
     },
     layout: splitPaneNode(
       state.layout,
-      sourcePaneId,
+      targetPaneId,
       newPaneId,
       splitId,
-      "vertical",
+      direction,
       50,
     ),
     nextPaneOrdinal: state.nextPaneOrdinal + 1,
     nextSplitOrdinal: state.nextSplitOrdinal + 1,
   };
   return moveExistingTab(splitState, tabId, newPaneId);
+}
+
+/**
+ * Merge every Tab of one Pane into another and let the emptied Pane contract
+ * out of the Split Tree. This is the group-level counterpart to moving a single
+ * Tab, so dragging a Pane's Tab strip relocates the whole group at once.
+ */
+function movePaneGroup(
+  state: InspectorWorkspaceState,
+  sourcePaneId: PaneId,
+  targetPaneId: PaneId,
+): InspectorWorkspaceState {
+  const source = state.panes[sourcePaneId];
+  const target = state.panes[targetPaneId];
+  if (!source || !target || sourcePaneId === targetPaneId) return state;
+  const moved = source.tabIds.filter((id) => !target.tabIds.includes(id));
+  if (moved.length === 0) return state;
+  return contractEmptyPanes({
+    ...state,
+    panes: {
+      ...state.panes,
+      [sourcePaneId]: { ...source, tabIds: [], activeTabId: null },
+      [targetPaneId]: {
+        ...target,
+        tabIds: [...target.tabIds, ...moved],
+        // The group keeps the Tab the user was looking at, not the last one
+        // that happened to be appended.
+        activeTabId: source.activeTabId ?? moved[moved.length - 1],
+      },
+    },
+    activePaneId: targetPaneId,
+  });
+}
+
+/** Open a Pane beside the target and land the whole source group in it. */
+function splitPaneGroup(
+  state: InspectorWorkspaceState,
+  sourcePaneId: PaneId,
+  targetPaneId: PaneId,
+  direction: WorkspaceSplitDirection,
+): InspectorWorkspaceState {
+  const source = state.panes[sourcePaneId];
+  // Splitting a Pane away from itself would just rebuild the same Pane beside
+  // an empty one, which contracts straight back.
+  if (!source || !state.panes[targetPaneId] || sourcePaneId === targetPaneId) {
+    return state;
+  }
+  const newPaneId = `pane-${state.nextPaneOrdinal}`;
+  const splitId = `split-${state.nextSplitOrdinal}`;
+  return movePaneGroup({
+    ...state,
+    panes: {
+      ...state.panes,
+      [newPaneId]: { id: newPaneId, tabIds: [], activeTabId: null },
+    },
+    layout: splitPaneNode(
+      state.layout,
+      targetPaneId,
+      newPaneId,
+      splitId,
+      direction,
+      50,
+    ),
+    nextPaneOrdinal: state.nextPaneOrdinal + 1,
+    nextSplitOrdinal: state.nextSplitOrdinal + 1,
+  }, sourcePaneId, newPaneId);
 }
 
 function moveExistingTab(

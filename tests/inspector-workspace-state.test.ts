@@ -276,8 +276,10 @@ describe("Inspector Workspace state", () => {
     );
     const sessionBeforeMove = getSessionState(state, "session-a");
     state = reduce(state, {
-      type: "tab/move-to-new-column",
+      type: "tab/split",
       tabId: "run-tab-1",
+      targetPaneId: "pane-1",
+      direction: "right",
     });
     expect(findSessionPaneId(state, "session-a")).toBe("pane-1");
     expect(getPaneState(state, "pane-2")?.tabIds).toEqual(["run-tab-1"]);
@@ -1273,7 +1275,12 @@ describe("Inspector Workspace state", () => {
       opened(seed("session-b", "2026-08-01T10:01:00Z", {
         latestRun: run("run-b"),
       })),
-      { type: "tab/move-to-new-column", tabId: "session-b" },
+      {
+        type: "tab/split",
+        tabId: "session-b",
+        targetPaneId: "pane-1",
+        direction: "right",
+      },
     );
     const before = getSessionState(state, "session-b");
     const targetPaneId = findSessionPaneId(state, "session-b");
@@ -1293,12 +1300,108 @@ describe("Inspector Workspace state", () => {
     expect(state.layout).toEqual({ kind: "pane", paneId: "pane-1" });
   });
 
+  test("moves every Tab of a Pane in one group transition", () => {
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      opened(seed("session-b", "2026-08-01T10:01:00Z")),
+      opened(seed("session-c", "2026-08-01T10:02:00Z")),
+      {
+        type: "tab/split",
+        tabId: "session-b",
+        targetPaneId: "pane-1",
+        direction: "right",
+      },
+      { type: "tab/move", tabId: "session-c", targetPaneId: "pane-2" },
+      { type: "tab/activate", paneId: "pane-2", tabId: "session-b" },
+    );
+    expect(getPaneState(state, "pane-2")?.tabIds)
+      .toEqual(["session-b", "session-c"]);
+
+    state = reduce(state, {
+      type: "pane/move",
+      sourcePaneId: "pane-2",
+      targetPaneId: "pane-1",
+    });
+
+    expect(getPaneState(state, "pane-1")?.tabIds)
+      .toEqual(["session-a", "session-b", "session-c"]);
+    // The Tab the user was looking at stays active, not the last appended one.
+    expect(getPaneState(state, "pane-1")?.activeTabId).toBe("session-b");
+    expect(getPaneState(state, "pane-2")).toBeNull();
+    expect(state.layout).toEqual({ kind: "pane", paneId: "pane-1" });
+    expect(state.activePaneId).toBe("pane-1");
+    expect(Object.keys(state.sessions)).toHaveLength(3);
+  });
+
+  test("splits a whole group into a fresh Pane beside its target", () => {
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      opened(seed("session-b", "2026-08-01T10:01:00Z")),
+      opened(seed("session-c", "2026-08-01T10:02:00Z")),
+      {
+        type: "tab/split",
+        tabId: "session-b",
+        targetPaneId: "pane-1",
+        direction: "right",
+      },
+      { type: "tab/move", tabId: "session-c", targetPaneId: "pane-2" },
+      {
+        type: "pane/split",
+        sourcePaneId: "pane-2",
+        targetPaneId: "pane-1",
+        direction: "down",
+      },
+    );
+
+    // pane-2 emptied and contracted, leaving pane-1 stacked above pane-3.
+    expect(getPaneState(state, "pane-2")).toBeNull();
+    expect(getPaneState(state, "pane-3")?.tabIds)
+      .toEqual(["session-b", "session-c"]);
+    expect(getLeafPaneIds(state.layout)).toEqual(["pane-1", "pane-3"]);
+    expect(state.layout).toMatchObject({
+      kind: "split",
+      orientation: "horizontal",
+      first: { kind: "pane", paneId: "pane-1" },
+      second: { kind: "pane", paneId: "pane-3" },
+    });
+  });
+
+  test("refuses a group transition that would rebuild the same Pane", () => {
+    const state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+    );
+    expect(reduce(state, {
+      type: "pane/move",
+      sourcePaneId: "pane-1",
+      targetPaneId: "pane-1",
+    })).toBe(state);
+    expect(reduce(state, {
+      type: "pane/split",
+      sourcePaneId: "pane-1",
+      targetPaneId: "pane-1",
+      direction: "right",
+    })).toBe(state);
+    expect(reduce(state, {
+      type: "pane/move",
+      sourcePaneId: "pane-9",
+      targetPaneId: "pane-1",
+    })).toBe(state);
+  });
+
   test("contracts either empty side and retains one empty root Pane", () => {
     let state = reduce(
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       opened(seed("session-b", "2026-08-01T10:01:00Z")),
-      { type: "tab/move-to-new-column", tabId: "session-b" },
+      {
+        type: "tab/split",
+        tabId: "session-b",
+        targetPaneId: "pane-1",
+        direction: "right",
+      },
       ...closeFinal("session-a", "session-a", "close-session-a"),
     );
     expect(state.layout).toEqual({ kind: "pane", paneId: "pane-2" });
@@ -1310,17 +1413,27 @@ describe("Inspector Workspace state", () => {
     expect(getPaneState(state, "pane-2")?.activeTabId).toBeNull();
   });
 
-  test("caps reducer-created layout at two leaves while split helpers remain recursive", () => {
+  test("creates recursive directional splits without a two-Pane cap", () => {
     let state = reduce(
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       opened(seed("session-b", "2026-08-01T10:01:00Z")),
       opened(seed("session-c", "2026-08-01T10:02:00Z")),
-      { type: "tab/move-to-new-column", tabId: "session-b" },
-      { type: "tab/move-to-new-column", tabId: "session-c" },
+      {
+        type: "tab/split",
+        tabId: "session-b",
+        targetPaneId: "pane-1",
+        direction: "right",
+      },
+      {
+        type: "tab/split",
+        tabId: "session-c",
+        targetPaneId: "pane-1",
+        direction: "down",
+      },
     );
-    expect(getLeafPaneIds(state.layout)).toHaveLength(2);
-    expect(findSessionPaneId(state, "session-c")).toBe("pane-1");
+    expect(getLeafPaneIds(state.layout)).toEqual(["pane-1", "pane-3", "pane-2"]);
+    expect(findSessionPaneId(state, "session-c")).toBe("pane-3");
 
     const first: WorkspaceSplitNode = {
       kind: "split",
@@ -1330,8 +1443,11 @@ describe("Inspector Workspace state", () => {
       first: { kind: "pane", paneId: "a" },
       second: { kind: "pane", paneId: "b" },
     };
-    const nested = splitPaneNode(first, "b", "c", "split-b", "horizontal", 60);
+    const nested = splitPaneNode(first, "b", "c", "split-b", "down", 60);
     expect(getLeafPaneIds(nested)).toEqual(["a", "b", "c"]);
+    expect(nested.kind === "split" && nested.second.kind === "split"
+      ? nested.second.orientation
+      : null).toBe("horizontal");
   });
 
   test("resizes a nested split by id without changing unrelated branches", () => {
@@ -1339,14 +1455,19 @@ describe("Inspector Workspace state", () => {
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       opened(seed("session-b", "2026-08-01T10:01:00Z")),
-      { type: "tab/move-to-new-column", tabId: "session-b" },
+      {
+        type: "tab/split",
+        tabId: "session-b",
+        targetPaneId: "pane-1",
+        direction: "right",
+      },
     );
     const splitId = state.layout.kind === "split" ? state.layout.id : "missing";
     state = reduce(
       state,
       { type: "layout/set-split-ratio", splitId, ratio: 95 },
     );
-    expect(state.layout.kind === "split" ? state.layout.ratio : null).toBe(70);
+    expect(state.layout.kind === "split" ? state.layout.ratio : null).toBe(90);
   });
 
   test("projects legacy render data from one active Session without leaking another", () => {
@@ -1622,7 +1743,12 @@ describe("Inspector Workspace state", () => {
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       opened(seed("session-b", "2026-08-01T10:01:00Z")),
       opened(seed("session-c", "2026-08-01T10:02:00Z")),
-      { type: "tab/move-to-new-column", tabId: "session-b" },
+      {
+        type: "tab/split",
+        tabId: "session-b",
+        targetPaneId: "pane-1",
+        direction: "right",
+      },
     );
     const revision = mockOverview.sourceRevision;
 
@@ -1670,7 +1796,12 @@ describe("Inspector Workspace state", () => {
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
       opened(seed("session-b", "2026-08-01T10:01:00Z")),
-      { type: "tab/move-to-new-column", tabId: "session-b" },
+      {
+        type: "tab/split",
+        tabId: "session-b",
+        targetPaneId: "pane-1",
+        direction: "right",
+      },
       { type: "pane/activate", paneId: "pane-2" },
       {
         ...opened(seed("session-c", "2026-08-01T10:02:00Z")),

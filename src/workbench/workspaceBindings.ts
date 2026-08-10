@@ -78,6 +78,7 @@ function sameTabBinding(
     if (right.kind !== "file") return false;
     const {
       sessionId: leftSessionId,
+      targetKind: leftTargetKind,
       sourceName: leftSourceName,
       sourcePath: leftSourcePath,
       sourceRevision: leftSourceRevision,
@@ -94,6 +95,7 @@ function sameTabBinding(
     } = left;
     const {
       sessionId: rightSessionId,
+      targetKind: rightTargetKind,
       sourceName: rightSourceName,
       sourcePath: rightSourcePath,
       sourceRevision: rightSourceRevision,
@@ -111,6 +113,7 @@ function sameTabBinding(
     assertNoRemainingFields(leftRemaining);
     assertNoRemainingFields(rightRemaining);
     return leftSessionId === rightSessionId
+      && leftTargetKind === rightTargetKind
       && leftSourceName === rightSourceName
       && leftSourcePath === rightSourcePath
       && leftSourceRevision === rightSourceRevision
@@ -127,6 +130,7 @@ function sameTabBinding(
   if (right.kind !== "run") return false;
   const {
     sessionId: leftSessionId,
+    targetKind: leftTargetKind,
     sourceName: leftSourceName,
     sourcePath: leftSourcePath,
     sourceRevision: leftSourceRevision,
@@ -144,6 +148,7 @@ function sameTabBinding(
   } = left;
   const {
     sessionId: rightSessionId,
+    targetKind: rightTargetKind,
     sourceName: rightSourceName,
     sourcePath: rightSourcePath,
     sourceRevision: rightSourceRevision,
@@ -162,6 +167,7 @@ function sameTabBinding(
   assertNoRemainingFields(leftRemaining);
   assertNoRemainingFields(rightRemaining);
   return leftSessionId === rightSessionId
+    && leftTargetKind === rightTargetKind
     && leftSourceName === rightSourceName
     && leftSourcePath === rightSourcePath
     && leftSourceRevision === rightSourceRevision
@@ -186,6 +192,7 @@ function sameSessionBinding(
     tab: leftTab,
     route: leftRoute,
     data: leftData,
+    latestRun: leftLatestRun,
     ui: leftUi,
     actions: leftActions,
     ...leftRemaining
@@ -194,6 +201,7 @@ function sameSessionBinding(
     tab: rightTab,
     route: rightRoute,
     data: rightData,
+    latestRun: rightLatestRun,
     ui: rightUi,
     actions: rightActions,
     ...rightRemaining
@@ -207,6 +215,7 @@ function sameSessionBinding(
   return sameTabBinding(leftTab, rightTab)
     && leftRoute === rightRoute
     && sameInspectorData(leftData, rightData)
+    && leftLatestRun === rightLatestRun
     && sameInspectorUiState(leftUi, rightUi);
 }
 

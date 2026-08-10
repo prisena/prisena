@@ -352,9 +352,17 @@ export function App() {
       if (workspaceRef.current.opening) return;
       dispatch({ type: "tab/move", tabId, targetPaneId, targetIndex });
     },
-    moveTabToNewColumn(tabId) {
+    splitTab(tabId, targetPaneId, direction) {
       if (workspaceRef.current.opening) return;
-      dispatch({ type: "tab/move-to-new-column", tabId });
+      dispatch({ type: "tab/split", tabId, targetPaneId, direction });
+    },
+    movePaneGroup(sourcePaneId, targetPaneId) {
+      if (workspaceRef.current.opening) return;
+      dispatch({ type: "pane/move", sourcePaneId, targetPaneId });
+    },
+    splitPaneGroup(sourcePaneId, targetPaneId, direction) {
+      if (workspaceRef.current.opening) return;
+      dispatch({ type: "pane/split", sourcePaneId, targetPaneId, direction });
     },
     openLatestRevision,
     dismissError(sessionId) {

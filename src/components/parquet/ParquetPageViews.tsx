@@ -348,7 +348,9 @@ export function ParquetInlinePreview({
       ),
       width: columnIndex === 0 ? "170px" : "190px",
       minWidth: 96,
-      maxWidth: columnIndex === 0 ? 360 : 320,
+      maxWidth: columnIndex === 0
+        ? data.columns.length === 1 ? 1600 : 360
+        : 320,
       grow: columnIndex === 0 ? 1 : undefined,
       sortValue: (row) => row[columnIndex],
       accessibilityLabel: column.name,

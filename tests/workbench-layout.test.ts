@@ -1,0 +1,712 @@
+import { describe, expect, test } from "bun:test";
+
+import {
+  WORKBENCH_REGION_SIZE_BOUNDS,
+  createWorkbenchLayout,
+  projectWorkbenchLayout,
+  transitionWorkbenchLayout,
+  workbenchRegionSizeBounds,
+  type WorkbenchLayoutOutcome,
+  type WorkbenchLayoutState,
+} from "../src/workbenchLayout";
+
+function expectOk(outcome: WorkbenchLayoutOutcome): WorkbenchLayoutState {
+  if (!outcome.ok) {
+    throw new Error(`expected transition to succeed: ${outcome.error.message}`);
+  }
+  return outcome.state;
+}
+
+describe("Workbench Layout", () => {
+  test("creates owner-approved Variant A without domain state", () => {
+    expect(createWorkbenchLayout()).toEqual({
+      regions: {
+        primarySidebar: {
+          views: ["workspaceExplorer"],
+          activeViewId: "workspaceExplorer",
+          visible: true,
+          requestedSize: 280,
+        },
+        secondarySidebar: {
+          views: ["activeTabOutline"],
+          activeViewId: "activeTabOutline",
+          visible: true,
+          requestedSize: 360,
+        },
+        bottomPanel: {
+          views: ["evidence", "queryResults"],
+          activeViewId: "evidence",
+          visible: true,
+          requestedSize: 220,
+        },
+      },
+      collapsedViews: [],
+      panelPosition: "bottom",
+      panelCrossSize: 320,
+      panelMaximized: false,
+    });
+  });
+
+  test("maximizes the Panel without rewriting its remembered size", () => {
+    const initial = createWorkbenchLayout();
+    const maximized = expectOk(transitionWorkbenchLayout(initial, {
+      type: "panel.toggleMaximized",
+    }));
+    expect(maximized).toMatchObject({
+      panelMaximized: true,
+      regions: { bottomPanel: { requestedSize: 220, visible: true } },
+    });
+    expect(projectWorkbenchLayout(maximized, { width: 1440, height: 920 }))
+      .toMatchObject({
+        ok: true,
+        projection: {
+          panelMaximized: true,
+          editor: { height: 0 },
+          regions: { bottomPanel: { effectiveSize: 861, visible: true } },
+        },
+      });
+    expect(transitionWorkbenchLayout(maximized, {
+      type: "panel.toggleMaximized",
+    })).toEqual({ ok: true, state: initial });
+  });
+
+  test("maximizes a side Panel across the Editor and close restores normal mode", () => {
+    const right = expectOk(transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "panel.move",
+      position: "right",
+    }));
+    const maximized = expectOk(transitionWorkbenchLayout(right, {
+      type: "panel.toggleMaximized",
+    }));
+    expect(projectWorkbenchLayout(maximized, { width: 1440, height: 920 }))
+      .toMatchObject({
+        ok: true,
+        projection: {
+          panelPosition: "right",
+          panelMaximized: true,
+          editor: { width: 0 },
+          regions: { bottomPanel: { visible: true } },
+        },
+      });
+    const closed = expectOk(transitionWorkbenchLayout(maximized, {
+      type: "region.toggle",
+      region: "bottomPanel",
+    }));
+    expect(closed).toMatchObject({
+      panelMaximized: false,
+      regions: { bottomPanel: { visible: false, requestedSize: 320 } },
+    });
+  });
+
+  test("collapses, toggles, and reveals a View through one transition seam", () => {
+    const initial = createWorkbenchLayout();
+    const collapsed = transitionWorkbenchLayout(initial, {
+      type: "view.collapse",
+      view: "activeTabOutline",
+    });
+    expect(collapsed).toMatchObject({
+      ok: true,
+      state: { collapsedViews: ["activeTabOutline"] },
+    });
+    if (!collapsed.ok) throw new Error("expected collapse to succeed");
+
+    const expanded = transitionWorkbenchLayout(collapsed.state, {
+      type: "view.toggleCollapsed",
+      view: "activeTabOutline",
+    });
+    expect(expanded).toMatchObject({ ok: true, state: { collapsedViews: [] } });
+    if (!expanded.ok) throw new Error("expected toggle to succeed");
+
+    const hidden = transitionWorkbenchLayout(expanded.state, {
+      type: "region.toggle",
+      region: "secondarySidebar",
+    });
+    if (!hidden.ok) throw new Error("expected region toggle to succeed");
+    const revealed = transitionWorkbenchLayout(hidden.state, {
+      type: "view.reveal",
+      view: "activeTabOutline",
+    });
+    expect(revealed).toMatchObject({
+      ok: true,
+      state: {
+        collapsedViews: [],
+        regions: {
+          secondarySidebar: {
+            activeViewId: "activeTabOutline",
+            visible: true,
+          },
+        },
+      },
+    });
+  });
+
+  test("toggles one Region without rewriting its Views or any other Region", () => {
+    const moved = transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "view.move",
+      view: "activeTabOutline",
+      toRegion: "primarySidebar",
+    });
+    if (!moved.ok) throw new Error("expected move to succeed");
+    const collapsed = transitionWorkbenchLayout(moved.state, {
+      type: "view.collapse",
+      view: "activeTabOutline",
+    });
+    if (!collapsed.ok) throw new Error("expected collapse to succeed");
+
+    const hidden = transitionWorkbenchLayout(collapsed.state, {
+      type: "region.toggle",
+      region: "primarySidebar",
+    });
+    if (!hidden.ok) throw new Error("expected Region toggle to succeed");
+    expect(hidden.state).toEqual({
+      ...collapsed.state,
+      regions: {
+        ...collapsed.state.regions,
+        primarySidebar: {
+          ...collapsed.state.regions.primarySidebar,
+          visible: false,
+        },
+      },
+    });
+
+    const shown = transitionWorkbenchLayout(hidden.state, {
+      type: "region.toggle",
+      region: "primarySidebar",
+    });
+    expect(shown).toEqual({ ok: true, state: collapsed.state });
+  });
+
+  test("moves and reorders Views without creating domain ownership", () => {
+    const moved = transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "view.move",
+      view: "evidence",
+      toRegion: "secondarySidebar",
+      toIndex: 0,
+    });
+    expect(moved).toMatchObject({
+      ok: true,
+      state: {
+        regions: {
+          secondarySidebar: {
+            views: ["evidence", "activeTabOutline"],
+            activeViewId: "evidence",
+            visible: true,
+          },
+          bottomPanel: {
+            views: ["queryResults"],
+            activeViewId: "queryResults",
+            visible: true,
+          },
+        },
+      },
+    });
+    if (!moved.ok) throw new Error("expected move to succeed");
+
+    const reordered = transitionWorkbenchLayout(moved.state, {
+      type: "view.reorder",
+      view: "activeTabOutline",
+      toIndex: 0,
+    });
+    expect(reordered).toMatchObject({
+      ok: true,
+      state: {
+        regions: {
+          secondarySidebar: {
+            views: ["activeTabOutline", "evidence"],
+            activeViewId: "evidence",
+          },
+        },
+      },
+    });
+  });
+
+  test("activates the revealed View in a tabbed Bottom Panel", () => {
+    const moved = transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "view.move",
+      view: "activeTabOutline",
+      toRegion: "bottomPanel",
+    });
+    expect(moved).toMatchObject({
+      ok: true,
+      state: {
+        regions: {
+          bottomPanel: {
+            views: ["evidence", "queryResults", "activeTabOutline"],
+            activeViewId: "activeTabOutline",
+          },
+          secondarySidebar: {
+            views: [],
+            activeViewId: null,
+            visible: true,
+          },
+        },
+      },
+    });
+    if (!moved.ok) throw new Error("expected move to succeed");
+
+    expect(transitionWorkbenchLayout(moved.state, {
+      type: "view.reveal",
+      view: "evidence",
+    })).toMatchObject({
+      ok: true,
+      state: {
+        regions: { bottomPanel: { activeViewId: "evidence", visible: true } },
+      },
+    });
+  });
+
+  test("hides one Bottom Panel View without hiding its siblings", () => {
+    const moved = transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "view.move",
+      view: "workspaceExplorer",
+      toRegion: "bottomPanel",
+    });
+    if (!moved.ok) throw new Error("expected move to succeed");
+
+    const hidden = transitionWorkbenchLayout(moved.state, {
+      type: "view.toggleCollapsed",
+      view: "workspaceExplorer",
+    });
+    expect(hidden).toMatchObject({
+      ok: true,
+      state: {
+        collapsedViews: ["workspaceExplorer"],
+        regions: {
+          bottomPanel: {
+            views: ["evidence", "queryResults", "workspaceExplorer"],
+            activeViewId: "queryResults",
+            visible: true,
+          },
+        },
+      },
+    });
+    if (!hidden.ok) throw new Error("expected hide to succeed");
+
+    const revealed = transitionWorkbenchLayout(hidden.state, {
+      type: "view.reveal",
+      view: "workspaceExplorer",
+    });
+    expect(revealed).toMatchObject({
+      ok: true,
+      state: {
+        collapsedViews: [],
+        regions: {
+          bottomPanel: {
+            activeViewId: "workspaceExplorer",
+            visible: true,
+          },
+        },
+      },
+    });
+  });
+
+  test("keeps requested Region size separate and reports invalid input as data", () => {
+    expect(WORKBENCH_REGION_SIZE_BOUNDS).toEqual({
+      primarySidebar: { minimum: 180, maximum: 420 },
+      secondarySidebar: { minimum: 200, maximum: 420 },
+      bottomPanel: { minimum: 120, maximum: 410 },
+    });
+    const resized = transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "region.resize",
+      region: "primarySidebar",
+      requestedSize: 360,
+    });
+    expect(resized).toMatchObject({
+      ok: true,
+      state: { regions: { primarySidebar: { requestedSize: 360 } } },
+    });
+
+    const rejected = transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "region.resize",
+      region: "bottomPanel",
+      requestedSize: 99,
+    });
+    expect(rejected).toEqual({
+      ok: false,
+      error: {
+        code: "invalid-size",
+        message: "Requested bottomPanel size 99px is outside 120..410px.",
+        region: "bottomPanel",
+        minimum: 120,
+        maximum: 410,
+        received: 99,
+      },
+    });
+
+    if (!resized.ok) throw new Error("expected resize to succeed");
+    expect(transitionWorkbenchLayout(resized.state, { type: "reset" })).toEqual({
+      ok: true,
+      state: createWorkbenchLayout(),
+    });
+  });
+
+  test("swaps the remembered Panel size only when the dock orientation changes", () => {
+    const initial = createWorkbenchLayout();
+    const right = expectOk(transitionWorkbenchLayout(initial, {
+      type: "panel.move",
+      position: "right",
+    }));
+    // The 220px height parks in panelCrossSize; the remembered 320px becomes
+    // the live width.
+    expect(right).toMatchObject({
+      panelPosition: "right",
+      panelCrossSize: 220,
+      regions: { bottomPanel: { requestedSize: 320 } },
+    });
+
+    const widened = expectOk(transitionWorkbenchLayout(right, {
+      type: "region.resize",
+      region: "bottomPanel",
+      requestedSize: 400,
+    }));
+    const left = expectOk(transitionWorkbenchLayout(widened, {
+      type: "panel.move",
+      position: "left",
+    }));
+    // Sliding across the Editor keeps the same orientation, so the width rides
+    // along untouched.
+    expect(left).toMatchObject({
+      panelPosition: "left",
+      panelCrossSize: 220,
+      regions: { bottomPanel: { requestedSize: 400 } },
+    });
+
+    const backToBottom = expectOk(transitionWorkbenchLayout(left, {
+      type: "panel.move",
+      position: "bottom",
+    }));
+    expect(backToBottom).toMatchObject({
+      panelPosition: "bottom",
+      panelCrossSize: 400,
+      regions: { bottomPanel: { requestedSize: 220 } },
+    });
+
+    expect(transitionWorkbenchLayout(initial, {
+      type: "panel.move",
+      position: "bottom",
+    })).toEqual({ ok: true, state: initial });
+  });
+
+  test("bounds a side-docked Panel as a width and rejects Bottom-only sizes", () => {
+    const right = expectOk(transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "panel.move",
+      position: "right",
+    }));
+    expect(workbenchRegionSizeBounds(right, "bottomPanel")).toEqual({
+      minimum: 200,
+      maximum: 420,
+    });
+    expect(transitionWorkbenchLayout(right, {
+      type: "region.resize",
+      region: "bottomPanel",
+      requestedSize: 150,
+    })).toMatchObject({
+      ok: false,
+      error: { code: "invalid-size", minimum: 200, maximum: 420 },
+    });
+  });
+
+  test("charges a side-docked Panel to the width budget, not the height", () => {
+    const right = expectOk(transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "panel.move",
+      position: "right",
+    }));
+    expect(projectWorkbenchLayout(right, { width: 1800, height: 920 }))
+      .toMatchObject({
+        ok: true,
+        projection: {
+          panelPosition: "right",
+          // Width pays for three columns: 1800 - 54 chrome - 3 gaps - 280 -
+          // 360 - 320. Height only pays for the 59px chrome.
+          editor: { width: 768, height: 861 },
+          regions: { bottomPanel: { effectiveSize: 320, visible: true } },
+        },
+      });
+  });
+
+  test("suppresses a side-docked Panel before the Explorer when width runs out", () => {
+    const left = expectOk(transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "panel.move",
+      position: "left",
+    }));
+    // At 1000px the Panel only has to shrink to its 200px floor.
+    expect(projectWorkbenchLayout(left, { width: 1000, height: 900 }))
+      .toMatchObject({
+        ok: true,
+        projection: {
+          responsiveSuppression: ["secondarySidebar"],
+          regions: { bottomPanel: { effectiveSize: 200, visible: true } },
+        },
+      });
+    // At 900px it gives up its column, and the Explorer still holds.
+    expect(projectWorkbenchLayout(left, { width: 900, height: 900 }))
+      .toMatchObject({
+        ok: true,
+        projection: {
+          responsiveSuppression: ["secondarySidebar", "bottomPanel"],
+          regions: {
+            primarySidebar: { visible: true },
+            bottomPanel: { visible: false, suppressed: true },
+          },
+        },
+      });
+  });
+
+  test("keeps a requested-visible Region open when its final View moves away", () => {
+    const firstMove = transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "view.move",
+      view: "evidence",
+      toRegion: "secondarySidebar",
+    });
+    if (!firstMove.ok) throw new Error("expected move to succeed");
+    const moved = transitionWorkbenchLayout(firstMove.state, {
+      type: "view.move",
+      view: "queryResults",
+      toRegion: "secondarySidebar",
+    });
+    if (!moved.ok) throw new Error("expected second move to succeed");
+    expect(moved.state.regions.bottomPanel).toMatchObject({
+      views: [],
+      activeViewId: null,
+      visible: true,
+    });
+    expect(projectWorkbenchLayout(moved.state, {
+      width: 1440,
+      height: 920,
+    })).toMatchObject({
+      ok: true,
+      projection: {
+        regions: {
+          bottomPanel: {
+            requestedVisible: true,
+            visible: true,
+            suppressed: false,
+            effectiveSize: 220,
+            activeViewId: null,
+            views: [],
+          },
+        },
+      },
+    });
+
+    const hidden = transitionWorkbenchLayout(moved.state, {
+      type: "region.toggle",
+      region: "bottomPanel",
+    });
+    expect(hidden).toMatchObject({
+      ok: true,
+      state: {
+        regions: {
+          bottomPanel: {
+            views: [],
+            activeViewId: null,
+            visible: false,
+          },
+        },
+      },
+    });
+  });
+
+  test("projects requested sizes while preserving the Editor minimum", () => {
+    expect(projectWorkbenchLayout(createWorkbenchLayout(), {
+      width: 1440,
+      height: 920,
+    })).toMatchObject({
+      ok: true,
+      projection: {
+        editor: {
+          width: 734,
+          height: 635,
+          minimumWidth: 520,
+          minimumHeight: 360,
+        },
+        responsiveSuppression: [],
+        regions: {
+          primarySidebar: {
+            requestedVisible: true,
+            visible: true,
+            suppressed: false,
+            requestedSize: 280,
+            effectiveSize: 280,
+          },
+          secondarySidebar: {
+            requestedVisible: true,
+            visible: true,
+            suppressed: false,
+            requestedSize: 360,
+            effectiveSize: 360,
+          },
+          bottomPanel: {
+            requestedVisible: true,
+            visible: true,
+            suppressed: false,
+            requestedSize: 220,
+            effectiveSize: 220,
+          },
+        },
+      },
+    });
+  });
+
+  test("shrinks then deterministically suppresses Regions without mutating requests", () => {
+    const compact = projectWorkbenchLayout(createWorkbenchLayout(), {
+      width: 1080,
+      height: 700,
+    });
+    expect(compact).toMatchObject({
+      ok: true,
+      projection: {
+        editor: { width: 520, height: 415 },
+        responsiveSuppression: [],
+        regions: {
+          primarySidebar: { effectiveSize: 280, visible: true },
+          secondarySidebar: { effectiveSize: 214, visible: true },
+          bottomPanel: { effectiveSize: 220, visible: true },
+        },
+      },
+    });
+
+    const narrow = projectWorkbenchLayout(createWorkbenchLayout(), {
+      width: 900,
+      height: 500,
+    });
+    expect(narrow).toMatchObject({
+      ok: true,
+      projection: {
+        editor: { width: 560, height: 441 },
+        responsiveSuppression: ["secondarySidebar", "bottomPanel"],
+        regions: {
+          primarySidebar: { effectiveSize: 280, visible: true },
+          secondarySidebar: {
+            requestedVisible: true,
+            effectiveSize: 0,
+            visible: false,
+            suppressed: true,
+          },
+          bottomPanel: {
+            requestedVisible: true,
+            effectiveSize: 0,
+            visible: false,
+            suppressed: true,
+          },
+        },
+      },
+    });
+    expect(createWorkbenchLayout().regions.secondarySidebar.requestedSize).toBe(360);
+  });
+
+  test("suppresses both Sidebars in a stable order at the minimum projection", () => {
+    expect(projectWorkbenchLayout(createWorkbenchLayout(), {
+      width: 574,
+      height: 419,
+    })).toMatchObject({
+      ok: true,
+      projection: {
+        editor: { width: 520, height: 360 },
+        responsiveSuppression: [
+          "secondarySidebar",
+          "primarySidebar",
+          "bottomPanel",
+        ],
+      },
+    });
+  });
+
+  test("returns a typed outcome when a viewport cannot preserve the Editor", () => {
+    expect(projectWorkbenchLayout(createWorkbenchLayout(), {
+      width: 573,
+      height: 700,
+    })).toEqual({
+      ok: false,
+      error: {
+        code: "viewport-too-small",
+        message: "Viewport cannot preserve the 520x360px Editor minimum.",
+        viewport: { width: 573, height: 700 },
+        minimumViewport: { width: 574, height: 419 },
+      },
+    });
+  });
+
+  test("returns a typed outcome for an invalid reorder index", () => {
+    expect(transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "view.reorder",
+      view: "workspaceExplorer",
+      toIndex: 1,
+    })).toEqual({
+      ok: false,
+      error: {
+        code: "invalid-index",
+        message: "Index 1 is outside the allowed range 0..0.",
+        minimum: 0,
+        maximum: 0,
+        received: 1,
+      },
+    });
+  });
+
+  test("rejects every malformed state invariant at transition and projection", () => {
+    const base = createWorkbenchLayout();
+    const malformed: readonly WorkbenchLayoutState[] = [
+      {
+        ...base,
+        regions: {
+          ...base.regions,
+          primarySidebar: {
+            ...base.regions.primarySidebar,
+            views: ["workspaceExplorer", "evidence"],
+          },
+        },
+      },
+      {
+        ...base,
+        regions: {
+          ...base.regions,
+          primarySidebar: {
+            ...base.regions.primarySidebar,
+            activeViewId: "evidence",
+          },
+        },
+      },
+      {
+        ...base,
+        regions: {
+          ...base.regions,
+          primarySidebar: {
+            ...base.regions.primarySidebar,
+            requestedSize: Number.NaN,
+          },
+        },
+      },
+      {
+        ...base,
+        regions: {
+          ...base.regions,
+          bottomPanel: {
+            ...base.regions.bottomPanel,
+            requestedSize: 99,
+          },
+        },
+      },
+      { ...base, collapsedViews: ["evidence", "evidence"] },
+      {
+        ...base,
+        collapsedViews: ["notAWorkbenchView"],
+      } as unknown as WorkbenchLayoutState,
+      {
+        ...base,
+        regions: { ...base.regions, bottomPanel: null },
+      } as unknown as WorkbenchLayoutState,
+    ];
+
+    for (const state of malformed) {
+      expect(transitionWorkbenchLayout(state, {
+        type: "region.toggle",
+        region: "primarySidebar",
+      })).toMatchObject({ ok: false, error: { code: "invalid-state" } });
+      expect(projectWorkbenchLayout(state, {
+        width: 1440,
+        height: 920,
+      })).toMatchObject({ ok: false, error: { code: "invalid-state" } });
+    }
+  });
+});

@@ -24,7 +24,6 @@ import type {
   SchemaField,
   SectionKey,
 } from "../types";
-import { AppearanceMenu } from "./AppearanceMenu";
 import { EvidenceCellValue } from "./EvidenceCellValue";
 import { Panel } from "./Panel";
 import { Pager } from "./Pager";
@@ -41,6 +40,7 @@ import { DrillLink } from "./primitives/DrillLink";
 import { FolderGlyph } from "./primitives/FolderGlyph";
 import { PlayGlyph } from "./primitives/PlayGlyph";
 import { Spinner } from "./primitives/Spinner";
+import { WorkbenchIcon } from "./primitives/WorkbenchIcon";
 import { Tag } from "./primitives/Tag";
 import { SqlEditor, sqlCompletionFields } from "./SqlEditor";
 import { TABLE_HEIGHT } from "./tableGeometry";
@@ -72,21 +72,13 @@ const sections: Array<{ key: SectionKey; shortKey: MessageKey }> = [
 ];
 
 export function AppChrome({
-  overview,
-  busy,
-  browserPreview = false,
-  disabled = busy,
-  onOpen,
-  onOpenPaimonTable,
   compact = false,
+  center,
+  actions,
 }: {
-  overview: FileOverview | null;
-  busy: boolean;
-  browserPreview?: boolean;
-  disabled?: boolean;
-  onOpen(): void;
-  onOpenPaimonTable(): void;
   compact?: boolean;
+  center?: ReactNode;
+  actions?: ReactNode;
 }) {
   const { t } = useI18n();
   return (
@@ -102,21 +94,36 @@ export function AppChrome({
           <span className="prototype-label">{t("app.prototypeLabel")}</span>
         </div>
       </div>
-      <div className="app-chrome__source">
-        <span className="source-dot" />
-        <span className="truncate">
-          {overview?.sourceName ?? t("app.noSourceSelected")}
-        </span>
-        {overview && <Tag tone="neutral">{t("app.guarded")}</Tag>}
-        {browserPreview && (
-          <span title={t("app.browserPreviewHelp")}>
-            <Tag tone="warning">{t("app.browserPreview")}</Tag>
-          </span>
-        )}
+      <div className="app-chrome__center">{center}</div>
+      <div className="app-chrome__actions" role="toolbar" aria-label={t("commandCenter.groupActions")}>
+        {actions}
       </div>
-      <div className="app-chrome__actions">
-        <AppearanceMenu />
-        <div className={`open-source-menu ${disabled ? "is-disabled" : ""}`}>
+    </header>
+  );
+}
+
+/**
+ * Reusable direct source-picker menu for surfaces that need a dedicated
+ * trigger. The production Shell now exposes these actions through its bounded
+ * Command Center; this component retains its existing menu semantics for
+ * isolated views and visual fixtures.
+ */
+export function OpenSourceMenu({
+  busy,
+  disabled = busy,
+  iconOnly = false,
+  onOpen,
+  onOpenPaimonTable,
+}: {
+  busy: boolean;
+  disabled?: boolean;
+  iconOnly?: boolean;
+  onOpen(): void;
+  onOpenPaimonTable(): void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className={`open-source-menu ${disabled ? "is-disabled" : ""}`}>
           <DropdownMenu
             label={t("app.openSourceMenu")}
             contentClassName="open-source-popover"
@@ -128,8 +135,8 @@ export function AppChrome({
                 disabled={disabled}
               >
                 {busy ? <Spinner /> : <FolderGlyph />}
-                {compact ? t("app.open") : t("app.openSource")}
-                <MenuChevronGlyph />
+                {!iconOnly && t("app.openSource")}
+                {!iconOnly && <MenuChevronGlyph />}
               </button>
             )}
           >
@@ -141,7 +148,7 @@ export function AppChrome({
               disabled={disabled}
               onSelect={onOpen}
             >
-              <span className="open-source-popover__format-icon" aria-hidden="true">P</span>
+              <span className="open-source-popover__format-icon" aria-hidden="true"><WorkbenchIcon name="parquet" /></span>
               <span className="open-source-popover__copy">
                 <strong>{t("app.parquetFile")}</strong>
                 <small>{t("app.parquetExtensions")}</small>
@@ -154,7 +161,7 @@ export function AppChrome({
               disabled={disabled}
               onSelect={onOpenPaimonTable}
             >
-              <span className="open-source-popover__format-icon" aria-hidden="true">◧</span>
+              <span className="open-source-popover__format-icon" aria-hidden="true"><WorkbenchIcon name="paimon" /></span>
               <span className="open-source-popover__copy">
                 <strong>{t("app.paimonTable")}</strong>
                 <small>{t("app.paimonDirectory")}</small>
@@ -175,9 +182,7 @@ export function AppChrome({
               <span className="open-source-popover__state">{t("app.planned")}</span>
             </DropdownMenuItem>
           </DropdownMenu>
-        </div>
-      </div>
-    </header>
+    </div>
   );
 }
 
@@ -683,6 +688,7 @@ export function QueryEditor({
       title={t("query.title")}
       subtitle={t("query.subtitle")}
       className="query-editor-panel"
+      presentation="editorSection"
       actions={
         <button
           className="run-button"
@@ -755,20 +761,6 @@ export function ResultTable({
 }) {
   const { formats, t } = useI18n();
   if (!query) return <UnavailablePanel title={t("results.title")} message={t("results.unavailableMessage")} />;
-  const columns: VirtualColumn<Array<string | number | boolean | null>>[] = query.columns.map((column, columnIndex) => ({
-    key: `${columnIndex}-${column.name}`,
-    label: <span className="result-header"><span>{column.name}</span><small>{column.type}</small></span>,
-    width: columnIndex === 0 ? "160px" : "190px",
-    minWidth: 96,
-    maxWidth: columnIndex === 0 ? 360 : 320,
-    grow: columnIndex === 0 ? 1 : undefined,
-    align: columnIndex > 1 ? "end" : "start",
-    sortValue: (row) => row[columnIndex],
-    accessibilityLabel: column.name,
-    render: (row) => (
-      <EvidenceCellValue value={row[columnIndex]} formatNumber={formats.number} />
-    ),
-  }));
   return (
     <Panel
       title={t("results.title")}
@@ -778,14 +770,50 @@ export function ResultTable({
       className={height === "fill" ? "adaptive-data-panel" : ""}
       actions={<Tag tone="accent">{t("results.boundedPreview")}</Tag>}
     >
-      <VirtualTable
-        ariaLabel={t("results.ariaLabel")}
-        columns={columns}
-        rows={query.rows}
-        rowKey={(_, index) => index}
-        height={height}
-      />
+      <ResultGrid query={query} height={height} />
     </Panel>
+  );
+}
+
+/** The bounded data grid without route-level Panel chrome. */
+export function ResultGrid({
+  query,
+  height = TABLE_HEIGHT.queryResults,
+  scrollTop,
+  onScrollTopChange,
+}: {
+  query: QueryResult;
+  height?: ViewportHeight;
+  scrollTop?: number;
+  onScrollTopChange?(scrollTop: number): void;
+}) {
+  const { formats, t } = useI18n();
+  const columns: VirtualColumn<Array<string | number | boolean | null>>[] = query.columns.map((column, columnIndex) => ({
+    key: `${columnIndex}-${column.name}`,
+    label: <span className="result-header"><span>{column.name}</span><small>{column.type}</small></span>,
+    width: columnIndex === 0 ? "160px" : "190px",
+    minWidth: 96,
+    maxWidth: columnIndex === 0
+      ? query.columns.length === 1 ? 1600 : 360
+      : 320,
+    grow: columnIndex === 0 ? 1 : undefined,
+    align: columnIndex > 1 ? "end" : "start",
+    sortValue: (row) => row[columnIndex],
+    accessibilityLabel: column.name,
+    render: (row) => (
+      <EvidenceCellValue value={row[columnIndex]} formatNumber={formats.number} />
+    ),
+  }));
+  return (
+    <VirtualTable
+      ariaLabel={t("results.ariaLabel")}
+      columns={columns}
+      rows={query.rows}
+      rowKey={(_, index) => index}
+      height={height}
+      scrollTop={scrollTop}
+      onScrollTopChange={onScrollTopChange}
+    />
   );
 }
 
@@ -876,69 +904,6 @@ export function SectionView({
     case "manifests":
       return null;
   }
-}
-
-export function SideNavigator({
-  active,
-  onSelect,
-  query,
-}: {
-  active: SectionKey;
-  onSelect(section: SectionKey): void;
-  query: QueryResult | null;
-}) {
-  const { formats, t } = useI18n();
-  return (
-    <nav className="side-navigator" aria-label={t("nav.ariaLabel")}>
-      <NavGroup label={t("nav.parquet")}>
-        {sections.slice(0, 4).map((section) => (
-          <NavButton key={section.key} section={section.key} active={active === section.key} onSelect={onSelect} />
-        ))}
-      </NavGroup>
-      <NavGroup label={t("nav.dataFusion")}>
-        {sections.slice(4).map((section) => (
-          <NavButton key={section.key} section={section.key} active={active === section.key} onSelect={onSelect} disabled={!query && section.key !== "query"} />
-        ))}
-      </NavGroup>
-      {query && (
-        <button
-          className={`run-cell ${active === "plan" ? "is-active" : ""}`}
-          type="button"
-          aria-label={t("nav.openLatestRun", { runId: query.runId })}
-          aria-current={active === "plan" ? "page" : undefined}
-          onClick={() => onSelect("plan")}
-        >
-          <span className="status-light is-complete" aria-hidden="true" />
-          <span className="run-cell__copy">
-            <span className="run-cell__kicker">{t("nav.latestRun")}</span>
-            <strong>{query.runId}</strong>
-            <span>{t("nav.completed", { duration: formats.duration(query.durationMs) })}</span>
-          </span>
-        </button>
-      )}
-    </nav>
-  );
-}
-
-function NavGroup({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="nav-group"><div className="nav-group__label">{label}</div>{children}</div>;
-}
-
-function NavButton({ section, active, onSelect, disabled = false }: { section: SectionKey; active: boolean; onSelect(section: SectionKey): void; disabled?: boolean }) {
-  const { t } = useI18n();
-  const config = sections.find((item) => item.key === section)!;
-  return (
-    <button
-      className={`nav-button ${active ? "is-active" : ""}`}
-      aria-current={active ? "page" : undefined}
-      onClick={() => onSelect(section)}
-      disabled={disabled}
-    >
-      <SectionGlyph section={section} />
-      <span>{t(config.shortKey)}</span>
-      {section === "row-groups" && <kbd>⌘2</kbd>}
-    </button>
-  );
 }
 
 export function SectionTitle({ title, subtitle }: { title: string; subtitle?: string }) {

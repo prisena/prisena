@@ -37,6 +37,7 @@ export interface ProjectedInspectionSession {
   tab: InspectionTabBinding;
   route: InspectionRoute;
   data: InspectorData;
+  latestRun: InspectionSessionBinding["latestRun"];
   ui: InspectorUiState;
 }
 
@@ -243,6 +244,7 @@ export function projectSessionState(
     tab: projectInspectionTab(tab, session),
     route: tab.route,
     data,
+    latestRun: session.latestRun,
     ui: {
       activeSection: sectionFromRoute(tab.route),
       selectedRowGroup,
@@ -357,6 +359,7 @@ export function projectInspectionSessionReference(
 ): InspectionSessionReference {
   return {
     sessionId: session.id,
+    targetKind: session.overview.targetKind,
     sourceName: session.overview.sourceName,
     sourcePath: session.overview.sourcePath,
     sourceRevision: session.overview.sourceRevision,

@@ -782,6 +782,7 @@ export type InspectionRoute =
 
 export interface InspectionSessionReference {
   sessionId: string;
+  targetKind: TargetKind;
   sourceName: string;
   sourcePath: string;
   sourceRevision: string;
@@ -815,6 +816,8 @@ export interface InspectionSessionBinding {
   tab: InspectionTabBinding;
   route: InspectionRoute;
   data: InspectorData;
+  /** Session-owned latest successful Run; distinct from a Run Tab's snapshot. */
+  latestRun: QueryResult | null;
   ui: InspectorUiState;
   actions: InspectorActions;
 }
@@ -825,6 +828,8 @@ export interface WorkspacePaneBinding {
   activeTabId: string | null;
   activeSession: InspectionSessionBinding | null;
 }
+
+export type WorkspaceSplitDirection = "up" | "down" | "left" | "right";
 
 export type WorkspaceSplitNode =
   | { kind: "pane"; paneId: PaneId }
@@ -857,7 +862,17 @@ export interface InspectorWorkspaceActions {
   activateTab(paneId: PaneId, tabId: string): void;
   closeTab(tabId: string): Promise<void>;
   moveTab(tabId: string, targetPaneId: PaneId, targetIndex?: number): void;
-  moveTabToNewColumn(tabId: string): void;
+  splitTab(
+    tabId: string,
+    targetPaneId: PaneId,
+    direction: WorkspaceSplitDirection,
+  ): void;
+  movePaneGroup(sourcePaneId: PaneId, targetPaneId: PaneId): void;
+  splitPaneGroup(
+    sourcePaneId: PaneId,
+    targetPaneId: PaneId,
+    direction: WorkspaceSplitDirection,
+  ): void;
   openLatestRevision(
     tabId: string,
     target: "current" | "other-column",

@@ -1,0 +1,208 @@
+import { describe, expect, test } from "bun:test";
+
+const styles = await Bun.file(new URL("../src/styles.css", import.meta.url)).text();
+const main = await Bun.file(new URL("../src/main.tsx", import.meta.url)).text();
+const iconAdapter = await Bun.file(
+  new URL("../src/components/primitives/WorkbenchIcon.tsx", import.meta.url),
+).text();
+const dockHost = await Bun.file(
+  new URL("../src/components/workbench/WorkbenchDockHost.tsx", import.meta.url),
+).text();
+const paneNavigation = await Bun.file(
+  new URL("../src/components/workbench/PaneNavigation.tsx", import.meta.url),
+).text();
+const inspectorWorkbench = await Bun.file(
+  new URL("../src/components/InspectorWorkbench.tsx", import.meta.url),
+).text();
+const packageJson = await Bun.file(new URL("../package.json", import.meta.url)).json();
+const sources = (await Array.fromAsync(
+  new Bun.Glob("src/**/*.tsx").scan({ cwd: new URL("..", import.meta.url).pathname }),
+).then((paths) => Promise.all(
+  paths.map((path) => Bun.file(new URL(`../${path}`, import.meta.url)).text()),
+))).join("\n");
+
+describe("VS Code-shaped Shell visual contract", () => {
+  test("pins official Codicons behind one local adapter", () => {
+    expect(packageJson.dependencies["@vscode/codicons"]).toBe("0.0.46-28");
+    expect(main).toContain('import "@vscode/codicons/dist/codicon.css"');
+    expect(iconAdapter).toContain("const codiconByName");
+    expect(iconAdapter).toContain('explorer: "files"');
+    expect(iconAdapter).toContain('split: "split-horizontal"');
+  });
+
+  test("declares distinct semantic roles for both resolved themes", () => {
+    expect(styles).toContain("--surface-workbench: #121314;");
+    expect(styles).toContain("--surface-tool: #191a1b;");
+    expect(styles).toContain("--surface-action: #202122;");
+    expect(styles).toContain("--surface-workbench: #ffffff;");
+    expect(styles).toContain("--surface-tool: #fafafd;");
+    expect(styles).toContain("--border-action: #d8d8d8;");
+    expect(styles).toContain(".workbench-dock-region { position: relative;");
+    expect(styles).toContain("background: var(--surface-tool)");
+    expect(styles).toContain(".workspace-editor-host { min-width: 0;");
+    expect(styles).toContain("border: 1px solid var(--border-editor)");
+    expect(styles).toContain(".workspace-column { position: relative;");
+    expect(styles).toContain("background: var(--surface-workbench)");
+  });
+
+  test("keeps active Pane and Tab framing neutral at rest", () => {
+    expect(styles).toContain(
+      ".workspace-column.is-active { border-color: var(--card-border); box-shadow: none; }",
+    );
+    const activeTab = styles.match(/\.workbench-tab\.is-active \{[^}]+\}/)?.[0] ?? "";
+    expect(activeTab).toContain("background: var(--surface-selection-neutral)");
+    expect(activeTab).not.toContain("accent");
+  });
+
+  test("flattens only named editor sections and keeps evidence islands explicit", () => {
+    expect(styles).toContain(".panel--editor-section { background: transparent; border: 0;");
+    expect(styles).toContain(".structure-entrypoints { min-width: 0;");
+    expect(styles).toContain("border-bottom: 1px solid var(--border-editor)");
+    expect(styles).toContain(".run-sql-evidence {");
+    expect(styles).toContain("background: var(--surface-code)");
+    expect(styles).toContain(".panel--metadata { border-color: var(--semantic-metadata-border)");
+    expect(styles).toContain(".panel--data { border-color: var(--semantic-data-border)");
+  });
+
+  test("frames Results data and presents structural destinations as controls", () => {
+    expect(styles).toMatch(
+      /\.active-results-view__frame \{[^}]*border: 1px solid var\(--border-strong\)[^}]*border-radius: var\(--radius-inner\)/,
+    );
+    expect(styles).toMatch(
+      /\.structure-entrypoints__grid > button \{[^}]*min-height: 52px[^}]*border: 1px solid var\(--border-strong\)[^}]*border-radius: var\(--radius-inner\)/,
+    );
+    expect(styles).toContain(".structure-entrypoints__icon > .workbench-icon");
+  });
+
+  test("assigns horizontal and vertical VirtualTable scrolling to one owner each", () => {
+    expect(styles).toMatch(
+      /\.virtual-table__horizontal \{[^}]*overflow-x: auto;[^}]*overflow-y: hidden/,
+    );
+    expect(styles).toMatch(
+      /\.virtual-table__viewport \{[^}]*overflow-x: hidden;[^}]*overflow-y: auto/,
+    );
+  });
+
+  test("keeps visible stylesheet text at or above the accepted floor", () => {
+    const literalSizes = [
+      ...styles.matchAll(/(?:font-size:\s*|font:\s*[^;]*?\s)(\d+(?:\.\d+)?)px/g),
+    ].map((match) => Number(match[1]));
+    expect(literalSizes.filter((size) => size < 11)).toEqual([]);
+  });
+
+  test("keeps Tool View docking isolated from Workspace and native actions", () => {
+    expect(dockHost).toContain("data-workbench-tool-region");
+    expect(dockHost).toContain("WorkbenchLayoutTransition");
+    expect(dockHost).not.toContain("useWorkbenchActions");
+    expect(dockHost).not.toContain("workspaceActions");
+    expect(dockHost).not.toContain("WorkspaceTabDnd");
+    expect(dockHost).not.toContain("inspectorApi");
+    expect(dockHost).toContain('t("shell.resetToolLayout")');
+    expect(dockHost).toContain('onTransition({ type: "reset" })');
+    expect(dockHost).toContain("toolViewInsertionIndex");
+    expect(dockHost).toContain("toIndex: destination.index");
+  });
+
+  test("pins the surveyed Modern UI Shell part metrics as tokens", () => {
+    expect(styles).toContain("--titlebar-height: 35px;");
+    expect(styles).toContain("--statusbar-height: 22px;");
+    expect(styles).toContain("--activitybar-width: 36px;");
+    expect(styles).toContain("--activitybar-item-size: 36px;");
+    expect(styles).toContain(".app-chrome { position: relative; height: var(--titlebar-height)");
+    expect(styles).toContain(
+      "grid-template-rows: var(--titlebar-height) minmax(0, 1fr) var(--statusbar-height);",
+    );
+    // The selected Activity item is a centred 32px square inside the 36px
+    // rail, not a full-bleed strip.
+    expect(styles).toMatch(
+      /\.activity-bar__item::before \{[^}]*inset: 2px[^}]*border-radius: var\(--radius-inner\)/,
+    );
+    expect(styles).toMatch(
+      /\.activity-bar__item\.is-active::before \{[^}]*background: var\(--surface-selection-neutral\)/,
+    );
+  });
+
+  test("collapses the corner ramp to the three Modern UI steps", () => {
+    expect(styles).toContain("--radius-control: 4px;");
+    expect(styles).toContain("--radius-inner: 6px;");
+    expect(styles).toContain("--radius-outer: 8px;");
+    expect(styles).toContain("--card-radius: var(--radius-outer);");
+    // Nothing between the control and overlay steps may stay a literal. Pill
+    // and circle radii sit outside the ramp and are left alone.
+    const strayRadii = [...styles.matchAll(/border-radius: (\d+)px;/g)]
+      .map((match) => Number(match[1]))
+      .filter((size) => size >= 4 && size <= 12);
+    expect(strayRadii).toEqual([]);
+  });
+
+  test("resolves every referenced custom property to a declaration", () => {
+    const declared = new Set([
+      ...[...styles.matchAll(/(--[a-z0-9-]+):/g)].map((match) => match[1]),
+      // Layout-driven properties are declared as inline styles by the Shell
+      // and evidence components rather than in the stylesheet.
+      ...[...sources.matchAll(/"(--[a-z0-9-]+)"\s*:/g)].map((match) => match[1]),
+    ]);
+    const referenced = [...styles.matchAll(/var\((--[a-z0-9-]+)([,)])/g)]
+      // A var() with a fallback is a deliberate optional hook, not a typo.
+      .filter((match) => match[2] === ")")
+      .map((match) => match[1]);
+    expect([...new Set(referenced)].filter((name) => !declared.has(name)))
+      .toEqual([]);
+  });
+
+  test("gives the Panel one named Grid track per admitted placement", () => {
+    expect(styles).toContain('grid-template: "activity primary primary-sash center secondary-sash secondary"');
+    expect(styles).toContain('.workspace-shell.is-panel-left { grid-template: "activity primary primary-sash panel panel-sash center secondary-sash secondary"');
+    expect(styles).toContain('.workspace-shell.is-panel-right { grid-template: "activity primary primary-sash center panel-sash panel secondary-sash secondary"');
+    expect(dockHost).toContain('type: "panel.move"');
+    expect(dockHost).toContain("panelPositionAt");
+  });
+
+  test("pins Modern UI Tab, Tool header, and named Shell slot geometry", () => {
+    expect(styles).toContain(".workspace-center-stack { grid-area: center;");
+    expect(styles).toMatch(/\.pane-tab-bar \{[^}]*height: 32px[^}]*padding: 4px 0 4px 4px/);
+    expect(styles).toMatch(/\.workbench-tab \{[^}]*height: 24px[^}]*margin: 0 4px 0 0/);
+    expect(styles).toMatch(/\.workbench-tab__name \{[^}]*font-size: 13px; font-weight: 600/);
+    expect(styles).toMatch(/\.workbench-tool-view > header \{[^}]*height: 28px/);
+    expect(styles).toMatch(/\.workbench-tool-view > header > strong \{[^}]*font-size: 12px; font-weight: 600/);
+    expect(styles).toContain(".workbench-tool-view > header > small { display: none; }");
+  });
+
+  test("reports requested Region visibility when responsive layout suppresses it", () => {
+    expect(inspectorWorkbench).toContain(
+      "aria-pressed={dockProjection.regions[region].requestedVisible}",
+    );
+    expect(inspectorWorkbench).not.toContain(
+      "aria-pressed={dockProjection.regions[region].visible}",
+    );
+  });
+
+  test("uses the VS Code 1.132 breadcrumb geometry with Prisena tone on icons", () => {
+    expect(styles).toContain(
+      ".session-navigation { min-width: 0; height: 22px; background: var(--surface-workbench); }",
+    );
+    expect(styles).toContain(
+      ".session-route-bar { min-width: 0; height: 22px;",
+    );
+    expect(styles).toMatch(/\.structural-breadcrumbs \{[^}]*font-size: 13px/);
+    expect(styles).toMatch(/\.structural-breadcrumbs li \{[^}]*max-width: 80%/);
+    expect(styles).toContain(
+      ".structural-breadcrumbs li:last-child .structural-breadcrumbs__separator { display: none; }",
+    );
+    expect(styles).toMatch(/\.structural-breadcrumbs__item-icon \{[^}]*width: 16px/);
+    expect(styles).not.toContain("max-width: 220px");
+    expect(styles).not.toContain(
+      '.structural-breadcrumbs [aria-current="page"] { color: var(--breadcrumb-tone); font-weight:',
+    );
+    expect(styles).toMatch(
+      /\.structural-breadcrumbs__item-icon \{[^}]*color: var\(--breadcrumb-tone\)/,
+    );
+    expect(styles).toContain("text-decoration: underline;");
+    expect(styles).not.toContain(
+      ".workspace-column[class*=\"is-level-\"] .structural-breadcrumbs [aria-current=\"page\"]",
+    );
+    expect(paneNavigation).toContain('<WorkbenchIcon name="chevron" />');
+    expect(paneNavigation).toContain("structural-breadcrumbs__item-icon");
+    expect(paneNavigation).toContain("renderTrigger={(open)");
+  });
+});

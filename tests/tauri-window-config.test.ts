@@ -24,7 +24,7 @@ describe("macOS window chrome", () => {
     expect(mainWindow?.decorations).toBe(true);
     expect(mainWindow?.titleBarStyle).toBe("Overlay");
     expect(mainWindow?.hiddenTitle).toBe(true);
-    expect(mainWindow?.trafficLightPosition).toEqual({ x: 14, y: 18 });
+    expect(mainWindow?.trafficLightPosition).toEqual({ x: 14, y: 17 });
   });
 
   test("authorizes the full app bar to start native dragging", () => {

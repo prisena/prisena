@@ -179,8 +179,8 @@ a sandbox for hostile files or hostile SQL.
 - The in-memory Session registry has no explicit open-Session or aggregate
   retained-footer memory limit. Each Session may additionally retain Offset
   Index locations when their declared size is within the 16 MiB cap. Several
-  File Tabs can therefore retain more native and WebView memory even though
-  only two Panes are visible.
+  File Tabs can therefore retain more native and WebView memory independently
+  of how many recursive Split Tree Panes are visible.
 - Workspace discovery count limits do not create an aggregate byte ceiling for
   retained names, display paths, or complete IPC payloads. A directory listing
   is point-in-time discovery rather than a watched filesystem snapshot;

@@ -72,6 +72,7 @@ export function Panel({
   flush = false,
   className = "",
   surface,
+  presentation = "island",
 }: {
   title: string;
   subtitle?: string;
@@ -80,6 +81,7 @@ export function Panel({
   flush?: boolean;
   className?: string;
   surface?: "metadata" | "data";
+  presentation?: "island" | "editorSection";
 }) {
   const { t } = useI18n();
   const disclosure = usePanelDisclosure();
@@ -105,6 +107,7 @@ export function Panel({
       flush ? "is-flush" : "",
       disclosure.expanded ? "" : "is-collapsed",
       surface ? `panel--${surface}` : "",
+      presentation === "editorSection" ? "panel--editor-section" : "",
       className,
     ].filter(Boolean).join(" ")}>
       <CollapsiblePanelHeader

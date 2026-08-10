@@ -343,20 +343,36 @@ export function useInspectionSessionIO({
         )
       ) return;
     }
-    if (!session.metadata.columnChunks[fileRoute.rowGroup]) {
-      const columnOffset = fileRoute.page === "column-chunk"
-        || fileRoute.page === "page"
-        ? Math.floor(fileRoute.column / COLUMN_CHUNK_PAGE_SIZE)
-          * COLUMN_CHUNK_PAGE_SIZE
-        : 0;
+    const requestedColumn = fileRoute.page === "column-chunk"
+      || fileRoute.page === "page"
+      ? fileRoute.column
+      : null;
+    const loadedColumns = session.metadata.columnChunks[fileRoute.rowGroup];
+    const columnLoaded = requestedColumn === null
+      ? Boolean(loadedColumns)
+      : loadedColumns?.items.some(
+          (column) => column.ordinal === requestedColumn,
+        ) ?? false;
+    if (!columnLoaded) {
+      const columnOffset = requestedColumn === null
+        ? 0
+        : Math.floor(requestedColumn / COLUMN_CHUNK_PAGE_SIZE)
+          * COLUMN_CHUNK_PAGE_SIZE;
       await loadColumnChunkPage(
         sessionId,
         fileRoute.rowGroup,
         columnOffset,
         fileReference,
       );
-      if (!getSessionState(workspaceRef.current, sessionId)
-        ?.metadata.columnChunks[fileRoute.rowGroup]) return;
+      const refreshedColumns = getSessionState(workspaceRef.current, sessionId)
+        ?.metadata.columnChunks[fileRoute.rowGroup];
+      if (
+        requestedColumn === null
+          ? !refreshedColumns
+          : !refreshedColumns?.items.some(
+              (column) => column.ordinal === requestedColumn,
+            )
+      ) return;
     }
     if (fileRoute.page === "column-chunk" || fileRoute.page === "page") {
       const pageKey = parquetPageCollectionKey(

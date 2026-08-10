@@ -3,8 +3,9 @@ import {
   memo,
   useCallback,
   useContext,
-  useLayoutEffect,
+  useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type CSSProperties,
@@ -13,30 +14,42 @@ import { useI18n } from "../i18n";
 import type {
   InspectionRoute,
   WorkbenchProps,
+  WorkspaceSplitDirection,
   WorkspaceSplitNode,
 } from "../types";
 import {
   addressedParquetPage,
-  inspectionRouteKey,
 } from "../workbench/inspectionRoute";
+import {
+  createWorkbenchLayout,
+  projectWorkbenchLayout,
+  transitionWorkbenchLayout,
+  type WorkbenchLayoutProjection,
+  type WorkbenchLayoutState,
+  type WorkbenchLayoutTransition,
+  type WorkbenchRegionId,
+  type WorkbenchViewId,
+} from "../workbenchLayout";
 import {
   DocumentTabDropTarget,
   type WorkspaceEntryDragPayload,
 } from "./DocumentTabSplitDrag";
 import {
-  NewColumnTabDrop,
-  WorkspaceTabDnd,
   WorkspacePaneDropSurface,
+  WorkspacePaneSplitDrop,
+  WorkspaceTabDnd,
+  useWorkspaceDrag,
 } from "./WorkspaceTabDnd";
-import { InspectionSessionOutline } from "./InspectionSessionOutline";
-import { WorkspaceExplorer } from "./WorkspaceExplorer";
+import {
+  WorkspaceExplorer,
+  useWorkspaceExplorerPresentation,
+} from "./WorkspaceExplorer";
 import {
   AppChrome,
 } from "./InspectorViews";
 import { FolderGlyph } from "./primitives/FolderGlyph";
-import {
-  parquetPageKindLabel,
-} from "./parquet/ParquetDetailInspector";
+import { WorkbenchIcon } from "./primitives/WorkbenchIcon";
+import { AppearanceMenu } from "./AppearanceMenu";
 import {
   WorkbenchPaneProjectionProvider,
   WorkbenchProjectionProvider,
@@ -49,11 +62,38 @@ import {
   inspectionPanelId,
   inspectionTabId,
   PaneNavigation,
-  workbenchTabTitle,
 } from "./workbench/PaneNavigation";
 import { SessionRoute } from "./workbench/SessionRoute";
 import { ErrorBanner } from "./workbench/ErrorBanner";
 import { WorkspaceDivider } from "./workbench/WorkspaceDivider";
+import { ActivityBar } from "./workbench/ActivityBar";
+import { StatusBar } from "./workbench/StatusBar";
+import { CommandCenter } from "./workbench/CommandCenter";
+import { SharedTabOutline } from "./workbench/SharedTabOutline";
+import { ActiveEvidenceView } from "./workbench/ActiveEvidenceView";
+import { ActiveResultsView } from "./workbench/ActiveResultsView";
+import { WorkbenchDockHost } from "./workbench/WorkbenchDockHost";
+import { PlanInspectorProjectionProvider } from "./plan/PlanInspectorProjectionContext";
+
+const DEFAULT_WORKBENCH_VIEWPORT = { width: 1440, height: 920 };
+const MINIMUM_WORKBENCH_VIEWPORT = { width: 576, height: 422 };
+const WORKBENCH_REGION_CONTROLS = [
+  {
+    region: "primarySidebar",
+    label: "shell.togglePrimarySidebar",
+    icon: "primarySidebar",
+  },
+  {
+    region: "secondarySidebar",
+    label: "shell.toggleSecondarySidebar",
+    icon: "secondarySidebar",
+  },
+  {
+    region: "bottomPanel",
+    label: "shell.toggleBottomPanel",
+    icon: "bottomPanel",
+  },
+] as const;
 
 interface WorkspaceEntryDragProjection {
   entry: WorkspaceEntryDragPayload | null;
@@ -134,6 +174,66 @@ function InspectorWorkbenchLayout({
     WorkspaceEntryDragPayload | null
   >(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const workbenchRef = useRef<HTMLDivElement>(null);
+  const [dockLayout, dispatchDockLayout] = useReducer(
+    workbenchLayoutReducer,
+    undefined,
+    createWorkbenchLayout,
+  );
+  const [workbenchViewport, setWorkbenchViewport] = useState(
+    DEFAULT_WORKBENCH_VIEWPORT,
+  );
+  const explorerPresentation = useWorkspaceExplorerPresentation(
+    workspaceRoot?.rootId ?? null,
+  );
+  useEffect(() => {
+    const element = workbenchRef.current;
+    if (!element) return;
+    const update = () => {
+      const bounds = element.getBoundingClientRect();
+      if (bounds.width > 0 && bounds.height > 0) {
+        setWorkbenchViewport({ width: bounds.width, height: bounds.height });
+      }
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const dockProjection = useMemo(
+    () => projectWorkbenchLayoutOrMinimum(dockLayout, workbenchViewport),
+    [dockLayout, workbenchViewport],
+  );
+  const applyDockTransition = useCallback((transition: WorkbenchLayoutTransition) => {
+    dispatchDockLayout(transition);
+  }, []);
+  const activeDockViews = useMemo(
+    () => visibleWorkbenchViews(dockLayout, dockProjection),
+    [dockLayout, dockProjection],
+  );
+  const explorerVisible = activeDockViews.has("workspaceExplorer");
+  const toggleExplorer = useCallback(() => {
+    const regionId = findWorkbenchViewRegion(dockLayout, "workspaceExplorer");
+    if (!regionId) return;
+    const region = dockLayout.regions[regionId];
+    const collapsed = dockLayout.collapsedViews.includes("workspaceExplorer");
+    const explorerIsActive = region.activeViewId === "workspaceExplorer";
+    if (
+      collapsed
+      || !dockProjection.regions[regionId].visible
+      || (regionId === "bottomPanel" && !explorerIsActive)
+    ) {
+      applyDockTransition({ type: "view.reveal", view: "workspaceExplorer" });
+    } else if (region.views.length === 1) {
+      applyDockTransition({ type: "region.toggle", region: regionId });
+    } else {
+      applyDockTransition({
+        type: "view.toggleCollapsed",
+        view: "workspaceExplorer",
+      });
+    }
+  }, [applyDockTransition, dockLayout, dockProjection]);
   // Every open Tab's source, and separately the Tab that is active in each
   // Pane — a source can be open without being focused, and the Explorer draws
   // those two facts differently rather than collapsing them into one.
@@ -174,107 +274,202 @@ function InspectorWorkbenchLayout({
     finish: finishWorkspaceEntryDrag,
     setDropTarget,
   }), [draggingWorkspaceEntry, dropTarget, finishWorkspaceEntryDrag]);
+  const activeTab = activeSession?.tab ?? null;
+  const otherPaneId = [...paneMap.keys()].find((paneId) => paneId !== activePaneId)
+    ?? null;
+  const canSplitActiveTab = !opening
+    && Boolean(activePane && activeTab && !activeTab.closing && activePane.tabs.length > 1);
+  const canMoveToOtherColumn = paneCount > 1
+    && !opening
+    && Boolean(activeTab && !activeTab.closing && otherPaneId);
+  const previousRunningSessionId = useRef(runningSessionId);
+  useEffect(() => {
+    const previous = previousRunningSessionId.current;
+    previousRunningSessionId.current = runningSessionId;
+    if (
+      previous === null
+      || runningSessionId !== null
+      || activeSession?.tab.kind !== "run"
+      || activeSession.data.query === null
+    ) return;
+    applyDockTransition({ type: "view.reveal", view: "queryResults" });
+  }, [activeSession, applyDockTransition, runningSessionId]);
+  const resultsRouteActive = activeSession?.route.root === "run"
+    && activeSession.route.page === "results";
+  useEffect(() => {
+    if (!resultsRouteActive) return;
+    applyDockTransition({ type: "view.reveal", view: "queryResults" });
+  }, [activeSession?.tab.tabId, applyDockTransition, resultsRouteActive]);
+  const completedPreviewKey = activeSession?.tab.kind === "file"
+    && activeSession.data.preview
+    && !activeSession.data.preview.loading
+      ? `${activeSession.tab.tabId}:${activeSession.data.preview.requestId}`
+      : null;
+  const previousCompletedPreviewKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (completedPreviewKey === null) return;
+    if (previousCompletedPreviewKey.current === completedPreviewKey) return;
+    previousCompletedPreviewKey.current = completedPreviewKey;
+    applyDockTransition({ type: "view.reveal", view: "queryResults" });
+  }, [applyDockTransition, completedPreviewKey]);
 
   return (
-    <div className="inspector-workbench">
+    <PlanInspectorProjectionProvider>
+    <div ref={workbenchRef} className="inspector-workbench">
       <AppChrome
-        overview={activeSession?.data.overview ?? null}
-        busy={opening}
-        browserPreview={browserPreview}
-        disabled={sourceOpenBlocked}
-        onOpen={openFile}
-        onOpenPaimonTable={() => void workspaceActions.openPaimonTable()}
+        center={(
+          <CommandCenter
+            workspaceRoot={workspaceRoot}
+            layout={layout}
+            explorerVisible={explorerVisible}
+            sourceOpenBlocked={sourceOpenBlocked}
+            onToggleExplorer={toggleExplorer}
+          />
+        )}
+        actions={(
+          <>
+            {WORKBENCH_REGION_CONTROLS.map(({ region, label, icon }) => (
+              <button
+                key={region}
+                type="button"
+                aria-label={t(label)}
+                aria-pressed={dockProjection.regions[region].requestedVisible}
+                title={t(label)}
+                onClick={() => applyDockTransition({ type: "region.toggle", region })}
+              >
+                <WorkbenchIcon name={icon} />
+              </button>
+            ))}
+            {canSplitActiveTab && activeTab ? (
+              <button
+                type="button"
+                aria-label={t("workspace.splitRight")}
+                title={t("workspace.splitRight")}
+                onClick={() => workspaceActions.splitTab(
+                  activeTab.tabId,
+                  activePaneId,
+                  "right",
+                )}
+              >
+                <WorkbenchIcon name="split" />
+              </button>
+            ) : canMoveToOtherColumn && activeTab && otherPaneId ? (
+              <button
+                type="button"
+                aria-label={t("workspace.moveToOtherColumn")}
+                title={t("workspace.moveToOtherColumn")}
+                onClick={() => workspaceActions.moveTab(activeTab.tabId, otherPaneId)}
+              >
+                <WorkbenchIcon name="move" />
+              </button>
+            ) : null}
+            <AppearanceMenu />
+          </>
+        )}
       />
       <WorkspaceEntryDragContext.Provider value={dragProjection}>
-        <main className="workspace-shell">
-          <WorkspaceExplorer
-            root={workspaceRoot}
-            activePaneId={activePaneId}
-            opening={sourceOpenBlocked}
-            openSourcePaths={openSourcePaths}
-            activeSourcePaths={activeSourcePaths}
-            onAddRoot={workspaceActions.pickWorkspaceRoot}
-            onLoadEntries={workspaceActions.loadWorkspaceEntries}
-            onActivateEntry={workspaceActions.activateWorkspaceEntry}
-            onRemoveRoot={workspaceActions.removeWorkspaceRoot}
-            onEntryDragStart={dragProjection.start}
-            onEntryDragEnd={dragProjection.finish}
-          />
-          <WorkspaceTabDnd
-            onActivate={workspaceActions.activateTab}
-            onMove={workspaceActions.moveTab}
-            onMoveToNewColumn={workspaceActions.moveTabToNewColumn}
-          >
-            {(draggedTab) => {
-              const sourcePane = draggedTab
-                ? paneMap.get(draggedTab.paneId)
-                : null;
-              const canMoveToNewColumn = Boolean(
-                draggedTab
-                && paneCount === 1
-                && (sourcePane?.tabs.length ?? 0) > 1,
-              );
-              const canOpenWorkspaceEntryToNewColumn = Boolean(
-                draggingWorkspaceEntry && paneCount === 1,
-              );
+        <WorkbenchDockHost
+          state={dockLayout}
+          projection={dockProjection}
+          onTransition={applyDockTransition}
+          activity={(
+            <ActivityBar
+              explorerActive={explorerVisible}
+              onToggleExplorer={toggleExplorer}
+            />
+          )}
+          renderView={(view) => {
+            if (view === "workspaceExplorer") {
               return (
-                <div className="workspace-split-host">
-                  <SplitNodeView node={layout} />
-                  {canMoveToNewColumn && (
-                    <div className="new-column-drop-layer" aria-hidden="true">
-                      <div className="new-column-drop-layer__existing" />
-                      <NewColumnTabDrop>
-                        {(active, ref) => (
-                          <div
-                            ref={ref}
-                            data-workspace-new-column-drop
-                            className={`document-tab-drop-target ${active ? "is-active" : ""}`}
-                          >
-                            <div className="new-column-drop-card">
-                              <span aria-hidden="true">Ⅱ</span>
-                              <strong>{t("workspace.moveToNewColumn")}</strong>
-                              <small>{t("workspace.moveKeepsRevision")}</small>
-                            </div>
-                          </div>
-                        )}
-                      </NewColumnTabDrop>
-                    </div>
-                  )}
-                  {canOpenWorkspaceEntryToNewColumn && (
-                    <div className="new-column-drop-layer" aria-hidden="true">
-                      <div className="new-column-drop-layer__existing" />
-                      <DocumentTabDropTarget
-                        label={t("explorer.openFreshNewColumn")}
-                        active={dropTarget === "new-column"}
-                        onActiveChange={(active) => (
-                          setDropTarget(active ? "new-column" : null)
-                        )}
-                        onDropWorkspaceEntry={(payload) => {
-                          void workspaceActions.activateWorkspaceEntry(
-                            payload.rootId,
-                            payload.entryId,
-                            {
-                              mode: "fresh",
-                              targetPaneId: activePaneId,
-                              openToSide: true,
-                            },
-                          );
-                          finishWorkspaceEntryDrag();
-                        }}
-                      >
-                        <div className="new-column-drop-card">
-                          <span aria-hidden="true">Ⅱ</span>
-                          <strong>{t("explorer.openFreshNewColumn")}</strong>
-                          <small>{t("explorer.openFreshNewColumnHelp")}</small>
-                        </div>
-                      </DocumentTabDropTarget>
-                    </div>
-                  )}
-                </div>
+                <WorkspaceExplorer
+                  contentOnly
+                  presentation={explorerPresentation}
+                  root={workspaceRoot}
+                  activePaneId={activePaneId}
+                  opening={sourceOpenBlocked}
+                  openSourcePaths={openSourcePaths}
+                  activeSourcePaths={activeSourcePaths}
+                  onAddRoot={workspaceActions.pickWorkspaceRoot}
+                  onLoadEntries={workspaceActions.loadWorkspaceEntries}
+                  onActivateEntry={workspaceActions.activateWorkspaceEntry}
+                  onRemoveRoot={workspaceActions.removeWorkspaceRoot}
+                  onEntryDragStart={dragProjection.start}
+                  onEntryDragEnd={dragProjection.finish}
+                />
               );
-            }}
-          </WorkspaceTabDnd>
-        </main>
+            }
+            if (view === "activeTabOutline") {
+              return <SharedTabOutline showHeader={false} expanded />;
+            }
+            if (view === "evidence") return <ActiveEvidenceView />;
+            if (view === "queryResults") return <ActiveResultsView />;
+            return assertNeverWorkbenchView(view);
+          }}
+          renderViewActions={(view) => view === "workspaceExplorer" ? (
+            <button
+              id="workspace-open-folder-button"
+              type="button"
+              aria-label={t("explorer.openFolder")}
+              title={workspaceRoot
+                ? t("explorer.replaceFolderHelp")
+                : t("explorer.openFolder")}
+              disabled={sourceOpenBlocked}
+              onClick={() => void workspaceActions.pickWorkspaceRoot()}
+            >
+              <WorkbenchIcon name="root" />
+            </button>
+          ) : null}
+          editor={(
+            <WorkspaceTabDnd
+              onActivate={workspaceActions.activateTab}
+              onMove={workspaceActions.moveTab}
+              onSplit={workspaceActions.splitTab}
+              onMoveGroup={workspaceActions.movePaneGroup}
+              onSplitGroup={workspaceActions.splitPaneGroup}
+            >
+              {() => {
+                const canOpenWorkspaceEntryToNewColumn = Boolean(
+                  draggingWorkspaceEntry && paneCount === 1,
+                );
+                return (
+                  <div className="workspace-split-host">
+                    <SplitNodeView node={layout} />
+                    {canOpenWorkspaceEntryToNewColumn && (
+                      <div className="new-column-drop-layer" aria-hidden="true">
+                        <div className="new-column-drop-layer__existing" />
+                        <DocumentTabDropTarget
+                          label={t("explorer.openFreshNewColumn")}
+                          active={dropTarget === "new-column"}
+                          onActiveChange={(active) => (
+                            setDropTarget(active ? "new-column" : null)
+                          )}
+                          onDropWorkspaceEntry={(payload) => {
+                            void workspaceActions.activateWorkspaceEntry(
+                              payload.rootId,
+                              payload.entryId,
+                              {
+                                mode: "fresh",
+                                targetPaneId: activePaneId,
+                                openToSide: true,
+                              },
+                            );
+                            finishWorkspaceEntryDrag();
+                          }}
+                        >
+                          <div className="new-column-drop-card">
+                            <span aria-hidden="true"><WorkbenchIcon name="split" /></span>
+                            <strong>{t("explorer.openFreshNewColumn")}</strong>
+                            <small>{t("explorer.openFreshNewColumnHelp")}</small>
+                          </div>
+                        </DocumentTabDropTarget>
+                      </div>
+                    )}
+                  </div>
+                );
+              }}
+            </WorkspaceTabDnd>
+          )}
+        />
       </WorkspaceEntryDragContext.Provider>
       <ErrorBanner
         error={ownedError}
@@ -285,8 +480,18 @@ function InspectorWorkbenchLayout({
             )
           : undefined}
       />
+      <StatusBar
+        overview={activeSession?.data.overview ?? null}
+        queryRunning={runningSessionId !== null}
+        browserPreview={browserPreview ?? false}
+      />
     </div>
+    </PlanInspectorProjectionProvider>
   );
+}
+
+function assertNeverWorkbenchView(view: never): never {
+  throw new Error(`Unhandled Workbench Tool View: ${view}`);
 }
 
 function SplitNodeView({ node }: { node: WorkspaceSplitNode }) {
@@ -333,56 +538,19 @@ const WorkspacePane = memo(function WorkspacePane() {
   } = useWorkbenchPane();
   const workspaceActions = useWorkbenchActions();
   const workspaceEntryDrag = useWorkspaceEntryDrag();
-  const [outlineOpen, setOutlineOpen] = useState(false);
-  const outlineToggleRef = useRef<HTMLButtonElement>(null);
+  const drag = useWorkspaceDrag();
   const session = pane.activeSession;
   const targetKey = `pane:${pane.id}`;
-  const outlineElementId = `inspection-outline-${pane.id}`;
-  const activeRouteKey = session ? inspectionRouteKey(session.route) : null;
-  const navigationIdentity = `${session?.tab.tabId ?? "empty"}:${activeRouteKey ?? "none"}`;
-  const previousNavigationIdentity = useRef(navigationIdentity);
-
-  useLayoutEffect(() => {
-    if (previousNavigationIdentity.current === navigationIdentity) return;
-    previousNavigationIdentity.current = navigationIdentity;
-    const outline = document.getElementById(outlineElementId);
-    const focusWasInsideOutline = Boolean(
-      outline && outline.contains(document.activeElement),
-    );
-    setOutlineOpen(false);
-    if (focusWasInsideOutline) {
-      const toggle = outlineToggleRef.current;
-      if (toggle && toggle.getClientRects().length > 0) toggle.focus();
-    }
-  }, [navigationIdentity, outlineElementId]);
-
-  useLayoutEffect(() => {
-    if (!outlineOpen) return;
-    const outline = document.getElementById(outlineElementId);
-    const target = outline?.querySelector<HTMLButtonElement>(
-      '[aria-current="location"]',
-    ) ?? outline?.querySelector<HTMLButtonElement>(
-      ".inspection-session-outline__route",
-    );
-    target?.focus();
-  }, [outlineElementId, outlineOpen]);
-
-  const toggleOutline = useCallback(() => {
-    setOutlineOpen((current) => !current);
-  }, []);
-
-  const navigateFromOutline = useCallback((route: InspectionRoute) => {
-    if (!session) return;
-    setOutlineOpen(false);
-    workspaceActions.navigate(session.tab.tabId, route);
-    window.requestAnimationFrame(() => {
-      const toggle = outlineToggleRef.current;
-      if (toggle && toggle.getClientRects().length > 0) toggle.focus();
-    });
-  }, [session, workspaceActions]);
+  // A Tab may split away from its own Pane once that Pane holds more than one;
+  // a whole group can only split against a *different* Pane, since splitting a
+  // group off itself would rebuild the same Pane.
+  const canSplitDrag = drag !== null && (
+    drag.kind === "group"
+      ? drag.paneId !== pane.id
+      : drag.paneId !== pane.id || pane.tabs.length > 1
+  );
   const navigateFromNavigation = useCallback((route: InspectionRoute) => {
     if (!session) return;
-    setOutlineOpen(false);
     workspaceActions.navigate(session.tab.tabId, route);
   }, [session, workspaceActions]);
 
@@ -399,13 +567,35 @@ const WorkspacePane = memo(function WorkspacePane() {
           data-workspace-pane-index={pane.tabs.length}
           onMouseDown={() => workspaceActions.activatePane(pane.id)}
           onFocusCapture={() => workspaceActions.activatePane(pane.id)}
-          onKeyDownCapture={(event) => {
-            if (!outlineOpen || event.key !== "Escape") return;
-            event.preventDefault();
-            setOutlineOpen(false);
-            outlineToggleRef.current?.focus();
-          }}
         >
+          {canSplitDrag && (
+            <div
+              className={`workspace-pane-split-drop-layer ${
+                drag?.kind === "group" ? "is-group-drag" : ""
+              }`}
+              aria-hidden="true"
+            >
+              {SPLIT_DIRECTIONS.map((direction) => (
+                <WorkspacePaneSplitDrop
+                  key={direction}
+                  paneId={pane.id}
+                  direction={direction}
+                >
+                  {(splitDropTarget, splitRef) => (
+                    <div
+                      ref={splitRef}
+                      className={`workspace-pane-split-drop is-${direction} ${
+                        splitDropTarget ? "is-active" : ""
+                      }`}
+                      data-workspace-split-drop
+                      data-workspace-split-pane={pane.id}
+                      data-workspace-split-direction={direction}
+                    />
+                  )}
+                </WorkspacePaneSplitDrop>
+              ))}
+            </div>
+          )}
           <DocumentTabDropTarget
             label={t("workspace.dropTabInColumn", { column: paneIndex + 1 })}
             active={workspaceEntryDrag.dropTarget === targetKey}
@@ -422,10 +612,6 @@ const WorkspacePane = memo(function WorkspacePane() {
             }}
           >
             <PaneNavigation
-              outlineId={outlineElementId}
-              outlineOpen={outlineOpen}
-              outlineToggleRef={outlineToggleRef}
-              onToggleOutline={toggleOutline}
               onNavigate={navigateFromNavigation}
             />
           </DocumentTabDropTarget>
@@ -447,7 +633,7 @@ const WorkspacePane = memo(function WorkspacePane() {
             }}
           >
             <div className="workspace-entry-pane-drop-card">
-              <span aria-hidden="true">P</span>
+              <span aria-hidden="true"><WorkbenchIcon name="parquet" /></span>
               <strong>{t("explorer.dropHere")}</strong>
               <small>{t("explorer.dropHereHelp")}</small>
             </div>
@@ -456,53 +642,12 @@ const WorkspacePane = memo(function WorkspacePane() {
       )}
           {session ? (
         <div
-          className={`inspection-session-surface ${inspectionLevelClass(session.route)} ${outlineOpen ? "is-outline-open" : ""}`}
+          className={`inspection-session-surface ${inspectionLevelClass(session.route)}`}
           id={inspectionPanelId(session.tab.tabId)}
           role="tabpanel"
           aria-labelledby={inspectionTabId(session.tab.tabId)}
         >
           <div className="inspection-session-workarea">
-            <InspectionSessionOutline
-              id={outlineElementId}
-              session={session}
-              labels={{
-                ariaLabel: t("workspace.outlineAria", {
-                  name: workbenchTabTitle(session.tab, t),
-                }),
-                fileOverview: t("workspace.rootFile"),
-                schema: t("nav.schema"),
-                rowGroups: t("nav.rowGroups"),
-                query: t("workspace.rootQuery"),
-                run: t("workspace.rootRun"),
-                runSummary: t("workspace.outlineRunSummary"),
-                plans: t("nav.plans"),
-                results: t("nav.results"),
-                arrow: t("nav.arrow"),
-                rowGroup: (rowGroup) => t("inspector.rowGroup", { rowGroup }),
-                columnChunk: (column) => t("workspace.outlineColumnChunk", { column }),
-                page: (ordinal, kind) => kind
-                  ? t("workspace.outlineTypedPage", {
-                      ordinal,
-                      kind: parquetPageKindLabel(kind, t),
-                    })
-                  : t("workspace.outlinePage", { ordinal }),
-                snapshot: t("paimon.snapshotTitle"),
-                manifests: t("paimon.manifestsTitle"),
-                dataFile: t("paimon.dataFileTitle"),
-              }}
-              onFocusLeave={() => setOutlineOpen(false)}
-              onNavigate={navigateFromOutline}
-            />
-            <button
-              type="button"
-              className="inspection-session-outline__scrim"
-              aria-label={t("workspace.closeOutline")}
-              tabIndex={-1}
-              onClick={() => {
-                setOutlineOpen(false);
-                outlineToggleRef.current?.focus();
-              }}
-            />
             <SessionRoute session={session} />
           </div>
         </div>
@@ -518,6 +663,78 @@ const WorkspacePane = memo(function WorkspacePane() {
     </WorkspacePaneDropSurface>
   );
 });
+
+const SPLIT_DIRECTIONS: readonly WorkspaceSplitDirection[] = [
+  "left",
+  "right",
+  "up",
+  "down",
+];
+
+function workbenchLayoutReducer(
+  state: WorkbenchLayoutState,
+  transition: WorkbenchLayoutTransition,
+): WorkbenchLayoutState {
+  const outcome = transitionWorkbenchLayout(state, transition);
+  return outcome.ok ? outcome.state : state;
+}
+
+function projectWorkbenchLayoutOrMinimum(
+  state: WorkbenchLayoutState,
+  viewport: { width: number; height: number },
+): WorkbenchLayoutProjection {
+  const projected = projectWorkbenchLayout(state, viewport);
+  if (projected.ok) return projected.projection;
+  const boundedViewport = {
+    width: Math.max(MINIMUM_WORKBENCH_VIEWPORT.width, viewport.width),
+    height: Math.max(MINIMUM_WORKBENCH_VIEWPORT.height, viewport.height),
+  };
+  const bounded = projectWorkbenchLayout(state, boundedViewport);
+  if (bounded.ok) return bounded.projection;
+  const fallback = projectWorkbenchLayout(
+    createWorkbenchLayout(),
+    MINIMUM_WORKBENCH_VIEWPORT,
+  );
+  if (fallback.ok) return fallback.projection;
+  throw new Error("The default Workbench Layout could not be projected");
+}
+
+function findWorkbenchViewRegion(
+  state: WorkbenchLayoutState,
+  view: WorkbenchViewId,
+): WorkbenchRegionId | null {
+  const regions: readonly WorkbenchRegionId[] = [
+    "primarySidebar",
+    "secondarySidebar",
+    "bottomPanel",
+  ];
+  return regions.find((region) => state.regions[region].views.includes(view))
+    ?? null;
+}
+
+function visibleWorkbenchViews(
+  state: WorkbenchLayoutState,
+  projection: WorkbenchLayoutProjection,
+): ReadonlySet<WorkbenchViewId> {
+  const visible = new Set<WorkbenchViewId>();
+  const regions: readonly WorkbenchRegionId[] = [
+    "primarySidebar",
+    "secondarySidebar",
+    "bottomPanel",
+  ];
+  for (const regionId of regions) {
+    if (!projection.regions[regionId].visible) continue;
+    const region = state.regions[regionId];
+    if (regionId === "bottomPanel") {
+      if (region.activeViewId) visible.add(region.activeViewId);
+      continue;
+    }
+    for (const view of region.views) {
+      if (!state.collapsedViews.includes(view)) visible.add(view);
+    }
+  }
+  return visible;
+}
 
 function inspectionLevelClass(route: InspectionRoute) {
   if (route.root !== "file") return `is-level-${route.root}`;
@@ -546,7 +763,7 @@ function EmptyColumn({
   const { t } = useI18n();
   return (
     <div className="workspace-empty-column">
-      <span className="document-icon" aria-hidden="true">P</span>
+      <span className="document-icon" aria-hidden="true"><WorkbenchIcon name="parquet" /></span>
       <h1>{t("workspace.emptyTitle")}</h1>
       <p>{t("workspace.emptyMessage")}</p>
       {/* The same source types the title-bar Open menu offers; an empty
