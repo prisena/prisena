@@ -3,14 +3,15 @@
 //! Every inspection, evidence, and execution behaviour lives in
 //! [`prisena_core`]. This crate owns only what needs the desktop shell: the
 //! native pickers that obtain the user's authorization for a path, the
-//! seventeen explicitly registered commands that expose the kernel to the
+//! eighteen explicitly registered commands that expose the kernel to the
 //! WebView, and the application lifecycle.
 
 use std::path::PathBuf;
 
 use prisena_core::paimon_table::{PaimonManifestEntryPage, PaimonManifestPage};
 use prisena_core::parquet_inspection::{
-    ColumnChunkPage, ParquetDataPreview, ParquetPagePage, ParquetPreviewScope, RowGroupPage,
+    ColumnChunkPage, ParquetDataPreview, ParquetPageDetail, ParquetPagePage, ParquetPreviewScope,
+    RowGroupPage,
 };
 use prisena_core::workspace_root::{
     PickLocalWorkspaceRootResponse, WorkspaceActivationMode, WorkspaceEntryActivation,
@@ -219,6 +220,26 @@ async fn get_parquet_pages(
 }
 
 #[tauri::command]
+async fn get_parquet_page_detail(
+    state: State<'_, Workbench>,
+    session_id: String,
+    file_reference: Option<String>,
+    row_group: usize,
+    column: usize,
+    page: usize,
+) -> CommandResult<ParquetPageDetail> {
+    prisena_core::get_parquet_page_detail(
+        state.inner(),
+        session_id,
+        file_reference,
+        row_group,
+        column,
+        page,
+    )
+    .await
+}
+
+#[tauri::command]
 async fn preview_parquet_data(
     state: State<'_, Workbench>,
     session_id: String,
@@ -312,6 +333,7 @@ pub fn run() {
             get_row_groups,
             get_column_chunks,
             get_parquet_pages,
+            get_parquet_page_detail,
             preview_parquet_data,
             get_paimon_manifests,
             get_paimon_manifest_entries,
@@ -446,6 +468,7 @@ mod tests {
                 get_row_groups,
                 get_column_chunks,
                 get_parquet_pages,
+                get_parquet_page_detail,
                 preview_parquet_data,
                 run_query
             ])
@@ -528,6 +551,31 @@ mod tests {
             .and_then(|page| page["ordinal"].as_u64())
             .expect("fixture should expose a previewable data Page");
 
+        let detail = get_ipc_response(
+            &webview,
+            request(
+                "get_parquet_page_detail",
+                json!({
+                    "sessionId": second_session_id,
+                    "rowGroup": 0,
+                    "column": 0,
+                    "page": previewable_page
+                }),
+            ),
+        )
+        .expect("Page Detail command should succeed")
+        .deserialize::<serde_json::Value>()
+        .expect("Page Detail response should deserialize");
+        assert_eq!(detail["evidenceOrigin"], "native");
+        assert_eq!(detail["rowGroup"], 0);
+        assert_eq!(detail["column"], 0);
+        assert_eq!(detail["page"], previewable_page);
+        assert!(detail["header"].get("fileOffset").is_some());
+        assert!(detail["header"].get("file_offset").is_none());
+        assert!(detail["storage"].get("onDiskPrefixHex").is_some());
+        assert!(detail["layout"]["sections"].is_array());
+        assert!(detail["decodedEntries"].get("status").is_some());
+
         let preview = get_ipc_response(
             &webview,
             request(
@@ -552,6 +600,8 @@ mod tests {
         assert_eq!(preview["evidenceOrigin"], "native");
         assert_eq!(preview["semantics"], "pageRows");
         assert_eq!(preview["rows"].as_array().unwrap().len(), 7);
+        assert_eq!(preview["pageRowOffsets"].as_array().unwrap().len(), 7);
+        assert!(preview.get("page_row_offsets").is_none());
         assert!(preview.get("captured_leaf_columns").is_none());
 
         let result = get_ipc_response(

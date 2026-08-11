@@ -6,6 +6,7 @@ import type {
   PaimonManifestPage,
   PaneId,
   ParquetDataPreview,
+  ParquetPageDetail,
   ParquetPreviewScope,
   ParquetPagePage,
   QueryResult,
@@ -293,6 +294,38 @@ export type InspectorWorkspaceAction =
       error: string;
     }
   | { type: "preview/dismissed"; sessionId: string; tabId: string }
+  | {
+      type: "page-detail/started";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      subjectKey: string;
+      rowGroup: number;
+      column: number;
+      page: number;
+    }
+  | {
+      type: "page-detail/loaded";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      subjectKey: string;
+      rowGroup: number;
+      column: number;
+      page: number;
+      data: ParquetPageDetail;
+    }
+  | {
+      type: "page-detail/failed";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      subjectKey: string;
+      rowGroup: number;
+      column: number;
+      page: number;
+      error: string;
+    }
   | { type: "run/started"; sessionId: string; tabId: string }
   | {
       type: "run/succeeded";

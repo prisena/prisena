@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { projectActiveResultsContext } from "../src/components/workbench/activeResultsContext";
+import {
+  projectActivePreviewContext,
+  projectActiveTabTools,
+} from "../src/components/workbench/activeTabTools";
 import {
   makeMockParquetPreview,
   mockOverview,
@@ -50,8 +53,18 @@ function session(
   };
 }
 
-describe("active Results context", () => {
-  test("prefers a File Tab's current-data preview over its Latest Run", () => {
+describe("active Tab Tool availability", () => {
+  test("admits only shell Tools when no Tab is active", () => {
+    expect(projectActiveTabTools(null)).toEqual({
+      activeTabKind: "none",
+      availableViews: ["workspaceExplorer", "activeTabOutline"],
+      preview: null,
+      runResult: null,
+    });
+    expect(projectActivePreviewContext(null)).toBeNull();
+  });
+
+  test("admits Evidence and the File Tab's current Preview slot", () => {
     const preview: InspectionPreviewState = {
       requestId: "preview-1",
       scope: { kind: "file" },
@@ -72,7 +85,7 @@ describe("active Results context", () => {
       },
     }, preview);
 
-    expect(projectActiveResultsContext(active)).toEqual({
+    const expectedPreview = {
       kind: "filePreview",
       sessionId: "session-1",
       tabId: "file-tab",
@@ -80,19 +93,39 @@ describe("active Results context", () => {
       sourceRevision: "revision-1",
       preview,
       showRowGroupColumn: true,
+    };
+    expect(projectActivePreviewContext(active)).toEqual(expectedPreview);
+    expect(projectActiveTabTools(active)).toEqual({
+      activeTabKind: "file",
+      availableViews: [
+        "workspaceExplorer",
+        "activeTabOutline",
+        "evidence",
+        "preview",
+      ],
+      preview: expectedPreview,
+      runResult: null,
     });
   });
 
-  test("falls back to the File Tab's Latest Run after preview dismissal", () => {
+  test("keeps an idle Preview slot and never falls back to File Latest Run", () => {
     const active = session({
       ...reference,
       kind: "file",
       tabId: "file-tab",
       route: { root: "query" },
     }, null);
-    expect(projectActiveResultsContext(active)).toMatchObject({
-      kind: "fileLatest",
-      query: mockQueryResult,
+    expect(projectActivePreviewContext(active)).toBeNull();
+    expect(projectActiveTabTools(active)).toEqual({
+      activeTabKind: "file",
+      availableViews: [
+        "workspaceExplorer",
+        "activeTabOutline",
+        "evidence",
+        "preview",
+      ],
+      preview: null,
+      runResult: null,
     });
   });
 });

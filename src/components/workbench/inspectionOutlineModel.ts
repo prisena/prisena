@@ -1097,7 +1097,9 @@ function appendColumn(
     : undefined;
   rows.push({
     id,
-    label: column?.path ?? labels.columnChunk(ordinal),
+    label: column?.path
+      ? `${labels.columnChunk(ordinal)} · ${column.path}`
+      : labels.columnChunk(ordinal),
     depth,
     route,
     current: inspectionRouteKey(route) === currentKey,

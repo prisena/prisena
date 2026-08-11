@@ -58,6 +58,7 @@ export function useInspectionSessionIO({
 }) {
   const metadataRequestSequenceRef = useRef(0);
   const previewRequestSequenceRef = useRef(0);
+  const pageDetailRequestSequenceRef = useRef(0);
   const metadataRequestsRef = useRef(createMetadataRequestCoordinator());
 
   const loadRowGroupPage = useCallback((
@@ -516,6 +517,70 @@ export function useInspectionSessionIO({
     }
   }, [dispatch, workspaceRef]);
 
+  const loadParquetPageDetail = useCallback(async (
+    sessionId: string,
+    tabId: string,
+    rowGroup: number,
+    column: number,
+    page: number,
+  ) => {
+    const tab = getTabState(workspaceRef.current, tabId);
+    if (tab?.kind !== "file" || tab.sessionId !== sessionId) return;
+    const routePage = addressedParquetPage(tab.route);
+    if (
+      routePage?.page !== "page"
+      || routePage.rowGroup !== rowGroup
+      || routePage.column !== column
+      || routePage.parquetPage !== page
+    ) return;
+    const fileReference = addressedFileReference(tab.route);
+    const subjectKey = parquetSubjectKey(fileReference);
+    pageDetailRequestSequenceRef.current += 1;
+    const requestId = `page-detail-${pageDetailRequestSequenceRef.current}`;
+    if (!dispatch({
+      type: "page-detail/started",
+      sessionId,
+      tabId,
+      requestId,
+      subjectKey,
+      rowGroup,
+      column,
+      page,
+    })) return;
+    try {
+      const data = await inspectorApi.getParquetPageDetail(
+        sessionId,
+        rowGroup,
+        column,
+        page,
+        fileReference,
+      );
+      dispatch({
+        type: "page-detail/loaded",
+        sessionId,
+        tabId,
+        requestId,
+        subjectKey,
+        rowGroup,
+        column,
+        page,
+        data,
+      });
+    } catch (error) {
+      dispatch({
+        type: "page-detail/failed",
+        sessionId,
+        tabId,
+        requestId,
+        subjectKey,
+        rowGroup,
+        column,
+        page,
+        error: errorMessage(error),
+      });
+    }
+  }, [dispatch, workspaceRef]);
+
   const ensureRouteData = useCallback(async (
     sessionId: string,
     route: InspectionRoute,
@@ -686,6 +751,7 @@ export function useInspectionSessionIO({
     loadRowGroupPage,
     loadColumnChunkPage,
     loadParquetPagePage,
+    loadParquetPageDetail,
     loadPreview,
     ensureRouteData,
     loadManifestPage,

@@ -10,10 +10,11 @@
   two-plane backdrop/card choice, and persistent active-Pane accent edge
 - **Preserves:** ADR-0029's macOS-native hybrid chrome, region geometry,
   ambient-redundancy Status Bar, Explorer icon language, and semantic/accent
-  separation; ADR-0030's backdrop, transparent chrome, rounded hosts, 8px
+  separation; ADR-0030's backdrop role, rounded hosts, 8px
   gutters/radii, and neutral segmented Tabs; ADR-0018 File/Run Tab and Route
   ownership; reducer, `src/api.ts`, and native-command seams; authoritative
-  evidence, paging, virtualization, light/dark/system, and four accents
+  evidence, paging, virtualization, light/dark/system, and fixed semantic
+  accent roles
 - **Locks:** issue #75 Variant A, Balanced Role Planes, including the owner's
   amendment that the shared left Tool surface contains one collapsible Tab
   Outline below Explorer
@@ -64,6 +65,11 @@ surfaces. Remove the resting active-Pane accent perimeter. Accent is reserved
 for visible keyboard focus, current selection, the primary action, and
 drag/drop feedback. Success, warning, danger, evidence, storage, type, codec,
 Plan, and coverage colors remain independent.
+
+Owner review on 2026-08-11 parked user-selectable accent palettes until a
+separate appearance redesign. This does not widen Appearance state: the
+implemented control owns only system/light/dark preference for the current
+session, while the fixed accent remains a presentation token.
 
 ### Bounded Command Center
 

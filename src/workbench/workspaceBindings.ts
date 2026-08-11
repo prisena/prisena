@@ -248,6 +248,7 @@ function sameInspectorData(
       columnChunks: leftColumnChunks,
       pages: leftPages,
       preview: leftPreview,
+      pageDetail: leftPageDetail,
       query: leftQuery,
       ...leftRemaining
     } = left;
@@ -261,6 +262,7 @@ function sameInspectorData(
       columnChunks: rightColumnChunks,
       pages: rightPages,
       preview: rightPreview,
+      pageDetail: rightPageDetail,
       query: rightQuery,
       ...rightRemaining
     } = right;
@@ -275,6 +277,7 @@ function sameInspectorData(
       && leftColumnChunks === rightColumnChunks
       && leftPages === rightPages
       && leftPreview === rightPreview
+      && leftPageDetail === rightPageDetail
       && leftQuery === rightQuery;
   }
   if (left.targetKind === "paimonTable" && right.targetKind === "paimonTable") {
@@ -285,6 +288,7 @@ function sameInspectorData(
       manifestEntries: leftManifestEntries,
       nested: leftNested,
       preview: leftPreview,
+      pageDetail: leftPageDetail,
       query: leftQuery,
       ...leftRemaining
     } = left;
@@ -295,6 +299,7 @@ function sameInspectorData(
       manifestEntries: rightManifestEntries,
       nested: rightNested,
       preview: rightPreview,
+      pageDetail: rightPageDetail,
       query: rightQuery,
       ...rightRemaining
     } = right;
@@ -306,6 +311,7 @@ function sameInspectorData(
       && leftManifestEntries === rightManifestEntries
       && leftNested === rightNested
       && leftPreview === rightPreview
+      && leftPageDetail === rightPageDetail
       && leftQuery === rightQuery;
   }
   // Different target kinds are never the same Inspector Data.

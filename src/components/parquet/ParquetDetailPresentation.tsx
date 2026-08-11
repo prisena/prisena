@@ -22,6 +22,7 @@ export function ParquetDetailSurface({
   semanticLabel,
   cardCount,
   cards,
+  details,
   actions,
   evidence,
 }: {
@@ -33,6 +34,7 @@ export function ParquetDetailSurface({
   semanticLabel: string;
   cardCount: 1 | 2 | 3 | 4;
   cards: ReactNode;
+  details?: ReactNode;
   actions?: ReactNode;
   evidence?: ReactNode;
 }) {
@@ -65,6 +67,7 @@ export function ParquetDetailSurface({
       >
         {cards}
       </div>
+      {details}
       {actions}
       {evidence}
     </Surface>

@@ -22,6 +22,7 @@ import type {
 } from "../../types";
 import {
   addressedParquetPage,
+  addressedParquetSubjectKey,
   inspectionRouteKey,
   paimonRoute,
   parquetRoute,
@@ -39,7 +40,7 @@ import {
 } from "../InspectorViews";
 import { Panel } from "../Panel";
 import { DefinitionRows } from "../primitives/DefinitionRows";
-import { QueryActionButton } from "../primitives/QueryActionButton";
+import { DataActionButton } from "../primitives/DataActionButton";
 import { Tag } from "../primitives/Tag";
 import { SqlHighlightedCode, sqlCompletionFields } from "../SqlEditor";
 import { StorageTypeTag } from "../StorageSemantics";
@@ -241,7 +242,7 @@ function SessionRouteView({
     }
     if (route.page === "results") {
       return (
-        <div className="results-tool-bridge" role="status">
+        <div className="run-result-tool-bridge" role="status">
           <WorkbenchIcon name="results" />
           <strong>{t("results.title")}</strong>
           <p>{t("results.openInTool")}</p>
@@ -268,6 +269,8 @@ function SessionRouteView({
   if (!page) return null;
   const overview = data.overview;
   if (!overview) return null;
+  const subjectKey = addressedParquetSubjectKey(route);
+  if (!subjectKey) return null;
   const tableHeight = "fill";
   const previewScope = parquetPreviewScopeForRoute(page);
   let routeContent: ReactNode;
@@ -363,8 +366,18 @@ function SessionRouteView({
             ? (
                 <div className="native-detail-page">
                   <ParquetPageDetails
+                    ownerKey={session.tab.tabId}
+                    subjectKey={subjectKey}
                     page={parquetPage}
                     columnPath={column.path}
+                    detailState={data.pageDetail}
+                    onLoadDetail={() => {
+                      void actions.loadParquetPageDetail(
+                        parquetPage.rowGroup,
+                        parquetPage.column,
+                        parquetPage.ordinal,
+                      );
+                    }}
                     embedded
                   />
                 </div>
@@ -477,6 +490,7 @@ function PaimonRouteView({
         targetKind: "parquetFile",
         overview: null,
         ...data.nested,
+        pageDetail: data.pageDetail,
         preview: data.preview,
         query: data.query,
       }
@@ -494,6 +508,8 @@ function PaimonRouteView({
     entry,
     nested,
     within,
+    ownerKey: session.tab.tabId,
+    subjectKey: addressedParquetSubjectKey(route),
     data,
     ui,
     actions,
@@ -520,6 +536,8 @@ function dataFileRouteContent({
   entry,
   nested,
   within,
+  ownerKey,
+  subjectKey,
   ui,
   actions,
   tableHeight,
@@ -530,6 +548,8 @@ function dataFileRouteContent({
   entry: PaimonManifestEntry;
   nested: ParquetInspectorData | null;
   within: ParquetFileRoute | null;
+  ownerKey: string;
+  subjectKey: string | null;
   data: PaimonInspectorData;
   ui: InspectionSessionBinding["ui"];
   actions: PaimonInspectorActions;
@@ -619,12 +639,23 @@ function dataFileRouteContent({
     const parquetPage = pages?.items.find(
       (item) => item.ordinal === within.parquetPage,
     );
+    if (!subjectKey) return <MissingRoute message={t("route.readingPage")} />;
     return parquetPage
       ? (
           <div className="native-detail-page">
             <ParquetPageDetails
+              ownerKey={ownerKey}
+              subjectKey={subjectKey}
               page={parquetPage}
               columnPath={column.path}
+              detailState={nested.pageDetail}
+              onLoadDetail={() => {
+                void actions.loadParquetPageDetail(
+                  parquetPage.rowGroup,
+                  parquetPage.column,
+                  parquetPage.ordinal,
+                );
+              }}
               embedded
             />
           </div>
@@ -765,13 +796,11 @@ function ParquetRoutePage({
           <span className="eyebrow">{t("preview.routeKicker")}</span>
           <p>{t("preview.routeHelp")}</p>
         </div>
-        <QueryActionButton
+        <DataActionButton
+          kind="preview"
           busy={loading}
           disabled={ui.busy !== null && !loading}
-          controlsId="workbench-tool-view-queryResults"
-          label={t("preview.queryCurrentData")}
-          busyLabel={t("preview.querying")}
-          onAction={() => void actions.loadPreview(scope, 0)}
+          onInvoke={() => void actions.loadPreview(scope, 0)}
         />
       </div>
       <div className="parquet-route-page__content">{children}</div>

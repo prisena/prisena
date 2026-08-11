@@ -1,0 +1,326 @@
+import type { KeyboardEvent, ReactNode } from "react";
+import { useI18n, type MessageKey } from "../../i18n";
+import { pageWindow } from "../../shared/paging";
+import type {
+  InspectionPreviewState,
+  ParquetPreviewScope,
+  ParquetPreviewSemantics,
+} from "../../types";
+import { Pager } from "../Pager";
+import { parquetRowRangeSourceLabel } from "../parquet/ParquetDetailInspector";
+import { SqlHighlightedCode } from "../SqlEditor";
+import { Tag } from "../primitives/Tag";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import type { ActivePreviewContext } from "./activeTabTools";
+import type { ActiveRunContext } from "./activeRunContext";
+
+/**
+ * File Preview context stays separate from Run Result at the public seam;
+ * both rails reuse the same private presentation frame below.
+ */
+export function ActivePreviewContextRail({
+  context,
+  onPageChange,
+  onDismiss,
+}: {
+  context: ActivePreviewContext;
+  onPageChange(offset: number): void;
+  onDismiss(): void;
+}) {
+  const { formats, t } = useI18n();
+  const data = context.preview.data;
+  const window = data?.kind === "rows"
+    ? pageWindow({
+        offset: data.offset,
+        limit: data.limit,
+        total: data.total,
+        itemCount: data.rows.length,
+        nextOffset: data.offset + data.rows.length,
+      })
+    : null;
+  const facts = [
+    {
+      label: t("preview.scope"),
+      value: previewScopeLabel(context.preview.scope, t),
+    },
+    {
+      label: t("preview.window"),
+      value: previewWindowLabel(context.preview, formats.number, t),
+    },
+    ...(data?.kind === "rows"
+      ? [
+          {
+            label: t("preview.columns"),
+            value: t("preview.columnCapture", {
+              captured: formats.number(data.capturedLeafColumns),
+              total: formats.number(data.totalLeafColumns),
+            }),
+          },
+          ...(data.columns.length === 1
+            ? [
+                {
+                  label: t("preview.column"),
+                  value: <code>{data.columns[0]?.name ?? "—"}</code>,
+                },
+                {
+                  label: t("preview.dataType"),
+                  value: <code>{data.columns[0]?.type ?? "—"}</code>,
+                },
+              ]
+            : []),
+          ...(data.rowRangeSource
+            ? [{
+                label: t("pages.rowRangeSource"),
+                value: parquetRowRangeSourceLabel(data.rowRangeSource, t),
+              }]
+            : []),
+          ...(data.byteLimited
+            ? [{
+                label: t("preview.capture"),
+                value: <Tag tone="warning">{t("preview.byteLimited")}</Tag>,
+              }]
+            : []),
+        ]
+      : []),
+    {
+      label: t("evidence.revision"),
+      value: <code>{context.sourceRevision}</code>,
+    },
+  ];
+  return (
+    <ContextRail
+      ariaLabel={t("preview.context")}
+      icon="preview"
+      title={t("preview.title")}
+      sourceName={context.sourceName}
+      facts={facts}
+      dismiss={{ label: t("preview.close"), onDismiss }}
+      navigation={data ? (
+        <div className="data-tool-view__context-navigation">
+          <Tag tone={data.evidenceOrigin === "native" ? "neutral" : "warning"}>
+            {t(data.evidenceOrigin === "native"
+              ? "preview.nativeEvidence"
+              : "preview.browserMock")}
+          </Tag>
+          {data.kind === "rows" && window && (
+            <Pager
+              offset={data.offset}
+              limit={data.limit}
+              total={data.total}
+              itemCount={data.rows.length}
+              nextOffset={data.offset + data.rows.length}
+              previousLabel={t("preview.previousPage")}
+              nextLabel={t("preview.nextPage")}
+              rangeLabel={t("preview.pagerRange", {
+                first: formats.number(window.first),
+                last: formats.number(window.last),
+                total: formats.number(data.total),
+              })}
+              onPageChange={onPageChange}
+            />
+          )}
+        </div>
+      ) : undefined}
+    />
+  );
+}
+
+export function ActiveRunResultContextRail({
+  context,
+}: {
+  context: ActiveRunContext;
+}) {
+  const { formats, t } = useI18n();
+  const { query } = context;
+  return (
+    <ContextRail
+      ariaLabel={t("runResult.context")}
+      icon="results"
+      title={t("evidence.runSnapshot")}
+      sourceName={context.sourceName}
+      facts={[
+        {
+          label: t("run.summaryTitle"),
+          value: <code>{query.runId}</code>,
+        },
+        {
+          label: t("run.rows"),
+          value: t("results.captureSummary", {
+            captured: formats.number(query.rows.length),
+            total: formats.number(query.totalRows),
+          }),
+        },
+        {
+          label: t("run.duration"),
+          value: formats.duration(query.durationMs),
+        },
+      ]}
+      sql={{ label: t("runResult.queryText"), text: query.sql }}
+      badge={<Tag tone="accent">{t("results.boundedPreview")}</Tag>}
+    />
+  );
+}
+
+function ContextRail({
+  ariaLabel,
+  icon,
+  title,
+  sourceName,
+  facts,
+  sql,
+  navigation,
+  dismiss,
+  badge,
+}: {
+  ariaLabel: string;
+  icon: "preview" | "results";
+  title: string;
+  sourceName: string;
+  facts: ReadonlyArray<{ label: string; value: ReactNode }>;
+  sql?: { label: string; text: string };
+  navigation?: ReactNode;
+  dismiss?: { label: string; onDismiss(): void };
+  badge?: ReactNode;
+}) {
+  return (
+    <aside className="data-tool-view__context" aria-label={ariaLabel}>
+      <header>
+        <span className="data-tool-view__context-icon" aria-hidden="true">
+          <WorkbenchIcon name={icon} />
+        </span>
+        <div>
+          <strong>{title}</strong>
+          <span>{sourceName}</span>
+        </div>
+        {dismiss && (
+          <button
+            type="button"
+            className="data-tool-view__context-dismiss"
+            aria-label={dismiss.label}
+            title={dismiss.label}
+            onClick={dismiss.onDismiss}
+          >
+            <WorkbenchIcon name="close" />
+          </button>
+        )}
+      </header>
+      {sql && (
+        <div className="data-tool-view__sql">
+          <span>{sql.label}</span>
+          <SqlHighlightedCode
+            className="data-tool-view__sql-scroll"
+            value={sql.text}
+            role="region"
+            aria-label={sql.label}
+            tabIndex={0}
+            onKeyDown={scrollEvidenceRegion}
+          />
+        </div>
+      )}
+      {navigation}
+      <dl>
+        {facts.map((fact) => (
+          <div key={fact.label}>
+            <dt>{fact.label}</dt>
+            <dd>{fact.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {badge ?? null}
+    </aside>
+  );
+}
+
+function scrollEvidenceRegion(event: KeyboardEvent<HTMLPreElement>) {
+  const viewport = event.currentTarget;
+  const maximumLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+  const maximumTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+  let nextLeft = viewport.scrollLeft;
+  let nextTop = viewport.scrollTop;
+
+  switch (event.key) {
+    case "ArrowLeft":
+      nextLeft -= 48;
+      break;
+    case "ArrowRight":
+      nextLeft += 48;
+      break;
+    case "ArrowUp":
+      nextTop -= 32;
+      break;
+    case "ArrowDown":
+      nextTop += 32;
+      break;
+    case "PageUp":
+      nextTop -= viewport.clientHeight;
+      break;
+    case "PageDown":
+      nextTop += viewport.clientHeight;
+      break;
+    case "Home":
+      nextLeft = 0;
+      nextTop = 0;
+      break;
+    case "End":
+      nextLeft = maximumLeft;
+      nextTop = maximumTop;
+      break;
+    default:
+      return;
+  }
+
+  event.preventDefault();
+  viewport.scrollLeft = Math.max(0, Math.min(maximumLeft, nextLeft));
+  viewport.scrollTop = Math.max(0, Math.min(maximumTop, nextTop));
+}
+
+function previewScopeLabel(
+  scope: ParquetPreviewScope,
+  t: (key: MessageKey, params?: Record<string, string | number>) => string,
+): string {
+  switch (scope.kind) {
+    case "file":
+      return t("preview.scopeFile");
+    case "schemaField":
+      return t("preview.scopeSchemaField", { fieldPath: scope.fieldPath });
+    case "rowGroup":
+      return t("preview.scopeRowGroup", { rowGroup: scope.rowGroup });
+    case "columnChunk":
+      return t("preview.scopeColumnChunk", {
+        rowGroup: scope.rowGroup,
+        column: scope.column,
+      });
+    case "page":
+      return t("preview.scopePage", {
+        rowGroup: scope.rowGroup,
+        column: scope.column,
+        page: scope.page,
+      });
+  }
+}
+
+function previewWindowLabel(
+  preview: InspectionPreviewState,
+  formatNumber: (value: number) => string,
+  t: (key: MessageKey, params?: Record<string, string | number>) => string,
+): string {
+  if (preview.loading || (!preview.data && !preview.error)) return t("preview.loading");
+  if (preview.error) return t("preview.failed");
+  if (preview.data?.kind === "unavailable") return t("preview.unavailable");
+  const data = preview.data;
+  if (!data) return t("preview.loading");
+  const first = data.total === 0 ? 0 : data.offset + 1;
+  const last = Math.min(data.total, data.offset + data.rows.length);
+  const semanticsKey: Record<ParquetPreviewSemantics, MessageKey> = {
+    logicalRows: "preview.semanticsLogicalRows",
+    columnValues: "preview.semanticsColumnValues",
+    pageRows: "preview.semanticsPageRows",
+    physicalFileRows: "preview.semanticsPhysicalFileRows",
+  };
+  return t("preview.range", {
+    first: formatNumber(first),
+    last: formatNumber(last),
+    total: formatNumber(data.total),
+    semantics: t(semanticsKey[data.semantics]),
+  });
+}

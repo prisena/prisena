@@ -7,8 +7,9 @@
 mod inspection;
 
 pub use inspection::{
-    ParquetDataPreview, ParquetPagePage, ParquetPreviewScope, PreviewColumn, PreviewSemantics,
-    RowRangeSource, get_parquet_pages, preview_parquet_data, preview_referenced_parquet_data,
+    ParquetDataPreview, ParquetPageDetail, ParquetPagePage, ParquetPreviewScope, PreviewColumn,
+    PreviewSemantics, RowRangeSource, get_parquet_pages, inspect_parquet_page_detail,
+    preview_parquet_data, preview_referenced_parquet_data,
 };
 
 use std::collections::BTreeSet;
@@ -688,8 +689,64 @@ fn read_footer_size(file: &mut File, file_bytes: u64) -> CommandResult<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use datafusion::arrow::array::Int32Array;
+    use datafusion::arrow::datatypes::{DataType, Field, Schema};
+    use datafusion::arrow::record_batch::RecordBatch;
+    use datafusion::parquet::arrow::ArrowWriter;
+    use datafusion::parquet::basic::{Compression, Encoding};
+    use datafusion::parquet::file::properties::{WriterProperties, WriterVersion};
     use std::io::Write;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct ScratchParquet(PathBuf);
+
+    impl Drop for ScratchParquet {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    fn large_dictionary_fixture(data_page_size_limit: usize) -> (ScratchParquet, ParquetSubject) {
+        const VALUE_COUNT: usize = 160_000;
+        let scratch = ScratchParquet(std::env::temp_dir().join(format!(
+            "prisena-parquet-large-dictionary-{}.parquet",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        )));
+        let schema = Arc::new(Schema::new(vec![Field::new(
+            "value",
+            DataType::Int32,
+            false,
+        )]));
+        let values = Int32Array::from_iter_values(0..i32::try_from(VALUE_COUNT).unwrap());
+        let batch = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(values)])
+            .expect("large dictionary fixture batch should be valid");
+        let properties = WriterProperties::builder()
+            .set_writer_version(WriterVersion::PARQUET_2_0)
+            .set_compression(Compression::UNCOMPRESSED)
+            .set_encoding(Encoding::PLAIN)
+            .set_dictionary_enabled(true)
+            .set_dictionary_page_size_limit(420_000)
+            .set_data_page_size_limit(data_page_size_limit)
+            .set_data_page_row_count_limit(VALUE_COUNT)
+            .set_write_batch_size(1_024)
+            .set_max_row_group_row_count(Some(VALUE_COUNT))
+            .build();
+        let file = File::create(&scratch.0).expect("large dictionary fixture should be created");
+        let mut writer = ArrowWriter::try_new(file, schema, Some(properties))
+            .expect("large dictionary fixture writer should open");
+        writer
+            .write(&batch)
+            .expect("large dictionary fixture batch should write");
+        writer
+            .close()
+            .expect("large dictionary fixture should close");
+        let (subject, _) = inspect_parquet_file(&scratch.0, 32)
+            .expect("large dictionary fixture should open through the evidence interface");
+        (scratch, subject)
+    }
 
     fn parquet_fixture() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-data/prisena-demo.parquet")
@@ -816,6 +873,341 @@ mod tests {
     }
 
     #[test]
+    fn page_detail_exposes_a_fixed_bounded_native_snapshot() {
+        let (subject, _) = opened(31);
+        let inventory = serde_json::to_value(
+            get_parquet_pages(&subject, 0, 0, 0, 100).expect("fixture Page inventory should load"),
+        )
+        .expect("fixture Page inventory should serialize");
+        let pages = inventory["items"]
+            .as_array()
+            .expect("fixture Page items should be an array");
+        let data_page = pages
+            .iter()
+            .find(|page| page["previewAvailable"] == true)
+            .expect("fixture should expose a decodable data Page");
+        let data_ordinal = data_page["ordinal"]
+            .as_u64()
+            .expect("data Page should expose its physical ordinal")
+            as usize;
+
+        let detail = serde_json::to_value(
+            inspect_parquet_page_detail(&subject, 0, 0, data_ordinal)
+                .expect("data Page Detail should load"),
+        )
+        .expect("data Page Detail should serialize");
+        assert_eq!(detail["evidenceOrigin"], "native");
+        assert_eq!(detail["rowGroup"], 0);
+        assert_eq!(detail["column"], 0);
+        assert_eq!(detail["page"], data_ordinal);
+        assert!(
+            detail["columnPath"]
+                .as_str()
+                .is_some_and(|path| !path.is_empty())
+        );
+        assert!(
+            detail["physicalType"]
+                .as_str()
+                .is_some_and(|physical| !physical.is_empty())
+        );
+        assert!(
+            detail["header"]["kind"] == "dataPageV1" || detail["header"]["kind"] == "dataPageV2"
+        );
+        assert_eq!(
+            detail["header"]["fileOffset"], data_page["offset"],
+            "Page Detail must be bound to the inventory's physical Page"
+        );
+
+        let storage = &detail["storage"];
+        let stored_sample = storage["sampledBytes"]
+            .as_u64()
+            .expect("storage sample should expose its byte count");
+        let stored_hex = storage["onDiskPrefixHex"]
+            .as_str()
+            .expect("storage sample should be a hex string");
+        assert!(stored_sample <= 64);
+        assert_eq!(stored_hex.len() as u64, stored_sample * 2);
+
+        let sections = detail["layout"]["sections"]
+            .as_array()
+            .expect("Page payload layout should expose sections");
+        assert!(!sections.is_empty());
+        assert!(sections.len() <= 3);
+        let mut expected_offset = 0_u64;
+        for section in sections {
+            assert_eq!(section["decompressedOffset"], expected_offset);
+            expected_offset += section["byteLength"]
+                .as_u64()
+                .expect("section length should be an integer");
+            let sampled = section["sampledBytes"]
+                .as_u64()
+                .expect("section sample should expose its byte count");
+            assert!(sampled <= 64);
+            assert_eq!(
+                section["encodedPrefixHex"]
+                    .as_str()
+                    .expect("section sample should be a hex string")
+                    .len() as u64,
+                sampled * 2
+            );
+        }
+        assert_eq!(expected_offset, detail["header"]["uncompressedBytes"]);
+
+        let decoded = &detail["decodedEntries"];
+        assert_eq!(decoded["status"], "available");
+        let total = decoded["total"]
+            .as_u64()
+            .expect("decoded entry total should be an integer");
+        let items = decoded["items"]
+            .as_array()
+            .expect("decoded entries should be an array");
+        assert_eq!(items.len(), usize::try_from(total.min(100)).unwrap());
+        assert_eq!(decoded["truncated"], total > 100);
+        for (position, item) in items.iter().enumerate() {
+            assert_eq!(item["position"], position);
+            if let Some(display) = item["decodedPhysicalValue"].as_str() {
+                assert!(display.chars().count() <= 512);
+            }
+            if item["physicalValuePresent"] == false {
+                assert!(item.get("decodedPhysicalValue").is_none());
+            }
+        }
+
+        let dictionary_ordinal = pages
+            .iter()
+            .find(|page| page["kind"] == "dictionary")
+            .and_then(|page| page["ordinal"].as_u64())
+            .expect("fixture should expose a dictionary Page")
+            as usize;
+        let dictionary = serde_json::to_value(
+            inspect_parquet_page_detail(&subject, 0, 0, dictionary_ordinal)
+                .expect("dictionary Page Detail should load"),
+        )
+        .expect("dictionary Page Detail should serialize");
+        assert_eq!(
+            dictionary["layout"]["sections"][0]["kind"],
+            "dictionaryValues"
+        );
+        assert_eq!(dictionary["decodedEntries"]["status"], "unavailable");
+        assert_eq!(
+            dictionary["decodedEntries"]["code"],
+            "pageKindHasNoLevelEntries"
+        );
+
+        let error = inspect_parquet_page_detail(&subject, 0, 0, usize::MAX)
+            .expect_err("an invalid physical Page ordinal must be rejected");
+        assert!(error.contains("does not exist"), "{error}");
+    }
+
+    #[test]
+    fn page_detail_keeps_layout_for_a_selected_large_dictionary_page() {
+        let (_scratch, subject) = large_dictionary_fixture(32 * 1_024);
+        let inventory = serde_json::to_value(
+            get_parquet_pages(&subject, 0, 0, 0, 500)
+                .expect("large dictionary fixture Page inventory should load"),
+        )
+        .expect("large dictionary fixture Page inventory should serialize");
+        let dictionary = inventory["items"]
+            .as_array()
+            .expect("Page inventory items should be an array")
+            .iter()
+            .find(|page| page["kind"] == "dictionary")
+            .expect("fixture should contain a dictionary Page");
+        assert!(
+            dictionary["numValues"].as_u64().unwrap_or_default() > 100_000,
+            "fixture must exercise a dictionary above the decoded-position budget"
+        );
+        assert!(
+            dictionary["compressedBytes"].as_u64().unwrap_or(u64::MAX) <= 8 * 1_024 * 1_024
+                && dictionary["uncompressedBytes"].as_u64().unwrap_or(u64::MAX)
+                    <= 8 * 1_024 * 1_024,
+            "fixture dictionary must remain within the selected-payload byte budget"
+        );
+
+        let ordinal = usize::try_from(
+            dictionary["ordinal"]
+                .as_u64()
+                .expect("dictionary Page should expose its ordinal"),
+        )
+        .unwrap();
+        let detail = serde_json::to_value(
+            inspect_parquet_page_detail(&subject, 0, 0, ordinal)
+                .expect("selected dictionary Page Detail should load"),
+        )
+        .expect("selected dictionary Page Detail should serialize");
+
+        assert_eq!(
+            detail["layout"]["sections"][0]["kind"], "dictionaryValues",
+            "a selected Dictionary Page keeps bounded structural layout even when its entry count exceeds the data-Page decode budget"
+        );
+        assert_eq!(detail["decodedEntries"]["status"], "unavailable");
+        assert_eq!(
+            detail["decodedEntries"]["code"],
+            "pageKindHasNoLevelEntries"
+        );
+    }
+
+    #[test]
+    fn page_detail_decodes_a_plain_data_page_without_loading_its_large_dictionary() {
+        let (_scratch, subject) = large_dictionary_fixture(32 * 1_024);
+        let inventory = serde_json::to_value(
+            get_parquet_pages(&subject, 0, 0, 0, 500)
+                .expect("large dictionary fixture Page inventory should load"),
+        )
+        .expect("large dictionary fixture Page inventory should serialize");
+        let pages = inventory["items"]
+            .as_array()
+            .expect("Page inventory items should be an array");
+        assert!(
+            pages.iter().any(|page| {
+                page["kind"] == "dictionary"
+                    && page["numValues"].as_u64().unwrap_or_default() > 100_000
+            }),
+            "fixture must retain the unrelated large dictionary"
+        );
+        let plain = pages
+            .iter()
+            .find(|page| {
+                (page["kind"] == "dataPageV1" || page["kind"] == "dataPageV2")
+                    && page["encoding"] == "PLAIN"
+            })
+            .expect("fixture should spill a later PLAIN data Page");
+        let ordinal = usize::try_from(
+            plain["ordinal"]
+                .as_u64()
+                .expect("PLAIN data Page should expose its ordinal"),
+        )
+        .unwrap();
+
+        let detail = serde_json::to_value(
+            inspect_parquet_page_detail(&subject, 0, 0, ordinal)
+                .expect("PLAIN data Page Detail should load"),
+        )
+        .expect("PLAIN data Page Detail should serialize");
+
+        assert_eq!(detail["header"]["valueEncoding"], "PLAIN");
+        assert!(
+            !detail["layout"]["sections"]
+                .as_array()
+                .expect("PLAIN data Page should expose layout sections")
+                .is_empty(),
+            "a PLAIN data Page keeps its layout without decoding an unrelated dictionary"
+        );
+        assert_eq!(
+            detail["decodedEntries"]["status"], "available",
+            "a PLAIN data Page does not depend on a preceding dictionary"
+        );
+    }
+
+    #[test]
+    fn page_detail_keeps_layout_when_required_dictionary_exceeds_decode_limit() {
+        let (_scratch, subject) = large_dictionary_fixture(32 * 1_024);
+        let inventory = serde_json::to_value(
+            get_parquet_pages(&subject, 0, 0, 0, 500)
+                .expect("large dictionary fixture Page inventory should load"),
+        )
+        .expect("large dictionary fixture Page inventory should serialize");
+        let pages = inventory["items"]
+            .as_array()
+            .expect("Page inventory items should be an array");
+        let dictionary = pages
+            .iter()
+            .find(|page| page["kind"] == "dictionary")
+            .expect("fixture should contain a dictionary Page");
+        assert!(
+            dictionary["numValues"].as_u64().unwrap_or_default() > 100_000,
+            "fixture must exercise a required dictionary above the decoded-position budget"
+        );
+        let data_page = pages
+            .iter()
+            .find(|page| {
+                (page["kind"] == "dataPageV1" || page["kind"] == "dataPageV2")
+                    && page["encoding"] == "RLE_DICTIONARY"
+                    && page["numValues"].as_u64().unwrap_or(u64::MAX) <= 100_000
+                    && page["compressedBytes"].as_u64().unwrap_or(u64::MAX) <= 8 * 1_024 * 1_024
+                    && page["uncompressedBytes"].as_u64().unwrap_or(u64::MAX) <= 8 * 1_024 * 1_024
+            })
+            .expect("fixture should contain an in-budget dictionary-encoded data Page");
+        let ordinal = usize::try_from(
+            data_page["ordinal"]
+                .as_u64()
+                .expect("data Page should expose its ordinal"),
+        )
+        .unwrap();
+
+        let detail = serde_json::to_value(
+            inspect_parquet_page_detail(&subject, 0, 0, ordinal)
+                .expect("dictionary-encoded data Page Detail should load"),
+        )
+        .expect("dictionary-encoded data Page Detail should serialize");
+
+        assert_eq!(detail["header"]["valueEncoding"], "RLE_DICTIONARY");
+        assert!(
+            !detail["layout"]["sections"]
+                .as_array()
+                .expect("data Page should expose layout sections")
+                .is_empty(),
+            "the selected data Page keeps its codec-decoded layout when only its dictionary dependency exceeds the decode budget"
+        );
+        assert_eq!(detail["decodedEntries"]["status"], "unavailable");
+        assert_eq!(
+            detail["decodedEntries"]["code"],
+            "pageDetailDecodeUnavailable"
+        );
+        assert!(
+            detail["decodedEntries"]["message"].as_str().is_some_and(
+                |message| message.contains("dictionary required by this Column Chunk exceeds")
+            ),
+            "the unavailable evidence should name the bounded dictionary dependency"
+        );
+    }
+
+    #[test]
+    fn page_detail_keeps_layout_when_a_dictionary_data_page_exceeds_the_decode_limit() {
+        let (_scratch, subject) = large_dictionary_fixture(8 * 1_024 * 1_024);
+        let inventory = serde_json::to_value(
+            get_parquet_pages(&subject, 0, 0, 0, 500)
+                .expect("large dictionary fixture Page inventory should load"),
+        )
+        .expect("large dictionary fixture Page inventory should serialize");
+        let page = inventory["items"]
+            .as_array()
+            .expect("Page inventory items should be an array")
+            .iter()
+            .find(|page| {
+                (page["kind"] == "dataPageV1" || page["kind"] == "dataPageV2")
+                    && page["encoding"] == "RLE_DICTIONARY"
+                    && page["numValues"].as_u64().unwrap_or_default() > 100_000
+            })
+            .expect("fixture should contain an oversized dictionary-encoded data Page");
+        let ordinal = usize::try_from(
+            page["ordinal"]
+                .as_u64()
+                .expect("data Page should expose its ordinal"),
+        )
+        .unwrap();
+
+        let detail = serde_json::to_value(
+            inspect_parquet_page_detail(&subject, 0, 0, ordinal)
+                .expect("oversized dictionary-encoded data Page Detail should load"),
+        )
+        .expect("oversized dictionary-encoded data Page Detail should serialize");
+
+        assert!(
+            !detail["layout"]["sections"]
+                .as_array()
+                .expect("data Page should expose layout sections")
+                .is_empty(),
+            "the selected data Page keeps its layout when its position count already prevents dictionary decoding"
+        );
+        assert_eq!(detail["decodedEntries"]["status"], "unavailable");
+        assert_eq!(
+            detail["decodedEntries"]["code"],
+            "pageDetailValueCountTooLarge"
+        );
+    }
+
+    #[test]
     fn previews_a_data_page_with_independent_row_pagination() {
         let (subject, _) = opened(4);
         let pages = get_parquet_pages(&subject, 0, 0, 0, 100).expect("fixture pages should scan");
@@ -858,8 +1250,24 @@ mod tests {
         assert_eq!(first["offset"], 0);
         assert_eq!(first["limit"], 7);
         assert_eq!(first["rows"].as_array().unwrap().len(), 7);
+        assert_eq!(
+            first["pageOrdinals"],
+            serde_json::Value::Array(vec![serde_json::json!(page); 7])
+        );
+        assert_eq!(
+            first["pageRowOffsets"],
+            serde_json::json!([0, 1, 2, 3, 4, 5, 6])
+        );
         assert_eq!(second["offset"], 7);
         assert_eq!(second["rows"].as_array().unwrap().len(), 7);
+        assert_eq!(
+            second["pageOrdinals"],
+            serde_json::Value::Array(vec![serde_json::json!(page); 7])
+        );
+        assert_eq!(
+            second["pageRowOffsets"],
+            serde_json::json!([7, 8, 9, 10, 11, 12, 13])
+        );
         assert_ne!(first["rows"], second["rows"]);
         assert_eq!(first["rowRangeSource"], "offsetIndex");
     }
@@ -883,6 +1291,14 @@ mod tests {
             file["rowGroupOrdinals"],
             serde_json::json!([11, 11, 11, 11, 11])
         );
+        assert_eq!(
+            file["pageOrdinals"],
+            serde_json::json!([null, null, null, null, null])
+        );
+        assert_eq!(
+            file["pageRowOffsets"],
+            serde_json::json!([null, null, null, null, null])
+        );
 
         let row_group_boundary = preview(ParquetPreviewScope::File, 495, 10);
         assert_eq!(
@@ -904,6 +1320,11 @@ mod tests {
         assert_eq!(field["capturedLeafColumns"], 1);
         assert_eq!(field["totalLeafColumns"], 1);
         assert_eq!(field["rows"].as_array().unwrap().len(), 3);
+        assert_eq!(field["pageOrdinals"], serde_json::json!([null, null, null]));
+        assert_eq!(
+            field["pageRowOffsets"],
+            serde_json::json!([null, null, null])
+        );
 
         let row_group = preview(ParquetPreviewScope::RowGroup { row_group: 11 }, 495, 20);
         assert_eq!(row_group["total"], 500);
@@ -911,6 +1332,14 @@ mod tests {
         assert_eq!(
             row_group["rowGroupOrdinals"],
             serde_json::json!([11, 11, 11, 11, 11])
+        );
+        assert_eq!(
+            row_group["pageOrdinals"],
+            serde_json::json!([null, null, null, null, null])
+        );
+        assert_eq!(
+            row_group["pageRowOffsets"],
+            serde_json::json!([null, null, null, null, null])
         );
 
         let column = preview(
@@ -925,6 +1354,35 @@ mod tests {
         assert_eq!(column["total"], 500);
         assert_eq!(column["rows"].as_array().unwrap().len(), 2);
         assert_eq!(column["rowGroupOrdinals"], serde_json::json!([0, 0]));
+        let column_pages = serde_json::to_value(
+            get_parquet_pages(&subject, 0, 0, 0, 100)
+                .expect("Column Chunk Page evidence should load"),
+        )
+        .unwrap();
+        let expected_range = column_pages["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|page| {
+                let first = page["firstRowIndex"].as_u64();
+                let count = page["rowCount"].as_u64();
+                matches!((first, count), (Some(first), Some(count)) if first <= 498 && 500 <= first + count)
+            })
+            .expect("fixture Page evidence should cover the retained column values");
+        let expected_page = expected_range["ordinal"]
+            .as_u64()
+            .expect("covering Page should expose an ordinal");
+        let expected_first_row = expected_range["firstRowIndex"]
+            .as_u64()
+            .expect("covering Page should expose its first logical row");
+        assert_eq!(
+            column["pageOrdinals"],
+            serde_json::json!([expected_page, expected_page])
+        );
+        assert_eq!(
+            column["pageRowOffsets"],
+            serde_json::json!([498 - expected_first_row, 499 - expected_first_row])
+        );
 
         let metadata_page =
             get_parquet_pages(&subject, 0, 0, 0, usize::MAX).expect("Page metadata should load");
@@ -993,6 +1451,106 @@ mod tests {
                 10,
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn column_preview_survives_an_unreadable_later_page_inventory() {
+        struct ScratchPath(PathBuf);
+
+        impl Drop for ScratchPath {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+
+        let (original, _) = opened(6);
+        let page_window = serde_json::to_value(
+            get_parquet_pages(&original, 0, 0, 0, 500).expect("fixture Page inventory should load"),
+        )
+        .expect("fixture Page inventory should serialize");
+        let data_pages = page_window["items"]
+            .as_array()
+            .expect("fixture Page items should be an array")
+            .iter()
+            .filter(|page| page["previewAvailable"] == true)
+            .collect::<Vec<_>>();
+        assert!(
+            data_pages.len() >= 2,
+            "fixture must have a later data Page that a one-row Preview need not read"
+        );
+        let corrupt_page = data_pages
+            .last()
+            .and_then(|page| page["ordinal"].as_u64())
+            .expect("later data Page should expose its physical ordinal")
+            as usize;
+        let corrupt_offset = data_pages
+            .last()
+            .and_then(|page| page["offset"].as_u64())
+            .expect("later data Page should expose its physical offset");
+
+        let scratch = ScratchPath(std::env::temp_dir().join(format!(
+            "prisena-parquet-optional-page-inventory-{}.parquet",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        )));
+        std::fs::copy(parquet_fixture(), &scratch.0).expect("fixture copy should succeed");
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&scratch.0)
+            .expect("scratch fixture should reopen");
+        file.seek(SeekFrom::Start(corrupt_offset))
+            .expect("later Page header should be seekable");
+        file.write_all(&[0])
+            .expect("later Page header should become unreadable");
+        drop(file);
+
+        let (subject, _) =
+            inspect_parquet_file(&scratch.0, 7).expect("footer evidence should remain readable");
+        let preview = serde_json::to_value(
+            preview_parquet_data(
+                &subject,
+                ParquetPreviewScope::ColumnChunk {
+                    row_group: 0,
+                    column: 0,
+                },
+                0,
+                1,
+            )
+            .expect("optional Page ownership must not block bounded column values"),
+        )
+        .expect("column Preview should serialize");
+
+        assert_eq!(preview["kind"], "rows");
+        assert_eq!(preview["rows"].as_array().map(Vec::len), Some(1));
+        assert_eq!(preview["pageOrdinals"], serde_json::json!([null]));
+        assert_eq!(preview["pageRowOffsets"], serde_json::json!([null]));
+        let warnings = preview["warnings"]
+            .as_array()
+            .expect("column Preview warnings should be an array");
+        assert_eq!(warnings.len(), 1);
+        assert!(
+            warnings[0].as_str().is_some_and(|warning| warning
+                .contains("Physical Page ownership is unavailable for this Column Chunk Preview")),
+            "warning must state that Page ownership was not established: {warnings:?}"
+        );
+
+        let page_error = preview_parquet_data(
+            &subject,
+            ParquetPreviewScope::Page {
+                row_group: 0,
+                column: 0,
+                page: corrupt_page,
+            },
+            0,
+            1,
+        )
+        .expect_err("Page scope must still require a trustworthy Page inventory");
+        assert!(
+            page_error.contains("Could not decode Parquet Page header"),
+            "Page scope should preserve the scanner failure: {page_error}"
         );
     }
 }

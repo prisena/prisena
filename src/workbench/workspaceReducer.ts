@@ -669,6 +669,76 @@ export function inspectorWorkspaceReducer(
         action.tabId,
         (tab) => ({ ...tab, preview: null }),
       );
+    case "page-detail/started": {
+      const tab = state.tabs[action.tabId];
+      const session = state.sessions[action.sessionId];
+      if (
+        tab?.sessionId !== action.sessionId
+        || tab.kind !== "file"
+        || !session
+        || session.closeRequest !== null
+        || !pageDetailRouteMatches(tab.route, action)
+        || pageDetailRequestHasTarget(tab.pageDetail, action)
+      ) return state;
+      return updateTab(state, action.tabId, (current) => current.kind === "file"
+        ? {
+            ...current,
+            pageDetail: {
+              requestId: action.requestId,
+              subjectKey: action.subjectKey,
+              rowGroup: action.rowGroup,
+              column: action.column,
+              page: action.page,
+              data: null,
+              loading: true,
+              error: null,
+            },
+          }
+        : current);
+    }
+    case "page-detail/loaded": {
+      const tab = state.tabs[action.tabId];
+      if (
+        tab?.sessionId !== action.sessionId
+        || tab.kind !== "file"
+        || !pageDetailRequestMatches(tab.pageDetail, action)
+        || !pageDetailRouteMatches(tab.route, action)
+        || action.data.rowGroup !== action.rowGroup
+        || action.data.column !== action.column
+        || action.data.page !== action.page
+      ) return state;
+      return updateTab(state, action.tabId, (current) => current.kind === "file"
+        ? {
+            ...current,
+            pageDetail: {
+              ...current.pageDetail!,
+              data: action.data,
+              loading: false,
+              error: null,
+            },
+          }
+        : current);
+    }
+    case "page-detail/failed": {
+      const tab = state.tabs[action.tabId];
+      if (
+        tab?.sessionId !== action.sessionId
+        || tab.kind !== "file"
+        || !pageDetailRequestMatches(tab.pageDetail, action)
+        || !pageDetailRouteMatches(tab.route, action)
+      ) return state;
+      return updateTab(state, action.tabId, (current) => current.kind === "file"
+        ? {
+            ...current,
+            pageDetail: {
+              ...current.pageDetail!,
+              data: null,
+              loading: false,
+              error: action.error,
+            },
+          }
+        : current);
+    }
     case "run/started": {
       if (
         state.tabs[action.tabId]?.sessionId !== action.sessionId
@@ -717,7 +787,7 @@ export function inspectorWorkspaceReducer(
           errorCategory: "query",
         }),
       ), action.tabId, (tab) => tab.kind === "file"
-        ? { ...tab, route: { root: "query" }, preview: null }
+        ? { ...tab, route: { root: "query" }, preview: null, pageDetail: null }
         : tab);
     case "tab/move":
       if (state.sessions[state.tabs[action.tabId]?.sessionId]?.closeRequest) return state;
@@ -810,6 +880,7 @@ function openSession(
       action.session.overview,
     ),
     preview: null,
+    pageDetail: null,
   };
   const withSession: InspectorWorkspaceState = {
     ...state,
@@ -954,6 +1025,9 @@ function navigateWorkspaceTab(
     ...fileTab,
     route,
     preview: previousScope === nextScope ? fileTab.preview : null,
+    pageDetail: pageDetailRoutesMatch(fileTab.route, route)
+      ? fileTab.pageDetail
+      : null,
   });
   const cancelRoutePages = session.pendingMetadata?.kind === "pages"
     && inspectionRouteKey(session.pendingMetadata.route) !== inspectionRouteKey(route);
@@ -1001,6 +1075,7 @@ function createRunTab(
     route,
     run,
     preview: null,
+    pageDetail: null,
   };
   const previousActivePaneId = state.activePaneId;
   const previousActiveTabId = state.panes[paneId]?.activeTabId ?? null;
@@ -1438,7 +1513,9 @@ function startSessionClose(
     || sessionTabReferenceCount(state, action.sessionId) !== 1
   ) return state;
   const withoutPreview = updateTab(state, action.tabId, (current) => (
-    current.kind === "file" ? { ...current, preview: null } : current
+    current.kind === "file"
+      ? { ...current, preview: null, pageDetail: null }
+      : current
   ));
   return updateSession(withoutPreview, action.sessionId, (current) => ({
     ...current,
@@ -1569,6 +1646,67 @@ function previewRequestMatches(
     && current.scopeKey === terminal.scopeKey
     && current.offset === terminal.offset
     && current.limit === terminal.limit;
+}
+
+type PageDetailRequestAction = Extract<
+  InspectorWorkspaceAction,
+  {
+    type:
+      | "page-detail/started"
+      | "page-detail/loaded"
+      | "page-detail/failed";
+  }
+>;
+
+function pageDetailRequestHasTarget(
+  current: InspectorData["pageDetail"],
+  target: PageDetailRequestAction,
+): boolean {
+  return current?.loading === true
+    && current.subjectKey === target.subjectKey
+    && current.rowGroup === target.rowGroup
+    && current.column === target.column
+    && current.page === target.page;
+}
+
+function pageDetailRequestMatches(
+  current: InspectorData["pageDetail"],
+  terminal: PageDetailRequestAction,
+): boolean {
+  return current?.requestId === terminal.requestId
+    && current.subjectKey === terminal.subjectKey
+    && current.rowGroup === terminal.rowGroup
+    && current.column === terminal.column
+    && current.page === terminal.page;
+}
+
+function pageDetailRouteMatches(
+  route: InspectionRoute,
+  target: Pick<
+    PageDetailRequestAction,
+    "subjectKey" | "rowGroup" | "column" | "page"
+  >,
+): boolean {
+  const page = addressedParquetPage(route);
+  return addressedParquetSubjectKey(route) === target.subjectKey
+    && page?.page === "page"
+    && page.rowGroup === target.rowGroup
+    && page.column === target.column
+    && page.parquetPage === target.page;
+}
+
+function pageDetailRoutesMatch(
+  left: InspectionRoute,
+  right: InspectionRoute,
+): boolean {
+  const leftPage = addressedParquetPage(left);
+  const rightPage = addressedParquetPage(right);
+  return addressedParquetSubjectKey(left) === addressedParquetSubjectKey(right)
+    && leftPage?.page === "page"
+    && rightPage?.page === "page"
+    && leftPage.rowGroup === rightPage.rowGroup
+    && leftPage.column === rightPage.column
+    && leftPage.parquetPage === rightPage.parquetPage;
 }
 
 function nextActiveTab(

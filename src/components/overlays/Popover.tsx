@@ -6,12 +6,17 @@ export function Popover({
   children,
   contentClassName,
   ariaLabel,
+  ariaLabelledBy,
+  ariaDescribedBy,
 }: {
   trigger: ReactElement;
   children: ReactNode;
   contentClassName: string;
-  ariaLabel: string;
-}) {
+  ariaDescribedBy?: string;
+} & (
+  | { ariaLabel: string; ariaLabelledBy?: never }
+  | { ariaLabel?: never; ariaLabelledBy: string }
+)) {
   return (
     <PopoverPrimitive.Root>
       <PopoverPrimitive.Trigger asChild>
@@ -21,6 +26,8 @@ export function Popover({
         <PopoverPrimitive.Content
           className={contentClassName}
           aria-label={ariaLabel}
+          aria-labelledby={ariaLabelledBy}
+          aria-describedby={ariaDescribedBy}
           role="dialog"
           align="end"
           sideOffset={7}

@@ -27,11 +27,6 @@ import type {
 import { EvidenceCellValue } from "./EvidenceCellValue";
 import { Panel } from "./Panel";
 import { Pager } from "./Pager";
-import {
-  DropdownMenu,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-} from "./overlays/DropdownMenu";
 import { compressionRatio } from "./parquet/parquetModel";
 import { PlanPane } from "./plan/PlanPane";
 import { PrisenaMark } from "./PrisenaMark";
@@ -40,7 +35,7 @@ import { DrillLink } from "./primitives/DrillLink";
 import { FolderGlyph } from "./primitives/FolderGlyph";
 import { OverviewDetailCard } from "./primitives/OverviewDetailCard";
 import { OverviewMetricStrip } from "./primitives/OverviewMetrics";
-import { QueryActionButton } from "./primitives/QueryActionButton";
+import { DataActionButton } from "./primitives/DataActionButton";
 import { Spinner } from "./primitives/Spinner";
 import { WorkbenchIcon } from "./primitives/WorkbenchIcon";
 import { Tag } from "./primitives/Tag";
@@ -104,92 +99,6 @@ export function AppChrome({
   );
 }
 
-/**
- * Reusable direct source-picker menu for surfaces that need a dedicated
- * trigger. The production Shell now exposes these actions through its bounded
- * Command Center; this component retains its existing menu semantics for
- * isolated views and visual fixtures.
- */
-export function OpenSourceMenu({
-  busy,
-  disabled = busy,
-  iconOnly = false,
-  triggerLabel = "app.openSource",
-  onOpen,
-  onOpenPaimonTable,
-}: {
-  busy: boolean;
-  disabled?: boolean;
-  iconOnly?: boolean;
-  triggerLabel?: MessageKey;
-  onOpen(): void;
-  onOpenPaimonTable(): void;
-}) {
-  const { t } = useI18n();
-  return (
-    <div className={`open-source-menu ${disabled ? "is-disabled" : ""}`}>
-          <DropdownMenu
-            label={t("app.openSourceMenu")}
-            contentClassName="open-source-popover"
-            trigger={(
-              <button
-                type="button"
-                className="toolbar-button"
-                aria-label={t("app.openSourceMenu")}
-                disabled={disabled}
-              >
-                {busy ? <Spinner /> : <FolderGlyph />}
-                {!iconOnly && t(triggerLabel)}
-                {!iconOnly && <MenuChevronGlyph />}
-              </button>
-            )}
-          >
-            <DropdownMenuLabel className="open-source-popover__heading">
-              <strong>{t("app.openLocalFile")}</strong>
-              <span>{t("app.openLocalFileHint")}</span>
-            </DropdownMenuLabel>
-            <DropdownMenuItem
-              disabled={disabled}
-              onSelect={onOpen}
-            >
-              <span className="open-source-popover__format-icon" aria-hidden="true"><WorkbenchIcon name="parquet" /></span>
-              <span className="open-source-popover__copy">
-                <strong>{t("app.parquetFile")}</strong>
-                <small>{t("app.parquetExtensions")}</small>
-              </span>
-              <span className="open-source-popover__state is-available">
-                {t("app.availableNow")}
-              </span>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={disabled}
-              onSelect={onOpenPaimonTable}
-            >
-              <span className="open-source-popover__format-icon" aria-hidden="true"><WorkbenchIcon name="paimon" /></span>
-              <span className="open-source-popover__copy">
-                <strong>{t("app.paimonTable")}</strong>
-                <small>{t("app.paimonDirectory")}</small>
-              </span>
-              <span className="open-source-popover__state is-available">
-                {t("app.availableNow")}
-              </span>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              className="open-source-popover__future"
-              disabled
-            >
-              <span className="open-source-popover__format-icon is-future" aria-hidden="true">＋</span>
-              <span className="open-source-popover__copy">
-                <strong>{t("app.otherFormats")}</strong>
-                <small>{t("app.futureAdapters")}</small>
-              </span>
-              <span className="open-source-popover__state">{t("app.planned")}</span>
-            </DropdownMenuItem>
-          </DropdownMenu>
-    </div>
-  );
-}
-
 export function SourceHero({
   overview,
   onOpen,
@@ -234,7 +143,14 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
   const compression = compressionRatio(
     overview.uncompressedBytes,
     overview.compressedBytes,
-  ) ?? 0;
+  );
+  const compressionValue = formats.ratio(
+    overview.uncompressedBytes,
+    overview.compressedBytes,
+  );
+  const compressionDetail = t("overview.compressedDetail", {
+    ratio: compressionValue,
+  });
   return (
     <div className="overview-panel">
       <SourceHero overview={overview} onOpen={() => undefined} busy={false} />
@@ -270,9 +186,16 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
             tone: "file",
             label: t("overview.fileSize"),
             value: formats.bytes(overview.fileSize),
-            detail: t("overview.compressedDetail", {
-              ratio: formats.decimal(compression, 2),
-            }),
+            detail: compressionDetail,
+            detailContent: (
+              <span className="overview-metric__compression-detail">
+                <span>{t("overview.compressionRatio")}</span>
+                <CompressionRatioIndicator
+                  ratio={compression}
+                  value={compressionValue}
+                />
+              </span>
+            ),
           },
         ]}
       />
@@ -325,10 +248,7 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
               [
                 t("overview.compressionRatio"),
                 <CompressionRatioIndicator
-                  ratio={compressionRatio(
-                    overview.uncompressedBytes,
-                    overview.compressedBytes,
-                  )}
+                  ratio={compression}
                   value={formats.ratio(overview.uncompressedBytes, overview.compressedBytes)}
                 />,
               ],
@@ -744,13 +664,12 @@ export function QueryEditor({
       className="query-editor-panel"
       presentation="editorSection"
       actions={
-        <QueryActionButton
+        <DataActionButton
+          kind="run"
           busy={running}
           disabled={disabled || !sql.trim() || Boolean(unavailableReason)}
           title={unavailableReason ?? undefined}
-          label={t("query.runObserve")}
-          busyLabel={t("query.running")}
-          onAction={() => void onRun(sql)}
+          onInvoke={() => void onRun(sql)}
         />
       }
     >
@@ -792,7 +711,7 @@ export function QueryEditor({
           <span className="status-light is-complete" />
           <strong>{query.runId}</strong>
           <span>{formats.duration(query.durationMs)}</span>
-          <span>{t("query.previewRowsReported", {
+          <span>{t("query.resultRowsRetained", {
             captured: formats.number(query.rows.length),
             total: formats.number(query.totalRows),
           })}</span>
@@ -808,7 +727,7 @@ export function QueryEditor({
 
 export function ResultTable({
   query,
-  height = TABLE_HEIGHT.queryResults,
+  height = TABLE_HEIGHT.runResult,
 }: {
   query: QueryResult | null;
   height?: ViewportHeight;
@@ -832,7 +751,7 @@ export function ResultTable({
 /** The bounded data grid without route-level Panel chrome. */
 export function ResultGrid({
   query,
-  height = TABLE_HEIGHT.queryResults,
+  height = TABLE_HEIGHT.runResult,
   scrollTop,
   onScrollTopChange,
 }: {
@@ -981,10 +900,6 @@ function Availability({ value }: { value: ColumnChunk["columnIndex"] }) {
 
 function UnavailablePanel({ title, message }: { title: string; message: string }) {
   return <Panel title={title}><div className="unavailable-panel"><span>∅</span><p>{message}</p></div></Panel>;
-}
-
-function MenuChevronGlyph() {
-  return <svg className="menu-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3 3.5-3" /></svg>;
 }
 
 function FileGlyph() {

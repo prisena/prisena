@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mockOverview, mockQueryResult } from "../src/mockData";
 import type { InspectionSessionBinding, InspectionTabBinding, QueryResult } from "../src/types";
 import { projectActiveRunContext } from "../src/components/workbench/activeRunContext";
+import { projectActiveTabTools } from "../src/components/workbench/activeTabTools";
 
 function query(runId: string): QueryResult {
   return { ...mockQueryResult, runId };
@@ -53,7 +54,7 @@ const reference = {
 };
 
 describe("active Run context", () => {
-  test("projects a File Tab's Latest successful Run", () => {
+  test("does not project a File Tab's Latest successful Run", () => {
     const latest = query("run-latest");
     const active = session({
       ...reference,
@@ -62,16 +63,10 @@ describe("active Run context", () => {
       route: { root: "query" },
     }, null, latest);
 
-    expect(projectActiveRunContext(active)).toEqual({
-      kind: "fileLatest",
-      sessionId: "session-1",
-      tabId: "file-tab",
-      sourceName: "demo.parquet",
-      query: latest,
-    });
+    expect(projectActiveRunContext(active)).toBeNull();
   });
 
-  test("keeps an old Run Tab on its immutable snapshot", () => {
+  test("admits only Run Result and keeps an old Run Tab on its immutable snapshot", () => {
     const oldRun = query("run-old");
     const newerRun = query("run-new");
     const active = session({
@@ -89,6 +84,12 @@ describe("active Run context", () => {
       sourceName: "demo.parquet",
       query: oldRun,
     });
+    expect(projectActiveTabTools(active)).toMatchObject({
+      activeTabKind: "run",
+      availableViews: ["workspaceExplorer", "activeTabOutline", "runResult"],
+      preview: null,
+      runResult: { query: oldRun },
+    });
   });
 
   test("fails closed when a Run Tab has no bound snapshot", () => {
@@ -102,5 +103,23 @@ describe("active Run context", () => {
 
     expect(projectActiveRunContext(active)).toBeNull();
     expect(projectActiveRunContext(null)).toBeNull();
+  });
+
+  test("fails closed when the snapshot runId does not match its Run Tab", () => {
+    const active = session({
+      ...reference,
+      kind: "run",
+      tabId: "run-tab",
+      runId: "run-bound",
+      route: { root: "run", page: "results" },
+    }, query("run-other"), query("run-new"));
+
+    expect(projectActiveRunContext(active)).toBeNull();
+    expect(projectActiveTabTools(active)).toMatchObject({
+      activeTabKind: "run",
+      availableViews: ["workspaceExplorer", "activeTabOutline", "runResult"],
+      preview: null,
+      runResult: null,
+    });
   });
 });

@@ -45,10 +45,7 @@ import {
   WorkspaceExplorer,
   useWorkspaceExplorerPresentation,
 } from "./WorkspaceExplorer";
-import {
-  AppChrome,
-  OpenSourceMenu,
-} from "./InspectorViews";
+import { AppChrome } from "./InspectorViews";
 import { WorkbenchIcon } from "./primitives/WorkbenchIcon";
 import { AppearanceMenu } from "./AppearanceMenu";
 import {
@@ -72,31 +69,17 @@ import { StatusBar } from "./workbench/StatusBar";
 import { CommandCenter } from "./workbench/CommandCenter";
 import { SharedTabOutline } from "./workbench/SharedTabOutline";
 import { ActiveEvidenceView } from "./workbench/ActiveEvidenceView";
-import { ActiveResultsView } from "./workbench/ActiveResultsView";
+import { PreviewToolView } from "./workbench/PreviewToolView";
+import { RunResultToolView } from "./workbench/RunResultToolView";
+import { projectActiveTabTools } from "./workbench/activeTabTools";
 import { WorkbenchDockHost } from "./workbench/WorkbenchDockHost";
 import { WorkbenchLoadingState } from "./workbench/WorkbenchLoadingState";
+import { WorkspaceWelcome } from "./workbench/WorkspaceWelcome";
+import { WorkbenchLayoutControls } from "./workbench/WorkbenchLayoutControls";
 import { PlanInspectorProjectionProvider } from "./plan/PlanInspectorProjectionContext";
 
 const DEFAULT_WORKBENCH_VIEWPORT = { width: 1440, height: 920 };
 const MINIMUM_WORKBENCH_VIEWPORT = { width: 576, height: 422 };
-const WORKBENCH_REGION_CONTROLS = [
-  {
-    region: "primarySidebar",
-    label: "shell.togglePrimarySidebar",
-    icon: "primarySidebar",
-  },
-  {
-    region: "secondarySidebar",
-    label: "shell.toggleSecondarySidebar",
-    icon: "secondarySidebar",
-  },
-  {
-    region: "bottomPanel",
-    label: "shell.toggleBottomPanel",
-    icon: "bottomPanel",
-  },
-] as const;
-
 interface WorkspaceEntryDragProjection {
   entry: WorkspaceEntryDragPayload | null;
   dropTarget: string | null;
@@ -190,6 +173,13 @@ function InspectorWorkbenchLayout({
   const explorerPresentation = useWorkspaceExplorerPresentation(
     workspaceRoot?.rootId ?? null,
   );
+  const activePane = paneMap.get(activePaneId) ?? paneMap.values().next().value
+    ?? null;
+  const activeSession = activePane?.activeSession ?? null;
+  const activeTabTools = useMemo(
+    () => projectActiveTabTools(activeSession),
+    [activeSession],
+  );
   useEffect(() => {
     const element = workbenchRef.current;
     if (!element) return;
@@ -206,8 +196,12 @@ function InspectorWorkbenchLayout({
     return () => observer.disconnect();
   }, []);
   const dockProjection = useMemo(
-    () => projectWorkbenchLayoutOrMinimum(dockLayout, workbenchViewport),
-    [dockLayout, workbenchViewport],
+    () => projectWorkbenchLayoutOrMinimum(
+      dockLayout,
+      workbenchViewport,
+      activeTabTools.availableViews,
+    ),
+    [activeTabTools.availableViews, dockLayout, workbenchViewport],
   );
   const applyDockTransition = useCallback((transition: WorkbenchLayoutTransition) => {
     dispatchDockLayout(transition);
@@ -221,8 +215,8 @@ function InspectorWorkbenchLayout({
     applyDockTransition({ type: "view.reveal", view: "workspaceExplorer" });
   }, [applyDockTransition, currentRootId]);
   const activeDockViews = useMemo(
-    () => visibleWorkbenchViews(dockLayout, dockProjection),
-    [dockLayout, dockProjection],
+    () => visibleWorkbenchViews(dockProjection),
+    [dockProjection],
   );
   const explorerVisible = activeDockViews.has("workspaceExplorer");
   const toggleExplorer = useCallback(() => {
@@ -264,9 +258,6 @@ function InspectorWorkbenchLayout({
     }
     return paths;
   }, [paneMap]);
-  const activePane = paneMap.get(activePaneId) ?? paneMap.values().next().value
-    ?? null;
-  const activeSession = activePane?.activeSession ?? null;
   const ownedError = error ?? activeSession?.ui.error ?? null;
   const ownedErrorCategory = error
     ? errorCategory
@@ -286,14 +277,9 @@ function InspectorWorkbenchLayout({
     finish: finishWorkspaceEntryDrag,
     setDropTarget,
   }), [draggingWorkspaceEntry, dropTarget, finishWorkspaceEntryDrag]);
-  const activeTab = activeSession?.tab ?? null;
-  const otherPaneId = [...paneMap.keys()].find((paneId) => paneId !== activePaneId)
-    ?? null;
-  const canSplitActiveTab = !opening
-    && Boolean(activePane && activeTab && !activeTab.closing && activePane.tabs.length > 1);
-  const canMoveToOtherColumn = paneCount > 1
-    && !opening
-    && Boolean(activeTab && !activeTab.closing && otherPaneId);
+  const activeRunResult = activeTabTools.activeTabKind === "run"
+    ? activeTabTools.runResult
+    : null;
   const previousRunningSessionId = useRef(runningSessionId);
   useEffect(() => {
     const previous = previousRunningSessionId.current;
@@ -301,29 +287,29 @@ function InspectorWorkbenchLayout({
     if (
       previous === null
       || runningSessionId !== null
-      || activeSession?.tab.kind !== "run"
-      || activeSession.data.query === null
+      || activeRunResult === null
     ) return;
-    applyDockTransition({ type: "view.reveal", view: "queryResults" });
-  }, [activeSession, applyDockTransition, runningSessionId]);
+    applyDockTransition({ type: "view.reveal", view: "runResult" });
+  }, [activeRunResult, applyDockTransition, runningSessionId]);
   const resultsRouteActive = activeSession?.route.root === "run"
     && activeSession.route.page === "results";
   useEffect(() => {
     if (!resultsRouteActive) return;
-    applyDockTransition({ type: "view.reveal", view: "queryResults" });
+    applyDockTransition({ type: "view.reveal", view: "runResult" });
   }, [activeSession?.tab.tabId, applyDockTransition, resultsRouteActive]);
-  const completedPreviewKey = activeSession?.tab.kind === "file"
-    && activeSession.data.preview
-    && !activeSession.data.preview.loading
-      ? `${activeSession.tab.tabId}:${activeSession.data.preview.requestId}`
+  const activePreview = activeTabTools.activeTabKind === "file"
+    ? activeTabTools.preview
+    : null;
+  const previewRevealKey = activePreview
+      ? `${activePreview.tabId}:${activePreview.preview.requestId}`
       : null;
-  const previousCompletedPreviewKey = useRef<string | null>(null);
+  const previousPreviewRevealKey = useRef<string | null>(null);
   useEffect(() => {
-    if (completedPreviewKey === null) return;
-    if (previousCompletedPreviewKey.current === completedPreviewKey) return;
-    previousCompletedPreviewKey.current = completedPreviewKey;
-    applyDockTransition({ type: "view.reveal", view: "queryResults" });
-  }, [applyDockTransition, completedPreviewKey]);
+    if (previewRevealKey === null) return;
+    if (previousPreviewRevealKey.current === previewRevealKey) return;
+    previousPreviewRevealKey.current = previewRevealKey;
+    applyDockTransition({ type: "view.reveal", view: "preview" });
+  }, [applyDockTransition, previewRevealKey]);
 
   return (
     <PlanInspectorProjectionProvider>
@@ -340,41 +326,10 @@ function InspectorWorkbenchLayout({
         )}
         actions={(
           <>
-            {WORKBENCH_REGION_CONTROLS.map(({ region, label, icon }) => (
-              <button
-                key={region}
-                type="button"
-                aria-label={t(label)}
-                aria-pressed={dockProjection.regions[region].requestedVisible}
-                title={t(label)}
-                onClick={() => applyDockTransition({ type: "region.toggle", region })}
-              >
-                <WorkbenchIcon name={icon} />
-              </button>
-            ))}
-            {canSplitActiveTab && activeTab ? (
-              <button
-                type="button"
-                aria-label={t("workspace.splitRight")}
-                title={t("workspace.splitRight")}
-                onClick={() => workspaceActions.splitTab(
-                  activeTab.tabId,
-                  activePaneId,
-                  "right",
-                )}
-              >
-                <WorkbenchIcon name="split" />
-              </button>
-            ) : canMoveToOtherColumn && activeTab && otherPaneId ? (
-              <button
-                type="button"
-                aria-label={t("workspace.moveToOtherColumn")}
-                title={t("workspace.moveToOtherColumn")}
-                onClick={() => workspaceActions.moveTab(activeTab.tabId, otherPaneId)}
-              >
-                <WorkbenchIcon name="move" />
-              </button>
-            ) : null}
+            <WorkbenchLayoutControls
+              projection={dockProjection}
+              onTransition={applyDockTransition}
+            />
             <AppearanceMenu />
           </>
         )}
@@ -388,8 +343,6 @@ function InspectorWorkbenchLayout({
             <ActivityBar
               explorerActive={explorerVisible}
               onToggleExplorer={toggleExplorer}
-              openFolderDisabled={sourceOpenBlocked}
-              onOpenFolder={() => void workspaceActions.pickWorkspaceRoot()}
             />
           )}
           renderView={(view) => {
@@ -416,7 +369,8 @@ function InspectorWorkbenchLayout({
               return <SharedTabOutline showHeader={false} expanded />;
             }
             if (view === "evidence") return <ActiveEvidenceView />;
-            if (view === "queryResults") return <ActiveResultsView />;
+            if (view === "preview") return <PreviewToolView />;
+            if (view === "runResult") return <RunResultToolView />;
             return assertNeverWorkbenchView(view);
           }}
           renderViewActions={(view) => view === "workspaceExplorer" ? (
@@ -672,9 +626,9 @@ const WorkspacePane = memo(function WorkspacePane() {
           </div>
         </div>
       ) : (
-        <EmptyColumn
+        <WorkspaceWelcome
           busy={runningSessionId !== null}
-          onOpen={() => void workspaceActions.openFile()}
+          onOpenFile={() => void workspaceActions.openFile()}
           onOpenPaimonTable={() => void workspaceActions.openPaimonTable()}
           onOpenWorkspaceRoot={() => void workspaceActions.pickWorkspaceRoot()}
         />
@@ -711,18 +665,20 @@ function createInitialWorkbenchLayout(
 function projectWorkbenchLayoutOrMinimum(
   state: WorkbenchLayoutState,
   viewport: { width: number; height: number },
+  availableViews: readonly WorkbenchViewId[],
 ): WorkbenchLayoutProjection {
-  const projected = projectWorkbenchLayout(state, viewport);
+  const projected = projectWorkbenchLayout(state, viewport, availableViews);
   if (projected.ok) return projected.projection;
   const boundedViewport = {
     width: Math.max(MINIMUM_WORKBENCH_VIEWPORT.width, viewport.width),
     height: Math.max(MINIMUM_WORKBENCH_VIEWPORT.height, viewport.height),
   };
-  const bounded = projectWorkbenchLayout(state, boundedViewport);
+  const bounded = projectWorkbenchLayout(state, boundedViewport, availableViews);
   if (bounded.ok) return bounded.projection;
   const fallback = projectWorkbenchLayout(
     createWorkbenchLayout(),
     MINIMUM_WORKBENCH_VIEWPORT,
+    availableViews,
   );
   if (fallback.ok) return fallback.projection;
   throw new Error("The default Workbench Layout could not be projected");
@@ -742,7 +698,6 @@ function findWorkbenchViewRegion(
 }
 
 function visibleWorkbenchViews(
-  state: WorkbenchLayoutState,
   projection: WorkbenchLayoutProjection,
 ): ReadonlySet<WorkbenchViewId> {
   const visible = new Set<WorkbenchViewId>();
@@ -753,13 +708,13 @@ function visibleWorkbenchViews(
   ];
   for (const regionId of regions) {
     if (!projection.regions[regionId].visible) continue;
-    const region = state.regions[regionId];
+    const region = projection.regions[regionId];
     if (regionId === "bottomPanel") {
       if (region.activeViewId) visible.add(region.activeViewId);
       continue;
     }
     for (const view of region.views) {
-      if (!state.collapsedViews.includes(view)) visible.add(view);
+      if (!view.collapsed) visible.add(view.id);
     }
   }
   return visible;
@@ -778,66 +733,4 @@ function inspectionLevelClass(route: InspectionRoute) {
     case "column-chunk": return "is-level-column-chunk";
     case "page": return "is-level-page";
   }
-}
-
-function EmptyColumn({
-  busy,
-  onOpen,
-  onOpenPaimonTable,
-  onOpenWorkspaceRoot,
-}: {
-  busy: boolean;
-  onOpen(): void;
-  onOpenPaimonTable(): void;
-  onOpenWorkspaceRoot(): void;
-}) {
-  const { t } = useI18n();
-  return (
-    <div className="workspace-empty-column">
-      <div className="workspace-welcome__hero">
-        <span className="workspace-welcome__mark" aria-hidden="true">
-          <WorkbenchIcon name="parquet" />
-        </span>
-        <div>
-          <span className="eyebrow">{t("workspace.welcomeKicker")}</span>
-          <h1>{t("workspace.welcomeTitle")}</h1>
-          <p>{t("workspace.welcomeMessage")}</p>
-        </div>
-      </div>
-      <section className="workspace-welcome__start" aria-label={t("workspace.welcomeStart")}>
-        <h2>{t("workspace.welcomeStart")}</h2>
-        <div className="workspace-empty-column__actions">
-          <article className="workspace-welcome__action-card">
-            <span aria-hidden="true"><WorkbenchIcon name="parquet" /></span>
-            <div>
-              <strong>{t("workspace.welcomeTargetTitle")}</strong>
-              <small>{t("workspace.welcomeTargetHelp")}</small>
-            </div>
-            <OpenSourceMenu
-              busy={busy}
-              triggerLabel="workspace.openFile"
-              onOpen={onOpen}
-              onOpenPaimonTable={onOpenPaimonTable}
-            />
-          </article>
-          <article className="workspace-welcome__action-card">
-            <span aria-hidden="true"><WorkbenchIcon name="folderOpen" /></span>
-            <div>
-              <strong>{t("workspace.welcomeFolderTitle")}</strong>
-              <small>{t("workspace.welcomeFolderHelp")}</small>
-            </div>
-            <button
-              className="ghost-button workspace-open-folder-button"
-              type="button"
-              disabled={busy}
-              onClick={onOpenWorkspaceRoot}
-            >
-              <WorkbenchIcon name="folderOpen" /> {t("workspace.openFolder")}
-            </button>
-          </article>
-        </div>
-      </section>
-      <p className="workspace-welcome__footnote">{t("workspace.welcomeFootnote")}</p>
-    </div>
-  );
 }

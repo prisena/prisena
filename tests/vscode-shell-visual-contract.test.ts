@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 const styles = await Bun.file(new URL("../src/styles.css", import.meta.url)).text();
+const darkTheme = styles.match(/:root\s*\{([^}]*)\}/)?.[1] ?? "";
+const lightTheme = styles.match(/\[data-theme="light"\]\s*\{([^}]*)\}/)?.[1] ?? "";
 const main = await Bun.file(new URL("../src/main.tsx", import.meta.url)).text();
 const iconAdapter = await Bun.file(
   new URL("../src/components/primitives/WorkbenchIcon.tsx", import.meta.url),
@@ -13,6 +15,9 @@ const paneNavigation = await Bun.file(
 ).text();
 const inspectorWorkbench = await Bun.file(
   new URL("../src/components/InspectorWorkbench.tsx", import.meta.url),
+).text();
+const layoutControls = await Bun.file(
+  new URL("../src/components/workbench/WorkbenchLayoutControls.tsx", import.meta.url),
 ).text();
 const packageJson = await Bun.file(new URL("../package.json", import.meta.url)).json();
 const sources = (await Array.fromAsync(
@@ -50,6 +55,39 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toContain("background: var(--surface-workbench)");
   });
 
+  test("keeps the dark titlebar plane and unifies the light shell on white", () => {
+    expect(darkTheme).toContain("--surface-titlebar: #181818;");
+    expect(darkTheme).toContain("--border-titlebar: #2b2b2b;");
+    expect(darkTheme).toContain("--shadow-titlebar: 0 0 6px rgba(0, 0, 0, .08);");
+    expect(darkTheme).toContain("--titlebar-foreground: #cccccc;");
+    expect(darkTheme).not.toContain("--shadow-titlebar: none;");
+    expect(lightTheme).toContain("--surface-titlebar: #ffffff;");
+    expect(lightTheme).toContain("--surface-backdrop: #ffffff;");
+    expect(lightTheme).toContain("--border-titlebar: transparent;");
+    expect(lightTheme).toContain("--shadow-titlebar: none;");
+    expect(lightTheme).toContain("--titlebar-foreground: #1e1e1e;");
+    expect(styles).toMatch(
+      /\.app-chrome \{[^}]*background: var\(--surface-titlebar\)[^}]*border-bottom: 1px solid var\(--border-titlebar\)[^}]*box-shadow: var\(--shadow-titlebar\)/,
+    );
+    expect(styles).not.toMatch(/\.app-chrome \{[^}]*background: transparent/);
+  });
+
+  test("uses two flat, full-row Welcome commands without nested cards", () => {
+    expect(styles).toMatch(
+      /\.workspace-welcome__commands \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-welcome-command \{[^}]*min-height: 76px[^}]*border: 1px solid var\(--border-subtle\)/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-welcome-command--target \{[^}]*grid-template-columns: minmax\(0, 1fr\) 35px/,
+    );
+    expect(styles).toContain(".workspace-welcome-command__primary");
+    expect(styles).toContain(".workspace-welcome-command__menu");
+    expect(styles).not.toContain(".workspace-welcome__action-card");
+    expect(styles).not.toContain(".open-source-split-button");
+  });
+
   test("keeps active Pane and Tab framing neutral at rest", () => {
     expect(styles).toContain(
       ".workspace-column.is-active { border-color: var(--card-border); box-shadow: none; }",
@@ -69,9 +107,22 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toContain(".panel--data { border-color: var(--semantic-data-border)");
   });
 
-  test("frames Results data and presents structural destinations as controls", () => {
+  test("uses one resizable Data Tool frame with two card surfaces", () => {
     expect(styles).toMatch(
-      /\.active-results-view__frame \{[^}]*border: 1px solid var\(--border-strong\)[^}]*border-radius: var\(--radius-inner\)/,
+      /\.data-tool-frame \{[^}]*grid-template-columns: var\(--data-tool-rail-width, 280px\) 7px minmax\(0, 1fr\)/,
+    );
+    expect(styles).toMatch(
+      /\.data-tool-frame__separator \{[^}]*cursor: col-resize[^}]*touch-action: none/,
+    );
+    expect(styles).toMatch(
+      /\.data-tool-frame__content \{[^}]*border: 1px solid var\(--card-border\)[^}]*border-radius: var\(--radius-inner\)/,
+    );
+    expect(styles).toMatch(
+      /\.data-tool-frame__separator > span \{[^}]*width: 2px; height: 20px/,
+    );
+    expect(styles).not.toMatch(/\.data-tool-frame__separator > span \{[^}]*height: 100%/);
+    expect(styles).toMatch(
+      /@container data-tool \(max-width: 460px\) \{[\s\S]*?\.data-tool-frame \{[^}]*grid-template-columns: minmax\(0, 1fr\);[^}]*grid-template-rows: minmax\(104px, \.38fr\) minmax\(0, 1fr\);[^}]*gap: 4px;[^}]*\}[\s\S]*?\.data-tool-frame__separator \{ display: none; \}/,
     );
     expect(styles).toMatch(
       /\.structure-entrypoints__grid > button \{[^}]*min-height: 52px[^}]*border: 1px solid var\(--border-strong\)[^}]*border-radius: var\(--radius-inner\)/,
@@ -113,7 +164,9 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toContain("--statusbar-height: 22px;");
     expect(styles).toContain("--activitybar-width: 36px;");
     expect(styles).toContain("--activitybar-item-size: 36px;");
-    expect(styles).toContain(".app-chrome { position: relative; height: var(--titlebar-height)");
+    expect(styles).toMatch(
+      /\.app-chrome \{[^}]*position: relative;[^}]*height: var\(--titlebar-height\)/,
+    );
     expect(styles).toContain(
       "grid-template-rows: var(--titlebar-height) minmax(0, 1fr) var(--statusbar-height);",
     );
@@ -155,13 +208,20 @@ describe("VS Code-shaped Shell visual contract", () => {
       .toEqual([]);
   });
 
-  test("gives the Panel one named Grid track per admitted placement", () => {
-    expect(styles).toContain('grid-template: "activity primary primary-sash center secondary-sash secondary"');
+  test("gives Panel position and Bottom Panel Alignment one named Grid topology each", () => {
+    expect(styles).toContain('.workspace-shell.is-panel-bottom.is-panel-align-justify { grid-template: "activity primary primary-sash center secondary-sash secondary"');
     expect(styles).toContain('"activity panel-sash panel-sash panel-sash panel-sash panel-sash"');
     expect(styles).toContain('"activity panel panel panel panel panel"');
+    expect(styles).toContain('.workspace-shell.is-panel-bottom.is-panel-align-center');
+    expect(styles).toContain('"activity primary primary-sash panel secondary-sash secondary"');
+    expect(styles).toContain('.workspace-shell.is-panel-bottom.is-panel-align-left');
+    expect(styles).toContain('"activity panel panel panel secondary-sash secondary"');
+    expect(styles).toContain('.workspace-shell.is-panel-bottom.is-panel-align-right');
+    expect(styles).toContain('"activity primary primary-sash panel panel panel"');
     expect(styles).toContain('.workspace-shell.is-panel-left { grid-template: "activity primary primary-sash panel panel-sash center secondary-sash secondary"');
     expect(styles).toContain('.workspace-shell.is-panel-right { grid-template: "activity primary primary-sash center panel-sash panel secondary-sash secondary"');
     expect(dockHost).toContain('type: "panel.move"');
+    expect(dockHost).toContain("is-panel-align-${projection.panelAlignment}");
     expect(dockHost).toContain("panelPositionAt");
   });
 
@@ -169,7 +229,14 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toContain(".workspace-center-stack { grid-area: center;");
     expect(styles).toMatch(/\.pane-tab-bar \{[^}]*height: 32px[^}]*padding: 4px 0 4px 4px/);
     expect(styles).toMatch(/\.workbench-tab \{[^}]*height: 24px[^}]*margin: 0 4px 0 0/);
-    expect(styles).toMatch(/\.workbench-tab__name \{[^}]*font-size: 13px; font-weight: 600/);
+    expect(styles).toMatch(
+      /\.workbench-tab__name \{[^}]*font-family: -apple-system, BlinkMacSystemFont, sans-serif;[^}]*font-size: 13px; font-weight: 600/,
+    );
+    expect(styles).toContain(
+      ".workbench-tab.is-active .workbench-tab__name { font-weight: 700; }",
+    );
+    expect(styles).toMatch(/\.pane-tab-bar__actions \{[^}]*padding: 0 5px;\s*\}/);
+    expect(styles).not.toMatch(/\.pane-tab-bar__actions \{[^}]*border-left/);
     expect(styles).toMatch(/\.workbench-tool-view > header \{[^}]*height: 28px/);
     expect(styles).toMatch(/\.workbench-tool-view > header > strong \{[^}]*font-size: 12px; font-weight: 600/);
     expect(styles).toContain(".workbench-tool-view > header > small { display: none; }");
@@ -181,11 +248,12 @@ describe("VS Code-shaped Shell visual contract", () => {
   });
 
   test("reports requested Region visibility when responsive layout suppresses it", () => {
-    expect(inspectorWorkbench).toContain(
-      "aria-pressed={dockProjection.regions[region].requestedVisible}",
+    expect(inspectorWorkbench).toContain("<WorkbenchLayoutControls");
+    expect(layoutControls).toContain(
+      "aria-pressed={region.requestedVisible}",
     );
-    expect(inspectorWorkbench).not.toContain(
-      "aria-pressed={dockProjection.regions[region].visible}",
+    expect(layoutControls).not.toContain(
+      "aria-pressed={region.visible}",
     );
   });
 
@@ -242,20 +310,26 @@ describe("VS Code-shaped Shell visual contract", () => {
     );
   });
 
-  test("keeps complete SQL and current-data context inside the shared Results frame", () => {
+  test("keeps complete SQL and honest Preview structure inside the shared data frame primitive", () => {
     expect(styles).toMatch(
-      /\.active-results-view__sql-scroll \{[^}]*max-height: 168px[^}]*overflow: auto/,
+      /\.data-tool-view__sql-scroll \{[^}]*max-height: 168px[^}]*overflow: auto/,
     );
     expect(styles).toMatch(
-      /\.active-results-view__grid--preview > \.parquet-inline-preview--tool \{[^}]*height: 100%/,
+      /\.data-tool-view__grid--preview > \.parquet-inline-preview--tool \{[^}]*height: 100%/,
     );
     expect(styles).toMatch(
       /\.parquet-inline-preview--tool \{[^}]*display: grid[^}]*grid-template-rows: auto minmax\(0, 1fr\) auto/,
     );
     expect(styles).toMatch(
-      /\.active-results-view__context-actions \{[^}]*display: flex[^}]*flex-wrap: wrap/,
+      /\.data-tool-view__context-navigation \{[^}]*display: grid[^}]*grid-template-columns: auto minmax\(0, 1fr\)/,
     );
-    expect(styles).not.toContain(".active-results-view__sql > code");
+    expect(styles).toMatch(
+      /\.data-tool-view__context-dismiss \{[^}]*width: 24px[^}]*place-items: center/,
+    );
+    expect(styles).toMatch(
+      /\.preview-scope-trail \{[^}]*display: flex[^}]*overflow: hidden/,
+    );
+    expect(styles).not.toContain(".data-tool-view__sql > code");
     expect(styles).not.toContain("-webkit-line-clamp");
   });
 

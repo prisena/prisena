@@ -9,11 +9,18 @@
   Tool Dock baseline passed its automated and Browser Mock gate but not native
   acceptance. ADR-0035's refinement passed its own fresh automated/build and
   Browser Mock gates on 2026-08-08 and passed a final automated/Browser recheck
-  on 2026-08-09; native acceptance remains pending.
-- **Last updated:** 2026-08-09
+  on 2026-08-09; native acceptance remains pending. ADR-0040's contextual
+  Preview/Run Result implementation passes 404 frontend tests and the production
+  build; its focused and required-size light/dark Browser Mock gates passed on
+  2026-08-11. ADR-0041's Page Detail and scope-specific Preview columns pass
+  423 frontend tests, 71 locked Rust workspace tests, the production build,
+  rustfmt, Clippy, and a focused light/dark Browser Mock gate. Native acceptance
+  remains pending for both deltas.
+- **Last updated:** 2026-08-11
 - **Target:** local macOS prototype with bounded user-authorized local-directory
   discovery, File/Run Tab-managed revision-bound Inspection Sessions, physical
-  Page inspection, bounded inline current-data preview, Session-local Latest Runs,
+  Page inspection, one bounded replaceable current-data Preview per File Tab,
+  Session-local Latest Runs,
   and recursive directional main-window Panes
 
 ## Goal
@@ -66,7 +73,7 @@ continuity remain for the owner's manual Tauri recheck.
   the File Tab never projects Latest Run navigation or prior Run evidence.
 - Inspect file Overview, nested Schema, paged Row Groups, paged Column Chunks,
   and paged physical Pages using Parquet-native hierarchy.
-- Query current data at every Parquet structure level and inspect its bounded,
+- Preview data at every Parquet structure level and inspect its bounded,
   independently paged result below the current evidence without creating a Run
   or Plan or replacing Latest Run.
 - Run read-only SQL against the fixed table `data`; retain at most the latest
@@ -267,7 +274,7 @@ time can be changed safely, and verify each item in order:
   Run, Close, Compare, and evidence-origin actions do not toggle the Panel; a
   folded fill Panel shrinks to its header without leaving an empty full-height
   surface.
-- [x] **Query current data** works at file/collection, Schema field, Row Group,
+- [x] **Preview data** works at file/collection, Schema field, Row Group,
   Column Chunk, and readable Data Page scope. Its independently paged table
   appears below the current structure evidence; changing inline-preview result pages does not
   change metadata pages, create a Run or Plan, navigate to Query, or replace the
@@ -359,9 +366,10 @@ time can be changed safely, and verify each item in order:
 - Cross-Session or cross-Run semantic Plan comparison and linked navigation.
 - Query cancellation, timeout, arbitrary resource budgets, or packaging,
   signing, and notarization.
-- Dedicated Column Index, Offset Index-location, and Bloom-filter content views,
-  plus decoded dictionary/index or raw encoded Data Page payload inspection
-  beyond the implemented Page-header inventory and bounded logical preview.
+- Dedicated Column Index, Offset Index-location, and Bloom-filter content views;
+  complete Page export; per-value encoded byte spans; dictionary IDs; and an
+  asserted physical-position-to-logical-row join beyond the implemented bounded
+  Page Detail evidence.
 
 ## Sign-off record
 
@@ -425,8 +433,8 @@ passed the separate native matrix on 2026-08-08:
   evidence, at least 11px secondary/status copy, and 12px monospace evidence;
   no clipped 30–32px table rows or control labels.
 - [x] Verify a resting Pane has no accent perimeter; visible keyboard focus is
-  2px and evidence/status/storage colors remain independent under all four
-  accent choices.
+  2px and evidence/status/storage colors remain independent from the fixed
+  semantic accent roles in light, dark, and system appearance.
 - [x] Verify Overview, Query, and Run Summary read as continuous Editor surfaces
   while tables, CodeMirror/SQL, Raw Plan/evidence blocks, notices, inline
   preview, and repeated physical entities retain bounded semantic islands.
@@ -554,7 +562,9 @@ explicitly pending rather than inferring it from browser evidence.
 partially supersedes ADR-0034's empty-region, three-View, Activity Bar, and
 current-chain-only Outline clauses. The ADR-0034 pass above remains historical
 evidence for that baseline and must not be relabelled as evidence for this
-delta.
+delta. ADR-0040 later supersedes this section's four-View and combined Results
+expectations. Checked items below preserve dated historical evidence; they do
+not describe the current File/Run contextual output contract.
 
 | Gate | Result | Evidence required |
 | --- | --- | --- |
@@ -575,19 +585,17 @@ earlier Tool Dock test passed.
 - [x] Explicitly reveal an empty Secondary Sidebar and verify that it remains a
   labelled, keyboard-accessible drop target instead of disappearing. Then move
   a Tool View into it and back out without changing Editor Tabs or Routes.
-- [x] Verify Activity Bar contains only Workspace Explorer. Outline, Evidence,
-  and Results must remain reachable through title region controls and labelled
-  Tool header/menu/drag/keyboard paths.
+- [x] Historical ADR-0035 baseline: Activity Bar contained only Workspace
+  Explorer, while Outline, Evidence, and the then-combined Results Tool remained
+  reachable through title region controls and labelled Tool paths.
 - [x] With the Parquet Browser Mock, verify the shared Outline is collapsed by
   default and can expose all 320 Row Group addresses. Expand a Row Group and
   Column Chunk through existing bounded loaders, verify large direct-child sets
   remain range-grouped or paged, and confirm no second Route/evidence owner or
   invented unloaded path appears.
-- [x] Verify the Bottom Panel has Evidence and Results tabs. For an active File
-  Tab, Results follows only that Session's Latest successful Run; for an active
-  Run Tab, it shows that Tab's immutable snapshot even after a newer Run exists.
-  The Run Results Editor destination must be a bridge/reveal action, not a
-  duplicate result table.
+- [x] Historical ADR-0035 baseline: the Bottom Panel had Evidence and Results;
+  File context followed Session Latest Run and Run context retained its exact
+  immutable snapshot. ADR-0040 removes the File Latest-Run projection.
 - [x] On a single-Artifact Map/Profile Plan, change selected operators and
   verify the selected-node Inspector updates below the shared Outline tree and
   no Inspector column remains in the central Plan canvas. Raw and Phase Pair
@@ -598,22 +606,25 @@ earlier Tool Dock test passed.
   final-separator suppression, and underline-based focus/selection. Prisena
   semantic color and active highlighting may differ, but typed route ancestry
   and navigation must not.
-- [x] Repeat the production Browser Mock route at `1440 × 920` and `1080 × 700`
-  in light and dark modes with all four Tool Views, explicit empty regions,
-  deep Outline expansion, Results, and Plan selection. Record page overflow,
+- [x] Repeat the historical production Browser Mock route at `1440 × 920` and
+  `1080 × 700` in light and dark modes with the then-current four Tool Views,
+  explicit empty regions, deep Outline expansion, Results, and Plan selection. Record page overflow,
   keyboard/focus/ARIA state, application warnings, and application errors.
 
 ### Native delta
 
 - [ ] Repeat the region-local title toggles, explicit empty-region drop target,
-  four-View move/select paths, stacked Sidebar disclosure, Bottom Panel tabs,
-  and every resize separator with a real macOS pointer and keyboard.
+  five-View move/select paths across File and Run contexts, stacked Sidebar
+  disclosure, Bottom Panel tabs, and every resize separator with a real macOS
+  pointer and keyboard.
 - [ ] Verify title controls remain no-drag islands while the remaining native
   title strip still drags the window after regions are emptied, hidden,
   restored, and repopulated.
 - [ ] Open the real Parquet fixture, inspect all Row Group addresses lazily,
-  execute two real queries, and verify File-latest versus immutable Run Results
-  projections without bypassing Session or final-reference lifetime rules.
+  replace and dismiss the File-owned Preview without a Latest-Run fallback,
+  execute two real queries, and verify each Run Tab exposes only its own
+  immutable Run Result without bypassing Session or final-reference lifetime
+  rules.
 - [ ] Change real single-Artifact Plan selection in Map and Profile and verify
   the Outline Inspector resolves only that Run's exact immutable Plan evidence;
   check the WebView console and Tauri terminal for application errors.
@@ -626,7 +637,9 @@ markers. Browser Mock evidence cannot satisfy the native list.
 [ADR-0036](decisions/0036-project-current-data-previews-through-results.md)
 partially supersedes ADR-0035's Run-only Results projection and the earlier
 Editor placement of current-data preview. ADR-0035's dated pass remains
-historical evidence for its baseline.
+historical evidence for its baseline. ADR-0040 now supersedes ADR-0036's
+combined Results identity and File Latest-Run fallback. The checked list below
+is retained only as dated evidence for that superseded baseline.
 
 | Gate | Result | Evidence required |
 | --- | --- | --- |
@@ -639,22 +652,22 @@ historical evidence for its baseline.
 
 ### ADR-0036 delta checklist
 
-- [x] Complete **Query current data**, activate Results in its current Region,
-  render the bounded preview there, and prove no duplicate preview remains in
-  the Editor.
-- [x] Dismiss a File preview without creating a Run; Results may then fall back
-  to that File Tab's Latest successful Run. A Run Tab continues to show only
-  its immutable snapshot.
+- [x] Historical ADR-0036 baseline (then labelled **Query current data**): the Preview action activated the
+  combined Results Tool, rendered the bounded Preview there, and left no
+  duplicate Preview in Editor.
+- [x] Historical ADR-0036 baseline: dismissing a File Preview could reveal
+  Latest Run in the combined Results Tool. ADR-0040 explicitly removes this
+  fallback.
 - [x] Toggle Primary from the title and Activity controls without changing the
   Secondary or Bottom requests or reassigning the Editor's Grid slot.
-- [x] Move Results between Bottom and Secondary through the labelled menu;
+- [x] Move the historical combined Results Tool between Bottom and Secondary through the labelled menu;
   expose earlier/later keyboard ordering and indexed pointer drop semantics.
 - [x] Verify the pinned Modern UI values: 32px Tab strip, 24px/4px pills,
   13px/600 Tab labels, 28px Tool headers, 12px/600 Tool titles, hidden auxiliary
   header hint, and neutral theme-derived active/hover fills.
-- [x] Render the Bottom Panel as one 32px title row with Tool tabs, active-View
-  actions, Move Panel, Maximize/Restore, and Close; suppress the repeated inner
-  Evidence/Results Tool header without suppressing content provenance.
+- [x] Render the historical Bottom Panel as one 32px title row with Tool tabs,
+  active-View actions, Move Panel, Maximize/Restore, and Close; suppress the
+  repeated inner Tool header without suppressing content provenance.
 - [x] Keep one visible Editor split/move affordance and place **Open Latest to
   Right** in the Editor overflow rather than beside the group action.
 - [x] Map Explorer resources and Outline addresses to typed icons and
@@ -663,9 +676,136 @@ historical evidence for its baseline.
 - [x] Repeat at 1440×920 and 1080×700 in light and dark, checking overflow,
   focus, Tool movement, Panel maximize/restore/close, result provenance, and
   application warnings/errors.
-- [ ] Repeat the same paths in the real WKWebView and prove Tool movement and
-  preview rendering trigger no extra native read, query, Session close, or Run
-  mutation.
+- [ ] Use the current ADR-0040 native matrix below; the superseded combined
+  Results path is no longer an acceptable native target.
 
 Only dated native evidence may change the remaining pending row. Browser Mock
 evidence cannot satisfy the native row.
+
+## 2026-08-11 ADR-0040 Preview and Run Result contextual gate
+
+[ADR-0040](decisions/0040-split-preview-and-run-result-tool-views.md)
+partially supersedes ADR-0035/0036's four-View combined Results contract. It
+retains five fixed Tool identities but projects a mutually exclusive active-Tab
+set: File has Evidence plus Preview; Run has Run Result only. Historical passes
+above do not satisfy this delta.
+
+| Gate | Result | Evidence required |
+| --- | --- | --- |
+| Owner decision | Passed — accepted 2026-08-11 | ADR-0040 |
+| Working-tree implementation | Present — 2026-08-11 | `projectActiveTabTools`, generic `availableViewIds` layout filtering, `PreviewToolView`, `RunResultToolView`, and five `WorkbenchViewId` values |
+| Frontend tests | Passed — 2026-08-11 | `bun run test:frontend`: 404 passed / 0 failed |
+| Production build | Passed — 2026-08-11 | `bun run build`; only the existing greater-than-500-KiB chunk warning |
+| Focused Browser Mock reacceptance | Passed (not native) — 2026-08-11 | File exposed exactly Evidence+Preview; Preview revealed at request start and File→Row Group replaced one slot; its context rail resized by pointer and keyboard and reset by double click; Run exposed exactly Run Result; File restoration retained Preview; no Editor duplicate; 0 new console warnings/errors after the final reload |
+| Required-size light/dark matrix | Passed (not native) — 2026-08-11 | Production route at 1440×920 and 1080×700 in light and dark: File exposed Evidence+Preview and Run exposed only Run Result; Left/Center/Right/Justify footprints stayed bounded; Preview context and data remained distinct adjustable blocks with a narrow-side stacked fallback; AppChrome held no split action while the Pane retained one; Column Chunk and Page provenance stayed honest; no page-level overflow or final console warnings/errors |
+| Native acceptance | Pending | Real WKWebView/macOS Preview, query, contextual Tool, pointer, resize, title-drag, and source/Session matrix |
+
+### Automated contract
+
+- [x] Admit exactly five fixed identities: Workspace Explorer, active-Tab
+  Outline, Evidence, Preview, and Run Result. Keep this a closed product set,
+  not a runtime extension registry.
+- [x] Keep active-Tab policy in `projectActiveTabTools`: File returns Evidence
+  plus Preview, Run returns Run Result only, and no active Tab returns only the
+  two Shell Views with no contextual Bottom-Panel View.
+- [x] Keep `projectWorkbenchLayout(state, viewport, availableViewIds)` generic:
+  filter unavailable Views, resolve an effective active View, and preserve
+  remembered placement/order without learning File, Run, Preview, or Results
+  semantics.
+- [x] For a File Tab, starting **Preview data** immediately reveals
+  Preview and advances one slot through loading to a terminal state. A new
+  scope/page replaces that slot; dismissal exposes an honest empty state and
+  never falls back to Latest Run.
+- [x] For a Run Tab, expose only Run Result and bind it to that Tab's exact
+  immutable `QueryResult`, even after a newer Run advances the Session's Latest
+  Run pointer.
+- [x] Keep the typed Run Results Route temporarily as a compatibility reveal
+  bridge to Run Result, with no duplicate result table in Editor.
+- [x] Preserve native interfaces, Preview limits, request-correlation guards,
+  Session lifecycle, and Run immutability; Tool state owns no evidence.
+
+### Browser Mock delta
+
+- [x] Open a File Tab and verify Bottom Panel exposes exactly Evidence and
+  Preview. Start a Preview and verify Preview reveals immediately with loading
+  state, then renders the terminal bounded window.
+- [x] Change from File scope to Row Group scope and verify the request replaces
+  the same single Preview slot rather than adding a View, Tab, or history item.
+- [x] Execute a query, activate its Run Tab, and verify Bottom Panel exposes
+  exactly one Run Result with no Evidence or Preview and no Editor duplicate.
+- [x] Switch back to the File Tab and verify its Preview state is restored; the
+  application console reports no new warnings or errors after the final reload.
+- [x] Resize the shared data-Tool context rail with a pointer beyond the narrow
+  separator hit area, with labelled keyboard controls, and reset it by double
+  click without changing Preview or Run Result ownership.
+- [x] At `1440 × 920` and `1080 × 700` in light and dark modes, open a File Tab
+  and verify Bottom Panel exposes only Evidence and Preview, with Evidence
+  active after reset and no page-level overflow.
+- [ ] At a required-size route, dismiss Preview and confirm an honest empty
+  state with no Latest-Run fallback; execute another query and confirm each Run
+  Tab continues to project its own immutable Results.
+- [ ] Exercise pointer and labelled keyboard/menu movement for Evidence,
+  Preview, and Run Result. Switch File/Run context and verify unavailable Views
+  disappear without losing remembered placement or creating an empty duplicate
+  Tool frame.
+- [ ] Navigate the typed Run Results Route and verify it reveals Run Result
+  without a second Editor table. Check visible focus, tab/region ARIA state,
+  application-console warnings/errors, and viewport overflow.
+
+### Native delta
+
+- [ ] Repeat the Preview request/replacement/dismissal path against a real local
+  Parquet file in WKWebView; verify it creates no SQL, Run, Plan, native reread
+  beyond the requested Preview, Session close, or Latest Run mutation.
+- [ ] Execute two real queries and verify each active Run Tab exposes only its
+  own immutable Run Result while File context exposes no query-output fallback.
+- [ ] Move all five fixed Views through real macOS pointer and keyboard paths;
+  verify contextual filtering preserves placement, Region resize, Panel
+  placement, title drag, and final-reference Session lifecycle.
+- [ ] Check WebView console and Tauri terminal for application errors throughout
+  the real source, Preview, query, context-switch, and close workflow.
+
+The dated Browser evidence above closes the required-size Browser Mock matrix
+only. Only dated evidence for every native item may change ADR-0040's remaining
+native pending marker. Frontend tests and Browser Mock evidence cannot
+substitute for the native list.
+
+## 2026-08-11 ADR-0041 bounded Page Detail gate
+
+[ADR-0041](decisions/0041-add-bounded-parquet-page-detail-evidence.md) keeps
+decoded row Preview separate from a lazy, Page-route-local physical evidence
+snapshot. A Column Chunk Preview may show physical Page ownership plus
+Column-Chunk- and Page-relative row offsets only when native range evidence
+proves them; a Page Preview shows only its Page-relative row offset.
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Owner decision | Passed — accepted 2026-08-11 | ADR-0041 |
+| Working-tree implementation | Present — 2026-08-11 | `get_parquet_page_detail`; route-local stale guards; strict frontend normalization; Page kind/compression/payload-layout/decoded-position presentation; scope-specific Preview columns |
+| Frontend tests | Passed — 2026-08-11 | `bun run test:frontend`: 423 passed / 0 failed / 2,344 assertions |
+| Rust workspace | Passed — 2026-08-11 | `cargo fmt --all -- --check`; `cargo test --workspace --locked`: 71 passed / 0 failed; workspace all-target Clippy with warnings denied |
+| Production build | Passed — 2026-08-11 | `bun run build`; only the existing greater-than-500-KiB chunk warning |
+| Focused Browser Mock | Passed (not native) — 2026-08-11 | Column Chunk showed Physical Page, Column Chunk row offset, Page row offset, and the sortable data column with distinct semantic tones; Page showed only Page row offset plus the data column; local Overview/Page Detail navigation exposed Page kind, compression, bounded stored bytes, decoded layout, and decoded physical positions |
+| Responsive/theme check | Passed (not native) — 2026-08-11 | Light and dark interaction checks plus `1080 × 700` showed no document-level overflow; the deliverable view was restored to light and the default viewport |
+| Native command/WKWebView | Pending owner recheck | Browser Mock payloads and browser rendering do not prove the real local-file command, WKWebView layout, or native lifecycle |
+
+### Automated and evidence contract
+
+- [x] Address Page Detail only by Session, optional walk-minted File Reference,
+  and Row Group, Column Chunk, and Page ordinals; accept no path, file offset,
+  or byte range from the WebView.
+- [x] Keep one replaceable Page Detail snapshot local to the current physical
+  Page route, isolate equal ordinals across Paimon data-file subjects, and
+  reject stale completions.
+- [x] Retain valid header, storage, and bounded layout evidence when decoded
+  positions are unsupported or exceed their budget, including large valid
+  Dictionary Pages.
+- [x] Strictly normalize native Preview semantics, requested scope, Row Group
+  and Page ownership, Page-relative offsets, bounded layout coverage, and
+  decoded-position totals.
+- [x] Keep Page Detail distinct from Preview, Query, Execution Run, Plan,
+  Outline, File Tab, and Tool View lifecycles.
+- [ ] Repeat Page Detail against a real local fixture in WKWebView, including a
+  nested Paimon File Reference, an explicitly unavailable decode, Page switch,
+  theme switch, and final Session close while checking the Tauri terminal and
+  WebView console.

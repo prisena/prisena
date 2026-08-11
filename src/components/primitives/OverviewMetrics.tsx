@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import {
   WorkbenchIcon,
   type WorkbenchIconName,
@@ -19,6 +20,7 @@ export interface OverviewMetricDescriptor {
   label: string;
   value: string;
   detail: string;
+  detailContent?: ReactElement;
 }
 
 /**
@@ -53,6 +55,7 @@ function OverviewMetric({
   label,
   value,
   detail,
+  detailContent,
 }: OverviewMetricDescriptor) {
   return (
     <div className={`kpi overview-metric is-${tone}`} role="listitem">
@@ -61,7 +64,14 @@ function OverviewMetric({
       </span>
       <span className="kpi__label">{label}</span>
       <strong title={value}>{value}</strong>
-      <small title={detail}>{detail}</small>
+      <small title={detailContent ? undefined : detail}>
+        {detailContent ? (
+          <>
+            <span className="visually-hidden">{detail}</span>
+            <span aria-hidden="true" title={detail}>{detailContent}</span>
+          </>
+        ) : detail}
+      </small>
     </div>
   );
 }

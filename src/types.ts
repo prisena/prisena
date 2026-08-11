@@ -304,6 +304,101 @@ export interface ParquetPagePage {
   warnings: string[];
 }
 
+export type ParquetPageLayoutKind =
+  | "repetitionLevels"
+  | "definitionLevels"
+  | "encodedValues"
+  | "dictionaryValues";
+
+export interface ParquetPageHeaderDetail {
+  kind: ParquetPageKind;
+  fileOffset: number;
+  headerBytes: number;
+  compressedBytes: number;
+  uncompressedBytes: number;
+  crc?: number;
+  valueEncoding?: string;
+  definitionLevelEncoding?: string;
+  repetitionLevelEncoding?: string;
+  numValues?: number;
+  numRows?: number;
+  numNulls?: number;
+  dictionarySorted?: boolean;
+  v2ValuesCompressed?: boolean;
+}
+
+export interface ParquetPageStorageDetail {
+  codec: string;
+  compressionApplied: boolean;
+  compressionRatio?: number;
+  /** Bounded hexadecimal prefix of the bytes stored after the Page header. */
+  onDiskPrefixHex: string;
+  sampledBytes: number;
+  sampleTruncated: boolean;
+}
+
+export interface ParquetPageLayoutSection {
+  kind: ParquetPageLayoutKind;
+  encoding?: string;
+  /** Offset within the decompressed Page payload, never a caller-supplied file offset. */
+  decompressedOffset: number;
+  byteLength: number;
+  encodedPrefixHex: string;
+  sampledBytes: number;
+  sampleTruncated: boolean;
+}
+
+export interface ParquetPageDecodedEntry {
+  position: number;
+  repetitionLevel?: number;
+  definitionLevel?: number;
+  physicalValuePresent: boolean;
+  decodedPhysicalValue?: string;
+  displayTruncated: boolean;
+}
+
+export type ParquetPageDecodedEntries =
+  | {
+      status: "available";
+      total: number;
+      items: ParquetPageDecodedEntry[];
+      truncated: boolean;
+      byteLimited: boolean;
+    }
+  | {
+      status: "unavailable";
+      code: string;
+      message: string;
+    };
+
+/** Bounded, Page-addressed native evidence loaded only for the Page Detail view. */
+export interface ParquetPageDetail {
+  evidenceOrigin: "native" | "browserMock";
+  rowGroup: number;
+  column: number;
+  page: number;
+  columnPath: string;
+  physicalType: string;
+  maxDefinitionLevel: number;
+  maxRepetitionLevel: number;
+  header: ParquetPageHeaderDetail;
+  storage: ParquetPageStorageDetail;
+  layout: { sections: ParquetPageLayoutSection[] };
+  decodedEntries: ParquetPageDecodedEntries;
+  warnings: string[];
+}
+
+export interface InspectionPageDetailState {
+  requestId: string;
+  subjectKey: string;
+  rowGroup: number;
+  column: number;
+  page: number;
+  data: ParquetPageDetail | null;
+  loading: boolean;
+  error: string | null;
+}
+
 /** Format-native target for an inline inspection preview, never a SQL Run. */
 export type ParquetPreviewScope =
   | { kind: "file" }
@@ -339,6 +434,13 @@ export interface ParquetRowsPreview {
   rows: Array<Array<string | number | boolean | null>>;
   /** Native Row Group ownership for each retained row; not a projected data column. */
   rowGroupOrdinals: number[];
+  /**
+   * Physical Page ownership for each retained row. `null` means this Preview
+   * scope does not carry a trustworthy Page-to-row mapping; it is never guessed.
+   */
+  pageOrdinals: Array<number | null>;
+  /** Offset within the owning physical Page; null when ownership is unproven. */
+  pageRowOffsets: Array<number | null>;
   capturedLeafColumns: number;
   totalLeafColumns: number;
   byteLimited: boolean;
@@ -581,6 +683,8 @@ export interface ParquetInspectorData extends ParquetLevels {
   overview: ParquetFileOverview | null;
   /** Retains only the current Route's bounded inline data window. */
   preview: InspectionPreviewState | null;
+  /** One replaceable detail snapshot for the current physical Page Route. */
+  pageDetail: InspectionPageDetailState | null;
   query: QueryResult | null;
 }
 
@@ -592,6 +696,7 @@ export interface PaimonInspectorData {
   /** The nested Parquet windows for the data file currently drilled into. */
   nested: ParquetLevels | null;
   preview: InspectionPreviewState | null;
+  pageDetail: InspectionPageDetailState | null;
   query: QueryResult | null;
 }
 
@@ -619,6 +724,11 @@ export interface ParquetLevelActions {
     owner?: "route" | "outline",
   ): Promise<void>;
   selectParquetPage(page: ParquetPage): void;
+  loadParquetPageDetail(
+    rowGroup: number,
+    column: number,
+    page: number,
+  ): Promise<void>;
 }
 
 export interface ParquetInspectorActions

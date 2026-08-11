@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   WorkbenchDockHost,
   dockInsertionIndex,
+  projectedInsertionIndexToStateIndex,
 } from "../src/components/workbench/WorkbenchDockHost";
 import { I18nProvider } from "../src/i18n";
 import {
@@ -11,7 +12,143 @@ import {
   transitionWorkbenchLayout,
 } from "../src/workbenchLayout";
 
+function buttonOpeningTag(markup: string, ariaLabel: string): string {
+  const labelIndex = markup.indexOf(`aria-label="${ariaLabel}"`);
+  const buttonStart = markup.lastIndexOf("<button", labelIndex);
+  const buttonEnd = markup.indexOf(">", labelIndex);
+  return markup.slice(buttonStart, buttonEnd + 1);
+}
+
 describe("Workbench Dock host", () => {
+  test("renders only File-context Evidence and Preview with a coherent tablist", () => {
+    const state = createWorkbenchLayout();
+    const projected = projectWorkbenchLayout(
+      state,
+      { width: 1440, height: 920 },
+      ["workspaceExplorer", "activeTabOutline", "evidence", "preview"],
+    );
+    if (!projected.ok) throw new Error("expected projection to succeed");
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <WorkbenchDockHost
+          state={state}
+          projection={projected.projection}
+          activity={null}
+          editor={<div>Editor</div>}
+          renderView={(view) => <div>{view}-content</div>}
+          onTransition={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain('data-workbench-dock-tab-view="evidence"');
+    expect(markup).toContain('data-workbench-dock-tab-view="preview"');
+    expect(markup).not.toContain('data-workbench-dock-tab-view="runResult"');
+    expect(markup).toContain("is-panel-align-justify");
+    expect(buttonOpeningTag(markup, "Maximize Panel")).toContain('disabled=""');
+    expect(markup).toContain(
+      'id="workbench-dock-tab-bottomPanel-evidence" type="button" role="tab" aria-selected="true" aria-controls="workbench-dock-panel-bottomPanel-evidence" tabindex="0"',
+    );
+    expect(markup).toContain(
+      'id="workbench-dock-panel-bottomPanel-evidence" role="tabpanel" aria-labelledby="workbench-dock-tab-bottomPanel-evidence"',
+    );
+    expect(markup).toContain("preview-content");
+    expect(markup).not.toContain("runResult-content");
+  });
+
+  test("projects a Run Result as the sole effective Panel tab", () => {
+    const state = createWorkbenchLayout();
+    const projected = projectWorkbenchLayout(
+      state,
+      { width: 1440, height: 920 },
+      ["workspaceExplorer", "activeTabOutline", "runResult"],
+    );
+    if (!projected.ok) throw new Error("expected projection to succeed");
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <WorkbenchDockHost
+          state={state}
+          projection={projected.projection}
+          activity={null}
+          editor={<div>Editor</div>}
+          renderView={(view) => <div>{view}-content</div>}
+          onTransition={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain('data-workbench-dock-tab-view="runResult"');
+    expect(markup).not.toContain('data-workbench-dock-tab-view="evidence"');
+    expect(markup).not.toContain('data-workbench-dock-tab-view="preview"');
+    expect(markup).toContain(
+      'id="workbench-dock-tab-bottomPanel-runResult" type="button" role="tab" aria-selected="true" aria-controls="workbench-dock-panel-bottomPanel-runResult" tabindex="0"',
+    );
+    expect(markup).toContain("runResult-content");
+    expect(markup).not.toContain("evidence-content");
+    expect(markup).not.toContain("preview-content");
+  });
+
+  test("keeps a requested-visible Region as an explicit contextual drop target", () => {
+    const state = createWorkbenchLayout();
+    const projected = projectWorkbenchLayout(
+      state,
+      { width: 1440, height: 920 },
+      ["workspaceExplorer", "activeTabOutline"],
+    );
+    if (!projected.ok) throw new Error("expected projection to succeed");
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <WorkbenchDockHost
+          state={state}
+          projection={projected.projection}
+          activity={null}
+          editor={<div>Editor</div>}
+          renderView={(view) => <div>{view}</div>}
+          onTransition={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    const panelStart = markup.indexOf('aria-label="Bottom Panel"');
+    const panelEnd = markup.indexOf("</section>", panelStart);
+    const panel = markup.slice(panelStart, panelEnd);
+    expect(panel).not.toContain('role="tablist"');
+    expect(panel).toContain(
+      'class="workbench-dock-empty-region" data-workbench-empty-region="bottomPanel"',
+    );
+  });
+
+  test("maps contextual insertion slots without rewriting hidden View order", () => {
+    const state = createWorkbenchLayout();
+    const projected = projectWorkbenchLayout(
+      state,
+      { width: 1440, height: 920 },
+      ["workspaceExplorer", "activeTabOutline", "evidence", "preview"],
+    );
+    if (!projected.ok) throw new Error("expected projection to succeed");
+
+    expect(projectedInsertionIndexToStateIndex(
+      state,
+      projected.projection,
+      "evidence",
+      "bottomPanel",
+      1,
+    )).toBe(1);
+    const reordered = transitionWorkbenchLayout(state, {
+      type: "view.reorder",
+      view: "evidence",
+      toIndex: 1,
+    });
+    expect(reordered).toMatchObject({
+      ok: true,
+      state: {
+        regions: {
+          bottomPanel: { views: ["preview", "evidence", "runResult"] },
+        },
+      },
+    });
+  });
+
   test("uses one Panel title row with View, maximize, and close actions", () => {
     const state = createWorkbenchLayout();
     const projected = projectWorkbenchLayout(state, { width: 1440, height: 920 });
@@ -84,6 +221,37 @@ describe("Workbench Dock host", () => {
     );
   });
 
+  test("projects every Panel alignment as a Shell modifier", () => {
+    for (const alignment of ["left", "center", "right", "justify"] as const) {
+      const aligned = transitionWorkbenchLayout(createWorkbenchLayout(), {
+        type: "panel.align",
+        alignment,
+      });
+      if (!aligned.ok) throw new Error(`expected ${alignment} alignment to succeed`);
+      const projected = projectWorkbenchLayout(aligned.state, {
+        width: 1440,
+        height: 920,
+      });
+      if (!projected.ok) throw new Error("expected projection to succeed");
+      const markup = renderToStaticMarkup(
+        <I18nProvider>
+          <WorkbenchDockHost
+            state={aligned.state}
+            projection={projected.projection}
+            activity={null}
+            editor={<div>Editor</div>}
+            renderView={(view) => <div>{view}</div>}
+            onTransition={() => {}}
+          />
+        </I18nProvider>,
+      );
+
+      expect(markup).toContain(`is-panel-align-${alignment}`);
+      expect(buttonOpeningTag(markup, "Maximize Panel").includes('disabled=""'))
+        .toBe(alignment !== "center");
+    }
+  });
+
   test("keeps side-docked Panel ordering and vertical resize geometry", () => {
     for (const position of ["left", "right"] as const) {
       const moved = transitionWorkbenchLayout(createWorkbenchLayout(), {
@@ -127,11 +295,18 @@ describe("Workbench Dock host", () => {
       expect(markup.slice(sashStart, sashStart + 500)).toContain(
         'aria-orientation="vertical"',
       );
+      expect(buttonOpeningTag(markup, "Maximize Panel"))
+        .not.toContain('disabled=""');
     }
   });
 
   test("exposes Restore Panel Size while maximized", () => {
-    const maximized = transitionWorkbenchLayout(createWorkbenchLayout(), {
+    const centered = transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "panel.align",
+      alignment: "center",
+    });
+    if (!centered.ok) throw new Error("expected center alignment to succeed");
+    const maximized = transitionWorkbenchLayout(centered.state, {
       type: "panel.toggleMaximized",
     });
     if (!maximized.ok) throw new Error("expected maximize to succeed");
@@ -191,12 +366,18 @@ describe("Workbench Dock host", () => {
       toRegion: "secondarySidebar",
     });
     if (!firstMove.ok) throw new Error("expected move to succeed");
-    const moved = transitionWorkbenchLayout(firstMove.state, {
+    const secondMove = transitionWorkbenchLayout(firstMove.state, {
       type: "view.move",
-      view: "queryResults",
+      view: "preview",
       toRegion: "secondarySidebar",
     });
-    if (!moved.ok) throw new Error("expected move to succeed");
+    if (!secondMove.ok) throw new Error("expected second move to succeed");
+    const moved = transitionWorkbenchLayout(secondMove.state, {
+      type: "view.move",
+      view: "runResult",
+      toRegion: "secondarySidebar",
+    });
+    if (!moved.ok) throw new Error("expected third move to succeed");
     const projected = projectWorkbenchLayout(moved.state, {
       width: 1440,
       height: 920,

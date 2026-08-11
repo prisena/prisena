@@ -47,9 +47,12 @@ Decision records:
 - [ADR-0033: Use recursive directional Editor Groups](docs/decisions/0033-use-recursive-directional-editor-groups.md)
 - [ADR-0034: Adopt a presentation-only Tool Dock Layout](docs/decisions/0034-adopt-a-presentation-only-tool-dock-layout.md)
 - [ADR-0035: Refine Tool regions and active-context projections](docs/decisions/0035-refine-tool-regions-and-active-context-projections.md)
-- [ADR-0036: Project current-data previews through Results](docs/decisions/0036-project-current-data-previews-through-results.md)
   — partially supersedes ADR-0034's empty-region, fixed-View-set, Activity Bar,
-  and current-chain-only Outline clauses while preserving its layout boundary
+  and current-chain-only Outline clauses while preserving its layout boundary;
+  ADR-0040 later supersedes its four-View set and combined Results projection
+- [ADR-0036: Project current-data previews through Results](docs/decisions/0036-project-current-data-previews-through-results.md)
+  — its single combined Results Tool and File Latest-Run fallback are partially
+  superseded by ADR-0040
 - [ADR-0037: Move the Panel and Editor Groups by drag, on corrected Modern UI metrics](docs/decisions/0037-move-the-panel-and-editor-groups-by-drag.md)
   — corrects ADR-0034's Editor-hairline premise and supersedes its Bottom-only
   Panel placement plus ADR-0029's title-bar and Activity-rail metrics
@@ -59,6 +62,13 @@ Decision records:
 - [ADR-0039: Split the Rust kernel by concern](docs/decisions/0039-split-the-rust-kernel-by-concern.md)
   — records the five frontend-independent crates, root Cargo workspace, and
   thin Tauri adapter without claiming a lighter full-application graph
+- [ADR-0040: Split Preview and Run Result into contextual Tool Views](docs/decisions/0040-split-preview-and-run-result-tool-views.md)
+  — replaces the combined Results Tool with mutually exclusive File and Run
+  projections while preserving File-owned Preview and immutable Run Results
+- [ADR-0041: Add bounded Parquet Page Detail evidence](docs/decisions/0041-add-bounded-parquet-page-detail-evidence.md)
+  — keeps decoded Page Preview separate from a lazy, structurally addressed,
+  fixed-budget view of Page headers, storage, encoded streams, and level/value
+  positions
 
 ## Record policy
 

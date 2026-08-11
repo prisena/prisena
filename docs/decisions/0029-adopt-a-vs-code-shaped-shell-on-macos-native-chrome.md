@@ -5,8 +5,8 @@
 - **Decision owners:** Repository owner and prototype maintainers
 - **Preserves:** ADR-0018 File/Run Tab and Structural Breadcrumb semantics,
   the reducer's Workspace ownership, IPC contracts, evidence semantics,
-  system/light/dark modes, the four accent choices, and the separation of
-  accent from success, warning, evidence, and coverage colors
+  system/light/dark modes, semantic accent roles, and the separation of accent
+  from success, warning, evidence, and coverage colors
 - **Archives:** the `theme-chrome` prototype, whose recorded condition —
   a window-chrome ADR selecting a direction — this record fires
 
@@ -52,6 +52,11 @@ the skeleton and the token restyle.
 Command palette, a keybinding system, minimap, syntax-editor treatment of
 evidence surfaces, a bottom Panel region, content-surface re-layout, and any
 appearance persistence (ADR-0019, map issue #25) stay out of this decision.
+
+Owner review on 2026-08-11 parked the four-color palette selector pending a
+separate appearance redesign. The Shell retains one fixed semantic accent for
+focus, selection, primary action, and drag/drop; this refinement does not
+change the mode, persistence, or status/evidence-color clauses above.
 
 ## Consequences
 

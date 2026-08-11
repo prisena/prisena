@@ -7,7 +7,6 @@ import type {
   InspectorUiState,
   ParquetPage,
   ParquetPagePage,
-  ParquetPreviewScope,
   ParquetRowsPreview,
 } from "../../types";
 import { EvidenceCellValue } from "../EvidenceCellValue";
@@ -15,7 +14,10 @@ import { Panel } from "../Panel";
 import { Pager } from "../Pager";
 import { DrillLink } from "../primitives/DrillLink";
 import { Spinner } from "../primitives/Spinner";
-import { Tag } from "../primitives/Tag";
+import {
+  WorkbenchIcon,
+  type WorkbenchIconName,
+} from "../primitives/WorkbenchIcon";
 import { TABLE_HEIGHT } from "../tableGeometry";
 import { StorageEncodingTag } from "../StorageSemantics";
 import {
@@ -27,6 +29,7 @@ import {
   parquetPageKindLabel,
   parquetRowRangeSourceLabel,
 } from "./ParquetDetailInspector";
+import { ParquetPageKindBadge } from "./ParquetPageKindBadge";
 
 export function ParquetPageTable({
   page,
@@ -87,11 +90,7 @@ export function ParquetPageTable({
       grow: 1,
       sortValue: (item) => item.kind,
       accessibilityLabel: t("pages.kind"),
-      render: (item) => (
-        <Tag tone="neutral">
-          {parquetPageKindLabel(item.kind, t)}
-        </Tag>
-      ),
+      render: (item) => <ParquetPageKindBadge kind={item.kind} />,
     },
     {
       key: "dataOrdinal",
@@ -251,19 +250,18 @@ export function ParquetPageTable({
 
 export function ParquetInlinePreview({
   state,
-  scope,
   actions,
   height = TABLE_HEIGHT.inlinePreview,
   showRowGroupColumn = false,
 }: {
   state: InspectionPreviewState;
-  scope: ParquetPreviewScope;
   actions: InspectorActions;
   height?: ViewportHeight;
   showRowGroupColumn?: boolean;
 }) {
   const { formats, t } = useI18n();
   const data = state.data;
+  const scope = state.scope;
 
   if (state.loading) {
     return (
@@ -307,7 +305,14 @@ export function ParquetInlinePreview({
     );
   }
 
-  const dataColumns: VirtualColumn<ParquetRowsPreview["rows"][number]>[] =
+  const rows: PreviewTableRow[] = data.rows.map((values, sourceIndex) => ({
+    values,
+    scopeOffset: data.offset + sourceIndex,
+    rowGroup: data.rowGroupOrdinals[sourceIndex],
+    physicalPage: data.pageOrdinals[sourceIndex] ?? undefined,
+    pageRowOffset: data.pageRowOffsets[sourceIndex] ?? undefined,
+  }));
+  const dataColumns: VirtualColumn<PreviewTableRow>[] =
     data.columns.map((column, columnIndex) => ({
       key: `${columnIndex}-${column.name}`,
       label: (
@@ -322,174 +327,168 @@ export function ParquetInlinePreview({
         ? data.columns.length === 1 ? 1600 : 360
         : 320,
       grow: columnIndex === 0 ? 1 : undefined,
-      sortValue: (row) => row[columnIndex],
+      sortValue: (row) => row.values[columnIndex],
       accessibilityLabel: column.name,
       render: (row) => (
-        <EvidenceCellValue value={row[columnIndex]} formatNumber={formats.number} />
+        <EvidenceCellValue
+          value={row.values[columnIndex]}
+          formatNumber={formats.number}
+        />
       ),
     }));
-  const columns: VirtualColumn<ParquetRowsPreview["rows"][number]>[] =
-    showRowGroupColumn
-      ? [
+  const structuralColumns: VirtualColumn<PreviewTableRow>[] = scope.kind === "columnChunk"
+    ? [
           {
-            key: "row-group",
-            label: t("preview.rowGroup"),
-            width: "82px",
-            minWidth: 74,
-            maxWidth: 112,
-            accessibilityLabel: t("preview.rowGroup"),
-            render: (_, index) => {
-              const rowGroup = data.rowGroupOrdinals[index];
-              if (rowGroup === undefined) return null;
-              return (
-                <DrillLink
-                  aria-label={t("preview.openRowGroup", { rowGroup })}
-                  onClick={(event) => openRowGroupMetadata(event, rowGroup, actions)}
-                >
-                  <code>#{rowGroup}</code>
-                </DrillLink>
-              );
-            },
+            key: "physical-page",
+            label: (
+              <PreviewStructuralColumnLabel
+                icon="page"
+                label={t("pages.physicalPage")}
+              />
+            ),
+            width: "112px",
+            minWidth: 92,
+            maxWidth: 180,
+            tone: "page",
+            sortValue: (row) => row.physicalPage,
+            accessibilityLabel: t("pages.physicalPage"),
+            render: (row) => row.physicalPage === undefined
+              ? (
+                  <span className="muted" title={t("preview.pageNotMapped")}>—</span>
+                )
+              : <code>#{formats.number(row.physicalPage)}</code>,
           },
-          ...dataColumns,
+          {
+            key: "column-chunk-row-offset",
+            label: (
+              <PreviewStructuralColumnLabel
+                icon="columnChunk"
+                label={t("preview.columnChunkRowOffset")}
+              />
+            ),
+            width: "154px",
+            minWidth: 118,
+            maxWidth: 240,
+            align: "end",
+            tone: "column-chunk",
+            sortValue: (row) => row.scopeOffset,
+            accessibilityLabel: t("preview.columnChunkRowOffset"),
+            render: (row) => formats.number(row.scopeOffset),
+          },
+          {
+            key: "page-row-offset",
+            label: (
+              <PreviewStructuralColumnLabel
+                icon="range"
+                label={t("preview.pageRowOffset")}
+              />
+            ),
+            width: "130px",
+            minWidth: 106,
+            maxWidth: 210,
+            align: "end",
+            tone: "page",
+            sortValue: (row) => row.pageRowOffset,
+            accessibilityLabel: t("preview.pageRowOffset"),
+            render: (row) => row.pageRowOffset === undefined
+              ? (
+                  <span className="muted" title={t("preview.pageRowOffsetNotMapped")}>—</span>
+                )
+              : formats.number(row.pageRowOffset),
+          },
         ]
-      : dataColumns;
+    : scope.kind === "page"
+      ? [{
+          key: "page-row-offset",
+          label: (
+            <PreviewStructuralColumnLabel
+              icon="range"
+              label={t("preview.pageRowOffset")}
+            />
+          ),
+          width: "130px",
+          minWidth: 106,
+          maxWidth: 210,
+          align: "end",
+          tone: "page",
+          sortValue: (row) => row.pageRowOffset,
+          accessibilityLabel: t("preview.pageRowOffset"),
+          render: (row) => row.pageRowOffset === undefined
+            ? (
+                <span className="muted" title={t("preview.pageRowOffsetNotMapped")}>—</span>
+              )
+            : formats.number(row.pageRowOffset),
+        }]
+      : [];
+  const rowGroupColumn: VirtualColumn<PreviewTableRow>[] = showRowGroupColumn
+    ? [{
+        key: "row-group",
+        label: t("preview.rowGroup"),
+        width: "82px",
+        minWidth: 74,
+        maxWidth: 112,
+        sortValue: (row) => row.rowGroup,
+        accessibilityLabel: t("preview.rowGroup"),
+        render: (row) => {
+          const rowGroup = row.rowGroup;
+          if (rowGroup === undefined) return null;
+          return (
+            <DrillLink
+              aria-label={t("preview.openRowGroup", { rowGroup })}
+              onClick={(event) => openRowGroupMetadata(event, rowGroup, actions)}
+            >
+              <code>#{rowGroup}</code>
+            </DrillLink>
+          );
+        },
+      }]
+    : [];
+  const columns = [...rowGroupColumn, ...structuralColumns, ...dataColumns];
   return (
     <section className="parquet-inline-preview parquet-inline-preview--tool">
-      <div className="parquet-inline-preview__bands">
-        <div className="parquet-inline-preview__evidence" role="note">
-          <span>{t("preview.columnCapture", {
-            captured: formats.number(data.capturedLeafColumns),
-            total: formats.number(data.totalLeafColumns),
-          })}</span>
-          {data.rowRangeSource && (
-            <span>{t("preview.rowRangeSource", {
-              source: parquetRowRangeSourceLabel(data.rowRangeSource, t),
-            })}</span>
-          )}
-          {data.byteLimited && <Tag tone="warning">{t("preview.byteLimited")}</Tag>}
-        </div>
-        {data.semantics === "physicalFileRows" && (
+      {data.semantics === "physicalFileRows" && (
+        <div className="parquet-inline-preview__bands">
           <div className="physical-rows-notice">
             <strong>{t("paimon.physicalFileRows")}</strong>
             <span>{t("paimon.physicalFileRowsDetail")}</span>
           </div>
-        )}
-      </div>
+        </div>
+      )}
       <div className="parquet-inline-preview__data">
-        {data.semantics === "columnValues" && scope.kind === "columnChunk" ? (
-          <ColumnValueVector
-            data={data}
-            rowGroup={scope.rowGroup}
-            actions={actions}
-            height={height}
-          />
-        ) : (
-          <VirtualTable
-            ariaLabel={t("preview.ariaLabel")}
-            columns={columns}
-            rows={data.rows}
-            rowKey={(_, index) => data.offset + index}
-            height={height}
-            emptyLabel={t("preview.empty")}
-          />
-        )}
+        <VirtualTable
+          ariaLabel={t("preview.ariaLabel")}
+          columns={columns}
+          rows={rows}
+          rowKey={(row) => row.scopeOffset}
+          height={height}
+          emptyLabel={t("preview.empty")}
+        />
       </div>
       {data.warnings.length > 0 && <EvidenceWarnings warnings={data.warnings} />}
     </section>
   );
 }
 
-export function ParquetPreviewControls({
-  state,
-  scope,
-  actions,
-}: {
-  state: InspectionPreviewState;
-  scope: ParquetPreviewScope;
-  actions: InspectorActions;
-}) {
-  const { formats, t } = useI18n();
-  const data = state.data;
-  const window = data?.kind === "rows"
-    ? pageWindow({
-        offset: data.offset,
-        limit: data.limit,
-        total: data.total,
-        itemCount: data.rows.length,
-        nextOffset: data.offset + data.rows.length,
-      })
-    : null;
-
-  return (
-    <Fragment>
-      {data && <OriginTag origin={data.evidenceOrigin} />}
-      {data?.kind === "rows" && window && (
-        <Pager
-          offset={data.offset}
-          limit={data.limit}
-          total={data.total}
-          itemCount={data.rows.length}
-          nextOffset={data.offset + data.rows.length}
-          previousLabel={t("preview.previousPage")}
-          nextLabel={t("preview.nextPage")}
-          rangeLabel={t("preview.pagerRange", {
-            first: formats.number(window.first),
-            last: formats.number(window.last),
-            total: formats.number(data.total),
-          })}
-          onPageChange={(offset) => void actions.loadPreview(scope, offset)}
-        />
-      )}
-      <ClosePreviewButton onClose={actions.dismissPreview} />
-    </Fragment>
-  );
+interface PreviewTableRow {
+  readonly values: ParquetRowsPreview["rows"][number];
+  readonly scopeOffset: number;
+  readonly rowGroup?: number;
+  readonly physicalPage?: number;
+  readonly pageRowOffset?: number;
 }
 
-function ColumnValueVector({
-  data,
-  rowGroup,
-  actions,
-  height,
+function PreviewStructuralColumnLabel({
+  icon,
+  label,
 }: {
-  data: ParquetRowsPreview;
-  rowGroup: number;
-  actions: InspectorActions;
-  height: ViewportHeight;
+  icon: WorkbenchIconName;
+  label: string;
 }) {
-  const { formats, t } = useI18n();
-  const column = data.columns[0];
   return (
-    <section
-      className={`column-value-vector ${height === "fill" ? "is-fill" : ""}`}
-      style={height === "fill" ? undefined : { height }}
-      aria-label={t("preview.columnValues")}
-    >
-      <header>
-        <DrillLink
-          className="column-value-vector__rg"
-          aria-label={t("preview.openRowGroup", { rowGroup })}
-          onClick={(event) => openRowGroupMetadata(event, rowGroup, actions)}
-        >
-          <code>RG #{rowGroup}</code>
-        </DrillLink>
-        <div>
-          <span>{t("preview.columnValues")}</span>
-          <strong>{column?.name ?? "—"}</strong>
-          <code>{column?.type ?? "—"}</code>
-        </div>
-      </header>
-      <ol>
-        {data.rows.map((row, index) => (
-          <li key={data.offset + index}>
-            <span>{t("preview.valueOrdinal")} {formats.number(data.offset + index)}</span>
-            <code>
-              <EvidenceCellValue value={row[0]} formatNumber={formats.number} />
-            </code>
-          </li>
-        ))}
-      </ol>
-    </section>
+    <span className="preview-structural-column-label">
+      <WorkbenchIcon name={icon} />
+      <span>{label}</span>
+    </span>
   );
 }
 
@@ -521,30 +520,6 @@ function PageRowRange({ page }: { page: ParquetPage }) {
         page.firstRowIndex + page.rowCount - 1,
       )}
     </span>
-  );
-}
-
-function OriginTag({ origin }: { origin: "native" | "browserMock" }) {
-  const { t } = useI18n();
-  return (
-    <Tag tone={origin === "native" ? "neutral" : "warning"}>
-      {t(origin === "native" ? "preview.nativeEvidence" : "preview.browserMock")}
-    </Tag>
-  );
-}
-
-function ClosePreviewButton({ onClose }: { onClose(): void }) {
-  const { t } = useI18n();
-  return (
-    <button
-      type="button"
-      className="parquet-inline-preview__close"
-      aria-label={t("preview.close")}
-      title={t("preview.close")}
-      onClick={onClose}
-    >
-      ×
-    </button>
   );
 }
 

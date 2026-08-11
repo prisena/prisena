@@ -28,6 +28,13 @@ const storageTokenNames = [
 ] as const;
 
 describe("semantic theme contrast", () => {
+  test("keeps the title bar foreground readable in both themes", () => {
+    for (const tokens of [darkTokens, lightTokens]) {
+      expect(contrast(tokens["titlebar-foreground"], tokens["surface-titlebar"]))
+        .toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   test("keeps SQL comments readable in both code themes", () => {
     for (const tokens of [darkTokens, lightTokens]) {
       expect(contrast(tokens["sql-syntax-comment"], tokens["surface-code"]))

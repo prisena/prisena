@@ -85,6 +85,7 @@ const initialData: InspectorData = {
       }
     : {},
   preview: null,
+  pageDetail: null,
   query: browser ? mockQueryResult : null,
 };
 
@@ -105,6 +106,7 @@ export function App() {
     loadRowGroupPage,
     loadColumnChunkPage,
     loadParquetPagePage,
+    loadParquetPageDetail,
     loadManifestPage,
     loadManifestEntryPage,
     loadPreview,
@@ -259,6 +261,15 @@ export function App() {
     selectParquetPage(page: ParquetPage) {
       selectParquetPage(tabId, page);
     },
+    loadParquetPageDetail(rowGroup: number, column: number, page: number) {
+      return loadParquetPageDetail(
+        sessionId,
+        tabId,
+        rowGroup,
+        column,
+        page,
+      );
+    },
     loadPreview(scope: ParquetPreviewScope, offset: number) {
       return loadPreview(sessionId, tabId, scope, offset);
     },
@@ -321,6 +332,7 @@ export function App() {
     loadManifestEntryPage,
     loadManifestPage,
     loadParquetPagePage,
+    loadParquetPageDetail,
     loadPreview,
     loadRowGroupPage,
     navigate,

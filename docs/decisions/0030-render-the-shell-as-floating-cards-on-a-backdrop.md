@@ -9,8 +9,8 @@
 - **Preserves:** every other ADR-0029 clause (hybrid macOS-native chrome, the
   Shell region composition, the ambient-redundancy Status Bar rule, the
   Explorer icon language), plus ADR-0018 Tab semantics, reducer ownership,
-  IPC contracts, evidence semantics, the three appearance modes, and the four
-  accent choices
+  IPC contracts, evidence semantics, the three appearance modes, and the fixed
+  semantic accent roles
 
 ## Context
 
@@ -33,10 +33,11 @@ the effect, not the hex values, is what makes the window read as current.
   panes with a seam.
 - **Tokens.** `--surface-backdrop`, `--surface-card`, `--card-border`,
   `--card-radius`, and `--shell-gutter` are the shell's structural vocabulary.
-  Dark uses `#181818` backdrop over `#1f1f1f` cards with `#2b2b2b` edges;
-  light uses an `#e8e8e8` backdrop over `#ffffff` cards with `#dcdcdc` edges —
-  a grey light backdrop, not the near-white of ADR-0029, because white cards
-  need a visible plane behind them to read as lifted.
+  Dark retains differentiated backdrop, Editor, and Tool planes with neutral
+  card edges; light uses one `#ffffff` title/backdrop plane behind white Editor
+  cards and subtly tinted Tool cards. The light cards remain legible through their
+  role-specific hairlines rather than a grey gutter. This light-theme
+  refinement records owner visual review on 2026-08-11.
 - **Tabs are segment chips.** The active Tab is a rounded chip inside the Pane
   card carrying its own fill and hairline; Tabs no longer merge with the
   editor surface, take an accent top border, or sit behind vertical rules.
@@ -44,8 +45,16 @@ the effect, not the hex values, is what makes the window read as current.
   that follows the radius, replacing the inset top bar that would cut across a
   rounded corner.
 
-Chrome regions themselves keep no background: they are transparent over the
-backdrop, so the plane is one surface rather than several matching ones.
+The Activity Bar and Status Bar remain transparent over the backdrop. The
+visible AppChrome title strip paints the same light `#ffffff` as that backdrop
+without an independent hard separator or shadow; the cards immediately below
+own their own top edges. Dark retains its explicit titlebar tone, edge, and
+shadow. This keeps the title and light gutter reading as one structural plane
+without drawing a duplicate horizontal rule above the cards.
+
+Owner review on 2026-08-11 also parked the four-color palette selector pending
+a separate appearance redesign. System/light/dark remain session-local, while
+one fixed semantic accent continues to identify focus and interaction state.
 
 ## Consequences
 
@@ -53,6 +62,7 @@ The gutters cost roughly 24px of horizontal room at the default window and
 narrow with the window, which the 1080 × 700 minimum-window gate covers. Any
 future region added to the Shell must choose a plane — backdrop chrome or
 card content — and that choice is now a design decision rather than an
-inherited default. Because chrome regions are transparent, a future surface
-that needs its own tone must reintroduce it deliberately rather than rely on
-`--surface-sidebar`, which no longer paints the Shell.
+inherited default. Backdrop chrome derives from the backdrop or dedicated
+titlebar tokens; a future surface that needs its own tone must introduce it
+deliberately rather than rely on `--surface-sidebar`, which no longer paints
+the Shell.

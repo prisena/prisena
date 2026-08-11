@@ -218,6 +218,7 @@ export function projectSessionState(
   const selectedRowGroup = selectedRowGroupFromRoute(tab.route);
   const selectedColumn = selectedColumnFromRoute(session, tab.route);
   const preview = tab.kind === "file" ? tab.preview : null;
+  const pageDetail = tab.kind === "file" ? tab.pageDetail : null;
   const query = tab.kind === "run" ? tab.run : null;
   const outlineSubjectKey = session.overview.targetKind === "parquetFile"
     ? "session"
@@ -247,6 +248,7 @@ export function projectSessionState(
         columnChunks: session.metadata.columnChunks,
         pages: session.metadata.pages,
         preview,
+        pageDetail,
         query,
       }
     : {
@@ -272,6 +274,7 @@ export function projectSessionState(
             : EMPTY_PARQUET_LEVELS
           : null,
         preview,
+        pageDetail,
         query,
       };
   return {
@@ -476,7 +479,7 @@ export function sessionHasPendingActivity(
   return Object.values(state.tabs).some(
     (tab) => tab.sessionId === sessionId
       && tab.kind === "file"
-      && tab.preview?.loading,
+      && (tab.preview?.loading || tab.pageDetail?.loading),
   );
 }
 

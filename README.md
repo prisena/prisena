@@ -25,12 +25,12 @@ the image is the 1024px rendered brand foundation.
 | --- | --- |
 | Platform | macOS development build |
 | Sources | User-authorized local-directory Workspace Roots discover `.parquet` / `.pq` candidates and Paimon table-directory candidates; every opened target is still an independent revision-bound Inspection Session. A Paimon table may be opened through the explicit picker or by activating its Explorer candidate |
-| Workspace | A presentation-only Tool Dock places the discovery Explorer, one shared active-Tab Outline, read-only Evidence, and active-context Results across movable/resizable Primary, Secondary, and Bottom regions beside the independent recursive directional File/Run Editor Split Tree |
+| Workspace | A presentation-only Tool Dock places five fixed projections across movable/resizable Primary, Secondary, and Bottom regions beside the independent recursive directional File/Run Editor Split Tree: Explorer, one shared active-Tab Outline, File-only Evidence and Preview, and Run-only Run Result |
 | Parquet inspection | Footer overview, nested schema, paged Row Groups, Column Chunks, and physical Pages, plus a bounded inline current-data preview at every structure level |
 | Paimon inspection | A local table directory opens as one revision-bound Target bound to its latest `main`-branch snapshot; Overview, Snapshot, Schema, Manifests, Manifest, and Data-file routes, with a Parquet-backed data file nesting the existing Row Group/Column Chunk/Page routes |
 | DataFusion | Read-only SQL against the fixed table name `data`, backed by a Parquet file or an already-pinned Paimon table snapshot |
 | Plans | Native phases with searchable, foldable, virtualized Map views, bounded Captured Projection path navigation, and a bounded overview rail; qualified captured native-metric Profile sequences; Raw views; and a same-Run Evidence Overview → Twin Canvas Phase Pair |
-| Results | Fully drained execution with a bounded 500-row preview projected in the Results Tool; a File Tab follows its Latest successful Run while a Run Tab retains its immutable snapshot |
+| Results | Fully drained execution with authoritative totals and up to 500 retained rows; the Run Result Tool View projects only the active Run Tab's immutable snapshot, while File Tabs never fall back to Latest Run output |
 | Arrow | Total output batch count and up to 64 batch summaries |
 | Persistence | In-memory Roots, Tabs, Sessions, and open Run snapshots only; no persisted Workspace, layout, Revision, or Run history |
 | Distribution | No packaged, signed, or notarized application |
@@ -68,11 +68,18 @@ ADR-0031's earlier Variant A. The accepted target keeps Explorer, the one
 active-Tab Outline, and a real read-only active-context Evidence projection as
 fixed Tool Views that may move among Primary Sidebar, Secondary Sidebar, and
 Bottom Panel. [ADR-0035](docs/decisions/0035-refine-tool-regions-and-active-context-projections.md)
-adds a fourth fixed Results Tool and refines the reset layout to Explorer /
-Outline / Evidence+Results in Primary / Secondary / Bottom, with Evidence
-active. Sidebars stack assigned Views and the Bottom Panel tabs them. Regions
+introduced the bounded Outline and first Results projection. [ADR-0040](docs/decisions/0040-split-preview-and-run-result-tool-views.md)
+supersedes that combined output surface with five fixed View identities. Reset
+stores Explorer / Outline / Evidence+Preview+Run Result in Primary / Secondary /
+Bottom; the pure active-Tab projection exposes Evidence plus Preview for a File
+Tab and only Run Result for a Run Tab. Sidebars stack assigned Views and the
+Bottom Panel tabs the Views available to its current context. Regions
 and Views can be revealed, toggled, resized, moved, reordered, collapsed, and
-reset without changing the recursive File/Run Editor Split Tree.
+reset without changing the recursive File/Run Editor Split Tree. Customize
+Layout exposes the Bottom Panel's Left, Center, Right, and Justify footprints;
+Reset keeps the previously accepted Justify span across both Sidebars and the
+Editor. Alignment is presentation-only and never moves a File/Run Tab or Tool
+View.
 
 The ADR-0034 Tool Dock baseline is **production-implemented**. Its pure layout
 module, React Dock Host, fixed View adapters, keyboard/menu move path, bounded
@@ -90,16 +97,30 @@ source/evidence owner. Its neutral 1px central Editor border is a deliberate
 Prisena adaptation of the pinned Modern UI geometry, not an accent or claim of
 pixel identity with VS Code.
 
+ADR-0040's contextual Preview/Run Result split is accepted. Its fresh frontend
+gate passed 404/404 tests and its production build passed on 2026-08-11 (with
+only the existing chunk-size warning). A focused Browser Mock smoke passed the
+File Evidence+Preview, immediate replacement, Run-Tab-only Run Result,
+File-state restoration, no-duplicate, and clean-console paths. Required-size
+light/dark Browser Mock reacceptance also passed at 1440x920 and 1080x700,
+including the four Panel Alignment footprints and adjustable Preview frame.
+Real WKWebView acceptance remains pending.
+
 The current Panel adapter follows the pinned Code-OSS 1.132 title grammar: one
-32px row contains Evidence/Results tabs, active actions, movement,
+32px row contains the context-valid Evidence/Preview or Run Result tabs,
+active actions, movement,
 Maximize/Restore, and Close. Bottom Tool content does not repeat the selected
 Tab as a second header. Explorer and Outline icons come from typed resource and
-address kinds with theme-adaptive category tones; Results names the File/Run
-source it projects. The Pane toolbar keeps one visible split/move action and
-places **Open Latest to Right** in its overflow. These Browser Mock refinements
-are implemented and pass the required-size light/dark gate; native WKWebView
-reacceptance remains pending. The exact upstream seams and licensing boundary
-are recorded in the
+address kinds with theme-adaptive category tones. The Pane toolbar keeps one
+visible split/move action and places **Open Latest to Right** in its overflow.
+Those Panel, Pane, and Outline refinements are the historical ADR-0035/0036
+baseline and passed that baseline's required-size light/dark gate. ADR-0040
+adds the contextual Preview and Run Result identities, which name the File or
+immutable Run source they project, plus a continuous data-frame grammar with
+an accessible pointer- and keyboard-adjustable context rail. ADR-0040's
+required-size light/dark Browser Mock reacceptance passed on 2026-08-11;
+native WKWebView reacceptance remains pending. The
+exact upstream seams and licensing boundary are recorded in the
 [Code-OSS 1.132 Panel/tab/icon research](docs/research/code-oss-1.132-panel-tabs-and-tree-icons.md).
 
 ### Session Workspace
@@ -115,7 +136,7 @@ Workspace
 ├── Tool Dock Layout (presentation only)
 │   ├── Primary Sidebar → Workspace Explorer by default
 │   ├── Secondary Sidebar → shared active-Tab Outline by default
-│   └── Bottom Panel → Evidence + Results, with Evidence active by default
+│   └── Bottom Panel → File: Evidence + Preview; Run: Run Result only
 └── recursive Editor Split Tree
     └── Pane-local Workbench Tab Group
         ├── File Tab → one revision-bound Inspection Session
@@ -128,6 +149,21 @@ Workspace
 [ADR-0015](docs/decisions/0015-add-parquet-page-inspection-and-inline-data-preview.md)
 extends the File hierarchy through physical Page and defines its bounded inline
 current-data preview as inspection state rather than Query/Run state.
+[ADR-0041](docs/decisions/0041-add-bounded-parquet-page-detail-evidence.md)
+adds a separate lazy Page Detail subview for bounded header, payload-layout,
+and decoded physical-position evidence. A Column Chunk Preview identifies a
+row's physical Page and shows both Column-Chunk-relative and Page-relative row
+offsets when native evidence proves the mapping; a Page Preview omits the
+redundant Page identity and shows only its Page-relative row offset.
+
+ADR-0041's working-tree gate passed 423/423 frontend tests, 71 locked Rust
+workspace tests, the production frontend build, rustfmt, workspace Clippy with
+warnings denied, and a focused Browser Mock interaction check on 2026-08-11.
+The Browser check covered the two scope-specific Preview column sets, semantic
+metadata-column tones, the local Overview/Page Detail tabs, bounded Page kind,
+compression, payload-layout, and decoded-position presentation, plus light/dark
+and `1080 × 700` overflow checks. This is not native evidence; the real
+WKWebView command and rendering workflow remains pending.
 
 The Explorer is a discovery surface, not an Open Tabs list. A local Root is
 introduced only through the native folder picker, and its directories and
@@ -246,9 +282,10 @@ bun run tauri dev
    the File Tab.
    Under File, move through Overview, Schema, Row Groups, Column Chunks, and
    physical Pages; the Structural Breadcrumb shows the current ancestor path.
-   At any Parquet structure level, **Query current data** opens a separately
-   paged current-data window in the movable Results Tool and activates that
-   Tool when the read completes. It does not create a Run or Plan and does not
+   At any Parquet structure level, **Preview data** opens a separately paged
+   bounded Preview window and immediately activates the movable Preview Tool
+   View. The same slot advances from loading to its terminal state. It does not
+   create a Run or Plan and does not
    replace Latest Run. On the Row Groups collection, the
    preview's first `RG` column opens the owning Row Group; inside one Row Group,
    that redundant column is omitted. Narrow Panes expose the same Outline
@@ -285,10 +322,11 @@ bun run tauri dev
    Paimon Session's draft starts empty instead. Every Paimon table kind in this
    slice — append-only, primary-key, deletion-vector, and schema-evolution — is
    queryable without a staged gate. Each successful execution adds a Run Tab;
-   Summary, Plans, Results, and Arrow remain destinations inside it. The Results
-   destination is a bridge to the movable Results Tool. An active File Tab
-   projects its current-data preview when present and otherwise its Latest
-   successful Run; a Run Tab always projects its own immutable snapshot.
+   Summary, Plans, Results, and Arrow remain destinations inside it. The typed
+   Results destination is a compatibility bridge to the movable Run Result Tool
+   View and never renders a duplicate table. An active File Tab exposes Evidence
+   plus one replaceable Preview slot with no Latest-Run fallback; an active Run
+   Tab exposes only its own immutable Run Result.
 7. Inspect native Plan phases through Map, Profile, and Raw views. Map search
    matches only the typed native kind and label of captured operators without
    filtering topology. In a tree or forest, a visible collapsed branch reports
@@ -350,8 +388,8 @@ bun run tauri dev
    Map keeps an independent, collapsible selected-operator evidence tray with
    captured native attributes, exact metric fields, and Artifact-scoped
    references.
-9. Inspect the bounded result window in the Results Tool and Arrow batch
-   summaries in the Run Tab.
+9. Inspect the active Run Tab's bounded Results in Run Result and inspect Arrow
+   batch summaries in the Run Tab.
 
 Refreshing a Workspace Root rereads its discovery listing and invalidates old
 Entry and Cursor references; it does not refresh an open Inspection Session.
@@ -454,7 +492,7 @@ the bounded Command Center and title actions. The VS Code-shaped Shell that
 records now reserves the Activity Bar for Workspace Explorer, puts Appearance
 and region-local Primary/Secondary/Bottom toggles in the title actions, and
 uses Tool headers, menus, drag, and keyboard paths for Outline, Evidence, and
-Results placement. It exposes native source pickers through the Command Center
+the contextual Preview and Run Result placements. It exposes native source pickers through the Command Center
 and retains a 22px
 Status Bar that only restates the active Session's identity, the running-query
 state, and the Guarded and Browser Mock tags.
@@ -465,9 +503,10 @@ active Tab as a neutral chip inside its Pane. The Command Center, Appearance
 Popover, and Pane Tab overflow Menu use narrowly wrapped Radix overlay
 behavior for keyboard navigation, collision positioning, dismissal, and focus
 restoration. The Appearance Popover provides system, light, and dark color
-modes plus blue, cyan, violet, and amber accents. Theme state is
-session-only. Semantic
-status and evidence colors are intentionally separate from accent colors.
+modes for the current session. The former four-color palette selector is
+parked pending a separate redesign; a fixed semantic accent still serves
+focus, selection, primary action, and drag/drop. Status and evidence colors
+remain intentionally separate from that accent.
 
 [ADR-0031](docs/decisions/0031-adopt-the-vs-code-2026-workbench-direction.md)
 partially supersedes those presentation clauses while preserving the rounded
@@ -544,8 +583,11 @@ exists.
   Dictionary and Index Pages are not rows, and nested/repeated Data Page V1
   values are not labeled as rows without usable Offset Index evidence.
 - Offset Index locations may be retained under a per-Session bound for Page-row
-  mapping. Column Index and Bloom-filter contents, dictionary/index payloads,
-  and raw encoded Data Page payloads are not exposed.
+  mapping. Page Detail exposes only bounded on-disk prefixes, decoded payload
+  layout, and decoded physical-position samples; it does not export a complete
+  Page, per-value encoded byte spans, dictionary IDs, or a physical-to-logical
+  row join. Dedicated Column Index, Offset Index-location, and Bloom-filter
+  content views remain out of scope.
 - Plan Projection node references are scoped to one Artifact and do not claim
   identity across phases, Runs, or engines.
 - Map branch folding is available only when a Projection is a tree or forest;
@@ -597,7 +639,7 @@ waiting behind hidden flags.
 |   |-- components/              workbench plus concrete Parquet, Paimon, and Plan View Modules
 |   |-- workbench/               reducer, state, selectors, Route, Split Tree, and projection seams
 |   |-- i18n/                    typed English catalog and formatters
-|   `-- theme/                   mode and accent state
+|   `-- theme/                   system/light/dark mode state
 |-- crates/                      frontend-independent Rust kernel
 |   |-- prisena-model/           shared types and pure helpers
 |   |-- prisena-parquet/         Parquet evidence, Pages, and inline-data inspection

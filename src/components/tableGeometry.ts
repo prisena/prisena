@@ -5,7 +5,7 @@ export const TABLE_HEIGHT = {
   parquetMetadata: 354,
   parquetPages: 320,
   inlinePreview: 300,
-  queryResults: 340,
+  runResult: 340,
   arrowBatches: 338,
   plan: 420,
 } as const;

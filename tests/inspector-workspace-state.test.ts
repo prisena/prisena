@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   makeMockColumnChunks,
   makeMockPaimonEntries,
+  makeMockParquetPageDetail,
   makeMockParquetPages,
   mockOverview,
   mockPaimonOverview,
@@ -921,6 +922,8 @@ describe("Inspector Workspace state", () => {
       columns: [{ name: "id", type: "Int64" }],
       rows: [[50], [51]],
       rowGroupOrdinals: [0, 0],
+      pageOrdinals: [null, null],
+      pageRowOffsets: [null, null],
       capturedLeafColumns: 1,
       totalLeafColumns: 1,
       byteLimited: false,
@@ -990,6 +993,143 @@ describe("Inspector Workspace state", () => {
     expect(getTabState(state, "session-a")?.preview?.data).toEqual(preview);
     expect(getSessionState(state, "session-b")?.metadata.pages).toEqual({});
     expect(getTabState(state, "session-b")?.preview).toBeNull();
+  });
+
+  test("keeps Page Detail replaceable and rejects stale route completions", () => {
+    const pageOneRoute = {
+      root: "file" as const,
+      file: parquetRoute({
+        page: "page",
+        rowGroup: 0,
+        column: 1,
+        parquetPage: 1,
+      }),
+    };
+    const pageTwoRoute = {
+      root: "file" as const,
+      file: parquetRoute({
+        page: "page",
+        rowGroup: 0,
+        column: 1,
+        parquetPage: 2,
+      }),
+    };
+    const pageOneScope = {
+      kind: "page" as const,
+      rowGroup: 0,
+      column: 1,
+      page: 1,
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z", {
+        route: pageOneRoute,
+      })),
+      {
+        type: "preview/started",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "preview-one",
+        scope: pageOneScope,
+        scopeKey: parquetPreviewScopeKey(pageOneScope),
+        offset: 0,
+        limit: 50,
+      },
+      {
+        type: "page-detail/started",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "detail-one",
+        subjectKey: "session",
+        rowGroup: 0,
+        column: 1,
+        page: 1,
+      },
+    );
+    expect(getTabState(state, "session-a")?.pageDetail).toMatchObject({
+      requestId: "detail-one",
+      loading: true,
+      data: null,
+    });
+    expect(getTabState(state, "session-a")?.preview?.loading).toBe(true);
+
+    state = reduce(state, {
+      type: "tab/navigate",
+      sourceTabId: "session-a",
+      route: pageTwoRoute,
+    });
+    expect(getTabState(state, "session-a")?.pageDetail).toBeNull();
+
+    state = reduce(state, {
+      type: "page-detail/loaded",
+      sessionId: "session-a",
+      tabId: "session-a",
+      requestId: "detail-one",
+      subjectKey: "session",
+      rowGroup: 0,
+      column: 1,
+      page: 1,
+      data: makeMockParquetPageDetail(0, 1, 1),
+    });
+    expect(getTabState(state, "session-a")?.pageDetail).toBeNull();
+
+    state = reduce(
+      state,
+      {
+        type: "page-detail/started",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "detail-two",
+        subjectKey: "session",
+        rowGroup: 0,
+        column: 1,
+        page: 2,
+      },
+      {
+        type: "page-detail/loaded",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "detail-two",
+        subjectKey: "session",
+        rowGroup: 0,
+        column: 1,
+        page: 2,
+        data: makeMockParquetPageDetail(0, 1, 2),
+      },
+    );
+    expect(projectSessionState(state, "session-a")?.data.pageDetail?.data)
+      .toMatchObject({ rowGroup: 0, column: 1, page: 2 });
+
+    const metadataState = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-metadata", "2026-08-01T10:02:00Z", {
+        route: pageOneRoute,
+      })),
+      {
+        type: "metadata/pages-started",
+        sessionId: "session-metadata",
+        route: pageOneRoute,
+        requestId: "pages-one",
+        rowGroup: 0,
+        column: 1,
+        offset: 0,
+        limit: 100,
+      },
+      {
+        type: "page-detail/started",
+        sessionId: "session-metadata",
+        tabId: "session-metadata",
+        requestId: "detail-during-pages",
+        subjectKey: "session",
+        rowGroup: 0,
+        column: 1,
+        page: 1,
+      },
+    );
+    expect(getSessionState(metadataState, "session-metadata")?.pendingMetadata)
+      .toMatchObject({ requestId: "pages-one" });
+    expect(getTabState(metadataState, "session-metadata")?.pageDetail)
+      .toMatchObject({ requestId: "detail-during-pages", loading: true });
   });
 
   test("loads Outline Page windows without occupying route metadata state", () => {
@@ -1562,6 +1702,8 @@ describe("Inspector Workspace state", () => {
       columns: [{ name: "id", type: "Int64" }],
       rows: [[1]],
       rowGroupOrdinals: [0],
+      pageOrdinals: [null],
+      pageRowOffsets: [null],
       capturedLeafColumns: 1,
       totalLeafColumns: 1,
       byteLimited: false,

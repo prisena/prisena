@@ -33,8 +33,8 @@ pub mod paimon_table {
 
 pub mod parquet_inspection {
     pub use prisena_parquet::{
-        ColumnChunkPage, ParquetDataPreview, ParquetOverview, ParquetPagePage, ParquetPreviewScope,
-        RowGroupPage,
+        ColumnChunkPage, ParquetDataPreview, ParquetOverview, ParquetPageDetail, ParquetPagePage,
+        ParquetPreviewScope, RowGroupPage,
     };
 }
 
@@ -48,8 +48,8 @@ use prisena_paimon::{
     PaimonManifestEntryPage, PaimonManifestPage, PaimonOverview, PaimonSession, open_paimon_table,
 };
 use prisena_parquet::{
-    ColumnChunkPage, ParquetDataPreview, ParquetOverview, ParquetPagePage, ParquetPreviewScope,
-    ParquetSubject, RowGroupPage, ensure_unchanged, inspect_parquet_file,
+    ColumnChunkPage, ParquetDataPreview, ParquetOverview, ParquetPageDetail, ParquetPagePage,
+    ParquetPreviewScope, ParquetSubject, RowGroupPage, ensure_unchanged, inspect_parquet_file,
 };
 use prisena_query::{ArrowBatchSummary, PlanEvidence, ResultColumn};
 
@@ -373,6 +373,26 @@ pub async fn get_parquet_pages(
     })
     .await
     .map_err(|error| format!("Parquet Page inspection worker failed: {error}"))?
+}
+
+/// Inspect one already-addressed physical Page without accepting a path or
+/// byte range from the WebView. The Parquet module resolves the structural
+/// ordinals against the revision-bound subject and bounds every returned
+/// payload sample.
+pub async fn get_parquet_page_detail(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    row_group: usize,
+    column: usize,
+    page: usize,
+) -> CommandResult<ParquetPageDetail> {
+    let current = parquet_subject(state, &session_id, file_reference.as_deref()).await?;
+    tokio::task::spawn_blocking(move || {
+        prisena_parquet::inspect_parquet_page_detail(&current, row_group, column, page)
+    })
+    .await
+    .map_err(|error| format!("Parquet Page detail worker failed: {error}"))?
 }
 
 pub async fn preview_parquet_data(

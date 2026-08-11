@@ -1,14 +1,27 @@
-import type { ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type {
   ColumnChunk,
+  InspectionPageDetailState,
   InspectorActions,
   InspectorData,
   InspectorUiState,
   ParquetInspectorData,
   ParquetPage,
+  ParquetPageDecodedEntry,
+  ParquetPageDetail,
+  ParquetPageLayoutKind,
+  ParquetPageLayoutSection,
   RowGroup,
 } from "../../types";
+import { Panel } from "../Panel";
 import {
   StorageCodecTag,
   StorageEncodingTag,
@@ -19,6 +32,12 @@ import {
   SortingDirectionLabel,
 } from "../StorageEvidenceSemantics";
 import { DefinitionRows } from "../primitives/DefinitionRows";
+import { Spinner } from "../primitives/Spinner";
+import { Tag } from "../primitives/Tag";
+import {
+  VirtualTable,
+  type VirtualColumn,
+} from "../VirtualTable";
 import {
   compressionRatio,
   formatCoverage,
@@ -29,6 +48,7 @@ import {
   ParquetDetailCard,
   ParquetDetailSurface,
 } from "./ParquetDetailPresentation";
+import { ParquetPageKindBadge } from "./ParquetPageKindBadge";
 
 /**
  * Concrete Parquet presentation module. It renders only evidence already
@@ -305,6 +325,216 @@ export function RowGroupDetails({
 }
 
 export function ParquetPageDetails({
+  ownerKey,
+  subjectKey,
+  page,
+  columnPath,
+  detailState = null,
+  onLoadDetail,
+  embedded = false,
+}: {
+  ownerKey: string;
+  subjectKey: string;
+  page: ParquetPage;
+  columnPath?: string;
+  detailState?: InspectionPageDetailState | null;
+  onLoadDetail?(): void;
+  embedded?: boolean;
+}) {
+  const { t } = useI18n();
+  const [selection, setSelection] = useState<PageLocalSelection>(() => ({
+    pageIdentity: parquetPageDetailIdentity(ownerKey, subjectKey, page),
+    tab: "overview",
+  }));
+  const overviewTabRef = useRef<HTMLButtonElement>(null);
+  const detailTabRef = useRef<HTMLButtonElement>(null);
+  const detailRequestIdentityRef = useRef<string | null>(null);
+  const tabId = useId().replaceAll(":", "");
+  const pageIdentity = parquetPageDetailIdentity(ownerKey, subjectKey, page);
+  const renderedPageIdentityRef = useRef(pageIdentity);
+  detailRequestIdentityRef.current = normalizeParquetPageDetailRequestIdentity(
+    detailRequestIdentityRef.current,
+    renderedPageIdentityRef.current,
+    pageIdentity,
+  );
+  renderedPageIdentityRef.current = pageIdentity;
+  const activeTab = resolveParquetPageLocalTab(selection, pageIdentity);
+  const matchingDetail = matchingParquetPageDetailState(
+    detailState,
+    page,
+    subjectKey,
+  );
+
+  useEffect(() => {
+    setSelection((current) => normalizeParquetPageLocalSelection(
+      current,
+      pageIdentity,
+    ));
+  }, [pageIdentity]);
+
+  useEffect(() => {
+    if (matchingDetail && !matchingDetail.loading) {
+      detailRequestIdentityRef.current = null;
+    }
+  }, [matchingDetail]);
+
+  const activate = (tab: PageLocalTab, focus = false) => {
+    setSelection({ pageIdentity, tab });
+    if (
+      tab === "detail"
+      && onLoadDetail
+      && shouldRequestParquetPageDetail(
+        matchingDetail,
+        detailRequestIdentityRef.current,
+        pageIdentity,
+      )
+    ) {
+      detailRequestIdentityRef.current = pageIdentity;
+      onLoadDetail();
+    }
+    if (focus) {
+      (tab === "overview" ? overviewTabRef : detailTabRef).current?.focus();
+    }
+  };
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    let next: PageLocalTab | null = null;
+    if (event.key === "ArrowLeft" || event.key === "Home") next = "overview";
+    if (event.key === "ArrowRight" || event.key === "End") next = "detail";
+    if (next === null) return;
+    event.preventDefault();
+    activate(next, true);
+  };
+  const activeTabId = `${tabId}-${activeTab}-tab`;
+  const panelId = `${tabId}-panel`;
+
+  return (
+    <section className="parquet-page-local-view" data-page-identity={pageIdentity}>
+      <div
+        className="parquet-page-local-tabs"
+        role="tablist"
+        aria-label={t("pages.localTabsAria")}
+      >
+        <button
+          ref={overviewTabRef}
+          id={`${tabId}-overview-tab`}
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "overview"}
+          aria-controls={panelId}
+          tabIndex={activeTab === "overview" ? 0 : -1}
+          onClick={() => activate("overview")}
+          onKeyDown={handleTabKeyDown}
+        >
+          {t("pages.overviewTab")}
+        </button>
+        <button
+          ref={detailTabRef}
+          id={`${tabId}-detail-tab`}
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "detail"}
+          aria-controls={panelId}
+          tabIndex={activeTab === "detail" ? 0 : -1}
+          onClick={() => activate("detail")}
+          onKeyDown={handleTabKeyDown}
+        >
+          {t("pages.detailTab")}
+        </button>
+      </div>
+      <div
+        id={panelId}
+        className="parquet-page-local-panel"
+        role="tabpanel"
+        aria-labelledby={activeTabId}
+      >
+        {activeTab === "overview"
+          ? (
+              <ParquetPageOverview
+                page={page}
+                columnPath={columnPath}
+                embedded={embedded}
+              />
+            )
+          : (
+              <ParquetPageDetailStateView
+                page={page}
+                detailState={matchingDetail}
+                embedded={embedded}
+              />
+            )}
+      </div>
+    </section>
+  );
+}
+
+export type PageLocalTab = "overview" | "detail";
+
+export interface PageLocalSelection {
+  pageIdentity: string;
+  tab: PageLocalTab;
+}
+
+/** A Page address change synchronously falls back to Overview before effects run. */
+export function resolveParquetPageLocalTab(
+  selection: PageLocalSelection,
+  pageIdentity: string,
+): PageLocalTab {
+  return selection.pageIdentity === pageIdentity ? selection.tab : "overview";
+}
+
+/** Commits the synchronous Overview fallback so A→B→A cannot revive A's old tab. */
+export function normalizeParquetPageLocalSelection(
+  selection: PageLocalSelection,
+  pageIdentity: string,
+): PageLocalSelection {
+  return selection.pageIdentity === pageIdentity
+    ? selection
+    : { pageIdentity, tab: "overview" };
+}
+
+/** A Route change orphans any in-flight request admission owned by the prior Page. */
+export function normalizeParquetPageDetailRequestIdentity(
+  requestedPageIdentity: string | null,
+  renderedPageIdentity: string,
+  pageIdentity: string,
+) {
+  return renderedPageIdentity === pageIdentity ? requestedPageIdentity : null;
+}
+
+/** Suppresses a duplicate lazy request until the first one reaches a terminal state. */
+export function shouldRequestParquetPageDetail(
+  state: InspectionPageDetailState | null,
+  requestedPageIdentity: string | null,
+  pageIdentity: string,
+) {
+  if (requestedPageIdentity === pageIdentity) return false;
+  return state === null || (!state.loading && !state.data);
+}
+
+/** Never project a prior Page's asynchronously retained Detail evidence. */
+export function matchingParquetPageDetailState(
+  state: InspectionPageDetailState | null,
+  page: ParquetPage,
+  subjectKey: string,
+) {
+  return state
+    && state.subjectKey === subjectKey
+    && state.rowGroup === page.rowGroup
+    && state.column === page.column
+    && state.page === page.ordinal
+    ? state
+    : null;
+}
+
+export function parquetPageDetailIdentity(
+  ownerKey: string,
+  subjectKey: string,
+  page: ParquetPage,
+) {
+  return `${ownerKey}:${subjectKey}:${page.rowGroup}:${page.column}:${page.ordinal}`;
+}
+
+function ParquetPageOverview({
   page,
   columnPath,
   embedded = false,
@@ -357,7 +587,7 @@ export function ParquetPageDetails({
                     ? t("pages.notApplicable")
                     : formats.number(page.dataPageOrdinal),
                 ],
-                [t("pages.kind"), pageKind],
+                [t("pages.kind"), <ParquetPageKindBadge kind={page.kind} />],
                 [
                   t("pages.encoding"),
                   page.encoding
@@ -379,6 +609,19 @@ export function ParquetPageDetails({
                 [t("pages.headerBytes"), formats.bytes(page.headerBytes)],
                 [t("pages.compressedBytes"), formats.bytes(page.compressedBytes)],
                 [t("pages.uncompressedBytes"), formats.bytes(page.uncompressedBytes)],
+                [
+                  t("overview.compressionRatio"),
+                  <CompressionRatioIndicator
+                    ratio={compressionRatio(
+                      page.uncompressedBytes,
+                      page.compressedBytes,
+                    )}
+                    value={formats.ratio(
+                      page.uncompressedBytes,
+                      page.compressedBytes,
+                    )}
+                  />,
+                ],
               ]}
             />
           </ParquetDetailCard>
@@ -414,10 +657,10 @@ export function ParquetPageDetails({
             />
           </ParquetDetailCard>
           <ParquetDetailCard
-            icon="query"
+            icon="preview"
             tone="data"
             title={t("pages.inlinePreview")}
-            subtitle={t("preview.notRunShort")}
+            subtitle={t("preview.pageEvidenceSubtitle")}
           >
             <DefinitionRows
               rows={[
@@ -447,6 +690,431 @@ export function ParquetPageDetails({
       )}
     />
   );
+}
+
+function ParquetPageDetailStateView({
+  page,
+  detailState,
+  embedded,
+}: {
+  page: ParquetPage;
+  detailState: InspectionPageDetailState | null;
+  embedded: boolean;
+}) {
+  const { t } = useI18n();
+  if (!detailState || detailState.loading) {
+    return (
+      <div className="parquet-page-detail-state" role="status">
+        <Spinner />
+        <span>{t("pages.detailLoading")}</span>
+      </div>
+    );
+  }
+  if (detailState.error) {
+    return (
+      <div className="parquet-page-detail-state is-error" role="alert">
+        <strong>{t("pages.detailFailed")}</strong>
+        <span>{detailState.error}</span>
+      </div>
+    );
+  }
+  if (!detailState.data) {
+    return (
+      <div className="parquet-page-detail-state" role="status">
+        <span>{t("pages.detailLoading")}</span>
+      </div>
+    );
+  }
+  return (
+    <ParquetPageDetailEvidence
+      detail={detailState.data}
+      page={page}
+      embedded={embedded}
+    />
+  );
+}
+
+export function ParquetPageDetailEvidence({
+  detail,
+  page,
+  embedded = false,
+}: {
+  detail: ParquetPageDetail;
+  page: ParquetPage;
+  embedded?: boolean;
+}) {
+  const { formats, t } = useI18n();
+  const header = detail.header;
+  const storage = detail.storage;
+  const layoutColumns: VirtualColumn<ParquetPageLayoutSection>[] = [
+    {
+      key: "layer",
+      label: t("pages.detailLayer"),
+      width: 176,
+      minWidth: 138,
+      maxWidth: 260,
+      tone: "page",
+      sortValue: (section) => section.kind,
+      accessibilityLabel: t("pages.detailLayer"),
+      render: (section) => pageLayoutKindLabel(section.kind, t),
+    },
+    {
+      key: "encoding",
+      label: t("pages.detailEncoding"),
+      width: 150,
+      minWidth: 110,
+      maxWidth: 220,
+      sortValue: (section) => section.encoding,
+      accessibilityLabel: t("pages.detailEncoding"),
+      render: (section) => section.encoding
+        ? <StorageEncodingTag encoding={section.encoding} />
+        : t("pages.notApplicable"),
+    },
+    {
+      key: "payload-offset",
+      label: t("pages.detailPayloadOffset"),
+      width: 184,
+      minWidth: 144,
+      maxWidth: 270,
+      align: "end",
+      tone: "page",
+      sortValue: (section) => section.decompressedOffset,
+      accessibilityLabel: t("pages.detailPayloadOffset"),
+      render: (section) => formats.bytes(section.decompressedOffset),
+    },
+    {
+      key: "bytes",
+      label: t("pages.detailByteLength"),
+      width: 118,
+      minWidth: 90,
+      maxWidth: 180,
+      align: "end",
+      sortValue: (section) => section.byteLength,
+      accessibilityLabel: t("pages.detailByteLength"),
+      render: (section) => formats.bytes(section.byteLength),
+    },
+    {
+      key: "encoded-prefix",
+      label: t("pages.detailEncodedPrefix"),
+      width: 290,
+      minWidth: 180,
+      maxWidth: 560,
+      grow: 1,
+      accessibilityLabel: t("pages.detailEncodedPrefix"),
+      render: (section) => section.encodedPrefixHex
+        ? (
+            <code
+              className="parquet-page-detail__hex-inline"
+              title={section.encodedPrefixHex}
+            >
+              {section.encodedPrefixHex}
+            </code>
+          )
+        : t("inspector.notReported"),
+    },
+  ];
+  const decodedColumns: VirtualColumn<ParquetPageDecodedEntry>[] = [
+    {
+      key: "position",
+      label: t("pages.detailLevelPosition"),
+      width: 126,
+      minWidth: 96,
+      maxWidth: 190,
+      align: "end",
+      tone: "page",
+      sortValue: (entry) => entry.position,
+      accessibilityLabel: t("pages.detailLevelPosition"),
+      render: (entry) => formats.number(entry.position),
+    },
+    {
+      key: "repetition-level",
+      label: t("pages.detailRepetitionLevel"),
+      width: 154,
+      minWidth: 118,
+      maxWidth: 220,
+      align: "end",
+      sortValue: (entry) => entry.repetitionLevel,
+      accessibilityLabel: t("pages.detailRepetitionLevel"),
+      render: (entry) => entry.repetitionLevel === undefined
+        ? t("pages.notApplicable")
+        : formats.number(entry.repetitionLevel),
+    },
+    {
+      key: "definition-level",
+      label: t("pages.detailDefinitionLevel"),
+      width: 154,
+      minWidth: 118,
+      maxWidth: 220,
+      align: "end",
+      sortValue: (entry) => entry.definitionLevel,
+      accessibilityLabel: t("pages.detailDefinitionLevel"),
+      render: (entry) => entry.definitionLevel === undefined
+        ? t("pages.notApplicable")
+        : formats.number(entry.definitionLevel),
+    },
+    {
+      key: "physical-value",
+      label: t("pages.detailDecodedPhysicalValue"),
+      width: 280,
+      minWidth: 160,
+      maxWidth: 720,
+      grow: 1,
+      sortValue: (entry) => entry.decodedPhysicalValue,
+      accessibilityLabel: t("pages.detailDecodedPhysicalValue"),
+      render: (entry) => entry.physicalValuePresent
+        ? (
+            <span className="parquet-page-detail__decoded-value">
+              <EvidenceCode
+                value={entry.decodedPhysicalValue ?? t("inspector.notReported")}
+              />
+              {entry.displayTruncated && (
+                <Tag tone="warning">{t("pages.detailValueTruncated")}</Tag>
+              )}
+            </span>
+          )
+        : <span className="muted">{t("pages.detailNoPhysicalValue")}</span>,
+    },
+  ];
+  const decoded = detail.decodedEntries;
+  const detailRatio = storage.compressionRatio
+    ?? compressionRatio(header.uncompressedBytes, header.compressedBytes);
+  const ratioValue = detailRatio === null || detailRatio === undefined
+    ? t("inspector.notReported")
+    : formats.ratio(header.uncompressedBytes, header.compressedBytes);
+
+  return (
+    <ParquetDetailSurface
+      embedded={embedded}
+      icon="pageData"
+      tone="page"
+      semanticLabel={t("surface.metadata")}
+      cardCount={4}
+      kicker={t("pages.detailKicker", {
+        rowGroup: detail.rowGroup,
+        column: detail.column,
+      })}
+      title={t("pages.detailTitle", {
+        ordinal: detail.page,
+        kind: parquetPageKindLabel(header.kind, t),
+      })}
+      cards={(
+        <>
+          <ParquetDetailCard
+            icon="pageData"
+            tone="page"
+            title={t("pages.detailIdentity")}
+            subtitle={t("pages.detailIdentityNote")}
+          >
+            <DefinitionRows
+              rows={[
+                [t("pages.kind"), <ParquetPageKindBadge kind={header.kind} />],
+                [t("pages.columnPath"), <EvidenceCode value={detail.columnPath} />],
+                [t("inspector.physical"), <StorageTypeTag value={detail.physicalType} layer="physical" />],
+                [t("pages.detailMaxRepetitionLevel"), formats.number(detail.maxRepetitionLevel)],
+                [t("pages.detailMaxDefinitionLevel"), formats.number(detail.maxDefinitionLevel)],
+              ]}
+            />
+          </ParquetDetailCard>
+          <ParquetDetailCard
+            icon="page"
+            tone="page"
+            title={t("pages.detailHeader")}
+            subtitle={t("pages.detailHeaderNote")}
+          >
+            <DefinitionRows
+              rows={pageHeaderRows(detail, formats.number, formats.bytes, t)}
+            />
+          </ParquetDetailCard>
+          <ParquetDetailCard
+            icon="dataFile"
+            tone="file"
+            title={t("pages.detailStorage")}
+            subtitle={t("pages.detailStorageNote")}
+          >
+            <DefinitionRows
+              rows={[
+                [t("inspector.codec"), <StorageCodecTag codec={storage.codec} />],
+                [
+                  t("pages.detailCompressionApplied"),
+                  t(storage.compressionApplied ? "pages.detailYes" : "pages.detailNo"),
+                ],
+                [
+                  t("overview.compressionRatio"),
+                  <CompressionRatioIndicator ratio={detailRatio} value={ratioValue} />,
+                ],
+                [t("pages.detailSampledBytes"), formats.bytes(storage.sampledBytes)],
+                [
+                  t("pages.detailSampleStatus"),
+                  t(storage.sampleTruncated
+                    ? "pages.detailSampleTruncated"
+                    : "pages.detailSampleComplete"),
+                ],
+              ]}
+            />
+          </ParquetDetailCard>
+          <ParquetDetailCard
+            icon="pageData"
+            tone="data"
+            title={t("pages.detailOnDiskPayload")}
+            subtitle={t("pages.detailOnDiskPayloadNote")}
+          >
+            <HexEvidence
+              value={storage.onDiskPrefixHex}
+              ariaLabel={t("pages.detailOnDiskPayloadAria")}
+            />
+          </ParquetDetailCard>
+        </>
+      )}
+      details={(
+        <div className="parquet-page-detail__tables">
+          <Panel
+            title={t("pages.detailLayoutTitle")}
+            subtitle={t("pages.detailLayoutSubtitle")}
+            surface="metadata"
+            flush
+          >
+            <VirtualTable
+              ariaLabel={t("pages.detailLayoutAria")}
+              columns={layoutColumns}
+              rows={detail.layout.sections}
+              rowKey={(section, index) => `${section.kind}-${section.decompressedOffset}-${index}`}
+              height={boundedDetailTableHeight(detail.layout.sections.length)}
+              emptyLabel={t("pages.detailLayoutEmpty")}
+            />
+          </Panel>
+          <Panel
+            title={t("pages.detailDecodedTitle")}
+            subtitle={decoded.status === "available"
+              ? t("pages.detailDecodedSubtitle", {
+                  captured: formats.number(decoded.items.length),
+                  total: formats.number(decoded.total),
+                })
+              : t("pages.detailDecodedUnavailable")}
+            actions={decoded.status === "available"
+              ? (
+                  <span className="page-detail-capture-tags">
+                    {decoded.truncated && (
+                      <Tag tone="warning">{t("pages.detailItemsTruncated")}</Tag>
+                    )}
+                    {decoded.byteLimited && (
+                      <Tag tone="warning">{t("preview.byteLimited")}</Tag>
+                    )}
+                  </span>
+                )
+              : undefined}
+            surface="data"
+            flush
+          >
+            {decoded.status === "available"
+              ? (
+                  <VirtualTable
+                    ariaLabel={t("pages.detailDecodedAria")}
+                    columns={decodedColumns}
+                    rows={decoded.items}
+                    rowKey={(entry) => entry.position}
+                    height={boundedDetailTableHeight(decoded.items.length)}
+                    emptyLabel={t("pages.detailDecodedEmpty")}
+                  />
+                )
+              : (
+                  <div className="parquet-page-detail__unavailable" role="status">
+                    <strong>{t("pages.detailDecodedUnavailable")}</strong>
+                    <span>{decoded.message}</span>
+                    <code>{decoded.code}</code>
+                  </div>
+                )}
+          </Panel>
+          {detail.warnings.length > 0 && (
+            <details className="parquet-evidence-warnings">
+              <summary>{t("preview.warnings", { count: detail.warnings.length })}</summary>
+              <ul>
+                {detail.warnings.map((warning, index) => (
+                  <li key={`${index}-${warning}`}>{warning}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
+      evidence={(
+        <EvidencePath
+          items={[
+            t("evidence.sourceRevision"),
+            t("inspector.rowGroup", { rowGroup: detail.rowGroup }),
+            t("evidence.columnChunk", { path: detail.columnPath }),
+            t("evidence.parquetPageHeader", { ordinal: detail.page }),
+          ]}
+        />
+      )}
+    />
+  );
+}
+
+function pageHeaderRows(
+  detail: ParquetPageDetail,
+  formatNumber: (value: number) => string,
+  formatBytes: (value: number) => string,
+  t: ReturnType<typeof useI18n>["t"],
+): Array<[string, ReactNode]> {
+  const header = detail.header;
+  return [
+    [t("pages.fileOffset"), <EvidenceCode value={formatBytes(header.fileOffset)} />],
+    [t("pages.headerBytes"), formatBytes(header.headerBytes)],
+    ...(header.valueEncoding
+      ? [[t("pages.detailValueEncoding"), <StorageEncodingTag encoding={header.valueEncoding} />] as [string, ReactNode]]
+      : []),
+    ...(header.repetitionLevelEncoding
+      ? [[t("pages.detailRepetitionEncoding"), <StorageEncodingTag encoding={header.repetitionLevelEncoding} />] as [string, ReactNode]]
+      : []),
+    ...(header.definitionLevelEncoding
+      ? [[t("pages.detailDefinitionEncoding"), <StorageEncodingTag encoding={header.definitionLevelEncoding} />] as [string, ReactNode]]
+      : []),
+    ...(header.numValues === undefined
+      ? []
+      : [[t("pages.values"), formatNumber(header.numValues)] as [string, ReactNode]]),
+    ...(header.numRows === undefined
+      ? []
+      : [[t("pages.rows"), formatNumber(header.numRows)] as [string, ReactNode]]),
+    ...(header.numNulls === undefined
+      ? []
+      : [[t("pages.nulls"), formatNumber(header.numNulls)] as [string, ReactNode]]),
+    ...(header.crc === undefined
+      ? []
+      : [[t("pages.detailCrc"), <EvidenceCode value={formatNumber(header.crc)} />] as [string, ReactNode]]),
+  ];
+}
+
+function pageLayoutKindLabel(
+  kind: ParquetPageLayoutKind,
+  t: ReturnType<typeof useI18n>["t"],
+) {
+  const key: Record<ParquetPageLayoutKind, MessageKey> = {
+    repetitionLevels: "pages.detailLayerRepetition",
+    definitionLevels: "pages.detailLayerDefinition",
+    encodedValues: "pages.detailLayerEncodedValues",
+    dictionaryValues: "pages.detailLayerDictionaryValues",
+  };
+  return t(key[kind]);
+}
+
+function HexEvidence({ value, ariaLabel }: { value: string; ariaLabel: string }) {
+  if (!value) {
+    return <span className="muted">—</span>;
+  }
+  return (
+    <pre
+      className="parquet-page-detail__hex"
+      role="region"
+      aria-label={ariaLabel}
+      tabIndex={0}
+    >
+      <code>{value}</code>
+    </pre>
+  );
+}
+
+function boundedDetailTableHeight(itemCount: number) {
+  return Math.min(260, Math.max(96, 61 + itemCount * 32));
 }
 
 function DocumentDetails({ data }: { data: ParquetInspectorData }) {

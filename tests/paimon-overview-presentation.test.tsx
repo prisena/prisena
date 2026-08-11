@@ -67,6 +67,16 @@ describe("Paimon overview presentation", () => {
     expect(markup).toContain("overview-metric-strip");
     expect(markup.match(/overview-metric is-/g)).toHaveLength(4);
     expect(markup.match(/class="kpi__icon"/g)).toHaveLength(4);
+    expect(markup).toContain('class="compression-ratio-indicator compression-ratio-indicator--elevated"');
+    expect(markup).toContain('data-ratio-band="elevated"');
+    expect(markup).toContain('class="compression-ratio-indicator__mark"');
+    expect(markup.match(/<span class="visually-hidden">Compression ratio 3\.21×<\/span>/g)).toHaveLength(1);
+    expect(markup.match(/Compression ratio 3\.21×/g)).toHaveLength(2);
+    expect(markup).toContain('<small><span class="visually-hidden">Compression ratio 3.21×</span>');
+    expect(markup).toContain('<span aria-hidden="true" title="Compression ratio 3.21×"><span class="overview-metric__compression-detail"><span>Compression ratio</span><span class="compression-ratio-indicator');
+    expect(markup).not.toContain('aria-label="Compression ratio 3.21×"');
+    expect(markup).toContain('title="3.21×"');
+    expect(markup).not.toContain('3.21× compressed');
   });
 });
 

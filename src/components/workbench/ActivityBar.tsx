@@ -9,13 +9,9 @@ import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 export function ActivityBar({
   explorerActive,
   onToggleExplorer,
-  openFolderDisabled,
-  onOpenFolder,
 }: {
   explorerActive: boolean;
   onToggleExplorer(): void;
-  openFolderDisabled: boolean;
-  onOpenFolder(): void;
 }) {
   const { t } = useI18n();
   return (
@@ -30,18 +26,6 @@ export function ActivityBar({
           onClick={onToggleExplorer}
         >
           <WorkbenchIcon name="explorer" />
-        </button>
-      </div>
-      <div className="activity-bar__utilities">
-        <button
-          type="button"
-          className="activity-bar__item is-command"
-          aria-label={t("shell.openFolder")}
-          title={t("shell.openFolder")}
-          disabled={openFolderDisabled}
-          onClick={onOpenFolder}
-        >
-          <WorkbenchIcon name="folderOpen" />
         </button>
       </div>
     </nav>

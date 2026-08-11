@@ -135,6 +135,8 @@ export type InspectionTabState =
       kind: "file";
       route: FileTabRoute;
       preview: InspectorData["preview"];
+      /** One replaceable, route-local detail request for a physical Page. */
+      pageDetail: InspectorData["pageDetail"];
     })
   | (InspectionTabIdentity & {
       kind: "run";
@@ -142,6 +144,7 @@ export type InspectionTabState =
       /** Immutable frontend snapshot for this one successful execution. */
       run: QueryResult;
       preview: null;
+      pageDetail: null;
     });
 
 export interface InspectorPaneState {

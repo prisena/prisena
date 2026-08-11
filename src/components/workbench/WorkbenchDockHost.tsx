@@ -76,9 +76,14 @@ const VIEW_META: Record<WorkbenchViewId, {
     hint: "shell.evidenceHint",
     icon: "evidence",
   },
-  queryResults: {
-    title: "shell.queryResultsView",
-    hint: "shell.queryResultsHint",
+  preview: {
+    title: "shell.previewView",
+    hint: "shell.previewHint",
+    icon: "results",
+  },
+  runResult: {
+    title: "shell.runResultView",
+    hint: "shell.runResultHint",
     icon: "results",
   },
 };
@@ -125,28 +130,56 @@ export function WorkbenchDockHost({
   const panelIsColumn = position !== "bottom";
   const panelSize = panel.visible ? `${panel.effectiveSize}px` : "0px";
   const panelTrack = panel.visible && !projection.panelMaximized ? "6px" : "0px";
+  const dispatchTransition = (transition: WorkbenchLayoutTransition) => {
+    if (transition.type === "view.reorder") {
+      onTransition({
+        ...transition,
+        toIndex: projectedInsertionIndexToStateIndex(
+          state,
+          projection,
+          transition.view,
+          findAssignedRegion(state, transition.view),
+          transition.toIndex,
+        ),
+      });
+      return;
+    }
+    if (transition.type === "view.move" && transition.toIndex !== undefined) {
+      onTransition({
+        ...transition,
+        toIndex: projectedInsertionIndexToStateIndex(
+          state,
+          projection,
+          transition.view,
+          transition.toRegion,
+          transition.toIndex,
+        ),
+      });
+      return;
+    }
+    onTransition(transition);
+  };
 
   const panelRegion = panel.visible && (
     <DockRegion
       region="bottomPanel"
-      state={state}
       projection={projection}
       dropIndex={dropPlacement?.region === "bottomPanel" ? dropPlacement.index : null}
       renderView={renderView}
       renderViewActions={renderViewActions}
-      onTransition={onTransition}
+      onTransition={dispatchTransition}
       onBeginPanelDrag={(event) => beginPanelPositionDrag(
         event,
         position,
         setPanelDragTarget,
-        (next) => onTransition({ type: "panel.move", position: next }),
+        (next) => dispatchTransition({ type: "panel.move", position: next }),
       )}
       onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
         event,
         view,
         setDraggedView,
         setDropPlacement,
-        (destination) => onTransition({
+        (destination) => dispatchTransition({
           type: "view.move",
           view,
           toRegion: destination.region,
@@ -168,7 +201,7 @@ export function WorkbenchDockHost({
 
   return (
     <main
-      className={`workspace-shell is-panel-${position} ${projection.panelMaximized ? "is-panel-maximized" : ""} ${draggedView ? "is-dragging-tool-view" : ""} ${panelDragTarget ? "is-moving-panel" : ""}`}
+      className={`workspace-shell is-panel-${position} is-panel-align-${projection.panelAlignment} ${projection.panelMaximized ? "is-panel-maximized" : ""} ${draggedView ? "is-dragging-tool-view" : ""} ${panelDragTarget ? "is-moving-panel" : ""}`}
       style={{
         "--dock-primary-size": `${primary.visible ? primary.effectiveSize : 0}px`,
         "--dock-primary-track": primary.visible ? "6px" : "0px",
@@ -185,18 +218,17 @@ export function WorkbenchDockHost({
       {primary.visible && (
         <DockRegion
           region="primarySidebar"
-          state={state}
           projection={projection}
           dropIndex={dropPlacement?.region === "primarySidebar" ? dropPlacement.index : null}
           renderView={renderView}
           renderViewActions={renderViewActions}
-          onTransition={onTransition}
+          onTransition={dispatchTransition}
           onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
             event,
             view,
             setDraggedView,
             setDropPlacement,
-            (destination) => onTransition({
+            (destination) => dispatchTransition({
               type: "view.move",
               view,
               toRegion: destination.region,
@@ -212,7 +244,7 @@ export function WorkbenchDockHost({
           panelPosition={position}
           bounds={workbenchRegionSizeBounds(state, "primarySidebar")}
           value={primary.effectiveSize}
-          onTransition={onTransition}
+          onTransition={dispatchTransition}
         />
       )}
       {panelIsColumn && position === "left" && panelRegion}
@@ -230,24 +262,23 @@ export function WorkbenchDockHost({
           panelPosition={position}
           bounds={workbenchRegionSizeBounds(state, "secondarySidebar")}
           value={secondary.effectiveSize}
-          onTransition={onTransition}
+          onTransition={dispatchTransition}
         />
       )}
       {secondary.visible && (
         <DockRegion
           region="secondarySidebar"
-          state={state}
           projection={projection}
           dropIndex={dropPlacement?.region === "secondarySidebar" ? dropPlacement.index : null}
           renderView={renderView}
           renderViewActions={renderViewActions}
-          onTransition={onTransition}
+          onTransition={dispatchTransition}
           onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
             event,
             view,
             setDraggedView,
             setDropPlacement,
-            (destination) => onTransition({
+            (destination) => dispatchTransition({
               type: "view.move",
               view,
               toRegion: destination.region,
@@ -284,9 +315,59 @@ export function WorkbenchDockHost({
   );
 }
 
+function findAssignedRegion(
+  state: WorkbenchLayoutState,
+  view: WorkbenchViewId,
+): WorkbenchRegionId {
+  const region = REGION_ORDER.find((candidate) => (
+    state.regions[candidate].views.includes(view)
+  ));
+  if (region === undefined) {
+    throw new Error(`Workbench View ${view} is not assigned to a Region.`);
+  }
+  return region;
+}
+
+/**
+ * Dock insertion geometry only sees contextually available View frames. Map
+ * that visible slot back into the complete layout order before dispatching a
+ * transition, so unavailable Views retain their placement for the context in
+ * which they become available again.
+ */
+export function projectedInsertionIndexToStateIndex(
+  state: WorkbenchLayoutState,
+  projection: WorkbenchLayoutProjection,
+  draggedView: WorkbenchViewId,
+  region: WorkbenchRegionId,
+  projectedIndex: number,
+): number {
+  const stateViews = state.regions[region].views.filter(
+    (view) => view !== draggedView,
+  );
+  const projectedViews = projection.regions[region].views
+    .filter(({ id, collapsed }) => (
+      id !== draggedView && (region !== "bottomPanel" || !collapsed)
+    ))
+    .map(({ id }) => id);
+
+  if (
+    !Number.isInteger(projectedIndex)
+    || projectedIndex < 0
+    || projectedIndex > projectedViews.length
+  ) {
+    // Keep malformed UI input malformed so the pure transition layer rejects
+    // it instead of accidentally turning it into a valid placement.
+    return projectedIndex < 0 ? projectedIndex : stateViews.length + 1;
+  }
+  if (projectedIndex < projectedViews.length) {
+    return stateViews.indexOf(projectedViews[projectedIndex]);
+  }
+  if (projectedViews.length === 0) return stateViews.length;
+  return stateViews.indexOf(projectedViews[projectedViews.length - 1]) + 1;
+}
+
 function DockRegion({
   region,
-  state,
   projection,
   dropIndex,
   renderView,
@@ -296,7 +377,6 @@ function DockRegion({
   onBeginPanelDrag,
 }: {
   region: WorkbenchRegionId;
-  state: WorkbenchLayoutState;
   projection: WorkbenchLayoutProjection;
   dropIndex: number | null;
   renderView(view: WorkbenchViewId): ReactNode;
@@ -311,15 +391,13 @@ function DockRegion({
 }) {
   const { t } = useI18n();
   const projected = projection.regions[region];
-  const regionState = state.regions[region];
   const tabbed = region === "bottomPanel";
   const visibleViews = tabbed
-    ? regionState.views.filter((view) => !state.collapsedViews.includes(view))
-    : regionState.views;
-  const activeView = regionState.activeViewId
-    && visibleViews.includes(regionState.activeViewId)
-    ? regionState.activeViewId
-    : visibleViews[0] ?? null;
+    ? projected.views
+        .filter(({ collapsed }) => !collapsed)
+        .map(({ id }) => id)
+    : projected.views.map(({ id }) => id);
+  const activeView = projected.activeViewId;
 
   return (
     <section
@@ -428,6 +506,7 @@ function DockRegion({
               title={t(projection.panelMaximized
                 ? "shell.restorePanel"
                 : "shell.maximizePanel")}
+              disabled={!projection.panelCanMaximize}
               onClick={() => onTransition({ type: "panel.toggleMaximized" })}
             >
               <WorkbenchIcon name={projection.panelMaximized ? "restore" : "maximize"} />
@@ -447,7 +526,7 @@ function DockRegion({
         </div>
       )}
       <div className="workbench-dock-region__body">
-        {projected.views.length === 0 ? (
+        {visibleViews.length === 0 ? (
           <div
             className="workbench-dock-empty-region"
             data-workbench-empty-region={region}

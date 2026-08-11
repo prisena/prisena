@@ -961,6 +961,42 @@ describe("Outline disclosure ownership and accessibility", () => {
     expect(navigated).toEqual([]);
   });
 
+  test("keeps a stable Column Chunk ordinal prefix after its column name loads", () => {
+    const base = session();
+    const columns = makeMockColumnChunks(0);
+    const loaded: InspectionSessionBinding = {
+      ...base,
+      data: base.data.targetKind === "parquetFile"
+        ? {
+            ...base.data,
+            columnChunks: {
+              0: {
+                rowGroup: 0,
+                offset: 0,
+                limit: 100,
+                total: columns.length,
+                items: columns,
+              },
+            },
+          }
+        : base.data,
+    };
+    const rows = projectInspectionOutline(
+      loaded,
+      labels,
+      new Set([
+        "file",
+        "row-groups",
+        "row-group-range:0:99",
+        "row-group:0",
+      ]),
+    );
+    expect(rows.find((row) => row.id === "column:0:0")?.label)
+      .toBe("Column Chunk #0 · vendor_id");
+    expect(rows.find((row) => row.id === "column:0:1")?.label)
+      .toBe("Column Chunk #1 · pickup_at");
+  });
+
   test("loads a non-addressed Column's Pages from disclosure without navigating", async () => {
     const calls: Array<[number, number, number, "route" | "outline" | undefined]> = [];
     const base = session();
