@@ -501,15 +501,83 @@ describe("ParquetDetailInspector", () => {
     expect(overviewMarkup).toContain("Definition-level stream");
     expect(overviewMarkup).toContain("Encoded value stream");
     expect(overviewMarkup).toContain("28 b5 2f fd 00 58");
+    expect(overviewMarkup).toContain('data-payload-section="compressed"');
+    expect(overviewMarkup).toContain("ZSTD-compressed bytes");
+    expect(overviewMarkup).toContain("section boundaries appear only after codec decoding");
     expect(overviewMarkup).toContain("BYTE_ARRAY");
     expect(overviewMarkup).toContain("ZSTD");
     expect(overviewMarkup).not.toContain("Decoded physical entries");
     expect(decodedMarkup).toContain("Decoded physical entries");
     expect(decodedMarkup).toContain("Decoded physical value");
+    expect(decodedMarkup).toContain("Encoded source (shared)");
+    expect(decodedMarkup).toContain("Shared value stream");
     expect(decodedMarkup).toContain("yellow");
     expect(decodedMarkup).toContain("No physical value at this definition level");
     expect(decodedMarkup).toContain('data-column-tone="page"');
+    expect(decodedMarkup).toContain('data-column-tone="metadata"');
+    expect(decodedMarkup).toContain('data-column-tone="encoded"');
+    expect(decodedMarkup).toContain('data-column-tone="derived"');
+    expect(decodedMarkup).not.toContain("Sort current window by Repetition level");
+    expect(decodedMarkup).toContain("Sort current window by Definition level");
     expect(decodedMarkup).not.toContain("Raw values");
+
+    const flatMarkup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <ParquetPageDecodedEntriesView
+          detail={{
+            ...detail,
+            maxDefinitionLevel: 0,
+            decodedEntries: {
+              ...detail.decodedEntries,
+              items: detail.decodedEntries.status === "available"
+                ? detail.decodedEntries.items.map((entry) => ({
+                    ...entry,
+                    definitionLevel: undefined,
+                    repetitionLevel: undefined,
+                    physicalValuePresent: true,
+                  }))
+                : [],
+            },
+          }}
+        />
+      </I18nProvider>,
+    );
+    expect(flatMarkup).not.toContain("Sort current window by Repetition level");
+    expect(flatMarkup).not.toContain("Sort current window by Definition level");
+    expect(flatMarkup).not.toContain("Not applicable");
+
+    const uncompressedMarkup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <ParquetPageDetails
+          ownerKey="file-tab-a"
+          subjectKey="session"
+          page={page}
+          columnPath={chunks[6].path}
+          detailState={{
+            requestId: "page-detail",
+            subjectKey: "session",
+            rowGroup: page.rowGroup,
+            column: page.column,
+            page: page.ordinal,
+            data: {
+              ...detail,
+              storage: {
+                ...detail.storage,
+                codec: "UNCOMPRESSED",
+                compressionApplied: false,
+                onDiskPrefixHex: "02010000aabb",
+              },
+            },
+            loading: false,
+            error: null,
+          }}
+          embedded
+        />
+      </I18nProvider>,
+    );
+    expect(uncompressedMarkup).toContain('data-payload-section="definitionLevels"');
+    expect(uncompressedMarkup).toContain('data-payload-section="encodedValues"');
+    expect(uncompressedMarkup).toContain("Colors map stored bytes");
   });
 });
 

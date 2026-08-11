@@ -26,7 +26,13 @@ import {
 
 export type { VirtualSortValue } from "./virtualTableModel";
 
-export type VirtualColumnTone = "row-group" | "column-chunk" | "page";
+export type VirtualColumnTone =
+  | "row-group"
+  | "column-chunk"
+  | "page"
+  | "metadata"
+  | "encoded"
+  | "derived";
 
 export interface VirtualColumn<T> {
   key: string;

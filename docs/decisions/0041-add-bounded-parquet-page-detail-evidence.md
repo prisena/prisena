@@ -97,6 +97,17 @@ The response calls CRC evidence *declared* unless a later implementation
 actually verifies it. It calls values *decoded physical values*, not original
 application values. It does not claim that each decoded value owns a separate
 encoded byte range, or that one level/value position is one logical row.
+Presentation follows that same boundary: level columns are omitted when their
+maximum level is zero, retained level columns are styled as structural
+metadata, and decoded physical values are styled as derived evidence. The UI
+may name the shared encoded value stream that produced a decoded position, but
+must not display or imply a per-position original byte value.
+
+Stored-payload colors may map bytes to codec-decoded sections only when no
+codec compression was applied. For a compressed payload, the stored prefix is
+one compressed stream and the UI must direct section-level interpretation to
+the separately retained codec-decoded layout; it must not project decompressed
+section boundaries back onto compressed byte offsets.
 
 ### Keep Page kinds honest
 

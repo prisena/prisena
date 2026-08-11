@@ -662,10 +662,7 @@ function ParquetPageOverviewDetail({
         surface="metadata"
         flush
       >
-        <HexEvidence
-          value={detail.storage.onDiskPrefixHex}
-          ariaLabel={t("pages.detailOnDiskPayloadAria")}
-        />
+        <PagePayloadHexEvidence detail={detail} />
       </Panel>
       <PagePayloadLayout detail={detail} />
       {detail.warnings.length > 0 && <PageDetailWarnings detail={detail} />}
@@ -733,7 +730,7 @@ function PagePayloadLayout({ detail }: { detail: ParquetPageDetail }) {
       render: (section) => section.encodedPrefixHex
         ? (
             <code
-              className="parquet-page-detail__hex-inline"
+              className={`parquet-page-detail__hex-inline ${pagePayloadSectionClass(section.kind)}`}
               title={section.encodedPrefixHex}
             >
               {section.encodedPrefixHex}
@@ -784,68 +781,7 @@ export function ParquetPageDecodedEntriesView({
 }) {
   const { formats, t } = useI18n();
   const decoded = detail.decodedEntries;
-  const columns: VirtualColumn<ParquetPageDecodedEntry>[] = [
-    {
-      key: "position",
-      label: t("pages.detailLevelPosition"),
-      width: 126,
-      minWidth: 96,
-      maxWidth: 190,
-      align: "end",
-      tone: "page",
-      sortValue: (entry) => entry.position,
-      accessibilityLabel: t("pages.detailLevelPosition"),
-      render: (entry) => formats.number(entry.position),
-    },
-    {
-      key: "repetition-level",
-      label: t("pages.detailRepetitionLevel"),
-      width: 154,
-      minWidth: 118,
-      maxWidth: 220,
-      align: "end",
-      sortValue: (entry) => entry.repetitionLevel,
-      accessibilityLabel: t("pages.detailRepetitionLevel"),
-      render: (entry) => entry.repetitionLevel === undefined
-        ? t("pages.notApplicable")
-        : formats.number(entry.repetitionLevel),
-    },
-    {
-      key: "definition-level",
-      label: t("pages.detailDefinitionLevel"),
-      width: 154,
-      minWidth: 118,
-      maxWidth: 220,
-      align: "end",
-      sortValue: (entry) => entry.definitionLevel,
-      accessibilityLabel: t("pages.detailDefinitionLevel"),
-      render: (entry) => entry.definitionLevel === undefined
-        ? t("pages.notApplicable")
-        : formats.number(entry.definitionLevel),
-    },
-    {
-      key: "physical-value",
-      label: t("pages.detailDecodedPhysicalValue"),
-      width: 280,
-      minWidth: 160,
-      maxWidth: 720,
-      grow: 1,
-      sortValue: (entry) => entry.decodedPhysicalValue,
-      accessibilityLabel: t("pages.detailDecodedPhysicalValue"),
-      render: (entry) => entry.physicalValuePresent
-        ? (
-            <span className="parquet-page-detail__decoded-value">
-              <EvidenceCode
-                value={entry.decodedPhysicalValue ?? t("inspector.notReported")}
-              />
-              {entry.displayTruncated && (
-                <Tag tone="warning">{t("pages.detailValueTruncated")}</Tag>
-              )}
-            </span>
-          )
-        : <span className="muted">{t("pages.detailNoPhysicalValue")}</span>,
-    },
-  ];
+  const columns = decodedEntryColumns(detail, formats, t);
   return (
     <section className="parquet-page-decoded-entries">
       <header>
@@ -889,6 +825,100 @@ export function ParquetPageDecodedEntriesView({
           )}
     </section>
   );
+}
+
+function decodedEntryColumns(
+  detail: ParquetPageDetail,
+  formats: ReturnType<typeof useI18n>["formats"],
+  t: ReturnType<typeof useI18n>["t"],
+): VirtualColumn<ParquetPageDecodedEntry>[] {
+  const columns: VirtualColumn<ParquetPageDecodedEntry>[] = [{
+      key: "position",
+      label: t("pages.detailLevelPosition"),
+      width: 126,
+      minWidth: 96,
+      maxWidth: 190,
+      align: "end",
+      tone: "page",
+      sortValue: (entry) => entry.position,
+      accessibilityLabel: t("pages.detailLevelPosition"),
+      render: (entry) => formats.number(entry.position),
+    }];
+  if (detail.maxRepetitionLevel > 0) {
+    columns.push({
+      key: "repetition-level",
+      label: t("pages.detailRepetitionLevel"),
+      width: 154,
+      minWidth: 118,
+      maxWidth: 220,
+      align: "end",
+      tone: "metadata",
+      sortValue: (entry) => entry.repetitionLevel,
+      accessibilityLabel: t("pages.detailRepetitionLevel"),
+      render: (entry) => entry.repetitionLevel === undefined
+        ? t("pages.notApplicable")
+        : formats.number(entry.repetitionLevel),
+    });
+  }
+  if (detail.maxDefinitionLevel > 0) {
+    columns.push({
+      key: "definition-level",
+      label: t("pages.detailDefinitionLevel"),
+      width: 154,
+      minWidth: 118,
+      maxWidth: 220,
+      align: "end",
+      tone: "metadata",
+      sortValue: (entry) => entry.definitionLevel,
+      accessibilityLabel: t("pages.detailDefinitionLevel"),
+      render: (entry) => entry.definitionLevel === undefined
+        ? t("pages.notApplicable")
+        : formats.number(entry.definitionLevel),
+    });
+  }
+  columns.push(
+    {
+      key: "encoded-source",
+      label: t("pages.detailEncodedSource"),
+      width: 214,
+      minWidth: 168,
+      maxWidth: 320,
+      tone: "encoded",
+      accessibilityLabel: t("pages.detailEncodedSource"),
+      render: (entry) => entry.physicalValuePresent
+        ? (
+            <span className="parquet-page-detail__encoded-source">
+              <StorageEncodingTag encoding={detail.header.valueEncoding ?? t("inspector.notReported")} />
+              <span>{t("pages.detailEncodedValueStream")}</span>
+            </span>
+          )
+        : <span className="muted">{t("pages.detailEncodedLevelStreams")}</span>,
+    },
+    {
+      key: "physical-value",
+      label: t("pages.detailDecodedPhysicalValue"),
+      width: 280,
+      minWidth: 160,
+      maxWidth: 720,
+      grow: 1,
+      tone: "derived",
+      sortValue: (entry) => entry.decodedPhysicalValue,
+      accessibilityLabel: t("pages.detailDecodedPhysicalValue"),
+      render: (entry) => entry.physicalValuePresent
+        ? (
+            <span className="parquet-page-detail__decoded-value">
+              <EvidenceCode
+                value={entry.decodedPhysicalValue ?? t("inspector.notReported")}
+              />
+              {entry.displayTruncated && (
+                <Tag tone="warning">{t("pages.detailValueTruncated")}</Tag>
+              )}
+            </span>
+          )
+        : <span className="muted">{t("pages.detailNoPhysicalValue")}</span>,
+    },
+  );
+  return columns;
 }
 
 export function ParquetPageDetailEvidence({
@@ -961,7 +991,7 @@ export function ParquetPageDetailEvidence({
       render: (section) => section.encodedPrefixHex
         ? (
             <code
-              className="parquet-page-detail__hex-inline"
+              className={`parquet-page-detail__hex-inline ${pagePayloadSectionClass(section.kind)}`}
               title={section.encodedPrefixHex}
             >
               {section.encodedPrefixHex}
@@ -970,68 +1000,7 @@ export function ParquetPageDetailEvidence({
         : t("inspector.notReported"),
     },
   ];
-  const decodedColumns: VirtualColumn<ParquetPageDecodedEntry>[] = [
-    {
-      key: "position",
-      label: t("pages.detailLevelPosition"),
-      width: 126,
-      minWidth: 96,
-      maxWidth: 190,
-      align: "end",
-      tone: "page",
-      sortValue: (entry) => entry.position,
-      accessibilityLabel: t("pages.detailLevelPosition"),
-      render: (entry) => formats.number(entry.position),
-    },
-    {
-      key: "repetition-level",
-      label: t("pages.detailRepetitionLevel"),
-      width: 154,
-      minWidth: 118,
-      maxWidth: 220,
-      align: "end",
-      sortValue: (entry) => entry.repetitionLevel,
-      accessibilityLabel: t("pages.detailRepetitionLevel"),
-      render: (entry) => entry.repetitionLevel === undefined
-        ? t("pages.notApplicable")
-        : formats.number(entry.repetitionLevel),
-    },
-    {
-      key: "definition-level",
-      label: t("pages.detailDefinitionLevel"),
-      width: 154,
-      minWidth: 118,
-      maxWidth: 220,
-      align: "end",
-      sortValue: (entry) => entry.definitionLevel,
-      accessibilityLabel: t("pages.detailDefinitionLevel"),
-      render: (entry) => entry.definitionLevel === undefined
-        ? t("pages.notApplicable")
-        : formats.number(entry.definitionLevel),
-    },
-    {
-      key: "physical-value",
-      label: t("pages.detailDecodedPhysicalValue"),
-      width: 280,
-      minWidth: 160,
-      maxWidth: 720,
-      grow: 1,
-      sortValue: (entry) => entry.decodedPhysicalValue,
-      accessibilityLabel: t("pages.detailDecodedPhysicalValue"),
-      render: (entry) => entry.physicalValuePresent
-        ? (
-            <span className="parquet-page-detail__decoded-value">
-              <EvidenceCode
-                value={entry.decodedPhysicalValue ?? t("inspector.notReported")}
-              />
-              {entry.displayTruncated && (
-                <Tag tone="warning">{t("pages.detailValueTruncated")}</Tag>
-              )}
-            </span>
-          )
-        : <span className="muted">{t("pages.detailNoPhysicalValue")}</span>,
-    },
-  ];
+  const decodedColumns = decodedEntryColumns(detail, formats, t);
   const decoded = detail.decodedEntries;
   const detailRatio = storage.compressionRatio
     ?? compressionRatio(header.uncompressedBytes, header.compressedBytes);
@@ -1115,10 +1084,7 @@ export function ParquetPageDetailEvidence({
             title={t("pages.detailOnDiskPayload")}
             subtitle={t("pages.detailOnDiskPayloadNote")}
           >
-            <HexEvidence
-              value={storage.onDiskPrefixHex}
-              ariaLabel={t("pages.detailOnDiskPayloadAria")}
-            />
+            <PagePayloadHexEvidence detail={detail} />
           </ParquetDetailCard>
         </>
       )}
@@ -1254,20 +1220,123 @@ function pageLayoutKindLabel(
   return t(key[kind]);
 }
 
-function HexEvidence({ value, ariaLabel }: { value: string; ariaLabel: string }) {
-  if (!value) {
+type PagePayloadSegmentKind = ParquetPageLayoutKind | "compressed" | "unmapped";
+
+interface PagePayloadHexSegment {
+  kind: PagePayloadSegmentKind;
+  value: string;
+}
+
+function PagePayloadHexEvidence({ detail }: { detail: ParquetPageDetail }) {
+  const { t } = useI18n();
+  const segments = pagePayloadHexSegments(detail);
+  const kinds = [...new Set(segments.map((segment) => segment.kind))];
+  if (segments.length === 0) {
     return <span className="muted">—</span>;
   }
   return (
-    <pre
-      className="parquet-page-detail__hex"
-      role="region"
-      aria-label={ariaLabel}
-      tabIndex={0}
-    >
-      <code>{value}</code>
-    </pre>
+    <div className="parquet-page-detail__hex-evidence">
+      <pre
+        className="parquet-page-detail__hex"
+        role="region"
+        aria-label={t("pages.detailOnDiskPayloadAria")}
+        tabIndex={0}
+      >
+        <code>{segments.map((segment, index) => (
+          <span
+            className={`parquet-page-detail__hex-segment ${pagePayloadSectionClass(segment.kind)}`}
+            data-payload-section={segment.kind}
+            title={pagePayloadSegmentLabel(segment.kind, detail, t)}
+            key={`${segment.kind}-${index}`}
+          >
+            {segment.value}
+          </span>
+        ))}</code>
+      </pre>
+      <div className="parquet-page-detail__hex-legend">
+        {detail.storage.compressionApplied
+          ? (
+              <span>
+                <i className={pagePayloadSectionClass("compressed")} aria-hidden="true" />
+                {t("pages.detailOnDiskCompressedNote", { codec: detail.storage.codec })}
+              </span>
+            )
+          : kinds.map((kind) => (
+              <span key={kind}>
+                <i className={pagePayloadSectionClass(kind)} aria-hidden="true" />
+                {pagePayloadSegmentLabel(kind, detail, t)}
+              </span>
+            ))}
+      </div>
+      {!detail.storage.compressionApplied && (
+        <p className="parquet-page-detail__hex-note">
+          {t("pages.detailOnDiskUncompressedNote")}
+        </p>
+      )}
+    </div>
   );
+}
+
+function pagePayloadHexSegments(detail: ParquetPageDetail): PagePayloadHexSegment[] {
+  const value = detail.storage.onDiskPrefixHex;
+  if (!value) return [];
+  if (detail.storage.compressionApplied) {
+    return [{ kind: "compressed", value }];
+  }
+  const compact = value.replace(/\s+/g, "");
+  if (!/^[0-9a-f]*$/i.test(compact) || compact.length % 2 !== 0) {
+    return [{ kind: "unmapped", value }];
+  }
+  const byteCount = Math.min(
+    detail.storage.sampledBytes,
+    compact.length / 2,
+  );
+  const sections = [...detail.layout.sections].sort(
+    (left, right) => left.decompressedOffset - right.decompressedOffset,
+  );
+  const segments: PagePayloadHexSegment[] = [];
+  let cursor = 0;
+  for (const section of sections) {
+    const start = Math.max(cursor, Math.min(byteCount, section.decompressedOffset));
+    if (start > cursor) {
+      segments.push({
+        kind: "unmapped",
+        value: compact.slice(cursor * 2, start * 2),
+      });
+      cursor = start;
+    }
+    const end = Math.min(byteCount, section.decompressedOffset + section.byteLength);
+    if (end > start) {
+      segments.push({
+        kind: section.kind,
+        value: compact.slice(start * 2, end * 2),
+      });
+      cursor = end;
+    }
+  }
+  if (cursor < byteCount) {
+    segments.push({
+      kind: "unmapped",
+      value: compact.slice(cursor * 2, byteCount * 2),
+    });
+  }
+  return segments.filter((segment) => segment.value.length > 0);
+}
+
+function pagePayloadSectionClass(kind: PagePayloadSegmentKind) {
+  return `is-payload-${kind.replace(/([A-Z])/g, "-$1").toLowerCase()}`;
+}
+
+function pagePayloadSegmentLabel(
+  kind: PagePayloadSegmentKind,
+  detail: ParquetPageDetail,
+  t: ReturnType<typeof useI18n>["t"],
+) {
+  if (kind === "compressed") {
+    return t("pages.detailOnDiskCompressedNote", { codec: detail.storage.codec });
+  }
+  if (kind === "unmapped") return t("pages.detailOnDiskUnmapped");
+  return pageLayoutKindLabel(kind, t);
 }
 
 function boundedDetailTableHeight(itemCount: number) {

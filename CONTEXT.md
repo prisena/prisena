@@ -45,7 +45,7 @@ A fixed-budget structural evidence snapshot loaded only when one revision-bound 
 _Avoid_: Preview, raw file access, complete Page export, logical rows
 
 **Page-local position**:
-An ordinal within one Page's decoded level/value stream. It does not imply a logical row, an application value identity, or an independently addressable encoded byte range.
+An ordinal within one Page's decoded level/value stream. It does not imply a logical row, an application value identity, an original encoded value, or an independently addressable encoded byte range; encoded provenance remains stream- or section-scoped.
 _Avoid_: logical row number, file offset, byte address
 
 **Run Tab**:
