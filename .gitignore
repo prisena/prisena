@@ -39,6 +39,9 @@
 vite.config.*.timestamp-*
 
 # Rust and Tauri generated output
+# A workspace root manifest puts cargo's output here instead of under
+# src-tauri, so both locations have to be covered.
+/target/
 /src-tauri/gen/
 /src-tauri/target/
 /src-tauri/icons/icon.png
@@ -55,6 +58,10 @@ vite.config.*.timestamp-*
 
 # Local scratch files
 /.scratch/
+
+# Agent worktrees are nested checkouts of this same repository, so their
+# build output and working copies must never be mistaken for changes here.
+/.claude/worktrees/
 
 # Editor files
 /.idea/
