@@ -7,6 +7,7 @@ import { nextWorkbenchTabIndex } from "../src/components/workbench/PaneNavigatio
 import { I18nProvider } from "../src/i18n";
 import {
   makeMockColumnChunks,
+  makeMockParquetPageDetail,
   makeMockParquetPages,
   mockOverview,
   mockQueryResult,
@@ -56,6 +57,7 @@ const actions: InspectorActions = {
   selectColumn() {},
   async loadParquetPagePage() {},
   selectParquetPage() {},
+  async loadParquetPageDetail() {},
   async loadPreview() {},
   dismissPreview() {},
   updateQueryDraft() {},
@@ -832,7 +834,7 @@ describe("Inspector Workbench shell", () => {
     }
   });
 
-  test("offers one Preview data action at every Parquet structure level", () => {
+  test("offers Preview data from both the structure page and its empty Preview Tool", () => {
     const routes: InspectionRoute[] = [
       { root: "file", file: parquetRoute({ page: "overview" }) },
       { root: "file", file: parquetRoute({ page: "schema" }) },
@@ -862,8 +864,10 @@ describe("Inspector Workbench shell", () => {
       const previewActions = markup.match(
         /<button type="button" class="data-action-button is-preview"[\s\S]*?<\/button>/g,
       ) ?? [];
-      expect(previewActions).toHaveLength(1);
+      expect(previewActions).toHaveLength(2);
       expect(previewActions[0]).toContain("Preview data");
+      expect(previewActions[1]).toContain("Preview data");
+      expect(markup).toContain("Preview this structure");
       expect(markup).toContain("Preview a bounded data window");
       if (index === 0) {
         const previewButton = markup.match(
@@ -969,6 +973,16 @@ describe("Inspector Workbench shell", () => {
         warnings: [],
       },
     };
+    current.data.pageDetail = {
+      requestId: "page-detail-1",
+      subjectKey: "session",
+      rowGroup: 0,
+      column: 6,
+      page: 1,
+      data: makeMockParquetPageDetail(0, 6, 1),
+      loading: false,
+      error: null,
+    };
 
     const markup = renderWorkbench(
       [pane("pane-page-preview", current)],
@@ -989,6 +1003,9 @@ describe("Inspector Workbench shell", () => {
     expect(outline).toContain("Page #1 · Data Page V1");
     expect(markup).toContain("Page identity");
     expect(previewTool).toContain("<strong>Data preview</strong>");
+    expect(previewTool).toContain('aria-label="Page evidence modes"');
+    expect(previewTool).toContain(">Data rows</button>");
+    expect(previewTool).toContain(">Physical entries</button>");
     expect(previewTool).toContain('aria-label="Preview context"');
     expect(previewTool).toContain("Row Group #0 · Column Chunk #6 · Page #1");
     expect(previewTool).toContain("Column Chunk #6");
@@ -1018,6 +1035,56 @@ describe("Inspector Workbench shell", () => {
     expect(previewTool).toContain('aria-label="Next preview page"');
     expect(previewTool).toContain('aria-label="Close preview"');
     expect(markup.indexOf("Page identity")).toBeLessThan(markup.indexOf("Data preview"));
+    expect(markup).not.toContain(">Page Detail</button>");
+  });
+
+  test("projects decoded physical Page entries in Preview without opening a logical Preview", () => {
+    const current = session("session-page-detail", {
+      root: "file",
+      file: parquetRoute({ page: "page", rowGroup: 0, column: 6, parquetPage: 1 }),
+    });
+    const chunks = makeMockColumnChunks(0);
+    const pages = makeMockParquetPages(0, 6);
+    current.data.rowGroups = [mockRowGroups[0]];
+    current.data.columnChunks = {
+      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+    };
+    current.data.pages = {
+      "0:6": {
+        rowGroup: 0,
+        column: 6,
+        offset: 0,
+        limit: 100,
+        total: pages.length,
+        items: pages,
+        warnings: [],
+      },
+    };
+    current.data.pageDetail = {
+      requestId: "page-detail-1",
+      subjectKey: "session",
+      rowGroup: 0,
+      column: 6,
+      page: 1,
+      data: makeMockParquetPageDetail(0, 6, 1),
+      loading: false,
+      error: null,
+    };
+
+    const markup = renderWorkbench(
+      [pane("pane-page-detail", current)],
+      { kind: "pane", paneId: "pane-page-detail" },
+    );
+    const previewTool = extractToolView(markup, "preview");
+    const central = markup.slice(0, markup.indexOf('id="workbench-tool-view-preview"'));
+
+    expect(central).toContain("Codec-decoded Page payload layout");
+    expect(central).not.toContain("Decoded physical entries");
+    expect(central).not.toContain(">Page Detail</button>");
+    expect(previewTool).toContain('aria-label="Physical Page context"');
+    expect(previewTool).toContain("Decoded physical entries");
+    expect(previewTool).toContain('aria-label="Decoded physical Page entries"');
+    expect(previewTool).toContain("Preview data");
   });
 
   test("separates Row Group collection links from the scoped Preview trail", () => {
@@ -1548,6 +1615,7 @@ function session(
       columnChunks: {},
       pages: {},
       preview: null,
+      pageDetail: null,
       query,
     },
     latestRun: query,
@@ -1979,6 +2047,7 @@ const paimonActions: PaimonInspectorActions = {
   selectColumn() {},
   async loadParquetPagePage() {},
   selectParquetPage() {},
+  async loadParquetPageDetail() {},
   async loadPreview() {},
   dismissPreview() {},
   updateQueryDraft() {},
@@ -2092,6 +2161,7 @@ function paimonSession(
       pages: {},
     },
     preview: null,
+    pageDetail: null,
     query: null,
   };
   return {

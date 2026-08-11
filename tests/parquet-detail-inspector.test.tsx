@@ -2,15 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   ParquetDetailInspector,
-  ParquetPageDetailEvidence,
+  ParquetPageDecodedEntriesView,
   ParquetPageDetails,
   matchingParquetPageDetailState,
   normalizeParquetPageDetailRequestIdentity,
-  normalizeParquetPageLocalSelection,
   parquetPageDetailIdentity,
-  resolveParquetPageLocalTab,
   shouldRequestParquetPageDetail,
-  type PageLocalSelection,
 } from "../src/components/parquet/ParquetDetailInspector";
 import {
   ColumnChunkTable,
@@ -192,9 +189,9 @@ describe("ParquetDetailInspector", () => {
     );
 
     expect(markup).toContain("Physical order includes Dictionary and Index Pages");
-    expect(markup).toContain('role="tablist" aria-label="Physical Page views"');
-    expect(markup).toContain('role="tab" aria-selected="true"');
-    expect(markup).toContain(">Page Detail</button>");
+    expect(markup).not.toContain('role="tablist" aria-label="Physical Page views"');
+    expect(markup).not.toContain(">Page Detail</button>");
+    expect(markup).toContain("Reading bounded Page Detail evidence…");
     expect(markup).toContain("parquet-detail-surface is-tone-page is-page");
     expect(markup).toContain("parquet-detail-header is-tone-page");
     expect(markup).toContain('data-card-count="4"');
@@ -209,19 +206,8 @@ describe("ParquetDetailInspector", () => {
     expect(markup).toContain("Physical Page #1 header");
   });
 
-  test("resets the local tab and hides retained Detail state when the Page address changes", () => {
+  test("hides retained Detail state when the Page address changes", () => {
     const page = makeMockParquetPages(0, 6)[1];
-    const pageA = `${page.rowGroup}:${page.column}:0`;
-    const pageB = `${page.rowGroup}:${page.column}:${page.ordinal}`;
-    let selection: PageLocalSelection = {
-      pageIdentity: pageA,
-      tab: "detail",
-    };
-    expect(resolveParquetPageLocalTab(selection, pageB)).toBe("overview");
-    selection = normalizeParquetPageLocalSelection(selection, pageB);
-    expect(resolveParquetPageLocalTab(selection, pageA)).toBe("overview");
-    selection = normalizeParquetPageLocalSelection(selection, pageA);
-    expect(selection.tab).toBe("overview");
     expect(matchingParquetPageDetailState({
       requestId: "old-page",
       subjectKey: "page:0:6:0",
@@ -265,10 +251,6 @@ describe("ParquetDetailInspector", () => {
     );
 
     expect(markup).toContain(`data-page-identity="${pageB}"`);
-    expect(resolveParquetPageLocalTab({
-      pageIdentity: pageA,
-      tab: "detail",
-    }, pageB)).toBe("overview");
     expect(shouldRequestParquetPageDetail(null, pageA, pageB)).toBeTrue();
     expect(matchingParquetPageDetailState(retainedA, page, subjectB)).toBeNull();
   });
@@ -298,6 +280,16 @@ describe("ParquetDetailInspector", () => {
       data: null,
       loading: true,
       error: null,
+    }, null, pageIdentity)).toBeFalse();
+    expect(shouldRequestParquetPageDetail({
+      requestId: "failed-page-detail",
+      subjectKey: "session",
+      rowGroup: 0,
+      column: 6,
+      page: 1,
+      data: null,
+      loading: false,
+      error: "The bounded read failed.",
     }, null, pageIdentity)).toBeFalse();
   });
 
@@ -476,28 +468,48 @@ describe("ParquetDetailInspector", () => {
       },
       warnings: ["The encoded prefix is bounded."],
     };
-    const markup = renderToStaticMarkup(
+    const overviewMarkup = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <ParquetPageDetailEvidence detail={detail} page={page} embedded />
+        <ParquetPageDetails
+          ownerKey="file-tab-a"
+          subjectKey="session"
+          page={page}
+          columnPath={chunks[6].path}
+          detailState={{
+            requestId: "page-detail",
+            subjectKey: "session",
+            rowGroup: page.rowGroup,
+            column: page.column,
+            page: page.ordinal,
+            data: detail,
+            loading: false,
+            error: null,
+          }}
+          embedded
+        />
+      </I18nProvider>,
+    );
+    const decodedMarkup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <ParquetPageDecodedEntriesView detail={detail} />
       </I18nProvider>,
     );
 
-    expect(markup).toContain("On-disk Page payload");
-    expect(markup).toContain("not decoded values");
-    expect(markup).toContain("Codec-decoded Page payload layout");
-    expect(markup).toContain("Definition-level stream");
-    expect(markup).toContain("Encoded value stream");
-    expect(markup).toContain("Decoded physical entries");
-    expect(markup).toContain("Decoded physical value");
-    expect(markup).toContain("yellow");
-    expect(markup).toContain("No physical value at this definition level");
-    expect(markup).toContain("28 b5 2f fd 00 58");
-    expect(markup).toContain("4.00 KiB");
-    expect(markup).toContain("42.0 B");
-    expect(markup).toContain("Declared CRC");
-    expect(markup).toContain('data-column-tone="page"');
-    expect(markup).toContain("compression-ratio-indicator");
-    expect(markup).not.toContain("Raw values");
+    expect(overviewMarkup).toContain("On-disk Page payload");
+    expect(overviewMarkup).toContain("not decoded values");
+    expect(overviewMarkup).toContain("Codec-decoded Page payload layout");
+    expect(overviewMarkup).toContain("Definition-level stream");
+    expect(overviewMarkup).toContain("Encoded value stream");
+    expect(overviewMarkup).toContain("28 b5 2f fd 00 58");
+    expect(overviewMarkup).toContain("BYTE_ARRAY");
+    expect(overviewMarkup).toContain("ZSTD");
+    expect(overviewMarkup).not.toContain("Decoded physical entries");
+    expect(decodedMarkup).toContain("Decoded physical entries");
+    expect(decodedMarkup).toContain("Decoded physical value");
+    expect(decodedMarkup).toContain("yellow");
+    expect(decodedMarkup).toContain("No physical value at this definition level");
+    expect(decodedMarkup).toContain('data-column-tone="page"');
+    expect(decodedMarkup).not.toContain("Raw values");
   });
 });
 

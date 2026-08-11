@@ -2,7 +2,7 @@
 
 - **Status:** Accepted and implemented in the working tree; automated and
   Browser Mock verification passed on 2026-08-11; native WKWebView acceptance
-  remains pending
+  remains pending; its presentation placement is superseded by ADR-0042
 - **Date:** 2026-08-11
 - **Decision owners:** Repository owner and prototype maintainers
 - **Extends:** ADR-0015's physical Page inventory and trustworthy Page-row
@@ -113,7 +113,9 @@ external Column Chunk, or an invalid payload range remains an error.
 The Page route can now answer both “which decoded rows can this Page represent?”
 and “how is this physical Page payload laid out?” without conflating Preview
 with storage encoding evidence. Ordinary Page inventory remains cheap; detail
-work happens only after an explicit local subview activation.
+work originally happened only after an explicit local subview activation.
+ADR-0042 later removed that subview and requests the same bounded snapshot only
+when a physical Page Route is addressed.
 
 The Tauri façade gains one explicit command, increasing its current registered
 count from seventeen to eighteen. `prisena-core` remains a thin Session/File
@@ -164,4 +166,5 @@ Revision-change coverage.
 - [ADR-0026: Place the second-format seam at the Session](0026-place-the-second-format-seam-at-the-session.md)
 - [ADR-0039: Split the Rust kernel by concern](0039-split-the-rust-kernel-by-concern.md)
 - [ADR-0040: Split Preview and Run Result into contextual Tool Views](0040-split-preview-and-run-result-tool-views.md)
+- [ADR-0042: Project Page Detail through Overview and Preview](0042-project-page-detail-through-overview-and-preview.md)
 - [Local Prototype Acceptance](../LOCAL_PROTOTYPE_ACCEPTANCE.md)

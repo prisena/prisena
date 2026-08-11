@@ -41,7 +41,7 @@ The Page-scoped form of Preview: a bounded decoded logical-row window shown only
 _Avoid_: Page dump, encoded values, Page Detail, file offset
 
 **Page Detail**:
-A fixed-budget, lazily loaded structural evidence snapshot for one revision-bound physical Parquet Page. It explains the Page header, on-disk payload sample, codec-decompressed stream layout, and bounded Page-local level/value positions without becoming Preview, a Route, or a Tool View.
+A fixed-budget structural evidence snapshot loaded only when one revision-bound physical Parquet Page is addressed. It explains the Page header, on-disk payload sample, codec-decompressed stream layout, and bounded Page-local level/value positions. Its principal metadata enriches the Page Overview, while its decoded physical positions are projected as a separate Physical entries mode in the Preview Tool View; it never becomes Preview or logical rows.
 _Avoid_: Preview, raw file access, complete Page export, logical rows
 
 **Page-local position**:
@@ -109,7 +109,7 @@ A read-only Tool View projection of exact typed state already available for the 
 _Avoid_: Event log, terminal output, telemetry, evidence owner
 
 **Preview Tool View**:
-The File-Tab-only read-only projection of that Tab's single Preview slot, including its honest empty or unavailable state. It owns no Preview, query, Execution Run, Results evidence, or Editor Route and never falls back to Latest Run.
+The File-Tab-only read-only projection of that Tab's single Preview slot, including its honest empty or unavailable state. On a physical Page Route it may also co-locate the separately owned Page Detail positions behind an explicit Physical entries mode. It owns neither evidence state, never merges physical positions with logical Preview rows, and owns no query, Execution Run, Results evidence, or Editor Route; it never falls back to Latest Run.
 _Avoid_: combined Results Tool, Run result, Preview owner
 
 **Run Result Tool View**:

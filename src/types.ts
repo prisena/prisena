@@ -371,7 +371,7 @@ export type ParquetPageDecodedEntries =
       message: string;
     };
 
-/** Bounded, Page-addressed native evidence loaded only for the Page Detail view. */
+/** Bounded native evidence loaded only for the currently addressed physical Page. */
 export interface ParquetPageDetail {
   evidenceOrigin: "native" | "browserMock";
   rowGroup: number;
@@ -683,7 +683,7 @@ export interface ParquetInspectorData extends ParquetLevels {
   overview: ParquetFileOverview | null;
   /** Retains only the current Route's bounded inline data window. */
   preview: InspectionPreviewState | null;
-  /** One replaceable detail snapshot for the current physical Page Route. */
+  /** One replaceable detail snapshot projected by the current physical Page Route. */
   pageDetail: InspectionPageDetailState | null;
   query: QueryResult | null;
 }

@@ -28,7 +28,10 @@ import {
   parquetRoute,
   parquetRoutePage,
 } from "../../workbench/inspectionRoute";
-import { parquetPageCollectionKey } from "../../workbench/previewScope";
+import {
+  parquetPageCollectionKey,
+  parquetPreviewScopeForFileRoute,
+} from "../../workbench/previewScope";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
 import {
   ArrowPanel,
@@ -272,7 +275,7 @@ function SessionRouteView({
   const subjectKey = addressedParquetSubjectKey(route);
   if (!subjectKey) return null;
   const tableHeight = "fill";
-  const previewScope = parquetPreviewScopeForRoute(page);
+  const previewScope = parquetPreviewScopeForFileRoute(page);
   let routeContent: ReactNode;
   if (page.page === "overview") {
     routeContent = (
@@ -502,7 +505,7 @@ function PaimonRouteView({
   // A data file the walk did not authorize has no readable rows; the Data file
   // panel already says why, so the page shows its structure without a control.
   const scope = entry.drillIn.status === "available"
-    ? parquetPreviewScopeForRoute(within ?? { page: "overview" })
+    ? parquetPreviewScopeForFileRoute(within ?? { page: "overview" })
     : null;
   const content = dataFileRouteContent({
     entry,
@@ -806,34 +809,6 @@ function ParquetRoutePage({
       <div className="parquet-route-page__content">{children}</div>
     </div>
   );
-}
-
-function parquetPreviewScopeForRoute(
-  route: ParquetFileRoute,
-): ParquetPreviewScope | null {
-  switch (route.page) {
-    case "overview":
-    case "schema":
-    case "row-groups":
-      return { kind: "file" };
-    case "schema-field":
-      return { kind: "schemaField", fieldPath: route.fieldId };
-    case "row-group":
-      return { kind: "rowGroup", rowGroup: route.rowGroup };
-    case "column-chunk":
-      return {
-        kind: "columnChunk",
-        rowGroup: route.rowGroup,
-        column: route.column,
-      };
-    case "page":
-      return {
-        kind: "page",
-        rowGroup: route.rowGroup,
-        column: route.column,
-        page: route.parquetPage,
-      };
-  }
 }
 
 function StructureEntrypoints({

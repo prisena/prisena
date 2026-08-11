@@ -7,11 +7,18 @@ import type {
   ParquetPreviewSemantics,
 } from "../../types";
 import { Pager } from "../Pager";
-import { parquetRowRangeSourceLabel } from "../parquet/ParquetDetailInspector";
+import {
+  parquetPageKindLabel,
+  parquetRowRangeSourceLabel,
+} from "../parquet/ParquetDetailInspector";
 import { SqlHighlightedCode } from "../SqlEditor";
+import { DataActionButton } from "../primitives/DataActionButton";
 import { Tag } from "../primitives/Tag";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
-import type { ActivePreviewContext } from "./activeTabTools";
+import type {
+  ActivePageDetailContext,
+  ActivePreviewContext,
+} from "./activeTabTools";
 import type { ActiveRunContext } from "./activeRunContext";
 
 /**
@@ -125,6 +132,83 @@ export function ActivePreviewContextRail({
   );
 }
 
+export function ActivePageDetailContextRail({
+  context,
+  previewAction,
+}: {
+  context: ActivePageDetailContext;
+  previewAction?: {
+    busy: boolean;
+    disabled: boolean;
+    onInvoke(): void;
+  };
+}) {
+  const { formats, t } = useI18n();
+  const detail = context.detailState.data;
+  return (
+    <ContextRail
+      ariaLabel={t("preview.physicalContext")}
+      icon="pageData"
+      title={t("pages.detailDecodedTitle")}
+      sourceName={context.sourceName}
+      controls={previewAction
+        ? (
+            <DataActionButton
+              kind="preview"
+              busy={previewAction.busy}
+              disabled={previewAction.disabled}
+              onInvoke={previewAction.onInvoke}
+            />
+          )
+        : undefined}
+      facts={[
+        {
+          label: t("preview.scope"),
+          value: t("preview.scopePage", {
+            rowGroup: context.page.rowGroup,
+            column: context.page.column,
+            page: context.page.ordinal,
+          }),
+        },
+        {
+          label: t("pages.kind"),
+          value: parquetPageKindLabel(context.page.kind, t),
+        },
+        ...(detail
+          ? [
+              {
+                label: t("pages.columnPath"),
+                value: <code>{detail.columnPath}</code>,
+              },
+              {
+                label: t("pages.detailDecodedTitle"),
+                value: detail.decodedEntries.status === "available"
+                  ? t("pages.detailDecodedSubtitle", {
+                      captured: formats.number(detail.decodedEntries.items.length),
+                      total: formats.number(detail.decodedEntries.total),
+                    })
+                  : t("pages.detailDecodedUnavailable"),
+              },
+            ]
+          : []),
+        {
+          label: t("evidence.revision"),
+          value: <code>{context.sourceRevision}</code>,
+        },
+      ]}
+      badge={detail
+        ? (
+            <Tag tone={detail.evidenceOrigin === "native" ? "neutral" : "warning"}>
+              {t(detail.evidenceOrigin === "native"
+                ? "preview.nativeEvidence"
+                : "preview.browserMock")}
+            </Tag>
+          )
+        : undefined}
+    />
+  );
+}
+
 export function ActiveRunResultContextRail({
   context,
 }: {
@@ -169,16 +253,18 @@ function ContextRail({
   facts,
   sql,
   navigation,
+  controls,
   dismiss,
   badge,
 }: {
   ariaLabel: string;
-  icon: "preview" | "results";
+  icon: "preview" | "results" | "pageData";
   title: string;
   sourceName: string;
   facts: ReadonlyArray<{ label: string; value: ReactNode }>;
   sql?: { label: string; text: string };
   navigation?: ReactNode;
+  controls?: ReactNode;
   dismiss?: { label: string; onDismiss(): void };
   badge?: ReactNode;
 }) {
@@ -218,6 +304,7 @@ function ContextRail({
         </div>
       )}
       {navigation}
+      {controls && <div className="data-tool-view__context-actions">{controls}</div>}
       <dl>
         {facts.map((fact) => (
           <div key={fact.label}>

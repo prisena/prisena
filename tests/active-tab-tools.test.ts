@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
+  projectActivePageDetailContext,
   projectActivePreviewContext,
   projectActiveTabTools,
 } from "../src/components/workbench/activeTabTools";
 import {
   makeMockParquetPreview,
+  makeMockParquetPageDetail,
+  makeMockParquetPages,
   mockOverview,
   mockQueryResult,
 } from "../src/mockData";
@@ -45,6 +48,7 @@ function session(
       columnChunks: {},
       pages: {},
       preview,
+      pageDetail: null,
       query: null,
     },
     latestRun: mockQueryResult,
@@ -127,5 +131,52 @@ describe("active Tab Tool availability", () => {
       preview: null,
       runResult: null,
     });
+  });
+
+  test("projects only matching physical Page evidence without turning it into Preview", () => {
+    const page = makeMockParquetPages(0, 6)[1];
+    const active = session({
+      ...reference,
+      kind: "file",
+      tabId: "file-tab",
+      route: {
+        root: "file",
+        file: {
+          kind: "parquetFile",
+          page: { page: "page", rowGroup: 0, column: 6, parquetPage: page.ordinal },
+        },
+      },
+    }, null);
+    active.data.pages = {
+      "0:6": {
+        rowGroup: 0,
+        column: 6,
+        offset: 0,
+        limit: 100,
+        total: 1,
+        items: [page],
+        warnings: [],
+      },
+    };
+    active.data.pageDetail = {
+      requestId: "detail-1",
+      subjectKey: "session",
+      rowGroup: 0,
+      column: 6,
+      page: page.ordinal,
+      data: makeMockParquetPageDetail(0, 6, page.ordinal),
+      loading: false,
+      error: null,
+    };
+
+    expect(projectActivePreviewContext(active)).toBeNull();
+    expect(projectActivePageDetailContext(active)).toMatchObject({
+      kind: "pageDetail",
+      subjectKey: "session",
+      page: { ordinal: page.ordinal },
+      detailState: { requestId: "detail-1" },
+    });
+    active.data.pageDetail = { ...active.data.pageDetail, page: page.ordinal + 1 };
+    expect(projectActivePageDetailContext(active)).toBeNull();
   });
 });
