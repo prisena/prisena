@@ -26,6 +26,14 @@ import {
 
 export type { VirtualSortValue } from "./virtualTableModel";
 
+export type VirtualColumnTone =
+  | "row-group"
+  | "column-chunk"
+  | "page"
+  | "metadata"
+  | "encoded"
+  | "derived";
+
 export interface VirtualColumn<T> {
   key: string;
   label: ReactNode;
@@ -41,6 +49,11 @@ export interface VirtualColumn<T> {
   sortValue?(item: T): VirtualSortValue;
   /** Accessible name when the visible label is not plain text. Defaults to `key`. */
   accessibilityLabel?: string;
+  /**
+   * Optional structural-evidence tone. This is presentation metadata only:
+   * visible labels and icons remain the authoritative, accessible identity.
+   */
+  tone?: VirtualColumnTone;
   render(item: T, index: number): ReactNode;
 }
 
@@ -328,7 +341,13 @@ export function VirtualTable<T>({
               const resolvedWidth = Math.round(widths.byKey[column.key] ?? bounds.initial);
               return (
                 <div
-                  className={`virtual-table__cell virtual-table__cell--header ${column.align === "end" ? "is-number" : ""}`}
+                  className={[
+                    "virtual-table__cell",
+                    "virtual-table__cell--header",
+                    column.align === "end" ? "is-number" : "",
+                    column.tone ? `is-tone-${column.tone}` : "",
+                  ].filter(Boolean).join(" ")}
+                  data-column-tone={column.tone}
                   role="columnheader"
                   aria-sort={column.sortValue ? (sortDirection ?? "none") : undefined}
                   key={column.key}
@@ -433,7 +452,12 @@ export function VirtualTable<T>({
                     >
                       {columns.map((column) => (
                         <div
-                          className={`virtual-table__cell ${column.align === "end" ? "is-number" : ""}`}
+                          className={[
+                            "virtual-table__cell",
+                            column.align === "end" ? "is-number" : "",
+                            column.tone ? `is-tone-${column.tone}` : "",
+                          ].filter(Boolean).join(" ")}
+                          data-column-tone={column.tone}
                           role={onSelect ? "gridcell" : "cell"}
                           key={column.key}
                         >

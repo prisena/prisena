@@ -1,23 +1,31 @@
-import type { PaneId, WorkspaceSplitNode } from "../types";
+import type {
+  PaneId,
+  WorkspaceSplitDirection,
+  WorkspaceSplitNode,
+} from "../types";
 
-/** Generic tree helper; the reducer separately enforces its current two-leaf cap. */
+/** Insert one Pane beside a leaf while preserving the rest of the recursive tree. */
 export function splitPaneNode(
   node: WorkspaceSplitNode,
   targetPaneId: PaneId,
   newPaneId: PaneId,
   splitId: string,
-  orientation: "horizontal" | "vertical" = "vertical",
+  direction: WorkspaceSplitDirection = "right",
   ratio = 50,
 ): WorkspaceSplitNode {
   if (node.kind === "pane") {
     if (node.paneId !== targetPaneId) return node;
+    const newPane: WorkspaceSplitNode = { kind: "pane", paneId: newPaneId };
+    const insertBefore = direction === "left" || direction === "up";
     return {
       kind: "split",
       id: splitId,
-      orientation,
+      orientation: direction === "left" || direction === "right"
+        ? "vertical"
+        : "horizontal",
       ratio: clampSplitRatio(ratio),
-      first: node,
-      second: { kind: "pane", paneId: newPaneId },
+      first: insertBefore ? newPane : node,
+      second: insertBefore ? node : newPane,
     };
   }
   return {
@@ -27,7 +35,7 @@ export function splitPaneNode(
       targetPaneId,
       newPaneId,
       splitId,
-      orientation,
+      direction,
       ratio,
     ),
     second: splitPaneNode(
@@ -35,7 +43,7 @@ export function splitPaneNode(
       targetPaneId,
       newPaneId,
       splitId,
-      orientation,
+      direction,
       ratio,
     ),
   };
@@ -75,5 +83,5 @@ export function setSplitRatio(
 
 function clampSplitRatio(ratio: number): number {
   if (!Number.isFinite(ratio)) return 50;
-  return Math.min(70, Math.max(30, Math.round(ratio)));
+  return Math.min(90, Math.max(10, Math.round(ratio)));
 }

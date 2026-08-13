@@ -1,4 +1,4 @@
-import { memo, type RefObject } from "react";
+import { memo } from "react";
 import { useI18n } from "../../i18n";
 import type {
   ColumnChunkPage,
@@ -23,32 +23,32 @@ import { parquetPageKindLabel } from "../parquet/ParquetDetailInspector";
 import {
   DropdownMenu,
   DropdownMenuItem,
+  DropdownMenuSeparator,
 } from "../overlays/DropdownMenu";
-import { SortableWorkspaceTab } from "../WorkspaceTabDnd";
+import {
+  DraggableWorkspaceGroup,
+  SortableWorkspaceTab,
+} from "../WorkspaceTabDnd";
+import {
+  WorkbenchIcon,
+  type WorkbenchIconName,
+} from "../primitives/WorkbenchIcon";
 import {
   useWorkbenchActions,
   useWorkbenchPane,
 } from "../WorkbenchProjectionContext";
+import { StructuralQuickNavigation } from "./StructuralQuickNavigation";
+import { workbenchTabTitle } from "./workbenchTabPresentation";
 
 export const PaneNavigation = memo(function PaneNavigation({
-  outlineId,
-  outlineOpen,
-  outlineToggleRef,
-  onToggleOutline,
   onNavigate,
 }: {
-  outlineId: string;
-  outlineOpen: boolean;
-  outlineToggleRef: RefObject<HTMLButtonElement | null>;
-  onToggleOutline(): void;
   onNavigate(route: InspectionRoute): void;
 }) {
   const { t } = useI18n();
   const {
     pane,
-    paneCount,
     paneIndex,
-    opening,
     runningSessionId,
     otherPaneId,
   } = useWorkbenchPane();
@@ -57,7 +57,13 @@ export const PaneNavigation = memo(function PaneNavigation({
 
   return (
     <div className="pane-managed-navigation">
-      <div className="pane-tab-bar">
+      <DraggableWorkspaceGroup
+        paneId={pane.id}
+        title={session ? workbenchTabTitle(session.tab, t) : t("workspace.emptyColumn")}
+        count={pane.tabs.length}
+      >
+        {({ ref: groupRef, dragging: groupDragging }) => (
+      <div className={`pane-tab-bar ${groupDragging ? "is-group-dragging" : ""}`}>
         <div
           className="pane-local-tabs"
           role="tablist"
@@ -70,7 +76,7 @@ export const PaneNavigation = memo(function PaneNavigation({
               tabs={pane.tabs}
               index={index}
               active={tab.tabId === pane.activeTabId}
-              closeDisabled={opening || tab.closing || tab.sessionId === runningSessionId}
+              closeDisabled={tab.closing || tab.sessionId === runningSessionId}
               paneId={pane.id}
               onActivate={() => workspaceActions.activateTab(pane.id, tab.tabId)}
               onMove={(targetIndex) => (
@@ -81,24 +87,34 @@ export const PaneNavigation = memo(function PaneNavigation({
             />
           ))}
         </div>
+        {/* Empty strip space is the group drag handle, as in Code-OSS. Keeping
+          * it a sibling of the tablist — rather than a layer over it — avoids
+          * nesting tabs inside a draggable role. Keyboard users move a group
+          * through the split and move-to-column actions beside it. */}
+        <div
+          ref={groupRef}
+          className="pane-tab-bar__group-handle"
+          title={t("workspace.moveGroup", { column: paneIndex + 1 })}
+          aria-hidden="true"
+        />
         {session && (
           <div className="pane-tab-bar__actions">
-            {pane.tabs.length > 1 && (
+            {(pane.tabs.length > 1 || session.tab.kind === "file") && (
               <DropdownMenu
-                label={t("workspace.allTabsAria", { column: paneIndex + 1 })}
+                label={t("workspace.moreActions")}
                 contentClassName="pane-tab-overflow"
                 trigger={(
                   <button
                     type="button"
                     className="pane-tab-overflow__trigger"
-                    aria-label={t("workspace.allTabs")}
-                    title={t("workspace.allTabs")}
+                    aria-label={t("workspace.moreActions")}
+                    title={t("workspace.moreActions")}
                   >
-                    ⋯
+                    <WorkbenchIcon name="more" />
                   </button>
                 )}
               >
-                {pane.tabs.map((tab) => {
+                {pane.tabs.length > 1 && pane.tabs.map((tab) => {
                   const title = workbenchTabTitle(tab, t);
                   const active = tab.tabId === pane.activeTabId;
                   return (
@@ -107,47 +123,79 @@ export const PaneNavigation = memo(function PaneNavigation({
                       className={`pane-tab-overflow__item${active ? " is-active" : ""}`}
                       onSelect={() => workspaceActions.activateTab(pane.id, tab.tabId)}
                     >
-                      <span aria-hidden="true">{tabGlyph(tab)}</span>
+                      <span aria-hidden="true"><TabGlyph tab={tab} /></span>
                       <strong>{title}</strong>
                       {active && <i aria-hidden="true">✓</i>}
                     </DropdownMenuItem>
                   );
                 })}
+                {pane.tabs.length > 1 && session.tab.kind === "file" && (
+                  <DropdownMenuSeparator className="pane-tab-overflow__separator" />
+                )}
+                {session.tab.kind === "file" && (
+                  <DropdownMenuItem
+                    className="pane-tab-overflow__item is-action"
+                    disabled={runningSessionId !== null}
+                    onSelect={() => void workspaceActions.openLatestRevision(
+                      session.tab.tabId,
+                      "other-column",
+                    )}
+                  >
+                    <span aria-hidden="true"><WorkbenchIcon name="split" /></span>
+                    <strong>{t("workspace.openLatestOther")}</strong>
+                    <i aria-hidden="true" />
+                  </DropdownMenuItem>
+                )}
               </DropdownMenu>
             )}
-            {paneCount === 1 && pane.tabs.length > 1 ? (
+            {session.tab.kind === "file" && (
+              <>
+                <button
+                  type="button"
+                  disabled={runningSessionId !== null}
+                  aria-label={t("workspace.openLatest")}
+                  title={t("workspace.openLatestCurrentHelp")}
+                  onClick={() => void workspaceActions.openLatestRevision(
+                    session.tab.tabId,
+                    "current",
+                  )}
+                >
+                  <WorkbenchIcon name="refresh" />
+                </button>
+              </>
+            )}
+            {pane.tabs.length > 1 ? (
               <button
                 type="button"
-                title={t("workspace.moveToNewColumn")}
-                onClick={() => workspaceActions.moveTabToNewColumn(session.tab.tabId)}
+                aria-label={t("workspace.splitRight")}
+                title={t("workspace.splitRight")}
+                onClick={() => workspaceActions.splitTab(
+                  session.tab.tabId,
+                  pane.id,
+                  "right",
+                )}
               >
-                Ⅱ
+                <WorkbenchIcon name="split" />
               </button>
             ) : otherPaneId ? (
               <button
                 type="button"
+                aria-label={t("workspace.moveToOtherColumn")}
                 title={t("workspace.moveToOtherColumn")}
                 onClick={() => workspaceActions.moveTab(session.tab.tabId, otherPaneId)}
               >
-                ⇥
+                <WorkbenchIcon name="move" />
               </button>
             ) : null}
           </div>
         )}
       </div>
+        )}
+      </DraggableWorkspaceGroup>
       {session ? (
         <SessionNavigation
           session={session}
-          opening={opening}
-          runningSessionId={runningSessionId}
-          outlineId={outlineId}
-          outlineOpen={outlineOpen}
-          outlineToggleRef={outlineToggleRef}
-          onToggleOutline={onToggleOutline}
           onNavigate={onNavigate}
-          onOpenLatest={(target) => {
-            void workspaceActions.openLatestRevision(session.tab.tabId, target);
-          }}
         />
       ) : <div className="pane-empty-breadcrumb" />}
     </div>
@@ -235,7 +283,7 @@ function WorkbenchTab({
               document.getElementById(inspectionTabId(nextTab.tabId))?.focus();
             }}
           >
-            <span className="workbench-tab__icon" aria-hidden="true">{tabGlyph(tab)}</span>
+            <span className="workbench-tab__icon" aria-hidden="true"><TabGlyph tab={tab} /></span>
             <span className="workbench-tab__name">{title}</span>
             {tab.hasError && (
               <span
@@ -243,7 +291,7 @@ function WorkbenchTab({
                 aria-label={t("workspace.tabHasError")}
                 title={t("workspace.tabHasError")}
               >
-                !
+                <WorkbenchIcon name="error" />
               </span>
             )}
             {tab.kind === "file" && tab.duplicateOrdinal > 1 && (
@@ -261,7 +309,7 @@ function WorkbenchTab({
               onClose();
             }}
           >
-            ×
+            <WorkbenchIcon name="close" />
           </button>
         </div>
       )}
@@ -291,91 +339,22 @@ export function nextWorkbenchTabIndex(
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
-export function workbenchTabTitle(
-  tab: InspectionTabBinding,
-  t: Translate,
-): string {
-  return tab.kind === "file"
-    ? tab.sourceName
-    : t("workspace.runTabTitle", { runId: runDisplayId(tab.runId) });
-}
-
-function runDisplayId(runId: string): string {
-  return runId.replace(/^run\s*[·:#-]?\s*/i, "") || runId;
-}
-
-function tabGlyph(tab: InspectionTabBinding): string {
-  return tab.kind === "file" ? "P" : "R";
+function TabGlyph({ tab }: { tab: InspectionTabBinding }) {
+  if (tab.kind === "run") return <WorkbenchIcon name="run" />;
+  return <WorkbenchIcon name={tab.targetKind === "paimonTable" ? "paimon" : "parquet"} />;
 }
 
 function SessionNavigation({
   session,
-  opening,
-  runningSessionId,
-  outlineId,
-  outlineOpen,
-  outlineToggleRef,
-  onToggleOutline,
   onNavigate,
-  onOpenLatest,
 }: {
   session: InspectionSessionBinding;
-  opening: boolean;
-  runningSessionId: string | null;
-  outlineId: string;
-  outlineOpen: boolean;
-  outlineToggleRef: RefObject<HTMLButtonElement | null>;
-  onToggleOutline(): void;
   onNavigate(route: InspectionRoute): void;
-  onOpenLatest(target: "current" | "other-column"): void;
 }) {
-  const { formats, t } = useI18n();
-  const blocked = opening || runningSessionId !== null;
   return (
     <div className="session-navigation">
       <div className="session-route-bar">
-        <button
-          ref={outlineToggleRef}
-          type="button"
-          className="inspection-session-outline__toggle"
-          aria-controls={outlineId}
-          aria-expanded={outlineOpen}
-          onClick={onToggleOutline}
-        >
-          <span aria-hidden="true">☷</span>
-          <span>{t("workspace.openOutline")}</span>
-        </button>
         <Breadcrumbs session={session} onNavigate={onNavigate} />
-        <div className="session-root-bar__context">
-          <span
-            className="session-revision-badge"
-            title={session.tab.sourceRevision}
-          >
-            {t("workspace.revisionAt", {
-              time: formats.sourceTime(session.tab.modifiedAt),
-            })}
-          </span>
-          {session.tab.kind === "file" && (
-            <>
-              <button
-                type="button"
-                disabled={blocked}
-                title={t("workspace.openLatestCurrentHelp")}
-                onClick={() => onOpenLatest("current")}
-              >
-                ↻ <span>{t("workspace.openLatest")}</span>
-              </button>
-              <button
-                type="button"
-                disabled={blocked}
-                title={t("workspace.openLatestOtherHelp")}
-                onClick={() => onOpenLatest("other-column")}
-              >
-                Ⅱ＋ <span>{t("workspace.openLatestOther")}</span>
-              </button>
-            </>
-          )}
-        </div>
       </div>
     </div>
   );
@@ -392,6 +371,7 @@ interface BreadcrumbItem {
     | "row-group"
     | "column-chunk"
     | "page"
+    | "introspect"
     | "query"
     | "run";
   route?: InspectionRoute;
@@ -409,33 +389,91 @@ function Breadcrumbs({
   return (
     <nav className="structural-breadcrumbs" aria-label={t("workspace.breadcrumbAria")}>
       <ol>
-        {items.map((item, index) => {
+      {items.map((item, index) => {
           const current = index === items.length - 1;
+          const content = (
+            <>
+              <span className="structural-breadcrumbs__item-icon">
+                <WorkbenchIcon name={breadcrumbIcon(item.tone, session)} />
+              </span>
+              <span
+                className="structural-breadcrumbs__item-label"
+                title={item.label}
+              >
+                {item.label}
+              </span>
+            </>
+          );
           return (
             <li key={item.key}>
-              {index > 0 && <span aria-hidden="true">›</span>}
-              {current || !item.route ? (
-                <span
-                  className={`is-tone-${item.tone}`}
-                  aria-current={current ? "page" : undefined}
-                >
-                  {item.label}
+              {current ? (
+                <StructuralQuickNavigation
+                  session={session}
+                  onNavigate={onNavigate}
+                  renderTrigger={(open) => (
+                    <button
+                      type="button"
+                      className={`structural-breadcrumbs__item is-tone-${item.tone}`}
+                      aria-current="page"
+                      aria-expanded={open}
+                      aria-label={t("workspace.structureNavigationAria", {
+                        name: workbenchTabTitle(session.tab, t),
+                      })}
+                    >
+                      {content}
+                    </button>
+                  )}
+                />
+              ) : !item.route ? (
+                <span className={`structural-breadcrumbs__item is-tone-${item.tone}`}>
+                  {content}
                 </span>
               ) : (
                 <button
                   type="button"
-                  className={`is-tone-${item.tone}`}
+                  className={`structural-breadcrumbs__item is-tone-${item.tone}`}
                   onClick={() => onNavigate(item.route!)}
                 >
-                  {item.label}
+                  {content}
                 </button>
               )}
+              <span className="structural-breadcrumbs__separator" aria-hidden="true">
+                <WorkbenchIcon name="chevron" />
+              </span>
             </li>
           );
         })}
       </ol>
     </nav>
   );
+}
+
+function breadcrumbIcon(
+  tone: BreadcrumbItem["tone"],
+  session: InspectionSessionBinding,
+): WorkbenchIconName {
+  switch (tone) {
+    case "file":
+      return session.data.targetKind === "paimonTable" ? "paimon" : "parquet";
+    case "schema":
+      return "schema";
+    case "manifest":
+      return "manifest";
+    case "data-file":
+      return "dataFile";
+    case "row-group":
+      return "rowGroup";
+    case "column-chunk":
+      return "columnChunk";
+    case "page":
+      return "page";
+    case "introspect":
+      return "introspect";
+    case "query":
+      return "query";
+    case "run":
+      return "run";
+  }
 }
 
 function breadcrumbItems(
@@ -556,6 +594,7 @@ function parquetLevelBreadcrumbItems(
     && file.page !== "row-group"
     && file.page !== "column-chunk"
     && file.page !== "page"
+    && file.page !== "page-stored-payload"
   ) {
     return [];
   }
@@ -608,7 +647,25 @@ function parquetLevelBreadcrumbItems(
           kind: parquetPageKindLabel(parquetPage.kind, t),
         })
       : t("workspace.outlinePage", { ordinal: file.parquetPage }),
+    route: file.page === "page-stored-payload"
+      ? {
+          root: "file",
+          file: buildRoute({
+            page: "page",
+            rowGroup: file.rowGroup,
+            column: file.column,
+            parquetPage: file.parquetPage,
+          }),
+        }
+      : undefined,
   });
+  if (file.page === "page-stored-payload") {
+    items.push({
+      key: "stored-payload",
+      label: t("pages.byteViewerStoredLayer"),
+      tone: "page",
+    });
+  }
   return items;
 }
 

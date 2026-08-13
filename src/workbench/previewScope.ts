@@ -1,4 +1,8 @@
-import type { InspectionRoute, ParquetPreviewScope } from "../types";
+import type {
+  InspectionRoute,
+  ParquetFileRoute,
+  ParquetPreviewScope,
+} from "../types";
 import {
   addressedFileReference,
   addressedParquetPage,
@@ -8,59 +12,83 @@ export function parquetPageCollectionKey(rowGroup: number, column: number) {
   return `${rowGroup}:${column}`;
 }
 
-export function parquetPreviewScopeKey(scope: ParquetPreviewScope): string {
-  switch (scope.kind) {
-    case "file":
-      return "file";
-    case "schemaField":
-      return `schema:${scope.fieldPath}`;
-    case "rowGroup":
-      return `row-group:${scope.rowGroup}`;
-    case "columnChunk":
-      return `column:${scope.rowGroup}:${scope.column}`;
-    case "page":
-      return `page:${scope.rowGroup}:${scope.column}:${scope.page}`;
-  }
+export function parquetPreviewScopeKey(
+  scope: ParquetPreviewScope,
+  fileReference?: string,
+): string {
+  const localKey = (() => {
+    switch (scope.kind) {
+      case "file":
+        return "file";
+      case "schemaField":
+        return `schema:${scope.fieldPath}`;
+      case "rowGroup":
+        return `row-group:${scope.rowGroup}`;
+      case "columnChunk":
+        return `column:${scope.rowGroup}:${scope.column}`;
+      case "page":
+        return `page:${scope.rowGroup}:${scope.column}:${scope.page}`;
+    }
+  })();
+  return fileReference === undefined
+    ? localKey
+    : JSON.stringify(["file", fileReference, localKey]);
 }
 
 export function parquetPreviewScopeKeyForRoute(
   route: InspectionRoute,
 ): string | null {
-  if (route.root !== "file") return null;
-  // A Paimon Route previews the data file it addresses, so the levels inside
-  // that file decide the scope exactly as a standalone file's do. Reading only
-  // the Parquet-shaped Route here made every Paimon preview request fail this
-  // guard and be dropped without a trace.
-  const filePage = addressedParquetPage(route)
-    ?? (addressedFileReference(route) ? { page: "overview" as const } : null);
-  if (!filePage) return null;
+  const scope = parquetPreviewScopeForRoute(route);
+  if (!scope) return null;
+  const fileReference = addressedFileReference(route);
+  return parquetPreviewScopeKey(scope, fileReference);
+}
+
+/** Maps one Parquet-native structural Route to its bounded Preview scope. */
+export function parquetPreviewScopeForFileRoute(
+  filePage: ParquetFileRoute,
+): ParquetPreviewScope {
   switch (filePage.page) {
     case "overview":
     case "schema":
     case "row-groups":
-      return parquetPreviewScopeKey({ kind: "file" });
+      return { kind: "file" };
     case "schema-field":
-      return parquetPreviewScopeKey({
+      return {
         kind: "schemaField",
         fieldPath: filePage.fieldId,
-      });
+      };
     case "row-group":
-      return parquetPreviewScopeKey({
+      return {
         kind: "rowGroup",
         rowGroup: filePage.rowGroup,
-      });
+      };
     case "column-chunk":
-      return parquetPreviewScopeKey({
+      return {
         kind: "columnChunk",
         rowGroup: filePage.rowGroup,
         column: filePage.column,
-      });
+      };
     case "page":
-      return parquetPreviewScopeKey({
+    case "page-stored-payload":
+      return {
         kind: "page",
         rowGroup: filePage.rowGroup,
         column: filePage.column,
         page: filePage.parquetPage,
-      });
+      };
   }
+}
+
+/**
+ * Resolves the Preview scope for either a standalone Parquet Route or an
+ * authorized Paimon data-file Route without weakening the File Reference seam.
+ */
+export function parquetPreviewScopeForRoute(
+  route: InspectionRoute,
+): ParquetPreviewScope | null {
+  if (route.root !== "file") return null;
+  const filePage = addressedParquetPage(route);
+  if (filePage) return parquetPreviewScopeForFileRoute(filePage);
+  return addressedFileReference(route) ? { kind: "file" } : null;
 }

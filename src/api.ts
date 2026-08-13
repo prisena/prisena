@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   makeMockColumnChunks,
   makeMockPaimonEntries,
+  makeMockParquetPageDetail,
   makeMockParquetPages,
   makeMockParquetPreview,
   mockDelay,
@@ -40,7 +41,10 @@ import type {
   PlanProjectionNode,
   ParquetDataPreview,
   ParquetPage,
+  ParquetPageDecodedEntries,
+  ParquetPageDetail,
   ParquetPageKind,
+  ParquetPageLayoutKind,
   ParquetPagePage,
   ParquetPageRowRangeSource,
   ParquetPreviewScope,
@@ -583,6 +587,7 @@ const PARQUET_ROW_RANGE_SOURCES: readonly ParquetPageRowRangeSource[] = [
 
 const PARQUET_PREVIEW_SEMANTICS: readonly ParquetPreviewSemantics[] = [
   "logicalRows",
+  "physicalFileRows",
   "columnValues",
   "pageRows",
 ];
@@ -594,6 +599,12 @@ const MAX_PARQUET_PREVIEW_LIMIT = 100;
 const MAX_PARQUET_PREVIEW_LEAF_COLUMNS = 64;
 const MAX_PARQUET_PREVIEW_CELL_CHARS = 4_096;
 const MAX_PARQUET_WARNINGS = 16;
+const MAX_PARQUET_PAGE_DETAIL_LAYOUT_SECTIONS = 3;
+const MAX_PARQUET_PAGE_DETAIL_DECODED_ENTRIES = 100;
+const MAX_PARQUET_PAGE_DETAIL_DECODED_TOTAL = 100_000;
+const MAX_PARQUET_PAGE_DETAIL_DISPLAY_CHARS = 512;
+const MAX_PARQUET_PAGE_DETAIL_PREFIX_BYTES = 64;
+const MAX_PARQUET_PAGE_DETAIL_PAYLOAD_BYTES = 8 * 1024 * 1024;
 
 function requiredNonNegativeInteger(value: unknown, field: string): number {
   if (!Number.isSafeInteger(value) || (value as number) < 0) {
@@ -770,10 +781,435 @@ function normalizeParquetPagePage(
   };
 }
 
+const PARQUET_PAGE_LAYOUT_KINDS: readonly ParquetPageLayoutKind[] = [
+  "repetitionLevels",
+  "definitionLevels",
+  "encodedValues",
+  "dictionaryValues",
+];
+
+function requiredBoolean(value: unknown, field: string): boolean {
+  if (typeof value !== "boolean") {
+    throw new Error(`Parquet response returned an invalid ${field}`);
+  }
+  return value;
+}
+
+function optionalBoolean(value: unknown, field: string): boolean | undefined {
+  return value === null || value === undefined
+    ? undefined
+    : requiredBoolean(value, field);
+}
+
+function optionalParquetDetailText(
+  value: unknown,
+  field: string,
+): string | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value !== "string" || value.length === 0) {
+    throw new Error(`Parquet response returned an invalid ${field}`);
+  }
+  return value;
+}
+
+function optionalFiniteNonNegativeNumber(
+  value: unknown,
+  field: string,
+): number | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new Error(`Parquet response returned an invalid ${field}`);
+  }
+  return value;
+}
+
+function requiredHex(value: unknown, field: string, sampledBytes: number): string {
+  if (
+    typeof value !== "string"
+    || !/^[0-9a-f]*$/i.test(value)
+    || value.length !== sampledBytes * 2
+  ) {
+    throw new Error(`Parquet response returned an invalid ${field}`);
+  }
+  return value;
+}
+
+function normalizeParquetPageDetail(
+  value: unknown,
+  expectedRowGroup: number,
+  expectedColumn: number,
+  expectedPage: number,
+): ParquetPageDetail {
+  const raw = record(value);
+  if (raw.evidenceOrigin !== "native") {
+    throw new Error("Native Parquet Page Detail returned an invalid evidence origin");
+  }
+  const rowGroup = requiredNonNegativeInteger(raw.rowGroup, "Page Detail rowGroup");
+  const column = requiredNonNegativeInteger(raw.column, "Page Detail column");
+  const page = requiredNonNegativeInteger(raw.page, "Page Detail page");
+  if (
+    rowGroup !== expectedRowGroup
+    || column !== expectedColumn
+    || page !== expectedPage
+  ) {
+    throw new Error("Parquet Page Detail does not match the requested physical Page");
+  }
+  const maxDefinitionLevel = requiredNonNegativeInteger(
+    raw.maxDefinitionLevel,
+    "Page Detail maxDefinitionLevel",
+  );
+  const maxRepetitionLevel = requiredNonNegativeInteger(
+    raw.maxRepetitionLevel,
+    "Page Detail maxRepetitionLevel",
+  );
+
+  const rawHeader = record(raw.header);
+  const header = {
+    kind: requiredEnum(rawHeader.kind, PARQUET_PAGE_KINDS, "Page Detail kind"),
+    fileOffset: requiredNonNegativeInteger(rawHeader.fileOffset, "Page Detail fileOffset"),
+    headerBytes: requiredNonNegativeInteger(rawHeader.headerBytes, "Page Detail headerBytes"),
+    compressedBytes: requiredNonNegativeInteger(
+      rawHeader.compressedBytes,
+      "Page Detail compressedBytes",
+    ),
+    uncompressedBytes: requiredNonNegativeInteger(
+      rawHeader.uncompressedBytes,
+      "Page Detail uncompressedBytes",
+    ),
+    crc: optionalNonNegativeInteger(rawHeader.crc, "Page Detail crc"),
+    valueEncoding: optionalParquetDetailText(
+      rawHeader.valueEncoding,
+      "Page Detail valueEncoding",
+    ),
+    definitionLevelEncoding: optionalParquetDetailText(
+      rawHeader.definitionLevelEncoding,
+      "Page Detail definitionLevelEncoding",
+    ),
+    repetitionLevelEncoding: optionalParquetDetailText(
+      rawHeader.repetitionLevelEncoding,
+      "Page Detail repetitionLevelEncoding",
+    ),
+    numValues: optionalNonNegativeInteger(rawHeader.numValues, "Page Detail numValues"),
+    numRows: optionalNonNegativeInteger(rawHeader.numRows, "Page Detail numRows"),
+    numNulls: optionalNonNegativeInteger(rawHeader.numNulls, "Page Detail numNulls"),
+    dictionarySorted: optionalBoolean(rawHeader.dictionarySorted, "Page Detail dictionarySorted"),
+    v2ValuesCompressed: optionalBoolean(
+      rawHeader.v2ValuesCompressed,
+      "Page Detail v2ValuesCompressed",
+    ),
+  } satisfies ParquetPageDetail["header"];
+  const rawStorage = record(raw.storage);
+  const sampledBytes = requiredNonNegativeInteger(
+    rawStorage.sampledBytes,
+    "Page Detail stored sampledBytes",
+  );
+  if (
+    sampledBytes > MAX_PARQUET_PAGE_DETAIL_PREFIX_BYTES
+    || sampledBytes > header.compressedBytes
+  ) {
+    throw new Error("Parquet Page Detail stored-byte sample exceeds its bounds");
+  }
+  const sampleTruncated = requiredBoolean(
+    rawStorage.sampleTruncated,
+    "Page Detail stored sampleTruncated",
+  );
+  if (sampleTruncated !== (sampledBytes < header.compressedBytes)) {
+    throw new Error("Parquet Page Detail returned inconsistent stored-byte truncation");
+  }
+  const storage = {
+    codec: requiredText(rawStorage.codec, "Page Detail codec"),
+    compressionApplied: requiredBoolean(
+      rawStorage.compressionApplied,
+      "Page Detail compressionApplied",
+    ),
+    compressionRatio: optionalFiniteNonNegativeNumber(
+      rawStorage.compressionRatio,
+      "Page Detail compressionRatio",
+    ),
+    onDiskPrefixHex: requiredHex(
+      rawStorage.onDiskPrefixHex,
+      "Page Detail onDiskPrefixHex",
+      sampledBytes,
+    ),
+    sampledBytes,
+    sampleTruncated,
+  } satisfies ParquetPageDetail["storage"];
+
+  const rawLayout = record(raw.layout);
+  const rawSections = requiredArray(rawLayout.sections, "Page Detail layout sections");
+  if (rawSections.length > MAX_PARQUET_PAGE_DETAIL_LAYOUT_SECTIONS) {
+    throw new Error("Parquet Page Detail exceeds its layout-section bound");
+  }
+  if (
+    rawSections.length > 0
+    && (
+      header.compressedBytes > MAX_PARQUET_PAGE_DETAIL_PAYLOAD_BYTES
+      || header.uncompressedBytes > MAX_PARQUET_PAGE_DETAIL_PAYLOAD_BYTES
+    )
+  ) {
+    throw new Error("Parquet Page Detail materialized an oversized payload");
+  }
+  const seenKinds = new Set<ParquetPageLayoutKind>();
+  let previousEnd = 0;
+  const sections = rawSections.map((candidate) => {
+    const section = record(candidate);
+    const kind = requiredEnum(
+      section.kind,
+      PARQUET_PAGE_LAYOUT_KINDS,
+      "Page Detail layout kind",
+    );
+    if (seenKinds.has(kind)) {
+      throw new Error("Parquet Page Detail returned duplicate layout sections");
+    }
+    seenKinds.add(kind);
+    const decompressedOffset = requiredNonNegativeInteger(
+      section.decompressedOffset,
+      "Page Detail decompressedOffset",
+    );
+    const byteLength = requiredNonNegativeInteger(
+      section.byteLength,
+      "Page Detail layout byteLength",
+    );
+    const sectionEnd = decompressedOffset + byteLength;
+    if (
+      !Number.isSafeInteger(sectionEnd)
+      || sectionEnd > header.uncompressedBytes
+    ) {
+      throw new Error("Parquet Page Detail returned an invalid decompressed layout");
+    }
+    if (decompressedOffset !== previousEnd) {
+      throw new Error("Parquet Page Detail did not return a complete decompressed layout");
+    }
+    previousEnd = sectionEnd;
+    const sectionSampledBytes = requiredNonNegativeInteger(
+      section.sampledBytes,
+      "Page Detail layout sampledBytes",
+    );
+    if (
+      sectionSampledBytes > MAX_PARQUET_PAGE_DETAIL_PREFIX_BYTES
+      || sectionSampledBytes > byteLength
+    ) {
+      throw new Error("Parquet Page Detail layout sample exceeds its bounds");
+    }
+    const sectionSampleTruncated = requiredBoolean(
+      section.sampleTruncated,
+      "Page Detail layout sampleTruncated",
+    );
+    if (sectionSampleTruncated !== (sectionSampledBytes < byteLength)) {
+      throw new Error("Parquet Page Detail returned inconsistent layout truncation");
+    }
+    return {
+      kind,
+      encoding: optionalParquetDetailText(
+        section.encoding,
+        "Page Detail layout encoding",
+      ),
+      decompressedOffset,
+      byteLength,
+      encodedPrefixHex: requiredHex(
+        section.encodedPrefixHex,
+        "Page Detail encodedPrefixHex",
+        sectionSampledBytes,
+      ),
+      sampledBytes: sectionSampledBytes,
+      sampleTruncated: sectionSampleTruncated,
+    };
+  });
+  if (sections.length > 0 && previousEnd !== header.uncompressedBytes) {
+    throw new Error("Parquet Page Detail did not return a complete decompressed layout");
+  }
+
+  const isDataPage = header.kind === "dataPageV1" || header.kind === "dataPageV2";
+  const sectionKinds = sections.map((section) => section.kind);
+  if (header.kind === "dictionary") {
+    if (
+      sections.length > 0
+      && (sections.length !== 1 || sectionKinds[0] !== "dictionaryValues")
+    ) {
+      throw new Error("Parquet Page Detail layout contradicts its physical Page kind");
+    }
+  } else if (!isDataPage) {
+    if (sections.length > 0) {
+      throw new Error("Parquet Page Detail layout contradicts its physical Page kind");
+    }
+  } else if (sections.length > 0) {
+    if (sectionKinds.includes("dictionaryValues")) {
+      throw new Error("Parquet Page Detail layout contradicts its physical Page kind");
+    }
+    const expectedKinds: ParquetPageLayoutKind[] = [];
+    if (maxRepetitionLevel > 0 && (header.numValues ?? 0) > 0) {
+      expectedKinds.push("repetitionLevels");
+    }
+    if (maxDefinitionLevel > 0 && (header.numValues ?? 0) > 0) {
+      expectedKinds.push("definitionLevels");
+    }
+    expectedKinds.push("encodedValues");
+    if (
+      sectionKinds.length !== expectedKinds.length
+      || sectionKinds.some((kind, index) => kind !== expectedKinds[index])
+    ) {
+      throw new Error("Parquet Page Detail layout contradicts the column schema levels");
+    }
+  }
+
+  const rawDecoded = record(raw.decodedEntries);
+  let decodedEntries: ParquetPageDecodedEntries;
+  if (rawDecoded.status === "unavailable") {
+    decodedEntries = {
+      status: "unavailable",
+      code: requiredText(rawDecoded.code, "Page Detail unavailable code"),
+      message: requiredText(rawDecoded.message, "Page Detail unavailable message"),
+    };
+  } else if (rawDecoded.status === "available") {
+    if (!isDataPage || sections.length === 0) {
+      throw new Error("Parquet Page Detail decoded entries contradict its physical Page kind");
+    }
+    if (
+      header.compressedBytes > MAX_PARQUET_PAGE_DETAIL_PAYLOAD_BYTES
+      || header.uncompressedBytes > MAX_PARQUET_PAGE_DETAIL_PAYLOAD_BYTES
+      || (header.numValues ?? 0) > MAX_PARQUET_PAGE_DETAIL_DECODED_TOTAL
+    ) {
+      throw new Error("Parquet Page Detail decoded an oversized payload");
+    }
+    const total = requiredNonNegativeInteger(rawDecoded.total, "Page Detail decoded total");
+    if (header.numValues === undefined || total !== header.numValues) {
+      throw new Error("Parquet Page Detail decoded total does not match its Page header");
+    }
+    const rawItems = requiredArray(rawDecoded.items, "Page Detail decoded items");
+    if (
+      total > MAX_PARQUET_PAGE_DETAIL_DECODED_TOTAL
+      ||
+      rawItems.length > MAX_PARQUET_PAGE_DETAIL_DECODED_ENTRIES
+      || rawItems.length > total
+    ) {
+      throw new Error("Parquet Page Detail exceeds its decoded-entry bound");
+    }
+    let expectedPhysicalValueOrdinal = 0;
+    const items = rawItems.map((candidate, index) => {
+      const item = record(candidate);
+      const position = requiredNonNegativeInteger(
+        item.position,
+        "Page Detail decoded position",
+      );
+      if (position >= total) {
+        throw new Error("Parquet Page Detail decoded position is outside its declared total");
+      }
+      if (position !== index) {
+        throw new Error("Parquet Page Detail decoded positions are not a retained prefix");
+      }
+      const repetitionLevel = optionalNonNegativeInteger(
+        item.repetitionLevel,
+        "Page Detail repetitionLevel",
+      );
+      const definitionLevel = optionalNonNegativeInteger(
+        item.definitionLevel,
+        "Page Detail definitionLevel",
+      );
+      if (
+        (repetitionLevel !== undefined && repetitionLevel > maxRepetitionLevel)
+        || (definitionLevel !== undefined && definitionLevel > maxDefinitionLevel)
+      ) {
+        throw new Error("Parquet Page Detail decoded level exceeds the column schema");
+      }
+      if (
+        (repetitionLevel !== undefined) !== (maxRepetitionLevel > 0)
+        || (definitionLevel !== undefined) !== (maxDefinitionLevel > 0)
+      ) {
+        throw new Error("Parquet Page Detail decoded level presence does not match the column schema levels");
+      }
+      const physicalValuePresent = requiredBoolean(
+        item.physicalValuePresent,
+        "Page Detail physicalValuePresent",
+      );
+      const expectedPhysicalValue = definitionLevel === undefined
+        || definitionLevel === maxDefinitionLevel;
+      if (physicalValuePresent !== expectedPhysicalValue) {
+        throw new Error("Parquet Page Detail decoded physical-value presence contradicts its definition level");
+      }
+      const physicalValueOrdinal = optionalNonNegativeInteger(
+        item.physicalValueOrdinal,
+        "Page Detail physicalValueOrdinal",
+      );
+      if (
+        (physicalValueOrdinal !== undefined) !== physicalValuePresent
+        || (physicalValueOrdinal !== undefined
+          && physicalValueOrdinal !== expectedPhysicalValueOrdinal)
+      ) {
+        throw new Error("Parquet Page Detail returned inconsistent physical-value ordinals");
+      }
+      if (physicalValueOrdinal !== undefined) {
+        expectedPhysicalValueOrdinal += 1;
+      }
+      const decodedPhysicalValue = typeof item.decodedPhysicalValue === "string"
+        ? item.decodedPhysicalValue
+        : undefined;
+      if (
+        (physicalValuePresent && decodedPhysicalValue === undefined)
+        || (!physicalValuePresent && decodedPhysicalValue !== undefined)
+        || (decodedPhysicalValue !== undefined
+          && [...decodedPhysicalValue].length > MAX_PARQUET_PAGE_DETAIL_DISPLAY_CHARS)
+      ) {
+        throw new Error("Parquet Page Detail returned inconsistent decoded-value evidence");
+      }
+      const displayTruncated = requiredBoolean(
+        item.displayTruncated,
+        "Page Detail displayTruncated",
+      );
+      if (!physicalValuePresent && displayTruncated) {
+        throw new Error("Parquet Page Detail returned inconsistent decoded-value evidence");
+      }
+      return {
+        position,
+        repetitionLevel,
+        definitionLevel,
+        physicalValueOrdinal,
+        physicalValuePresent,
+        decodedPhysicalValue,
+        displayTruncated,
+      };
+    });
+    const truncated = requiredBoolean(rawDecoded.truncated, "Page Detail truncated");
+    if (truncated !== (items.length < total)) {
+      throw new Error("Parquet Page Detail returned inconsistent decoded truncation");
+    }
+    decodedEntries = {
+      status: "available",
+      total,
+      items,
+      truncated,
+      byteLimited: requiredBoolean(rawDecoded.byteLimited, "Page Detail byteLimited"),
+    };
+  } else {
+    throw new Error("Parquet Page Detail returned an unsupported decoded status");
+  }
+
+  const rawWarnings = requiredArray(raw.warnings, "Page Detail warnings");
+  if (rawWarnings.length > MAX_PARQUET_WARNINGS) {
+    throw new Error("Parquet Page Detail exceeds its warning limit");
+  }
+  return {
+    evidenceOrigin: "native",
+    rowGroup,
+    column,
+    page,
+    columnPath: requiredText(raw.columnPath, "Page Detail columnPath"),
+    physicalType: requiredText(raw.physicalType, "Page Detail physicalType"),
+    maxDefinitionLevel,
+    maxRepetitionLevel,
+    header,
+    storage,
+    layout: { sections },
+    decodedEntries,
+    warnings: rawWarnings.map((warning) => requiredText(warning, "Page Detail warning")),
+  };
+}
+
 function normalizeParquetPreview(
   value: unknown,
   expectedOffset: number,
   requestedLimit: number,
+  expectedScope: ParquetPreviewScope,
+  throughFileReference = false,
 ): ParquetDataPreview {
   const raw = record(value);
   if (raw.evidenceOrigin !== "native") {
@@ -834,6 +1270,28 @@ function normalizeParquetPreview(
   if (rowGroupOrdinals.length !== rows.length) {
     throw new Error("Native Parquet preview Row Group evidence does not match its rows");
   }
+  const pageOrdinals = requiredArray(
+    raw.pageOrdinals,
+    "preview Page ordinals",
+  ).map((ordinal) => ordinal === null
+    ? null
+    : requiredNonNegativeInteger(ordinal, "preview Page ordinal"));
+  if (pageOrdinals.length !== rows.length) {
+    throw new Error("Native Parquet preview Page evidence does not match its rows");
+  }
+  const pageRowOffsets = requiredArray(
+    raw.pageRowOffsets,
+    "preview Page row offsets",
+  ).map((pageOffset, index) => {
+    if (pageOffset === null) return null;
+    if (pageOrdinals[index] === null) {
+      throw new Error("Native Parquet preview returned a Page-local offset without Page ownership");
+    }
+    return requiredNonNegativeInteger(pageOffset, "preview Page row offset");
+  });
+  if (pageRowOffsets.length !== rows.length) {
+    throw new Error("Native Parquet preview Page-local offsets do not match its rows");
+  }
   const rowRangeSource = raw.rowRangeSource === null
     || raw.rowRangeSource === undefined
     ? undefined
@@ -867,8 +1325,59 @@ function normalizeParquetPreview(
     PARQUET_PREVIEW_SEMANTICS,
     "preview semantics",
   );
+  const expectedSemantics = parquetPreviewSemanticsForScope(
+    expectedScope,
+    throughFileReference,
+  );
+  if (semantics !== expectedSemantics) {
+    throw new Error("Native Parquet preview semantics do not match the requested preview scope");
+  }
   if ((semantics === "pageRows") !== (rowRangeSource !== undefined)) {
     throw new Error("Native Parquet preview returned inconsistent Page row evidence");
+  }
+  for (let index = 0; index < rows.length; index += 1) {
+    const pageOrdinal = pageOrdinals[index];
+    const pageRowOffset = pageRowOffsets[index];
+    if ((pageOrdinal === null) !== (pageRowOffset === null)) {
+      throw new Error("Native Parquet preview returned inconsistent Page ownership");
+    }
+    if (expectedScope.kind === "columnChunk" && index > 0) {
+      const previousPageOrdinal = pageOrdinals[index - 1];
+      const previousPageRowOffset = pageRowOffsets[index - 1];
+      if (
+        pageOrdinal !== null
+        && pageRowOffset !== null
+        && previousPageOrdinal === pageOrdinal
+        && previousPageRowOffset !== null
+        && pageRowOffset !== previousPageRowOffset + 1
+      ) {
+        throw new Error(
+          "Native Column Chunk Preview returned non-contiguous Page-local row offsets",
+        );
+      }
+    }
+    if (
+      expectedScope.kind === "rowGroup"
+      || expectedScope.kind === "columnChunk"
+      || expectedScope.kind === "page"
+    ) {
+      if (rowGroupOrdinals[index] !== expectedScope.rowGroup) {
+        throw new Error("Native Parquet preview row does not belong to the requested Row Group");
+      }
+    }
+    if (expectedScope.kind === "page") {
+      if (pageOrdinal !== expectedScope.page) {
+        throw new Error("Native Parquet preview row does not belong to the requested physical Page");
+      }
+      if (pageRowOffset !== offset + index) {
+        throw new Error("Native Page Preview returned an invalid Page-local row offset");
+      }
+    } else if (
+      expectedScope.kind !== "columnChunk"
+      && (pageOrdinal !== null || pageRowOffset !== null)
+    ) {
+      throw new Error("Native Parquet preview returned Page ownership outside a Page-addressable scope");
+    }
   }
   const capturedLeafColumns = requiredNonNegativeInteger(
     raw.capturedLeafColumns,
@@ -897,12 +1406,23 @@ function normalizeParquetPreview(
     columns,
     rows,
     rowGroupOrdinals,
+    pageOrdinals,
+    pageRowOffsets,
     capturedLeafColumns,
     totalLeafColumns,
     byteLimited: raw.byteLimited === true,
     rowRangeSource,
     warnings,
   };
+}
+
+function parquetPreviewSemanticsForScope(
+  scope: ParquetPreviewScope,
+  throughFileReference: boolean,
+): ParquetPreviewSemantics {
+  if (scope.kind === "columnChunk") return "columnValues";
+  if (scope.kind === "page") return "pageRows";
+  return throughFileReference ? "physicalFileRows" : "logicalRows";
 }
 
 /**
@@ -1882,6 +2402,8 @@ export const inspectorApi = {
       }),
       offset,
       limitToSend,
+      { kind: "file" },
+      true,
     );
   },
 
@@ -2062,6 +2584,56 @@ export const inspectorApi = {
     );
   },
 
+  async getParquetPageDetail(
+    sessionId: string,
+    rowGroup: number,
+    column: number,
+    page: number,
+    fileReference?: string,
+  ): Promise<ParquetPageDetail> {
+    requiredNonNegativeInteger(rowGroup, "requested Page Detail rowGroup");
+    requiredNonNegativeInteger(column, "requested Page Detail column");
+    requiredNonNegativeInteger(page, "requested Page Detail page");
+    if (!isTauri()) {
+      const target = browserSession(sessionId).overview;
+      if (
+        target.targetKind === "paimonTable"
+          ? fileReference === undefined
+            || !mockPaimonFileReferences.has(fileReference)
+          : fileReference !== undefined
+      ) {
+        throw new Error("Mock Page Detail received an invalid file reference");
+      }
+      const overview = browserParquetOverview(sessionId);
+      if (rowGroup >= overview.rowGroupCount) {
+        throw new Error(`Mock row group ${rowGroup} does not exist`);
+      }
+      if (column >= overview.leafColumnCount) {
+        throw new Error(`Mock Column Chunk ${column} does not exist`);
+      }
+      const pages = makeMockParquetPages(rowGroup, column);
+      if (!pages.some((candidate) => candidate.ordinal === page)) {
+        throw new Error(`Mock physical Page ${page} does not exist`);
+      }
+      return mockDelay(
+        makeMockParquetPageDetail(rowGroup, column, page),
+        280,
+      );
+    }
+    return normalizeParquetPageDetail(
+      await invoke<unknown>("get_parquet_page_detail", {
+        sessionId,
+        fileReference,
+        rowGroup,
+        column,
+        page,
+      }),
+      rowGroup,
+      column,
+      page,
+    );
+  },
+
   async previewParquetData(
     sessionId: string,
     scope: ParquetPreviewScope,
@@ -2106,6 +2678,8 @@ export const inspectorApi = {
       }),
       offset,
       limit,
+      scope,
+      fileReference !== undefined,
     );
   },
 

@@ -7,10 +7,12 @@ import type {
   QueryResult,
   RunTabRoute,
   SchemaField,
+  WorkspaceSplitDirection,
   WorkspaceSplitNode,
 } from "../types";
 import {
   addressedParquetPage,
+  addressedParquetSubjectKey,
   inspectionRouteKey,
   normalizeFileTabRoute,
   parquetRoute,
@@ -33,6 +35,7 @@ import {
 } from "./workspaceSelectors";
 import {
   type InspectionMetadataRequest,
+  type InspectionOutlinePageRequest,
   type InspectionSessionMetadataState,
   type InspectionSessionState,
   type InspectionTabState,
@@ -53,7 +56,7 @@ import {
 
 const INITIAL_PANE_ID = "pane-1";
 const DEFAULT_PAGE_SIZE = 100;
-const MAX_VISIBLE_PANES = 2;
+const OUTLINE_PAGE_WINDOW_LIMIT = 4;
 
 export type { InspectorWorkspaceAction } from "./workspaceActions";
 
@@ -98,6 +101,7 @@ export function createInspectorWorkspaceState(
       latestRun: initialData.query,
       metadata: {
         ...emptyMetadata(),
+        parquetSubjectKey: "session",
         rowGroups: initialData.rowGroups,
         rowGroupOffset: initialData.rowGroupOffset,
         rowGroupLimit: initialData.rowGroupLimit,
@@ -220,6 +224,7 @@ export function inspectorWorkspaceReducer(
       return startMetadataRequest(state, action.sessionId, {
         kind: "rowGroups",
         requestId: action.requestId,
+        subjectKey: action.subjectKey,
         offset: action.offset,
         limit: action.limit,
       });
@@ -228,22 +233,26 @@ export function inspectorWorkspaceReducer(
         if (!metadataRequestMatches(session.pendingMetadata, {
           kind: "rowGroups",
           requestId: action.requestId,
+          subjectKey: action.subjectKey,
           offset: action.page.offset,
           limit: action.page.limit,
         })) return session;
         return {
           ...session,
           pendingMetadata: null,
+          pendingOutlinePage: null,
           error: null,
           errorCategory: null,
           metadata: {
             ...session.metadata,
+            parquetSubjectKey: action.subjectKey,
             rowGroups: action.page.items,
             rowGroupOffset: action.page.offset,
             rowGroupLimit: action.page.limit,
             rowGroupTotal: action.page.total,
             columnChunks: {},
             pages: {},
+            outlinePages: {},
           },
         };
       });
@@ -252,6 +261,7 @@ export function inspectorWorkspaceReducer(
         metadataRequestMatches(session.pendingMetadata, {
           kind: "rowGroups",
           requestId: action.requestId,
+          subjectKey: action.subjectKey,
           offset: action.offset,
           limit: action.limit,
         })
@@ -354,9 +364,14 @@ export function inspectorWorkspaceReducer(
           : session
       ));
     case "metadata/column-chunks-started":
+      if (
+        state.sessions[action.sessionId]?.metadata.parquetSubjectKey
+          !== action.subjectKey
+      ) return state;
       return startMetadataRequest(state, action.sessionId, {
         kind: "columnChunks",
         requestId: action.requestId,
+        subjectKey: action.subjectKey,
         rowGroup: action.rowGroup,
         offset: action.offset,
         limit: action.limit,
@@ -366,6 +381,7 @@ export function inspectorWorkspaceReducer(
         if (!metadataRequestMatches(session.pendingMetadata, {
           kind: "columnChunks",
           requestId: action.requestId,
+          subjectKey: action.subjectKey,
           rowGroup: action.rowGroup,
           offset: action.page.offset,
           limit: action.page.limit,
@@ -387,6 +403,7 @@ export function inspectorWorkspaceReducer(
         metadataRequestMatches(session.pendingMetadata, {
           kind: "columnChunks",
           requestId: action.requestId,
+          subjectKey: action.subjectKey,
           rowGroup: action.rowGroup,
           offset: action.offset,
           limit: action.limit,
@@ -400,6 +417,10 @@ export function inspectorWorkspaceReducer(
           : session
       ));
     case "metadata/pages-started":
+      if (
+        state.sessions[action.sessionId]?.metadata.parquetSubjectKey
+          !== addressedParquetSubjectKey(action.route)
+      ) return state;
       return startMetadataRequest(state, action.sessionId, {
         kind: "pages",
         requestId: action.requestId,
@@ -428,11 +449,14 @@ export function inspectorWorkspaceReducer(
         );
         const routeFilePage = addressedParquetPage(route);
         const isCurrentColumn = routeFilePage !== null
-          && (routeFilePage.page === "column-chunk" || routeFilePage.page === "page")
+          && (
+            routeFilePage.page === "column-chunk"
+            || isPhysicalPageRoute(routeFilePage)
+          )
           && routeFilePage.rowGroup === action.page.rowGroup
           && routeFilePage.column === action.page.column;
         let containsCurrentPage = true;
-        if (routeFilePage !== null && routeFilePage.page === "page") {
+        if (isPhysicalPageRoute(routeFilePage)) {
           const currentPage = routeFilePage.parquetPage;
           containsCurrentPage = action.page.items.some(
             (page) => page.ordinal === currentPage,
@@ -492,6 +516,70 @@ export function inspectorWorkspaceReducer(
             : session.errorCategory,
         };
       });
+    case "metadata/outline-pages-started":
+      if (
+        state.sessions[action.sessionId]?.metadata.parquetSubjectKey
+          !== action.subjectKey
+      ) return state;
+      return startOutlinePageRequest(state, action.sessionId, {
+        requestId: action.requestId,
+        subjectKey: action.subjectKey,
+        rowGroup: action.rowGroup,
+        column: action.column,
+        offset: action.offset,
+        limit: action.limit,
+      });
+    case "metadata/outline-pages-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.metadata.parquetSubjectKey !== action.subjectKey
+          || !outlinePageRequestMatches(session.pendingOutlinePage, {
+            requestId: action.requestId,
+            subjectKey: action.subjectKey,
+            rowGroup: action.page.rowGroup,
+            column: action.page.column,
+            offset: action.page.offset,
+            limit: action.page.limit,
+          })
+        ) return session;
+        const key = parquetPageCollectionKey(
+          action.page.rowGroup,
+          action.page.column,
+        );
+        return {
+          ...session,
+          pendingOutlinePage: null,
+          error: null,
+          errorCategory: null,
+          metadata: {
+            ...session.metadata,
+            outlinePages: retainOutlinePageWindow(
+              session.metadata.outlinePages,
+              key,
+              action.page,
+            ),
+          },
+        };
+      });
+    case "metadata/outline-pages-failed":
+      return updateSession(state, action.sessionId, (session) => (
+        session.metadata.parquetSubjectKey === action.subjectKey
+        && outlinePageRequestMatches(session.pendingOutlinePage, {
+          requestId: action.requestId,
+          subjectKey: action.subjectKey,
+          rowGroup: action.rowGroup,
+          column: action.column,
+          offset: action.offset,
+          limit: action.limit,
+        })
+          ? {
+              ...session,
+              pendingOutlinePage: null,
+              error: action.error,
+              errorCategory: "metadata",
+            }
+          : session
+      ));
     case "preview/started":
       if (
         state.tabs[action.tabId]?.sessionId !== action.sessionId
@@ -584,6 +672,86 @@ export function inspectorWorkspaceReducer(
         action.tabId,
         (tab) => ({ ...tab, preview: null }),
       );
+    case "page-detail/dismissed":
+      if (
+        state.tabs[action.tabId]?.sessionId !== action.sessionId
+        || state.tabs[action.tabId].kind !== "file"
+      ) return state;
+      return updateTab(
+        state,
+        action.tabId,
+        (tab) => ({ ...tab, pageDetail: null }),
+      );
+    case "page-detail/started": {
+      const tab = state.tabs[action.tabId];
+      const session = state.sessions[action.sessionId];
+      if (
+        tab?.sessionId !== action.sessionId
+        || tab.kind !== "file"
+        || !session
+        || session.closeRequest !== null
+        || !pageDetailStartRouteMatches(tab.route, action)
+        || pageDetailRequestHasTarget(tab.pageDetail, action)
+      ) return state;
+      return updateTab(state, action.tabId, (current) => current.kind === "file"
+        ? {
+            ...current,
+            pageDetail: {
+              requestId: action.requestId,
+              subjectKey: action.subjectKey,
+              rowGroup: action.rowGroup,
+              column: action.column,
+              page: action.page,
+              data: null,
+              loading: true,
+              error: null,
+            },
+          }
+        : current);
+    }
+    case "page-detail/loaded": {
+      const tab = state.tabs[action.tabId];
+      if (
+        tab?.sessionId !== action.sessionId
+        || tab.kind !== "file"
+        || !pageDetailRequestMatches(tab.pageDetail, action)
+        || !pageDetailRouteMatches(tab.route, action)
+        || action.data.rowGroup !== action.rowGroup
+        || action.data.column !== action.column
+        || action.data.page !== action.page
+      ) return state;
+      return updateTab(state, action.tabId, (current) => current.kind === "file"
+        ? {
+            ...current,
+            pageDetail: {
+              ...current.pageDetail!,
+              data: action.data,
+              loading: false,
+              error: null,
+            },
+          }
+        : current);
+    }
+    case "page-detail/failed": {
+      const tab = state.tabs[action.tabId];
+      if (
+        tab?.sessionId !== action.sessionId
+        || tab.kind !== "file"
+        || !pageDetailRequestMatches(tab.pageDetail, action)
+        || !pageDetailRouteMatches(tab.route, action)
+      ) return state;
+      return updateTab(state, action.tabId, (current) => current.kind === "file"
+        ? {
+            ...current,
+            pageDetail: {
+              ...current.pageDetail!,
+              data: null,
+              loading: false,
+              error: action.error,
+            },
+          }
+        : current);
+    }
     case "run/started": {
       if (
         state.tabs[action.tabId]?.sessionId !== action.sessionId
@@ -632,7 +800,7 @@ export function inspectorWorkspaceReducer(
           errorCategory: "query",
         }),
       ), action.tabId, (tab) => tab.kind === "file"
-        ? { ...tab, route: { root: "query" }, preview: null }
+        ? { ...tab, route: { root: "query" }, preview: null, pageDetail: null }
         : tab);
     case "tab/move":
       if (state.sessions[state.tabs[action.tabId]?.sessionId]?.closeRequest) return state;
@@ -642,9 +810,14 @@ export function inspectorWorkspaceReducer(
         action.targetPaneId,
         action.targetIndex,
       );
-    case "tab/move-to-new-column":
+    case "tab/split":
       if (state.sessions[state.tabs[action.tabId]?.sessionId]?.closeRequest) return state;
-      return moveTabToNewColumn(state, action.tabId);
+      return moveTabToSplit(
+        state,
+        action.tabId,
+        action.targetPaneId,
+        action.direction,
+      );
     case "tab/close": {
       const tab = state.tabs[action.tabId];
       if (!tab) return state;
@@ -654,6 +827,15 @@ export function inspectorWorkspaceReducer(
         ? state
         : closeWorkspaceTab(state, action.tabId);
     }
+    case "pane/move":
+      return movePaneGroup(state, action.sourcePaneId, action.targetPaneId);
+    case "pane/split":
+      return splitPaneGroup(
+        state,
+        action.sourcePaneId,
+        action.targetPaneId,
+        action.direction,
+      );
     case "layout/set-split-ratio":
       return {
         ...state,
@@ -679,16 +861,22 @@ function openSession(
   const candidateRoute = action.session.route
     ?? copiedFileTab?.route
     ?? { root: "file", file: parquetRoute({ page: "overview" }) };
+  const metadata = cloneMetadata(action.session.metadata ?? emptyMetadata());
+  if (
+    action.session.overview.targetKind === "parquetFile"
+    && metadata.parquetSubjectKey === null
+  ) metadata.parquetSubjectKey = "session";
   const session: InspectionSessionState = {
     id: sessionId,
     overview: cloneOverview(action.session.overview),
-    metadata: cloneMetadata(action.session.metadata ?? emptyMetadata()),
+    metadata,
     queryDraft: action.session.queryDraft
       ?? copied?.queryDraft
       ?? latestRun?.sql
       ?? defaultQueryForOverview(action.session.overview),
     latestRun,
     pendingMetadata: null,
+    pendingOutlinePage: null,
     closeRequest: null,
     error: null,
     errorCategory: null,
@@ -705,6 +893,7 @@ function openSession(
       action.session.overview,
     ),
     preview: null,
+    pageDetail: null,
   };
   const withSession: InspectorWorkspaceState = {
     ...state,
@@ -741,10 +930,6 @@ function openSession(
     (paneId) => paneId !== originPaneId,
   );
   if (otherPaneId) return appendTabToPane(withSession, otherPaneId, page.id);
-  if (getLeafPaneIds(state.layout).length >= MAX_VISIBLE_PANES) {
-    return appendTabToPane(withSession, originPaneId, page.id);
-  }
-
   const newPaneId = `pane-${state.nextPaneOrdinal}`;
   const splitId = `split-${state.nextSplitOrdinal}`;
   return {
@@ -762,7 +947,7 @@ function openSession(
       originPaneId,
       newPaneId,
       splitId,
-      "vertical",
+      "right",
       50,
     ),
     activePaneId: newPaneId,
@@ -853,17 +1038,32 @@ function navigateWorkspaceTab(
     ...fileTab,
     route,
     preview: previousScope === nextScope ? fileTab.preview : null,
+    pageDetail: pageDetailRoutesMatch(fileTab.route, route)
+      && (
+        fileTab.pageDetail?.loading !== true
+        || inspectionRouteKey(fileTab.route) === inspectionRouteKey(route)
+      )
+      ? fileTab.pageDetail
+      : null,
   });
-  const pending = session.pendingMetadata;
-  return pending?.kind === "pages"
-      && inspectionRouteKey(pending.route) !== inspectionRouteKey(route)
-    ? updateSession(navigated, session.id, (current) => ({
-        ...current,
-        pendingMetadata: current.pendingMetadata?.kind === "pages"
-          ? null
-          : current.pendingMetadata,
-      }))
-    : navigated;
+  const cancelRoutePages = session.pendingMetadata?.kind === "pages"
+    && inspectionRouteKey(session.pendingMetadata.route) !== inspectionRouteKey(route);
+  const nextSubjectKey = session.overview.targetKind === "parquetFile"
+    ? "session"
+    : addressedParquetSubjectKey(route);
+  const changeOutlineSubject = nextSubjectKey !== null
+    && session.metadata.parquetSubjectKey !== nextSubjectKey;
+  if (!cancelRoutePages && !changeOutlineSubject) return navigated;
+  return updateSession(navigated, session.id, (current) => ({
+    ...current,
+    pendingMetadata: cancelRoutePages && current.pendingMetadata?.kind === "pages"
+      ? null
+      : current.pendingMetadata,
+    pendingOutlinePage: changeOutlineSubject ? null : current.pendingOutlinePage,
+    metadata: changeOutlineSubject
+      ? { ...current.metadata, outlinePages: {} }
+      : current.metadata,
+  }));
 }
 
 function createRunTab(
@@ -892,6 +1092,7 @@ function createRunTab(
     route,
     run,
     preview: null,
+    pageDetail: null,
   };
   const previousActivePaneId = state.activePaneId;
   const previousActiveTabId = state.panes[paneId]?.activeTabId ?? null;
@@ -935,15 +1136,18 @@ function fileTabForSession(
   ) ?? null;
 }
 
-function moveTabToNewColumn(
+function moveTabToSplit(
   state: InspectorWorkspaceState,
   tabId: string,
+  targetPaneId: PaneId,
+  direction: WorkspaceSplitDirection,
 ): InspectorWorkspaceState {
   const sourcePaneId = findTabPaneId(state, tabId);
   if (
     !sourcePaneId
-    || (state.panes[sourcePaneId]?.tabIds.length ?? 0) <= 1
-    || getLeafPaneIds(state.layout).length >= MAX_VISIBLE_PANES
+    || !state.panes[targetPaneId]
+    || (sourcePaneId === targetPaneId
+      && (state.panes[sourcePaneId]?.tabIds.length ?? 0) <= 1)
   ) return state;
   const newPaneId = `pane-${state.nextPaneOrdinal}`;
   const splitId = `split-${state.nextSplitOrdinal}`;
@@ -959,16 +1163,82 @@ function moveTabToNewColumn(
     },
     layout: splitPaneNode(
       state.layout,
-      sourcePaneId,
+      targetPaneId,
       newPaneId,
       splitId,
-      "vertical",
+      direction,
       50,
     ),
     nextPaneOrdinal: state.nextPaneOrdinal + 1,
     nextSplitOrdinal: state.nextSplitOrdinal + 1,
   };
   return moveExistingTab(splitState, tabId, newPaneId);
+}
+
+/**
+ * Merge every Tab of one Pane into another and let the emptied Pane contract
+ * out of the Split Tree. This is the group-level counterpart to moving a single
+ * Tab, so dragging a Pane's Tab strip relocates the whole group at once.
+ */
+function movePaneGroup(
+  state: InspectorWorkspaceState,
+  sourcePaneId: PaneId,
+  targetPaneId: PaneId,
+): InspectorWorkspaceState {
+  const source = state.panes[sourcePaneId];
+  const target = state.panes[targetPaneId];
+  if (!source || !target || sourcePaneId === targetPaneId) return state;
+  const moved = source.tabIds.filter((id) => !target.tabIds.includes(id));
+  if (moved.length === 0) return state;
+  return contractEmptyPanes({
+    ...state,
+    panes: {
+      ...state.panes,
+      [sourcePaneId]: { ...source, tabIds: [], activeTabId: null },
+      [targetPaneId]: {
+        ...target,
+        tabIds: [...target.tabIds, ...moved],
+        // The group keeps the Tab the user was looking at, not the last one
+        // that happened to be appended.
+        activeTabId: source.activeTabId ?? moved[moved.length - 1],
+      },
+    },
+    activePaneId: targetPaneId,
+  });
+}
+
+/** Open a Pane beside the target and land the whole source group in it. */
+function splitPaneGroup(
+  state: InspectorWorkspaceState,
+  sourcePaneId: PaneId,
+  targetPaneId: PaneId,
+  direction: WorkspaceSplitDirection,
+): InspectorWorkspaceState {
+  const source = state.panes[sourcePaneId];
+  // Splitting a Pane away from itself would just rebuild the same Pane beside
+  // an empty one, which contracts straight back.
+  if (!source || !state.panes[targetPaneId] || sourcePaneId === targetPaneId) {
+    return state;
+  }
+  const newPaneId = `pane-${state.nextPaneOrdinal}`;
+  const splitId = `split-${state.nextSplitOrdinal}`;
+  return movePaneGroup({
+    ...state,
+    panes: {
+      ...state.panes,
+      [newPaneId]: { id: newPaneId, tabIds: [], activeTabId: null },
+    },
+    layout: splitPaneNode(
+      state.layout,
+      targetPaneId,
+      newPaneId,
+      splitId,
+      direction,
+      50,
+    ),
+    nextPaneOrdinal: state.nextPaneOrdinal + 1,
+    nextSplitOrdinal: state.nextSplitOrdinal + 1,
+  }, sourcePaneId, newPaneId);
 }
 
 function moveExistingTab(
@@ -1183,17 +1453,25 @@ function cloneMetadata(
         { ...page, items: page.items.map((item) => ({ ...item })), warnings: [...page.warnings] },
       ]),
     ),
+    outlinePages: Object.fromEntries(
+      Object.entries(metadata.outlinePages ?? {}).map(([key, page]) => [
+        key,
+        { ...page, items: page.items.map((item) => ({ ...item })), warnings: [...page.warnings] },
+      ]),
+    ),
   };
 }
 
 function emptyMetadata(): InspectionSessionMetadataState {
   return {
+    parquetSubjectKey: null,
     rowGroups: [],
     rowGroupOffset: 0,
     rowGroupLimit: DEFAULT_PAGE_SIZE,
     rowGroupTotal: 0,
     columnChunks: {},
     pages: {},
+    outlinePages: {},
     manifests: null,
     manifestEntries: {},
   };
@@ -1206,7 +1484,7 @@ function pageRequestMatchesRoute(
   if (route.root !== "file") return false;
   const filePage = addressedParquetPage(route);
   return filePage !== null
-    && (filePage.page === "column-chunk" || filePage.page === "page")
+    && (filePage.page === "column-chunk" || isPhysicalPageRoute(filePage))
     && filePage.rowGroup === request.rowGroup
     && filePage.column === request.column;
 }
@@ -1252,11 +1530,14 @@ function startSessionClose(
     || sessionTabReferenceCount(state, action.sessionId) !== 1
   ) return state;
   const withoutPreview = updateTab(state, action.tabId, (current) => (
-    current.kind === "file" ? { ...current, preview: null } : current
+    current.kind === "file"
+      ? { ...current, preview: null, pageDetail: null }
+      : current
   ));
   return updateSession(withoutPreview, action.sessionId, (current) => ({
     ...current,
     pendingMetadata: null,
+    pendingOutlinePage: null,
     closeRequest: { requestId: action.requestId, tabId: action.tabId },
     error: null,
     errorCategory: null,
@@ -1279,10 +1560,12 @@ function sameMetadataTarget(
   switch (left.kind) {
     case "rowGroups":
       return right.kind === "rowGroups"
+        && left.subjectKey === right.subjectKey
         && left.offset === right.offset
         && left.limit === right.limit;
     case "columnChunks":
       return right.kind === "columnChunks"
+        && left.subjectKey === right.subjectKey
         && left.rowGroup === right.rowGroup
         && left.offset === right.offset
         && left.limit === right.limit;
@@ -1303,6 +1586,58 @@ function sameMetadataTarget(
         && left.offset === right.offset
         && left.limit === right.limit;
   }
+}
+
+function retainOutlinePageWindow(
+  current: InspectionSessionMetadataState["outlinePages"],
+  key: string,
+  page: InspectionSessionMetadataState["outlinePages"][string],
+): InspectionSessionMetadataState["outlinePages"] {
+  const entries = Object.entries(current).filter(([candidate]) => candidate !== key);
+  return Object.fromEntries([
+    ...entries,
+    [key, page] as const,
+  ].slice(-OUTLINE_PAGE_WINDOW_LIMIT));
+}
+
+function startOutlinePageRequest(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+  request: InspectionOutlinePageRequest,
+): InspectorWorkspaceState {
+  const session = state.sessions[sessionId];
+  if (
+    !session
+    || session.closeRequest !== null
+    || state.runningSessionId === sessionId
+    || outlinePageRequestHasTarget(session.pendingOutlinePage, request)
+  ) return state;
+  return updateSession(state, sessionId, (current) => ({
+    ...current,
+    pendingOutlinePage: request,
+    error: null,
+    errorCategory: null,
+  }));
+}
+
+function outlinePageRequestMatches(
+  current: InspectionOutlinePageRequest | null,
+  terminal: InspectionOutlinePageRequest,
+): boolean {
+  return current?.requestId === terminal.requestId
+    && outlinePageRequestHasTarget(current, terminal);
+}
+
+function outlinePageRequestHasTarget(
+  left: InspectionOutlinePageRequest | null,
+  right: InspectionOutlinePageRequest,
+): boolean {
+  return left !== null
+    && left.subjectKey === right.subjectKey
+    && left.rowGroup === right.rowGroup
+    && left.column === right.column
+    && left.offset === right.offset
+    && left.limit === right.limit;
 }
 
 type PreviewRequestAction = Extract<
@@ -1328,6 +1663,91 @@ function previewRequestMatches(
     && current.scopeKey === terminal.scopeKey
     && current.offset === terminal.offset
     && current.limit === terminal.limit;
+}
+
+type PageDetailRequestAction = Extract<
+  InspectorWorkspaceAction,
+  {
+    type:
+      | "page-detail/started"
+      | "page-detail/loaded"
+      | "page-detail/failed";
+  }
+>;
+
+function pageDetailRequestHasTarget(
+  current: InspectorData["pageDetail"],
+  target: PageDetailRequestAction,
+): boolean {
+  return current?.loading === true
+    && current.subjectKey === target.subjectKey
+    && current.rowGroup === target.rowGroup
+    && current.column === target.column
+    && current.page === target.page;
+}
+
+function pageDetailRequestMatches(
+  current: InspectorData["pageDetail"],
+  terminal: PageDetailRequestAction,
+): boolean {
+  return current?.requestId === terminal.requestId
+    && current.subjectKey === terminal.subjectKey
+    && current.rowGroup === terminal.rowGroup
+    && current.column === terminal.column
+    && current.page === terminal.page;
+}
+
+function pageDetailStartRouteMatches(
+  route: InspectionRoute,
+  target: Pick<
+    PageDetailRequestAction,
+    "subjectKey" | "rowGroup" | "column" | "page"
+  >,
+): boolean {
+  const page = addressedParquetPage(route);
+  return addressedParquetSubjectKey(route) === target.subjectKey
+    && page?.page === "page"
+    && page.rowGroup === target.rowGroup
+    && page.column === target.column
+    && page.parquetPage === target.page;
+}
+
+function pageDetailRouteMatches(
+  route: InspectionRoute,
+  target: Pick<
+    PageDetailRequestAction,
+    "subjectKey" | "rowGroup" | "column" | "page"
+  >,
+): boolean {
+  const page = addressedParquetPage(route);
+  return addressedParquetSubjectKey(route) === target.subjectKey
+    && page?.page === "page"
+    && page.rowGroup === target.rowGroup
+    && page.column === target.column
+    && page.parquetPage === target.page;
+}
+
+function pageDetailRoutesMatch(
+  left: InspectionRoute,
+  right: InspectionRoute,
+): boolean {
+  const leftPage = addressedParquetPage(left);
+  const rightPage = addressedParquetPage(right);
+  return addressedParquetSubjectKey(left) === addressedParquetSubjectKey(right)
+    && isPhysicalPageRoute(leftPage)
+    && isPhysicalPageRoute(rightPage)
+    && leftPage.rowGroup === rightPage.rowGroup
+    && leftPage.column === rightPage.column
+    && leftPage.parquetPage === rightPage.parquetPage;
+}
+
+function isPhysicalPageRoute(
+  page: ReturnType<typeof addressedParquetPage>,
+): page is Extract<NonNullable<typeof page>, {
+  page: "page" | "page-stored-payload";
+}> {
+  return page?.page === "page"
+    || page?.page === "page-stored-payload";
 }
 
 function nextActiveTab(

@@ -17,14 +17,14 @@ Before making a change, read:
 ## Development environment
 
 The project builds as a standalone repository. DataFusion `54.1.0` is a
-published crates.io dependency, and the application lockfile fixes the exact
-resolved dependency graph.
+published crates.io dependency, and the application `Cargo.lock` at the
+repository root fixes the exact resolved dependency graph.
 
 Required tools:
 
 - macOS and Xcode Command Line Tools;
 - Bun 1.x;
-- Rust 1.88 or newer and Cargo;
+- Rust 1.91 or newer and Cargo;
 - registry access on the first build, or a populated local dependency cache.
 
 Install the locked frontend dependencies:
@@ -84,13 +84,12 @@ bun run build
 bun run test:frontend
 ```
 
-Rust checks:
+Rust checks, run from the repository root:
 
 ```bash
-cd src-tauri
 cargo fmt --all -- --check
-cargo test --lib --locked
-cargo clippy --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
 Native smoke workflow:
@@ -139,11 +138,10 @@ GUI workflow remain a required manual smoke rather than an automated claim.
 ## Fixture changes
 
 The tracked Parquet fixture is part of the test interface. Generate a disposable
-copy with:
+copy from the repository root with:
 
 ```bash
-cd src-tauri
-cargo run --locked --example generate_demo_parquet -- \
+cargo run -p prisena-core --locked --example generate_demo_parquet -- \
   /tmp/prisena-demo.parquet
 ```
 

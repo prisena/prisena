@@ -12,6 +12,7 @@ import type {
   PlanProjectionNode,
   ParquetDataPreview,
   ParquetPage,
+  ParquetPageDetail,
   ParquetPreviewScope,
   QueryResult,
   RowGroup,
@@ -724,6 +725,158 @@ export function makeMockParquetPages(
   ];
 }
 
+export function makeMockParquetPageDetail(
+  rowGroup: number,
+  column: number,
+  pageOrdinal: number,
+): ParquetPageDetail {
+  const chunk = makeMockColumnChunks(rowGroup)[column]
+    ?? makeMockColumnChunks(rowGroup)[0];
+  const page = makeMockParquetPages(rowGroup, column)
+    .find((candidate) => candidate.ordinal === pageOrdinal);
+  if (!page) {
+    throw new Error(
+      `Mock physical Page ${pageOrdinal} does not exist in row group ${rowGroup}, column ${column}`,
+    );
+  }
+  const leaf = flattenMockSchema(schema)[column] ?? flattenMockSchema(schema)[0];
+  const maxDefinitionLevel = leaf?.field.repetition === "REQUIRED" ? 0 : 1;
+  const maxRepetitionLevel = leaf?.field.repetition === "REPEATED" ? 1 : 0;
+  const valueEncoding = page.encoding;
+  const prefixBytes = Math.min(page.compressedBytes, 32);
+  const onDiskPrefixHex = mockHexPrefix(prefixBytes, page.ordinal * 17 + column);
+  const decodedTotal = page.numValues ?? 0;
+  const retained = Math.min(decodedTotal, 64);
+  const levelBytes = maxDefinitionLevel + maxRepetitionLevel > 0
+    ? Math.min(page.uncompressedBytes, Math.max(1, Math.ceil(retained / 4)))
+    : 0;
+  const sections: ParquetPageDetail["layout"]["sections"] = page.kind === "dictionary"
+    ? [{
+        kind: "dictionaryValues",
+        encoding: valueEncoding,
+        decompressedOffset: 0,
+        byteLength: page.uncompressedBytes,
+        encodedPrefixHex: mockHexPrefix(
+          Math.min(page.uncompressedBytes, 32),
+          page.ordinal + 31,
+        ),
+        sampledBytes: Math.min(page.uncompressedBytes, 32),
+        sampleTruncated: page.uncompressedBytes > 32,
+      }]
+    : [
+        ...(maxRepetitionLevel > 0
+          ? [{
+              kind: "repetitionLevels" as const,
+              encoding: "RLE",
+              decompressedOffset: 0,
+              byteLength: Math.floor(levelBytes / 2),
+              encodedPrefixHex: mockHexPrefix(Math.min(Math.floor(levelBytes / 2), 32), 41),
+              sampledBytes: Math.min(Math.floor(levelBytes / 2), 32),
+              sampleTruncated: Math.floor(levelBytes / 2) > 32,
+            }]
+          : []),
+        ...(maxDefinitionLevel > 0
+          ? [{
+              kind: "definitionLevels" as const,
+              encoding: "RLE",
+              decompressedOffset: maxRepetitionLevel > 0 ? Math.floor(levelBytes / 2) : 0,
+              byteLength: maxRepetitionLevel > 0 ? levelBytes - Math.floor(levelBytes / 2) : levelBytes,
+              encodedPrefixHex: mockHexPrefix(Math.min(levelBytes, 32), 53),
+              sampledBytes: Math.min(levelBytes, 32),
+              sampleTruncated: levelBytes > 32,
+            }]
+          : []),
+        {
+          kind: "encodedValues",
+          encoding: valueEncoding,
+          decompressedOffset: levelBytes,
+          byteLength: Math.max(0, page.uncompressedBytes - levelBytes),
+          encodedPrefixHex: mockHexPrefix(
+            Math.min(Math.max(0, page.uncompressedBytes - levelBytes), 32),
+            page.ordinal * 13 + 67,
+          ),
+          sampledBytes: Math.min(Math.max(0, page.uncompressedBytes - levelBytes), 32),
+          sampleTruncated: Math.max(0, page.uncompressedBytes - levelBytes) > 32,
+        },
+      ];
+  let nextPhysicalValueOrdinal = 0;
+
+  return {
+    evidenceOrigin: "browserMock",
+    rowGroup,
+    column,
+    page: pageOrdinal,
+    columnPath: chunk.path,
+    physicalType: chunk.physicalType,
+    maxDefinitionLevel,
+    maxRepetitionLevel,
+    header: {
+      kind: page.kind,
+      fileOffset: page.offset,
+      headerBytes: page.headerBytes,
+      compressedBytes: page.compressedBytes,
+      uncompressedBytes: page.uncompressedBytes,
+      valueEncoding,
+      definitionLevelEncoding: maxDefinitionLevel > 0 ? "RLE" : undefined,
+      repetitionLevelEncoding: maxRepetitionLevel > 0 ? "RLE" : undefined,
+      numValues: page.numValues,
+      numRows: page.numRows,
+      numNulls: page.numNulls,
+      dictionarySorted: page.kind === "dictionary" ? false : undefined,
+      v2ValuesCompressed: page.kind === "dataPageV2" ? true : undefined,
+    },
+    storage: {
+      codec: chunk.codec,
+      compressionApplied: page.compressedBytes < page.uncompressedBytes,
+      compressionRatio: page.compressedBytes > 0
+        ? page.uncompressedBytes / page.compressedBytes
+        : undefined,
+      onDiskPrefixHex,
+      sampledBytes: prefixBytes,
+      sampleTruncated: prefixBytes < page.compressedBytes,
+    },
+    layout: { sections },
+    decodedEntries: page.kind === "index" || page.kind === "unknown"
+      ? {
+          status: "unavailable",
+          code: "unsupportedPageKind",
+          message: "The Browser mock does not decode this physical Page kind.",
+        }
+      : {
+          status: "available",
+          total: decodedTotal,
+          items: Array.from({ length: retained }, (_, position) => {
+            const physicalValuePresent = maxDefinitionLevel === 0 || position % 9 !== 0;
+            const physicalValueOrdinal = physicalValuePresent
+              ? nextPhysicalValueOrdinal++
+              : undefined;
+            return {
+              position,
+              repetitionLevel: maxRepetitionLevel > 0 ? position % 2 : undefined,
+              definitionLevel: maxDefinitionLevel > 0
+                ? (position % 9 === 0 ? 0 : maxDefinitionLevel)
+                : undefined,
+              physicalValueOrdinal,
+              physicalValuePresent,
+              decodedPhysicalValue: physicalValuePresent
+                ? String(mockPreviewValue(chunk.path, position))
+                : undefined,
+              displayTruncated: false,
+            };
+          }),
+          truncated: retained < decodedTotal,
+          byteLimited: false,
+        },
+    warnings: ["Browser Page Detail is illustrative and is not native Parquet evidence."],
+  };
+}
+
+function mockHexPrefix(bytes: number, seed: number): string {
+  return Array.from({ length: bytes }, (_, index) => (
+    (seed + index * 29) & 0xff
+  ).toString(16).padStart(2, "0")).join("");
+}
+
 export function makeMockParquetPreview(
   scope: ParquetPreviewScope,
   offset: number,
@@ -786,6 +939,8 @@ export function makeMockParquetPreview(
   const rowGroupOrdinals = scope.kind === "file" || scope.kind === "schemaField"
     ? mockPreviewRowGroupOrdinals(start, rows.length, overview.rowGroupCount)
     : Array.from({ length: rows.length }, () => scope.rowGroup);
+  const pageOrdinals = mockPreviewPageOrdinals(scope, start, rows.length);
+  const pageRowOffsets = mockPreviewPageRowOffsets(scope, start, rows.length);
   const semantics = scope.kind === "columnChunk"
     ? "columnValues" as const
     : scope.kind === "page"
@@ -801,6 +956,8 @@ export function makeMockParquetPreview(
     columns,
     rows,
     rowGroupOrdinals,
+    pageOrdinals,
+    pageRowOffsets,
     capturedLeafColumns: selectedLeaves.length,
     totalLeafColumns: scope.kind === "file" || scope.kind === "rowGroup"
       ? allLeaves.length
@@ -809,6 +966,59 @@ export function makeMockParquetPreview(
     rowRangeSource: page?.rowRangeSource,
     warnings: ["Browser preview uses illustrative values, not a local Parquet read."],
   };
+}
+
+function mockPreviewPageRowOffsets(
+  scope: ParquetPreviewScope,
+  start: number,
+  count: number,
+): Array<number | null> {
+  if (scope.kind === "page") {
+    return Array.from({ length: count }, (_, relative) => start + relative);
+  }
+  if (scope.kind !== "columnChunk") {
+    return Array.from({ length: count }, () => null);
+  }
+  const pages = makeMockParquetPages(scope.rowGroup, scope.column);
+  return Array.from({ length: count }, (_, relative) => {
+    const rowIndex = start + relative;
+    const matching = pages.filter((page) => (
+      page.previewAvailable
+      && page.firstRowIndex !== undefined
+      && page.rowCount !== undefined
+      && page.firstRowIndex <= rowIndex
+      && rowIndex < page.firstRowIndex + page.rowCount
+    ));
+    return matching.length === 1 && matching[0]?.firstRowIndex !== undefined
+      ? rowIndex - matching[0].firstRowIndex
+      : null;
+  });
+}
+
+function mockPreviewPageOrdinals(
+  scope: ParquetPreviewScope,
+  start: number,
+  count: number,
+): Array<number | null> {
+  if (scope.kind === "page") {
+    return Array.from({ length: count }, () => scope.page);
+  }
+  if (scope.kind !== "columnChunk") {
+    return Array.from({ length: count }, () => null);
+  }
+
+  const pages = makeMockParquetPages(scope.rowGroup, scope.column);
+  return Array.from({ length: count }, (_, relative) => {
+    const rowIndex = start + relative;
+    const matching = pages.filter((page) => (
+      page.previewAvailable
+      && page.firstRowIndex !== undefined
+      && page.rowCount !== undefined
+      && page.firstRowIndex <= rowIndex
+      && rowIndex < page.firstRowIndex + page.rowCount
+    ));
+    return matching.length === 1 ? matching[0]?.ordinal ?? null : null;
+  });
 }
 
 function mockPreviewRowGroupOrdinals(

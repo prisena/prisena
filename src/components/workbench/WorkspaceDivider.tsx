@@ -42,8 +42,8 @@ export function WorkspaceDivider({
       role="separator"
       aria-label={t("workspace.resizePanes")}
       aria-orientation={orientation === "vertical" ? "vertical" : "horizontal"}
-      aria-valuemin={30}
-      aria-valuemax={70}
+      aria-valuemin={10}
+      aria-valuemax={90}
       aria-valuenow={ratio}
       tabIndex={0}
       onPointerDown={onPointerDown}

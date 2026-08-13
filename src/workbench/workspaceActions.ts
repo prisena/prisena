@@ -6,12 +6,14 @@ import type {
   PaimonManifestPage,
   PaneId,
   ParquetDataPreview,
+  ParquetPageDetail,
   ParquetPreviewScope,
   ParquetPagePage,
   QueryResult,
   RowGroup,
   WorkspaceEntryPage,
   WorkspaceRoot,
+  WorkspaceSplitDirection,
 } from "../types";
 import type { InspectionSessionSeed, SessionOpenPlacement } from "./workspaceState";
 
@@ -111,6 +113,7 @@ export type InspectorWorkspaceAction =
       type: "metadata/row-groups-started";
       sessionId: string;
       requestId: string;
+      subjectKey: string;
       offset: number;
       limit: number;
     }
@@ -163,12 +166,14 @@ export type InspectorWorkspaceAction =
       type: "metadata/row-groups-loaded";
       sessionId: string;
       requestId: string;
+      subjectKey: string;
       page: { items: RowGroup[]; offset: number; limit: number; total: number };
     }
   | {
       type: "metadata/row-groups-failed";
       sessionId: string;
       requestId: string;
+      subjectKey: string;
       offset: number;
       limit: number;
       error: string;
@@ -177,6 +182,7 @@ export type InspectorWorkspaceAction =
       type: "metadata/column-chunks-started";
       sessionId: string;
       requestId: string;
+      subjectKey: string;
       rowGroup: number;
       offset: number;
       limit: number;
@@ -185,6 +191,7 @@ export type InspectorWorkspaceAction =
       type: "metadata/column-chunks-loaded";
       sessionId: string;
       requestId: string;
+      subjectKey: string;
       rowGroup: number;
       page: ColumnChunkPage;
     }
@@ -192,6 +199,7 @@ export type InspectorWorkspaceAction =
       type: "metadata/column-chunks-failed";
       sessionId: string;
       requestId: string;
+      subjectKey: string;
       rowGroup: number;
       offset: number;
       limit: number;
@@ -219,6 +227,34 @@ export type InspectorWorkspaceAction =
       sessionId: string;
       requestId: string;
       route: InspectionRoute;
+      rowGroup: number;
+      column: number;
+      offset: number;
+      limit: number;
+      error: string;
+    }
+  | {
+      type: "metadata/outline-pages-started";
+      sessionId: string;
+      requestId: string;
+      subjectKey: string;
+      rowGroup: number;
+      column: number;
+      offset: number;
+      limit: number;
+    }
+  | {
+      type: "metadata/outline-pages-loaded";
+      sessionId: string;
+      requestId: string;
+      subjectKey: string;
+      page: ParquetPagePage;
+    }
+  | {
+      type: "metadata/outline-pages-failed";
+      sessionId: string;
+      requestId: string;
+      subjectKey: string;
       rowGroup: number;
       column: number;
       offset: number;
@@ -258,6 +294,39 @@ export type InspectorWorkspaceAction =
       error: string;
     }
   | { type: "preview/dismissed"; sessionId: string; tabId: string }
+  | { type: "page-detail/dismissed"; sessionId: string; tabId: string }
+  | {
+      type: "page-detail/started";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      subjectKey: string;
+      rowGroup: number;
+      column: number;
+      page: number;
+    }
+  | {
+      type: "page-detail/loaded";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      subjectKey: string;
+      rowGroup: number;
+      column: number;
+      page: number;
+      data: ParquetPageDetail;
+    }
+  | {
+      type: "page-detail/failed";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      subjectKey: string;
+      rowGroup: number;
+      column: number;
+      page: number;
+      error: string;
+    }
   | { type: "run/started"; sessionId: string; tabId: string }
   | {
       type: "run/succeeded";
@@ -272,6 +341,22 @@ export type InspectorWorkspaceAction =
       targetPaneId: PaneId;
       targetIndex?: number;
     }
-  | { type: "tab/move-to-new-column"; tabId: string }
+  | {
+      type: "tab/split";
+      tabId: string;
+      targetPaneId: PaneId;
+      direction: WorkspaceSplitDirection;
+    }
   | { type: "tab/close"; tabId: string }
+  | {
+      type: "pane/move";
+      sourcePaneId: PaneId;
+      targetPaneId: PaneId;
+    }
+  | {
+      type: "pane/split";
+      sourcePaneId: PaneId;
+      targetPaneId: PaneId;
+      direction: WorkspaceSplitDirection;
+    }
   | { type: "layout/set-split-ratio"; splitId: string; ratio: number };

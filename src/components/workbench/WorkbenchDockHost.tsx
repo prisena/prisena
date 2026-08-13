@@ -1,0 +1,1169 @@
+import {
+  Fragment,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
+import { useI18n, type MessageKey } from "../../i18n";
+import {
+  WORKBENCH_EDITOR_RESTORE_HEIGHT,
+  workbenchRegionSizeBounds,
+  type WorkbenchLayoutProjection,
+  type WorkbenchLayoutState,
+  type WorkbenchLayoutTransition,
+  type WorkbenchPanelPosition,
+  type WorkbenchRegionId,
+  type WorkbenchSizeBounds,
+  type WorkbenchViewId,
+} from "../../workbenchLayout";
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from "../overlays/DropdownMenu";
+import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
+
+interface WorkbenchDockHostProps {
+  state: WorkbenchLayoutState;
+  projection: WorkbenchLayoutProjection;
+  activity: ReactNode;
+  editor: ReactNode;
+  renderView(view: WorkbenchViewId): ReactNode;
+  renderPanelLeadingAccessory?(view: WorkbenchViewId): ReactNode;
+  renderStackedViewActions?(view: WorkbenchViewId): ReactNode;
+  renderViewActions?(view: WorkbenchViewId): ReactNode;
+  onTransition(transition: WorkbenchLayoutTransition): void;
+}
+
+interface ToolViewDropPlacement {
+  readonly region: WorkbenchRegionId;
+  readonly index: number;
+}
+
+const REGION_ORDER = [
+  "primarySidebar",
+  "secondarySidebar",
+  "bottomPanel",
+] as const satisfies readonly WorkbenchRegionId[];
+
+const PANEL_POSITIONS = [
+  "left",
+  "bottom",
+  "right",
+] as const satisfies readonly WorkbenchPanelPosition[];
+
+const PANEL_POSITION_LABEL: Record<WorkbenchPanelPosition, MessageKey> = {
+  left: "shell.movePanelLeft",
+  bottom: "shell.movePanelBottom",
+  right: "shell.movePanelRight",
+};
+
+const VIEW_META: Record<WorkbenchViewId, {
+  title: MessageKey;
+  hint: MessageKey;
+  icon: WorkbenchIconName;
+}> = {
+  workspaceExplorer: {
+    title: "shell.workspaceExplorerView",
+    hint: "shell.workspaceExplorerHint",
+    icon: "explorer",
+  },
+  activeTabOutline: {
+    title: "shell.activeTabOutlineView",
+    hint: "shell.activeTabOutlineHint",
+    icon: "outline",
+  },
+  evidence: {
+    title: "shell.evidenceView",
+    hint: "shell.evidenceHint",
+    icon: "evidence",
+  },
+  preview: {
+    title: "shell.previewView",
+    hint: "shell.previewHint",
+    icon: "results",
+  },
+  physicalEntries: {
+    title: "shell.physicalEntriesView",
+    hint: "shell.physicalEntriesHint",
+    icon: "introspect",
+  },
+  runResult: {
+    title: "shell.runResultView",
+    hint: "shell.runResultHint",
+    icon: "results",
+  },
+};
+
+const REGION_META: Record<WorkbenchRegionId, {
+  label: MessageKey;
+  resize: MessageKey;
+}> = {
+  primarySidebar: {
+    label: "shell.primarySidebar",
+    resize: "shell.resizePrimarySidebar",
+  },
+  secondarySidebar: {
+    label: "shell.secondarySidebar",
+    resize: "shell.resizeSecondarySidebar",
+  },
+  bottomPanel: {
+    label: "shell.bottomPanel",
+    resize: "shell.resizeBottomPanel",
+  },
+};
+
+/**
+ * Concrete React adapter over the pure Workbench Layout Module. It owns only
+ * pointer/keyboard mechanics and DOM geometry; Workspace Tabs and native
+ * actions remain outside this seam in the Editor and Tool View renderers.
+ */
+export function WorkbenchDockHost({
+  state,
+  projection,
+  activity,
+  editor,
+  renderView,
+  renderPanelLeadingAccessory,
+  renderStackedViewActions,
+  renderViewActions,
+  onTransition,
+}: WorkbenchDockHostProps) {
+  const [draggedView, setDraggedView] = useState<WorkbenchViewId | null>(null);
+  const [dropPlacement, setDropPlacement] = useState<ToolViewDropPlacement | null>(null);
+  const [panelDragTarget, setPanelDragTarget] = useState<WorkbenchPanelPosition | null>(null);
+  const primary = projection.regions.primarySidebar;
+  const secondary = projection.regions.secondarySidebar;
+  const panel = projection.regions.bottomPanel;
+  const position = projection.panelPosition;
+  const panelIsColumn = position !== "bottom";
+  const panelSize = panel.visible ? `${panel.effectiveSize}px` : "0px";
+  const panelTrack = panel.visible && !projection.panelMaximized ? "6px" : "0px";
+  const panelStateBounds = workbenchRegionSizeBounds(state, "bottomPanel");
+  const panelResizeBounds = Number.isFinite(panelStateBounds.maximum)
+    ? panelStateBounds
+    : {
+        minimum: panelStateBounds.minimum,
+        // An unbounded remembered height still needs a finite DOM/ARIA edge.
+        // Projection's current Panel + Editor tracks already exclude Shell
+        // chrome and the sash. Keep only the named Editor restore strip and
+        // otherwise let this concrete viewport provide the upper edge.
+        maximum: Math.max(
+          panelStateBounds.minimum,
+          panel.effectiveSize
+            + projection.editor.height
+            - WORKBENCH_EDITOR_RESTORE_HEIGHT,
+        ),
+      };
+  const dispatchTransition = (transition: WorkbenchLayoutTransition) => {
+    if (transition.type === "view.reorder") {
+      onTransition({
+        ...transition,
+        toIndex: projectedInsertionIndexToStateIndex(
+          state,
+          projection,
+          transition.view,
+          findAssignedRegion(state, transition.view),
+          transition.toIndex,
+        ),
+      });
+      return;
+    }
+    if (transition.type === "view.move" && transition.toIndex !== undefined) {
+      onTransition({
+        ...transition,
+        toIndex: projectedInsertionIndexToStateIndex(
+          state,
+          projection,
+          transition.view,
+          transition.toRegion,
+          transition.toIndex,
+        ),
+      });
+      return;
+    }
+    onTransition(transition);
+  };
+
+  const panelRegion = panel.visible && (
+    <DockRegion
+      region="bottomPanel"
+      projection={projection}
+      dropIndex={dropPlacement?.region === "bottomPanel" ? dropPlacement.index : null}
+      renderView={renderView}
+      renderPanelLeadingAccessory={renderPanelLeadingAccessory}
+      renderStackedViewActions={renderStackedViewActions}
+      renderViewActions={renderViewActions}
+      onTransition={dispatchTransition}
+      onBeginPanelDrag={(event) => beginPanelPositionDrag(
+        event,
+        position,
+        setPanelDragTarget,
+        (next) => dispatchTransition({ type: "panel.move", position: next }),
+      )}
+      onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
+        event,
+        view,
+        setDraggedView,
+        setDropPlacement,
+        (destination) => dispatchTransition({
+          type: "view.move",
+          view,
+          toRegion: destination.region,
+          toIndex: destination.index,
+        }),
+        allowInteractiveTarget,
+      )}
+    />
+  );
+  const panelSash = panel.visible && !projection.panelMaximized && (
+    <DockResizeHandle
+      region="bottomPanel"
+      panelPosition={position}
+      bounds={panelResizeBounds}
+      value={panel.effectiveSize}
+      onTransition={onTransition}
+    />
+  );
+
+  return (
+    <main
+      className={`workspace-shell is-panel-${position} is-panel-align-${projection.panelAlignment} ${projection.panelMaximized ? "is-panel-maximized" : ""} ${draggedView ? "is-dragging-tool-view" : ""} ${panelDragTarget ? "is-moving-panel" : ""}`}
+      style={{
+        "--dock-primary-size": `${primary.visible ? primary.effectiveSize : 0}px`,
+        "--dock-primary-track": primary.visible ? "6px" : "0px",
+        "--dock-secondary-size": `${secondary.visible ? secondary.effectiveSize : 0}px`,
+        "--dock-secondary-track": secondary.visible ? "6px" : "0px",
+        // The Panel occupies a Shell column or a Shell row, never both.
+        "--dock-panel-size": panelIsColumn ? panelSize : "0px",
+        "--dock-panel-track": panelIsColumn ? panelTrack : "0px",
+        "--dock-stack-panel-size": panelIsColumn ? "0px" : panelSize,
+        "--dock-stack-panel-track": panelIsColumn ? "0px" : panelTrack,
+      } as React.CSSProperties}
+    >
+      {activity}
+      {primary.visible && (
+        <DockRegion
+          region="primarySidebar"
+          projection={projection}
+          dropIndex={dropPlacement?.region === "primarySidebar" ? dropPlacement.index : null}
+          renderView={renderView}
+          renderPanelLeadingAccessory={renderPanelLeadingAccessory}
+          renderStackedViewActions={renderStackedViewActions}
+          renderViewActions={renderViewActions}
+          onTransition={dispatchTransition}
+          onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
+            event,
+            view,
+            setDraggedView,
+            setDropPlacement,
+            (destination) => dispatchTransition({
+              type: "view.move",
+              view,
+              toRegion: destination.region,
+              toIndex: destination.index,
+            }),
+            allowInteractiveTarget,
+          )}
+        />
+      )}
+      {primary.visible && (
+        <DockResizeHandle
+          region="primarySidebar"
+          panelPosition={position}
+          bounds={workbenchRegionSizeBounds(state, "primarySidebar")}
+          value={primary.effectiveSize}
+          onTransition={dispatchTransition}
+        />
+      )}
+      {panelIsColumn && position === "left" && panelRegion}
+      {panelIsColumn && position === "left" && panelSash}
+      <div className="workspace-center-stack">
+        <div className="workspace-editor-host">{editor}</div>
+      </div>
+      {!panelIsColumn && panelSash}
+      {!panelIsColumn && panelRegion}
+      {panelIsColumn && position === "right" && panelSash}
+      {panelIsColumn && position === "right" && panelRegion}
+      {secondary.visible && (
+        <DockResizeHandle
+          region="secondarySidebar"
+          panelPosition={position}
+          bounds={workbenchRegionSizeBounds(state, "secondarySidebar")}
+          value={secondary.effectiveSize}
+          onTransition={dispatchTransition}
+        />
+      )}
+      {secondary.visible && (
+        <DockRegion
+          region="secondarySidebar"
+          projection={projection}
+          dropIndex={dropPlacement?.region === "secondarySidebar" ? dropPlacement.index : null}
+          renderView={renderView}
+          renderPanelLeadingAccessory={renderPanelLeadingAccessory}
+          renderStackedViewActions={renderStackedViewActions}
+          renderViewActions={renderViewActions}
+          onTransition={dispatchTransition}
+          onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
+            event,
+            view,
+            setDraggedView,
+            setDropPlacement,
+            (destination) => dispatchTransition({
+              type: "view.move",
+              view,
+              toRegion: destination.region,
+              toIndex: destination.index,
+            }),
+            allowInteractiveTarget,
+          )}
+        />
+      )}
+      {draggedView && REGION_ORDER.map((region) => (
+        projection.regions[region].visible ? null : (
+          <div
+            key={region}
+            className={`workbench-dock-hidden-target is-${region} ${
+              dropPlacement?.region === region ? "is-drop-target" : ""
+            }`}
+            data-workbench-tool-region={region}
+            aria-hidden="true"
+          >
+            <WorkbenchIcon name={regionIcon(region)} />
+          </div>
+        )
+      ))}
+      {panelDragTarget && PANEL_POSITIONS.map((candidate) => (
+        <div
+          key={candidate}
+          className={`workbench-panel-drop-target is-${candidate} ${
+            panelDragTarget === candidate ? "is-drop-target" : ""
+          }`}
+          aria-hidden="true"
+        />
+      ))}
+    </main>
+  );
+}
+
+function findAssignedRegion(
+  state: WorkbenchLayoutState,
+  view: WorkbenchViewId,
+): WorkbenchRegionId {
+  const region = REGION_ORDER.find((candidate) => (
+    state.regions[candidate].views.includes(view)
+  ));
+  if (region === undefined) {
+    throw new Error(`Workbench View ${view} is not assigned to a Region.`);
+  }
+  return region;
+}
+
+/**
+ * Dock insertion geometry only sees contextually available View frames. Map
+ * that visible slot back into the complete layout order before dispatching a
+ * transition, so unavailable Views retain their placement for the context in
+ * which they become available again.
+ */
+export function projectedInsertionIndexToStateIndex(
+  state: WorkbenchLayoutState,
+  projection: WorkbenchLayoutProjection,
+  draggedView: WorkbenchViewId,
+  region: WorkbenchRegionId,
+  projectedIndex: number,
+): number {
+  const stateViews = state.regions[region].views.filter(
+    (view) => view !== draggedView,
+  );
+  const projectedViews = projection.regions[region].views
+    .filter(({ id, collapsed }) => (
+      id !== draggedView && (region !== "bottomPanel" || !collapsed)
+    ))
+    .map(({ id }) => id);
+
+  if (
+    !Number.isInteger(projectedIndex)
+    || projectedIndex < 0
+    || projectedIndex > projectedViews.length
+  ) {
+    // Keep malformed UI input malformed so the pure transition layer rejects
+    // it instead of accidentally turning it into a valid placement.
+    return projectedIndex < 0 ? projectedIndex : stateViews.length + 1;
+  }
+  if (projectedIndex < projectedViews.length) {
+    return stateViews.indexOf(projectedViews[projectedIndex]);
+  }
+  if (projectedViews.length === 0) return stateViews.length;
+  return stateViews.indexOf(projectedViews[projectedViews.length - 1]) + 1;
+}
+
+function DockRegion({
+  region,
+  projection,
+  dropIndex,
+  renderView,
+  renderPanelLeadingAccessory,
+  renderStackedViewActions,
+  renderViewActions,
+  onTransition,
+  onBeginDrag,
+  onBeginPanelDrag,
+}: {
+  region: WorkbenchRegionId;
+  projection: WorkbenchLayoutProjection;
+  dropIndex: number | null;
+  renderView(view: WorkbenchViewId): ReactNode;
+  renderPanelLeadingAccessory?(view: WorkbenchViewId): ReactNode;
+  renderStackedViewActions?(view: WorkbenchViewId): ReactNode;
+  renderViewActions?(view: WorkbenchViewId): ReactNode;
+  onTransition(transition: WorkbenchLayoutTransition): void;
+  onBeginDrag(
+    view: WorkbenchViewId,
+    event: ReactPointerEvent<HTMLElement>,
+    allowInteractiveTarget?: boolean,
+  ): void;
+  onBeginPanelDrag?(event: ReactPointerEvent<HTMLElement>): void;
+}) {
+  const { t } = useI18n();
+  const projected = projection.regions[region];
+  const tabbed = region === "bottomPanel";
+  const visibleViews = tabbed
+    ? projected.views
+        .filter(({ collapsed }) => !collapsed)
+        .map(({ id }) => id)
+    : projected.views.map(({ id }) => id);
+  const activeView = projected.activeViewId;
+  const panelLeadingAccessory = tabbed && activeView
+    ? renderPanelLeadingAccessory?.(activeView)
+    : null;
+
+  return (
+    <section
+      className={`workbench-dock-region is-${region} ${tabbed ? "is-tabbed" : "is-stacked"} ${dropIndex !== null ? "is-drop-target" : ""}`}
+      aria-label={t(REGION_META[region].label)}
+      data-workbench-tool-region={region}
+    >
+      {tabbed && visibleViews.length > 0 && (
+        <div
+          className="workbench-dock-tabs"
+          title={t("shell.movePanel")}
+          onPointerDown={onBeginPanelDrag}
+        >
+          {panelLeadingAccessory && (
+            <div className="workbench-dock-tabs__leading" role="presentation">
+              {panelLeadingAccessory}
+            </div>
+          )}
+          <div
+            className="workbench-dock-tabs__tablist"
+            role="tablist"
+            aria-label={`${t(REGION_META[region].label)} · ${t("shell.toolViews")}`}
+          >
+            {visibleViews.map((view, index) => (
+              <Fragment key={view}>
+              {dropIndex === index && (
+                <span className="workbench-dock-drop-position" aria-hidden="true" />
+              )}
+              <button
+                id={dockTabId(region, view)}
+                type="button"
+                role="tab"
+                aria-selected={activeView === view}
+                aria-controls={dockPanelId(region, view)}
+                tabIndex={activeView === view ? 0 : -1}
+                className={activeView === view ? "is-active" : ""}
+                data-workbench-dock-tab-view={view}
+                title={t("shell.moveView", { view: t(VIEW_META[view].title) })}
+                onPointerDown={(event) => onBeginDrag(view, event, true)}
+                onClick={() => onTransition({ type: "view.reveal", view })}
+                onKeyDown={(event) => {
+                  const last = visibleViews.length - 1;
+                  const next = event.key === "Home"
+                    ? 0
+                    : event.key === "End"
+                      ? last
+                      : event.key === "ArrowLeft"
+                        ? Math.max(0, index - 1)
+                        : event.key === "ArrowRight"
+                          ? Math.min(last, index + 1)
+                          : null;
+                  if (next === null || next === index) return;
+                  event.preventDefault();
+                  const nextView = visibleViews[next];
+                  onTransition({ type: "view.reveal", view: nextView });
+                  window.requestAnimationFrame(() => {
+                    document.getElementById(dockTabId(region, nextView))?.focus();
+                  });
+                }}
+              >
+                <WorkbenchIcon name={VIEW_META[view].icon} />
+                <span>{t(VIEW_META[view].title)}</span>
+              </button>
+              </Fragment>
+            ))}
+            {dropIndex === visibleViews.length && (
+              <span className="workbench-dock-drop-position" aria-hidden="true" />
+            )}
+          </div>
+          <div className="workbench-dock-tabs__actions" role="presentation">
+            {activeView && renderViewActions?.(activeView)}
+            {activeView && (
+              <ViewMoveMenu
+                view={activeView}
+                region={region}
+                orderIndex={visibleViews.indexOf(activeView)}
+                orderLength={visibleViews.length}
+                onTransition={onTransition}
+                triggerIcon="move"
+              />
+            )}
+            <DropdownMenu
+              label={t("shell.movePanel")}
+              contentClassName="workbench-tool-view-menu"
+              trigger={(
+                <button
+                  type="button"
+                  aria-label={t("shell.movePanel")}
+                  title={t("shell.movePanel")}
+                >
+                  <WorkbenchIcon name="more" />
+                </button>
+              )}
+            >
+              <DropdownMenuLabel>{t("shell.movePanel")}</DropdownMenuLabel>
+              {PANEL_POSITIONS.map((candidate) => (
+                <DropdownMenuItem
+                  key={candidate}
+                  disabled={candidate === projection.panelPosition}
+                  onSelect={() => onTransition({
+                    type: "panel.move",
+                    position: candidate,
+                  })}
+                >
+                  <WorkbenchIcon name={candidate === "bottom" ? "bottomPanel" : candidate === "left" ? "primarySidebar" : "secondarySidebar"} />
+                  <span>{t(PANEL_POSITION_LABEL[candidate])}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenu>
+            <button
+              type="button"
+              aria-label={t(projection.panelMaximized
+                ? "shell.restorePanel"
+                : "shell.maximizePanel")}
+              aria-pressed={projection.panelMaximized}
+              title={t(projection.panelMaximized
+                ? "shell.restorePanel"
+                : "shell.maximizePanel")}
+              disabled={!projection.panelCanMaximize}
+              onClick={() => onTransition({ type: "panel.toggleMaximized" })}
+            >
+              <WorkbenchIcon name={projection.panelMaximized ? "restore" : "maximize"} />
+            </button>
+            <button
+              type="button"
+              aria-label={t("shell.closePanel")}
+              title={t("shell.closePanel")}
+              onClick={() => onTransition({
+                type: "region.toggle",
+                region: "bottomPanel",
+              })}
+            >
+              <WorkbenchIcon name="close" />
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="workbench-dock-region__body">
+        {visibleViews.length === 0 ? (
+          <div
+            className="workbench-dock-empty-region"
+            data-workbench-empty-region={region}
+            role="note"
+            tabIndex={0}
+            aria-label={`${t(REGION_META[region].label)}. ${t("shell.emptyRegion")}`}
+          >
+            <WorkbenchIcon name={regionIcon(region)} />
+            <span>{t("shell.emptyRegion")}</span>
+          </div>
+        ) : (
+          projected.views
+            .filter(({ collapsed }) => !tabbed || !collapsed)
+            .map(({ id: view, collapsed }, index, views) => (
+              <DockViewFrame
+                key={view}
+                view={view}
+                region={region}
+                orderIndex={index}
+                orderLength={views.length}
+                collapsed={!tabbed && collapsed}
+                hidden={tabbed && activeView !== view}
+                actions={tabbed
+                  ? renderViewActions?.(view)
+                  : (
+                      <>
+                        {renderStackedViewActions?.(view)}
+                        {renderViewActions?.(view)}
+                      </>
+                    )}
+                onTransition={onTransition}
+                onBeginDrag={onBeginDrag}
+              >
+                {renderView(view)}
+              </DockViewFrame>
+            ))
+        )}
+      </div>
+    </section>
+  );
+}
+
+function DockViewFrame({
+  view,
+  region,
+  orderIndex,
+  orderLength,
+  collapsed,
+  hidden,
+  actions,
+  children,
+  onTransition,
+  onBeginDrag,
+}: {
+  view: WorkbenchViewId;
+  region: WorkbenchRegionId;
+  orderIndex: number;
+  orderLength: number;
+  collapsed: boolean;
+  hidden: boolean;
+  actions?: ReactNode;
+  children: ReactNode;
+  onTransition(transition: WorkbenchLayoutTransition): void;
+  onBeginDrag(view: WorkbenchViewId, event: ReactPointerEvent<HTMLElement>): void;
+}) {
+  const { t } = useI18n();
+  const meta = VIEW_META[view];
+  const bodyId = `workbench-tool-view-${view}`;
+  if (region === "bottomPanel") {
+    return (
+      <article
+        className={`workbench-tool-view is-${view} is-panel-view`}
+        hidden={hidden}
+        id={dockPanelId(region, view)}
+        role="tabpanel"
+        aria-labelledby={dockTabId(region, view)}
+        data-workbench-tool-view={view}
+      >
+        <div id={bodyId} className="workbench-tool-view__body">
+          {children}
+        </div>
+      </article>
+    );
+  }
+  return (
+    <article
+      className={`workbench-tool-view is-${view} ${collapsed ? "is-collapsed" : ""}`}
+      hidden={hidden}
+      data-workbench-tool-view={view}
+    >
+      <header
+        title={t("shell.moveView", { view: t(meta.title) })}
+        onPointerDown={(event) => onBeginDrag(view, event)}
+      >
+        <button
+          type="button"
+          className="workbench-tool-view__collapse"
+          aria-controls={bodyId}
+          aria-expanded={!collapsed}
+          aria-label={t(collapsed ? "shell.expandView" : "shell.collapseView", {
+            view: t(meta.title),
+          })}
+          onClick={() => onTransition({ type: "view.toggleCollapsed", view })}
+        >
+          <span className={!collapsed ? "is-expanded" : ""}>
+            <WorkbenchIcon name="chevron" />
+          </span>
+        </button>
+        <strong>
+          <WorkbenchIcon name={meta.icon} />
+          <span>{t(meta.title)}</span>
+        </strong>
+        <small>{t(meta.hint)}</small>
+        <div className="workbench-tool-view__actions">
+          {actions}
+          <ViewMoveMenu
+            view={view}
+            region={region}
+            orderIndex={orderIndex}
+            orderLength={orderLength}
+            onTransition={onTransition}
+          />
+        </div>
+      </header>
+      <div id={bodyId} className="workbench-tool-view__body" hidden={collapsed}>
+        {children}
+      </div>
+    </article>
+  );
+}
+
+function ViewMoveMenu({
+  view,
+  region,
+  orderIndex,
+  orderLength,
+  onTransition,
+  triggerIcon = "more",
+}: {
+  view: WorkbenchViewId;
+  region: WorkbenchRegionId;
+  orderIndex: number;
+  orderLength: number;
+  onTransition(transition: WorkbenchLayoutTransition): void;
+  triggerIcon?: WorkbenchIconName;
+}) {
+  const { t } = useI18n();
+  const meta = VIEW_META[view];
+  const label = t("shell.moveView", { view: t(meta.title) });
+  return (
+    <DropdownMenu
+      label={label}
+      contentClassName="workbench-tool-view-menu"
+      trigger={(
+        <button type="button" aria-label={label} title={label}>
+          <WorkbenchIcon name={triggerIcon} />
+        </button>
+      )}
+    >
+      <DropdownMenuLabel>{label}</DropdownMenuLabel>
+      <DropdownMenuItem
+        disabled={orderIndex === 0}
+        onSelect={() => onTransition({
+          type: "view.reorder",
+          view,
+          toIndex: orderIndex - 1,
+        })}
+      >
+        <span className="workbench-tool-view-menu__direction is-up">
+          <WorkbenchIcon name="chevron" />
+        </span>
+        <span>{t("shell.moveViewEarlier", { view: t(meta.title) })}</span>
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        disabled={orderIndex >= orderLength - 1}
+        onSelect={() => onTransition({
+          type: "view.reorder",
+          view,
+          toIndex: orderIndex + 1,
+        })}
+      >
+        <span className="workbench-tool-view-menu__direction is-down">
+          <WorkbenchIcon name="chevron" />
+        </span>
+        <span>{t("shell.moveViewLater", { view: t(meta.title) })}</span>
+      </DropdownMenuItem>
+      <DropdownMenuSeparator className="workbench-tool-view-menu__separator" />
+      {REGION_ORDER.map((target) => (
+        <DropdownMenuItem
+          key={target}
+          disabled={target === region}
+          onSelect={() => onTransition({
+            type: "view.move",
+            view,
+            toRegion: target,
+          })}
+        >
+          <WorkbenchIcon name={regionIcon(target)} />
+          <span>{t("shell.moveViewTo", {
+            view: t(meta.title),
+            region: t(REGION_META[target].label),
+          })}</span>
+        </DropdownMenuItem>
+      ))}
+      <DropdownMenuSeparator className="workbench-tool-view-menu__separator" />
+      <DropdownMenuItem onSelect={() => onTransition({ type: "reset" })}>
+        <WorkbenchIcon name="refresh" />
+        <span>{t("shell.resetToolLayout")}</span>
+      </DropdownMenuItem>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * Which pointer axis a Region's sash tracks, and whether moving along the
+ * positive direction of that axis grows or shrinks the Region. A Panel docked
+ * left grows to the right; docked right or bottom it grows the other way.
+ */
+export function dockSashGeometry(
+  region: WorkbenchRegionId,
+  panelPosition: WorkbenchPanelPosition,
+): { readonly axis: "x" | "y"; readonly grow: 1 | -1 } {
+  if (region === "primarySidebar") return { axis: "x", grow: 1 };
+  if (region === "secondarySidebar") return { axis: "x", grow: -1 };
+  if (panelPosition === "left") return { axis: "x", grow: 1 };
+  if (panelPosition === "right") return { axis: "x", grow: -1 };
+  return { axis: "y", grow: -1 };
+}
+
+function DockResizeHandle({
+  region,
+  panelPosition,
+  bounds,
+  value,
+  onTransition,
+}: {
+  region: WorkbenchRegionId;
+  panelPosition: WorkbenchPanelPosition;
+  bounds: WorkbenchSizeBounds;
+  value: number;
+  onTransition(transition: WorkbenchLayoutTransition): void;
+}) {
+  const { t } = useI18n();
+  const { axis, grow } = dockSashGeometry(region, panelPosition);
+  const setValue = (next: number) => onTransition({
+    type: "region.resize",
+    region,
+    requestedSize: clamp(Math.round(next), bounds.minimum, bounds.maximum),
+  });
+  return (
+    <div
+      className={`workbench-dock-resizer is-${region}`}
+      role="separator"
+      aria-label={t(REGION_META[region].resize)}
+      aria-orientation={axis === "y" ? "horizontal" : "vertical"}
+      aria-valuemin={bounds.minimum}
+      aria-valuemax={bounds.maximum}
+      aria-valuenow={Math.round(value)}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        const start = axis === "y" ? event.clientY : event.clientX;
+        const startValue = value;
+        const onMove = (move: PointerEvent) => {
+          const current = axis === "y" ? move.clientY : move.clientX;
+          setValue(startValue + ((current - start) * grow));
+        };
+        const cleanup = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", cleanup);
+          window.removeEventListener("pointercancel", cleanup);
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", cleanup);
+        window.addEventListener("pointercancel", cleanup);
+      }}
+      onKeyDown={(event) => {
+        // Arrow keys read as screen directions: the key that points away from
+        // the Region grows it, whichever edge the Region is docked against.
+        const positive = axis === "y" ? "ArrowDown" : "ArrowRight";
+        const negative = axis === "y" ? "ArrowUp" : "ArrowLeft";
+        if (event.key === "Home") {
+          event.preventDefault();
+          setValue(bounds.minimum);
+          return;
+        }
+        if (event.key === "End") {
+          event.preventDefault();
+          setValue(bounds.maximum);
+          return;
+        }
+        if (event.key !== positive && event.key !== negative) return;
+        event.preventDefault();
+        setValue(value + (event.key === positive ? 1 : -1) * 12 * grow);
+      }}
+    ><span /></div>
+  );
+}
+
+/**
+ * Edge zones that mirror the `.workbench-dock-hidden-target` rectangles in
+ * styles.css. They must move together: 4px Shell inset + 36px Activity rail +
+ * 6px rail gap ahead of a 44px target, and a 44px target inset 8px from the
+ * trailing edge or 2px from the bottom.
+ */
+const HIDDEN_TARGET_LEADING_ZONE = 4 + 36 + 6 + 44;
+const HIDDEN_TARGET_TRAILING_ZONE = 8 + 44;
+const HIDDEN_TARGET_BOTTOM_ZONE = 2 + 44 + 4;
+
+/**
+ * Fraction of the Shell that each edge claims while the Panel is being moved.
+ * Matching the upstream editor drop target, the middle is a dead zone that
+ * resolves to the Panel's current placement rather than an accidental move.
+ */
+const PANEL_EDGE_THRESHOLD = 0.28;
+
+/** Resolve a pointer position inside the Shell to a Panel placement. */
+export function panelPositionAt(
+  bounds: { left: number; top: number; width: number; height: number },
+  x: number,
+  y: number,
+  current: WorkbenchPanelPosition,
+): WorkbenchPanelPosition {
+  const offsetX = (x - bounds.left) / bounds.width;
+  const offsetY = (y - bounds.top) / bounds.height;
+  if (offsetY > 1 - PANEL_EDGE_THRESHOLD) return "bottom";
+  if (offsetX < PANEL_EDGE_THRESHOLD) return "left";
+  if (offsetX > 1 - PANEL_EDGE_THRESHOLD) return "right";
+  return current;
+}
+
+/**
+ * Dragging the Panel's own tab strip repositions the whole Region, which is a
+ * different gesture from dragging a Tool View header out of it. Both share the
+ * 5px activation threshold so a click on empty strip still does nothing.
+ */
+function beginPanelPositionDrag(
+  event: ReactPointerEvent<HTMLElement>,
+  current: WorkbenchPanelPosition,
+  setTarget: (position: WorkbenchPanelPosition | null) => void,
+  move: (position: WorkbenchPanelPosition) => void,
+) {
+  if (event.button !== 0) return;
+  if ((event.target as HTMLElement).closest("button")) return;
+  event.preventDefault();
+  const pointerId = event.pointerId;
+  const startX = event.clientX;
+  const startY = event.clientY;
+  let active = false;
+  let target: WorkbenchPanelPosition | null = null;
+  const resolve = (x: number, y: number): WorkbenchPanelPosition | null => {
+    const shell = document.querySelector<HTMLElement>(".workspace-shell");
+    if (!shell) return null;
+    return panelPositionAt(shell.getBoundingClientRect(), x, y, current);
+  };
+  const onMove = (moveEvent: PointerEvent) => {
+    if (moveEvent.pointerId !== pointerId) return;
+    if (!active && Math.hypot(
+      moveEvent.clientX - startX,
+      moveEvent.clientY - startY,
+    ) >= 5) {
+      active = true;
+    }
+    if (!active) return;
+    target = resolve(moveEvent.clientX, moveEvent.clientY);
+    setTarget(target);
+  };
+  const cleanup = () => {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onCancel);
+    window.removeEventListener("blur", cleanup);
+    window.removeEventListener("keydown", onKeyDown);
+    setTarget(null);
+  };
+  const onUp = (up: PointerEvent) => {
+    if (up.pointerId !== pointerId) return;
+    const destination = active ? resolve(up.clientX, up.clientY) : null;
+    cleanup();
+    if (destination !== null && destination !== current) move(destination);
+  };
+  const onCancel = (cancel: PointerEvent) => {
+    if (cancel.pointerId !== pointerId) return;
+    cleanup();
+  };
+  const onKeyDown = (key: KeyboardEvent) => {
+    if (key.key !== "Escape") return;
+    key.preventDefault();
+    active = false;
+    cleanup();
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onCancel);
+  window.addEventListener("blur", cleanup);
+  window.addEventListener("keydown", onKeyDown);
+}
+
+function beginToolViewPointerDrag(
+  event: ReactPointerEvent<HTMLElement>,
+  view: WorkbenchViewId,
+  setDraggedView: (view: WorkbenchViewId | null) => void,
+  setDropPlacement: (placement: ToolViewDropPlacement | null) => void,
+  move: (placement: ToolViewDropPlacement) => void,
+  allowInteractiveTarget = false,
+) {
+  if (
+    event.button !== 0
+    || (!allowInteractiveTarget && (event.target as HTMLElement).closest("button"))
+  ) return;
+  if (!allowInteractiveTarget) event.preventDefault();
+  const pointerId = event.pointerId;
+  const captureTarget = event.currentTarget;
+  captureTarget.setPointerCapture?.(pointerId);
+  const startX = event.clientX;
+  const startY = event.clientY;
+  let active = false;
+  // Remembered across moves so the sticky band in dockInsertionIndex has a
+  // previous slot to hold on to.
+  let placement: ToolViewDropPlacement | null = null;
+  const placementAt = (x: number, y: number): ToolViewDropPlacement | null => {
+    const regionElement = document.elementFromPoint(x, y)
+      ?.closest<HTMLElement>("[data-workbench-tool-region]");
+    const value = regionElement?.dataset.workbenchToolRegion;
+    const region = value === "primarySidebar"
+      || value === "secondarySidebar"
+      || value === "bottomPanel"
+      ? value
+      : null;
+    if (region !== null && regionElement) {
+      return {
+        region,
+        index: toolViewInsertionIndex(
+          regionElement,
+          region,
+          view,
+          x,
+          y,
+          placement?.region === region ? placement.index : null,
+        ),
+      };
+    }
+
+    // React may not have painted the visual empty-Region target before a fast
+    // pointer gesture reaches the edge. Keep hit testing deterministic by
+    // recognizing the same bounded edge zones directly from Shell geometry.
+    const shell = document.querySelector<HTMLElement>(".workspace-shell");
+    if (!shell) return null;
+    const bounds = shell.getBoundingClientRect();
+    const regionMounted = (candidate: WorkbenchRegionId) => document.querySelector(
+      `[data-workbench-tool-region="${candidate}"]`,
+    ) !== null;
+    if (!regionMounted("bottomPanel") && y >= bounds.bottom - HIDDEN_TARGET_BOTTOM_ZONE) {
+      return { region: "bottomPanel", index: 0 };
+    }
+    if (!regionMounted("primarySidebar") && x <= bounds.left + HIDDEN_TARGET_LEADING_ZONE) {
+      return { region: "primarySidebar", index: 0 };
+    }
+    if (!regionMounted("secondarySidebar") && x >= bounds.right - HIDDEN_TARGET_TRAILING_ZONE) {
+      return { region: "secondarySidebar", index: 0 };
+    }
+    return null;
+  };
+  const onMove = (moveEvent: PointerEvent) => {
+    if (moveEvent.pointerId !== pointerId) return;
+    if (!active && Math.hypot(
+      moveEvent.clientX - startX,
+      moveEvent.clientY - startY,
+    ) >= 5) {
+      active = true;
+      setDraggedView(view);
+    }
+    if (!active) return;
+    placement = placementAt(moveEvent.clientX, moveEvent.clientY);
+    setDropPlacement(placement);
+  };
+  const cleanup = () => {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onCancel);
+    window.removeEventListener("blur", cleanup);
+    window.removeEventListener("keydown", onKeyDown);
+    if (captureTarget.hasPointerCapture?.(pointerId)) {
+      captureTarget.releasePointerCapture(pointerId);
+    }
+    setDraggedView(null);
+    setDropPlacement(null);
+  };
+  const onUp = (up: PointerEvent) => {
+    if (up.pointerId !== pointerId) return;
+    const destination = active ? placementAt(up.clientX, up.clientY) : null;
+    cleanup();
+    if (destination) move(destination);
+  };
+  const onCancel = (cancel: PointerEvent) => {
+    if (cancel.pointerId !== pointerId) return;
+    cleanup();
+  };
+  const onKeyDown = (key: KeyboardEvent) => {
+    if (key.key !== "Escape") return;
+    key.preventDefault();
+    cleanup();
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onCancel);
+  window.addEventListener("blur", cleanup);
+  window.addEventListener("keydown", onKeyDown);
+}
+
+function toolViewInsertionIndex(
+  regionElement: HTMLElement,
+  region: WorkbenchRegionId,
+  draggedView: WorkbenchViewId,
+  x: number,
+  y: number,
+  previousIndex: number | null,
+): number {
+  const selector = region === "bottomPanel"
+    ? "[data-workbench-dock-tab-view]"
+    : "[data-workbench-tool-view]";
+  const items = [...regionElement.querySelectorAll<HTMLElement>(selector)]
+    .filter((item) => {
+      const itemView = region === "bottomPanel"
+        ? item.dataset.workbenchDockTabView
+        : item.dataset.workbenchToolView;
+      return itemView !== draggedView && !item.hidden;
+    });
+  const coordinate = region === "bottomPanel" ? x : y;
+  return dockInsertionIndex(coordinate, items.map((item) => {
+    const bounds = item.getBoundingClientRect();
+    return region === "bottomPanel"
+      ? { start: bounds.left, end: bounds.right }
+      : { start: bounds.top, end: bounds.bottom };
+  }), previousIndex);
+}
+
+export interface DockItemSpan {
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * Fraction of an item that commits the insertion to its leading or trailing
+ * side. The middle band between the two is sticky: it keeps whatever slot was
+ * already chosen so a pointer resting near a midpoint does not flip the
+ * indicator back and forth every frame.
+ */
+const DOCK_INSERTION_COMMIT = 0.4;
+
+export function dockInsertionIndex(
+  coordinate: number,
+  items: readonly DockItemSpan[],
+  previousIndex: number | null = null,
+): number {
+  for (let index = 0; index < items.length; index += 1) {
+    const { start, end } = items[index];
+    const size = end - start;
+    if (coordinate >= end) continue;
+    if (size <= 0) return index;
+    if (coordinate < start) return index;
+    if (coordinate < start + size * DOCK_INSERTION_COMMIT) return index;
+    if (coordinate > end - size * DOCK_INSERTION_COMMIT) return index + 1;
+    // Inside the sticky band: hold the neighbouring slot we already had.
+    return previousIndex === index || previousIndex === index + 1
+      ? previousIndex
+      : coordinate < start + size / 2
+        ? index
+        : index + 1;
+  }
+  return items.length;
+}
+
+function dockTabId(region: WorkbenchRegionId, view: WorkbenchViewId): string {
+  return `workbench-dock-tab-${region}-${view}`;
+}
+
+function dockPanelId(region: WorkbenchRegionId, view: WorkbenchViewId): string {
+  return `workbench-dock-panel-${region}-${view}`;
+}
+
+function regionIcon(region: WorkbenchRegionId): WorkbenchIconName {
+  if (region === "primarySidebar") return "primarySidebar";
+  if (region === "secondarySidebar") return "secondarySidebar";
+  return "bottomPanel";
+}
+
+function clamp(value: number, minimum: number, maximum: number): number {
+  return Math.min(maximum, Math.max(minimum, value));
+}

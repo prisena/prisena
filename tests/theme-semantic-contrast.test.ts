@@ -28,6 +28,13 @@ const storageTokenNames = [
 ] as const;
 
 describe("semantic theme contrast", () => {
+  test("keeps the title bar foreground readable in both themes", () => {
+    for (const tokens of [darkTokens, lightTokens]) {
+      expect(contrast(tokens["titlebar-foreground"], tokens["surface-titlebar"]))
+        .toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   test("keeps SQL comments readable in both code themes", () => {
     for (const tokens of [darkTokens, lightTokens]) {
       expect(contrast(tokens["sql-syntax-comment"], tokens["surface-code"]))
@@ -42,6 +49,22 @@ describe("semantic theme contrast", () => {
     expect(sqlPalette(lightTokens)).toEqual([
       "#0000ff", "#001080", "#a31515", "#098658", "#008000", "#000000", "#000000",
     ]);
+  });
+
+  test("routes static SQL highlighting through the semantic SQL palette", () => {
+    for (const role of [
+      "keyword",
+      "identifier",
+      "string",
+      "number",
+      "comment",
+      "operator",
+      "punctuation",
+    ]) {
+      expect(css).toContain(
+        `.sql-token--${role} { color: var(--sql-syntax-${role})`,
+      );
+    }
   });
 
   test("keeps small storage tags readable on table and inspector surfaces", () => {

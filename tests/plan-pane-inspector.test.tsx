@@ -4,6 +4,8 @@ import { I18nProvider } from "../src/i18n";
 import { mockQueryResult } from "../src/mockData";
 import { PlanComparePane } from "../src/components/plan/PlanComparePane";
 import { PlanPane } from "../src/components/plan/PlanPane";
+import { PlanNodeInspector } from "../src/components/plan/PlanNodeInspector";
+import { resolvePlanInspectorEvidence } from "../src/components/plan/PlanInspectorProjectionContext";
 import type { PlanArtifact, QueryResult } from "../src/types";
 
 describe("single-Artifact Plan Inspector disclosure", () => {
@@ -19,8 +21,17 @@ describe("single-Artifact Plan Inspector disclosure", () => {
     expect(markup).toContain("plan-pane__artifact");
   });
 
-  test("preserves typed output schema structure in the selected node Inspector", () => {
-    const markup = renderPlan(mockQueryResult);
+  test("resolves typed operator evidence for the Outline Inspector", () => {
+    const resolved = resolvePlanInspectorEvidence(mockQueryResult, null);
+    expect(resolved).not.toBeNull();
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <PlanNodeInspector
+          artifact={resolved!.artifact}
+          node={resolved!.node}
+        />
+      </I18nProvider>,
+    );
 
     expect(markup).toContain("is-output-schema");
     expect(markup).toContain("outputSchema");
@@ -42,31 +53,23 @@ describe("single-Artifact Plan Inspector disclosure", () => {
     expect(markup).toContain("Run a query to capture engine-native Plan evidence.");
   });
 
-  test("links one initially expanded control to the Profile Inspector", () => {
+  test("gives Profile the full central Plan surface without a second Inspector column", () => {
     const markup = renderPlan(mockQueryResult);
-    const toggle = inspectorToggle(markup);
-    const inspectorId = attribute(toggle, "aria-controls");
 
     expect(markup).toContain('class="plan-profile-view"');
-    expect(markup.match(/data-plan-inspector-toggle="true"/g)).toHaveLength(1);
-    expect(toggle).toContain('aria-expanded="true"');
-    expect(toggle).toContain('aria-label="Hide selected operator Inspector"');
-    expect(inspectorId).not.toBe("");
-
-    const panel = inspectorPanel(markup, inspectorId);
-    expect(panel).toContain('data-plan-inspector-panel="true"');
-    expect(panel).not.toContain(" hidden");
-    const inspector = markup.match(/<aside[^>]*class="plan-node-inspector"[^>]*>/)?.[0] ?? "";
-    expect(inspector).toContain('tabindex="0"');
+    expect(markup).not.toContain("data-plan-inspector-toggle");
+    expect(markup).not.toContain("data-plan-inspector-panel");
+    expect(markup).not.toContain('class="plan-node-inspector"');
+    expect(markup).not.toContain("plan-structured-view__inspector");
   });
 
-  test("offers the same disclosure contract when Map is the default structured view", () => {
+  test("gives Map the same full central surface", () => {
     const markup = renderPlan(queryWithArtifact(withoutMetrics(preferredArtifact())));
 
     expect(markup).toContain('class="plan-map-module"');
-    expect(markup.match(/data-plan-inspector-toggle="true"/g)).toHaveLength(1);
-    expect(inspectorToggle(markup)).toContain('aria-expanded="true"');
-    expect(markup).toContain('data-plan-inspector-panel="true"');
+    expect(markup).not.toContain("data-plan-inspector-toggle");
+    expect(markup).not.toContain("data-plan-inspector-panel");
+    expect(markup).not.toContain("plan-structured-view__inspector");
   });
 
   test("does not expose a single-Artifact Inspector control for Raw-only evidence", () => {
@@ -117,22 +120,69 @@ describe("single-Artifact Plan Inspector disclosure", () => {
     expect(markup).toContain("Single phase");
   });
 
-  test("assigns independent control targets to separate Pane instances", () => {
+  test("never recreates a central Inspector when multiple Plan Panes render", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
         <PlanPane query={mockQueryResult} />
         <PlanPane query={{ ...mockQueryResult, runId: "run · independent-pane" }} />
       </I18nProvider>,
     );
-    const inspectorIds = [...markup.matchAll(
-      /data-plan-inspector-toggle="true"[^>]*aria-controls="([^"]+)"/g,
-    )].map((match) => match[1]);
+    expect(markup).not.toContain("data-plan-inspector-toggle");
+    expect(markup).not.toContain("data-plan-inspector-panel");
+    expect(markup).not.toContain('class="plan-node-inspector"');
+  });
 
-    expect(inspectorIds).toHaveLength(2);
-    expect(new Set(inspectorIds).size).toBe(2);
-    for (const inspectorId of inspectorIds) {
-      expect(markup).toContain(`id="${inspectorId}"`);
-    }
+  test("keeps selection IDs scoped to one exact Run and Artifact", () => {
+    const artifact = preferredArtifact();
+    const projection = artifact.projections.find(
+      (candidate) => candidate.schema.name === "prisena.operator-graph",
+    );
+    const nonRoot = projection?.nodes.find(
+      (node) => !projection.roots.includes(node.id),
+    );
+    expect(nonRoot).toBeDefined();
+
+    const selected = resolvePlanInspectorEvidence(mockQueryResult, {
+      runId: mockQueryResult.runId,
+      mode: "inspect",
+      artifactId: artifact.artifactId,
+      nodeId: nonRoot!.id,
+      representation: "profile",
+    });
+    expect(selected?.artifact.artifactId).toBe(artifact.artifactId);
+    expect(selected?.node?.id).toBe(nonRoot!.id);
+
+    const staleRun = resolvePlanInspectorEvidence(mockQueryResult, {
+      runId: "run · stale",
+      mode: "inspect",
+      artifactId: artifact.artifactId,
+      nodeId: nonRoot!.id,
+      representation: "profile",
+    });
+    expect(staleRun?.node?.id).not.toBe(nonRoot!.id);
+
+    const unknownArtifact = resolvePlanInspectorEvidence(mockQueryResult, {
+      runId: mockQueryResult.runId,
+      mode: "inspect",
+      artifactId: "artifact · stale",
+      nodeId: nonRoot!.id,
+      representation: "profile",
+    });
+    expect(unknownArtifact?.node?.id).not.toBe(nonRoot!.id);
+    expect(resolvePlanInspectorEvidence(mockQueryResult, {
+      runId: mockQueryResult.runId,
+      mode: "phasePair",
+      artifactId: artifact.artifactId,
+      nodeId: nonRoot!.id,
+      representation: "profile",
+    })).toBeNull();
+    expect(resolvePlanInspectorEvidence(mockQueryResult, {
+      runId: mockQueryResult.runId,
+      mode: "inspect",
+      artifactId: artifact.artifactId,
+      nodeId: nonRoot!.id,
+      representation: "raw",
+    })).toBeNull();
   });
 });
 
@@ -173,20 +223,12 @@ function queryWithArtifact(artifact: PlanArtifact): QueryResult {
   };
 }
 
-function inspectorToggle(markup: string) {
-  return markup.match(/<button[^>]*data-plan-inspector-toggle="true"[^>]*>/)?.[0] ?? "";
-}
-
 function panelToggle(markup: string) {
   return markup.match(/<button[^>]*data-panel-disclosure="true"[^>]*>/)?.[0] ?? "";
 }
 
 function panelBody(markup: string, bodyId: string) {
   return markup.match(new RegExp(`<div[^>]*id="${bodyId}"[^>]*>`))?.[0] ?? "";
-}
-
-function inspectorPanel(markup: string, inspectorId: string) {
-  return markup.match(new RegExp(`<div[^>]*id="${inspectorId}"[^>]*>`))?.[0] ?? "";
 }
 
 function attribute(tag: string, name: string) {

@@ -24,23 +24,20 @@ import type {
   SchemaField,
   SectionKey,
 } from "../types";
-import { AppearanceMenu } from "./AppearanceMenu";
 import { EvidenceCellValue } from "./EvidenceCellValue";
 import { Panel } from "./Panel";
 import { Pager } from "./Pager";
-import {
-  DropdownMenu,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-} from "./overlays/DropdownMenu";
 import { compressionRatio } from "./parquet/parquetModel";
 import { PlanPane } from "./plan/PlanPane";
 import { PrisenaMark } from "./PrisenaMark";
 import { DefinitionRows } from "./primitives/DefinitionRows";
 import { DrillLink } from "./primitives/DrillLink";
 import { FolderGlyph } from "./primitives/FolderGlyph";
-import { PlayGlyph } from "./primitives/PlayGlyph";
+import { OverviewDetailCard } from "./primitives/OverviewDetailCard";
+import { OverviewMetricStrip } from "./primitives/OverviewMetrics";
+import { DataActionButton } from "./primitives/DataActionButton";
 import { Spinner } from "./primitives/Spinner";
+import { WorkbenchIcon } from "./primitives/WorkbenchIcon";
 import { Tag } from "./primitives/Tag";
 import { SqlEditor, sqlCompletionFields } from "./SqlEditor";
 import { TABLE_HEIGHT } from "./tableGeometry";
@@ -72,21 +69,13 @@ const sections: Array<{ key: SectionKey; shortKey: MessageKey }> = [
 ];
 
 export function AppChrome({
-  overview,
-  busy,
-  browserPreview = false,
-  disabled = busy,
-  onOpen,
-  onOpenPaimonTable,
   compact = false,
+  center,
+  actions,
 }: {
-  overview: FileOverview | null;
-  busy: boolean;
-  browserPreview?: boolean;
-  disabled?: boolean;
-  onOpen(): void;
-  onOpenPaimonTable(): void;
   compact?: boolean;
+  center?: ReactNode;
+  actions?: ReactNode;
 }) {
   const { t } = useI18n();
   return (
@@ -102,80 +91,9 @@ export function AppChrome({
           <span className="prototype-label">{t("app.prototypeLabel")}</span>
         </div>
       </div>
-      <div className="app-chrome__source">
-        <span className="source-dot" />
-        <span className="truncate">
-          {overview?.sourceName ?? t("app.noSourceSelected")}
-        </span>
-        {overview && <Tag tone="neutral">{t("app.guarded")}</Tag>}
-        {browserPreview && (
-          <span title={t("app.browserPreviewHelp")}>
-            <Tag tone="warning">{t("app.browserPreview")}</Tag>
-          </span>
-        )}
-      </div>
-      <div className="app-chrome__actions">
-        <AppearanceMenu />
-        <div className={`open-source-menu ${disabled ? "is-disabled" : ""}`}>
-          <DropdownMenu
-            label={t("app.openSourceMenu")}
-            contentClassName="open-source-popover"
-            trigger={(
-              <button
-                type="button"
-                className="toolbar-button"
-                aria-label={t("app.openSourceMenu")}
-                disabled={disabled}
-              >
-                {busy ? <Spinner /> : <FolderGlyph />}
-                {compact ? t("app.open") : t("app.openSource")}
-                <MenuChevronGlyph />
-              </button>
-            )}
-          >
-            <DropdownMenuLabel className="open-source-popover__heading">
-              <strong>{t("app.openLocalFile")}</strong>
-              <span>{t("app.openLocalFileHint")}</span>
-            </DropdownMenuLabel>
-            <DropdownMenuItem
-              disabled={disabled}
-              onSelect={onOpen}
-            >
-              <span className="open-source-popover__format-icon" aria-hidden="true">P</span>
-              <span className="open-source-popover__copy">
-                <strong>{t("app.parquetFile")}</strong>
-                <small>{t("app.parquetExtensions")}</small>
-              </span>
-              <span className="open-source-popover__state is-available">
-                {t("app.availableNow")}
-              </span>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={disabled}
-              onSelect={onOpenPaimonTable}
-            >
-              <span className="open-source-popover__format-icon" aria-hidden="true">◧</span>
-              <span className="open-source-popover__copy">
-                <strong>{t("app.paimonTable")}</strong>
-                <small>{t("app.paimonDirectory")}</small>
-              </span>
-              <span className="open-source-popover__state is-available">
-                {t("app.availableNow")}
-              </span>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              className="open-source-popover__future"
-              disabled
-            >
-              <span className="open-source-popover__format-icon is-future" aria-hidden="true">＋</span>
-              <span className="open-source-popover__copy">
-                <strong>{t("app.otherFormats")}</strong>
-                <small>{t("app.futureAdapters")}</small>
-              </span>
-              <span className="open-source-popover__state">{t("app.planned")}</span>
-            </DropdownMenuItem>
-          </DropdownMenu>
-        </div>
+      <div className="app-chrome__center">{center}</div>
+      <div className="app-chrome__actions" role="toolbar" aria-label={t("commandCenter.groupActions")}>
+        {actions}
       </div>
     </header>
   );
@@ -225,19 +143,69 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
   const compression = compressionRatio(
     overview.uncompressedBytes,
     overview.compressedBytes,
-  ) ?? 0;
+  );
+  const compressionValue = formats.ratio(
+    overview.uncompressedBytes,
+    overview.compressedBytes,
+  );
+  const compressionDetail = t("overview.compressedDetail", {
+    ratio: compressionValue,
+  });
   return (
     <div className="overview-panel">
       <SourceHero overview={overview} onOpen={() => undefined} busy={false} />
-      <div className="kpi-strip">
-        <Kpi label={t("overview.rows")} value={formats.compact(overview.rowCount)} detail={formats.number(overview.rowCount)} />
-        <Kpi label={t("overview.rowGroups")} value={formats.number(overview.rowGroupCount)} detail={t("overview.footerMetadata")} />
-        <Kpi label={t("overview.leafColumns")} value={formats.number(overview.leafColumnCount)} detail={t("overview.physicalLeaves")} />
-        <Kpi label={t("overview.fileSize")} value={formats.bytes(overview.fileSize)} detail={t("overview.compressedDetail", { ratio: formats.decimal(compression, 2) })} />
-      </div>
+      <OverviewMetricStrip
+        metrics={[
+          {
+            id: "rows",
+            icon: "results",
+            tone: "data",
+            label: t("overview.rows"),
+            value: formats.compact(overview.rowCount),
+            detail: formats.number(overview.rowCount),
+          },
+          {
+            id: "row-groups",
+            icon: "rowGroup",
+            tone: "row-group",
+            label: t("overview.rowGroups"),
+            value: formats.number(overview.rowGroupCount),
+            detail: t("overview.footerMetadata"),
+          },
+          {
+            id: "leaf-columns",
+            icon: "schema",
+            tone: "schema",
+            label: t("overview.leafColumns"),
+            value: formats.number(overview.leafColumnCount),
+            detail: t("overview.physicalLeaves"),
+          },
+          {
+            id: "file-size",
+            icon: "parquet",
+            tone: "file",
+            label: t("overview.fileSize"),
+            value: formats.bytes(overview.fileSize),
+            detail: compressionDetail,
+            detailContent: (
+              <span className="overview-metric__compression-detail">
+                <span>{t("overview.compressionRatio")}</span>
+                <CompressionRatioIndicator
+                  ratio={compression}
+                  value={compressionValue}
+                />
+              </span>
+            ),
+          },
+        ]}
+      />
       <div className="overview-details">
-        <section>
-          <SectionTitle title={t("overview.format")} subtitle={t("overview.observedFromFooter")} />
+        <OverviewDetailCard
+          icon="parquet"
+          tone="file"
+          title={t("overview.format")}
+          subtitle={t("overview.observedFromFooter")}
+        >
           <DefinitionRows
             rows={[
               [t("overview.parquetVersion"), overview.parquetVersion],
@@ -246,9 +214,13 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
               [t("overview.observed"), overview.modifiedAt],
             ]}
           />
-        </section>
-        <section>
-          <SectionTitle title={t("overview.encodingIndexes")} subtitle={t("overview.availabilityNotLoadState")} />
+        </OverviewDetailCard>
+        <OverviewDetailCard
+          icon="columnChunk"
+          tone="column"
+          title={t("overview.encodingIndexes")}
+          subtitle={t("overview.availabilityNotLoadState")}
+        >
           <DefinitionRows
             rows={[
               [
@@ -262,9 +234,13 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
               [t("overview.bloomFilter"), overview.hasBloomFilter ? t("overview.present") : t("overview.notPresent")],
             ]}
           />
-        </section>
-        <section>
-          <SectionTitle title={t("overview.storage")} subtitle={t("overview.distinctByteSemantics")} />
+        </OverviewDetailCard>
+        <OverviewDetailCard
+          icon="dataFile"
+          tone="data"
+          title={t("overview.storage")}
+          subtitle={t("overview.distinctByteSemantics")}
+        >
           <DefinitionRows
             rows={[
               [t("overview.compressed"), formats.bytes(overview.compressedBytes)],
@@ -272,17 +248,14 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
               [
                 t("overview.compressionRatio"),
                 <CompressionRatioIndicator
-                  ratio={compressionRatio(
-                    overview.uncompressedBytes,
-                    overview.compressedBytes,
-                  )}
+                  ratio={compression}
                   value={formats.ratio(overview.uncompressedBytes, overview.compressedBytes)}
                 />,
               ],
               [t("overview.revisionBinding"), t("overview.verified")],
             ]}
           />
-        </section>
+        </OverviewDetailCard>
       </div>
       {overview.warnings.length > 0 && (
         <div className="notice-row">
@@ -489,8 +462,6 @@ export function RowGroupTable({
         columns={columns}
         rows={data.rowGroups}
         rowKey={(row) => row.ordinal}
-        selectedKey={ui.selectedRowGroup}
-        onSelect={(row) => void actions.selectRowGroup(row.ordinal)}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
         height={height}
@@ -606,7 +577,11 @@ function ColumnChunkCards({
             </button>
           </header>
           <div className="column-chunk-card__type">
-            <StorageTypePair physical={chunk.physicalType} logical={chunk.logicalType} />
+            <StorageTypePair
+              physical={chunk.physicalType}
+              logical={chunk.logicalType}
+              scrollable
+            />
           </div>
           <dl>
             <div><dt>{t("columns.values")}</dt><dd>{formats.number(chunk.values)}</dd></div>
@@ -647,7 +622,8 @@ export function QueryEditor({
   sessionId,
   query,
   sql,
-  busy,
+  running,
+  disabled = false,
   sourceName,
   completionFields,
   onSqlChange,
@@ -660,7 +636,10 @@ export function QueryEditor({
   sessionId: string;
   query: QueryResult | null;
   sql: string;
-  busy: boolean;
+  /** True only while this editor's SQL is executing. */
+  running: boolean;
+  /** Disabled by work outside this editor, without claiming this query runs. */
+  disabled?: boolean;
   sourceName?: string;
   /** Column paths this target's query surface exposes, for completion. */
   completionFields: readonly string[];
@@ -683,15 +662,15 @@ export function QueryEditor({
       title={t("query.title")}
       subtitle={t("query.subtitle")}
       className="query-editor-panel"
+      presentation="editorSection"
       actions={
-        <button
-          className="run-button"
-          disabled={busy || !sql.trim() || Boolean(unavailableReason)}
+        <DataActionButton
+          kind="run"
+          busy={running}
+          disabled={disabled || !sql.trim() || Boolean(unavailableReason)}
           title={unavailableReason ?? undefined}
-          onClick={() => void onRun(sql)}
-        >
-          {busy ? <Spinner /> : <PlayGlyph />} {busy ? t("query.running") : t("query.runObserve")}
-        </button>
+          onInvoke={() => void onRun(sql)}
+        />
       }
     >
       <div
@@ -732,7 +711,7 @@ export function QueryEditor({
           <span className="status-light is-complete" />
           <strong>{query.runId}</strong>
           <span>{formats.duration(query.durationMs)}</span>
-          <span>{t("query.previewRowsReported", {
+          <span>{t("query.resultRowsRetained", {
             captured: formats.number(query.rows.length),
             total: formats.number(query.totalRows),
           })}</span>
@@ -748,27 +727,13 @@ export function QueryEditor({
 
 export function ResultTable({
   query,
-  height = TABLE_HEIGHT.queryResults,
+  height = TABLE_HEIGHT.runResult,
 }: {
   query: QueryResult | null;
   height?: ViewportHeight;
 }) {
   const { formats, t } = useI18n();
   if (!query) return <UnavailablePanel title={t("results.title")} message={t("results.unavailableMessage")} />;
-  const columns: VirtualColumn<Array<string | number | boolean | null>>[] = query.columns.map((column, columnIndex) => ({
-    key: `${columnIndex}-${column.name}`,
-    label: <span className="result-header"><span>{column.name}</span><small>{column.type}</small></span>,
-    width: columnIndex === 0 ? "160px" : "190px",
-    minWidth: 96,
-    maxWidth: columnIndex === 0 ? 360 : 320,
-    grow: columnIndex === 0 ? 1 : undefined,
-    align: columnIndex > 1 ? "end" : "start",
-    sortValue: (row) => row[columnIndex],
-    accessibilityLabel: column.name,
-    render: (row) => (
-      <EvidenceCellValue value={row[columnIndex]} formatNumber={formats.number} />
-    ),
-  }));
   return (
     <Panel
       title={t("results.title")}
@@ -778,14 +743,50 @@ export function ResultTable({
       className={height === "fill" ? "adaptive-data-panel" : ""}
       actions={<Tag tone="accent">{t("results.boundedPreview")}</Tag>}
     >
-      <VirtualTable
-        ariaLabel={t("results.ariaLabel")}
-        columns={columns}
-        rows={query.rows}
-        rowKey={(_, index) => index}
-        height={height}
-      />
+      <ResultGrid query={query} height={height} />
     </Panel>
+  );
+}
+
+/** The bounded data grid without route-level Panel chrome. */
+export function ResultGrid({
+  query,
+  height = TABLE_HEIGHT.runResult,
+  scrollTop,
+  onScrollTopChange,
+}: {
+  query: QueryResult;
+  height?: ViewportHeight;
+  scrollTop?: number;
+  onScrollTopChange?(scrollTop: number): void;
+}) {
+  const { formats, t } = useI18n();
+  const columns: VirtualColumn<Array<string | number | boolean | null>>[] = query.columns.map((column, columnIndex) => ({
+    key: `${columnIndex}-${column.name}`,
+    label: <span className="result-header"><span>{column.name}</span><small>{column.type}</small></span>,
+    width: columnIndex === 0 ? "160px" : "190px",
+    minWidth: 96,
+    maxWidth: columnIndex === 0
+      ? query.columns.length === 1 ? 1600 : 360
+      : 320,
+    grow: columnIndex === 0 ? 1 : undefined,
+    align: columnIndex > 1 ? "end" : "start",
+    sortValue: (row) => row[columnIndex],
+    accessibilityLabel: column.name,
+    render: (row) => (
+      <EvidenceCellValue value={row[columnIndex]} formatNumber={formats.number} />
+    ),
+  }));
+  return (
+    <VirtualTable
+      ariaLabel={t("results.ariaLabel")}
+      columns={columns}
+      rows={query.rows}
+      rowKey={(_, index) => index}
+      height={height}
+      scrollTop={scrollTop}
+      onScrollTopChange={onScrollTopChange}
+    />
   );
 }
 
@@ -862,7 +863,8 @@ export function SectionView({
         sessionId={overview.sessionId}
         query={data.query}
         sql={ui.queryDraft}
-        busy={ui.busy === "query"}
+        running={ui.busy === "query"}
+        disabled={ui.busy !== null && ui.busy !== "query"}
         sourceName={data.overview?.sourceName}
         completionFields={sqlCompletionFields(overview.schema)}
         onSqlChange={actions.updateQueryDraft}
@@ -878,75 +880,8 @@ export function SectionView({
   }
 }
 
-export function SideNavigator({
-  active,
-  onSelect,
-  query,
-}: {
-  active: SectionKey;
-  onSelect(section: SectionKey): void;
-  query: QueryResult | null;
-}) {
-  const { formats, t } = useI18n();
-  return (
-    <nav className="side-navigator" aria-label={t("nav.ariaLabel")}>
-      <NavGroup label={t("nav.parquet")}>
-        {sections.slice(0, 4).map((section) => (
-          <NavButton key={section.key} section={section.key} active={active === section.key} onSelect={onSelect} />
-        ))}
-      </NavGroup>
-      <NavGroup label={t("nav.dataFusion")}>
-        {sections.slice(4).map((section) => (
-          <NavButton key={section.key} section={section.key} active={active === section.key} onSelect={onSelect} disabled={!query && section.key !== "query"} />
-        ))}
-      </NavGroup>
-      {query && (
-        <button
-          className={`run-cell ${active === "plan" ? "is-active" : ""}`}
-          type="button"
-          aria-label={t("nav.openLatestRun", { runId: query.runId })}
-          aria-current={active === "plan" ? "page" : undefined}
-          onClick={() => onSelect("plan")}
-        >
-          <span className="status-light is-complete" aria-hidden="true" />
-          <span className="run-cell__copy">
-            <span className="run-cell__kicker">{t("nav.latestRun")}</span>
-            <strong>{query.runId}</strong>
-            <span>{t("nav.completed", { duration: formats.duration(query.durationMs) })}</span>
-          </span>
-        </button>
-      )}
-    </nav>
-  );
-}
-
-function NavGroup({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="nav-group"><div className="nav-group__label">{label}</div>{children}</div>;
-}
-
-function NavButton({ section, active, onSelect, disabled = false }: { section: SectionKey; active: boolean; onSelect(section: SectionKey): void; disabled?: boolean }) {
-  const { t } = useI18n();
-  const config = sections.find((item) => item.key === section)!;
-  return (
-    <button
-      className={`nav-button ${active ? "is-active" : ""}`}
-      aria-current={active ? "page" : undefined}
-      onClick={() => onSelect(section)}
-      disabled={disabled}
-    >
-      <SectionGlyph section={section} />
-      <span>{t(config.shortKey)}</span>
-      {section === "row-groups" && <kbd>⌘2</kbd>}
-    </button>
-  );
-}
-
 export function SectionTitle({ title, subtitle }: { title: string; subtitle?: string }) {
   return <div className="section-title"><h3>{title}</h3>{subtitle && <span>{subtitle}</span>}</div>;
-}
-
-function Kpi({ label, value, detail }: { label: string; value: string; detail: string }) {
-  return <div className="kpi"><span>{label}</span><strong>{value}</strong><small title={detail}>{detail}</small></div>;
 }
 
 function Coverage({ value }: { value: number }) {
@@ -965,10 +900,6 @@ function Availability({ value }: { value: ColumnChunk["columnIndex"] }) {
 
 function UnavailablePanel({ title, message }: { title: string; message: string }) {
   return <Panel title={title}><div className="unavailable-panel"><span>∅</span><p>{message}</p></div></Panel>;
-}
-
-function MenuChevronGlyph() {
-  return <svg className="menu-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3 3.5-3" /></svg>;
 }
 
 function FileGlyph() {

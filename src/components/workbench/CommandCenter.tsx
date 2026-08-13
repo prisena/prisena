@@ -1,0 +1,463 @@
+import * as PopoverPrimitive from "@radix-ui/react-popover";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
+import { useI18n, type MessageKey } from "../../i18n";
+import type {
+  InspectionRoute,
+  InspectionTabBinding,
+  WorkspaceRootBinding,
+  WorkspaceSplitNode,
+} from "../../types";
+import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
+import {
+  useWorkbenchActions,
+  useWorkbenchLayout,
+} from "../WorkbenchProjectionContext";
+import { inspectionNavigationLabels } from "./inspectionNavigationLabels";
+import {
+  flattenInspectionNavigation,
+  projectInspectionNavigation,
+} from "./inspectionNavigationModel";
+import { workbenchTabTitle } from "./workbenchTabPresentation";
+
+type CommandGroup = "tabs" | "routes" | "actions";
+
+interface CommandItem {
+  id: string;
+  group: CommandGroup;
+  label: string;
+  description: string;
+  keywords: string;
+  icon: WorkbenchIconName;
+  run(): void;
+}
+
+export function isCommandCenterShortcut(event: Pick<
+  globalThis.KeyboardEvent,
+  "altKey" | "key" | "metaKey" | "shiftKey"
+>): boolean {
+  return event.metaKey
+    && !event.shiftKey
+    && !event.altKey
+    && event.key.toLowerCase() === "p";
+}
+
+export function nextCommandCenterIndex(
+  key: string,
+  current: number,
+  count: number,
+): number | null {
+  if (count === 0) return null;
+  if (key === "ArrowDown") return (current + 1) % count;
+  if (key === "ArrowUp") return (current - 1 + count) % count;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return null;
+}
+
+export function CommandCenter({
+  workspaceRoot,
+  layout,
+  explorerVisible,
+  sourceOpenBlocked,
+  onToggleExplorer,
+}: {
+  workspaceRoot: WorkspaceRootBinding | null;
+  layout: WorkspaceSplitNode;
+  explorerVisible: boolean;
+  sourceOpenBlocked: boolean;
+  onToggleExplorer(): void;
+}) {
+  const { t } = useI18n();
+  const {
+    paneMap,
+    paneIds,
+    paneCount,
+    activePaneId,
+    opening,
+  } = useWorkbenchLayout();
+  const workspaceActions = useWorkbenchActions();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [highlighted, setHighlighted] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listboxId = `${useId()}-command-results`;
+  const activePane = paneMap.get(activePaneId) ?? null;
+  const activeSession = activePane?.activeSession ?? null;
+  const activeTab = activeSession?.tab ?? null;
+  const items = useMemo<CommandItem[]>(() => {
+    const next: CommandItem[] = [];
+
+    for (const [paneId, pane] of paneMap) {
+      const column = paneIds.indexOf(paneId) + 1;
+      for (const tab of pane.tabs) {
+        const label = workbenchTabTitle(tab, t);
+        const description = t("commandCenter.tabDescription", {
+          kind: tab.kind === "file"
+            ? t("commandCenter.fileTab")
+            : t("commandCenter.runTab"),
+          route: commandRouteLabel(tab.route, t),
+          column,
+        });
+        next.push({
+          id: `tab:${tab.tabId}`,
+          group: "tabs",
+          label,
+          description,
+          keywords: `${label} ${description} ${tab.sourceName}`,
+          icon: tab.kind === "run"
+            ? "run"
+            : tab.targetKind === "paimonTable" ? "paimon" : "parquet",
+          run: () => workspaceActions.activateTab(paneId, tab.tabId),
+        });
+      }
+    }
+
+    if (activeSession && !activeSession.tab.closing) {
+      const routes = flattenInspectionNavigation(projectInspectionNavigation(
+        activeSession,
+        inspectionNavigationLabels(activeSession, t),
+      ));
+      for (const item of routes) {
+        next.push({
+          id: `route:${item.id}`,
+          group: "routes",
+          label: item.label,
+          description: t("commandCenter.routeDescription", {
+            name: workbenchTabTitle(activeSession.tab, t),
+          }),
+          keywords: `${item.label} ${activeSession.tab.sourceName}`,
+          icon: "navigate",
+          run: () => workspaceActions.navigate(activeSession.tab.tabId, item.route),
+        });
+      }
+    }
+
+    if (!sourceOpenBlocked) {
+      next.push({
+        id: "action:workspace-root",
+        group: "actions",
+        label: workspaceRoot
+          ? t("commandCenter.replaceWorkspaceRoot")
+          : t("commandCenter.openWorkspaceRoot"),
+        description: t("commandCenter.workspaceRootDescription"),
+        keywords: "open replace workspace root folder",
+        icon: "root",
+        run: () => { void workspaceActions.pickWorkspaceRoot(); },
+      }, {
+        id: "action:open-parquet",
+        group: "actions",
+        label: t("commandCenter.openParquet"),
+        description: t("commandCenter.nativePickerDescription"),
+        keywords: "open parquet pq file native picker",
+        icon: "parquet",
+        run: () => { void workspaceActions.openFile(); },
+      }, {
+        id: "action:open-paimon",
+        group: "actions",
+        label: t("commandCenter.openPaimon"),
+        description: t("commandCenter.nativePickerDescription"),
+        keywords: "open paimon table directory native picker",
+        icon: "paimon",
+        run: () => { void workspaceActions.openPaimonTable(); },
+      });
+    }
+
+    next.push({
+      id: "action:toggle-explorer",
+      group: "actions",
+      label: explorerVisible
+        ? t("commandCenter.hideExplorer")
+        : t("commandCenter.showExplorer"),
+      description: t("commandCenter.presentationOnly"),
+      keywords: "toggle show hide explorer sidebar",
+      icon: "explorer",
+      run: onToggleExplorer,
+    });
+
+    if (
+      !opening
+      && activePane
+      && activeTab
+      && !activeTab.closing
+      && activePane.tabs.length > 1
+    ) {
+      next.push({
+        id: "action:split-right",
+        group: "actions",
+        label: t("commandCenter.splitRight"),
+        description: t("commandCenter.layoutOnly"),
+        keywords: "move split active tab right editor group pane",
+        icon: "split",
+        run: () => workspaceActions.splitTab(activeTab.tabId, activePaneId, "right"),
+      }, {
+        id: "action:split-down",
+        group: "actions",
+        label: t("commandCenter.splitDown"),
+        description: t("commandCenter.layoutOnly"),
+        keywords: "move split active tab down editor group pane",
+        icon: "split",
+        run: () => workspaceActions.splitTab(activeTab.tabId, activePaneId, "down"),
+      });
+    }
+
+    if (!opening && activeTab && !activeTab.closing && paneCount > 1) {
+      const otherPaneId = paneIds.find((paneId) => paneId !== activePaneId);
+      if (otherPaneId) {
+        next.push({
+          id: "action:other-column",
+          group: "actions",
+          label: t("commandCenter.moveToOtherColumn"),
+          description: t("commandCenter.layoutOnly"),
+          keywords: "move active tab other column pane",
+          icon: "move",
+          run: () => workspaceActions.moveTab(activeTab.tabId, otherPaneId),
+        });
+      }
+    }
+
+    if (paneCount > 1) {
+      for (const [index, paneId] of paneIds.entries()) {
+        if (paneId === activePaneId) continue;
+        next.push({
+          id: `action:focus-pane:${paneId}`,
+          group: "actions",
+          label: t("commandCenter.focusColumn", { column: index + 1 }),
+          description: t("commandCenter.presentationOnly"),
+          keywords: `focus column pane ${index + 1}`,
+          icon: "navigate",
+          run: () => workspaceActions.activatePane(paneId),
+        });
+      }
+      if (layout.kind === "split" && Math.abs(layout.ratio - 50) > 0.001) {
+        next.push({
+          id: "action:equalize-split",
+          group: "actions",
+          label: t("commandCenter.equalizeColumns"),
+          description: t("commandCenter.layoutOnly"),
+          keywords: "equalize reset split columns panes layout",
+          icon: "split",
+          run: () => workspaceActions.setSplitRatio(layout.id, 50),
+        });
+      }
+    }
+
+    return next;
+  }, [
+    activePane,
+    activePaneId,
+    activeSession,
+    activeTab,
+    explorerVisible,
+    layout,
+    onToggleExplorer,
+    opening,
+    paneCount,
+    paneIds,
+    paneMap,
+    sourceOpenBlocked,
+    t,
+    workspaceActions,
+    workspaceRoot,
+  ]);
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const filtered = useMemo(() => {
+    const matches = items.filter((item) => (
+      !normalizedQuery
+      || `${item.label} ${item.description} ${item.keywords}`
+        .toLocaleLowerCase()
+        .includes(normalizedQuery)
+    ));
+    const tabs = matches.filter((item) => item.group === "tabs").slice(0, 100);
+    const routes = matches.filter((item) => item.group === "routes").slice(0, 32);
+    const actions = matches.filter((item) => item.group === "actions");
+    return [...tabs, ...routes, ...actions];
+  }, [items, normalizedQuery]);
+  const selectedIndex = Math.min(highlighted, Math.max(filtered.length - 1, 0));
+  const selected = filtered[selectedIndex] ?? null;
+
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!isCommandCenterShortcut(event)) return;
+      event.preventDefault();
+      setOpen(true);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    setHighlighted(0);
+  }, [normalizedQuery, open]);
+
+  const execute = (item: CommandItem | null) => {
+    if (!item) return;
+    setOpen(false);
+    setQuery("");
+    // Native pickers can synchronously block the WebView event loop. Starting
+    // the action in the next task lets React commit the closed dialog first,
+    // so Quick Access cannot remain exposed behind the macOS sheet.
+    window.setTimeout(item.run, 0);
+  };
+  const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setOpen(false);
+      return;
+    }
+    if (filtered.length === 0) return;
+    const nextIndex = nextCommandCenterIndex(
+      event.key,
+      selectedIndex,
+      filtered.length,
+    );
+    if (nextIndex !== null) {
+      event.preventDefault();
+      setHighlighted(nextIndex);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      execute(selected);
+    }
+  };
+  const triggerTitle = activeTab?.sourceName
+    ?? workspaceRoot?.displayName
+    ?? t("commandCenter.emptyTitle");
+  const triggerRoute = activeTab ? commandRouteLabel(activeTab.route, t) : "";
+
+  return (
+    <PopoverPrimitive.Root open={open} onOpenChange={setOpen} modal>
+      <PopoverPrimitive.Trigger asChild>
+        <button
+          type="button"
+          className="command-center"
+          aria-label={t("commandCenter.ariaLabel", {
+            title: triggerTitle,
+            route: triggerRoute,
+          })}
+          aria-keyshortcuts="Meta+P"
+        >
+          <WorkbenchIcon name="search" />
+          <span>{triggerTitle}</span>
+          <kbd aria-hidden="true">⌘P</kbd>
+        </button>
+      </PopoverPrimitive.Trigger>
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Content
+          className="command-center-popover"
+          role="dialog"
+          aria-label={t("commandCenter.dialogLabel")}
+          sideOffset={6}
+          collisionPadding={10}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            inputRef.current?.focus();
+          }}
+          onCloseAutoFocus={() => setQuery("")}
+        >
+          <label className="command-center-popover__input">
+            <WorkbenchIcon name="search" />
+            <input
+              ref={inputRef}
+              value={query}
+              role="combobox"
+              aria-autocomplete="list"
+              aria-controls={listboxId}
+              aria-expanded="true"
+              aria-activedescendant={selected ? `${listboxId}-${selected.id}` : undefined}
+              placeholder={t("commandCenter.placeholder")}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={onInputKeyDown}
+            />
+          </label>
+          <div className="command-center-popover__results" id={listboxId} role="listbox">
+            {filtered.length === 0 ? (
+              <p className="command-center-popover__empty">{t("commandCenter.noResults")}</p>
+            ) : (Object.keys(groupLabels) as CommandGroup[]).map((group) => {
+              const groupItems = filtered.filter((item) => item.group === group);
+              if (groupItems.length === 0) return null;
+              return (
+                <section key={group} role="group" aria-label={t(groupLabels[group])}>
+                  <h2>{t(groupLabels[group])}</h2>
+                  {groupItems.map((item) => {
+                    const index = filtered.indexOf(item);
+                    return (
+                      <button
+                        key={item.id}
+                        id={`${listboxId}-${item.id}`}
+                        type="button"
+                        role="option"
+                        tabIndex={-1}
+                        aria-selected={index === selectedIndex}
+                        className={index === selectedIndex ? "is-highlighted" : ""}
+                        onPointerMove={() => setHighlighted(index)}
+                        onClick={() => execute(item)}
+                      >
+                        <span className="command-center-popover__icon" aria-hidden="true">
+                          <WorkbenchIcon name={item.icon} />
+                        </span>
+                        <span>
+                          <strong>{item.label}</strong>
+                          <small>{item.description}</small>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </section>
+              );
+            })}
+          </div>
+          <footer>
+            <span>{t("commandCenter.keyboardHelp")}</span>
+            <span aria-live="polite">{t("commandCenter.resultCount", { count: filtered.length })}</span>
+          </footer>
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
+  );
+}
+
+const groupLabels: Record<CommandGroup, MessageKey> = {
+  tabs: "commandCenter.groupTabs",
+  routes: "commandCenter.groupRoutes",
+  actions: "commandCenter.groupActions",
+};
+
+type Translate = ReturnType<typeof useI18n>["t"];
+
+function commandRouteLabel(route: InspectionRoute, t: Translate): string {
+  if (route.root === "query") return t("nav.query");
+  if (route.root === "run") {
+    if (route.page === "summary") return t("workspace.outlineRunSummary");
+    if (route.page === "plans") return t("nav.plans");
+    if (route.page === "results") return t("nav.results");
+    return t("nav.arrow");
+  }
+  if (route.file.kind === "parquetFile") {
+    switch (route.file.page.page) {
+      case "overview": return t("nav.overview");
+      case "schema": return t("nav.schema");
+      case "schema-field": return t("nav.schema");
+      case "row-groups": return t("nav.rowGroups");
+      case "row-group": return t("workspace.outlineRowGroup", { rowGroup: route.file.page.rowGroup });
+      case "column-chunk": return t("workspace.outlineColumnChunk", { column: route.file.page.column });
+      case "page": return t("workspace.outlinePage", { ordinal: route.file.page.parquetPage });
+      case "page-stored-payload": return t("pages.byteViewerStoredLayer");
+    }
+  }
+  switch (route.file.page.page) {
+    case "overview": return t("nav.overview");
+    case "snapshot": return t("paimon.snapshot");
+    case "schema": return t("nav.schema");
+    case "manifests": return t("paimon.manifestsTitle");
+    case "manifest": return t("paimon.manifestFile");
+    case "data-file": return route.file.page.within
+      ? commandRouteLabel({ root: "file", file: { kind: "parquetFile", page: route.file.page.within } }, t)
+      : t("paimon.dataFileTitle");
+  }
+}

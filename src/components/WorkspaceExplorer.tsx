@@ -2,6 +2,8 @@ import {
   useEffect,
   useId,
   useState,
+  type Dispatch,
+  type SetStateAction,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
@@ -15,10 +17,15 @@ import {
   beginWorkspaceEntryDrag,
   type WorkspaceEntryDragPayload,
 } from "./DocumentTabSplitDrag";
+import { WorkbenchIcon } from "./primitives/WorkbenchIcon";
 
 type EntryOpenMode = "focusOrOpen" | "fresh";
 
 interface WorkspaceExplorerProps {
+  /** A Dock View frame can own the title and actions while this component
+   * retains only the discovery tree and its local disclosure state. */
+  contentOnly?: boolean;
+  presentation: WorkspaceExplorerPresentation;
   /** One Root at a time; opening a folder replaces whichever one is open. */
   root: WorkspaceRootBinding | null;
   activePaneId: PaneId;
@@ -47,7 +54,46 @@ interface WorkspaceExplorerProps {
   onEntryDragEnd(): void;
 }
 
+export interface WorkspaceExplorerPresentation {
+  readonly rootExpanded: boolean;
+  readonly expandedDirectories: ReadonlySet<string>;
+  readonly announcement: string;
+  readonly setRootExpanded: Dispatch<SetStateAction<boolean>>;
+  readonly setExpandedDirectories: Dispatch<SetStateAction<ReadonlySet<string>>>;
+  readonly setAnnouncement: Dispatch<SetStateAction<string>>;
+}
+
+/**
+ * Keeps the discovery tree's ephemeral disclosure state above the Dock host,
+ * so moving or responsively suppressing its View does not reset the tree.
+ */
+export function useWorkspaceExplorerPresentation(
+  rootId: string | null,
+): WorkspaceExplorerPresentation {
+  const [rootExpanded, setRootExpanded] = useState(true);
+  const [expandedDirectories, setExpandedDirectories] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
+  const [announcement, setAnnouncement] = useState("");
+
+  useEffect(() => {
+    setRootExpanded(true);
+    setExpandedDirectories((current) => (current.size === 0 ? current : new Set()));
+  }, [rootId]);
+
+  return {
+    rootExpanded,
+    expandedDirectories,
+    announcement,
+    setRootExpanded,
+    setExpandedDirectories,
+    setAnnouncement,
+  };
+}
+
 export function WorkspaceExplorer({
+  contentOnly = false,
+  presentation,
   root,
   activePaneId,
   opening,
@@ -61,20 +107,14 @@ export function WorkspaceExplorer({
   onEntryDragEnd,
 }: WorkspaceExplorerProps) {
   const { t } = useI18n();
-  const [rootExpanded, setRootExpanded] = useState(true);
-  const [expandedDirectories, setExpandedDirectories] = useState<
-    ReadonlySet<string>
-  >(() => new Set());
-  const [announcement, setAnnouncement] = useState("");
-  const rootId = root?.rootId ?? null;
-
-  // A different Root is a different tree: nothing about which directories
-  // were open under the previous one carries over, and the new one arrives
-  // expanded because the user just chose it.
-  useEffect(() => {
-    setRootExpanded(true);
-    setExpandedDirectories((current) => (current.size === 0 ? current : new Set()));
-  }, [rootId]);
+  const {
+    rootExpanded,
+    expandedDirectories,
+    announcement,
+    setRootExpanded,
+    setExpandedDirectories,
+    setAnnouncement,
+  } = presentation;
 
   const toggleDirectory = (rootId: string, entry: WorkspaceEntryBinding) => {
     const key = directoryKey(rootId, entry.entryId);
@@ -118,23 +158,28 @@ export function WorkspaceExplorer({
   };
 
   return (
-    <aside className="workspace-explorer" aria-label={t("explorer.ariaLabel")}>
-      <header className="workspace-explorer__heading">
-        <div>
-          <span>{t("explorer.kicker")}</span>
-          <strong>{t("explorer.title")}</strong>
-        </div>
-        <button
-          id="workspace-open-folder-button"
-          type="button"
-          aria-label={t("explorer.openFolder")}
-          title={root ? t("explorer.replaceFolderHelp") : t("explorer.openFolder")}
-          disabled={opening}
-          onClick={() => void onAddRoot()}
-        >
-          <ExplorerIcon name="folderOpen" />
-        </button>
-      </header>
+    <aside
+      className={`workspace-explorer ${contentOnly ? "is-content-only" : ""}`}
+      aria-label={t("explorer.ariaLabel")}
+    >
+      {!contentOnly && (
+        <header className="workspace-explorer__heading">
+          <div>
+            <span>{t("explorer.kicker")}</span>
+            <strong>{t("explorer.title")}</strong>
+          </div>
+          <button
+            id="workspace-open-folder-button"
+            type="button"
+            aria-label={t("explorer.openFolder")}
+            title={root ? t("explorer.replaceFolderHelp") : t("explorer.openFolder")}
+            disabled={opening}
+            onClick={() => void onAddRoot()}
+          >
+            <ExplorerIcon name="folderOpen" />
+          </button>
+        </header>
+      )}
       <div className="workspace-explorer__roots">
         {root ? (
           <WorkspaceRootSection
@@ -492,7 +537,7 @@ function ExplorerTableEntry({
         }}
         onDragEnd={onEntryDragEnd}
       >
-        <ExplorerIcon name="folder" />
+        <WorkbenchIcon name="paimon" />
         <span className="workspace-explorer-entry__label">
           <span className="workspace-explorer-entry__name">{entry.name}</span>
           {isOpen && !isActive && (
@@ -571,7 +616,7 @@ function ExplorerFileEntry({
         onDragEnd={onEntryDragEnd}
       >
         <span className="workspace-explorer-entry__spacer" aria-hidden="true" />
-        <ExplorerIcon name="file" />
+        <WorkbenchIcon name="parquet" />
         <span className="workspace-explorer-entry__label">
           <span className="workspace-explorer-entry__name">{entry.name}</span>
           {isOpen && !isActive && (
@@ -586,28 +631,6 @@ function ExplorerFileEntry({
       <span className="visually-hidden" id={shortcutHelpId}>
         {t("explorer.keyboardHelp")}
       </span>
-      <div className="workspace-explorer-file__actions">
-        <button
-          type="button"
-          tabIndex={-1}
-          disabled={opening}
-          aria-label={t("explorer.openFresh", { name: entry.name })}
-          title={t("explorer.openFreshHelp")}
-          onClick={() => onActivate(entry.entryId, "fresh")}
-        >
-          <ExplorerIcon name="duplicate" />
-        </button>
-        <button
-          type="button"
-          tabIndex={-1}
-          disabled={opening}
-          aria-label={t("explorer.openFreshSide", { name: entry.name })}
-          title={t("explorer.openFreshSideHelp")}
-          onClick={() => onActivate(entry.entryId, "fresh", true)}
-        >
-          <ExplorerIcon name="columns" />
-        </button>
-      </div>
     </li>
   );
 }
@@ -673,30 +696,22 @@ type ExplorerIconName =
   | "chevronDown"
   | "chevronRight"
   | "close"
-  | "columns"
-  | "duplicate"
   | "file"
   | "folder"
   | "folderOpen"
   | "refresh";
 
 function ExplorerIcon({ name }: { name: ExplorerIconName }) {
-  const paths: Record<ExplorerIconName, string> = {
-    chevronDown: "m5 8 3 3 3-3",
-    chevronRight: "m7 5 3 3-3 3",
-    close: "m5 5 6 6m0-6-6 6",
-    columns: "M2.5 3.5h11v9h-11zm5.5 0v9",
-    duplicate: "M5 5h7v7H5zm-2 4V3h6",
-    file: "M4 2.5h5l3 3v8H4zm5 0v3h3",
-    folder: "M2.5 4.5h4l1.2 1.5h5.8v6.5h-11z",
-    folderOpen: "M2.5 12V4.5h4l1.2 1.5h5.3v1.5M2.5 12l2-5h10l-2 5z",
-    refresh: "M12.5 5V2.8l-1.4 1.4A5 5 0 1 0 13 9M12.5 2.8H10",
+  const workbenchName: Record<ExplorerIconName, Parameters<typeof WorkbenchIcon>[0]["name"]> = {
+    chevronDown: "chevronDown",
+    chevronRight: "chevron",
+    close: "close",
+    file: "parquet",
+    folder: "folder",
+    folderOpen: "folderOpen",
+    refresh: "refresh",
   };
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-      <path d={paths[name]} fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+  return <WorkbenchIcon name={workbenchName[name]} />;
 }
 
 function directoryKey(rootId: string, entryId: string) {

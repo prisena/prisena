@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mockOverview } from "../src/mockData";
+import { mockOverview, mockQueryResult } from "../src/mockData";
 import type { InspectorActions } from "../src/types";
 import {
   createInspectorWorkspaceState,
@@ -16,6 +16,8 @@ const inspectorActions: InspectorActions = {
   selectColumn() {},
   async loadParquetPagePage() {},
   selectParquetPage() {},
+  async loadParquetPageDetail() {},
+  dismissPageDetail() {},
   async loadPreview() {},
   dismissPreview() {},
   updateQueryDraft() {},
@@ -36,8 +38,10 @@ describe("Workspace Pane binding projector", () => {
       session: sessionSeed("session-b", "2026-08-05T09:01:00Z"),
     });
     state = inspectorWorkspaceReducer(state, {
-      type: "tab/move-to-new-column",
+      type: "tab/split",
       tabId: "session-b",
+      targetPaneId: "pane-1",
+      direction: "right",
     });
 
     const project = createWorkspacePaneBindingsProjector(
@@ -127,6 +131,20 @@ describe("Workspace Pane binding projector", () => {
         ...state.sessions,
         "session-a": {
           ...state.sessions["session-a"],
+          latestRun: mockQueryResult,
+        },
+      },
+    };
+    const afterLatestRun = project(state);
+    expect(afterLatestRun[0]).not.toBe(afterDraft[0]);
+    expect(afterLatestRun[0].activeSession?.latestRun).toBe(mockQueryResult);
+
+    state = {
+      ...state,
+      sessions: {
+        ...state.sessions,
+        "session-a": {
+          ...state.sessions["session-a"],
           overview: {
             ...state.sessions["session-a"].overview,
             warnings: ["new observable warning"],
@@ -134,7 +152,7 @@ describe("Workspace Pane binding projector", () => {
         },
       },
     };
-    expect(project(state)[0]).not.toBe(afterDraft[0]);
+    expect(project(state)[0]).not.toBe(afterLatestRun[0]);
   });
 });
 
