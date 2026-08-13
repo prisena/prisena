@@ -36,7 +36,12 @@ export function ActiveEvidenceView() {
     inspectionNavigationLabels(session, t),
   )).find((item) => inspectionRouteKey(item.route) === routeKey);
   const runContext = projectActiveRunContext(session);
-  const query = runContext?.query ?? null;
+  // Evidence may summarize the File Session's Latest successful Run as an
+  // existing fact, but it never turns that Run into the File Tab's output
+  // Tool. Only a Run Tab is admitted to Run Result.
+  const query = session.tab.kind === "file"
+    ? session.latestRun
+    : runContext?.query ?? null;
 
   return (
     <div className="active-evidence-view" aria-label={t("evidence.ariaLabel")}>
@@ -65,7 +70,7 @@ export function ActiveEvidenceView() {
       )}
       {query ? (
         <section>
-          <h3>{t(runContext?.kind === "runSnapshot" ? "evidence.runSnapshot" : "evidence.latestRun")}</h3>
+          <h3>{t(session.tab.kind === "run" ? "evidence.runSnapshot" : "evidence.latestRun")}</h3>
           <dl>
             <EvidenceFact label={t("run.summaryTitle")} value={query.runId} code />
             <EvidenceFact label={t("evidence.outputRows")} value={formats.number(query.totalRows)} />

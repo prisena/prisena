@@ -418,7 +418,7 @@ describe("requesting an inline preview", () => {
       tabId,
       requestId: "preview-1",
       scope: { kind: "file" },
-      scopeKey: parquetPreviewScopeKey({ kind: "file" }),
+      scopeKey: parquetPreviewScopeKey({ kind: "file" }, "df-0"),
       offset: 0,
       limit: 50,
     });
@@ -438,7 +438,7 @@ describe("requesting an inline preview", () => {
       tabId,
       requestId: "preview-2",
       scope,
-      scopeKey: parquetPreviewScopeKey(scope),
+      scopeKey: parquetPreviewScopeKey(scope, "df-0"),
       offset: 0,
       limit: 50,
     });

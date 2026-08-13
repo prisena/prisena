@@ -28,7 +28,6 @@ export function ActivityBar({
           <WorkbenchIcon name="explorer" />
         </button>
       </div>
-      <div className="activity-bar__utilities" />
     </nav>
   );
 }

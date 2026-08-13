@@ -42,6 +42,27 @@ export function addressedParquetPage(
   return route.file.page.page === "data-file" ? route.file.page.within : null;
 }
 
+/** Physical Page identity shared by its Overview and Stored payload child. */
+export function addressedPhysicalPage(
+  route: InspectionRoute,
+): Pick<
+  Extract<ParquetFileRoute, {
+    page: "page" | "page-stored-payload";
+  }>,
+  "rowGroup" | "column" | "parquetPage"
+> | null {
+  const page = addressedParquetPage(route);
+  if (
+    page?.page !== "page"
+    && page?.page !== "page-stored-payload"
+  ) return null;
+  return {
+    rowGroup: page.rowGroup,
+    column: page.column,
+    parquetPage: page.parquetPage,
+  };
+}
+
 /**
  * The File Reference a Route's Parquet levels should be read through, or
  * undefined when the Session's own file is the subject. Only the validated walk
@@ -55,6 +76,16 @@ export function addressedFileReference(
   return page.page === "data-file" && page.fileReference !== null
     ? page.fileReference
     : undefined;
+}
+
+/** Identifies which Session-local Parquet subject owns retained windows. */
+export function addressedParquetSubjectKey(
+  route: InspectionRoute,
+): string | null {
+  if (route.root !== "file") return null;
+  if (route.file.kind === "parquetFile") return "session";
+  const fileReference = addressedFileReference(route);
+  return fileReference === undefined ? null : `file:${fileReference}`;
 }
 
 function paimonRouteKey(page: PaimonTableRoute): string {
@@ -81,6 +112,8 @@ function parquetPageKey(page: ParquetFileRoute): string {
       return `row-groups/${page.rowGroup}/columns/${page.column}`;
     case "page":
       return `row-groups/${page.rowGroup}/columns/${page.column}/pages/${page.parquetPage}`;
+    case "page-stored-payload":
+      return `row-groups/${page.rowGroup}/columns/${page.column}/pages/${page.parquetPage}/stored-payload`;
     default:
       return page.page;
   }
@@ -160,6 +193,7 @@ export function normalizeInspectionRoute(
             }),
           };
     case "page":
+    case "page-stored-payload":
       if (!validOrdinal(filePage.rowGroup, overview.rowGroupCount)) {
         return { root: "file", file: parquetRoute({ page: "row-groups" }) };
       }
@@ -223,7 +257,11 @@ export function routeForLatestRevision(
   const sourceFilePage = sourceRoute.root === "file"
     ? parquetRoutePage(sourceRoute.file)
     : null;
-  if (sourceFilePage && sourceFilePage.page === "page") {
+  if (
+    sourceFilePage
+    && (sourceFilePage.page === "page"
+      || sourceFilePage.page === "page-stored-payload")
+  ) {
     return normalizeInspectionRoute({
       root: "file",
       file: parquetRoute({

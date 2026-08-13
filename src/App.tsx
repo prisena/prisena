@@ -49,6 +49,7 @@ import {
 import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
 import { useWorkspaceReducer } from "./workbench/useWorkspaceReducer";
 import { useWorkspaceSources } from "./workbench/useWorkspaceSources";
+import { connectNativeFileMenu } from "./nativeFileMenu";
 
 const browser = !isTauri();
 const initialMockChunks = makeMockColumnChunks(0);
@@ -85,6 +86,7 @@ const initialData: InspectorData = {
       }
     : {},
   preview: null,
+  pageDetail: null,
   query: browser ? mockQueryResult : null,
 };
 
@@ -105,6 +107,7 @@ export function App() {
     loadRowGroupPage,
     loadColumnChunkPage,
     loadParquetPagePage,
+    loadParquetPageDetail,
     loadManifestPage,
     loadManifestEntryPage,
     loadPreview,
@@ -129,6 +132,28 @@ export function App() {
     dispatch,
     initializeSession,
   });
+  useEffect(() => {
+    if (browser) return;
+    let disposed = false;
+    let disconnect: (() => void) | null = null;
+    void connectNativeFileMenu(
+      {
+        openFile,
+        openFolder: pickWorkspaceRoot,
+      },
+    ).then((registeredDisconnect) => {
+      if (disposed) registeredDisconnect();
+      else disconnect = registeredDisconnect;
+    }).catch((error) => {
+      if (!disposed) {
+        dispatch({ type: "workspace/set-error", error: errorMessage(error) });
+      }
+    });
+    return () => {
+      disposed = true;
+      disconnect?.();
+    };
+  }, [openFile, pickWorkspaceRoot]);
 
   const navigate = useCallback((tabId: string, route: InspectionRoute) => {
     const snapshot = workspaceRef.current;
@@ -238,20 +263,44 @@ export function App() {
     selectColumn(column: ColumnChunk) {
       selectColumn(tabId, column);
     },
-    loadParquetPagePage(rowGroup: number, column: number, offset: number) {
+    loadParquetPagePage(
+      rowGroup: number,
+      column: number,
+      offset: number,
+      owner: "route" | "outline" = "route",
+    ) {
       const route = routeOf();
       return route
-        ? loadParquetPagePage(sessionId, route, rowGroup, column, offset)
+        ? loadParquetPagePage(
+            sessionId,
+            route,
+            rowGroup,
+            column,
+            offset,
+            owner,
+          )
         : Promise.resolve();
     },
     selectParquetPage(page: ParquetPage) {
       selectParquetPage(tabId, page);
+    },
+    loadParquetPageDetail(rowGroup: number, column: number, page: number) {
+      return loadParquetPageDetail(
+        sessionId,
+        tabId,
+        rowGroup,
+        column,
+        page,
+      );
     },
     loadPreview(scope: ParquetPreviewScope, offset: number) {
       return loadPreview(sessionId, tabId, scope, offset);
     },
     dismissPreview() {
       dispatch({ type: "preview/dismissed", sessionId, tabId });
+    },
+    dismissPageDetail() {
+      dispatch({ type: "page-detail/dismissed", sessionId, tabId });
     },
     updateQueryDraft(sql: string) {
       dispatch({ type: "session/set-query-draft", sessionId, sql });
@@ -309,6 +358,7 @@ export function App() {
     loadManifestEntryPage,
     loadManifestPage,
     loadParquetPagePage,
+    loadParquetPageDetail,
     loadPreview,
     loadRowGroupPage,
     navigate,
@@ -446,7 +496,8 @@ function routeForSection(
       const current = filePage
         && (filePage.page === "row-group"
           || filePage.page === "column-chunk"
-          || filePage.page === "page")
+          || filePage.page === "page"
+          || filePage.page === "page-stored-payload")
         ? filePage.rowGroup
         : session.metadata.rowGroups[0]?.ordinal ?? 0;
       return {

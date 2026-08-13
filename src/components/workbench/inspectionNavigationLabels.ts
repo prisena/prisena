@@ -21,7 +21,6 @@ export function inspectionNavigationLabels(
     run: t("workspace.rootRun"),
     runSummary: t("workspace.outlineRunSummary"),
     plans: t("nav.plans"),
-    results: t("nav.results"),
     arrow: t("nav.arrow"),
     rowGroup: (rowGroup) => t("inspector.rowGroup", { rowGroup }),
     rowGroupRange: (start, end) => t("workspace.outlineRowGroupRange", { start, end }),
@@ -34,6 +33,7 @@ export function inspectionNavigationLabels(
         })
       : t("workspace.outlinePage", { ordinal }),
     pageRange: (start, end) => t("workspace.outlinePageRange", { start, end }),
+    storedPayload: t("pages.byteViewerStoredLayer"),
     loading: t("workspace.outlineLoading"),
     snapshot: t("paimon.snapshotTitle"),
     manifests: t("paimon.manifestsTitle"),

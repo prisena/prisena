@@ -367,17 +367,19 @@ export function SqlHighlightedCode({
 }: {
   value: string;
   className?: string;
-} & Omit<HTMLAttributes<HTMLElement>, "children">) {
+} & Omit<HTMLAttributes<HTMLPreElement>, "children">) {
   const tokens = useMemo(() => tokenizeSql(value), [value]);
   return (
     <pre className={className} {...props}>
-      {tokens.map((token, index) => token.kind === "whitespace"
-        ? token.value
-        : (
-            <span key={`${index}-${token.kind}`} className={`sql-token sql-token--${token.kind}`}>
-              {token.value}
-            </span>
-          ))}
+      <code className="sql-highlighted-code__tokens">
+        {tokens.map((token, index) => token.kind === "whitespace"
+          ? token.value
+          : (
+              <span key={`${index}-${token.kind}`} className={`sql-token sql-token--${token.kind}`}>
+                {token.value}
+              </span>
+            ))}
+      </code>
     </pre>
   );
 }

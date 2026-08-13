@@ -1,0 +1,19 @@
+[workspace]
+members = [
+    "crates/prisena-core",
+    "crates/prisena-model",
+    "crates/prisena-paimon",
+    "crates/prisena-parquet",
+    "crates/prisena-query",
+    "src-tauri",
+]
+resolver = "2"
+# Keep any future throwaway route evaluation under spikes/ outside the
+# application's dependency graph.
+exclude = ["spikes"]
+
+[workspace.dependencies]
+# ADR-0003 keeps the engine on the published crates.io release. Define shared
+# engine-facing versions once so the concern crates cannot drift independently.
+datafusion = "54.1.0"
+paimon-datafusion = "0.3"

@@ -209,7 +209,7 @@ physical file within it.
 - Paimon Session: identifies one data file, and **can be minted only by the
   validated walk**.
 
-The four Parquet structure commands take it as one optional parameter and reuse
+The five Parquet structure commands take it as one optional parameter and reuse
 their implementations unchanged. Because no other code path can produce a
 reference, containment extends to drill-in by construction. A reference that did
 not come from the validated walk must be rejected, and that rejection must be
@@ -218,7 +218,8 @@ tested.
 ### 6.4 Commands
 
 Existing, gaining an optional File Reference: `get_row_groups`,
-`get_column_chunks`, `get_parquet_pages`, `preview_parquet_data`.
+`get_column_chunks`, `get_parquet_pages`, `preview_parquet_data`,
+`get_parquet_page_detail`.
 
 Existing, gaining target-kind dispatch: `open_latest_revision`,
 `close_inspection_session`, `run_query`.

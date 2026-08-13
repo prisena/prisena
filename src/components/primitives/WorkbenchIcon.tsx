@@ -11,6 +11,7 @@ export type WorkbenchIconName =
   | "folder"
   | "folderOpen"
   | "bottomPanel"
+  | "introspect"
   | "columnChunk"
   | "dataFile"
   | "manifest"
@@ -20,9 +21,18 @@ export type WorkbenchIconName =
   | "navigate"
   | "outline"
   | "page"
+  | "pageData"
+  | "pageDictionary"
+  | "pageIndex"
+  | "pageUnknown"
   | "paimon"
+  | "panelAlignCenter"
+  | "panelAlignJustify"
+  | "panelAlignLeft"
+  | "panelAlignRight"
   | "parquet"
   | "plan"
+  | "preview"
   | "query"
   | "refresh"
   | "range"
@@ -34,6 +44,7 @@ export type WorkbenchIconName =
   | "schema"
   | "search"
   | "snapshot"
+  | "customizeLayout"
   | "primarySidebar"
   | "secondarySidebar"
   | "split";
@@ -54,13 +65,23 @@ const codiconByName: Partial<Record<WorkbenchIconName, string>> = {
   folder: "folder",
   folderOpen: "folder-opened",
   manifest: "list-unordered",
+  introspect: "inspect",
   maximize: "screen-full",
   more: "more",
   move: "arrow-swap",
   navigate: "arrow-right",
   outline: "list-tree",
   page: "file-binary",
+  pageData: "file-binary",
+  pageDictionary: "symbol-key",
+  pageIndex: "list-ordered",
+  pageUnknown: "question",
+  panelAlignCenter: "layout-panel-center",
+  panelAlignJustify: "layout-panel-justify",
+  panelAlignLeft: "layout-panel-left",
+  panelAlignRight: "layout-panel-right",
   plan: "type-hierarchy",
+  preview: "preview",
   query: "search",
   refresh: "refresh",
   range: "list-ordered",
@@ -72,6 +93,7 @@ const codiconByName: Partial<Record<WorkbenchIconName, string>> = {
   schema: "symbol-structure",
   search: "search",
   snapshot: "history",
+  customizeLayout: "layout",
   primarySidebar: "layout-sidebar-left",
   secondarySidebar: "layout-sidebar-right",
   split: "split-horizontal",

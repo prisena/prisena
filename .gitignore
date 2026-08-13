@@ -43,7 +43,9 @@ vite.config.*.timestamp-*
 # src-tauri, so both locations have to be covered.
 /target/
 /src-tauri/gen/
+/target/
 /src-tauri/target/
+/spikes/*/target/
 /src-tauri/icons/icon.png
 
 # Environment files
@@ -79,3 +81,6 @@ vite.config.*.timestamp-*
 ._*
 .Spotlight-V100
 .Trashes
+
+# Local agent/session tooling, not project configuration.
+/.claude/

@@ -74,6 +74,34 @@ describe("VirtualTable column interface", () => {
     expect(markup).not.toContain("1fr");
   });
 
+  test("projects structural tones onto headers and cells without replacing labels", () => {
+    const columns: VirtualColumn<Row>[] = [
+      {
+        key: "page",
+        label: "Physical Page",
+        accessibilityLabel: "Physical Page",
+        tone: "page",
+        width: 120,
+        sortValue: (row) => row.id,
+        render: (row) => `#${row.id}`,
+      },
+      {
+        key: "name",
+        label: "Value",
+        width: 180,
+        render: (row) => row.name,
+      },
+    ];
+
+    const markup = renderTable(columns);
+
+    expect(markup).toContain('class="virtual-table__cell virtual-table__cell--header is-tone-page" data-column-tone="page"');
+    expect(markup.match(/data-column-tone="page"/g)).toHaveLength(3);
+    expect(markup).toContain('aria-label="Sort current window by Physical Page"');
+    expect(markup).toContain("Physical Page");
+    expect(markup).not.toContain('data-column-tone="data"');
+  });
+
   test("makes selectable rows one focus-then-commit composite grid", () => {
     const columns: VirtualColumn<Row>[] = [{
       key: "name",

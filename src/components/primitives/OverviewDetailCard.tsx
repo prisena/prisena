@@ -1,0 +1,53 @@
+import type { ReactNode } from "react";
+import {
+  WorkbenchIcon,
+  type WorkbenchIconName,
+} from "./WorkbenchIcon";
+
+export type OverviewDetailTone =
+  | "column"
+  | "data"
+  | "file"
+  | "manifest"
+  | "page"
+  | "row-group"
+  | "schema"
+  | "snapshot";
+
+/**
+ * Shared semantic detail card used by format Overview and native structure
+ * levels. Callers own the evidence; this primitive owns the icon/header/card
+ * contract so Row Group, Column Chunk, and Page views cannot drift apart.
+ */
+export function OverviewDetailCard({
+  icon,
+  tone,
+  title,
+  subtitle,
+  children,
+  className = "",
+}: {
+  icon: WorkbenchIconName;
+  tone: OverviewDetailTone;
+  title: string;
+  subtitle: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section
+      className={["overview-detail-card", `is-${tone}`, className]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      <header>
+        <span aria-hidden="true"><WorkbenchIcon name={icon} /></span>
+        <div>
+          <h3>{title}</h3>
+          <small title={subtitle}>{subtitle}</small>
+        </div>
+      </header>
+      {children}
+    </section>
+  );
+}

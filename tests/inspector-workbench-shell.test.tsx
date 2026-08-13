@@ -7,6 +7,7 @@ import { nextWorkbenchTabIndex } from "../src/components/workbench/PaneNavigatio
 import { I18nProvider } from "../src/i18n";
 import {
   makeMockColumnChunks,
+  makeMockParquetPageDetail,
   makeMockParquetPages,
   mockOverview,
   mockQueryResult,
@@ -56,6 +57,8 @@ const actions: InspectorActions = {
   selectColumn() {},
   async loadParquetPagePage() {},
   selectParquetPage() {},
+  async loadParquetPageDetail() {},
+  dismissPageDetail() {},
   async loadPreview() {},
   dismissPreview() {},
   updateQueryDraft() {},
@@ -81,7 +84,7 @@ const workspaceActions: InspectorWorkspaceActions = {
 };
 
 describe("Inspector Workbench shell", () => {
-  test("renders an empty workspace without inventing a Tab", () => {
+  test("renders a true Welcome workspace with every Tool Region closed", () => {
     const pane: WorkspacePaneBinding = {
       id: "pane-1",
       tabs: [],
@@ -90,7 +93,30 @@ describe("Inspector Workbench shell", () => {
     };
     const markup = renderWorkbench([pane], { kind: "pane", paneId: pane.id });
 
-    expect(markup).toContain("Open a file to begin inspecting");
+    expect(markup).toContain("Explore local table structure");
+    expect(markup).toContain(
+      "Open a Parquet file or Paimon table directly, or add a folder for bounded discovery.",
+    );
+    expect(markup).toContain("Open local target");
+    expect(markup).toContain("Open workspace folder");
+    expect(markup).toContain(">Open File…<");
+    expect(markup).toContain(">Open Folder…<");
+    expect(markup).toContain('class="workspace-welcome__commands"');
+    expect(markup).toContain(
+      'class="open-source-menu workspace-welcome-command workspace-welcome-command--target"',
+    );
+    expect(markup).toContain('class="workspace-welcome-command__primary"');
+    expect(markup).toContain(
+      'class="workspace-welcome-command workspace-welcome-command--folder"',
+    );
+    expect(markup).toContain('class="workspace-welcome-command__menu"');
+    expect(markup.match(/workspace-welcome-command--(?:target|folder)/g) ?? [])
+      .toHaveLength(2);
+    expect(markup).not.toContain('workspace-welcome__action-card');
+    expect(markup).not.toContain('open-source-split-button__separator');
+    expect(markup).toContain('aria-label="Open File… options"');
+    expect(markup).toContain('aria-haspopup="menu"');
+    expect(markup).not.toContain('aria-label="Open local source"');
     expect(markup).toContain('data-tauri-drag-region="deep"');
     expect(markup).toContain('class="app-chrome__native-controls"');
     expect(markup).not.toContain('class="traffic-lights"');
@@ -100,24 +126,211 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-haspopup="dialog"');
     expect(markup).toContain("Open a Workspace Root or target…");
     expect(markup).not.toContain("Open Parquet…");
-    expect(markup).toContain('aria-label="Bottom Panel · Tool Views"');
-    expect(markup).toContain('id="workbench-dock-tab-bottomPanel-evidence"');
-    expect(markup).toContain('aria-controls="workbench-dock-panel-bottomPanel-evidence"');
-    expect(markup).toContain('id="workbench-dock-panel-bottomPanel-evidence"');
-    expect(markup).toContain('aria-labelledby="workbench-dock-tab-bottomPanel-evidence"');
     expect(markup).not.toContain('data-workspace-tab=');
-    expect(markup.match(/role="tabpanel"/g)).toHaveLength(2);
+    expect(markup.match(/role="tabpanel"/g) ?? []).toHaveLength(0);
     expect(markup).not.toContain('class="inspection-session-surface');
     expect(markup).toContain('aria-label="Activity Bar"');
     expect(markup).toContain('aria-label="Toggle the Explorer sidebar"');
+    expect(markup).not.toContain('class="activity-bar__item is-command"');
     expect(markup).not.toContain('aria-label="Reveal Outline"');
     expect(markup).not.toContain('aria-label="Reveal Evidence"');
-    expect(markup).toContain('aria-label="Primary Side Bar"');
-    expect(markup).toContain('aria-label="Secondary Side Bar"');
-    expect(markup).toContain('aria-label="Bottom Panel"');
+    expect(markup).not.toContain('aria-label="Primary Side Bar"');
+    expect(markup).not.toContain('aria-label="Secondary Side Bar"');
+    expect(markup).not.toContain('aria-label="Bottom Panel"');
+    expect(markup).not.toContain('aria-label="Bottom Panel · Tool Views"');
     expect(markup).toContain('aria-label="Status Bar"');
     expect(markup).toContain("No source selected");
     expect(markup).not.toContain("Running query…");
+  });
+
+  test("disables both Welcome command surfaces while another Run owns admission", () => {
+    const pane: WorkspacePaneBinding = {
+      id: "pane-1",
+      tabs: [],
+      activeTabId: null,
+      activeSession: null,
+    };
+    const markup = renderWorkbench(
+      [pane],
+      { kind: "pane", paneId: pane.id },
+      pane.id,
+      "session-running",
+    );
+
+    const target = markup.match(
+      /<div class="open-source-menu workspace-welcome-command workspace-welcome-command--target is-disabled"[\s\S]*?<\/div>/,
+    )?.[0] ?? "";
+    const folder = markup.match(
+      /<button class="workspace-welcome-command workspace-welcome-command--folder is-disabled"[\s\S]*?<\/button>/,
+    )?.[0] ?? "";
+
+    expect(target).toContain('aria-busy="true"');
+    expect(target.match(/ disabled=""/g) ?? []).toHaveLength(2);
+    expect(folder).toContain('aria-busy="true"');
+    expect(folder).toContain("disabled");
+  });
+
+  test("shows one central busy status while local access is opening", () => {
+    const pane: WorkspacePaneBinding = {
+      id: "pane-1",
+      tabs: [],
+      activeTabId: null,
+      activeSession: null,
+    };
+    const markup = renderWorkbench(
+      [pane],
+      { kind: "pane", paneId: pane.id },
+      pane.id,
+      null,
+      null,
+      false,
+      true,
+    );
+
+    expect(markup).toContain('class="workbench-loading-state is-opening-local"');
+    expect(markup.match(/role="status"/g) ?? []).toHaveLength(1);
+    expect(markup).toContain('aria-busy="true"');
+    expect(markup).toContain('<span class="spinner" aria-hidden="true"></span>');
+    expect(markup).toContain("Preparing local access…");
+    expect(markup).toContain(
+      "Waiting for selection, then preparing the chosen target or discovery folder.",
+    );
+    expect(markup).not.toContain('class="workspace-empty-column"');
+    expect(markup).not.toContain("Explore local table structure");
+    expect(markup).not.toContain('class="empty-table"');
+  });
+
+  test("keeps an existing Editor mounted while another local item is opening", () => {
+    const current = session("session-existing-while-opening", {
+      root: "file",
+      file: parquetRoute({ page: "overview" }),
+    });
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      null,
+      false,
+      true,
+    );
+
+    expect(markup).not.toContain('class="workbench-loading-state is-opening-local"');
+    expect(markup).not.toContain("Preparing local access…");
+    expect(markup).toContain('class="inspection-session-surface');
+    expect(markup).toContain("PARQUET NATIVE STRUCTURE");
+    const openFolderButton = markup.match(
+      /<button id="workspace-open-folder-button"[\s\S]*?<\/button>/,
+    )?.[0] ?? "";
+    const closeButton = markup.match(
+      /<button type="button" class="workbench-tab__close"[\s\S]*?<\/button>/,
+    )?.[0] ?? "";
+    const openLatestButton = markup.match(
+      /<button type="button"[^>]*aria-label="Open Latest"[\s\S]*?<\/button>/,
+    )?.[0] ?? "";
+    for (const control of [openFolderButton, closeButton, openLatestButton]) {
+      expect(control).not.toContain("disabled");
+    }
+  });
+
+  test("keeps both split Editors mounted while another source is opening", () => {
+    const left = session("session-left-while-opening", {
+      root: "file",
+      file: parquetRoute({ page: "overview" }),
+    });
+    const right = session("session-right-while-opening", {
+      root: "file",
+      file: parquetRoute({ page: "schema" }),
+    });
+    const layout: WorkspaceSplitNode = {
+      kind: "split",
+      id: "split-opening",
+      orientation: "vertical",
+      ratio: 50,
+      first: { kind: "pane", paneId: "pane-1" },
+      second: { kind: "pane", paneId: "pane-2" },
+    };
+    const markup = renderWorkbench(
+      [pane("pane-1", left), pane("pane-2", right)],
+      layout,
+      "pane-2",
+      null,
+      null,
+      false,
+      true,
+    );
+
+    expect(markup.match(/role="status"/g) ?? []).toHaveLength(0);
+    expect(markup.match(/is-opening-local/g) ?? []).toHaveLength(0);
+    expect(markup.match(/class="inspection-session-surface/g) ?? []).toHaveLength(2);
+  });
+
+  test("replaces structural metadata empty states with a central busy status", () => {
+    const cases = [
+      {
+        current: session("session-loading-row-groups", {
+          root: "file",
+          file: parquetRoute({ page: "row-groups" }),
+        }),
+        busy: "row-groups" as const,
+        message: "Reading bounded Row Group metadata.",
+      },
+      {
+        current: session("session-loading-columns", {
+          root: "file",
+          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
+        }),
+        busy: "columns" as const,
+        message: "Reading bounded Column Chunk metadata.",
+      },
+      {
+        current: session("session-loading-pages", {
+          root: "file",
+          file: parquetRoute({ page: "page", rowGroup: 0, column: 0, pageOrdinal: 0 }),
+        }),
+        busy: "pages" as const,
+        message: "Reading bounded physical Page metadata.",
+      },
+      {
+        current: paimonSession("session-loading-manifests", {
+          root: "file",
+          file: paimonRoute({ page: "manifests" }),
+        }),
+        busy: "manifests" as const,
+        message: "Reading bounded manifest evidence.",
+      },
+    ];
+
+    for (const { current, busy, message } of cases) {
+      current.ui.busy = busy;
+      const markup = renderWorkbench(
+        [pane("pane-1", current)],
+        { kind: "pane", paneId: "pane-1" },
+      );
+
+      expect(markup).toContain('class="workbench-loading-state is-structure"');
+      expect(markup).toContain('role="status"');
+      expect(markup).toContain('aria-busy="true"');
+      expect(markup).toContain('<span class="spinner" aria-hidden="true"></span>');
+      expect(markup).toContain("Loading structure…");
+      expect(markup).toContain(message);
+      expect(markup).not.toContain('class="empty-table"');
+    }
+  });
+
+  test("keeps the ready Editor visible during an Outline-only Page load", () => {
+    const current = session("session-outline-loading", {
+      root: "file",
+      file: parquetRoute({ page: "overview" }),
+    });
+    current.ui.busy = "outline-pages";
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+
+    expect(markup).not.toContain('class="workbench-loading-state is-structure"');
+    expect(markup).toContain("PARQUET NATIVE STRUCTURE");
   });
 
   test("renders the Shell rails around an active Session", () => {
@@ -151,6 +364,8 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('class="structure-entrypoints__icon"');
     expect(markup).toContain("codicon-symbol-structure");
     expect(markup).toContain("codicon-table");
+    expect(markup.match(/class="kpi__icon"/g)).toHaveLength(4);
+    expect(markup.match(/class="overview-detail-card is-/g)).toHaveLength(3);
   });
 
   test("gives a Paimon table row its own activation and disclosure controls", () => {
@@ -293,6 +508,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain("Latest successful Run");
     expect(markup).not.toContain(">File</button>");
     expect(markup).not.toContain(">Query</button>");
+    expect(extractSharedOutline(markup)).not.toContain(">Results</button>");
     const outlineTool = extractToolView(markup, "activeTabOutline");
     expect(outlineTool).toContain('class="plan-node-inspector"');
     expect(markup.match(/class="plan-node-inspector"/g)).toHaveLength(1);
@@ -324,8 +540,12 @@ describe("Inspector Workbench shell", () => {
 
     expect(markup.match(/role="tablist"/g)).toHaveLength(3);
     expect(markup.match(/data-workspace-tab=/g)).toHaveLength(2);
-    expect(markup.match(/role="tabpanel"/g)).toHaveLength(4);
-    expect(markup.match(/role="region"/g)).toHaveLength(2);
+    // Two Editor tabpanels plus the active Run Result Tool. File-only
+    // Evidence and Preview are not mounted for an active Run Tab.
+    expect(markup.match(/role="tabpanel"/g)).toHaveLength(3);
+    expect(
+      markup.match(/<section[^>]*class="workspace-column [^"]*" role="region"/g),
+    ).toHaveLength(2);
     expect(markup.match(/class="workspace-split-divider[^"]*"/g)).toHaveLength(1);
     expect(markup.match(/class="inspection-session-outline shared-tab-outline__tree"/g)).toHaveLength(1);
     expect(markup).not.toContain('class="inspection-session-outline__toggle"');
@@ -369,20 +589,66 @@ describe("Inspector Workbench shell", () => {
     expect(rowGroupMarkup).toContain('class="session-page-scroll is-stack-fill"');
   });
 
-  test("keeps bounded result cells in the movable Results Tool instead of the Editor", () => {
+  test("keeps bounded result cells in the Run Result Tool instead of the Editor", () => {
+    const fullSql = [
+      "SELECT vendor_id, pickup_at, passenger_count, trip_distance, fare_amount, payment_type",
+      "FROM data",
+      "WHERE pickup_at >= timestamp '2025-01-01'",
+      "ORDER BY pickup_at DESC",
+    ].join("\n");
+    const query = { ...mockQueryResult, sql: fullSql };
     const markup = renderWorkbench(
       [pane("pane-results", session(
         "session-results",
         { root: "run", page: "results" },
-        mockQueryResult,
+        query,
       ))],
       { kind: "pane", paneId: "pane-results" },
     );
-    const resultsTool = extractToolView(markup, "queryResults");
-    expect(resultsTool).toContain('class="virtual-table is-fill"');
-    expect(resultsTool).toContain("This Run snapshot");
-    expect(markup.replace(resultsTool, "")).not.toContain('class="virtual-table is-fill"');
-    expect(markup).toContain('class="results-tool-bridge"');
+    const runResultTool = extractToolView(markup, "runResult");
+    expect(runResultTool).toContain('class="virtual-table is-fill"');
+    expect(runResultTool).toContain("This Run snapshot");
+    expect(runResultTool).toContain('class="data-tool-view__context"');
+    expect(runResultTool).toContain("Run result context");
+    expect(runResultTool).toContain(mockQueryResult.runId);
+    expect(runResultTool).toContain("SQL");
+    expect(runResultTool).toContain('class="data-tool-view__sql-scroll"');
+    expect(runResultTool).toContain('role="region" aria-label="SQL" tabindex="0"');
+    expect(runResultTool).toContain('<code class="sql-highlighted-code__tokens">');
+    expect(runResultTool).toContain(
+      '<span class="sql-token sql-token--keyword">SELECT</span>',
+    );
+    expect(runResultTool).toContain(
+      '<span class="sql-token sql-token--identifier">vendor_id</span>',
+    );
+    expect(runResultTool).toContain(
+      '<span class="sql-token sql-token--keyword">DESC</span>',
+    );
+    expect(markup.replace(runResultTool, "")).not.toContain('class="virtual-table is-fill"');
+    expect(markup).toContain('data-workbench-dock-tab-view="runResult"');
+    expect(markup).not.toContain('data-workbench-dock-tab-view="evidence"');
+    expect(markup).not.toContain('data-workbench-dock-tab-view="preview"');
+    expect(markup).toContain('class="run-result-tool-bridge"');
+  });
+
+  test("keeps Results out of Run Summary navigation because the Tool owns it", () => {
+    const markup = renderWorkbench(
+      [pane("pane-summary", session(
+        "run-summary",
+        { root: "run", page: "summary" },
+        mockQueryResult,
+      ))],
+      { kind: "pane", paneId: "pane-summary" },
+    );
+    const destinations = markup.match(
+      /<div class="run-destination-grid">[\s\S]*?<\/div>/,
+    )?.[0];
+
+    expect(destinations).toBeDefined();
+    expect(destinations).toContain(">Plans</strong>");
+    expect(destinations).toContain(">Arrow</strong>");
+    expect(destinations).not.toContain(">Results</strong>");
+    expect(extractSharedOutline(markup)).not.toContain(">Results</button>");
   });
 
   test("keeps Run navigation out of a File Tab while the separate Evidence Tool may restate its Latest Run", () => {
@@ -396,12 +662,17 @@ describe("Inspector Workbench shell", () => {
       { kind: "pane", paneId: "pane-1" },
     );
     const outline = extractSharedOutline(markup);
+    const previewTool = extractToolView(markup, "preview");
 
     expect(outline).toBeDefined();
     expect(outline).not.toContain("Latest Run");
     expect(outline).not.toContain(">Run</span>");
     expect(outline).not.toContain("Summary");
     expect(outline).not.toContain("Plans");
+    expect(previewTool).toContain("No preview open");
+    expect(markup).toContain('data-workbench-dock-tab-view="evidence"');
+    expect(markup).toContain('data-workbench-dock-tab-view="preview"');
+    expect(markup).not.toContain('data-workbench-dock-tab-view="runResult"');
     expect(markup).toContain(mockQueryResult.runId);
     expect(markup).toContain("This Tool View restates existing typed Session and Run facts.");
   });
@@ -446,7 +717,7 @@ describe("Inspector Workbench shell", () => {
     expect(outline).not.toContain("tip_amount");
   });
 
-  test("shows every Row Group and every Column address under the active group", () => {
+  test("ranges Row Groups while showing every Column address under the active group", () => {
     const current = session("session-column", {
       root: "file",
       file: parquetRoute({ page: "column-chunk", rowGroup: 12, column: 9 }),
@@ -467,12 +738,16 @@ describe("Inspector Workbench shell", () => {
     const outline = extractSharedOutline(markup);
 
     expect(outline).toBeDefined();
+    expect(outline).toContain("Row Groups 0–99");
+    expect(outline).toContain("Row Groups 100–199");
+    expect(outline).toContain("Row Groups 300–319");
     expect(outline).toContain("Row Group #0");
     expect(outline).toContain("Row Group #12");
-    expect(outline).toContain("Row Group #319");
+    expect(outline).not.toContain("Row Group #319");
     expect(outline).toContain('aria-current="location"');
-    expect(outline).toContain(">pickup_location.borough</button>");
+    expect(outline).toContain(">Column Chunk #9 · pickup_location.borough</button>");
     expect(outline).toContain("vendor_id");
+    expect(outline).toContain('aria-label="Expand Column Chunk #0 · vendor_id"');
   });
 
   test("does not invent a Column Chunk path before that page is loaded", () => {
@@ -571,7 +846,7 @@ describe("Inspector Workbench shell", () => {
     }
   });
 
-  test("offers one inline current-data action at every Parquet structure level", () => {
+  test("offers Preview data from both the structure page and its empty Preview Tool", () => {
     const routes: InspectionRoute[] = [
       { root: "file", file: parquetRoute({ page: "overview" }) },
       { root: "file", file: parquetRoute({ page: "schema" }) },
@@ -598,14 +873,25 @@ describe("Inspector Workbench shell", () => {
         { kind: "pane", paneId: `pane-scope-${index}` },
       );
 
-      expect(markup.match(/Query current data/g)).toHaveLength(1);
-      expect(markup).toContain("Read a bounded data window below");
+      const previewActions = markup.match(
+        /<button type="button" class="data-action-button is-preview"[\s\S]*?<\/button>/g,
+      ) ?? [];
+      expect(previewActions).toHaveLength(2);
+      expect(previewActions[0]).toContain("Preview data");
+      expect(previewActions[1]).toContain("Preview data");
+      if (index === routes.length - 1) {
+        expect(markup).toContain("PAGE ACTIONS");
+        expect(markup).toContain("Preview logical rows or introspect this physical Page.");
+      } else {
+        expect(markup).toContain("Preview this structure");
+        expect(markup).toContain("Preview a bounded data window");
+      }
       if (index === 0) {
         const previewButton = markup.match(
-          /<button type="button" class="parquet-preview-button"[\s\S]*?<\/button>/,
+          /<button type="button" class="data-action-button is-preview"[\s\S]*?<\/button>/,
         )?.[0];
-        expect(previewButton).toContain("<svg");
-        expect(previewButton).not.toContain("▦");
+        expect(previewButton).toContain("codicon-preview");
+        expect(previewButton).not.toContain("codicon-run");
       }
     });
 
@@ -616,7 +902,19 @@ describe("Inspector Workbench shell", () => {
       { kind: "pane", paneId: "pane-scope-loading" },
     );
     expect(loadingMarkup).toContain('class="spinner"');
-    expect(loadingMarkup).toContain("Querying…");
+    expect(loadingMarkup).toContain("Loading preview…");
+
+    const pageLoading = session("session-page-scope-loading", routes.at(-1)!);
+    pageLoading.ui.busy = "preview";
+    const pageLoadingMarkup = renderWorkbench(
+      [pane("pane-page-scope-loading", pageLoading)],
+      { kind: "pane", paneId: "pane-page-scope-loading" },
+    );
+    const introspectButton = pageLoadingMarkup.match(
+      /<button type="button" class="data-action-button is-introspect"[\s\S]*?<\/button>/,
+    )?.[0];
+    expect(introspectButton).toBeDefined();
+    expect(introspectButton).not.toContain(" disabled");
   });
 
   test("drills from a Column Chunk into physical Dictionary and Data Pages", () => {
@@ -678,8 +976,11 @@ describe("Inspector Workbench shell", () => {
       },
     };
     current.data.preview = {
+      scope: { kind: "page", rowGroup: 0, column: 6, page: 1 },
       scopeKey: "page:0:6:1",
       requestId: "preview-page-1",
+      offset: 0,
+      limit: 2,
       loading: false,
       error: null,
       data: {
@@ -692,12 +993,24 @@ describe("Inspector Workbench shell", () => {
         columns: [{ name: "vendor_id", type: "Int32" }],
         rows: [[1], [2]],
         rowGroupOrdinals: [0, 0],
+        pageOrdinals: [1, 1],
+        pageRowOffsets: [0, 1],
         capturedLeafColumns: 1,
         totalLeafColumns: 1,
         byteLimited: false,
         rowRangeSource: "offsetIndex",
         warnings: [],
       },
+    };
+    current.data.pageDetail = {
+      requestId: "page-detail-1",
+      subjectKey: "session",
+      rowGroup: 0,
+      column: 6,
+      page: 1,
+      data: makeMockParquetPageDetail(0, 6, 1),
+      loading: false,
+      error: null,
     };
 
     const markup = renderWorkbench(
@@ -708,27 +1021,177 @@ describe("Inspector Workbench shell", () => {
       /<nav class="structural-breadcrumbs"[\s\S]*?<\/nav>/,
     )?.[0];
     const outline = extractSharedOutline(markup);
+    const previewTool = extractToolView(markup, "preview");
+    const physicalTool = extractToolView(markup, "physicalEntries");
+    const previewRail = previewTool.slice(
+      previewTool.indexOf('class="data-tool-frame__rail"'),
+      previewTool.indexOf('class="data-tool-frame__separator"'),
+    );
 
     expect(breadcrumbs).toContain("Row Group #0");
     expect(breadcrumbs).toContain("Data Page V1");
     expect(outline).toContain("Page #1 · Data Page V1");
     expect(markup).toContain("Page identity");
-    expect(markup).toContain("Current data");
-    expect(markup).toContain("panel--data");
-    expect(markup).toContain(">Data</span>");
-    expect(markup).toContain("Inline inspection only · does not create a Run or Plan");
-    expect(markup).toContain('aria-label="Next current-data page"');
-    expect(markup.indexOf("Page identity")).toBeLessThan(markup.indexOf("Current data"));
+    expect(previewTool).toContain("<strong>Data preview</strong>");
+    expect(previewTool).not.toContain('aria-label="Page evidence modes"');
+    expect(previewTool).not.toContain(">Physical entries</button>");
+    expect(previewTool).toContain('aria-label="Preview context"');
+    expect(previewTool.match(/aria-label="Hide metadata"/g)).toHaveLength(1);
+    expect(previewTool).toContain("Metadata");
+    expect(physicalTool.match(/aria-label="Hide metadata"/g)).toHaveLength(1);
+    expect(physicalTool).toContain("Metadata");
+    expect(markup).not.toContain('aria-label="Show metadata"');
+    expect(previewTool).toContain("Row Group #0");
+    expect(previewTool).toContain("Column Chunk #6");
+    expect(previewTool).toContain("Page #1");
+    expect(previewTool).toContain(mockOverview.sourceName);
+    expect(previewTool).toContain(mockOverview.sourceRevision);
+    expect(previewTool).toContain("1–2 of 4 · rows represented by this Data Page");
+    expect(previewTool).toContain('class="data-tool-view__grid data-tool-view__grid--preview"');
+    expect(previewTool).toContain("parquet-inline-preview--tool");
+    expect(previewTool).not.toContain("panel--data");
+    expect(previewTool).not.toContain("panel__header");
+    expect(previewTool).not.toContain("No Run or Plan is created");
+    expect(markup).toContain('data-workbench-tool-view="physicalEntries"');
+    expect(markup).toContain('data-workbench-dock-tab-view="physicalEntries"');
+    expect(previewTool).toContain("Page row offset");
+    expect(previewTool).toContain('aria-label="Sort current window by vendor_id"');
+    expect(previewTool).toContain('aria-label="Sort current window by Page row offset"');
+    expect(previewTool).toContain('data-column-tone="page"');
+    expect(previewTool).not.toContain('aria-label="Sort current window by Physical Page"');
+    expect(previewTool).not.toContain("Column Chunk row offset");
+    expect(previewTool).not.toContain("parquet-inline-preview__evidence");
+    expect(previewRail).toContain("Column");
+    expect(previewRail).toContain("vendor_id");
+    expect(previewRail).toContain("Data type");
+    expect(previewRail).toContain("Int32");
+    expect(previewRail).toContain("Range source");
+    expect(previewRail).toContain("Parquet Offset Index");
+    expect(previewTool).toContain("Native evidence");
+    expect(previewTool).toContain('aria-label="Next preview page"');
+    expect(previewTool).toContain('aria-label="Close preview"');
+    expect(markup.indexOf("Page identity")).toBeLessThan(markup.indexOf("Data preview"));
+    expect(markup).not.toContain(">Page Detail</button>");
   });
 
-  test("shows Row Group identity only on the Row Groups collection preview", () => {
+  test("renders explicitly loaded Page Detail inline under the current Page without a child route", () => {
+    const current = session("session-page-detail", {
+      root: "file",
+      file: parquetRoute({ page: "page", rowGroup: 0, column: 6, parquetPage: 1 }),
+    });
+    const chunks = makeMockColumnChunks(0);
+    const pages = makeMockParquetPages(0, 6);
+    current.data.rowGroups = [mockRowGroups[0]];
+    current.data.columnChunks = {
+      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+    };
+    current.data.pages = {
+      "0:6": {
+        rowGroup: 0,
+        column: 6,
+        offset: 0,
+        limit: 100,
+        total: pages.length,
+        items: pages,
+        warnings: [],
+      },
+    };
+    current.data.pageDetail = {
+      requestId: "page-detail-1",
+      subjectKey: "session",
+      rowGroup: 0,
+      column: 6,
+      page: 1,
+      data: makeMockParquetPageDetail(0, 6, 1),
+      loading: false,
+      error: null,
+    };
+
+    const markup = renderWorkbench(
+      [pane("pane-page-detail", current)],
+      { kind: "pane", paneId: "pane-page-detail" },
+    );
+    const previewTool = extractToolView(markup, "preview");
+    const central = markup.slice(0, markup.indexOf('id="workbench-tool-view-preview"'));
+
+    expect(central).toContain("Page identity");
+    expect(central).toContain("Page Detail");
+    expect(central).toContain("Codec-decoded Page payload layout");
+    expect(central).not.toContain("Decoded physical entries");
+    expect(central).not.toContain(">Page Detail</button>");
+    expect(previewTool).not.toContain('aria-label="Physical Page context"');
+    expect(previewTool).toContain("Preview data");
+    expect(markup).toContain('data-workbench-tool-view="physicalEntries"');
+    expect(markup).toContain('data-data-action="introspect"');
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).not.toContain("Introspect");
+    expect(breadcrumbs).not.toContain("Stored payload");
+  });
+
+  test("keeps Stored payload as the only typed child directly beneath Page", () => {
+    const current = session("session-page-bytes", {
+      root: "file",
+      file: parquetRoute({
+        page: "page-stored-payload",
+        rowGroup: 0,
+        column: 6,
+        parquetPage: 1,
+      }),
+    });
+    const chunks = makeMockColumnChunks(0);
+    const pages = makeMockParquetPages(0, 6);
+    current.data.rowGroups = [mockRowGroups[0]];
+    current.data.columnChunks = {
+      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+    };
+    current.data.pages = {
+      "0:6": {
+        rowGroup: 0,
+        column: 6,
+        offset: 0,
+        limit: 100,
+        total: pages.length,
+        items: pages,
+        warnings: [],
+      },
+    };
+    current.data.pageDetail = {
+      requestId: "page-detail-bytes",
+      subjectKey: "session",
+      rowGroup: 0,
+      column: 6,
+      page: 1,
+      data: makeMockParquetPageDetail(0, 6, 1),
+      loading: false,
+      error: null,
+    };
+
+    const markup = renderWorkbench(
+      [pane("pane-page-bytes", current)],
+      { kind: "pane", paneId: "pane-page-bytes" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+
+    expect(breadcrumbs).toContain("Page #1 · Data Page V1");
+    expect(breadcrumbs).toContain("Stored payload");
+    expect(breadcrumbs).not.toContain("Introspect");
+    expect(markup).toContain('aria-label="Byte sample viewer: On-disk Page payload"');
+    expect(markup).toContain("Back to Page");
+    expect(markup).toContain('data-workbench-dock-tab-view="physicalEntries"');
+    expect(markup).toContain('data-workbench-tool-view="physicalEntries"');
+  });
+
+  test("separates Row Group collection links from the scoped Preview trail", () => {
     const collection = session("session-row-groups-preview", {
       root: "file",
       file: parquetRoute({ page: "row-groups" }),
     });
     collection.data.preview = {
+      scope: { kind: "file" },
       scopeKey: "file",
       requestId: "preview-row-groups",
+      offset: 0,
+      limit: 2,
       loading: false,
       error: null,
       data: {
@@ -744,6 +1207,8 @@ describe("Inspector Workbench shell", () => {
         ],
         rows: [[1, "2025-01-01T00:00:00Z"], [2, "2025-01-01T00:01:00Z"]],
         rowGroupOrdinals: [11, 12],
+        pageOrdinals: [null, null],
+        pageRowOffsets: [null, null],
         capturedLeafColumns: 2,
         totalLeafColumns: 2,
         byteLimited: false,
@@ -755,7 +1220,7 @@ describe("Inspector Workbench shell", () => {
       [pane("pane-row-groups-preview", collection)],
       { kind: "pane", paneId: "pane-row-groups-preview" },
     );
-    const collectionPreview = collectionMarkup.slice(collectionMarkup.indexOf("Current data"));
+    const collectionPreview = collectionMarkup.slice(collectionMarkup.indexOf("Data preview"));
 
     expect(collectionPreview).toContain('aria-label="Open Row Group #11 metadata"');
     expect(collectionPreview).toContain('aria-label="Open Row Group #12 metadata"');
@@ -770,6 +1235,7 @@ describe("Inspector Workbench shell", () => {
     detail.data.rowGroups = [mockRowGroups[12]];
     detail.data.preview = {
       ...collection.data.preview,
+      scope: { kind: "rowGroup", rowGroup: 12 },
       scopeKey: "row-group:12",
       requestId: "preview-row-group-12",
       data: collection.data.preview.data
@@ -780,13 +1246,14 @@ describe("Inspector Workbench shell", () => {
       [pane("pane-row-group-preview", detail)],
       { kind: "pane", paneId: "pane-row-group-preview" },
     );
-    const detailPreview = detailMarkup.slice(detailMarkup.indexOf("Current data"));
+    const detailPreview = detailMarkup.slice(detailMarkup.indexOf("Data preview"));
 
+    expect(detailPreview).toContain("Row Group #12");
     expect(detailPreview).not.toContain('aria-label="Open Row Group #12 metadata"');
     expect(detailPreview).not.toContain(">RG<");
   });
 
-  test("renders Column Chunk data as one ordered value vector", () => {
+  test("renders Column Chunk values in one sortable table with Page ownership", () => {
     const current = session("session-column-vector", {
       root: "file",
       file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 6 }),
@@ -814,6 +1281,8 @@ describe("Inspector Workbench shell", () => {
         columns: [{ name: chunks[6].path, type: chunks[6].logicalType }],
         rows: [["Cash"], ["Credit card"]],
         rowGroupOrdinals: [0, 0],
+        pageOrdinals: [4, 4],
+        pageRowOffsets: [10, 11],
         capturedLeafColumns: 1,
         totalLeafColumns: 1,
         byteLimited: false,
@@ -825,13 +1294,40 @@ describe("Inspector Workbench shell", () => {
       [pane("pane-column-vector", current)],
       { kind: "pane", paneId: "pane-column-vector" },
     );
+    const previewTool = extractToolView(markup, "preview");
+    const rail = previewTool.slice(
+      previewTool.indexOf('class="data-tool-frame__rail"'),
+      previewTool.indexOf('class="data-tool-frame__separator"'),
+    );
 
-    expect(markup).toContain('class="active-results-view is-preview"');
+    expect(markup).toContain('class="data-tool-view is-preview"');
     expect(markup).not.toContain('class="parquet-route-page__preview"');
-    expect(markup).toContain('class="column-value-vector ');
-    expect(markup).toContain('aria-label="Open Row Group #0 metadata"');
-    expect(markup).toContain("Values in this Column Chunk");
-    expect(markup).toContain("Value offset 64");
+    expect(markup).not.toContain('class="column-value-vector ');
+    expect(markup).toContain("Column Chunk #6");
+    expect(markup).not.toContain("Page #");
+    expect(markup).not.toContain("column-value-vector__rg");
+    expect(markup).not.toContain("Values in this Column Chunk");
+    expect(markup).toContain("Column Chunk row offset");
+    expect(markup).toContain("Page row offset");
+    expect(markup).toContain("Physical Page");
+    expect(markup).toContain("#4");
+    expect(markup).toContain(chunks[6].path);
+    expect(markup).toContain(chunks[6].logicalType);
+    expect(rail).toContain("Scope");
+    expect(rail).toContain("Row Group #0");
+    expect(rail).toContain("Column Chunk #6");
+    expect(rail).toContain("Column");
+    expect(rail).toContain(chunks[6].path);
+    expect(rail).toContain("Data type");
+    expect(rail).toContain(chunks[6].logicalType);
+    expect(markup).toContain('aria-label="Sort current window by Physical Page"');
+    expect(markup).toContain('aria-label="Sort current window by Column Chunk row offset"');
+    expect(markup).toContain('aria-label="Sort current window by Page row offset"');
+    expect(markup).toContain('data-column-tone="column-chunk"');
+    expect(markup).toContain('data-column-tone="page"');
+    expect(markup).toContain(`aria-label="Sort current window by ${chunks[6].path}"`);
+    expect(markup).not.toContain("No Run or Plan is created");
+    expect(markup).toContain(">64<");
     expect(markup).toContain("Credit card");
   });
 
@@ -898,6 +1394,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain("Open Parquet File…");
     expect(markup).not.toContain("Open Paimon Table…");
     expect(openFolderButton).toContain("disabled");
+    expect(markup).not.toContain('class="activity-bar__item is-command"');
     expect(explorerFileButton).toContain("disabled");
     expect(explorerFileButton).toContain('draggable="false"');
   });
@@ -920,20 +1417,21 @@ describe("Inspector Workbench shell", () => {
   });
 });
 
-describe("a Run's Target Binding", () => {
-  test("names the Revision the Run read, on the Run itself", () => {
+describe("a Run's evidence projection", () => {
+  test("keeps target evidence in the Bottom Tool instead of duplicating it in Summary", () => {
     const current = session("session-run", { root: "run", page: "summary" }, mockQueryResult);
     const markup = renderWorkbench(
       [pane("pane-1", current)],
       { kind: "pane", paneId: "pane-1" },
     );
 
-    expect(markup).toContain("What this Run read");
-    expect(markup).toContain("Target Revision");
+    expect(markup).not.toContain("What this Run read");
+    expect(markup).toContain("This Run snapshot");
+    expect(markup).toContain(mockQueryResult.runId);
     expect(markup).toContain(mockOverview.sourceRevision);
   });
 
-  test("adds the snapshot and schema a Paimon Run was pinned to", () => {
+  test("does not recreate Paimon binding fields in the Editor", () => {
     const current = session("session-run", { root: "run", page: "summary" }, {
       ...mockQueryResult,
       targetBinding: {
@@ -950,13 +1448,21 @@ describe("a Run's Target Binding", () => {
       { kind: "pane", paneId: "pane-1" },
     );
 
-    // As numbers, not only inside the label, so nothing has to parse it back.
-    expect(markup).toContain("<dt>Snapshot ID</dt><dd>4</dd>");
-    expect(markup).toContain("<dt>Schema ID</dt><dd>1</dd>");
-    expect(markup).toContain("<dt>Branch</dt><dd>main</dd>");
+    expect(markup).not.toContain("What this Run read");
+    expect(markup).not.toContain("<dt>Snapshot ID</dt>");
+    expect(markup).not.toContain("<dt>Schema ID</dt>");
+    expect(markup).not.toContain("<dt>Branch</dt>");
+    expect(current.data.query?.targetBinding).toEqual({
+      targetKind: "paimonTable",
+      sourceName: "pk_mor",
+      sourceRevision: "main@snapshot-4·schema-1",
+      branch: "main",
+      snapshotId: 4,
+      schemaId: 1,
+    });
   });
 
-  test("says nothing rather than inventing a Revision when the Run carries none", () => {
+  test("still invents no binding when the Run carries none", () => {
     const current = session("session-run", { root: "run", page: "summary" }, {
       ...mockQueryResult,
       targetBinding: null,
@@ -1035,6 +1541,46 @@ describe("Explorer indentation and open-path highlighting", () => {
     expect(fileRow).toContain('style="--explorer-indent:14px"');
   });
 
+  test("keeps discovered file rows free of hover actions", () => {
+    const markup = renderWorkbench(
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      twoEntryRoot(),
+    );
+    const fileRow = markup.match(
+      /<li class="workspace-explorer-file"[\s\S]*?<\/li>/,
+    )?.[0] ?? "";
+    expect(fileRow).not.toContain("workspace-explorer-file__actions");
+    expect(fileRow).not.toContain(`aria-label="Open ${mockOverview.sourceName}`);
+    expect(fileRow).toContain('aria-keyshortcuts="Alt+Enter Shift+Enter"');
+    expect(fileRow).toContain("Press Alt+Enter for a fresh tab or Shift+Enter for a fresh tab to the side.");
+  });
+
+  test("keeps discovered sources visually stable while one activation is opening", () => {
+    const markup = renderWorkbench(
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      twoEntryRoot(),
+      false,
+      true,
+    );
+    const fileRow = markup.match(
+      /<button type="button" class="workspace-explorer-entry is-file[^>]*>/,
+    )?.[0] ?? "";
+    const tableRow = markup.match(
+      /<button type="button" class="workspace-explorer-entry is-table[^>]*>/,
+    )?.[0] ?? "";
+
+    for (const row of [fileRow, tableRow]) {
+      expect(row).not.toContain("disabled");
+      expect(row).toContain('draggable="true"');
+    }
+  });
+
   test("marks the active Tab's source with a strong highlight, not a dot", () => {
     const active = session("tab-active", { root: "file", file: parquetRoute({ page: "overview" }) });
     const pane: WorkspacePaneBinding = {
@@ -1102,6 +1648,7 @@ function renderWorkbench(
   runningSessionId: string | null = null,
   workspaceRoot: WorkspaceRootBinding | null = null,
   browserPreview = false,
+  opening = false,
 ) {
   return renderToStaticMarkup(
     <I18nProvider locale="en">
@@ -1111,7 +1658,7 @@ function renderWorkbench(
           panes={panes}
           layout={layout}
           activePaneId={activePaneId}
-          opening={false}
+          opening={opening}
           runningSessionId={runningSessionId}
           error={null}
           errorCategory={null}
@@ -1203,6 +1750,7 @@ function session(
       columnChunks: {},
       pages: {},
       preview: null,
+      pageDetail: null,
       query,
     },
     latestRun: query,
@@ -1336,14 +1884,14 @@ describe("route height mode", () => {
   });
 });
 
-describe("the read-data control across every route", () => {
+describe("the Preview data control across every route", () => {
   function control(route: InspectionRoute) {
     const markup = renderWorkbench(
       [pane("pane-1", paimonSession("session-paimon", route))],
       { kind: "pane", paneId: "pane-1" },
     );
     const button = markup.match(
-      /<button[^>]*class="parquet-preview-button"[^>]*>[\s\S]*?<\/button>/,
+      /<button[^>]*class="data-action-button is-preview"[^>]*>[\s\S]*?<\/button>/,
     )?.[0];
     return {
       present: Boolean(button),
@@ -1372,7 +1920,7 @@ describe("the read-data control across every route", () => {
     }
   });
 
-  test("offers current-data preview at a data file the walk authorized", () => {
+  test("offers a Preview at a data file the walk authorized", () => {
     const found = control({
       root: "file",
       file: paimonRoute({
@@ -1385,7 +1933,7 @@ describe("the read-data control across every route", () => {
     });
     expect(found.present).toBe(true);
     expect(found.disabled).toBe(false);
-    expect(found.label).toContain("Query current data");
+    expect(found.label).toContain("Preview data");
   });
 
   test("is absent at a data file whose rows cannot be read", () => {
@@ -1479,6 +2027,25 @@ describe("Snapshot and Schema pages", () => {
 });
 
 describe("Paimon session outline", () => {
+  test("offers Query beside Paimon's native structure destinations", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        { root: "file", file: paimonRoute({ page: "overview" }) },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const entrypoints = markup.match(
+      /<section class="structure-entrypoints"[\s\S]*?<\/section>/,
+    )?.[0];
+
+    expect(entrypoints).toBeDefined();
+    expect(entrypoints).toContain("PAIMON TABLE STRUCTURE");
+    expect(entrypoints).toContain(">Query</strong>");
+    expect(entrypoints).toContain("Read the bound snapshot as data");
+    expect(entrypoints).toContain("is-query");
+  });
+
   test("carries the native levels and Query, which every File Tab has", () => {
     const markup = renderWorkbench(
       [pane("pane-1", paimonSession(
@@ -1615,6 +2182,8 @@ const paimonActions: PaimonInspectorActions = {
   selectColumn() {},
   async loadParquetPagePage() {},
   selectParquetPage() {},
+  async loadParquetPageDetail() {},
+  dismissPageDetail() {},
   async loadPreview() {},
   dismissPreview() {},
   updateQueryDraft() {},
@@ -1728,6 +2297,7 @@ function paimonSession(
       pages: {},
     },
     preview: null,
+    pageDetail: null,
     query: null,
   };
   return {

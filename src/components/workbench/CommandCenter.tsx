@@ -344,7 +344,6 @@ export function CommandCenter({
         >
           <WorkbenchIcon name="search" />
           <span>{triggerTitle}</span>
-          {triggerRoute && <small>{triggerRoute}</small>}
           <kbd aria-hidden="true">⌘P</kbd>
         </button>
       </PopoverPrimitive.Trigger>
@@ -448,6 +447,7 @@ function commandRouteLabel(route: InspectionRoute, t: Translate): string {
       case "row-group": return t("workspace.outlineRowGroup", { rowGroup: route.file.page.rowGroup });
       case "column-chunk": return t("workspace.outlineColumnChunk", { column: route.file.page.column });
       case "page": return t("workspace.outlinePage", { ordinal: route.file.page.parquetPage });
+      case "page-stored-payload": return t("pages.byteViewerStoredLayer");
     }
   }
   switch (route.file.page.page) {

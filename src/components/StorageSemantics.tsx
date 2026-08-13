@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from "react";
+
 type TypeLayer = "physical" | "logical";
 
 /**
@@ -47,15 +49,66 @@ export function StorageCodecEncodingSummary({
 export function StorageTypePair({
   physical,
   logical,
+  scrollable = false,
 }: {
   physical: string;
   logical: string;
+  /**
+   * Makes the exact pair a keyboard-scrollable evidence region when its
+   * compact visual tags cannot fit in a bounded card.
+   */
+  scrollable?: boolean;
 }) {
+  const evidence = `${physical} → ${logical}`;
+  const viewportRef = useRef<HTMLSpanElement>(null);
+  const [overflowing, setOverflowing] = useState(false);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!scrollable || !viewport) {
+      setOverflowing(false);
+      return;
+    }
+    const update = () => {
+      setOverflowing(viewport.scrollWidth > viewport.clientWidth + 1);
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [logical, physical, scrollable]);
+
   return (
     <span
-      className="storage-type-pair"
-      aria-label={`${physical} → ${logical}`}
-      title={`${physical} → ${logical}`}
+      ref={viewportRef}
+      className={[
+        "storage-type-pair",
+        scrollable ? "is-scrollable" : "",
+        overflowing ? "is-overflowing" : "",
+      ].filter(Boolean).join(" ")}
+      aria-label={evidence}
+      title={evidence}
+      role={overflowing ? "region" : undefined}
+      tabIndex={overflowing ? 0 : undefined}
+      onKeyDown={overflowing
+        ? (event) => {
+            const viewport = event.currentTarget;
+            const maximum = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+            const next = event.key === "ArrowLeft"
+              ? viewport.scrollLeft - 48
+              : event.key === "ArrowRight"
+              ? viewport.scrollLeft + 48
+              : event.key === "Home"
+              ? 0
+              : event.key === "End"
+              ? maximum
+              : null;
+            if (next === null) return;
+            event.preventDefault();
+            viewport.scrollLeft = Math.max(0, Math.min(maximum, next));
+          }
+        : undefined}
     >
       <StorageTypeTag value={physical} layer="physical" />
       <span className="storage-type-pair__arrow" aria-hidden="true">→</span>

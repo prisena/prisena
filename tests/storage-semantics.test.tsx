@@ -37,6 +37,25 @@ describe("storage semantic tags", () => {
     expect(markup).not.toContain("tag--warning");
   });
 
+  test("retains exact evidence without making every bounded type pair a landmark", () => {
+    const markup = renderToStaticMarkup(
+      <StorageTypePair
+        physical="BYTE_ARRAY"
+        logical="Dictionary(Int8, Utf8)"
+        scrollable
+      />,
+    );
+
+    expect(markup).toContain("storage-type-pair is-scrollable");
+    expect(markup).not.toContain('role="region"');
+    expect(markup).not.toContain('tabindex="0"');
+    expect(markup).toContain(
+      'aria-label="BYTE_ARRAY → Dictionary(Int8, Utf8)"',
+    );
+    expect(markup).toContain(">BYTE_ARRAY</code>");
+    expect(markup).toContain(">Dictionary(Int8, Utf8)</code>");
+  });
+
   test("projects codec and encoding summary with icons while retaining exact evidence", () => {
     const markup = renderToStaticMarkup(
       <StorageCodecEncodingSummary values={["ZSTD", "RLE_DICTIONARY"]} />,

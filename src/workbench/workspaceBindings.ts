@@ -192,6 +192,7 @@ function sameSessionBinding(
     tab: leftTab,
     route: leftRoute,
     data: leftData,
+    outline: leftOutline,
     latestRun: leftLatestRun,
     ui: leftUi,
     actions: leftActions,
@@ -201,6 +202,7 @@ function sameSessionBinding(
     tab: rightTab,
     route: rightRoute,
     data: rightData,
+    outline: rightOutline,
     latestRun: rightLatestRun,
     ui: rightUi,
     actions: rightActions,
@@ -215,8 +217,20 @@ function sameSessionBinding(
   return sameTabBinding(leftTab, rightTab)
     && leftRoute === rightRoute
     && sameInspectorData(leftData, rightData)
+    && sameOutlineState(leftOutline, rightOutline)
     && leftLatestRun === rightLatestRun
     && sameInspectorUiState(leftUi, rightUi);
+}
+
+function sameOutlineState(
+  left: InspectionSessionBinding["outline"],
+  right: InspectionSessionBinding["outline"],
+): boolean {
+  if (!left || !right) return left === right;
+  return left.pages === right.pages
+    && left.pendingPage?.rowGroup === right.pendingPage?.rowGroup
+    && left.pendingPage?.column === right.pendingPage?.column
+    && left.pendingPage?.offset === right.pendingPage?.offset;
 }
 
 function sameInspectorData(
@@ -234,6 +248,7 @@ function sameInspectorData(
       columnChunks: leftColumnChunks,
       pages: leftPages,
       preview: leftPreview,
+      pageDetail: leftPageDetail,
       query: leftQuery,
       ...leftRemaining
     } = left;
@@ -247,6 +262,7 @@ function sameInspectorData(
       columnChunks: rightColumnChunks,
       pages: rightPages,
       preview: rightPreview,
+      pageDetail: rightPageDetail,
       query: rightQuery,
       ...rightRemaining
     } = right;
@@ -261,6 +277,7 @@ function sameInspectorData(
       && leftColumnChunks === rightColumnChunks
       && leftPages === rightPages
       && leftPreview === rightPreview
+      && leftPageDetail === rightPageDetail
       && leftQuery === rightQuery;
   }
   if (left.targetKind === "paimonTable" && right.targetKind === "paimonTable") {
@@ -271,6 +288,7 @@ function sameInspectorData(
       manifestEntries: leftManifestEntries,
       nested: leftNested,
       preview: leftPreview,
+      pageDetail: leftPageDetail,
       query: leftQuery,
       ...leftRemaining
     } = left;
@@ -281,6 +299,7 @@ function sameInspectorData(
       manifestEntries: rightManifestEntries,
       nested: rightNested,
       preview: rightPreview,
+      pageDetail: rightPageDetail,
       query: rightQuery,
       ...rightRemaining
     } = right;
@@ -292,6 +311,7 @@ function sameInspectorData(
       && leftManifestEntries === rightManifestEntries
       && leftNested === rightNested
       && leftPreview === rightPreview
+      && leftPageDetail === rightPageDetail
       && leftQuery === rightQuery;
   }
   // Different target kinds are never the same Inspector Data.

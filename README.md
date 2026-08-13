@@ -25,12 +25,12 @@ the image is the 1024px rendered brand foundation.
 | --- | --- |
 | Platform | macOS development build |
 | Sources | User-authorized local-directory Workspace Roots discover `.parquet` / `.pq` candidates and Paimon table-directory candidates; every opened target is still an independent revision-bound Inspection Session. A Paimon table may be opened through the explicit picker or by activating its Explorer candidate |
-| Workspace | A presentation-only Tool Dock places the discovery Explorer, one shared active-Tab Outline, read-only Evidence, and active-context Results across movable/resizable Primary, Secondary, and Bottom regions beside the independent recursive directional File/Run Editor Split Tree |
-| Parquet inspection | Footer overview, nested schema, paged Row Groups, Column Chunks, and physical Pages, plus a bounded inline current-data preview at every structure level |
+| Workspace | ADR-0045 uses six fixed Tool projections—Explorer, one shared active-Tab Outline, File-only Evidence and Preview, contextual Physical entries after Introspect, and Run-only Run Result. ADR-0046 lets the Bottom Panel use the current viewport and maximize across every normal Alignment without persisting layout |
+| Parquet inspection | Footer overview, nested schema, paged Row Groups, Column Chunks, and physical Pages, plus bounded logical Preview, explicit-click-only inline Page Detail, and the direct `Page > Stored payload` byte-inspection depth |
 | Paimon inspection | A local table directory opens as one revision-bound Target bound to its latest `main`-branch snapshot; Overview, Snapshot, Schema, Manifests, Manifest, and Data-file routes, with a Parquet-backed data file nesting the existing Row Group/Column Chunk/Page routes |
 | DataFusion | Read-only SQL against the fixed table name `data`, backed by a Parquet file or an already-pinned Paimon table snapshot |
 | Plans | Native phases with searchable, foldable, virtualized Map views, bounded Captured Projection path navigation, and a bounded overview rail; qualified captured native-metric Profile sequences; Raw views; and a same-Run Evidence Overview → Twin Canvas Phase Pair |
-| Results | Fully drained execution with a bounded 500-row preview projected in the Results Tool; a File Tab follows its Latest successful Run while a Run Tab retains its immutable snapshot |
+| Results | Fully drained execution with authoritative totals and up to 500 retained rows; the Run Result Tool View projects only the active Run Tab's immutable snapshot, while File Tabs never fall back to Latest Run output |
 | Arrow | Total output batch count and up to 64 batch summaries |
 | Persistence | In-memory Roots, Tabs, Sessions, and open Run snapshots only; no persisted Workspace, layout, Revision, or Run history |
 | Distribution | No packaged, signed, or notarized application |
@@ -60,7 +60,7 @@ route-frame flattening in the production Shell. The retained
 browser-only Mock was decision evidence, not native evidence, and was archived
 after the 2026-08-08 native 1440×920 / 1080×700 light/dark/system acceptance.
 
-### Tool Dock Layout — implemented and Browser Mock accepted; native pending
+### Tool Dock Layout — ADR-0045/ADR-0046 focused browser passed; full matrix/native pending
 
 [ADR-0034](docs/decisions/0034-adopt-a-presentation-only-tool-dock-layout.md)
 accepts the later **Docking Workbench Variant A**, which is distinct from
@@ -68,11 +68,34 @@ ADR-0031's earlier Variant A. The accepted target keeps Explorer, the one
 active-Tab Outline, and a real read-only active-context Evidence projection as
 fixed Tool Views that may move among Primary Sidebar, Secondary Sidebar, and
 Bottom Panel. [ADR-0035](docs/decisions/0035-refine-tool-regions-and-active-context-projections.md)
-adds a fourth fixed Results Tool and refines the reset layout to Explorer /
-Outline / Evidence+Results in Primary / Secondary / Bottom, with Evidence
-active. Sidebars stack assigned Views and the Bottom Panel tabs them. Regions
+introduced the bounded Outline and first Results projection. [ADR-0040](docs/decisions/0040-split-preview-and-run-result-tool-views.md)
+supersedes that combined output surface with five fixed View identities.
+[ADR-0043](docs/decisions/0043-separate-physical-entries-from-preview.md)
+historically introduced a sixth fixed Physical entries identity, replacing
+ADR-0042's nested Preview mode. [ADR-0044](docs/decisions/0044-move-page-introspection-into-the-editor.md)
+historically replaced that placement with an Introspect Editor route.
+[ADR-0045](docs/decisions/0045-keep-page-detail-inline-and-restore-physical-entries.md)
+supersedes that route model: Introspect keeps the ordinary Page Route, Page
+Detail expands inline, Physical entries returns as a peer Tool after Preview,
+and Stored payload is the Page's direct child. Sidebars stack assigned Views and the
+Bottom Panel tabs the Views available to its current context. Regions
 and Views can be revealed, toggled, resized, moved, reordered, collapsed, and
-reset without changing the recursive File/Run Editor Split Tree.
+reset without changing the recursive File/Run Editor Split Tree. Customize
+Layout exposes the Bottom Panel's Left, Center, Right, and Justify footprints;
+Reset keeps the previously accepted Justify span across both Sidebars and the
+Editor. Alignment is presentation-only and never moves a File/Run Tab or Tool
+View.
+
+[ADR-0046](docs/decisions/0046-let-the-bottom-panel-use-the-viewport.md)
+removes the Bottom Panel's fixed state-level height ceiling while keeping its
+rendered size inside the current Workbench viewport. Normal bottom resize leaves
+a 35px Editor restore strip and exposes one finite viewport-derived pointer,
+keyboard, and ARIA edge. Explicit Maximize is available from Left, Center,
+Right, and Justify; it temporarily ignores that normal footprint and occludes
+the Activity rail, both Sidebars, and Editor across the Workbench content
+surface. Restore preserves peer-region requested visibility and sizes, Tool
+placement, active Tool, and Alignment. This is an intentional Prisena deviation from pinned Code-OSS
+1.132's Center-only top/bottom maximize behavior, not an upstream claim.
 
 The ADR-0034 Tool Dock baseline is **production-implemented**. Its pure layout
 module, React Dock Host, fixed View adapters, keyboard/menu move path, bounded
@@ -90,16 +113,97 @@ source/evidence owner. Its neutral 1px central Editor border is a deliberate
 Prisena adaptation of the pinned Modern UI geometry, not an accent or claim of
 pixel identity with VS Code.
 
-The current Panel adapter follows the pinned Code-OSS 1.132 title grammar: one
-32px row contains Evidence/Results tabs, active actions, movement,
+ADR-0040's contextual Preview/Run Result split is accepted. Its fresh frontend
+gate passed 404/404 tests and its production build passed on 2026-08-11 (with
+only the existing chunk-size warning). A focused Browser Mock smoke passed the
+File Evidence+Preview, immediate replacement, Run-Tab-only Run Result,
+File-state restoration, no-duplicate, and clean-console paths. Required-size
+light/dark Browser Mock reacceptance also passed at 1440x920 and 1080x700,
+including the four Panel Alignment footprints and adjustable Preview frame.
+Real WKWebView acceptance remains pending.
+
+ADR-0043's historical sixth Physical entries View passed
+435 frontend tests with 2,457 assertions, 71 locked Rust workspace tests, the
+production build, rustfmt, workspace all-target Clippy with warnings denied,
+and focused Browser Mock checks on 2026-08-12. The focused browser evidence
+covers Page-only admission, no navigation-time load or focus steal, explicit
+activation, the shared default-visible metadata rail, the retained 64-byte
+stored-payload viewer, Run-only Run Result, and no horizontal overflow at
+1440x920 light and 1080x700 dark. The complete required-size light/dark
+four-Panel-Alignment matrix and native WKWebView acceptance remained pending
+when ADR-0044 superseded that Tool placement.
+
+ADR-0044's historical implementation kept Page
+Overview free of Page Detail I/O, exposed peer **Preview data** and
+**Introspect** actions, started the bounded Page Detail request only from an
+explicit Introspect transition or Retry, and presented physical entries plus the
+retained 64-byte sample inside the typed
+`Page > Introspect > Stored payload` Editor hierarchy. Entering Stored payload
+reuses retained evidence and performs no new native I/O. Its fresh gate passed
+438 frontend tests across 44 files with 2,472 `expect()` calls, 71 locked Rust
+workspace tests, the production build, rustfmt, and workspace all-target Clippy with warnings
+denied on 2026-08-12. A focused Browser Mock smoke at 1280×720 DPR 1 passed:
+both Sidebars and a 220px Bottom Panel left a 574×435 Editor host; Page stayed
+free of Detail/loading until Introspect was invoked; Introspect then loaded;
+Stored payload had no horizontal header overflow, kept its labels on a second
+line, restored focus on Back, retained semantic tones, and left the application
+console at zero errors. The complete required-size light/dark four-Panel-Alignment
+matrix and native acceptance remain pending.
+
+ADR-0045 implements the corrected current placement. On an exact Page,
+**Introspect** is an explicit command rather than a destination: only that click
+or Retry loads the bounded Page Detail, which expands inline beneath the Page
+summary without its decoded table. Matching decoded positions appear in the
+contextual **Physical entries** Tool immediately after Preview. Stored payload
+is addressed directly as `Page > Stored payload` and still performs zero new
+I/O. The fresh gate passes 455 frontend tests across 47 files with 2,608
+`expect()` calls, 71 locked Rust workspace tests, the production build, rustfmt
+check, and workspace all-target Clippy with warnings denied. A focused 1280×720
+Browser Mock also passes: Introspect
+keeps the Page Breadcrumb, expands Detail beneath the Page summary, and reveals
+active Physical entries after Evidence and Preview; only the Tool contains the
+decoded table. Physical entries exposes a loading state, moves stream
+provenance and a readable vertical structural scope into its metadata rail,
+and labels each compact physical-value ordinal as Page-local occurrence order,
+not a Dictionary index, unique-value ID, or byte offset. Preview and
+Physical entries switch independently and share rail visibility, requested
+width, and table metadata-column visibility. Rail restoration stays in the
+Tool's current region—before Bottom Panel tabs or in a stacked Sidebar
+header—with focus handed to the replacement control. At 320px or narrower it
+keeps an icon-only compact presentation with its accessible name and tooltip.
+The table-column control remains inside the rail and leaves that rail in place.
+Dismissing Physical entries preserves both the Page Route and
+logical Preview. Stored
+payload is the Page's direct child, preserves the Physical Tool selection, and
+Back restores Page plus **Inspect bytes** focus. Body horizontal overflow and
+application-console errors are both zero. The complete required-size light/dark
+four-Panel-Alignment matrix and native WKWebView acceptance remain pending;
+ADR-0044's focused smoke is historical evidence only.
+
+ADR-0046's final frontend gate passes 457 tests across 47 files with 2,641
+`expect()` calls, together with the production frontend build. At 1280×720 DPR
+1, a focused Browser Mock interaction drags the Bottom Panel from 220px to
+620px, leaves the 35px Editor restore strip, maximizes the Panel to 661px inside
+the 663px Workbench content row, restores 220px, and reports zero application
+console errors. The complete 1440×920 / 1080×700 light/dark four-Alignment
+matrix and native WKWebView/macOS acceptance remain pending.
+
+The current Panel adapter follows the pinned
+Code-OSS 1.132 title grammar: one
+32px row contains the context-valid Evidence/Preview/Physical entries or Run Result tabs,
+active actions, movement,
 Maximize/Restore, and Close. Bottom Tool content does not repeat the selected
 Tab as a second header. Explorer and Outline icons come from typed resource and
-address kinds with theme-adaptive category tones; Results names the File/Run
-source it projects. The Pane toolbar keeps one visible split/move action and
-places **Open Latest to Right** in its overflow. These Browser Mock refinements
-are implemented and pass the required-size light/dark gate; native WKWebView
-reacceptance remains pending. The exact upstream seams and licensing boundary
-are recorded in the
+address kinds with theme-adaptive category tones. The Pane toolbar keeps one
+visible split/move action and places **Open Latest to Right** in its overflow.
+Those Panel, Pane, and Outline refinements are the historical ADR-0035/0036
+baseline and passed that baseline's required-size light/dark gate. ADR-0040
+adds the contextual Preview and Run Result identities, which name the File or
+immutable Run source they project, plus a continuous data-frame grammar with
+an accessible pointer- and keyboard-adjustable context rail. ADR-0040's
+required-size light/dark Browser Mock reacceptance passed on 2026-08-11;
+native WKWebView reacceptance remains pending. The
+exact upstream seams and licensing boundary are recorded in the
 [Code-OSS 1.132 Panel/tab/icon research](docs/research/code-oss-1.132-panel-tabs-and-tree-icons.md).
 
 ### Session Workspace
@@ -110,16 +214,21 @@ the shared-Document Split view with revision-bound Inspection Sessions, while
 Tabs to opened files or successful Execution Runs. ADR-0018 supersedes the
 route-per-Page ownership selected by ADR-0016/ADR-0017:
 
+ADR-0045 implements the current runtime hierarchy:
+
 ```text
 Workspace
 ├── Tool Dock Layout (presentation only)
 │   ├── Primary Sidebar → Workspace Explorer by default
 │   ├── Secondary Sidebar → shared active-Tab Outline by default
-│   └── Bottom Panel → Evidence + Results, with Evidence active by default
+│   └── Bottom Panel → File: Evidence + Preview + contextual Physical entries
+│                       Run: Run Result only
 └── recursive Editor Split Tree
     └── Pane-local Workbench Tab Group
         ├── File Tab → one revision-bound Inspection Session
         │   ├── in-place File / Query route
+        │   │   └── physical Page → summary + inline Page Detail after Introspect
+        │   │                       └── Stored payload
         │   └── Structural Breadcrumb + bounded route picker
         └── Run Tab → one immutable successful Run snapshot
             └── in-place Summary / Plans / Results / Arrow route
@@ -128,6 +237,42 @@ Workspace
 [ADR-0015](docs/decisions/0015-add-parquet-page-inspection-and-inline-data-preview.md)
 extends the File hierarchy through physical Page and defines its bounded inline
 current-data preview as inspection state rather than Query/Run state.
+[ADR-0041](docs/decisions/0041-add-bounded-parquet-page-detail-evidence.md)
+adds a separate lazy Page Detail subview for bounded header, payload-layout,
+and decoded physical-position evidence. A Column Chunk Preview identifies a
+row's physical Page and shows both Column-Chunk-relative and Page-relative row
+offsets when native evidence proves the mapping; a Page Preview omits the
+redundant Page identity and shows only its Page-relative row offset.
+[ADR-0043](docs/decisions/0043-separate-physical-entries-from-preview.md)
+keeps logical Preview and decoded Physical entries as separate first-level
+Tool Views. Page Detail loads only after the user explicitly activates
+Physical entries on an exact Page Route; that View does not auto-focus or
+replace Preview.
+[ADR-0044](docs/decisions/0044-move-page-introspection-into-the-editor.md)
+historically superseded that placement with a typed Page Introspect Editor child. Page
+Overview remains the default and performs no Page Detail I/O; its peer Preview
+data and Introspect actions preserve separate logical and physical evidence
+lifecycles. Introspect owns a nested Stored payload route that appears in
+Breadcrumb and Outline and reuses the retained 64-byte sample without new I/O.
+The historical ADR-0044 migration passed its fresh automated, build, formatting, Clippy,
+and focused 1280×720 DPR-1 Browser Mock gates. The complete required-size
+light/dark four-Panel-Alignment matrix and native verification remain pending.
+
+[ADR-0045](docs/decisions/0045-keep-page-detail-inline-and-restore-physical-entries.md)
+supersedes ADR-0044's placement. Introspect is now an explicit command on the
+ordinary Page Route. It admits matching Page Detail and expands the structural
+evidence beneath the Page summary; decoded positions project in the separate
+Physical entries Tool beside Preview. Stored payload is the Page's direct
+typed child and reuses the retained 64-byte sample without new I/O.
+
+ADR-0041's working-tree gate passed 423/423 frontend tests, 71 locked Rust
+workspace tests, the production frontend build, rustfmt, workspace Clippy with
+warnings denied, and a focused Browser Mock interaction check on 2026-08-11.
+The Browser check covered the two scope-specific Preview column sets, semantic
+metadata-column tones, the local Overview/Page Detail tabs, bounded Page kind,
+compression, payload-layout, and decoded-position presentation, plus light/dark
+and `1080 × 700` overflow checks. This is not native evidence; the real
+WKWebView command and rendering workflow remains pending.
 
 The Explorer is a discovery surface, not an Open Tabs list. A local Root is
 introduced only through the native folder picker, and its directories and
@@ -194,15 +339,16 @@ files and runs DataFusion.
 - network access to the JavaScript and crates.io registries on the first build,
   or an already populated local dependency cache.
 
-The Rust manifest targets the published crates.io DataFusion `54.1.0` release.
-Because this is an application, the committed `Cargo.lock` fixes the resolved
-DataFusion and transitive Arrow/Parquet versions for reproducible builds. No
-sibling DataFusion source checkout is required. Apache Paimon table inspection
-adds the `paimon` and `paimon-datafusion` crates at `0.3`, which require
-DataFusion `^54` and so needed no engine upgrade.
+The root Cargo workspace selects the published crates.io DataFusion `54.1.0`
+release once for every engine-facing crate. Because this is an application, the
+committed root `Cargo.lock` fixes the resolved DataFusion and transitive
+Arrow/Parquet versions for reproducible builds. No sibling DataFusion source
+checkout is required.
+Apache Paimon table inspection adds the `paimon` and `paimon-datafusion` crates
+at `0.3`, which require DataFusion `^54` and so needed no engine upgrade.
 
 The first build downloads JavaScript and Rust dependencies and may create
-several gigabytes of debug output under `src-tauri/target/`.
+several gigabytes of debug output under `target/`.
 
 ## Quick start
 
@@ -245,9 +391,10 @@ bun run tauri dev
    the File Tab.
    Under File, move through Overview, Schema, Row Groups, Column Chunks, and
    physical Pages; the Structural Breadcrumb shows the current ancestor path.
-   At any Parquet structure level, **Query current data** opens a separately
-   paged current-data window in the movable Results Tool and activates that
-   Tool when the read completes. It does not create a Run or Plan and does not
+   At any Parquet structure level, **Preview data** opens a separately paged
+   bounded Preview window and immediately activates the movable Preview Tool
+   View. The same slot advances from loading to its terminal state. It does not
+   create a Run or Plan and does not
    replace Latest Run. On the Row Groups collection, the
    preview's first `RG` column opens the owning Row Group; inside one Row Group,
    that redundant column is omitted. Narrow Panes expose the same Outline
@@ -257,6 +404,15 @@ bun run tauri dev
    current selection, scroll, and draft state while leaving header actions
    independently usable. File structure navigation changes only the active
    File Tab's route; the Tab strip does not grow while drilling down.
+   On an exact physical Page Route, Page Overview exposes peer **Preview data**
+   and **Introspect** actions. Preview data opens or replaces only the logical
+   Preview slot. Introspect keeps the ordinary Page Route and is the explicit
+   Page Detail load boundary; merely navigating to the Page, opening Preview,
+   or rendering the route starts no Page Detail work. Loaded structural
+   evidence expands beneath the Page summary, while decoded positions appear
+   in the separate **Physical entries** Tool immediately after Preview. The
+   direct **Stored payload** child renders the retained sample as a
+   Breadcrumb/Outline-visible depth transition without another native read.
 4. Opening a Paimon table directory instead binds the latest `main`-branch
    snapshot and adds its own File Tab. Its Outline moves through Overview,
    Snapshot, Schema, Manifests, one Manifest's entries, and one Data file; a
@@ -284,10 +440,11 @@ bun run tauri dev
    Paimon Session's draft starts empty instead. Every Paimon table kind in this
    slice — append-only, primary-key, deletion-vector, and schema-evolution — is
    queryable without a staged gate. Each successful execution adds a Run Tab;
-   Summary, Plans, Results, and Arrow remain destinations inside it. The Results
-   destination is a bridge to the movable Results Tool. An active File Tab
-   projects its current-data preview when present and otherwise its Latest
-   successful Run; a Run Tab always projects its own immutable snapshot.
+   Summary, Plans, Results, and Arrow remain destinations inside it. The typed
+   Results destination is a compatibility bridge to the movable Run Result Tool
+   View and never renders a duplicate table. An active File Tab exposes Evidence
+   plus one replaceable Preview slot with no Latest-Run fallback; an active Run
+   Tab exposes only its own immutable Run Result.
 7. Inspect native Plan phases through Map, Profile, and Raw views. Map search
    matches only the typed native kind and label of captured operators without
    filtering topology. In a tree or forest, a visible collapsed branch reports
@@ -349,8 +506,8 @@ bun run tauri dev
    Map keeps an independent, collapsible selected-operator evidence tray with
    captured native attributes, exact metric fields, and Artifact-scoped
    references.
-9. Inspect the bounded result window in the Results Tool and Arrow batch
-   summaries in the Run Tab.
+9. Inspect the active Run Tab's bounded Results in Run Result and inspect Arrow
+   batch summaries in the Run Tab.
 
 Refreshing a Workspace Root rereads its discovery listing and invalidates old
 Entry and Cursor references; it does not refresh an open Inspection Session.
@@ -379,8 +536,7 @@ The tracked fixture is
 Regenerate a disposable copy without changing the tracked fixture:
 
 ```bash
-cd src-tauri
-cargo run --locked --example generate_demo_parquet -- \
+cargo run -p prisena-core --locked --example generate_demo_parquet -- \
   /tmp/prisena-demo.parquet
 ```
 
@@ -413,10 +569,9 @@ Run the complete automated verification set from the repository root:
 bun run build
 bun run test:frontend
 
-cd src-tauri
 cargo fmt --all -- --check
-cargo test --lib --locked
-cargo clippy --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
 Current automated coverage includes the pure Plan Map, Metric Profile, and
@@ -455,7 +610,7 @@ the bounded Command Center and title actions. The VS Code-shaped Shell that
 records now reserves the Activity Bar for Workspace Explorer, puts Appearance
 and region-local Primary/Secondary/Bottom toggles in the title actions, and
 uses Tool headers, menus, drag, and keyboard paths for Outline, Evidence, and
-Results placement. It exposes native source pickers through the Command Center
+the contextual Preview and Run Result placements. It exposes native source pickers through the Command Center
 and retains a 22px
 Status Bar that only restates the active Session's identity, the running-query
 state, and the Guarded and Browser Mock tags.
@@ -466,9 +621,10 @@ active Tab as a neutral chip inside its Pane. The Command Center, Appearance
 Popover, and Pane Tab overflow Menu use narrowly wrapped Radix overlay
 behavior for keyboard navigation, collision positioning, dismissal, and focus
 restoration. The Appearance Popover provides system, light, and dark color
-modes plus blue, cyan, violet, and amber accents. Theme state is
-session-only. Semantic
-status and evidence colors are intentionally separate from accent colors.
+modes for the current session. The former four-color palette selector is
+parked pending a separate redesign; a fixed semantic accent still serves
+focus, selection, primary action, and drag/drop. Status and evidence colors
+remain intentionally separate from that accent.
 
 [ADR-0031](docs/decisions/0031-adopt-the-vs-code-2026-workbench-direction.md)
 partially supersedes those presentation clauses while preserving the rounded
@@ -545,8 +701,24 @@ exists.
   Dictionary and Index Pages are not rows, and nested/repeated Data Page V1
   values are not labeled as rows without usable Offset Index evidence.
 - Offset Index locations may be retained under a per-Session bound for Page-row
-  mapping. Column Index and Bloom-filter contents, dictionary/index payloads,
-  and raw encoded Data Page payloads are not exposed.
+  mapping. Page Detail exposes only bounded on-disk prefixes, decoded payload
+  layout, and decoded physical-position samples. Under ADR-0045, encoded
+  provenance remains stream-level and never invents a
+  per-entry byte span. The retained 64-byte on-disk prefix may be rendered only
+  by the typed `Page > Stored payload` read-only Hex + ASCII page
+  with Page-payload-relative sample offsets and selected-byte forms. Entering
+  that route performs no new native I/O, and it does not export a complete
+  Page, per-value encoded byte spans, dictionary IDs, or a physical-to-logical
+  row join. `physicalValueOrdinal` is only Page-local occurrence order among
+  present decoded physical values; equal values may have different ordinals.
+  Any future real Dictionary index requires separate typed decoder evidence,
+  tracked by [issue #93](https://github.com/prisena/prisena/issues/93), and
+  must not be inferred from that ordinal or the final value. A future
+  complete-Page reader would require a separately accepted bounded
+  opaque-cursor interface addressed by Session and structural Page identity;
+  the WebView must not supply file offsets or ranges. Dedicated
+  Column Index, Offset Index-location, and Bloom-filter
+  content views remain out of scope.
 - Plan Projection node references are scoped to one Artifact and do not claim
   identity across phases, Runs, or engines.
 - Map branch folding is available only when a Projection is a tree or forest;
@@ -598,14 +770,15 @@ waiting behind hidden flags.
 |   |-- components/              workbench plus concrete Parquet, Paimon, and Plan View Modules
 |   |-- workbench/               reducer, state, selectors, Route, Split Tree, and projection seams
 |   |-- i18n/                    typed English catalog and formatters
-|   `-- theme/                   mode and accent state
+|   `-- theme/                   system/light/dark mode state
+|-- crates/                      frontend-independent Rust kernel
+|   |-- prisena-model/           shared types and pure helpers
+|   |-- prisena-parquet/         Parquet evidence, Pages, and inline-data inspection
+|   |-- prisena-paimon/          validated Paimon walk and table evidence
+|   |-- prisena-query/           DataFusion execution and Plan evidence capture
+|   `-- prisena-core/            Session kernel, Workspace discovery, and format composition
 |-- src-tauri/
-|   |-- src/lib.rs               Tauri command façade and metadata implementation
-|   |-- src/execution_run.rs     DataFusion execution and Plan evidence capture
-|   |-- src/parquet_inspection.rs bounded physical Page and inline-data inspection
-|   |-- src/paimon_table.rs      revision-bound Paimon table inspection and containment gate
-|   |-- src/workspace_root.rs    bounded local Workspace discovery registry
-|   |-- examples/                reproducible Parquet fixture generator
+|   |-- src/lib.rs               thin Tauri command façade, native pickers, and app lifecycle
 |   `-- capabilities/            minimal Tauri permissions
 |-- test-data/                   tracked Parquet fixture plus tracked Paimon table fixtures
 |-- tests/                       frontend model and SSR presentation-module tests

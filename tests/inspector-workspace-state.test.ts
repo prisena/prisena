@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   makeMockColumnChunks,
+  makeMockPaimonEntries,
+  makeMockParquetPageDetail,
   makeMockParquetPages,
   mockOverview,
+  mockPaimonOverview,
   mockQueryResult,
   mockRowGroups,
 } from "../src/mockData";
@@ -21,7 +24,10 @@ import {
   type InspectorWorkspaceAction,
 } from "../src/workbench/workspaceReducer";
 import {
+  addressedPhysicalPage,
+  inspectionRouteKey,
   normalizeInspectionRoute,
+  paimonRoute,
   parquetRoute,
   routeForLatestRevision,
 } from "../src/workbench/inspectionRoute";
@@ -58,6 +64,57 @@ const firstColumnPage: ColumnChunkPage = {
 };
 
 describe("Inspector Workspace state", () => {
+  test("admits only the first source activation while opening is in flight", () => {
+    const idle = createInspectorWorkspaceState();
+    const opening = inspectorWorkspaceReducer(idle, {
+      type: "workspace/open-started",
+    });
+
+    expect(opening).not.toBe(idle);
+    expect(opening.opening).toBe(true);
+    expect(inspectorWorkspaceReducer(opening, {
+      type: "workspace/open-started",
+    })).toBe(opening);
+  });
+
+  test("addresses Stored payload as a structural child of its physical Page", () => {
+    const pageRoute = {
+      root: "file",
+      file: parquetRoute({
+        page: "page",
+        rowGroup: 0,
+        column: 1,
+        parquetPage: 2,
+      }),
+    } satisfies InspectionRoute;
+    const storedPayloadRoute = {
+      root: "file",
+      file: parquetRoute({
+        page: "page-stored-payload",
+        rowGroup: 0,
+        column: 1,
+        parquetPage: 2,
+      }),
+    } satisfies InspectionRoute;
+
+    expect(inspectionRouteKey(pageRoute)).toBe(
+      "file/row-groups/0/columns/1/pages/2",
+    );
+    expect(inspectionRouteKey(storedPayloadRoute)).toBe(
+      "file/row-groups/0/columns/1/pages/2/stored-payload",
+    );
+    expect(addressedPhysicalPage(pageRoute)).toEqual({
+      rowGroup: 0,
+      column: 1,
+      parquetPage: 2,
+    });
+    expect(addressedPhysicalPage(storedPayloadRoute)).toEqual({
+      rowGroup: 0,
+      column: 1,
+      parquetPage: 2,
+    });
+  });
+
   test("synthesizes a fresh query draft from top-level Parquet metadata", () => {
     const state = reduce(
       createInspectorWorkspaceState(),
@@ -387,6 +444,22 @@ describe("Inspector Workspace state", () => {
       file: parquetRoute({ page: "column-chunk", rowGroup: 1, column: 1 }),
     });
     expect(normalizeInspectionRoute(
+      {
+        root: "file",
+        file: parquetRoute({
+          page: "page-stored-payload",
+          rowGroup: 1,
+          column: 1,
+          parquetPage: -1,
+        }),
+      },
+      overview,
+      null,
+    )).toEqual({
+      root: "file",
+      file: parquetRoute({ page: "column-chunk", rowGroup: 1, column: 1 }),
+    });
+    expect(normalizeInspectionRoute(
       { root: "run", page: "plans" },
       overview,
       null,
@@ -416,6 +489,18 @@ describe("Inspector Workspace state", () => {
     });
     expect(routeForLatestRevision({
       root: "file",
+      file: parquetRoute({
+        page: "page-stored-payload",
+        rowGroup: 2,
+        column: 3,
+        parquetPage: 8,
+      }),
+    }, overview)).toEqual({
+      root: "file",
+      file: parquetRoute({ page: "column-chunk", rowGroup: 2, column: 3 }),
+    });
+    expect(routeForLatestRevision({
+      root: "file",
       file: parquetRoute({ page: "row-group", rowGroup: 2 }),
     }, overview)).toEqual({
       root: "file",
@@ -438,6 +523,7 @@ describe("Inspector Workspace state", () => {
         type: "metadata/row-groups-started",
         sessionId: "session-a",
         requestId: "rows-a",
+        subjectKey: "session",
         offset: 100,
         limit: 100,
       },
@@ -445,6 +531,7 @@ describe("Inspector Workspace state", () => {
         type: "metadata/row-groups-loaded",
         sessionId: "session-a",
         requestId: "rows-a",
+        subjectKey: "session",
         page,
       },
       {
@@ -458,6 +545,7 @@ describe("Inspector Workspace state", () => {
         type: "metadata/column-chunks-started",
         sessionId: "session-b",
         requestId: "columns-b",
+        subjectKey: "session",
         rowGroup: 0,
         offset: 0,
         limit: 100,
@@ -466,6 +554,7 @@ describe("Inspector Workspace state", () => {
         type: "metadata/column-chunks-failed",
         sessionId: "session-b",
         requestId: "columns-b",
+        subjectKey: "session",
         rowGroup: 0,
         offset: 0,
         limit: 100,
@@ -488,11 +577,122 @@ describe("Inspector Workspace state", () => {
         type: "metadata/row-groups-loaded",
         sessionId: "session-a",
         requestId: "rows-a",
+        subjectKey: "session",
         page,
       },
     );
     expect(getSessionState(state, "session-a")).toBeNull();
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-b"]);
+  });
+
+  test("projects metadata busy only while the current Route consumes that request", () => {
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z", {
+        metadata: metadata(),
+        route: { root: "file", file: parquetRoute({ page: "row-groups" }) },
+      })),
+      {
+        type: "metadata/row-groups-started",
+        sessionId: "session-a",
+        requestId: "rows-next",
+        subjectKey: "session",
+        offset: 100,
+        limit: 100,
+      },
+    );
+    expect(projectSessionState(state, "session-a")?.ui.busy).toBe("row-groups");
+
+    state = reduce(state, {
+      type: "tab/navigate",
+      sourceTabId: "session-a",
+      route: { root: "file", file: parquetRoute({ page: "overview" }) },
+    });
+    expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
+    expect(getSessionState(state, "session-a")?.pendingMetadata?.requestId)
+      .toBe("rows-next");
+
+    state = reduce(
+      state,
+      {
+        type: "tab/navigate",
+        sourceTabId: "session-a",
+        route: {
+          root: "file",
+          file: parquetRoute({ page: "row-group", rowGroup: 0 }),
+        },
+      },
+      {
+        type: "metadata/column-chunks-started",
+        sessionId: "session-a",
+        requestId: "columns-current",
+        subjectKey: "session",
+        rowGroup: 0,
+        offset: 0,
+        limit: 100,
+      },
+    );
+    expect(projectSessionState(state, "session-a")?.ui.busy).toBe("columns");
+
+    state = reduce(state, {
+      type: "tab/navigate",
+      sourceTabId: "session-a",
+      route: { root: "file", file: parquetRoute({ page: "schema" }) },
+    });
+    expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
+    expect(getSessionState(state, "session-a")?.pendingMetadata?.requestId)
+      .toBe("columns-current");
+  });
+
+  test("keeps initial prefetch visible but hides later manifest paging from ready routes", () => {
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-initial", "2026-08-01T10:00:00Z")),
+      {
+        type: "metadata/row-groups-started",
+        sessionId: "session-initial",
+        requestId: "rows-initial",
+        subjectKey: "session",
+        offset: 0,
+        limit: 100,
+      },
+    );
+    expect(projectSessionState(state, "session-initial")?.ui.busy)
+      .toBe("row-groups");
+
+    state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-paimon", "2026-08-01T10:01:00Z", {
+        overview: { ...mockPaimonOverview, sessionId: "session-paimon" },
+        route: { root: "file", file: paimonRoute({ page: "manifests" }) },
+        metadata: {
+          ...metadata(),
+          parquetSubjectKey: null,
+          rowGroups: [],
+          rowGroupTotal: 0,
+          columnChunks: {},
+          manifests: { offset: 0, limit: 100, total: 0, items: [] },
+        },
+      })),
+      {
+        type: "metadata/manifests-started",
+        sessionId: "session-paimon",
+        requestId: "manifests-next",
+        offset: 100,
+        limit: 100,
+      },
+    );
+    expect(projectSessionState(state, "session-paimon")?.ui.busy)
+      .toBe("manifests");
+
+    state = reduce(state, {
+      type: "tab/navigate",
+      sourceTabId: "session-paimon",
+      route: { root: "file", file: paimonRoute({ page: "overview" }) },
+    });
+    expect(projectSessionState(state, "session-paimon")?.ui.busy).toBeNull();
+    expect(getSessionState(state, "session-paimon")?.pendingMetadata?.requestId)
+      .toBe("manifests-next");
   });
 
   test("admits one metadata target and ignores reverse-order Row Group completions", () => {
@@ -515,6 +715,7 @@ describe("Inspector Workspace state", () => {
         type: "metadata/row-groups-started",
         sessionId: "session-a",
         requestId: "rows-old",
+        subjectKey: "session",
         offset: 0,
         limit: 100,
       },
@@ -523,6 +724,7 @@ describe("Inspector Workspace state", () => {
       type: "metadata/row-groups-started",
       sessionId: "session-a",
       requestId: "rows-duplicate",
+      subjectKey: "session",
       offset: 0,
       limit: 100,
     });
@@ -534,6 +736,7 @@ describe("Inspector Workspace state", () => {
         type: "metadata/row-groups-started",
         sessionId: "session-a",
         requestId: "rows-new",
+        subjectKey: "session",
         offset: 100,
         limit: 100,
       },
@@ -541,6 +744,7 @@ describe("Inspector Workspace state", () => {
         type: "metadata/row-groups-loaded",
         sessionId: "session-a",
         requestId: "rows-old",
+        subjectKey: "session",
         page: firstPage,
       },
     );
@@ -552,10 +756,164 @@ describe("Inspector Workspace state", () => {
       type: "metadata/row-groups-loaded",
       sessionId: "session-a",
       requestId: "rows-new",
+      subjectKey: "session",
       page: secondPage,
     });
     expect(getSessionState(state, "session-a")?.pendingMetadata).toBeNull();
     expect(getSessionState(state, "session-a")?.metadata.rowGroupOffset).toBe(100);
+  });
+
+  test("keeps matching ordinals from distinct Parquet subjects separate", () => {
+    const tableFilePage = {
+      items: [{ ...mockRowGroups[0], ordinal: 0 }],
+      offset: 0,
+      limit: 100,
+      total: 1,
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      {
+        type: "metadata/row-groups-started",
+        sessionId: "session-a",
+        requestId: "rows-file-a",
+        subjectKey: "file:opaque-a",
+        offset: 0,
+        limit: 100,
+      },
+      {
+        type: "metadata/row-groups-started",
+        sessionId: "session-a",
+        requestId: "rows-file-b",
+        subjectKey: "file:opaque-b",
+        offset: 0,
+        limit: 100,
+      },
+      {
+        type: "metadata/row-groups-loaded",
+        sessionId: "session-a",
+        requestId: "rows-file-a",
+        subjectKey: "file:opaque-a",
+        page: tableFilePage,
+      },
+    );
+
+    expect(getSessionState(state, "session-a")?.pendingMetadata?.requestId)
+      .toBe("rows-file-b");
+    expect(getSessionState(state, "session-a")?.metadata.rowGroups).toEqual([]);
+
+    state = reduce(state, {
+      type: "metadata/row-groups-loaded",
+      sessionId: "session-a",
+      requestId: "rows-file-b",
+      subjectKey: "file:opaque-b",
+      page: tableFilePage,
+    });
+    expect(getSessionState(state, "session-a")?.pendingMetadata).toBeNull();
+    expect(getSessionState(state, "session-a")?.metadata.rowGroups)
+      .toEqual(tableFilePage.items);
+  });
+
+  test("never projects one Paimon data file's Parquet window under another", () => {
+    const entries = makeMockPaimonEntries("mf-0").filter(
+      (entry) => entry.drillIn.status === "available",
+    );
+    const firstReference = entries[0].drillIn.status === "available"
+      ? entries[0].drillIn.fileReference
+      : "unreachable";
+    const secondReference = entries[1].drillIn.status === "available"
+      ? entries[1].drillIn.fileReference
+      : "unreachable";
+    const routeFor = (
+      entry: number,
+      fileReference: string,
+      within: { page: "row-group"; rowGroup: number } | null = {
+        page: "row-group",
+        rowGroup: 0,
+      },
+    ): InspectionRoute => ({
+      root: "file",
+      file: paimonRoute({
+        page: "data-file",
+        manifest: "mf-0",
+        entry,
+        fileReference,
+        within,
+      }),
+    });
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z", {
+        overview: { ...mockPaimonOverview, sessionId: "session-a" },
+        route: routeFor(entries[0].ordinal, firstReference),
+        metadata: {
+          parquetSubjectKey: `file:${firstReference}`,
+          rowGroups: mockRowGroups.slice(0, 1),
+          rowGroupOffset: 0,
+          rowGroupLimit: 100,
+          rowGroupTotal: 1,
+          columnChunks: { 0: firstColumnPage },
+          pages: {},
+          outlinePages: {},
+          manifests: null,
+          manifestEntries: {},
+        },
+      })),
+    );
+    expect(projectSessionState(state, "session-a")?.data.targetKind === "paimonTable"
+      ? projectSessionState(state, "session-a")?.data.nested?.rowGroups
+      : null).toHaveLength(1);
+
+    state = reduce(state, {
+      type: "tab/navigate",
+      sourceTabId: "session-a",
+      route: routeFor(entries[0].ordinal, firstReference, null),
+    });
+    expect(projectSessionState(state, "session-a")?.data.targetKind === "paimonTable"
+      ? projectSessionState(state, "session-a")?.data.nested?.rowGroups
+      : null).toHaveLength(1);
+
+    const previewScope = { kind: "file" as const };
+    const previewScopeKey = parquetPreviewScopeKey(
+      previewScope,
+      firstReference,
+    );
+    state = reduce(state, {
+      type: "preview/started",
+      sessionId: "session-a",
+      tabId: "session-a",
+      requestId: "preview-file-a",
+      scope: previewScope,
+      scopeKey: previewScopeKey,
+      offset: 0,
+      limit: 50,
+    });
+    expect(getTabState(state, "session-a")?.preview?.loading).toBe(true);
+
+    state = reduce(state, {
+      type: "tab/navigate",
+      sourceTabId: "session-a",
+      route: routeFor(entries[1].ordinal, secondReference, null),
+    });
+    const projected = projectSessionState(state, "session-a");
+    expect(projected?.data.targetKind === "paimonTable"
+      ? projected.data.nested?.rowGroups
+      : "not-paimon").toEqual([]);
+    expect(projected?.ui.selectedColumn).toBeNull();
+    expect(getTabState(state, "session-a")?.preview).toBeNull();
+
+    state = reduce(state, {
+      type: "preview/failed",
+      sessionId: "session-a",
+      tabId: "session-a",
+      requestId: "preview-file-a",
+      scope: previewScope,
+      scopeKey: previewScopeKey,
+      offset: 0,
+      limit: 50,
+      error: "stale A preview",
+    });
+    expect(getTabState(state, "session-a")?.preview).toBeNull();
   });
 
   test("ignores reverse-order Column Chunk success and failure", () => {
@@ -567,6 +925,7 @@ describe("Inspector Workspace state", () => {
         type: "metadata/column-chunks-started",
         sessionId: "session-a",
         requestId: "columns-old",
+        subjectKey: "session",
         rowGroup: 0,
         offset: 0,
         limit: 100,
@@ -575,6 +934,7 @@ describe("Inspector Workspace state", () => {
         type: "metadata/column-chunks-started",
         sessionId: "session-a",
         requestId: "columns-new",
+        subjectKey: "session",
         rowGroup: 0,
         offset: 100,
         limit: 100,
@@ -583,6 +943,7 @@ describe("Inspector Workspace state", () => {
         type: "metadata/column-chunks-failed",
         sessionId: "session-a",
         requestId: "columns-old",
+        subjectKey: "session",
         rowGroup: 0,
         offset: 0,
         limit: 100,
@@ -592,6 +953,7 @@ describe("Inspector Workspace state", () => {
         type: "metadata/column-chunks-loaded",
         sessionId: "session-a",
         requestId: "columns-old",
+        subjectKey: "session",
         rowGroup: 0,
         page: firstColumnPage,
       },
@@ -605,6 +967,7 @@ describe("Inspector Workspace state", () => {
       type: "metadata/column-chunks-loaded",
       sessionId: "session-a",
       requestId: "columns-new",
+      subjectKey: "session",
       rowGroup: 0,
       page: newerPage,
     });
@@ -640,6 +1003,8 @@ describe("Inspector Workspace state", () => {
       columns: [{ name: "id", type: "Int64" }],
       rows: [[50], [51]],
       rowGroupOrdinals: [0, 0],
+      pageOrdinals: [null, null],
+      pageRowOffsets: [null, null],
       capturedLeafColumns: 1,
       totalLeafColumns: 1,
       byteLimited: false,
@@ -709,6 +1074,542 @@ describe("Inspector Workspace state", () => {
     expect(getTabState(state, "session-a")?.preview?.data).toEqual(preview);
     expect(getSessionState(state, "session-b")?.metadata.pages).toEqual({});
     expect(getTabState(state, "session-b")?.preview).toBeNull();
+  });
+
+  test("keeps Page Detail replaceable and rejects stale route completions", () => {
+    const pageOneRoute = {
+      root: "file" as const,
+      file: parquetRoute({
+        page: "page",
+        rowGroup: 0,
+        column: 1,
+        parquetPage: 1,
+      }),
+    };
+    const pageTwoRoute = {
+      root: "file" as const,
+      file: parquetRoute({
+        page: "page",
+        rowGroup: 0,
+        column: 1,
+        parquetPage: 2,
+      }),
+    };
+    const pageOneScope = {
+      kind: "page" as const,
+      rowGroup: 0,
+      column: 1,
+      page: 1,
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z", {
+        route: pageOneRoute,
+      })),
+      {
+        type: "preview/started",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "preview-one",
+        scope: pageOneScope,
+        scopeKey: parquetPreviewScopeKey(pageOneScope),
+        offset: 0,
+        limit: 50,
+      },
+      {
+        type: "page-detail/started",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "detail-one",
+        subjectKey: "session",
+        rowGroup: 0,
+        column: 1,
+        page: 1,
+      },
+    );
+    expect(getTabState(state, "session-a")?.pageDetail).toMatchObject({
+      requestId: "detail-one",
+      loading: true,
+      data: null,
+    });
+    expect(getTabState(state, "session-a")?.preview?.loading).toBe(true);
+
+    state = reduce(state, {
+      type: "tab/navigate",
+      sourceTabId: "session-a",
+      route: pageTwoRoute,
+    });
+    expect(getTabState(state, "session-a")?.pageDetail).toBeNull();
+
+    state = reduce(state, {
+      type: "page-detail/loaded",
+      sessionId: "session-a",
+      tabId: "session-a",
+      requestId: "detail-one",
+      subjectKey: "session",
+      rowGroup: 0,
+      column: 1,
+      page: 1,
+      data: makeMockParquetPageDetail(0, 1, 1),
+    });
+    expect(getTabState(state, "session-a")?.pageDetail).toBeNull();
+
+    state = reduce(
+      state,
+      {
+        type: "page-detail/started",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "detail-two",
+        subjectKey: "session",
+        rowGroup: 0,
+        column: 1,
+        page: 2,
+      },
+      {
+        type: "page-detail/loaded",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "detail-two",
+        subjectKey: "session",
+        rowGroup: 0,
+        column: 1,
+        page: 2,
+        data: makeMockParquetPageDetail(0, 1, 2),
+      },
+    );
+    expect(projectSessionState(state, "session-a")?.data.pageDetail?.data)
+      .toMatchObject({ rowGroup: 0, column: 1, page: 2 });
+
+    const metadataState = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-metadata", "2026-08-01T10:02:00Z", {
+        route: pageOneRoute,
+      })),
+      {
+        type: "metadata/pages-started",
+        sessionId: "session-metadata",
+        route: pageOneRoute,
+        requestId: "pages-one",
+        rowGroup: 0,
+        column: 1,
+        offset: 0,
+        limit: 100,
+      },
+      {
+        type: "page-detail/started",
+        sessionId: "session-metadata",
+        tabId: "session-metadata",
+        requestId: "detail-during-pages",
+        subjectKey: "session",
+        rowGroup: 0,
+        column: 1,
+        page: 1,
+      },
+    );
+    expect(getSessionState(metadataState, "session-metadata")?.pendingMetadata)
+      .toMatchObject({ requestId: "pages-one" });
+    expect(getTabState(metadataState, "session-metadata")?.pageDetail)
+      .toMatchObject({ requestId: "detail-during-pages", loading: true });
+  });
+
+  test("dismisses Physical entries without changing its Page route or Preview", () => {
+    const route = {
+      root: "file" as const,
+      file: parquetRoute({
+        page: "page",
+        rowGroup: 0,
+        column: 1,
+        parquetPage: 1,
+      }),
+    };
+    const scope = {
+      kind: "page" as const,
+      rowGroup: 0,
+      column: 1,
+      page: 1,
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z", { route })),
+      {
+        type: "preview/started",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "preview-one",
+        scope,
+        scopeKey: parquetPreviewScopeKey(scope),
+        offset: 0,
+        limit: 50,
+      },
+      {
+        type: "page-detail/started",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "detail-one",
+        subjectKey: "session",
+        rowGroup: 0,
+        column: 1,
+        page: 1,
+      },
+    );
+    const before = getTabState(state, "session-a");
+    if (before?.kind !== "file") throw new Error("Expected a File Tab");
+
+    state = reduce(state, {
+      type: "page-detail/dismissed",
+      sessionId: "session-a",
+      tabId: "session-a",
+    });
+    const after = getTabState(state, "session-a");
+    if (after?.kind !== "file") throw new Error("Expected a File Tab");
+    expect(after.route).toBe(before.route);
+    expect(after.preview).toBe(before.preview);
+    expect(after.pageDetail).toBeNull();
+
+    state = reduce(state, {
+      type: "page-detail/loaded",
+      sessionId: "session-a",
+      tabId: "session-a",
+      requestId: "detail-one",
+      subjectKey: "session",
+      rowGroup: 0,
+      column: 1,
+      page: 1,
+      data: makeMockParquetPageDetail(0, 1, 1),
+    });
+    expect(getTabState(state, "session-a")?.pageDetail).toBeNull();
+  });
+
+  test("starts Page Detail only on the exact physical Page Route", () => {
+    const pageRoute = {
+      root: "file" as const,
+      file: parquetRoute({ page: "page", rowGroup: 0, column: 1, parquetPage: 2 }),
+    };
+    const storedPayloadRoute = {
+      root: "file" as const,
+      file: parquetRoute({
+        page: "page-stored-payload",
+        rowGroup: 0,
+        column: 1,
+        parquetPage: 2,
+      }),
+    };
+    const request = {
+      type: "page-detail/started" as const,
+      sessionId: "session-a",
+      tabId: "session-a",
+      requestId: "detail-two",
+      subjectKey: "session",
+      rowGroup: 0,
+      column: 1,
+      page: 2,
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z", { route: pageRoute })),
+      request,
+    );
+    expect(getTabState(state, "session-a")?.pageDetail).toMatchObject({
+      requestId: "detail-two",
+      loading: true,
+    });
+
+    const storedPayloadOnlyState = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-bytes", "2026-08-01T10:00:00Z", {
+        route: storedPayloadRoute,
+      })),
+      { ...request, sessionId: "session-bytes", tabId: "session-bytes" },
+    );
+    expect(getTabState(storedPayloadOnlyState, "session-bytes")?.pageDetail)
+      .toBeNull();
+
+    state = reduce(state, {
+      type: "page-detail/loaded",
+      sessionId: "session-a",
+      tabId: "session-a",
+      requestId: "detail-two",
+      subjectKey: "session",
+      rowGroup: 0,
+      column: 1,
+      page: 2,
+      data: makeMockParquetPageDetail(0, 1, 2),
+    });
+    expect(getTabState(state, "session-a")?.pageDetail?.data).toMatchObject({
+      page: 2,
+    });
+    state = reduce(state, {
+      type: "tab/navigate",
+      sourceTabId: "session-a",
+      route: storedPayloadRoute,
+    });
+    expect(getTabState(state, "session-a")?.pageDetail?.data).toMatchObject({
+      page: 2,
+    });
+  });
+
+  test("keeps Page metadata windows reachable through Stored payload", () => {
+    const items = makeMockParquetPages(0, 1);
+    const pageRoute = {
+      root: "file" as const,
+      file: parquetRoute({
+        page: "page",
+        rowGroup: 0,
+        column: 1,
+        parquetPage: items[0].ordinal,
+      }),
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z", {
+        route: pageRoute,
+      })),
+      {
+        type: "metadata/pages-started",
+        sessionId: "session-a",
+        route: pageRoute,
+        requestId: "pages-for-physical-page",
+        rowGroup: 0,
+        column: 1,
+        offset: 0,
+        limit: 100,
+      },
+      {
+        type: "metadata/pages-loaded",
+        sessionId: "session-a",
+        route: pageRoute,
+        requestId: "pages-for-physical-page",
+        page: {
+          rowGroup: 0,
+          column: 1,
+          offset: 0,
+          limit: 100,
+          total: items.length,
+          items,
+          warnings: [],
+        },
+      },
+    );
+    expect(getSessionState(state, "session-a")?.metadata.pages["0:1"]?.items)
+      .toEqual(items);
+
+    state = reduce(state, {
+      type: "tab/navigate",
+      sourceTabId: "session-a",
+      route: {
+        root: "file",
+        file: parquetRoute({
+          page: "page-stored-payload",
+          rowGroup: 0,
+          column: 1,
+          parquetPage: items[0].ordinal,
+        }),
+      },
+    });
+    expect(getSessionState(state, "session-a")?.metadata.pages["0:1"]?.items)
+      .toEqual(items);
+  });
+
+  test("loads Outline Page windows without occupying route metadata state", () => {
+    const outlineItems = makeMockParquetPages(0, 0);
+    const routeItems = makeMockParquetPages(0, 1);
+    const outlinePage = {
+      rowGroup: 0,
+      column: 0,
+      offset: 0,
+      limit: 100,
+      total: outlineItems.length,
+      items: outlineItems,
+      warnings: [],
+    };
+    const routePage = {
+      rowGroup: 0,
+      column: 1,
+      offset: 0,
+      limit: 100,
+      total: routeItems.length,
+      items: routeItems,
+      warnings: [],
+    };
+    const route: InspectionRoute = {
+      root: "file",
+      file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 1 }),
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      { type: "tab/navigate", sourceTabId: "session-a", route },
+      {
+        type: "metadata/outline-pages-started",
+        sessionId: "session-a",
+        requestId: "outline-pages",
+        subjectKey: "session",
+        rowGroup: 0,
+        column: 0,
+        offset: 0,
+        limit: 100,
+      },
+    );
+
+    expect(getSessionState(state, "session-a")?.pendingOutlinePage)
+      .toMatchObject({ requestId: "outline-pages", rowGroup: 0, column: 0 });
+    expect(getSessionState(state, "session-a")?.pendingMetadata).toBeNull();
+    expect(projectSessionState(state, "session-a")?.ui.busy).toBe("outline-pages");
+    expect(projectSessionState(state, "session-a")?.outline?.pendingPage)
+      .toEqual({ rowGroup: 0, column: 0, offset: 0 });
+
+    state = reduce(state, {
+      type: "metadata/pages-started",
+      sessionId: "session-a",
+      route,
+      requestId: "route-pages",
+      rowGroup: 0,
+      column: 1,
+      offset: 0,
+      limit: 100,
+    });
+    expect(getSessionState(state, "session-a")?.pendingMetadata?.requestId)
+      .toBe("route-pages");
+    expect(getSessionState(state, "session-a")?.pendingOutlinePage?.requestId)
+      .toBe("outline-pages");
+
+    state = reduce(state, {
+      type: "metadata/outline-pages-loaded",
+      sessionId: "session-a",
+      requestId: "outline-pages",
+      subjectKey: "session",
+      page: outlinePage,
+    });
+    expect(getSessionState(state, "session-a")?.pendingOutlinePage).toBeNull();
+    expect(getSessionState(state, "session-a")?.pendingMetadata?.requestId)
+      .toBe("route-pages");
+    expect(getSessionState(state, "session-a")?.metadata.outlinePages[
+      parquetPageCollectionKey(0, 0)
+    ]).toEqual(outlinePage);
+    expect(getTabState(state, "session-a")?.route).toEqual(route);
+
+    state = reduce(state, {
+      type: "metadata/pages-loaded",
+      sessionId: "session-a",
+      requestId: "route-pages",
+      route,
+      page: routePage,
+    });
+    expect(getSessionState(state, "session-a")?.metadata.pages[
+      parquetPageCollectionKey(0, 1)
+    ]).toEqual(routePage);
+    expect(getSessionState(state, "session-a")?.metadata.outlinePages[
+      parquetPageCollectionKey(0, 0)
+    ]).toEqual(outlinePage);
+  });
+
+  test("bounds Outline Page windows and rejects completion after a subject refresh", () => {
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+    );
+    for (let column = 0; column < 5; column += 1) {
+      const items = makeMockParquetPages(0, column);
+      const requestId = `outline-${column}`;
+      state = reduce(
+        state,
+        {
+          type: "metadata/outline-pages-started",
+          sessionId: "session-a",
+          requestId,
+          subjectKey: "session",
+          rowGroup: 0,
+          column,
+          offset: 0,
+          limit: 100,
+        },
+        {
+          type: "metadata/outline-pages-loaded",
+          sessionId: "session-a",
+          requestId,
+          subjectKey: "session",
+          page: {
+            rowGroup: 0,
+            column,
+            offset: 0,
+            limit: 100,
+            total: items.length,
+            items,
+            warnings: [],
+          },
+        },
+      );
+    }
+    expect(Object.keys(
+      getSessionState(state, "session-a")?.metadata.outlinePages ?? {},
+    )).toEqual([
+      parquetPageCollectionKey(0, 1),
+      parquetPageCollectionKey(0, 2),
+      parquetPageCollectionKey(0, 3),
+      parquetPageCollectionKey(0, 4),
+    ]);
+
+    state = reduce(state, {
+      type: "metadata/outline-pages-started",
+      sessionId: "session-a",
+      requestId: "outline-stale-subject",
+      subjectKey: "session",
+      rowGroup: 1,
+      column: 0,
+      offset: 0,
+      limit: 100,
+    });
+    expect(inspectorWorkspaceReducer(state, {
+      type: "run/started",
+      sessionId: "session-a",
+      tabId: "session-a",
+    })).toBe(state);
+
+    const refreshedRows = {
+      items: mockRowGroups.slice(0, 1),
+      offset: 0,
+      limit: 100,
+      total: 1,
+    };
+    state = reduce(
+      state,
+      {
+        type: "metadata/row-groups-started",
+        sessionId: "session-a",
+        requestId: "rows-new-subject",
+        subjectKey: "file:replacement",
+        offset: 0,
+        limit: 100,
+      },
+      {
+        type: "metadata/row-groups-loaded",
+        sessionId: "session-a",
+        requestId: "rows-new-subject",
+        subjectKey: "file:replacement",
+        page: refreshedRows,
+      },
+    );
+    expect(getSessionState(state, "session-a")?.pendingOutlinePage).toBeNull();
+    expect(getSessionState(state, "session-a")?.metadata.outlinePages).toEqual({});
+
+    const staleItems = makeMockParquetPages(1, 0);
+    state = reduce(state, {
+      type: "metadata/outline-pages-loaded",
+      sessionId: "session-a",
+      requestId: "outline-stale-subject",
+      subjectKey: "session",
+      page: {
+        rowGroup: 1,
+        column: 0,
+        offset: 0,
+        limit: 100,
+        total: staleItems.length,
+        items: staleItems,
+        warnings: [],
+      },
+    });
+    expect(getSessionState(state, "session-a")?.metadata.outlinePages).toEqual({});
   });
 
   test("drops Page request evidence after the File Tab navigates away", () => {
@@ -1080,6 +1981,8 @@ describe("Inspector Workspace state", () => {
       columns: [{ name: "id", type: "Int64" }],
       rows: [[1]],
       rowGroupOrdinals: [0],
+      pageOrdinals: [null],
+      pageRowOffsets: [null],
       capturedLeafColumns: 1,
       totalLeafColumns: 1,
       byteLimited: false,
@@ -1899,12 +2802,14 @@ function overviewFor(
 
 function metadata(): NonNullable<InspectionSessionSeed["metadata"]> {
   return {
+    parquetSubjectKey: "session",
     rowGroups: mockRowGroups.slice(0, 100),
     rowGroupOffset: 0,
     rowGroupLimit: 100,
     rowGroupTotal: mockRowGroups.length,
     columnChunks: { 0: firstColumnPage },
     pages: {},
+    outlinePages: {},
   };
 }
 

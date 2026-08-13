@@ -29,8 +29,40 @@ One Pane's ordered collection of File Tabs and Run Tabs together with its active
 _Avoid_: Open Sessions, source list, Pane Assignment, Page Tab Group
 
 **File Tab**:
-The stable Pane-local work item for one revision-bound Inspection Session. It owns one mutable File-or-Query Route and route-local current-data preview state projected through Results; navigating through Overview, Schema, Row Groups, Column Chunks, or physical Pages changes this Route in place and never creates another Tab.
+The stable Pane-local work item for one revision-bound Inspection Session. It owns one mutable File-or-Query Route and one replaceable, route-local Preview; navigating through Overview, Schema, Row Groups, Column Chunks, or physical Pages changes this Route in place and never creates another Tab.
 _Avoid_: structure Page Tab, route Tab, Inspection Session
+
+**Preview**:
+The single replaceable, bounded current-data inspection state owned by one File Tab for its current structural scope. It is distinct from Results and has no Run identity, lifecycle, or history.
+_Avoid_: Run result, Preview Tab, Results fallback, Query current data
+
+**Page Preview**:
+The Page-scoped form of Preview: a bounded decoded logical-row window shown only when native evidence proves that one physical Data Page has a trustworthy row range. Its row offset is Page-relative; it is not a payload byte offset, physical value position, or Page Detail.
+_Avoid_: Page dump, encoded values, Page Detail, file offset
+
+**Page Detail**:
+A fixed-budget structural evidence snapshot bound to one exact revision-scoped physical Parquet Page and rendered inline beneath that Page after Introspect. It describes the Page header, retained on-disk payload sample, encoded stream layout, and bounded Page-local level/value positions; it is neither Preview nor logical rows.
+_Avoid_: Preview, raw file access, complete Page export, logical rows
+
+**Introspect**:
+The explicit action on one exact physical Page that admits its matching Page Detail, expands that evidence inline on the current Page, and reveals Physical entries beside Preview. It does not change the File-or-Query Route and is neither a destination nor a Preview mode.
+_Avoid_: Page Introspect Route, Page Detail Tab, eager Page load
+
+**Physical entries**:
+The contextual Tool View for the bounded decoded level/value positions contained in the active Page Detail. It has a lifecycle separate from Preview and does not imply a logical row, Dictionary index, unique value identity, or per-entry encoded byte offset or span.
+_Avoid_: Preview mode, logical rows, Dictionary IDs, encoded row bytes
+
+**Stored payload**:
+The typed Editor child directly beneath one physical Page that renders Page Detail's already-retained 64-byte on-disk payload prefix as a read-only Hex + ASCII page. It creates no additional native read and never accepts or claims a file offset, codec-decoded section, or complete Page coverage.
+_Avoid_: child of Introspect, hex editor, complete Page dump, file range, raw file access
+
+**Page-local position**:
+An ordinal within one Page's decoded level/value stream. It does not imply a logical row, an application value identity, an original encoded value, or an independently addressable encoded byte range; encoded provenance remains stream- or section-scoped.
+_Avoid_: logical row number, file offset, byte address
+
+**Physical value ordinal**:
+The zero-based Page-local occurrence order among decoded positions whose levels consume a present physical value, exposed as `physicalValueOrdinal`. It is not a Dictionary index, unique-value ID, logical row, file/byte offset, or encoded span. Repeated equal decoded values remain distinct occurrences and therefore may have different ordinals. Any future real Dictionary index must arrive as separate typed native evidence and must never be inferred from this ordinal or from the decoded value.
+_Avoid_: Dictionary ID, dictionary index, unique value ordinal, byte offset
 
 **Run Tab**:
 The stable Pane-local work item for one successful Execution Run. It retains that Run's immutable frontend evidence snapshot and owns one mutable Run Route through Summary, Plans, Results, or Arrow; a later successful query creates another Run Tab and never rewrites this one.
@@ -80,16 +112,28 @@ _Avoid_: Session Outline, Explorer Outline, Open Tabs, lifecycle surface
 The presentation-only arrangement of Prisena's fixed Tool Views among Primary Sidebar, Secondary Sidebar, and Bottom Panel. It is orthogonal to the Editor Split Tree and owns no Tab, Pane, Session, Route, Run, evidence, or native lifetime.
 _Avoid_: Dock Tree, Editor Split Tree, Workspace state, persisted layout
 
+**Panel Alignment**:
+The Bottom Panel's normal horizontal span relative to the Primary Sidebar, Editor Part, and Secondary Sidebar: Left spans Primary plus Editor, Center spans Editor only, Right spans Editor plus Secondary, and Justify spans all three. Maximize temporarily ignores that footprint and occludes the other Workbench content surfaces without changing their requested state; Restore returns to the normal Alignment.
+_Avoid_: Panel Position, Editor Split, Tool View placement, persisted layout
+
 **Tool View**:
-One of the fixed Workspace Explorer, active-Tab Outline, Evidence, or Results projections that the Tool Dock Layout may place, reveal, or hide without changing the projected object's identity or ownership.
+One of the fixed Workspace Explorer, active-Tab Outline, Evidence, Preview, Physical entries, or Run Result projections that the Tool Dock Layout may place, reveal, or hide without changing the projected object's identity or ownership.
 _Avoid_: Editor Tab, extension View, runtime plugin, lifecycle surface
 
 **Evidence Tool View**:
-A read-only Tool View projection of exact typed state already available for the active Pane, Tab, Session, Route, or Run. It creates no evidence, log, event chronology, or native observation of its own.
+A read-only Tool View projection of exact typed state already available for the active File Tab, its Session, and its Route. It creates no evidence, log, event chronology, or native observation of its own.
 _Avoid_: Event log, terminal output, telemetry, evidence owner
 
-**Results Tool View**:
-A read-only Tool View projection of the active File Tab's current route-local data preview when present, otherwise that File Tab's Latest successful Run, or the active Run Tab's immutable Run snapshot. It owns no preview, query, Execution Run, result evidence, or Editor Route.
+**Preview Tool View**:
+The File-Tab-only read-only projection of that Tab's single logical-row Preview slot, including its honest empty or unavailable state. It owns no Page Detail, physical entries, query, Execution Run, Results evidence, or Editor Route and never falls back to Latest Run.
+_Avoid_: combined Results Tool, Run result, Preview owner
+
+**Physical entries Tool View**:
+The File-Tab-only projection of bounded decoded positions from the matching Page Detail started by Introspect. It is contextual to that exact Page and separate from Preview. Preview and Physical entries share application-session presentation preferences for the metadata rail's visibility and width and for whether their tables include structural/provenance metadata columns. Hiding table metadata columns does not hide, resize, or remove the rail; hiding the rail leaves a restore action in the Tool's current region.
+_Avoid_: Preview mode, Page Detail owner, logical rows
+
+**Run Result Tool View**:
+The Run-Tab-only read-only projection of the active Run Tab's exact immutable Results. It owns no query, Execution Run, Results evidence, or Editor Route and never resolves through a File Tab's Latest Run pointer.
 _Avoid_: Results editor, mutable Run result, output owner
 
 **Structural Quick Navigation**:
@@ -165,8 +209,8 @@ The immutable SQL, execution options, and Target Bindings frozen when an Executi
 _Avoid_: Current draft, current Table Bindings, query form state
 
 **Results**:
-The logical output evidence of one Execution Run, including its output schema, authoritative totals, and any explicitly bounded preview. Preview rows, pages, sorting, and selection do not have structural-route identity.
-_Avoid_: Complete export, row hierarchy, Arrow Batches
+The logical output evidence of one Execution Run, including its output schema, authoritative totals, and any explicitly bounded retained rows. Retained-row paging, sorting, and selection do not have structural-route identity.
+_Avoid_: Preview, Run Result Tool View, complete export, row hierarchy, Arrow Batches
 
 **Arrow Batches**:
 The Run-scoped collection of final output batch evidence, keeping the authoritative total separate from any bounded set of captured Batch Summaries.

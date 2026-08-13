@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { acceptCompletion } from "@codemirror/autocomplete";
+import { EditorState } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   SqlEditor,
@@ -7,7 +10,10 @@ import {
   tokenizeSql,
 } from "../src/components/SqlEditor";
 import { preloadSqlEditor } from "../src/components/sql-editor/LazyCodeMirrorEditor";
-import { sqlCompletionAcceptanceKeymap } from "../src/components/sql-editor/SessionCodeMirrorEditor";
+import {
+  sqlCompletionAcceptanceKeymap,
+  sqlEditorConfigurationIdentity,
+} from "../src/components/sql-editor/SessionCodeMirrorEditor";
 import { sqlDocumentCompletions } from "../src/components/sql-editor/sqlCompletionModel";
 
 describe("SQL editor", () => {
@@ -99,8 +105,40 @@ describe("SQL editor", () => {
     ]);
   });
 
-  test("binds Tab to accepting an open completion without trapping ordinary focus", () => {
-    expect(sqlCompletionAcceptanceKeymap).toHaveLength(1);
-    expect(sqlCompletionAcceptanceKeymap[0]?.key).toBe("Tab");
+  test("keeps ordinary Tab and Shift-Tab inside the SQL editor", () => {
+    expect(sqlCompletionAcceptanceKeymap).toHaveLength(2);
+    expect(sqlCompletionAcceptanceKeymap[0]?.run).toBe(acceptCompletion);
+    expect(sqlCompletionAcceptanceKeymap[1]?.key).toBe("Tab");
+
+    let state = EditorState.create({ doc: "SELECT * FROM data" });
+    const view = {
+      get state() {
+        return state;
+      },
+      dispatch(transaction) {
+        state = transaction.state;
+      },
+    } as EditorView;
+
+    const tabHandled = sqlCompletionAcceptanceKeymap.some((binding) => (
+      binding.run?.(view) ?? false
+    ));
+    expect(tabHandled).toBe(true);
+    expect(state.doc.toString()).toBe("  SELECT * FROM data");
+
+    const shiftTabHandled = sqlCompletionAcceptanceKeymap.some((binding) => (
+      binding.shift?.(view) ?? false
+    ));
+    expect(shiftTabHandled).toBe(true);
+    expect(state.doc.toString()).toBe("SELECT * FROM data");
+  });
+
+  test("treats an equivalent completion projection as one configuration", () => {
+    const first = sqlEditorConfigurationIdentity("SQL query", ["vendor_id"]);
+    const reprojected = sqlEditorConfigurationIdentity("SQL query", ["vendor_id"]);
+
+    expect(reprojected).toBe(first);
+    expect(sqlEditorConfigurationIdentity("SQL query", ["trip_id"]))
+      .not.toBe(first);
   });
 });

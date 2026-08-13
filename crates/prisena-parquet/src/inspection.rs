@@ -1,0 +1,2249 @@
+//! Revision-bound Parquet structure and inline-data inspection.
+//!
+//! This module deliberately stays below the query/run seam. It reads one
+//! already-authorized inspection session, validates every structural ordinal,
+//! and returns bounded native evidence without creating a DataFusion Run or
+//! Plan artifact.
+
+use std::collections::{BTreeSet, VecDeque};
+use std::fmt::Write as _;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::sync::Arc;
+
+use datafusion::arrow::array::{Array, RecordBatchReader};
+use datafusion::arrow::util::display::array_value_to_string;
+use datafusion::parquet::arrow::ProjectionMask;
+use datafusion::parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+use datafusion::parquet::basic::Compression;
+use datafusion::parquet::column::page::{Page, PageMetadata, PageReader};
+use datafusion::parquet::column::reader::{ColumnReader, get_column_reader};
+use datafusion::parquet::errors::Result as ParquetResult;
+use datafusion::parquet::file::metadata::{ColumnChunkMetaData, ParquetMetaData};
+use datafusion::parquet::file::page_index::offset_index::PageLocation;
+use datafusion::parquet::file::serialized_reader::SerializedPageReader;
+#[allow(deprecated)]
+use datafusion::parquet::format::{PageHeader, PageType};
+use datafusion::parquet::thrift::TSerializable;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use thrift::protocol::TCompactInputProtocol;
+
+use prisena_model::{CommandResult, truncate_chars};
+
+use crate::{ParquetSubject, ensure_unchanged};
+
+const DEFAULT_PAGE_METADATA_LIMIT: usize = 100;
+const MAX_PAGE_METADATA_LIMIT: usize = 500;
+const MAX_PHYSICAL_PAGES_PER_COLUMN_CHUNK: usize = 100_000;
+const MAX_PAGE_HEADER_BYTES: u64 = 64 * 1_024;
+const MAX_PAGE_WARNINGS: usize = 16;
+
+const MAX_PAGE_DETAIL_PREFIX_BYTES: usize = 64;
+const MAX_PAGE_DETAIL_PAYLOAD_BYTES: u64 = 8 * 1_024 * 1_024;
+const MAX_PAGE_DETAIL_VALUES: u64 = 100_000;
+const MAX_PAGE_DETAIL_ENTRIES: usize = 100;
+const MAX_PAGE_DETAIL_VALUE_DISPLAY_CHARS: usize = 512;
+
+const DEFAULT_PREVIEW_LIMIT: usize = 50;
+const MAX_PREVIEW_LIMIT: usize = 100;
+const MAX_PREVIEW_LEAF_COLUMNS: usize = 64;
+const MAX_PREVIEW_CELL_CHARS: usize = 4_096;
+const MAX_SCHEMA_FIELD_PATH_CHARS: usize = 4_096;
+const MAX_PREVIEW_RESPONSE_BYTES: usize = 2 * 1_024 * 1_024;
+const PREVIEW_RESPONSE_RESERVE_BYTES: usize = 64 * 1_024;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ParquetPreviewScope {
+    File,
+    SchemaField {
+        field_path: String,
+    },
+    RowGroup {
+        row_group: usize,
+    },
+    ColumnChunk {
+        row_group: usize,
+        column: usize,
+    },
+    Page {
+        row_group: usize,
+        column: usize,
+        page: usize,
+    },
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParquetPagePage {
+    row_group: usize,
+    column: usize,
+    offset: usize,
+    limit: usize,
+    total: usize,
+    items: Vec<ParquetPage>,
+    warnings: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ParquetPage {
+    row_group: usize,
+    column: usize,
+    ordinal: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data_page_ordinal: Option<usize>,
+    kind: ParquetPageKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    encoding: Option<String>,
+    offset: u64,
+    header_bytes: u64,
+    compressed_bytes: u64,
+    uncompressed_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    num_values: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    num_rows: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    num_nulls: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    first_row_index: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    row_count: Option<u64>,
+    row_range_source: RowRangeSource,
+    preview_available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preview_unavailable_reason: Option<String>,
+}
+
+/// One fixed, bounded inspection snapshot of a physical Parquet Page.
+///
+/// The caller names only revision-scoped structural ordinals. File offsets and
+/// byte ranges are evidence returned by this module and are never inputs.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParquetPageDetail {
+    evidence_origin: &'static str,
+    row_group: usize,
+    column: usize,
+    page: usize,
+    column_path: String,
+    physical_type: String,
+    max_definition_level: i16,
+    max_repetition_level: i16,
+    header: PageDetailHeader,
+    storage: PageStorageEvidence,
+    layout: PagePayloadLayout,
+    decoded_entries: PageDecodedEntries,
+    warnings: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PageDetailHeader {
+    kind: ParquetPageKind,
+    file_offset: u64,
+    header_bytes: u64,
+    compressed_bytes: u64,
+    uncompressed_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    crc: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    value_encoding: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    definition_level_encoding: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repetition_level_encoding: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    num_values: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    num_rows: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    num_nulls: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dictionary_sorted: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    v2_values_compressed: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PageStorageEvidence {
+    codec: String,
+    compression_applied: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    compression_ratio: Option<f64>,
+    on_disk_prefix_hex: String,
+    sampled_bytes: usize,
+    sample_truncated: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PagePayloadLayout {
+    sections: Vec<PagePayloadSection>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum PagePayloadSectionKind {
+    RepetitionLevels,
+    DefinitionLevels,
+    EncodedValues,
+    DictionaryValues,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PagePayloadSection {
+    kind: PagePayloadSectionKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    encoding: Option<String>,
+    decompressed_offset: u64,
+    byte_length: u64,
+    encoded_prefix_hex: String,
+    sampled_bytes: usize,
+    sample_truncated: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum PageDecodedEntries {
+    Available {
+        total: u64,
+        items: Vec<PageDecodedEntry>,
+        truncated: bool,
+        byte_limited: bool,
+    },
+    Unavailable {
+        code: &'static str,
+        message: String,
+    },
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PageDecodedEntry {
+    position: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repetition_level: Option<i16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    definition_level: Option<i16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    physical_value_ordinal: Option<u64>,
+    physical_value_present: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    decoded_physical_value: Option<String>,
+    display_truncated: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum ParquetPageKind {
+    Dictionary,
+    DataPageV1,
+    DataPageV2,
+    Index,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RowRangeSource {
+    OffsetIndex,
+    PageHeader,
+    FlatValueCount,
+    Unknown,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ParquetDataPreview {
+    Rows {
+        evidence_origin: &'static str,
+        semantics: PreviewSemantics,
+        offset: usize,
+        limit: usize,
+        total: u64,
+        columns: Vec<PreviewColumn>,
+        rows: Vec<Vec<Value>>,
+        row_group_ordinals: Vec<usize>,
+        page_ordinals: Vec<Option<usize>>,
+        page_row_offsets: Vec<Option<u64>>,
+        captured_leaf_columns: usize,
+        total_leaf_columns: usize,
+        byte_limited: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        row_range_source: Option<RowRangeSource>,
+        warnings: Vec<String>,
+    },
+    Unavailable {
+        evidence_origin: &'static str,
+        code: &'static str,
+        message: String,
+        warnings: Vec<String>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PreviewSemantics {
+    LogicalRows,
+    ColumnValues,
+    PageRows,
+    /// The rows as one Paimon data file stores them, before merge, delete-marker
+    /// application, deletion-vector masking, or schema-evolution mapping, and
+    /// including Paimon system columns. Evidence about the file, not the table.
+    PhysicalFileRows,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewColumn {
+    name: String,
+    #[serde(rename = "type")]
+    data_type: String,
+}
+
+#[derive(Debug)]
+struct PreviewReadPlan {
+    row_groups: Option<Vec<usize>>,
+    source_row_group: Option<usize>,
+    leaf_columns: Vec<usize>,
+    captured_leaf_columns: usize,
+    total_leaf_columns: usize,
+    scope_first_row: u64,
+    scope_rows: u64,
+    semantics: PreviewSemantics,
+    row_range_source: Option<RowRangeSource>,
+    page_ownership: PreviewPageOwnership,
+    warnings: Vec<String>,
+}
+
+#[derive(Debug)]
+enum PreviewPageOwnership {
+    Unavailable,
+    Fixed(usize),
+    Ranges(Vec<PreviewPageRange>),
+}
+
+#[derive(Debug)]
+struct PreviewPageRange {
+    ordinal: usize,
+    first_row_index: u64,
+    row_end: u64,
+}
+
+#[derive(Debug, Default)]
+struct BoundedWarnings {
+    retained: BTreeSet<String>,
+    omitted_observations: usize,
+}
+
+impl BoundedWarnings {
+    fn push(&mut self, warning: impl Into<String>) {
+        let warning = warning.into();
+        if self.retained.contains(&warning) {
+            return;
+        }
+        // Reserve the final slot for an omission summary whenever more warning
+        // observations arrive than the response may retain.
+        if self.retained.len() < MAX_PAGE_WARNINGS.saturating_sub(1) {
+            self.retained.insert(warning);
+        } else {
+            self.omitted_observations = self.omitted_observations.saturating_add(1);
+        }
+    }
+
+    fn finish(self) -> Vec<String> {
+        let mut warnings = self.retained.into_iter().collect::<Vec<_>>();
+        if self.omitted_observations > 0 {
+            warnings.push(format!(
+                "{} additional Page warning observations were omitted by the {MAX_PAGE_WARNINGS}-warning response limit.",
+                self.omitted_observations
+            ));
+        }
+        warnings
+    }
+}
+
+pub fn get_parquet_pages(
+    current: &ParquetSubject,
+    row_group: usize,
+    column: usize,
+    offset: usize,
+    requested_limit: usize,
+) -> CommandResult<ParquetPagePage> {
+    ensure_unchanged(current)?;
+    let (pages, warnings) = scan_column_chunk_pages(current, row_group, column)?;
+    ensure_unchanged(current)?;
+
+    let total = pages.len();
+    let limit = metadata_limit(requested_limit);
+    let start = offset.min(total);
+    let end = start.saturating_add(limit).min(total);
+    Ok(ParquetPagePage {
+        row_group,
+        column,
+        offset: start,
+        limit,
+        total,
+        items: pages[start..end].to_vec(),
+        warnings,
+    })
+}
+
+/// Inspect one physical Parquet Page without exposing byte-addressed reads.
+///
+/// The returned snapshot is deliberately fixed and bounded: byte samples retain
+/// at most 64 bytes per section and decoded evidence retains at most 100 Page-
+/// local level/value positions. Page Detail is structure evidence, not an
+/// inline data Preview and not a Query Run.
+#[allow(deprecated)]
+pub fn inspect_parquet_page_detail(
+    current: &ParquetSubject,
+    row_group: usize,
+    column: usize,
+    page: usize,
+) -> CommandResult<ParquetPageDetail> {
+    ensure_unchanged(current)?;
+    let metadata = current.metadata.as_ref();
+    let group = row_group_metadata(metadata, row_group)?;
+    let chunk = column_chunk_metadata(group, row_group, column)?;
+    reject_external_column_chunk(chunk, row_group, column)?;
+    let descriptor = metadata.file_metadata().schema_descr().column(column);
+    let (pages, warnings) = scan_column_chunk_pages(current, row_group, column)?;
+    let selected = pages.get(page).ok_or_else(|| {
+        format!(
+            "Physical page {page} does not exist in row group {row_group}, column {column} (column chunk has {} pages)",
+            pages.len()
+        )
+    })?;
+    let (observed_header_bytes, raw_header) = read_page_header(
+        &mut File::open(&current.path).map_err(|error| {
+            format!("Could not open selected Parquet file for Page Detail: {error}")
+        })?,
+        selected.offset,
+    )?;
+    if observed_header_bytes != selected.header_bytes || page_kind(&raw_header) != selected.kind {
+        return Err(format!(
+            "Physical page {page} changed while its Page Detail was being read"
+        ));
+    }
+
+    let stored_prefix = read_page_payload_prefix(current, selected)?;
+    let header = page_detail_header(selected, &raw_header);
+    let v2_values_compressed = header.v2_values_compressed.unwrap_or(true);
+    let compression_applied = chunk.compression() != Compression::UNCOMPRESSED
+        && (!matches!(selected.kind, ParquetPageKind::DataPageV2) || v2_values_compressed);
+    let storage = PageStorageEvidence {
+        codec: format!("{:?}", chunk.compression()),
+        compression_applied,
+        compression_ratio: (selected.compressed_bytes > 0)
+            .then_some(selected.uncompressed_bytes as f64 / selected.compressed_bytes as f64),
+        on_disk_prefix_hex: hex_bytes(&stored_prefix),
+        sampled_bytes: stored_prefix.len(),
+        sample_truncated: selected.compressed_bytes
+            > u64::try_from(stored_prefix.len()).unwrap_or(u64::MAX),
+    };
+    let (layout, decoded_entries) = page_detail_payload(
+        current,
+        group,
+        chunk,
+        descriptor.clone(),
+        &pages,
+        selected,
+        &raw_header,
+    )?;
+
+    ensure_unchanged(current)?;
+    Ok(ParquetPageDetail {
+        evidence_origin: "native",
+        row_group,
+        column,
+        page,
+        column_path: descriptor.path().string(),
+        physical_type: format!("{:?}", descriptor.physical_type()),
+        max_definition_level: descriptor.max_def_level(),
+        max_repetition_level: descriptor.max_rep_level(),
+        header,
+        storage,
+        layout,
+        decoded_entries,
+        warnings,
+    })
+}
+
+#[allow(deprecated)]
+fn page_detail_header(selected: &ParquetPage, header: &PageHeader) -> PageDetailHeader {
+    let mut detail = PageDetailHeader {
+        kind: selected.kind,
+        file_offset: selected.offset,
+        header_bytes: selected.header_bytes,
+        compressed_bytes: selected.compressed_bytes,
+        uncompressed_bytes: selected.uncompressed_bytes,
+        crc: header.crc.map(|value| value as u32),
+        value_encoding: selected.encoding.clone(),
+        definition_level_encoding: None,
+        repetition_level_encoding: None,
+        num_values: selected.num_values,
+        num_rows: selected.num_rows,
+        num_nulls: selected.num_nulls,
+        dictionary_sorted: None,
+        v2_values_compressed: None,
+    };
+    match selected.kind {
+        ParquetPageKind::Dictionary => {
+            detail.dictionary_sorted = header
+                .dictionary_page_header
+                .as_ref()
+                .and_then(|value| value.is_sorted);
+        }
+        ParquetPageKind::DataPageV1 => {
+            if let Some(value) = header.data_page_header.as_ref() {
+                detail.definition_level_encoding =
+                    Some(encoding_name(value.definition_level_encoding.0).to_string());
+                detail.repetition_level_encoding =
+                    Some(encoding_name(value.repetition_level_encoding.0).to_string());
+            }
+        }
+        ParquetPageKind::DataPageV2 => {
+            detail.definition_level_encoding = Some("RLE".to_string());
+            detail.repetition_level_encoding = Some("RLE".to_string());
+            detail.v2_values_compressed = Some(
+                header
+                    .data_page_header_v2
+                    .as_ref()
+                    .and_then(|value| value.is_compressed)
+                    .unwrap_or(true),
+            );
+        }
+        ParquetPageKind::Index | ParquetPageKind::Unknown => {}
+    }
+    detail
+}
+
+fn read_page_payload_prefix(
+    current: &ParquetSubject,
+    selected: &ParquetPage,
+) -> CommandResult<Vec<u8>> {
+    let payload_offset = selected
+        .offset
+        .checked_add(selected.header_bytes)
+        .ok_or_else(|| "Parquet Page payload offset overflowed".to_string())?;
+    let sample_bytes = selected
+        .compressed_bytes
+        .min(MAX_PAGE_DETAIL_PREFIX_BYTES as u64);
+    let mut file = File::open(&current.path)
+        .map_err(|error| format!("Could not open selected Parquet Page payload: {error}"))?;
+    file.seek(SeekFrom::Start(payload_offset))
+        .map_err(|error| format!("Could not seek to selected Parquet Page payload: {error}"))?;
+    let mut prefix = vec![0; usize::try_from(sample_bytes).unwrap_or(0)];
+    file.read_exact(&mut prefix)
+        .map_err(|error| format!("Could not read selected Parquet Page payload: {error}"))?;
+    Ok(prefix)
+}
+
+#[allow(deprecated)]
+fn page_detail_payload(
+    current: &ParquetSubject,
+    group: &datafusion::parquet::file::metadata::RowGroupMetaData,
+    chunk: &ColumnChunkMetaData,
+    descriptor: datafusion::parquet::schema::types::ColumnDescPtr,
+    pages: &[ParquetPage],
+    selected: &ParquetPage,
+    raw_header: &PageHeader,
+) -> CommandResult<(PagePayloadLayout, PageDecodedEntries)> {
+    if !matches!(
+        selected.kind,
+        ParquetPageKind::Dictionary | ParquetPageKind::DataPageV1 | ParquetPageKind::DataPageV2
+    ) {
+        return Ok((
+            PagePayloadLayout { sections: Vec::new() },
+            PageDecodedEntries::Unavailable {
+                code: "pageKindHasNoLevelEntries",
+                message: "This physical Page kind has no supported level/value detail. Its bounded on-disk payload prefix remains available as storage evidence."
+                    .to_string(),
+            },
+        ));
+    }
+    if selected.compressed_bytes > MAX_PAGE_DETAIL_PAYLOAD_BYTES
+        || selected.uncompressed_bytes > MAX_PAGE_DETAIL_PAYLOAD_BYTES
+    {
+        return Ok((
+            PagePayloadLayout {
+                sections: Vec::new(),
+            },
+            PageDecodedEntries::Unavailable {
+                code: "pageDetailPayloadTooLarge",
+                message: format!(
+                    "This Page exceeds the {MAX_PAGE_DETAIL_PAYLOAD_BYTES}-byte Page Detail payload limit. Header and bounded on-disk storage evidence remain available."
+                ),
+            },
+        ));
+    }
+
+    let (target, dictionary, dictionary_unavailable) =
+        match read_supported_page(current, group, chunk, pages, selected.ordinal) {
+            Ok(payload) => payload,
+            Err(message) => {
+                return Ok((
+                    PagePayloadLayout {
+                        sections: Vec::new(),
+                    },
+                    PageDecodedEntries::Unavailable {
+                        code: "pageDetailPayloadUnavailable",
+                        message,
+                    },
+                ));
+            }
+        };
+    let layout = match page_payload_layout(&target, raw_header, &descriptor) {
+        Ok(layout) => layout,
+        Err(message) => {
+            return Ok((
+                PagePayloadLayout {
+                    sections: Vec::new(),
+                },
+                PageDecodedEntries::Unavailable {
+                    code: "pageDetailLayoutUnavailable",
+                    message,
+                },
+            ));
+        }
+    };
+    if matches!(selected.kind, ParquetPageKind::Dictionary) {
+        return Ok((
+            layout,
+            PageDecodedEntries::Unavailable {
+                code: "pageKindHasNoLevelEntries",
+                message: "Dictionary Pages store the lookup dictionary used by later Data Pages; they do not contain repetition/definition level entries."
+                    .to_string(),
+            },
+        ));
+    }
+    let total = selected.num_values.unwrap_or(0);
+    if total > MAX_PAGE_DETAIL_VALUES {
+        return Ok((
+            layout,
+            PageDecodedEntries::Unavailable {
+                code: "pageDetailValueCountTooLarge",
+                message: format!(
+                    "This Page declares {total} level/value positions, above the {MAX_PAGE_DETAIL_VALUES}-position Page Detail decode limit. Its storage layout remains available."
+                ),
+            },
+        ));
+    }
+    if let Some(message) = dictionary_unavailable {
+        return Ok((
+            layout,
+            PageDecodedEntries::Unavailable {
+                code: "pageDetailDecodeUnavailable",
+                message,
+            },
+        ));
+    }
+    let decoded_entries = decode_page_entries(descriptor, dictionary, target, total)
+        .unwrap_or_else(|message| PageDecodedEntries::Unavailable {
+            code: "pageDetailDecodeUnavailable",
+            message,
+        });
+    Ok((layout, decoded_entries))
+}
+
+fn read_supported_page(
+    current: &ParquetSubject,
+    group: &datafusion::parquet::file::metadata::RowGroupMetaData,
+    chunk: &ColumnChunkMetaData,
+    pages: &[ParquetPage],
+    target_ordinal: usize,
+) -> CommandResult<(Page, Option<Page>, Option<String>)> {
+    let target = pages
+        .get(target_ordinal)
+        .ok_or_else(|| "Selected physical Page is absent from its scanned inventory".to_string())?;
+    let first_data = pages
+        .iter()
+        .find(|page| {
+            matches!(
+                page.kind,
+                ParquetPageKind::DataPageV1 | ParquetPageKind::DataPageV2
+            )
+        })
+        .ok_or_else(|| "Column Chunk has no supported data Page".to_string())?;
+    let dictionary_inventory = pages
+        .iter()
+        .take(first_data.ordinal)
+        .find(|page| matches!(page.kind, ParquetPageKind::Dictionary));
+    let target_is_dictionary = matches!(target.kind, ParquetPageKind::Dictionary);
+    let target_needs_dictionary = target.num_values.unwrap_or(0) <= MAX_PAGE_DETAIL_VALUES
+        && matches!(
+            target.encoding.as_deref(),
+            Some("PLAIN_DICTIONARY" | "RLE_DICTIONARY")
+        );
+    let dictionary_unavailable = dictionary_inventory
+        .filter(|dictionary| {
+            target_needs_dictionary
+                && (dictionary.compressed_bytes > MAX_PAGE_DETAIL_PAYLOAD_BYTES
+                    || dictionary.uncompressed_bytes > MAX_PAGE_DETAIL_PAYLOAD_BYTES
+                    || dictionary.num_values.unwrap_or(0) > MAX_PAGE_DETAIL_VALUES)
+        })
+        .map(|dictionary| {
+            format!(
+                "The dictionary required by this Column Chunk exceeds the bounded Page Detail decode limits ({} bytes compressed, {} bytes uncompressed, {} values)",
+                dictionary.compressed_bytes,
+                dictionary.uncompressed_bytes,
+                dictionary.num_values.unwrap_or(0)
+            )
+        });
+
+    let mut locations = vec![page_location(first_data)?];
+    let target_is_first_data = target.ordinal == first_data.ordinal;
+    if !target_is_first_data && !target_is_dictionary {
+        locations.push(page_location(target)?);
+    }
+    let file = File::open(&current.path)
+        .map_err(|error| format!("Could not open selected Parquet Page Detail: {error}"))?;
+    let total_rows = usize::try_from(nonnegative_i64(group.num_rows()))
+        .map_err(|_| "Row Group row count is too large for Page Detail".to_string())?;
+    let mut reader = SerializedPageReader::new(Arc::new(file), chunk, total_rows, Some(locations))
+        .map_err(|error| format!("Could not prepare selected Parquet Page Detail: {error}"))?;
+
+    let dictionary = if dictionary_inventory.is_some() {
+        if target_is_dictionary || (target_needs_dictionary && dictionary_unavailable.is_none()) {
+            Some(
+                reader
+                    .get_next_page()
+                    .map_err(|error| format!("Could not decode Parquet dictionary Page: {error}"))?
+                    .ok_or_else(|| {
+                        "Parquet payload reader omitted the dictionary Page".to_string()
+                    })?,
+            )
+        } else {
+            reader
+                .skip_next_page()
+                .map_err(|error| format!("Could not skip unrelated dictionary Page: {error}"))?;
+            None
+        }
+    } else {
+        None
+    };
+    if target_is_dictionary {
+        return dictionary
+            .map(|dictionary| (dictionary, None, None))
+            .ok_or_else(|| "Selected dictionary Page was not found by parquet-rs".to_string());
+    }
+    if !target_is_first_data {
+        reader
+            .skip_next_page()
+            .map_err(|error| format!("Could not skip the first data Page: {error}"))?;
+    }
+    let target = reader
+        .get_next_page()
+        .map_err(|error| format!("Could not decode selected Parquet Page payload: {error}"))?
+        .ok_or_else(|| "Parquet payload reader omitted the selected data Page".to_string())?;
+    Ok((target, dictionary, dictionary_unavailable))
+}
+
+fn page_location(page: &ParquetPage) -> CommandResult<PageLocation> {
+    let compressed_page_size = page
+        .header_bytes
+        .checked_add(page.compressed_bytes)
+        .ok_or_else(|| "Parquet Page stored length overflowed".to_string())?;
+    Ok(PageLocation {
+        offset: i64::try_from(page.offset)
+            .map_err(|_| "Parquet Page offset is too large".to_string())?,
+        compressed_page_size: i32::try_from(compressed_page_size)
+            .map_err(|_| "Parquet Page stored length is too large".to_string())?,
+        first_row_index: i64::try_from(page.first_row_index.unwrap_or(0))
+            .map_err(|_| "Parquet Page first-row index is too large".to_string())?,
+    })
+}
+
+#[allow(deprecated)]
+fn page_payload_layout(
+    page: &Page,
+    raw_header: &PageHeader,
+    descriptor: &datafusion::parquet::schema::types::ColumnDescriptor,
+) -> CommandResult<PagePayloadLayout> {
+    let bytes = page.buffer().as_ref();
+    let mut sections = Vec::new();
+    match page {
+        Page::DictionaryPage { encoding, .. } => {
+            sections.push(page_payload_section(
+                PagePayloadSectionKind::DictionaryValues,
+                Some(format!("{encoding:?}")),
+                0,
+                bytes,
+            )?);
+        }
+        Page::DataPage {
+            num_values,
+            encoding,
+            def_level_encoding,
+            rep_level_encoding,
+            ..
+        } => {
+            let mut offset = 0_usize;
+            if descriptor.max_rep_level() > 0 {
+                let length = v1_level_section_length(
+                    &bytes[offset..],
+                    descriptor.max_rep_level(),
+                    *num_values,
+                    raw_header
+                        .data_page_header
+                        .as_ref()
+                        .map(|header| header.repetition_level_encoding.0)
+                        .unwrap_or(-1),
+                )?;
+                sections.push(page_payload_section(
+                    PagePayloadSectionKind::RepetitionLevels,
+                    Some(format!("{rep_level_encoding:?}")),
+                    offset,
+                    &bytes[offset..offset + length],
+                )?);
+                offset += length;
+            }
+            if descriptor.max_def_level() > 0 {
+                let length = v1_level_section_length(
+                    &bytes[offset..],
+                    descriptor.max_def_level(),
+                    *num_values,
+                    raw_header
+                        .data_page_header
+                        .as_ref()
+                        .map(|header| header.definition_level_encoding.0)
+                        .unwrap_or(-1),
+                )?;
+                sections.push(page_payload_section(
+                    PagePayloadSectionKind::DefinitionLevels,
+                    Some(format!("{def_level_encoding:?}")),
+                    offset,
+                    &bytes[offset..offset + length],
+                )?);
+                offset += length;
+            }
+            sections.push(page_payload_section(
+                PagePayloadSectionKind::EncodedValues,
+                Some(format!("{encoding:?}")),
+                offset,
+                &bytes[offset..],
+            )?);
+        }
+        Page::DataPageV2 {
+            encoding,
+            def_levels_byte_len,
+            rep_levels_byte_len,
+            ..
+        } => {
+            let rep_length = usize::try_from(*rep_levels_byte_len)
+                .map_err(|_| "V2 repetition-level section is too large".to_string())?;
+            let def_length = usize::try_from(*def_levels_byte_len)
+                .map_err(|_| "V2 definition-level section is too large".to_string())?;
+            let values_offset = rep_length
+                .checked_add(def_length)
+                .ok_or_else(|| "V2 level section lengths overflowed".to_string())?;
+            if values_offset > bytes.len() {
+                return Err("V2 level sections extend beyond the decoded Page payload".to_string());
+            }
+            if rep_length > 0 {
+                sections.push(page_payload_section(
+                    PagePayloadSectionKind::RepetitionLevels,
+                    Some("RLE".to_string()),
+                    0,
+                    &bytes[..rep_length],
+                )?);
+            }
+            if def_length > 0 {
+                sections.push(page_payload_section(
+                    PagePayloadSectionKind::DefinitionLevels,
+                    Some("RLE".to_string()),
+                    rep_length,
+                    &bytes[rep_length..values_offset],
+                )?);
+            }
+            sections.push(page_payload_section(
+                PagePayloadSectionKind::EncodedValues,
+                Some(format!("{encoding:?}")),
+                values_offset,
+                &bytes[values_offset..],
+            )?);
+        }
+    }
+    Ok(PagePayloadLayout { sections })
+}
+
+fn v1_level_section_length(
+    bytes: &[u8],
+    max_level: i16,
+    num_values: u32,
+    encoding: i32,
+) -> CommandResult<usize> {
+    match encoding {
+        3 => {
+            let prefix = bytes
+                .get(..4)
+                .ok_or_else(|| "V1 RLE level section is missing its 4-byte length".to_string())?;
+            let encoded = u32::from_le_bytes(prefix.try_into().unwrap());
+            let length = 4_usize
+                .checked_add(usize::try_from(encoded).unwrap_or(usize::MAX))
+                .ok_or_else(|| "V1 RLE level section length overflowed".to_string())?;
+            if length > bytes.len() {
+                return Err(
+                    "V1 RLE level section extends beyond the decoded Page payload".to_string(),
+                );
+            }
+            Ok(length)
+        }
+        4 => {
+            let bit_width = if max_level <= 0 {
+                0
+            } else {
+                (i16::BITS - (max_level as u16).leading_zeros()) as usize
+            };
+            let bits = usize::try_from(num_values)
+                .unwrap_or(usize::MAX)
+                .checked_mul(bit_width)
+                .ok_or_else(|| "V1 BIT_PACKED level section length overflowed".to_string())?;
+            let length = bits.saturating_add(7) / 8;
+            if length > bytes.len() {
+                return Err(
+                    "V1 BIT_PACKED level section extends beyond the decoded Page payload"
+                        .to_string(),
+                );
+            }
+            Ok(length)
+        }
+        _ => Err(format!(
+            "V1 Page declares unsupported level encoding {}",
+            encoding_name(encoding)
+        )),
+    }
+}
+
+fn page_payload_section(
+    kind: PagePayloadSectionKind,
+    encoding: Option<String>,
+    offset: usize,
+    bytes: &[u8],
+) -> CommandResult<PagePayloadSection> {
+    let prefix_length = bytes.len().min(MAX_PAGE_DETAIL_PREFIX_BYTES);
+    Ok(PagePayloadSection {
+        kind,
+        encoding,
+        decompressed_offset: u64::try_from(offset)
+            .map_err(|_| "Page payload section offset is too large".to_string())?,
+        byte_length: u64::try_from(bytes.len())
+            .map_err(|_| "Page payload section length is too large".to_string())?,
+        encoded_prefix_hex: hex_bytes(&bytes[..prefix_length]),
+        sampled_bytes: prefix_length,
+        sample_truncated: prefix_length < bytes.len(),
+    })
+}
+
+fn hex_bytes(bytes: &[u8]) -> String {
+    let mut output = String::with_capacity(bytes.len().saturating_mul(2));
+    for byte in bytes {
+        let _ = write!(&mut output, "{byte:02x}");
+    }
+    output
+}
+
+/// A deliberately tiny Page source for decoding exactly one selected data
+/// Page, plus the dictionary that precedes it when the Page uses dictionary
+/// encoding. Keeping this adapter private prevents parquet-rs' Page model from
+/// becoming part of Prisena's command contract.
+struct PageDetailReader {
+    pages: VecDeque<Page>,
+}
+
+impl PageDetailReader {
+    fn new(dictionary: Option<Page>, target: Page) -> Self {
+        let mut pages = VecDeque::with_capacity(2);
+        if let Some(dictionary) = dictionary {
+            pages.push_back(dictionary);
+        }
+        pages.push_back(target);
+        Self { pages }
+    }
+}
+
+impl Iterator for PageDetailReader {
+    type Item = ParquetResult<Page>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.pages.pop_front().map(Ok)
+    }
+}
+
+impl PageReader for PageDetailReader {
+    fn get_next_page(&mut self) -> ParquetResult<Option<Page>> {
+        Ok(self.pages.pop_front())
+    }
+
+    fn peek_next_page(&mut self) -> ParquetResult<Option<PageMetadata>> {
+        Ok(self.pages.front().map(page_metadata))
+    }
+
+    fn skip_next_page(&mut self) -> ParquetResult<()> {
+        self.pages.pop_front();
+        Ok(())
+    }
+}
+
+fn page_metadata(page: &Page) -> PageMetadata {
+    match page {
+        Page::DataPage { num_values, .. } => PageMetadata {
+            num_rows: None,
+            num_levels: Some(*num_values as usize),
+            is_dict: false,
+        },
+        Page::DataPageV2 {
+            num_values,
+            num_rows,
+            ..
+        } => PageMetadata {
+            num_rows: Some(*num_rows as usize),
+            num_levels: Some(*num_values as usize),
+            is_dict: false,
+        },
+        Page::DictionaryPage { .. } => PageMetadata {
+            num_rows: None,
+            num_levels: None,
+            is_dict: true,
+        },
+    }
+}
+
+fn decode_page_entries(
+    descriptor: datafusion::parquet::schema::types::ColumnDescPtr,
+    dictionary: Option<Page>,
+    target: Page,
+    total: u64,
+) -> CommandResult<PageDecodedEntries> {
+    let total_usize = usize::try_from(total)
+        .map_err(|_| "Page Detail value count is too large for this platform".to_string())?;
+    let max_definition_level = descriptor.max_def_level();
+    let max_repetition_level = descriptor.max_rep_level();
+    let reader = get_column_reader(
+        descriptor,
+        Box::new(PageDetailReader::new(dictionary, target)),
+    );
+
+    macro_rules! decode_typed_reader {
+        ($reader:expr, $format:expr) => {{
+            let mut reader = $reader;
+            let mut definition_levels = Vec::with_capacity(total_usize);
+            let mut repetition_levels = Vec::with_capacity(total_usize);
+            let mut values = Vec::with_capacity(total_usize);
+            let (_records_read, values_read, levels_read) = reader
+                .read_records(
+                    total_usize.max(1),
+                    (max_definition_level > 0).then_some(&mut definition_levels),
+                    (max_repetition_level > 0).then_some(&mut repetition_levels),
+                    &mut values,
+                )
+                .map_err(|error| format!("Could not decode selected Page levels and values: {error}"))?;
+            if levels_read != total_usize {
+                return Err(format!(
+                    "Selected Page declared {total_usize} level/value positions but parquet-rs decoded {levels_read}"
+                ));
+            }
+            if values_read != values.len() {
+                return Err(
+                    "Parquet Page decoder returned an inconsistent physical value count"
+                        .to_string(),
+                );
+            }
+            decoded_entries_from_values(
+                total,
+                max_definition_level,
+                max_repetition_level,
+                &definition_levels,
+                &repetition_levels,
+                &values,
+                $format,
+            )
+        }};
+    }
+
+    match reader {
+        ColumnReader::BoolColumnReader(reader) => {
+            decode_typed_reader!(reader, |value: &bool| bounded_display(value.to_string()))
+        }
+        ColumnReader::Int32ColumnReader(reader) => {
+            decode_typed_reader!(reader, |value: &i32| bounded_display(value.to_string()))
+        }
+        ColumnReader::Int64ColumnReader(reader) => {
+            decode_typed_reader!(reader, |value: &i64| bounded_display(value.to_string()))
+        }
+        ColumnReader::Int96ColumnReader(reader) => {
+            decode_typed_reader!(reader, |value: &datafusion::parquet::data_type::Int96| {
+                bounded_display(value.to_string())
+            })
+        }
+        ColumnReader::FloatColumnReader(reader) => {
+            decode_typed_reader!(reader, |value: &f32| bounded_display(value.to_string()))
+        }
+        ColumnReader::DoubleColumnReader(reader) => {
+            decode_typed_reader!(reader, |value: &f64| bounded_display(value.to_string()))
+        }
+        ColumnReader::ByteArrayColumnReader(reader) => decode_typed_reader!(
+            reader,
+            |value: &datafusion::parquet::data_type::ByteArray| bounded_bytes(value.data())
+        ),
+        ColumnReader::FixedLenByteArrayColumnReader(reader) => decode_typed_reader!(
+            reader,
+            |value: &datafusion::parquet::data_type::FixedLenByteArray| bounded_bytes(value.data())
+        ),
+    }
+}
+
+fn decoded_entries_from_values<T, F>(
+    total: u64,
+    max_definition_level: i16,
+    max_repetition_level: i16,
+    definition_levels: &[i16],
+    repetition_levels: &[i16],
+    values: &[T],
+    mut format_value: F,
+) -> CommandResult<PageDecodedEntries>
+where
+    F: FnMut(&T) -> (String, bool),
+{
+    let total_usize = usize::try_from(total)
+        .map_err(|_| "Page Detail value count is too large for this platform".to_string())?;
+    if max_definition_level > 0 && definition_levels.len() != total_usize {
+        return Err(format!(
+            "Selected Page declared {total_usize} definition levels but parquet-rs decoded {}",
+            definition_levels.len()
+        ));
+    }
+    if max_repetition_level > 0 && repetition_levels.len() != total_usize {
+        return Err(format!(
+            "Selected Page declared {total_usize} repetition levels but parquet-rs decoded {}",
+            repetition_levels.len()
+        ));
+    }
+
+    let mut value_cursor = 0_usize;
+    let mut byte_limited = false;
+    let mut items = Vec::with_capacity(total_usize.min(MAX_PAGE_DETAIL_ENTRIES));
+    for position in 0..total_usize {
+        let definition_level = (max_definition_level > 0).then(|| definition_levels[position]);
+        let repetition_level = (max_repetition_level > 0).then(|| repetition_levels[position]);
+        let physical_value_present = definition_level
+            .map(|level| level == max_definition_level)
+            .unwrap_or(true);
+        let physical_value_ordinal = if physical_value_present {
+            Some(
+                u64::try_from(value_cursor)
+                    .map_err(|_| "Page Detail physical value ordinal is too large".to_string())?,
+            )
+        } else {
+            None
+        };
+        let (decoded_physical_value, display_truncated) = if physical_value_present {
+            let value = values.get(value_cursor).ok_or_else(|| {
+                "Parquet Page definition levels refer to more physical values than were decoded"
+                    .to_string()
+            })?;
+            value_cursor = value_cursor.saturating_add(1);
+            let (display, truncated) = format_value(value);
+            (Some(display), truncated)
+        } else {
+            (None, false)
+        };
+        byte_limited |= display_truncated;
+        if items.len() < MAX_PAGE_DETAIL_ENTRIES {
+            items.push(PageDecodedEntry {
+                position: u64::try_from(position)
+                    .map_err(|_| "Page Detail position is too large".to_string())?,
+                repetition_level,
+                definition_level,
+                physical_value_ordinal,
+                physical_value_present,
+                decoded_physical_value,
+                display_truncated,
+            });
+        }
+    }
+    if value_cursor != values.len() {
+        return Err(format!(
+            "Parquet Page definition levels account for {value_cursor} physical values but parquet-rs decoded {}",
+            values.len()
+        ));
+    }
+
+    Ok(PageDecodedEntries::Available {
+        total,
+        truncated: total_usize > items.len(),
+        items,
+        byte_limited,
+    })
+}
+
+fn bounded_display(value: String) -> (String, bool) {
+    let truncated = value.chars().count() > MAX_PAGE_DETAIL_VALUE_DISPLAY_CHARS;
+    (
+        truncate_chars(value, MAX_PAGE_DETAIL_VALUE_DISPLAY_CHARS),
+        truncated,
+    )
+}
+
+fn bounded_bytes(value: &[u8]) -> (String, bool) {
+    // The `0x` marker plus 255 sampled bytes is exactly 512 ASCII characters.
+    let retained = value
+        .len()
+        .min((MAX_PAGE_DETAIL_VALUE_DISPLAY_CHARS - 2) / 2);
+    let mut display = String::with_capacity(2 + retained.saturating_mul(2));
+    display.push_str("0x");
+    display.push_str(&hex_bytes(&value[..retained]));
+    (display, retained < value.len())
+}
+
+/// Relabel a preview taken through a Paimon File Reference.
+///
+/// Every row read through such a reference is a row of one data file, whatever
+/// sub-scope produced it. Leaving the whole-file and Row Group scopes labelled
+/// "logical rows" would invite the exact misreading the Physical File Rows label
+/// exists to prevent: that these are the table's merged rows. Column-value and
+/// Page scopes already name something unambiguously file-internal.
+fn relabel_as_physical_file_rows(preview: &mut ParquetDataPreview) {
+    if let ParquetDataPreview::Rows { semantics, .. } = preview
+        && matches!(semantics, PreviewSemantics::LogicalRows)
+    {
+        *semantics = PreviewSemantics::PhysicalFileRows;
+    }
+}
+
+/// Preview a Parquet sub-scope addressed through a Paimon File Reference.
+///
+/// This performs the same bounded read as a standalone file, but labels every
+/// logical-row window as physical file rows so it cannot be mistaken for the
+/// table provider's merged result (ADR-0025).
+pub fn preview_referenced_parquet_data(
+    current: &ParquetSubject,
+    scope: ParquetPreviewScope,
+    offset: usize,
+    requested_limit: usize,
+) -> CommandResult<ParquetDataPreview> {
+    let mut preview = preview_parquet_data(current, scope, offset, requested_limit)?;
+    relabel_as_physical_file_rows(&mut preview);
+    Ok(preview)
+}
+
+pub fn preview_parquet_data(
+    current: &ParquetSubject,
+    scope: ParquetPreviewScope,
+    offset: usize,
+    requested_limit: usize,
+) -> CommandResult<ParquetDataPreview> {
+    ensure_unchanged(current)?;
+    let plan = match build_preview_plan(current, &scope)? {
+        PreviewPlanOutcome::Readable(plan) => plan,
+        PreviewPlanOutcome::Unavailable {
+            code,
+            message,
+            warnings,
+        } => {
+            ensure_unchanged(current)?;
+            return Ok(ParquetDataPreview::Unavailable {
+                evidence_origin: "native",
+                code,
+                message,
+                warnings,
+            });
+        }
+    };
+
+    let limit = preview_limit(requested_limit);
+    let start = u64::try_from(offset)
+        .unwrap_or(u64::MAX)
+        .min(plan.scope_rows);
+    let remaining = plan.scope_rows.saturating_sub(start);
+    let rows_to_read = remaining.min(limit as u64);
+    let absolute_offset = plan.scope_first_row.saturating_add(start);
+    let reader_offset = usize::try_from(absolute_offset)
+        .map_err(|_| "The requested Parquet preview offset is too large for this platform")?;
+    let reader_limit = usize::try_from(rows_to_read)
+        .map_err(|_| "The requested Parquet preview limit is too large for this platform")?;
+
+    let file = File::open(&current.path)
+        .map_err(|error| format!("Could not open selected Parquet file for preview: {error}"))?;
+    let schema_descr = current.metadata.file_metadata().schema_descr();
+    let projection = ProjectionMask::leaves(schema_descr, plan.leaf_columns.iter().copied());
+    let mut builder = ParquetRecordBatchReaderBuilder::try_new(file)
+        .map_err(|error| format!("Could not prepare Parquet data preview: {error}"))?
+        .with_projection(projection)
+        .with_offset(reader_offset)
+        .with_limit(reader_limit)
+        .with_batch_size(limit.max(1));
+    if let Some(row_groups) = plan.row_groups.clone() {
+        builder = builder.with_row_groups(row_groups);
+    }
+    let mut reader = builder
+        .build()
+        .map_err(|error| format!("Could not build Parquet data preview reader: {error}"))?;
+
+    let arrow_schema = reader.schema();
+    let columns = arrow_schema
+        .fields()
+        .iter()
+        .map(|field| PreviewColumn {
+            name: field.name().clone(),
+            data_type: field.data_type().to_string(),
+        })
+        .collect::<Vec<_>>();
+    let Some(mut budget) = preview_metadata_budget(&columns)? else {
+        ensure_unchanged(current)?;
+        return Ok(ParquetDataPreview::Unavailable {
+            evidence_origin: "native",
+            code: "previewMetadataBudgetExceeded",
+            message: format!(
+                "The projected Arrow column metadata exceeds the {MAX_PREVIEW_RESPONSE_BYTES}-byte inline preview response budget. Select a narrower field or Column Chunk."
+            ),
+            warnings: plan.warnings,
+        });
+    };
+    let mut rows = Vec::with_capacity(reader_limit);
+    let mut row_group_ordinals = Vec::with_capacity(reader_limit);
+    let mut page_ordinals = Vec::with_capacity(reader_limit);
+    let mut page_row_offsets = Vec::with_capacity(reader_limit);
+    let planned_row_group_ordinals = preview_row_group_ordinals(
+        &current.metadata,
+        plan.source_row_group,
+        start,
+        reader_limit,
+    )?;
+    let planned_page_ordinals = preview_page_ordinals(&plan.page_ownership, start, reader_limit)?;
+    let planned_page_row_offsets =
+        preview_page_row_offsets(&plan.page_ownership, start, reader_limit)?;
+    let mut byte_limited = false;
+
+    'batches: for batch in &mut reader {
+        let batch =
+            batch.map_err(|error| format!("Could not read Parquet data preview: {error}"))?;
+        for row_index in 0..batch.num_rows() {
+            let mut row = Vec::with_capacity(batch.num_columns());
+            for column in batch.columns() {
+                if column.is_null(row_index) {
+                    row.push(Value::Null);
+                } else {
+                    let value =
+                        array_value_to_string(column.as_ref(), row_index).map_err(|error| {
+                            format!("Could not format Parquet preview value: {error}")
+                        })?;
+                    let value = truncate_chars(value, MAX_PREVIEW_CELL_CHARS);
+                    row.push(Value::String(value));
+                }
+            }
+            let row_bytes = serde_json::to_vec(&row)
+                .map_err(|error| format!("Could not size Parquet preview row: {error}"))?
+                .len()
+                .saturating_add(1);
+            let row_group_ordinal =
+                *planned_row_group_ordinals.get(rows.len()).ok_or_else(|| {
+                    "Could not map a retained Parquet preview row to its Row Group".to_string()
+                })?;
+            let row_group_bytes = serde_json::to_vec(&row_group_ordinal)
+                .map_err(|error| format!("Could not size Parquet Row Group evidence: {error}"))?
+                .len()
+                .saturating_add(1);
+            let page_ordinal = planned_page_ordinals
+                .get(rows.len())
+                .copied()
+                .ok_or_else(|| {
+                    "Could not map a retained Parquet preview row to its Page evidence".to_string()
+                })?;
+            let page_bytes = serde_json::to_vec(&page_ordinal)
+                .map_err(|error| format!("Could not size Parquet Page evidence: {error}"))?
+                .len()
+                .saturating_add(1);
+            let page_row_offset = planned_page_row_offsets
+                .get(rows.len())
+                .copied()
+                .ok_or_else(|| {
+                    "Could not map a retained Parquet preview row to its Page-local offset"
+                        .to_string()
+                })?;
+            let page_row_offset_bytes = serde_json::to_vec(&page_row_offset)
+                .map_err(|error| {
+                    format!("Could not size Parquet Page-local row evidence: {error}")
+                })?
+                .len()
+                .saturating_add(1);
+            let retained_bytes = row_bytes
+                .saturating_add(row_group_bytes)
+                .saturating_add(page_bytes)
+                .saturating_add(page_row_offset_bytes);
+            if budget.saturating_add(retained_bytes) > MAX_PREVIEW_RESPONSE_BYTES {
+                byte_limited = true;
+                break 'batches;
+            }
+            budget = budget.saturating_add(retained_bytes);
+            rows.push(row);
+            row_group_ordinals.push(row_group_ordinal);
+            page_ordinals.push(page_ordinal);
+            page_row_offsets.push(page_row_offset);
+        }
+    }
+
+    ensure_unchanged(current)?;
+    Ok(ParquetDataPreview::Rows {
+        evidence_origin: "native",
+        semantics: plan.semantics,
+        offset: usize::try_from(start).unwrap_or(usize::MAX),
+        limit,
+        total: plan.scope_rows,
+        columns,
+        rows,
+        row_group_ordinals,
+        page_ordinals,
+        page_row_offsets,
+        captured_leaf_columns: plan.captured_leaf_columns,
+        total_leaf_columns: plan.total_leaf_columns,
+        byte_limited,
+        row_range_source: plan.row_range_source,
+        warnings: plan.warnings,
+    })
+}
+
+fn preview_row_group_ordinals(
+    metadata: &ParquetMetaData,
+    source_row_group: Option<usize>,
+    start: u64,
+    count: usize,
+) -> CommandResult<Vec<usize>> {
+    if let Some(row_group) = source_row_group {
+        row_group_metadata(metadata, row_group)?;
+        return Ok(vec![row_group; count]);
+    }
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+
+    let count = u64::try_from(count)
+        .map_err(|_| "The requested Row Group evidence window is too large".to_string())?;
+    let end = start
+        .checked_add(count)
+        .ok_or_else(|| "The requested Row Group evidence window overflows".to_string())?;
+    let mut cursor = 0_u64;
+    let mut ordinals = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
+    for (ordinal, group) in metadata.row_groups().iter().enumerate() {
+        let group_end = cursor.saturating_add(nonnegative_i64(group.num_rows()));
+        let overlap_start = start.max(cursor);
+        let overlap_end = end.min(group_end);
+        if overlap_start < overlap_end {
+            let overlap = usize::try_from(overlap_end - overlap_start).map_err(|_| {
+                "The retained Row Group evidence window is too large for this platform".to_string()
+            })?;
+            ordinals.extend(std::iter::repeat_n(ordinal, overlap));
+        }
+        cursor = group_end;
+        if cursor >= end {
+            break;
+        }
+    }
+    if ordinals.len() != usize::try_from(count).unwrap_or(usize::MAX) {
+        return Err(
+            "Parquet footer row counts could not map every preview row to a Row Group".to_string(),
+        );
+    }
+    Ok(ordinals)
+}
+
+fn preview_page_ordinals(
+    ownership: &PreviewPageOwnership,
+    start: u64,
+    count: usize,
+) -> CommandResult<Vec<Option<usize>>> {
+    match ownership {
+        PreviewPageOwnership::Unavailable => Ok(vec![None; count]),
+        PreviewPageOwnership::Fixed(ordinal) => Ok(vec![Some(*ordinal); count]),
+        PreviewPageOwnership::Ranges(ranges) => {
+            let count = u64::try_from(count)
+                .map_err(|_| "The requested Page evidence window is too large".to_string())?;
+            let end = start
+                .checked_add(count)
+                .ok_or_else(|| "The requested Page evidence window overflows".to_string())?;
+            Ok((start..end)
+                .map(|row_index| {
+                    let mut matching = ranges.iter().filter(|range| {
+                        range.first_row_index <= row_index && row_index < range.row_end
+                    });
+                    let ordinal = matching.next().map(|range| range.ordinal);
+                    if matching.next().is_some() {
+                        None
+                    } else {
+                        ordinal
+                    }
+                })
+                .collect())
+        }
+    }
+}
+
+fn preview_page_row_offsets(
+    ownership: &PreviewPageOwnership,
+    start: u64,
+    count: usize,
+) -> CommandResult<Vec<Option<u64>>> {
+    match ownership {
+        PreviewPageOwnership::Unavailable => Ok(vec![None; count]),
+        PreviewPageOwnership::Fixed(_) => {
+            let count = u64::try_from(count)
+                .map_err(|_| "The requested Page-local window is too large".to_string())?;
+            let end = start
+                .checked_add(count)
+                .ok_or_else(|| "The requested Page-local window overflows".to_string())?;
+            Ok((start..end).map(Some).collect())
+        }
+        PreviewPageOwnership::Ranges(ranges) => {
+            let count = u64::try_from(count)
+                .map_err(|_| "The requested Page-local evidence window is too large".to_string())?;
+            let end = start
+                .checked_add(count)
+                .ok_or_else(|| "The requested Page-local evidence window overflows".to_string())?;
+            Ok((start..end)
+                .map(|row_index| {
+                    let mut matching = ranges.iter().filter(|range| {
+                        range.first_row_index <= row_index && row_index < range.row_end
+                    });
+                    let offset = matching
+                        .next()
+                        .map(|range| row_index - range.first_row_index);
+                    if matching.next().is_some() {
+                        None
+                    } else {
+                        offset
+                    }
+                })
+                .collect())
+        }
+    }
+}
+
+fn preview_metadata_budget(columns: &[PreviewColumn]) -> CommandResult<Option<usize>> {
+    let serialized_bytes = serde_json::to_vec(columns)
+        .map_err(|error| format!("Could not size Parquet preview column metadata: {error}"))?
+        .len();
+    let used = PREVIEW_RESPONSE_RESERVE_BYTES.saturating_add(serialized_bytes);
+    Ok((used <= MAX_PREVIEW_RESPONSE_BYTES).then_some(used))
+}
+
+enum PreviewPlanOutcome {
+    Readable(PreviewReadPlan),
+    Unavailable {
+        code: &'static str,
+        message: String,
+        warnings: Vec<String>,
+    },
+}
+
+fn build_preview_plan(
+    current: &ParquetSubject,
+    scope: &ParquetPreviewScope,
+) -> CommandResult<PreviewPlanOutcome> {
+    let metadata = current.metadata.as_ref();
+    let schema = metadata.file_metadata().schema_descr();
+    let all_leaf_columns = (0..schema.num_columns()).collect::<Vec<_>>();
+    let file_rows = nonnegative_i64(metadata.file_metadata().num_rows());
+
+    let plan = match scope {
+        ParquetPreviewScope::File => PreviewReadPlan::whole_file(
+            bounded_leaf_columns(&all_leaf_columns),
+            all_leaf_columns.len(),
+            file_rows,
+            PreviewSemantics::LogicalRows,
+        ),
+        ParquetPreviewScope::SchemaField { field_path } => {
+            let field_path = field_path.trim();
+            if field_path.is_empty() {
+                return Err("Schema field path is empty".to_string());
+            }
+            if field_path
+                .chars()
+                .take(MAX_SCHEMA_FIELD_PATH_CHARS + 1)
+                .count()
+                > MAX_SCHEMA_FIELD_PATH_CHARS
+            {
+                return Err(format!(
+                    "Schema field path exceeds the {MAX_SCHEMA_FIELD_PATH_CHARS}-character inspection limit"
+                ));
+            }
+            let matching = schema
+                .columns()
+                .iter()
+                .enumerate()
+                .filter_map(|(ordinal, descriptor)| {
+                    let path = descriptor.path().string();
+                    (path == field_path || path.starts_with(&format!("{field_path}.")))
+                        .then_some(ordinal)
+                })
+                .collect::<Vec<_>>();
+            if matching.is_empty() {
+                return Err(format!(
+                    "Schema field path `{field_path}` does not exist in this file"
+                ));
+            }
+            PreviewReadPlan::whole_file(
+                bounded_leaf_columns(&matching),
+                matching.len(),
+                file_rows,
+                PreviewSemantics::LogicalRows,
+            )
+        }
+        ParquetPreviewScope::RowGroup { row_group } => {
+            let group = row_group_metadata(metadata, *row_group)?;
+            PreviewReadPlan {
+                row_groups: Some(vec![*row_group]),
+                source_row_group: Some(*row_group),
+                leaf_columns: bounded_leaf_columns(&all_leaf_columns),
+                captured_leaf_columns: all_leaf_columns.len().min(MAX_PREVIEW_LEAF_COLUMNS),
+                total_leaf_columns: all_leaf_columns.len(),
+                scope_first_row: 0,
+                scope_rows: nonnegative_i64(group.num_rows()),
+                semantics: PreviewSemantics::LogicalRows,
+                row_range_source: None,
+                page_ownership: PreviewPageOwnership::Unavailable,
+                warnings: leaf_projection_warnings(all_leaf_columns.len()),
+            }
+        }
+        ParquetPreviewScope::ColumnChunk { row_group, column } => {
+            let group = row_group_metadata(metadata, *row_group)?;
+            let chunk = column_chunk_metadata(group, *row_group, *column)?;
+            reject_external_column_chunk(chunk, *row_group, *column)?;
+            let (page_ownership, warnings) = match scan_column_chunk_pages(
+                current, *row_group, *column,
+            ) {
+                Ok((pages, warnings)) => {
+                    let page_ranges = pages
+                        .into_iter()
+                        .filter_map(|page| {
+                            let first_row_index = page.first_row_index?;
+                            let row_count = page.row_count?;
+                            let row_end = first_row_index.checked_add(row_count)?;
+                            page.preview_available.then_some(PreviewPageRange {
+                                ordinal: page.ordinal,
+                                first_row_index,
+                                row_end,
+                            })
+                        })
+                        .collect();
+                    (PreviewPageOwnership::Ranges(page_ranges), warnings)
+                }
+                Err(error) => {
+                    let mut warnings = BoundedWarnings::default();
+                    warnings.push(format!(
+                            "Physical Page ownership is unavailable for this Column Chunk Preview because its Page inventory could not be scanned: {error}"
+                        ));
+                    (PreviewPageOwnership::Unavailable, warnings.finish())
+                }
+            };
+            PreviewReadPlan {
+                row_groups: Some(vec![*row_group]),
+                source_row_group: Some(*row_group),
+                leaf_columns: vec![*column],
+                captured_leaf_columns: 1,
+                total_leaf_columns: 1,
+                scope_first_row: 0,
+                scope_rows: nonnegative_i64(group.num_rows()),
+                semantics: PreviewSemantics::ColumnValues,
+                row_range_source: None,
+                page_ownership,
+                warnings,
+            }
+        }
+        ParquetPreviewScope::Page {
+            row_group,
+            column,
+            page,
+        } => {
+            let group = row_group_metadata(metadata, *row_group)?;
+            let chunk = column_chunk_metadata(group, *row_group, *column)?;
+            reject_external_column_chunk(chunk, *row_group, *column)?;
+            let (pages, warnings) = scan_column_chunk_pages(current, *row_group, *column)?;
+            let selected = pages.get(*page).ok_or_else(|| {
+                format!(
+                    "Physical page {page} does not exist in row group {row_group}, column {column} (column chunk has {} pages)",
+                    pages.len()
+                )
+            })?;
+            if !selected.preview_available {
+                return Ok(PreviewPlanOutcome::Unavailable {
+                    code: if matches!(
+                        selected.kind,
+                        ParquetPageKind::Dictionary
+                            | ParquetPageKind::Index
+                            | ParquetPageKind::Unknown
+                    ) {
+                        "pageNotData"
+                    } else {
+                        "rowRangeUnavailable"
+                    },
+                    message: selected
+                        .preview_unavailable_reason
+                        .clone()
+                        .unwrap_or_else(|| {
+                            "This physical Page does not expose a trustworthy logical row range."
+                                .to_string()
+                        }),
+                    warnings,
+                });
+            }
+            PreviewReadPlan {
+                row_groups: Some(vec![*row_group]),
+                source_row_group: Some(*row_group),
+                leaf_columns: vec![*column],
+                captured_leaf_columns: 1,
+                total_leaf_columns: 1,
+                scope_first_row: selected.first_row_index.unwrap_or(0),
+                scope_rows: selected.row_count.unwrap_or(0),
+                semantics: PreviewSemantics::PageRows,
+                row_range_source: Some(selected.row_range_source),
+                page_ownership: PreviewPageOwnership::Fixed(*page),
+                warnings,
+            }
+        }
+    };
+    Ok(PreviewPlanOutcome::Readable(plan))
+}
+
+impl PreviewReadPlan {
+    fn whole_file(
+        leaf_columns: Vec<usize>,
+        total_leaf_columns: usize,
+        rows: u64,
+        semantics: PreviewSemantics,
+    ) -> Self {
+        Self {
+            row_groups: None,
+            source_row_group: None,
+            captured_leaf_columns: leaf_columns.len(),
+            leaf_columns,
+            total_leaf_columns,
+            scope_first_row: 0,
+            scope_rows: rows,
+            semantics,
+            row_range_source: None,
+            page_ownership: PreviewPageOwnership::Unavailable,
+            warnings: leaf_projection_warnings(total_leaf_columns),
+        }
+    }
+}
+
+fn bounded_leaf_columns(columns: &[usize]) -> Vec<usize> {
+    columns
+        .iter()
+        .copied()
+        .take(MAX_PREVIEW_LEAF_COLUMNS)
+        .collect()
+}
+
+fn leaf_projection_warnings(total_leaf_columns: usize) -> Vec<String> {
+    if total_leaf_columns > MAX_PREVIEW_LEAF_COLUMNS {
+        vec![format!(
+            "Preview includes the first {MAX_PREVIEW_LEAF_COLUMNS} of {total_leaf_columns} Parquet leaf columns."
+        )]
+    } else {
+        Vec::new()
+    }
+}
+
+#[allow(deprecated)]
+fn scan_column_chunk_pages(
+    current: &ParquetSubject,
+    row_group: usize,
+    column: usize,
+) -> CommandResult<(Vec<ParquetPage>, Vec<String>)> {
+    let metadata = current.metadata.as_ref();
+    let group = row_group_metadata(metadata, row_group)?;
+    let chunk = column_chunk_metadata(group, row_group, column)?;
+    reject_external_column_chunk(chunk, row_group, column)?;
+
+    let chunk_start = u64::try_from(
+        chunk
+            .dictionary_page_offset()
+            .unwrap_or_else(|| chunk.data_page_offset()),
+    )
+    .map_err(|_| {
+        format!("Column chunk {column} in row group {row_group} has a negative page offset")
+    })?;
+    let chunk_bytes = u64::try_from(chunk.compressed_size()).map_err(|_| {
+        format!("Column chunk {column} in row group {row_group} has a negative compressed size")
+    })?;
+    let chunk_end = chunk_start.checked_add(chunk_bytes).ok_or_else(|| {
+        format!("Column chunk {column} in row group {row_group} has an overflowing byte range")
+    })?;
+    if chunk_end > current.stamp.bytes {
+        return Err(format!(
+            "Column chunk {column} in row group {row_group} extends beyond the selected file"
+        ));
+    }
+
+    let offset_index_declared = chunk.offset_index_offset().is_some();
+    let loaded_locations = if offset_index_declared {
+        metadata
+            .offset_index()
+            .and_then(|groups| groups.get(row_group))
+            .and_then(|columns| columns.get(column))
+            .map(|index| index.page_locations().as_slice())
+    } else {
+        None
+    };
+    let mut warnings = BoundedWarnings::default();
+    if offset_index_declared && loaded_locations.is_none() {
+        warnings.push(
+            "The footer declares an Offset Index, but it was not retained in this Session; Page row ranges fall back to page-header evidence where possible."
+                .to_string(),
+        );
+    }
+
+    let mut file = File::open(&current.path).map_err(|error| {
+        format!("Could not open selected Parquet file for Page inspection: {error}")
+    })?;
+    let mut pages = Vec::new();
+    let mut position = chunk_start;
+    let mut data_page_ordinal = 0_usize;
+    let mut derived_first_row = Some(0_u64);
+    let flat_column = chunk.column_descr().max_rep_level() == 0;
+    let row_group_rows = nonnegative_i64(group.num_rows());
+
+    while position < chunk_end {
+        if pages.len() >= MAX_PHYSICAL_PAGES_PER_COLUMN_CHUNK {
+            return Err(format!(
+                "Column chunk {column} in row group {row_group} exceeds the {MAX_PHYSICAL_PAGES_PER_COLUMN_CHUNK}-Page inspection limit"
+            ));
+        }
+        let (header_bytes, header) = read_page_header(&mut file, position)?;
+        let compressed_bytes = u64::try_from(header.compressed_page_size).map_err(|_| {
+            format!(
+                "Physical page {} in row group {row_group}, column {column} has a negative compressed size",
+                pages.len()
+            )
+        })?;
+        let uncompressed_bytes = u64::try_from(header.uncompressed_page_size).map_err(|_| {
+            format!(
+                "Physical page {} in row group {row_group}, column {column} has a negative uncompressed size",
+                pages.len()
+            )
+        })?;
+        let next = position
+            .checked_add(header_bytes)
+            .and_then(|offset| offset.checked_add(compressed_bytes))
+            .ok_or_else(|| "Parquet Page byte range overflowed".to_string())?;
+        if next <= position || next > chunk_end {
+            return Err(format!(
+                "Physical page {} in row group {row_group}, column {column} has a byte range outside its Column Chunk",
+                pages.len()
+            ));
+        }
+
+        let kind = page_kind(&header);
+        let is_data_page = matches!(
+            kind,
+            ParquetPageKind::DataPageV1 | ParquetPageKind::DataPageV2
+        );
+        let current_data_ordinal = is_data_page.then_some(data_page_ordinal);
+        let (encoding, num_values, num_rows, num_nulls) = page_header_values(&header, kind);
+
+        let mut first_row_index = None;
+        let mut row_count = None;
+        let mut row_range_source = RowRangeSource::Unknown;
+
+        if is_data_page {
+            if let Some(locations) = loaded_locations
+                && let Some(location) = locations.get(data_page_ordinal)
+            {
+                if u64::try_from(location.offset).ok() == Some(position) {
+                    let first = u64::try_from(location.first_row_index).map_err(|_| {
+                            format!(
+                                "Offset Index for row group {row_group}, column {column}, data page {data_page_ordinal} has a negative first row"
+                            )
+                        })?;
+                    let end = locations
+                            .get(data_page_ordinal + 1)
+                            .map(|next| u64::try_from(next.first_row_index))
+                            .transpose()
+                            .map_err(|_| {
+                                format!(
+                                    "Offset Index for row group {row_group}, column {column} has a negative first row"
+                                )
+                            })?
+                            .unwrap_or(row_group_rows);
+                    if end < first || end > row_group_rows {
+                        return Err(format!(
+                            "Offset Index for row group {row_group}, column {column}, data page {data_page_ordinal} has an invalid row range"
+                        ));
+                    }
+                    first_row_index = Some(first);
+                    row_count = Some(end - first);
+                    row_range_source = RowRangeSource::OffsetIndex;
+                } else {
+                    warnings.push(format!(
+                        "Offset Index location for data page {data_page_ordinal} does not match its scanned Page offset."
+                    ));
+                }
+            }
+
+            if first_row_index.is_none() {
+                let header_row_count = match kind {
+                    ParquetPageKind::DataPageV2 => num_rows,
+                    ParquetPageKind::DataPageV1 if flat_column => num_values,
+                    _ => None,
+                };
+                if let (Some(first), Some(count)) = (derived_first_row, header_row_count)
+                    && first.saturating_add(count) <= row_group_rows
+                {
+                    first_row_index = Some(first);
+                    row_count = Some(count);
+                    row_range_source = if matches!(kind, ParquetPageKind::DataPageV2) {
+                        RowRangeSource::PageHeader
+                    } else {
+                        RowRangeSource::FlatValueCount
+                    };
+                }
+            }
+
+            derived_first_row = match (first_row_index, row_count) {
+                (Some(first), Some(count)) => first.checked_add(count),
+                _ => None,
+            };
+            data_page_ordinal += 1;
+        }
+
+        let preview_available = is_data_page && first_row_index.is_some() && row_count.is_some();
+        let preview_unavailable_reason = if preview_available {
+            None
+        } else if !is_data_page {
+            Some(
+                match kind {
+                    ParquetPageKind::Dictionary => {
+                        "Dictionary Pages encode a lookup table, not a logical row window."
+                    }
+                    ParquetPageKind::Index => {
+                        "Index Pages are physical index evidence, not logical row data."
+                    }
+                    _ => "This Page kind is not a supported logical data preview.",
+                }
+                .to_string(),
+            )
+        } else {
+            Some(
+                "This Data Page has no trustworthy row range. Nested/repeated Data Page V1 values cannot be mapped to rows without a loaded Offset Index."
+                    .to_string(),
+            )
+        };
+
+        pages.push(ParquetPage {
+            row_group,
+            column,
+            ordinal: pages.len(),
+            data_page_ordinal: current_data_ordinal,
+            kind,
+            encoding,
+            offset: position,
+            header_bytes,
+            compressed_bytes,
+            uncompressed_bytes,
+            num_values,
+            num_rows,
+            num_nulls,
+            first_row_index,
+            row_count,
+            row_range_source,
+            preview_available,
+            preview_unavailable_reason,
+        });
+        position = next;
+    }
+
+    if let Some(locations) = loaded_locations
+        && locations.len() != data_page_ordinal
+    {
+        warnings.push(format!(
+            "Offset Index describes {} data pages, while the Column Chunk scan found {data_page_ordinal}.",
+            locations.len()
+        ));
+    }
+    Ok((pages, warnings.finish()))
+}
+
+fn row_group_metadata(
+    metadata: &ParquetMetaData,
+    row_group: usize,
+) -> CommandResult<&datafusion::parquet::file::metadata::RowGroupMetaData> {
+    metadata.row_groups().get(row_group).ok_or_else(|| {
+        format!(
+            "Row group {row_group} does not exist (file has {} row groups)",
+            metadata.num_row_groups()
+        )
+    })
+}
+
+fn column_chunk_metadata(
+    group: &datafusion::parquet::file::metadata::RowGroupMetaData,
+    row_group: usize,
+    column: usize,
+) -> CommandResult<&ColumnChunkMetaData> {
+    group.columns().get(column).ok_or_else(|| {
+        format!(
+            "Column chunk {column} does not exist in row group {row_group} (row group has {} columns)",
+            group.num_columns()
+        )
+    })
+}
+
+fn reject_external_column_chunk(
+    chunk: &ColumnChunkMetaData,
+    row_group: usize,
+    column: usize,
+) -> CommandResult<()> {
+    if let Some(path) = chunk.file_path() {
+        return Err(format!(
+            "Column chunk {column} in row group {row_group} references external file `{path}`; external Column Chunk files are not followed by this prototype"
+        ));
+    }
+    Ok(())
+}
+
+#[allow(deprecated)]
+fn read_page_header(file: &mut File, offset: u64) -> CommandResult<(u64, PageHeader)> {
+    file.seek(SeekFrom::Start(offset)).map_err(|error| {
+        format!("Could not seek to Parquet Page header at byte {offset}: {error}")
+    })?;
+    let limited = file.take(MAX_PAGE_HEADER_BYTES);
+    let mut tracked = CountingRead {
+        inner: limited,
+        bytes: 0,
+    };
+    let mut protocol = TCompactInputProtocol::new(&mut tracked);
+    let header = PageHeader::read_from_in_protocol(&mut protocol).map_err(|error| {
+        format!(
+            "Could not decode Parquet Page header at byte {offset} within the {MAX_PAGE_HEADER_BYTES}-byte header limit: {error}"
+        )
+    })?;
+    drop(protocol);
+    if tracked.bytes == 0 || tracked.bytes > MAX_PAGE_HEADER_BYTES {
+        return Err(format!(
+            "Parquet Page header at byte {offset} exceeds the {MAX_PAGE_HEADER_BYTES}-byte header limit"
+        ));
+    }
+    Ok((tracked.bytes, header))
+}
+
+struct CountingRead<R> {
+    inner: R,
+    bytes: u64,
+}
+
+impl<R: Read> Read for CountingRead<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.inner.read(buffer)?;
+        self.bytes = self.bytes.saturating_add(read as u64);
+        Ok(read)
+    }
+}
+
+#[allow(deprecated)]
+fn page_kind(header: &PageHeader) -> ParquetPageKind {
+    match header.type_ {
+        PageType::DICTIONARY_PAGE => ParquetPageKind::Dictionary,
+        PageType::DATA_PAGE => ParquetPageKind::DataPageV1,
+        PageType::DATA_PAGE_V2 => ParquetPageKind::DataPageV2,
+        PageType::INDEX_PAGE => ParquetPageKind::Index,
+        _ => ParquetPageKind::Unknown,
+    }
+}
+
+#[allow(deprecated)]
+fn page_header_values(
+    header: &PageHeader,
+    kind: ParquetPageKind,
+) -> (Option<String>, Option<u64>, Option<u64>, Option<u64>) {
+    match kind {
+        ParquetPageKind::Dictionary => header
+            .dictionary_page_header
+            .as_ref()
+            .map(|value| {
+                (
+                    Some(encoding_name(value.encoding.0).to_string()),
+                    nonnegative_i32(value.num_values),
+                    None,
+                    None,
+                )
+            })
+            .unwrap_or((None, None, None, None)),
+        ParquetPageKind::DataPageV1 => header
+            .data_page_header
+            .as_ref()
+            .map(|value| {
+                (
+                    Some(encoding_name(value.encoding.0).to_string()),
+                    nonnegative_i32(value.num_values),
+                    None,
+                    None,
+                )
+            })
+            .unwrap_or((None, None, None, None)),
+        ParquetPageKind::DataPageV2 => header
+            .data_page_header_v2
+            .as_ref()
+            .map(|value| {
+                (
+                    Some(encoding_name(value.encoding.0).to_string()),
+                    nonnegative_i32(value.num_values),
+                    nonnegative_i32(value.num_rows),
+                    nonnegative_i32(value.num_nulls),
+                )
+            })
+            .unwrap_or((None, None, None, None)),
+        ParquetPageKind::Index | ParquetPageKind::Unknown => (None, None, None, None),
+    }
+}
+
+fn encoding_name(encoding: i32) -> &'static str {
+    match encoding {
+        0 => "PLAIN",
+        2 => "PLAIN_DICTIONARY",
+        3 => "RLE",
+        4 => "BIT_PACKED",
+        5 => "DELTA_BINARY_PACKED",
+        6 => "DELTA_LENGTH_BYTE_ARRAY",
+        7 => "DELTA_BYTE_ARRAY",
+        8 => "RLE_DICTIONARY",
+        9 => "BYTE_STREAM_SPLIT",
+        _ => "UNKNOWN",
+    }
+}
+
+fn metadata_limit(requested: usize) -> usize {
+    if requested == 0 {
+        DEFAULT_PAGE_METADATA_LIMIT
+    } else {
+        requested.min(MAX_PAGE_METADATA_LIMIT)
+    }
+}
+
+fn preview_limit(requested: usize) -> usize {
+    if requested == 0 {
+        DEFAULT_PREVIEW_LIMIT
+    } else {
+        requested.min(MAX_PREVIEW_LIMIT)
+    }
+}
+
+fn nonnegative_i64(value: i64) -> u64 {
+    u64::try_from(value).unwrap_or(0)
+}
+
+fn nonnegative_i32(value: i32) -> Option<u64> {
+    u64::try_from(value).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_warnings_are_deduplicated_and_bounded_with_an_omission_summary() {
+        let mut warnings = BoundedWarnings::default();
+        warnings.push("same warning");
+        warnings.push("same warning");
+        for ordinal in 0..100 {
+            warnings.push(format!("warning {ordinal}"));
+        }
+        let warnings = warnings.finish();
+
+        assert_eq!(warnings.len(), MAX_PAGE_WARNINGS);
+        assert_eq!(
+            warnings
+                .iter()
+                .filter(|warning| warning.as_str() == "same warning")
+                .count(),
+            1
+        );
+        assert!(warnings.last().unwrap().contains("omitted"));
+    }
+
+    #[test]
+    fn oversized_arrow_column_metadata_cannot_enter_a_preview_response() {
+        let small = vec![PreviewColumn {
+            name: "value".to_string(),
+            data_type: "Utf8".to_string(),
+        }];
+        assert!(preview_metadata_budget(&small).unwrap().is_some());
+
+        let oversized = vec![PreviewColumn {
+            name: "x".repeat(MAX_PREVIEW_RESPONSE_BYTES),
+            data_type: "Utf8".to_string(),
+        }];
+        assert!(preview_metadata_budget(&oversized).unwrap().is_none());
+    }
+
+    #[test]
+    fn page_ownership_mapping_never_guesses_across_gaps_or_overlaps() {
+        let ownership = PreviewPageOwnership::Ranges(vec![
+            PreviewPageRange {
+                ordinal: 0,
+                first_row_index: 0,
+                row_end: 2,
+            },
+            PreviewPageRange {
+                ordinal: 1,
+                first_row_index: 3,
+                row_end: 5,
+            },
+            PreviewPageRange {
+                ordinal: 2,
+                first_row_index: 4,
+                row_end: 6,
+            },
+        ]);
+
+        assert_eq!(
+            preview_page_ordinals(&ownership, 0, 7).unwrap(),
+            vec![Some(0), Some(0), None, Some(1), None, Some(2), None]
+        );
+        assert_eq!(
+            preview_page_row_offsets(&ownership, 0, 7).unwrap(),
+            vec![Some(0), Some(1), None, Some(0), None, Some(1), None]
+        );
+    }
+
+    #[test]
+    fn byte_displays_and_payload_prefixes_are_strictly_bounded() {
+        let bytes = vec![0xab; 1_024];
+        let (display, truncated) = bounded_bytes(&bytes);
+        assert!(truncated);
+        assert_eq!(display.len(), MAX_PAGE_DETAIL_VALUE_DISPLAY_CHARS);
+        assert!(display.starts_with("0xabab"));
+
+        let section = page_payload_section(
+            PagePayloadSectionKind::EncodedValues,
+            Some("PLAIN".to_string()),
+            7,
+            &bytes,
+        )
+        .expect("bounded Page payload section should build");
+        assert_eq!(section.sampled_bytes, MAX_PAGE_DETAIL_PREFIX_BYTES);
+        assert_eq!(
+            section.encoded_prefix_hex.len(),
+            MAX_PAGE_DETAIL_PREFIX_BYTES * 2
+        );
+        assert!(section.sample_truncated);
+    }
+}

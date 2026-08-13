@@ -6,6 +6,7 @@ import {
 } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import {
+  WORKBENCH_EDITOR_RESTORE_HEIGHT,
   workbenchRegionSizeBounds,
   type WorkbenchLayoutProjection,
   type WorkbenchLayoutState,
@@ -29,6 +30,8 @@ interface WorkbenchDockHostProps {
   activity: ReactNode;
   editor: ReactNode;
   renderView(view: WorkbenchViewId): ReactNode;
+  renderPanelLeadingAccessory?(view: WorkbenchViewId): ReactNode;
+  renderStackedViewActions?(view: WorkbenchViewId): ReactNode;
   renderViewActions?(view: WorkbenchViewId): ReactNode;
   onTransition(transition: WorkbenchLayoutTransition): void;
 }
@@ -76,9 +79,19 @@ const VIEW_META: Record<WorkbenchViewId, {
     hint: "shell.evidenceHint",
     icon: "evidence",
   },
-  queryResults: {
-    title: "shell.queryResultsView",
-    hint: "shell.queryResultsHint",
+  preview: {
+    title: "shell.previewView",
+    hint: "shell.previewHint",
+    icon: "results",
+  },
+  physicalEntries: {
+    title: "shell.physicalEntriesView",
+    hint: "shell.physicalEntriesHint",
+    icon: "introspect",
+  },
+  runResult: {
+    title: "shell.runResultView",
+    hint: "shell.runResultHint",
     icon: "results",
   },
 };
@@ -112,6 +125,8 @@ export function WorkbenchDockHost({
   activity,
   editor,
   renderView,
+  renderPanelLeadingAccessory,
+  renderStackedViewActions,
   renderViewActions,
   onTransition,
 }: WorkbenchDockHostProps) {
@@ -125,28 +140,74 @@ export function WorkbenchDockHost({
   const panelIsColumn = position !== "bottom";
   const panelSize = panel.visible ? `${panel.effectiveSize}px` : "0px";
   const panelTrack = panel.visible && !projection.panelMaximized ? "6px" : "0px";
+  const panelStateBounds = workbenchRegionSizeBounds(state, "bottomPanel");
+  const panelResizeBounds = Number.isFinite(panelStateBounds.maximum)
+    ? panelStateBounds
+    : {
+        minimum: panelStateBounds.minimum,
+        // An unbounded remembered height still needs a finite DOM/ARIA edge.
+        // Projection's current Panel + Editor tracks already exclude Shell
+        // chrome and the sash. Keep only the named Editor restore strip and
+        // otherwise let this concrete viewport provide the upper edge.
+        maximum: Math.max(
+          panelStateBounds.minimum,
+          panel.effectiveSize
+            + projection.editor.height
+            - WORKBENCH_EDITOR_RESTORE_HEIGHT,
+        ),
+      };
+  const dispatchTransition = (transition: WorkbenchLayoutTransition) => {
+    if (transition.type === "view.reorder") {
+      onTransition({
+        ...transition,
+        toIndex: projectedInsertionIndexToStateIndex(
+          state,
+          projection,
+          transition.view,
+          findAssignedRegion(state, transition.view),
+          transition.toIndex,
+        ),
+      });
+      return;
+    }
+    if (transition.type === "view.move" && transition.toIndex !== undefined) {
+      onTransition({
+        ...transition,
+        toIndex: projectedInsertionIndexToStateIndex(
+          state,
+          projection,
+          transition.view,
+          transition.toRegion,
+          transition.toIndex,
+        ),
+      });
+      return;
+    }
+    onTransition(transition);
+  };
 
   const panelRegion = panel.visible && (
     <DockRegion
       region="bottomPanel"
-      state={state}
       projection={projection}
       dropIndex={dropPlacement?.region === "bottomPanel" ? dropPlacement.index : null}
       renderView={renderView}
+      renderPanelLeadingAccessory={renderPanelLeadingAccessory}
+      renderStackedViewActions={renderStackedViewActions}
       renderViewActions={renderViewActions}
-      onTransition={onTransition}
+      onTransition={dispatchTransition}
       onBeginPanelDrag={(event) => beginPanelPositionDrag(
         event,
         position,
         setPanelDragTarget,
-        (next) => onTransition({ type: "panel.move", position: next }),
+        (next) => dispatchTransition({ type: "panel.move", position: next }),
       )}
       onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
         event,
         view,
         setDraggedView,
         setDropPlacement,
-        (destination) => onTransition({
+        (destination) => dispatchTransition({
           type: "view.move",
           view,
           toRegion: destination.region,
@@ -160,7 +221,7 @@ export function WorkbenchDockHost({
     <DockResizeHandle
       region="bottomPanel"
       panelPosition={position}
-      bounds={workbenchRegionSizeBounds(state, "bottomPanel")}
+      bounds={panelResizeBounds}
       value={panel.effectiveSize}
       onTransition={onTransition}
     />
@@ -168,13 +229,13 @@ export function WorkbenchDockHost({
 
   return (
     <main
-      className={`workspace-shell is-panel-${position} ${projection.panelMaximized ? "is-panel-maximized" : ""} ${draggedView ? "is-dragging-tool-view" : ""} ${panelDragTarget ? "is-moving-panel" : ""}`}
+      className={`workspace-shell is-panel-${position} is-panel-align-${projection.panelAlignment} ${projection.panelMaximized ? "is-panel-maximized" : ""} ${draggedView ? "is-dragging-tool-view" : ""} ${panelDragTarget ? "is-moving-panel" : ""}`}
       style={{
         "--dock-primary-size": `${primary.visible ? primary.effectiveSize : 0}px`,
         "--dock-primary-track": primary.visible ? "6px" : "0px",
         "--dock-secondary-size": `${secondary.visible ? secondary.effectiveSize : 0}px`,
         "--dock-secondary-track": secondary.visible ? "6px" : "0px",
-        // The Panel occupies a Shell column or a centre-stack row, never both.
+        // The Panel occupies a Shell column or a Shell row, never both.
         "--dock-panel-size": panelIsColumn ? panelSize : "0px",
         "--dock-panel-track": panelIsColumn ? panelTrack : "0px",
         "--dock-stack-panel-size": panelIsColumn ? "0px" : panelSize,
@@ -185,18 +246,19 @@ export function WorkbenchDockHost({
       {primary.visible && (
         <DockRegion
           region="primarySidebar"
-          state={state}
           projection={projection}
           dropIndex={dropPlacement?.region === "primarySidebar" ? dropPlacement.index : null}
           renderView={renderView}
+          renderPanelLeadingAccessory={renderPanelLeadingAccessory}
+          renderStackedViewActions={renderStackedViewActions}
           renderViewActions={renderViewActions}
-          onTransition={onTransition}
+          onTransition={dispatchTransition}
           onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
             event,
             view,
             setDraggedView,
             setDropPlacement,
-            (destination) => onTransition({
+            (destination) => dispatchTransition({
               type: "view.move",
               view,
               toRegion: destination.region,
@@ -212,16 +274,16 @@ export function WorkbenchDockHost({
           panelPosition={position}
           bounds={workbenchRegionSizeBounds(state, "primarySidebar")}
           value={primary.effectiveSize}
-          onTransition={onTransition}
+          onTransition={dispatchTransition}
         />
       )}
       {panelIsColumn && position === "left" && panelRegion}
       {panelIsColumn && position === "left" && panelSash}
       <div className="workspace-center-stack">
         <div className="workspace-editor-host">{editor}</div>
-        {!panelIsColumn && panelSash}
-        {!panelIsColumn && panelRegion}
       </div>
+      {!panelIsColumn && panelSash}
+      {!panelIsColumn && panelRegion}
       {panelIsColumn && position === "right" && panelSash}
       {panelIsColumn && position === "right" && panelRegion}
       {secondary.visible && (
@@ -230,24 +292,25 @@ export function WorkbenchDockHost({
           panelPosition={position}
           bounds={workbenchRegionSizeBounds(state, "secondarySidebar")}
           value={secondary.effectiveSize}
-          onTransition={onTransition}
+          onTransition={dispatchTransition}
         />
       )}
       {secondary.visible && (
         <DockRegion
           region="secondarySidebar"
-          state={state}
           projection={projection}
           dropIndex={dropPlacement?.region === "secondarySidebar" ? dropPlacement.index : null}
           renderView={renderView}
+          renderPanelLeadingAccessory={renderPanelLeadingAccessory}
+          renderStackedViewActions={renderStackedViewActions}
           renderViewActions={renderViewActions}
-          onTransition={onTransition}
+          onTransition={dispatchTransition}
           onBeginDrag={(view, event, allowInteractiveTarget) => beginToolViewPointerDrag(
             event,
             view,
             setDraggedView,
             setDropPlacement,
-            (destination) => onTransition({
+            (destination) => dispatchTransition({
               type: "view.move",
               view,
               toRegion: destination.region,
@@ -284,22 +347,75 @@ export function WorkbenchDockHost({
   );
 }
 
+function findAssignedRegion(
+  state: WorkbenchLayoutState,
+  view: WorkbenchViewId,
+): WorkbenchRegionId {
+  const region = REGION_ORDER.find((candidate) => (
+    state.regions[candidate].views.includes(view)
+  ));
+  if (region === undefined) {
+    throw new Error(`Workbench View ${view} is not assigned to a Region.`);
+  }
+  return region;
+}
+
+/**
+ * Dock insertion geometry only sees contextually available View frames. Map
+ * that visible slot back into the complete layout order before dispatching a
+ * transition, so unavailable Views retain their placement for the context in
+ * which they become available again.
+ */
+export function projectedInsertionIndexToStateIndex(
+  state: WorkbenchLayoutState,
+  projection: WorkbenchLayoutProjection,
+  draggedView: WorkbenchViewId,
+  region: WorkbenchRegionId,
+  projectedIndex: number,
+): number {
+  const stateViews = state.regions[region].views.filter(
+    (view) => view !== draggedView,
+  );
+  const projectedViews = projection.regions[region].views
+    .filter(({ id, collapsed }) => (
+      id !== draggedView && (region !== "bottomPanel" || !collapsed)
+    ))
+    .map(({ id }) => id);
+
+  if (
+    !Number.isInteger(projectedIndex)
+    || projectedIndex < 0
+    || projectedIndex > projectedViews.length
+  ) {
+    // Keep malformed UI input malformed so the pure transition layer rejects
+    // it instead of accidentally turning it into a valid placement.
+    return projectedIndex < 0 ? projectedIndex : stateViews.length + 1;
+  }
+  if (projectedIndex < projectedViews.length) {
+    return stateViews.indexOf(projectedViews[projectedIndex]);
+  }
+  if (projectedViews.length === 0) return stateViews.length;
+  return stateViews.indexOf(projectedViews[projectedViews.length - 1]) + 1;
+}
+
 function DockRegion({
   region,
-  state,
   projection,
   dropIndex,
   renderView,
+  renderPanelLeadingAccessory,
+  renderStackedViewActions,
   renderViewActions,
   onTransition,
   onBeginDrag,
   onBeginPanelDrag,
 }: {
   region: WorkbenchRegionId;
-  state: WorkbenchLayoutState;
   projection: WorkbenchLayoutProjection;
   dropIndex: number | null;
   renderView(view: WorkbenchViewId): ReactNode;
+  renderPanelLeadingAccessory?(view: WorkbenchViewId): ReactNode;
+  renderStackedViewActions?(view: WorkbenchViewId): ReactNode;
   renderViewActions?(view: WorkbenchViewId): ReactNode;
   onTransition(transition: WorkbenchLayoutTransition): void;
   onBeginDrag(
@@ -311,15 +427,16 @@ function DockRegion({
 }) {
   const { t } = useI18n();
   const projected = projection.regions[region];
-  const regionState = state.regions[region];
   const tabbed = region === "bottomPanel";
   const visibleViews = tabbed
-    ? regionState.views.filter((view) => !state.collapsedViews.includes(view))
-    : regionState.views;
-  const activeView = regionState.activeViewId
-    && visibleViews.includes(regionState.activeViewId)
-    ? regionState.activeViewId
-    : visibleViews[0] ?? null;
+    ? projected.views
+        .filter(({ collapsed }) => !collapsed)
+        .map(({ id }) => id)
+    : projected.views.map(({ id }) => id);
+  const activeView = projected.activeViewId;
+  const panelLeadingAccessory = tabbed && activeView
+    ? renderPanelLeadingAccessory?.(activeView)
+    : null;
 
   return (
     <section
@@ -330,56 +447,65 @@ function DockRegion({
       {tabbed && visibleViews.length > 0 && (
         <div
           className="workbench-dock-tabs"
-          role="tablist"
-          aria-label={`${t(REGION_META[region].label)} · ${t("shell.toolViews")}`}
           title={t("shell.movePanel")}
           onPointerDown={onBeginPanelDrag}
         >
-          {visibleViews.map((view, index) => (
-            <Fragment key={view}>
-            {dropIndex === index && (
+          {panelLeadingAccessory && (
+            <div className="workbench-dock-tabs__leading" role="presentation">
+              {panelLeadingAccessory}
+            </div>
+          )}
+          <div
+            className="workbench-dock-tabs__tablist"
+            role="tablist"
+            aria-label={`${t(REGION_META[region].label)} · ${t("shell.toolViews")}`}
+          >
+            {visibleViews.map((view, index) => (
+              <Fragment key={view}>
+              {dropIndex === index && (
+                <span className="workbench-dock-drop-position" aria-hidden="true" />
+              )}
+              <button
+                id={dockTabId(region, view)}
+                type="button"
+                role="tab"
+                aria-selected={activeView === view}
+                aria-controls={dockPanelId(region, view)}
+                tabIndex={activeView === view ? 0 : -1}
+                className={activeView === view ? "is-active" : ""}
+                data-workbench-dock-tab-view={view}
+                title={t("shell.moveView", { view: t(VIEW_META[view].title) })}
+                onPointerDown={(event) => onBeginDrag(view, event, true)}
+                onClick={() => onTransition({ type: "view.reveal", view })}
+                onKeyDown={(event) => {
+                  const last = visibleViews.length - 1;
+                  const next = event.key === "Home"
+                    ? 0
+                    : event.key === "End"
+                      ? last
+                      : event.key === "ArrowLeft"
+                        ? Math.max(0, index - 1)
+                        : event.key === "ArrowRight"
+                          ? Math.min(last, index + 1)
+                          : null;
+                  if (next === null || next === index) return;
+                  event.preventDefault();
+                  const nextView = visibleViews[next];
+                  onTransition({ type: "view.reveal", view: nextView });
+                  window.requestAnimationFrame(() => {
+                    document.getElementById(dockTabId(region, nextView))?.focus();
+                  });
+                }}
+              >
+                <WorkbenchIcon name={VIEW_META[view].icon} />
+                <span>{t(VIEW_META[view].title)}</span>
+              </button>
+              </Fragment>
+            ))}
+            {dropIndex === visibleViews.length && (
               <span className="workbench-dock-drop-position" aria-hidden="true" />
             )}
-            <button
-              id={dockTabId(region, view)}
-              type="button"
-              role="tab"
-              aria-selected={activeView === view}
-              aria-controls={dockPanelId(region, view)}
-              tabIndex={activeView === view ? 0 : -1}
-              className={activeView === view ? "is-active" : ""}
-              data-workbench-dock-tab-view={view}
-              title={t("shell.moveView", { view: t(VIEW_META[view].title) })}
-              onPointerDown={(event) => onBeginDrag(view, event, true)}
-              onClick={() => onTransition({ type: "view.reveal", view })}
-              onKeyDown={(event) => {
-                const last = visibleViews.length - 1;
-                const next = event.key === "Home"
-                  ? 0
-                  : event.key === "End"
-                    ? last
-                    : event.key === "ArrowLeft"
-                      ? Math.max(0, index - 1)
-                      : event.key === "ArrowRight"
-                        ? Math.min(last, index + 1)
-                        : null;
-                if (next === null || next === index) return;
-                event.preventDefault();
-                const nextView = visibleViews[next];
-                onTransition({ type: "view.reveal", view: nextView });
-                window.requestAnimationFrame(() => {
-                  document.getElementById(dockTabId(region, nextView))?.focus();
-                });
-              }}
-            >
-              <WorkbenchIcon name={VIEW_META[view].icon} />
-              <span>{t(VIEW_META[view].title)}</span>
-            </button>
-            </Fragment>
-          ))}
-          {dropIndex === visibleViews.length && (
-            <span className="workbench-dock-drop-position" aria-hidden="true" />
-          )}
+          </div>
           <div className="workbench-dock-tabs__actions" role="presentation">
             {activeView && renderViewActions?.(activeView)}
             {activeView && (
@@ -425,9 +551,11 @@ function DockRegion({
               aria-label={t(projection.panelMaximized
                 ? "shell.restorePanel"
                 : "shell.maximizePanel")}
+              aria-pressed={projection.panelMaximized}
               title={t(projection.panelMaximized
                 ? "shell.restorePanel"
                 : "shell.maximizePanel")}
+              disabled={!projection.panelCanMaximize}
               onClick={() => onTransition({ type: "panel.toggleMaximized" })}
             >
               <WorkbenchIcon name={projection.panelMaximized ? "restore" : "maximize"} />
@@ -447,7 +575,7 @@ function DockRegion({
         </div>
       )}
       <div className="workbench-dock-region__body">
-        {projected.views.length === 0 ? (
+        {visibleViews.length === 0 ? (
           <div
             className="workbench-dock-empty-region"
             data-workbench-empty-region={region}
@@ -470,7 +598,14 @@ function DockRegion({
                 orderLength={views.length}
                 collapsed={!tabbed && collapsed}
                 hidden={tabbed && activeView !== view}
-                actions={renderViewActions?.(view)}
+                actions={tabbed
+                  ? renderViewActions?.(view)
+                  : (
+                      <>
+                        {renderStackedViewActions?.(view)}
+                        {renderViewActions?.(view)}
+                      </>
+                    )}
                 onTransition={onTransition}
                 onBeginDrag={onBeginDrag}
               >

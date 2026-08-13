@@ -1,0 +1,341 @@
+import { describe, expect, spyOn, test } from "bun:test";
+import { inspectorApi } from "../src/api";
+import {
+  makeMockColumnChunks,
+  makeMockPaimonEntries,
+  makeMockParquetPageDetail,
+  makeMockParquetPages,
+  mockOverview,
+  mockPaimonOverview,
+  mockRowGroups,
+} from "../src/mockData";
+import type { InspectionRoute, ParquetFileRoute } from "../src/types";
+import {
+  addressedFileReference,
+  paimonRoute,
+  parquetRoute,
+} from "../src/workbench/inspectionRoute";
+import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
+import {
+  createInspectorWorkspaceState,
+  inspectorWorkspaceReducer,
+  type InspectorWorkspaceAction,
+} from "../src/workbench/workspaceReducer";
+import type {
+  InspectionSessionSeed,
+  InspectorWorkspaceState,
+} from "../src/workbench/workspaceState";
+
+describe("Inspection Session Page Detail I/O admission", () => {
+  test("loads Page Detail only from the explicit Introspect command while keeping the Page Route", async () => {
+    const page = makeMockParquetPages(0, 1).find(
+      (candidate) => candidate.previewAvailable,
+    );
+    if (!page) throw new Error("Expected a previewable mock Page");
+    const pageRoute = standaloneRoute("page", page.ordinal);
+    const harness = createHarness(parquetSeed(pageRoute));
+    const calls: unknown[][] = [];
+    const detailSpy = spyOn(inspectorApi, "getParquetPageDetail")
+      .mockImplementation(async (...args) => {
+        calls.push(args);
+        return makeMockParquetPageDetail(0, 1, page.ordinal);
+      });
+    const previewSpy = spyOn(inspectorApi, "previewParquetData")
+      .mockImplementation(async () => ({
+        kind: "unavailable",
+        evidenceOrigin: "browserMock",
+        code: "unavailable",
+        message: "test",
+        warnings: [],
+      }));
+
+    try {
+      await harness.io.ensureRouteData("session-io", pageRoute);
+      await harness.io.loadPreview("session-io", "session-io", {
+        kind: "page",
+        rowGroup: 0,
+        column: 1,
+        page: page.ordinal,
+      }, 0);
+      expect(calls).toHaveLength(0);
+
+      await harness.io.loadParquetPageDetail(
+        "session-io",
+        "session-io",
+        0,
+        1,
+        page.ordinal,
+      );
+      expect(calls).toEqual([["session-io", 0, 1, page.ordinal, undefined]]);
+      expect(harness.state.tabs["session-io"]?.route).toEqual(pageRoute);
+
+      // Re-invoking the retained exact Page re-activates presentation without I/O.
+      const retainedRequestId = harness.state.tabs["session-io"]?.pageDetail?.requestId;
+      await harness.io.loadParquetPageDetail(
+        "session-io",
+        "session-io",
+        0,
+        1,
+        page.ordinal,
+      );
+      expect(calls).toHaveLength(1);
+      expect(harness.state.tabs["session-io"]?.pageDetail).toMatchObject({
+        loading: false,
+        data: { page: page.ordinal },
+      });
+      expect(harness.state.tabs["session-io"]?.pageDetail?.requestId)
+        .not.toBe(retainedRequestId);
+
+      const storedPayloadRoute = standaloneRoute(
+        "page-stored-payload",
+        page.ordinal,
+      );
+      harness.navigate(storedPayloadRoute);
+      await harness.io.ensureRouteData("session-io", storedPayloadRoute);
+      await harness.io.loadParquetPageDetail(
+        "session-io",
+        "session-io",
+        0,
+        1,
+        page.ordinal,
+      );
+      expect(calls).toHaveLength(1);
+    } finally {
+      detailSpy.mockRestore();
+      previewSpy.mockRestore();
+    }
+  });
+
+  test("retries a failed Page Detail request only after another explicit Introspect", async () => {
+    const page = makeMockParquetPages(0, 1).find(
+      (candidate) => candidate.previewAvailable,
+    );
+    if (!page) throw new Error("Expected a previewable mock Page");
+    const pageRoute = standaloneRoute("page", page.ordinal);
+    const harness = createHarness(parquetSeed(pageRoute));
+    let attempt = 0;
+    const detailSpy = spyOn(inspectorApi, "getParquetPageDetail")
+      .mockImplementation(async () => {
+        attempt += 1;
+        if (attempt === 1) throw new Error("fixture decode failed");
+        return makeMockParquetPageDetail(0, 1, page.ordinal);
+      });
+
+    try {
+      await harness.io.ensureRouteData("session-io", pageRoute);
+      expect(attempt).toBe(0);
+
+      await harness.io.loadParquetPageDetail(
+        "session-io",
+        "session-io",
+        0,
+        1,
+        page.ordinal,
+      );
+      expect(attempt).toBe(1);
+      expect(harness.state.tabs["session-io"]?.pageDetail).toMatchObject({
+        loading: false,
+        data: null,
+        error: "fixture decode failed",
+      });
+
+      await harness.io.ensureRouteData("session-io", pageRoute);
+      expect(attempt).toBe(1);
+
+      await harness.io.loadParquetPageDetail(
+        "session-io",
+        "session-io",
+        0,
+        1,
+        page.ordinal,
+      );
+      expect(attempt).toBe(2);
+      expect(harness.state.tabs["session-io"]?.pageDetail).toMatchObject({
+        loading: false,
+        data: { page: page.ordinal },
+        error: null,
+      });
+    } finally {
+      detailSpy.mockRestore();
+    }
+  });
+
+  test("keeps Paimon File Reference identity and rejects an old subject completion", async () => {
+    const entries = makeMockPaimonEntries("mf-0").filter(
+      (entry) => entry.drillIn.status === "available",
+    );
+    if (entries.length < 2) throw new Error("Expected two readable mock data files");
+    const firstReference = readableReference(entries[0]);
+    const secondReference = readableReference(entries[1]);
+    const page = makeMockParquetPages(0, 1).find(
+      (candidate) => candidate.previewAvailable,
+    );
+    if (!page) throw new Error("Expected a previewable mock Page");
+    const firstRoute = paimonPageRoute(
+      entries[0].ordinal,
+      firstReference,
+      page.ordinal,
+    );
+    const harness = createHarness(paimonSeed(firstRoute, firstReference));
+    let resolveFirst: ((value: ReturnType<typeof makeMockParquetPageDetail>) => void)
+      | undefined;
+    const calls: unknown[][] = [];
+    const detailSpy = spyOn(inspectorApi, "getParquetPageDetail")
+      .mockImplementation((...args) => {
+        calls.push(args);
+        return new Promise((resolve) => {
+          resolveFirst = resolve;
+        });
+      });
+
+    try {
+      const pending = harness.io.loadParquetPageDetail(
+        "session-paimon-io",
+        "session-paimon-io",
+        0,
+        1,
+        page.ordinal,
+      );
+      await Promise.resolve();
+      expect(calls).toEqual([[
+        "session-paimon-io",
+        0,
+        1,
+        page.ordinal,
+        firstReference,
+      ]]);
+
+      const secondRoute = paimonPageRoute(
+        entries[1].ordinal,
+        secondReference,
+        page.ordinal,
+      );
+      harness.navigate(secondRoute);
+      resolveFirst?.(makeMockParquetPageDetail(0, 1, page.ordinal));
+      await pending;
+
+      expect(harness.state.tabs["session-paimon-io"]?.pageDetail).toBeNull();
+      expect(addressedFileReference(harness.state.tabs["session-paimon-io"]!.route))
+        .toBe(secondReference);
+    } finally {
+      detailSpy.mockRestore();
+    }
+  });
+});
+
+function createHarness(seed: InspectionSessionSeed) {
+  let state = reduce(createInspectorWorkspaceState(), {
+    type: "session/opened",
+    placement: "current",
+    session: seed,
+  });
+  const workspaceRef = { get current() { return state; } };
+  const dispatch = (action: InspectorWorkspaceAction) => {
+    const next = inspectorWorkspaceReducer(state, action);
+    if (next === state) return false;
+    state = next;
+    return true;
+  };
+  const io = createInspectionSessionIO({ workspaceRef, dispatch });
+  return {
+    io,
+    get state() { return state; },
+    navigate(route: InspectionRoute) {
+      dispatch({ type: "tab/navigate", sourceTabId: seed.overview.sessionId, route });
+    },
+  };
+}
+
+function parquetSeed(route: InspectionRoute): InspectionSessionSeed {
+  return {
+    overview: { ...mockOverview, sessionId: "session-io" },
+    openedAt: "2026-08-12T10:00:00Z",
+    route,
+    metadata: loadedMetadata("session"),
+  };
+}
+
+function paimonSeed(
+  route: InspectionRoute,
+  fileReference: string,
+): InspectionSessionSeed {
+  return {
+    overview: { ...mockPaimonOverview, sessionId: "session-paimon-io" },
+    openedAt: "2026-08-12T10:00:00Z",
+    route,
+    metadata: loadedMetadata(`file:${fileReference}`),
+  };
+}
+
+function loadedMetadata(subjectKey: string): NonNullable<InspectionSessionSeed["metadata"]> {
+  const columns = makeMockColumnChunks(0);
+  const pages = makeMockParquetPages(0, 1);
+  return {
+    parquetSubjectKey: subjectKey,
+    rowGroups: mockRowGroups.slice(0, 1),
+    rowGroupOffset: 0,
+    rowGroupLimit: 100,
+    rowGroupTotal: mockRowGroups.length,
+    columnChunks: {
+      0: { offset: 0, limit: 100, total: columns.length, items: columns },
+    },
+    pages: {
+      "0:1": {
+        rowGroup: 0,
+        column: 1,
+        offset: 0,
+        limit: 100,
+        total: pages.length,
+        items: pages,
+        warnings: [],
+      },
+    },
+    outlinePages: {},
+    manifests: null,
+    manifestEntries: {},
+  };
+}
+
+function standaloneRoute(
+  page: Extract<ParquetFileRoute["page"], "page" | "page-stored-payload">,
+  ordinal: number,
+): InspectionRoute {
+  return {
+    root: "file",
+    file: parquetRoute({ page, rowGroup: 0, column: 1, parquetPage: ordinal }),
+  };
+}
+
+function paimonPageRoute(
+  entry: number,
+  fileReference: string,
+  ordinal: number,
+): InspectionRoute {
+  return {
+    root: "file",
+    file: paimonRoute({
+      page: "data-file",
+      manifest: "mf-0",
+      entry,
+      fileReference,
+      within: {
+        page: "page",
+        rowGroup: 0,
+        column: 1,
+        parquetPage: ordinal,
+      },
+    }),
+  };
+}
+
+function readableReference(entry: ReturnType<typeof makeMockPaimonEntries>[number]) {
+  if (entry.drillIn.status !== "available") throw new Error("Expected readable entry");
+  return entry.drillIn.fileReference;
+}
+
+function reduce(
+  state: InspectorWorkspaceState,
+  ...actions: InspectorWorkspaceAction[]
+) {
+  return actions.reduce(inspectorWorkspaceReducer, state);
+}

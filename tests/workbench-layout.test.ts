@@ -3,11 +3,13 @@ import { describe, expect, test } from "bun:test";
 import {
   WORKBENCH_REGION_SIZE_BOUNDS,
   createWorkbenchLayout,
+  createWelcomeWorkbenchLayout,
   projectWorkbenchLayout,
   transitionWorkbenchLayout,
   workbenchRegionSizeBounds,
   type WorkbenchLayoutOutcome,
   type WorkbenchLayoutState,
+  type WorkbenchLayoutTransition,
 } from "../src/workbenchLayout";
 
 function expectOk(outcome: WorkbenchLayoutOutcome): WorkbenchLayoutState {
@@ -34,7 +36,7 @@ describe("Workbench Layout", () => {
           requestedSize: 360,
         },
         bottomPanel: {
-          views: ["evidence", "queryResults"],
+          views: ["evidence", "preview", "physicalEntries", "runResult"],
           activeViewId: "evidence",
           visible: true,
           requestedSize: 220,
@@ -42,13 +44,343 @@ describe("Workbench Layout", () => {
       },
       collapsedViews: [],
       panelPosition: "bottom",
+      panelAlignment: "justify",
       panelCrossSize: 320,
       panelMaximized: false,
     });
+    expect(projectWorkbenchLayout(
+      createWorkbenchLayout(),
+      { width: 1440, height: 920 },
+    )).toMatchObject({
+      ok: true,
+      projection: { panelCanMaximize: true },
+    });
   });
 
-  test("maximizes the Panel without rewriting its remembered size", () => {
-    const initial = createWorkbenchLayout();
+  test("creates a closed Welcome preset without rewriting Reset placement", () => {
+    const reset = createWorkbenchLayout();
+    const welcome = createWelcomeWorkbenchLayout();
+
+    expect(welcome).toEqual({
+      ...reset,
+      regions: {
+        primarySidebar: { ...reset.regions.primarySidebar, visible: false },
+        secondarySidebar: { ...reset.regions.secondarySidebar, visible: false },
+        bottomPanel: { ...reset.regions.bottomPanel, visible: false },
+      },
+    });
+    expect(reset.regions.primarySidebar.visible).toBe(true);
+    expect(reset.regions.secondarySidebar.visible).toBe(true);
+    expect(reset.regions.bottomPanel.visible).toBe(true);
+    expect(projectWorkbenchLayout(welcome, { width: 1440, height: 920 }))
+      .toMatchObject({
+        ok: true,
+        projection: {
+          editor: { width: 1386, height: 861 },
+          responsiveSuppression: [],
+          regions: {
+            primarySidebar: {
+              requestedVisible: false,
+              visible: false,
+              suppressed: false,
+              requestedSize: 280,
+              effectiveSize: 0,
+            },
+            secondarySidebar: {
+              requestedVisible: false,
+              visible: false,
+              suppressed: false,
+              requestedSize: 360,
+              effectiveSize: 0,
+            },
+            bottomPanel: {
+              requestedVisible: false,
+              visible: false,
+              suppressed: false,
+              requestedSize: 220,
+              effectiveSize: 0,
+            },
+          },
+        },
+      });
+  });
+
+  test("filters contextually unavailable Views without rewriting layout memory", () => {
+    const state = expectOk(transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "panel.align",
+      alignment: "center",
+    }));
+    const fileProjection = projectWorkbenchLayout(
+      state,
+      { width: 1440, height: 920 },
+      ["workspaceExplorer", "activeTabOutline", "evidence", "preview"],
+    );
+    const runProjection = projectWorkbenchLayout(
+      state,
+      { width: 1440, height: 920 },
+      ["workspaceExplorer", "activeTabOutline", "runResult"],
+    );
+    const introspectedPageProjection = projectWorkbenchLayout(
+      state,
+      { width: 1440, height: 920 },
+      [
+        "workspaceExplorer",
+        "activeTabOutline",
+        "evidence",
+        "preview",
+        "physicalEntries",
+      ],
+    );
+
+    expect(fileProjection).toMatchObject({
+      ok: true,
+      projection: {
+        panelAlignment: "center",
+        panelCanMaximize: true,
+        regions: {
+          bottomPanel: {
+            activeViewId: "evidence",
+            views: [
+              { id: "evidence", collapsed: false },
+              { id: "preview", collapsed: false },
+            ],
+          },
+        },
+      },
+    });
+    expect(runProjection).toMatchObject({
+      ok: true,
+      projection: {
+        panelAlignment: "center",
+        panelCanMaximize: true,
+        regions: {
+          bottomPanel: {
+            activeViewId: "runResult",
+            views: [{ id: "runResult", collapsed: false }],
+          },
+        },
+      },
+    });
+    expect(introspectedPageProjection).toMatchObject({
+      ok: true,
+      projection: {
+        regions: {
+          bottomPanel: {
+            views: [
+              { id: "evidence", collapsed: false },
+              { id: "preview", collapsed: false },
+              { id: "physicalEntries", collapsed: false },
+            ],
+          },
+        },
+      },
+    });
+    expect(state.regions.bottomPanel).toEqual({
+      views: ["evidence", "preview", "physicalEntries", "runResult"],
+      activeViewId: "evidence",
+      visible: true,
+      requestedSize: 220,
+    });
+    expect(state.panelAlignment).toBe("center");
+  });
+
+  test("stores and projects every Panel alignment", () => {
+    for (const alignment of ["left", "center", "right", "justify"] as const) {
+      const state = expectOk(transitionWorkbenchLayout(createWorkbenchLayout(), {
+        type: "panel.align",
+        alignment,
+      }));
+      expect(state.panelAlignment).toBe(alignment);
+      expect(projectWorkbenchLayout(state, { width: 1440, height: 920 }))
+        .toMatchObject({
+          ok: true,
+          projection: {
+            panelPosition: "bottom",
+            panelAlignment: alignment,
+            panelCanMaximize: true,
+          },
+        });
+      const maximized = expectOk(transitionWorkbenchLayout(state, {
+        type: "panel.toggleMaximized",
+      }));
+      expect(projectWorkbenchLayout(maximized, { width: 1440, height: 920 }))
+        .toMatchObject({
+          ok: true,
+          projection: {
+            panelAlignment: alignment,
+            panelCanMaximize: true,
+            panelMaximized: true,
+            editor: { width: 0, height: 0 },
+            responsiveSuppression: [],
+            regions: {
+              primarySidebar: {
+                requestedVisible: true,
+                visible: false,
+                suppressed: false,
+                occluded: true,
+                effectiveSize: 0,
+              },
+              secondarySidebar: {
+                requestedVisible: true,
+                visible: false,
+                suppressed: false,
+                occluded: true,
+                effectiveSize: 0,
+              },
+              bottomPanel: {
+                visible: true,
+                suppressed: false,
+                occluded: false,
+                effectiveSize: 861,
+              },
+            },
+          },
+        });
+    }
+  });
+
+  test("aligns a side Panel at bottom atomically and preserves valid maximize capability", () => {
+    const centered = expectOk(transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "panel.align",
+      alignment: "center",
+    }));
+    const right = expectOk(transitionWorkbenchLayout(centered, {
+      type: "panel.move",
+      position: "right",
+    }));
+    expect(right.panelAlignment).toBe("center");
+
+    const widened = expectOk(transitionWorkbenchLayout(right, {
+      type: "region.resize",
+      region: "bottomPanel",
+      requestedSize: 400,
+    }));
+    const maximized = expectOk(transitionWorkbenchLayout(widened, {
+      type: "panel.toggleMaximized",
+    }));
+    const aligned = expectOk(transitionWorkbenchLayout(maximized, {
+      type: "panel.align",
+      alignment: "left",
+    }));
+
+    expect(aligned).toMatchObject({
+      panelPosition: "bottom",
+      panelAlignment: "left",
+      panelCrossSize: 400,
+      panelMaximized: false,
+      regions: { bottomPanel: { requestedSize: 220 } },
+    });
+    expect(transitionWorkbenchLayout(aligned, {
+      type: "panel.toggleMaximized",
+    })).toMatchObject({ ok: true, state: { panelMaximized: true } });
+    const centerAligned = expectOk(transitionWorkbenchLayout(aligned, {
+      type: "panel.align",
+      alignment: "center",
+    }));
+    expect(transitionWorkbenchLayout(centerAligned, {
+      type: "panel.toggleMaximized",
+    })).toMatchObject({ ok: true, state: { panelMaximized: true } });
+    expect(transitionWorkbenchLayout(aligned, { type: "reset" })).toEqual({
+      ok: true,
+      state: createWorkbenchLayout(),
+    });
+  });
+
+  test("rejects an unknown Panel alignment transition", () => {
+    const transition = {
+      type: "panel.align",
+      alignment: "stretch",
+    } as unknown as WorkbenchLayoutTransition;
+
+    expect(transitionWorkbenchLayout(createWorkbenchLayout(), transition))
+      .toEqual({
+        ok: false,
+        error: {
+          code: "invalid-state",
+          message: "Panel alignment stretch is not one of left, center, right, justify.",
+        },
+      });
+  });
+
+  test("restores each context's requested active View through effective projection", () => {
+    const previewActive = expectOk(transitionWorkbenchLayout(
+      createWorkbenchLayout(),
+      { type: "view.reveal", view: "preview" },
+    ));
+    const fileProjection = projectWorkbenchLayout(
+      previewActive,
+      { width: 1440, height: 920 },
+      ["workspaceExplorer", "activeTabOutline", "evidence", "preview"],
+    );
+    const runProjection = projectWorkbenchLayout(
+      previewActive,
+      { width: 1440, height: 920 },
+      ["workspaceExplorer", "activeTabOutline", "runResult"],
+    );
+
+    expect(fileProjection).toMatchObject({
+      ok: true,
+      projection: { regions: { bottomPanel: { activeViewId: "preview" } } },
+    });
+    expect(runProjection).toMatchObject({
+      ok: true,
+      projection: { regions: { bottomPanel: { activeViewId: "runResult" } } },
+    });
+    expect(previewActive.regions.bottomPanel.activeViewId).toBe("preview");
+  });
+
+  test("reveals from Welcome locally while Reset restores every default Region", () => {
+    const welcome = createWelcomeWorkbenchLayout();
+    const revealed = transitionWorkbenchLayout(welcome, {
+      type: "view.reveal",
+      view: "workspaceExplorer",
+    });
+
+    expect(revealed).toMatchObject({
+      ok: true,
+      state: {
+        collapsedViews: [],
+        regions: {
+          primarySidebar: {
+            views: ["workspaceExplorer"],
+            activeViewId: "workspaceExplorer",
+            visible: true,
+            requestedSize: 280,
+          },
+          secondarySidebar: { visible: false },
+          bottomPanel: { visible: false },
+        },
+      },
+    });
+    expect(transitionWorkbenchLayout(welcome, { type: "reset" })).toEqual({
+      ok: true,
+      state: createWorkbenchLayout(),
+    });
+  });
+
+  test("maximizes the default justified bottom Panel", () => {
+    const maximized = expectOk(transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "panel.toggleMaximized",
+    }));
+
+    expect(projectWorkbenchLayout(maximized, { width: 1440, height: 920 }))
+      .toMatchObject({
+        ok: true,
+        projection: {
+          panelAlignment: "justify",
+          panelCanMaximize: true,
+          panelMaximized: true,
+          editor: { height: 0 },
+          regions: { bottomPanel: { effectiveSize: 861, visible: true } },
+        },
+      });
+  });
+
+  test("maximizes a center-aligned Panel without rewriting its remembered size", () => {
+    const initial = expectOk(transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "panel.align",
+      alignment: "center",
+    }));
     const maximized = expectOk(transitionWorkbenchLayout(initial, {
       type: "panel.toggleMaximized",
     }));
@@ -60,6 +392,7 @@ describe("Workbench Layout", () => {
       .toMatchObject({
         ok: true,
         projection: {
+          panelCanMaximize: true,
           panelMaximized: true,
           editor: { height: 0 },
           regions: { bottomPanel: { effectiveSize: 861, visible: true } },
@@ -83,9 +416,22 @@ describe("Workbench Layout", () => {
         ok: true,
         projection: {
           panelPosition: "right",
+          panelCanMaximize: true,
           panelMaximized: true,
           editor: { width: 0 },
-          regions: { bottomPanel: { visible: true } },
+          regions: {
+            primarySidebar: {
+              visible: true,
+              occluded: false,
+              effectiveSize: 280,
+            },
+            secondarySidebar: {
+              visible: true,
+              occluded: false,
+              effectiveSize: 360,
+            },
+            bottomPanel: { visible: true, occluded: false },
+          },
         },
       });
     const closed = expectOk(transitionWorkbenchLayout(maximized, {
@@ -96,6 +442,34 @@ describe("Workbench Layout", () => {
       panelMaximized: false,
       regions: { bottomPanel: { visible: false, requestedSize: 320 } },
     });
+  });
+
+  test("restores a maximized non-center side Panel before moving it to bottom", () => {
+    const right = expectOk(transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "panel.move",
+      position: "right",
+    }));
+    const maximized = expectOk(transitionWorkbenchLayout(right, {
+      type: "panel.toggleMaximized",
+    }));
+    const bottom = expectOk(transitionWorkbenchLayout(maximized, {
+      type: "panel.move",
+      position: "bottom",
+    }));
+
+    expect(bottom).toMatchObject({
+      panelPosition: "bottom",
+      panelAlignment: "justify",
+      panelMaximized: false,
+    });
+    expect(projectWorkbenchLayout(bottom, { width: 1440, height: 920 }))
+      .toMatchObject({
+        ok: true,
+        projection: {
+          panelCanMaximize: true,
+          panelMaximized: false,
+        },
+      });
   });
 
   test("collapses, toggles, and reveals a View through one transition seam", () => {
@@ -193,8 +567,8 @@ describe("Workbench Layout", () => {
             visible: true,
           },
           bottomPanel: {
-            views: ["queryResults"],
-            activeViewId: "queryResults",
+            views: ["preview", "physicalEntries", "runResult"],
+            activeViewId: "preview",
             visible: true,
           },
         },
@@ -231,7 +605,7 @@ describe("Workbench Layout", () => {
       state: {
         regions: {
           bottomPanel: {
-            views: ["evidence", "queryResults", "activeTabOutline"],
+            views: ["evidence", "preview", "physicalEntries", "runResult", "activeTabOutline"],
             activeViewId: "activeTabOutline",
           },
           secondarySidebar: {
@@ -273,8 +647,8 @@ describe("Workbench Layout", () => {
         collapsedViews: ["workspaceExplorer"],
         regions: {
           bottomPanel: {
-            views: ["evidence", "queryResults", "workspaceExplorer"],
-            activeViewId: "queryResults",
+            views: ["evidence", "preview", "physicalEntries", "runResult", "workspaceExplorer"],
+            activeViewId: "runResult",
             visible: true,
           },
         },
@@ -304,7 +678,7 @@ describe("Workbench Layout", () => {
     expect(WORKBENCH_REGION_SIZE_BOUNDS).toEqual({
       primarySidebar: { minimum: 180, maximum: 420 },
       secondarySidebar: { minimum: 200, maximum: 420 },
-      bottomPanel: { minimum: 120, maximum: 410 },
+      bottomPanel: { minimum: 120, maximum: Number.POSITIVE_INFINITY },
     });
     const resized = transitionWorkbenchLayout(createWorkbenchLayout(), {
       type: "region.resize",
@@ -325,10 +699,10 @@ describe("Workbench Layout", () => {
       ok: false,
       error: {
         code: "invalid-size",
-        message: "Requested bottomPanel size 99px is outside 120..410px.",
+        message: "Requested bottomPanel size 99px is outside 120..Infinitypx.",
         region: "bottomPanel",
         minimum: 120,
-        maximum: 410,
+        maximum: Number.POSITIVE_INFINITY,
         received: 99,
       },
     });
@@ -338,6 +712,40 @@ describe("Workbench Layout", () => {
       ok: true,
       state: createWorkbenchLayout(),
     });
+  });
+
+  test("drags an unbounded bottom Panel to the viewport restore strip", () => {
+    const resized = expectOk(transitionWorkbenchLayout(createWorkbenchLayout(), {
+      type: "region.resize",
+      region: "bottomPanel",
+      requestedSize: 10_000,
+    }));
+
+    expect(resized.regions.bottomPanel.requestedSize).toBe(10_000);
+    for (const viewport of [
+      { height: 419, effectiveSize: 319 },
+      { height: 544, effectiveSize: 444 },
+      { height: 545, effectiveSize: 445 },
+      { height: 920, effectiveSize: 820 },
+      { height: 1079, effectiveSize: 979 },
+    ]) {
+      expect(projectWorkbenchLayout(resized, {
+        width: 1440,
+        height: viewport.height,
+      })).toMatchObject({
+          ok: true,
+          projection: {
+            editor: { height: 35 },
+            regions: {
+              bottomPanel: {
+                requestedSize: 10_000,
+                effectiveSize: viewport.effectiveSize,
+                visible: true,
+              },
+            },
+          },
+        });
+    }
   });
 
   test("swaps the remembered Panel size only when the dock orientation changes", () => {
@@ -459,18 +867,30 @@ describe("Workbench Layout", () => {
       toRegion: "secondarySidebar",
     });
     if (!firstMove.ok) throw new Error("expected move to succeed");
-    const moved = transitionWorkbenchLayout(firstMove.state, {
+    const secondMove = transitionWorkbenchLayout(firstMove.state, {
       type: "view.move",
-      view: "queryResults",
+      view: "preview",
       toRegion: "secondarySidebar",
     });
-    if (!moved.ok) throw new Error("expected second move to succeed");
-    expect(moved.state.regions.bottomPanel).toMatchObject({
+    if (!secondMove.ok) throw new Error("expected second move to succeed");
+    const moved = transitionWorkbenchLayout(secondMove.state, {
+      type: "view.move",
+      view: "physicalEntries",
+      toRegion: "secondarySidebar",
+    });
+    if (!moved.ok) throw new Error("expected third move to succeed");
+    const finalMove = transitionWorkbenchLayout(moved.state, {
+      type: "view.move",
+      view: "runResult",
+      toRegion: "secondarySidebar",
+    });
+    if (!finalMove.ok) throw new Error("expected fourth move to succeed");
+    expect(finalMove.state.regions.bottomPanel).toMatchObject({
       views: [],
       activeViewId: null,
       visible: true,
     });
-    expect(projectWorkbenchLayout(moved.state, {
+    expect(projectWorkbenchLayout(finalMove.state, {
       width: 1440,
       height: 920,
     })).toMatchObject({
@@ -489,7 +909,7 @@ describe("Workbench Layout", () => {
       },
     });
 
-    const hidden = transitionWorkbenchLayout(moved.state, {
+    const hidden = transitionWorkbenchLayout(finalMove.state, {
       type: "region.toggle",
       region: "bottomPanel",
     });
@@ -526,6 +946,7 @@ describe("Workbench Layout", () => {
             requestedVisible: true,
             visible: true,
             suppressed: false,
+            occluded: false,
             requestedSize: 280,
             effectiveSize: 280,
           },
@@ -533,6 +954,7 @@ describe("Workbench Layout", () => {
             requestedVisible: true,
             visible: true,
             suppressed: false,
+            occluded: false,
             requestedSize: 360,
             effectiveSize: 360,
           },
@@ -540,6 +962,7 @@ describe("Workbench Layout", () => {
             requestedVisible: true,
             visible: true,
             suppressed: false,
+            occluded: false,
             requestedSize: 220,
             effectiveSize: 220,
           },
@@ -573,8 +996,8 @@ describe("Workbench Layout", () => {
     expect(narrow).toMatchObject({
       ok: true,
       projection: {
-        editor: { width: 560, height: 441 },
-        responsiveSuppression: ["secondarySidebar", "bottomPanel"],
+        editor: { width: 560, height: 215 },
+        responsiveSuppression: ["secondarySidebar"],
         regions: {
           primarySidebar: { effectiveSize: 280, visible: true },
           secondarySidebar: {
@@ -585,9 +1008,9 @@ describe("Workbench Layout", () => {
           },
           bottomPanel: {
             requestedVisible: true,
-            effectiveSize: 0,
-            visible: false,
-            suppressed: true,
+            effectiveSize: 220,
+            visible: true,
+            suppressed: false,
           },
         },
       },
@@ -602,12 +1025,14 @@ describe("Workbench Layout", () => {
     })).toMatchObject({
       ok: true,
       projection: {
-        editor: { width: 520, height: 360 },
+        editor: { width: 520, height: 134 },
         responsiveSuppression: [
           "secondarySidebar",
           "primarySidebar",
-          "bottomPanel",
         ],
+        regions: {
+          bottomPanel: { effectiveSize: 220, visible: true, suppressed: false },
+        },
       },
     });
   });
@@ -688,6 +1113,10 @@ describe("Workbench Layout", () => {
         },
       },
       { ...base, collapsedViews: ["evidence", "evidence"] },
+      {
+        ...base,
+        panelAlignment: "stretch",
+      } as unknown as WorkbenchLayoutState,
       {
         ...base,
         collapsedViews: ["notAWorkbenchView"],

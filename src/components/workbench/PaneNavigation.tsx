@@ -49,7 +49,6 @@ export const PaneNavigation = memo(function PaneNavigation({
   const {
     pane,
     paneIndex,
-    opening,
     runningSessionId,
     otherPaneId,
   } = useWorkbenchPane();
@@ -77,7 +76,7 @@ export const PaneNavigation = memo(function PaneNavigation({
               tabs={pane.tabs}
               index={index}
               active={tab.tabId === pane.activeTabId}
-              closeDisabled={opening || tab.closing || tab.sessionId === runningSessionId}
+              closeDisabled={tab.closing || tab.sessionId === runningSessionId}
               paneId={pane.id}
               onActivate={() => workspaceActions.activateTab(pane.id, tab.tabId)}
               onMove={(targetIndex) => (
@@ -136,7 +135,7 @@ export const PaneNavigation = memo(function PaneNavigation({
                 {session.tab.kind === "file" && (
                   <DropdownMenuItem
                     className="pane-tab-overflow__item is-action"
-                    disabled={opening || runningSessionId !== null}
+                    disabled={runningSessionId !== null}
                     onSelect={() => void workspaceActions.openLatestRevision(
                       session.tab.tabId,
                       "other-column",
@@ -153,7 +152,7 @@ export const PaneNavigation = memo(function PaneNavigation({
               <>
                 <button
                   type="button"
-                  disabled={opening || runningSessionId !== null}
+                  disabled={runningSessionId !== null}
                   aria-label={t("workspace.openLatest")}
                   title={t("workspace.openLatestCurrentHelp")}
                   onClick={() => void workspaceActions.openLatestRevision(
@@ -372,6 +371,7 @@ interface BreadcrumbItem {
     | "row-group"
     | "column-chunk"
     | "page"
+    | "introspect"
     | "query"
     | "run";
   route?: InspectionRoute;
@@ -396,7 +396,12 @@ function Breadcrumbs({
               <span className="structural-breadcrumbs__item-icon">
                 <WorkbenchIcon name={breadcrumbIcon(item.tone, session)} />
               </span>
-              <span className="structural-breadcrumbs__item-label">{item.label}</span>
+              <span
+                className="structural-breadcrumbs__item-label"
+                title={item.label}
+              >
+                {item.label}
+              </span>
             </>
           );
           return (
@@ -462,6 +467,8 @@ function breadcrumbIcon(
       return "columnChunk";
     case "page":
       return "page";
+    case "introspect":
+      return "introspect";
     case "query":
       return "query";
     case "run":
@@ -587,6 +594,7 @@ function parquetLevelBreadcrumbItems(
     && file.page !== "row-group"
     && file.page !== "column-chunk"
     && file.page !== "page"
+    && file.page !== "page-stored-payload"
   ) {
     return [];
   }
@@ -639,7 +647,25 @@ function parquetLevelBreadcrumbItems(
           kind: parquetPageKindLabel(parquetPage.kind, t),
         })
       : t("workspace.outlinePage", { ordinal: file.parquetPage }),
+    route: file.page === "page-stored-payload"
+      ? {
+          root: "file",
+          file: buildRoute({
+            page: "page",
+            rowGroup: file.rowGroup,
+            column: file.column,
+            parquetPage: file.parquetPage,
+          }),
+        }
+      : undefined,
   });
+  if (file.page === "page-stored-payload") {
+    items.push({
+      key: "stored-payload",
+      label: t("pages.byteViewerStoredLayer"),
+      tone: "page",
+    });
+  }
   return items;
 }
 

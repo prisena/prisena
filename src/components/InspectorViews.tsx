@@ -27,18 +27,15 @@ import type {
 import { EvidenceCellValue } from "./EvidenceCellValue";
 import { Panel } from "./Panel";
 import { Pager } from "./Pager";
-import {
-  DropdownMenu,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-} from "./overlays/DropdownMenu";
 import { compressionRatio } from "./parquet/parquetModel";
 import { PlanPane } from "./plan/PlanPane";
 import { PrisenaMark } from "./PrisenaMark";
 import { DefinitionRows } from "./primitives/DefinitionRows";
 import { DrillLink } from "./primitives/DrillLink";
 import { FolderGlyph } from "./primitives/FolderGlyph";
-import { PlayGlyph } from "./primitives/PlayGlyph";
+import { OverviewDetailCard } from "./primitives/OverviewDetailCard";
+import { OverviewMetricStrip } from "./primitives/OverviewMetrics";
+import { DataActionButton } from "./primitives/DataActionButton";
 import { Spinner } from "./primitives/Spinner";
 import { WorkbenchIcon } from "./primitives/WorkbenchIcon";
 import { Tag } from "./primitives/Tag";
@@ -102,90 +99,6 @@ export function AppChrome({
   );
 }
 
-/**
- * Reusable direct source-picker menu for surfaces that need a dedicated
- * trigger. The production Shell now exposes these actions through its bounded
- * Command Center; this component retains its existing menu semantics for
- * isolated views and visual fixtures.
- */
-export function OpenSourceMenu({
-  busy,
-  disabled = busy,
-  iconOnly = false,
-  onOpen,
-  onOpenPaimonTable,
-}: {
-  busy: boolean;
-  disabled?: boolean;
-  iconOnly?: boolean;
-  onOpen(): void;
-  onOpenPaimonTable(): void;
-}) {
-  const { t } = useI18n();
-  return (
-    <div className={`open-source-menu ${disabled ? "is-disabled" : ""}`}>
-          <DropdownMenu
-            label={t("app.openSourceMenu")}
-            contentClassName="open-source-popover"
-            trigger={(
-              <button
-                type="button"
-                className="toolbar-button"
-                aria-label={t("app.openSourceMenu")}
-                disabled={disabled}
-              >
-                {busy ? <Spinner /> : <FolderGlyph />}
-                {!iconOnly && t("app.openSource")}
-                {!iconOnly && <MenuChevronGlyph />}
-              </button>
-            )}
-          >
-            <DropdownMenuLabel className="open-source-popover__heading">
-              <strong>{t("app.openLocalFile")}</strong>
-              <span>{t("app.openLocalFileHint")}</span>
-            </DropdownMenuLabel>
-            <DropdownMenuItem
-              disabled={disabled}
-              onSelect={onOpen}
-            >
-              <span className="open-source-popover__format-icon" aria-hidden="true"><WorkbenchIcon name="parquet" /></span>
-              <span className="open-source-popover__copy">
-                <strong>{t("app.parquetFile")}</strong>
-                <small>{t("app.parquetExtensions")}</small>
-              </span>
-              <span className="open-source-popover__state is-available">
-                {t("app.availableNow")}
-              </span>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={disabled}
-              onSelect={onOpenPaimonTable}
-            >
-              <span className="open-source-popover__format-icon" aria-hidden="true"><WorkbenchIcon name="paimon" /></span>
-              <span className="open-source-popover__copy">
-                <strong>{t("app.paimonTable")}</strong>
-                <small>{t("app.paimonDirectory")}</small>
-              </span>
-              <span className="open-source-popover__state is-available">
-                {t("app.availableNow")}
-              </span>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              className="open-source-popover__future"
-              disabled
-            >
-              <span className="open-source-popover__format-icon is-future" aria-hidden="true">＋</span>
-              <span className="open-source-popover__copy">
-                <strong>{t("app.otherFormats")}</strong>
-                <small>{t("app.futureAdapters")}</small>
-              </span>
-              <span className="open-source-popover__state">{t("app.planned")}</span>
-            </DropdownMenuItem>
-          </DropdownMenu>
-    </div>
-  );
-}
-
 export function SourceHero({
   overview,
   onOpen,
@@ -230,19 +143,69 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
   const compression = compressionRatio(
     overview.uncompressedBytes,
     overview.compressedBytes,
-  ) ?? 0;
+  );
+  const compressionValue = formats.ratio(
+    overview.uncompressedBytes,
+    overview.compressedBytes,
+  );
+  const compressionDetail = t("overview.compressedDetail", {
+    ratio: compressionValue,
+  });
   return (
     <div className="overview-panel">
       <SourceHero overview={overview} onOpen={() => undefined} busy={false} />
-      <div className="kpi-strip">
-        <Kpi label={t("overview.rows")} value={formats.compact(overview.rowCount)} detail={formats.number(overview.rowCount)} />
-        <Kpi label={t("overview.rowGroups")} value={formats.number(overview.rowGroupCount)} detail={t("overview.footerMetadata")} />
-        <Kpi label={t("overview.leafColumns")} value={formats.number(overview.leafColumnCount)} detail={t("overview.physicalLeaves")} />
-        <Kpi label={t("overview.fileSize")} value={formats.bytes(overview.fileSize)} detail={t("overview.compressedDetail", { ratio: formats.decimal(compression, 2) })} />
-      </div>
+      <OverviewMetricStrip
+        metrics={[
+          {
+            id: "rows",
+            icon: "results",
+            tone: "data",
+            label: t("overview.rows"),
+            value: formats.compact(overview.rowCount),
+            detail: formats.number(overview.rowCount),
+          },
+          {
+            id: "row-groups",
+            icon: "rowGroup",
+            tone: "row-group",
+            label: t("overview.rowGroups"),
+            value: formats.number(overview.rowGroupCount),
+            detail: t("overview.footerMetadata"),
+          },
+          {
+            id: "leaf-columns",
+            icon: "schema",
+            tone: "schema",
+            label: t("overview.leafColumns"),
+            value: formats.number(overview.leafColumnCount),
+            detail: t("overview.physicalLeaves"),
+          },
+          {
+            id: "file-size",
+            icon: "parquet",
+            tone: "file",
+            label: t("overview.fileSize"),
+            value: formats.bytes(overview.fileSize),
+            detail: compressionDetail,
+            detailContent: (
+              <span className="overview-metric__compression-detail">
+                <span>{t("overview.compressionRatio")}</span>
+                <CompressionRatioIndicator
+                  ratio={compression}
+                  value={compressionValue}
+                />
+              </span>
+            ),
+          },
+        ]}
+      />
       <div className="overview-details">
-        <section>
-          <SectionTitle title={t("overview.format")} subtitle={t("overview.observedFromFooter")} />
+        <OverviewDetailCard
+          icon="parquet"
+          tone="file"
+          title={t("overview.format")}
+          subtitle={t("overview.observedFromFooter")}
+        >
           <DefinitionRows
             rows={[
               [t("overview.parquetVersion"), overview.parquetVersion],
@@ -251,9 +214,13 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
               [t("overview.observed"), overview.modifiedAt],
             ]}
           />
-        </section>
-        <section>
-          <SectionTitle title={t("overview.encodingIndexes")} subtitle={t("overview.availabilityNotLoadState")} />
+        </OverviewDetailCard>
+        <OverviewDetailCard
+          icon="columnChunk"
+          tone="column"
+          title={t("overview.encodingIndexes")}
+          subtitle={t("overview.availabilityNotLoadState")}
+        >
           <DefinitionRows
             rows={[
               [
@@ -267,9 +234,13 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
               [t("overview.bloomFilter"), overview.hasBloomFilter ? t("overview.present") : t("overview.notPresent")],
             ]}
           />
-        </section>
-        <section>
-          <SectionTitle title={t("overview.storage")} subtitle={t("overview.distinctByteSemantics")} />
+        </OverviewDetailCard>
+        <OverviewDetailCard
+          icon="dataFile"
+          tone="data"
+          title={t("overview.storage")}
+          subtitle={t("overview.distinctByteSemantics")}
+        >
           <DefinitionRows
             rows={[
               [t("overview.compressed"), formats.bytes(overview.compressedBytes)],
@@ -277,17 +248,14 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
               [
                 t("overview.compressionRatio"),
                 <CompressionRatioIndicator
-                  ratio={compressionRatio(
-                    overview.uncompressedBytes,
-                    overview.compressedBytes,
-                  )}
+                  ratio={compression}
                   value={formats.ratio(overview.uncompressedBytes, overview.compressedBytes)}
                 />,
               ],
               [t("overview.revisionBinding"), t("overview.verified")],
             ]}
           />
-        </section>
+        </OverviewDetailCard>
       </div>
       {overview.warnings.length > 0 && (
         <div className="notice-row">
@@ -494,8 +462,6 @@ export function RowGroupTable({
         columns={columns}
         rows={data.rowGroups}
         rowKey={(row) => row.ordinal}
-        selectedKey={ui.selectedRowGroup}
-        onSelect={(row) => void actions.selectRowGroup(row.ordinal)}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
         height={height}
@@ -611,7 +577,11 @@ function ColumnChunkCards({
             </button>
           </header>
           <div className="column-chunk-card__type">
-            <StorageTypePair physical={chunk.physicalType} logical={chunk.logicalType} />
+            <StorageTypePair
+              physical={chunk.physicalType}
+              logical={chunk.logicalType}
+              scrollable
+            />
           </div>
           <dl>
             <div><dt>{t("columns.values")}</dt><dd>{formats.number(chunk.values)}</dd></div>
@@ -652,7 +622,8 @@ export function QueryEditor({
   sessionId,
   query,
   sql,
-  busy,
+  running,
+  disabled = false,
   sourceName,
   completionFields,
   onSqlChange,
@@ -665,7 +636,10 @@ export function QueryEditor({
   sessionId: string;
   query: QueryResult | null;
   sql: string;
-  busy: boolean;
+  /** True only while this editor's SQL is executing. */
+  running: boolean;
+  /** Disabled by work outside this editor, without claiming this query runs. */
+  disabled?: boolean;
   sourceName?: string;
   /** Column paths this target's query surface exposes, for completion. */
   completionFields: readonly string[];
@@ -690,14 +664,13 @@ export function QueryEditor({
       className="query-editor-panel"
       presentation="editorSection"
       actions={
-        <button
-          className="run-button"
-          disabled={busy || !sql.trim() || Boolean(unavailableReason)}
+        <DataActionButton
+          kind="run"
+          busy={running}
+          disabled={disabled || !sql.trim() || Boolean(unavailableReason)}
           title={unavailableReason ?? undefined}
-          onClick={() => void onRun(sql)}
-        >
-          {busy ? <Spinner /> : <PlayGlyph />} {busy ? t("query.running") : t("query.runObserve")}
-        </button>
+          onInvoke={() => void onRun(sql)}
+        />
       }
     >
       <div
@@ -738,7 +711,7 @@ export function QueryEditor({
           <span className="status-light is-complete" />
           <strong>{query.runId}</strong>
           <span>{formats.duration(query.durationMs)}</span>
-          <span>{t("query.previewRowsReported", {
+          <span>{t("query.resultRowsRetained", {
             captured: formats.number(query.rows.length),
             total: formats.number(query.totalRows),
           })}</span>
@@ -754,7 +727,7 @@ export function QueryEditor({
 
 export function ResultTable({
   query,
-  height = TABLE_HEIGHT.queryResults,
+  height = TABLE_HEIGHT.runResult,
 }: {
   query: QueryResult | null;
   height?: ViewportHeight;
@@ -778,7 +751,7 @@ export function ResultTable({
 /** The bounded data grid without route-level Panel chrome. */
 export function ResultGrid({
   query,
-  height = TABLE_HEIGHT.queryResults,
+  height = TABLE_HEIGHT.runResult,
   scrollTop,
   onScrollTopChange,
 }: {
@@ -890,7 +863,8 @@ export function SectionView({
         sessionId={overview.sessionId}
         query={data.query}
         sql={ui.queryDraft}
-        busy={ui.busy === "query"}
+        running={ui.busy === "query"}
+        disabled={ui.busy !== null && ui.busy !== "query"}
         sourceName={data.overview?.sourceName}
         completionFields={sqlCompletionFields(overview.schema)}
         onSqlChange={actions.updateQueryDraft}
@@ -910,10 +884,6 @@ export function SectionTitle({ title, subtitle }: { title: string; subtitle?: st
   return <div className="section-title"><h3>{title}</h3>{subtitle && <span>{subtitle}</span>}</div>;
 }
 
-function Kpi({ label, value, detail }: { label: string; value: string; detail: string }) {
-  return <div className="kpi"><span>{label}</span><strong>{value}</strong><small title={detail}>{detail}</small></div>;
-}
-
 function Coverage({ value }: { value: number }) {
   return <div className="coverage"><div><i style={{ width: `${Math.round(value * 100)}%` }} /></div><span>{Math.round(value * 100)}%</span></div>;
 }
@@ -930,10 +900,6 @@ function Availability({ value }: { value: ColumnChunk["columnIndex"] }) {
 
 function UnavailablePanel({ title, message }: { title: string; message: string }) {
   return <Panel title={title}><div className="unavailable-panel"><span>∅</span><p>{message}</p></div></Panel>;
-}
-
-function MenuChevronGlyph() {
-  return <svg className="menu-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3 3.5-3" /></svg>;
 }
 
 function FileGlyph() {
