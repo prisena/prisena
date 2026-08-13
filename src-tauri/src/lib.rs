@@ -18,8 +18,86 @@ use prisena_core::workspace_root::{
     WorkspaceEntryPage,
 };
 use prisena_core::{CommandResult, FileOverview, OpenFileResponse, QueryResult, Workbench};
-use tauri::{AppHandle, State};
+use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
+use tauri::{AppHandle, Emitter, Runtime, State};
 use tauri_plugin_dialog::DialogExt;
+
+const OPEN_FILE_MENU_ID: &str = "prisena.file.open";
+const OPEN_FOLDER_MENU_ID: &str = "prisena.file.open-folder";
+const OPEN_FILE_EVENT: &str = "prisena://native-menu/open-file";
+const OPEN_FOLDER_EVENT: &str = "prisena://native-menu/open-folder";
+
+struct NativeFileMenuItem {
+    id: &'static str,
+    label: &'static str,
+    accelerator: &'static str,
+    event: &'static str,
+}
+
+const NATIVE_FILE_MENU_ITEMS: [NativeFileMenuItem; 2] = [
+    NativeFileMenuItem {
+        id: OPEN_FILE_MENU_ID,
+        label: "Open File…",
+        accelerator: "CmdOrCtrl+O",
+        event: OPEN_FILE_EVENT,
+    },
+    NativeFileMenuItem {
+        id: OPEN_FOLDER_MENU_ID,
+        label: "Open Folder…",
+        accelerator: "CmdOrCtrl+Shift+O",
+        event: OPEN_FOLDER_EVENT,
+    },
+];
+
+fn native_file_menu_event(menu_id: &str) -> Option<&'static str> {
+    NATIVE_FILE_MENU_ITEMS
+        .iter()
+        .find(|item| item.id == menu_id)
+        .map(|item| item.event)
+}
+
+/// Extend Tauri's native desktop menu without replacing its App, Edit, View,
+/// Window, or Help behavior. These items emit picker intent back to the
+/// WebView; the existing Workspace actions remain the lifecycle owners.
+fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let menu = Menu::default(app)?;
+    let mut file_menu = None;
+    for item in menu.items()? {
+        if let MenuItemKind::Submenu(submenu) = item
+            && submenu.text()? == "File"
+        {
+            file_menu = Some(submenu);
+            break;
+        }
+    }
+    let file_menu = match file_menu {
+        Some(file_menu) => file_menu,
+        None => {
+            let file_menu = Submenu::new(app, "File", true)?;
+            menu.insert(&file_menu, usize::from(cfg!(target_os = "macos")))?;
+            file_menu
+        }
+    };
+    let open_file_spec = &NATIVE_FILE_MENU_ITEMS[0];
+    let open_file = MenuItem::with_id(
+        app,
+        open_file_spec.id,
+        open_file_spec.label,
+        true,
+        Some(open_file_spec.accelerator),
+    )?;
+    let open_folder_spec = &NATIVE_FILE_MENU_ITEMS[1];
+    let open_folder = MenuItem::with_id(
+        app,
+        open_folder_spec.id,
+        open_folder_spec.label,
+        true,
+        Some(open_folder_spec.accelerator),
+    )?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    file_menu.prepend_items(&[&open_file, &open_folder, &separator])?;
+    Ok(menu)
+}
 
 /// Run a native picker off the UI thread and normalize its result to a path.
 ///
@@ -321,6 +399,12 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Workbench::default())
+        .menu(application_menu)
+        .on_menu_event(|app, event| {
+            if let Some(event_name) = native_file_menu_event(event.id().as_ref()) {
+                let _ = app.emit(event_name, ());
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             pick_local_workspace_root,
             list_workspace_entries,
@@ -359,6 +443,25 @@ mod tests {
     use tauri::{WebviewUrl, WebviewWindowBuilder};
 
     static TEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    fn native_file_menu_contract_uses_fixed_picker_events() {
+        assert_eq!(OPEN_FILE_MENU_ID, "prisena.file.open");
+        assert_eq!(OPEN_FOLDER_MENU_ID, "prisena.file.open-folder");
+        assert_eq!(
+            native_file_menu_event(OPEN_FILE_MENU_ID),
+            Some(OPEN_FILE_EVENT)
+        );
+        assert_eq!(
+            native_file_menu_event(OPEN_FOLDER_MENU_ID),
+            Some(OPEN_FOLDER_EVENT)
+        );
+        assert_eq!(native_file_menu_event("close"), None);
+        assert_eq!(NATIVE_FILE_MENU_ITEMS[0].label, "Open File…");
+        assert_eq!(NATIVE_FILE_MENU_ITEMS[0].accelerator, "CmdOrCtrl+O");
+        assert_eq!(NATIVE_FILE_MENU_ITEMS[1].label, "Open Folder…");
+        assert_eq!(NATIVE_FILE_MENU_ITEMS[1].accelerator, "CmdOrCtrl+Shift+O");
+    }
 
     fn workspace_fixture(relative: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))

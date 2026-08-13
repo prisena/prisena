@@ -128,10 +128,14 @@ rotates maximize/restore glyphs for left, right, and top positions
 [Upstream CSS](https://github.com/microsoft/vscode/blob/1.132.0/src/vs/workbench/browser/parts/panel/media/panelpart.css)
 
 **Prisena mapping:** put `More | Maximize/Restore | Close` in the same Dock
-header as the two tabs. Maximize should preserve the requested horizontal or
-vertical Panel size, temporarily give the Tool region the Editor's available
-area, and restore the saved size. Close should dispatch the existing region
-visibility intent; it must not remove Evidence/Results or their evidence.
+header as the two tabs and preserve the requested normal Panel size through
+Maximize/Restore. [ADR-0046](../decisions/0046-let-the-bottom-panel-use-the-viewport.md)
+deliberately does not adopt the upstream Center-only gate: a bottom-positioned
+Panel may maximize from Left, Center, Right, or Justify and temporarily replaces
+the complete Workbench content surface while preserving requested peer-region
+state. Close still dispatches the existing region-visibility intent; it must
+not remove Evidence/Results or their evidence. The Center-only statement above
+remains the pinned Code-OSS fact, not a description of Prisena's local rule.
 
 ## 2. Editor action ownership prevents duplicates
 

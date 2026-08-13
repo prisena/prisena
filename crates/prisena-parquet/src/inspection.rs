@@ -238,6 +238,8 @@ struct PageDecodedEntry {
     repetition_level: Option<i16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     definition_level: Option<i16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    physical_value_ordinal: Option<u64>,
     physical_value_present: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     decoded_physical_value: Option<String>,
@@ -1145,6 +1147,14 @@ where
         let physical_value_present = definition_level
             .map(|level| level == max_definition_level)
             .unwrap_or(true);
+        let physical_value_ordinal = if physical_value_present {
+            Some(
+                u64::try_from(value_cursor)
+                    .map_err(|_| "Page Detail physical value ordinal is too large".to_string())?,
+            )
+        } else {
+            None
+        };
         let (decoded_physical_value, display_truncated) = if physical_value_present {
             let value = values.get(value_cursor).ok_or_else(|| {
                 "Parquet Page definition levels refer to more physical values than were decoded"
@@ -1163,6 +1173,7 @@ where
                     .map_err(|_| "Page Detail position is too large".to_string())?,
                 repetition_level,
                 definition_level,
+                physical_value_ordinal,
                 physical_value_present,
                 decoded_physical_value,
                 display_truncated,

@@ -15,8 +15,38 @@
   2026-08-11. ADR-0041's Page Detail and scope-specific Preview columns pass
   423 frontend tests, 71 locked Rust workspace tests, the production build,
   rustfmt, Clippy, and a focused light/dark Browser Mock gate. Native acceptance
-  remains pending for both deltas.
-- **Last updated:** 2026-08-11
+  remains pending for both deltas. ADR-0043's historical sixth Physical entries View,
+  activation-gated Page Detail load, shared metadata-rail preference, and
+  bounded binary sample viewer are implemented; 435 frontend tests with 2,457
+  assertions, 71 locked Rust workspace tests, the production build, rustfmt,
+  workspace all-target Clippy with warnings denied, and focused Browser Mock
+  checks passed on 2026-08-12. Its complete required-size light/dark
+  four-Panel-Alignment matrix and native acceptance remained pending when
+  ADR-0044 superseded that Tool placement.
+  ADR-0044's five-Tool and typed
+  `Page > Introspect > Stored payload` migration is implemented; 438 frontend
+  tests across 44 files with 2,472 `expect()` calls, 71 locked Rust workspace
+  tests, the production build, rustfmt, and workspace all-target Clippy with warnings denied pass.
+  A focused 1280×720 DPR-1 Browser Mock smoke passes; the complete required-size
+  light/dark four-Panel-Alignment matrix and native gates remain pending.
+  ADR-0045 supersedes that placement: Page Detail now expands inline on the
+  ordinary Page Route after explicit Introspect, decoded positions appear in a
+  contextual Physical entries Tool after Preview, and Stored payload is the
+  Page's direct child. Its 455 frontend tests across 47 files with 2,608
+  `expect()` calls, 71 locked Rust workspace tests, production frontend build,
+  rustfmt check, and workspace all-target Clippy with warnings denied pass. A
+  focused 1280×720 Browser Mock also passes
+  the corrected placement, Tool lifecycle, focus, overflow, and clean-console
+  checks. The complete required-size light/dark four-Panel-Alignment matrix and
+  native WKWebView gates remain pending; ADR-0044's focused smoke is historical
+  evidence only.
+  ADR-0046 removes the Bottom Panel's fixed state-level height ceiling and
+  admits full-Workbench Maximize from every normal Alignment. Its 457 frontend
+  tests across 47 files with 2,641 `expect()` calls, production frontend build,
+  and focused 1280×720 Browser Mock interaction pass. The complete
+  required-size light/dark four-Alignment and native WKWebView/macOS matrices
+  remain pending.
+- **Last updated:** 2026-08-12
 - **Target:** local macOS prototype with bounded user-authorized local-directory
   discovery, File/Run Tab-managed revision-bound Inspection Sessions, physical
   Page inspection, one bounded replaceable current-data Preview per File Tab,
@@ -809,3 +839,379 @@ proves them; a Page Preview shows only its Page-relative row offset.
   nested Paimon File Reference, an explicitly unavailable decode, Page switch,
   theme switch, and final Session close while checking the Tauri terminal and
   WebView console.
+
+## 2026-08-12 ADR-0043 Physical entries and binary sample gate
+
+[ADR-0043](decisions/0043-separate-physical-entries-from-preview.md)
+supersedes the five-View ceiling and ADR-0042's nested Preview mode. The owner
+accepted the design on 2026-08-12. The implementation, automated/build gates,
+and focused Browser Mock checks now pass; the complete required-size matrix and
+native result remain open.
+
+| Gate | Result | Evidence required |
+| --- | --- | --- |
+| Owner decision | Passed — accepted 2026-08-12 | ADR-0043 and recorded confirmation |
+| Working-tree implementation | Passed — 2026-08-12 | Sixth fixed View; pure admission; explicit activation dispatch; shared rail preference; 64-byte stored-payload sample viewer |
+| Frontend tests | Passed — 2026-08-12 | `bun run test:frontend`: 435 passed / 0 failed / 2,457 assertions |
+| Locked Rust workspace | Passed — 2026-08-12 | 71 tests; rustfmt; workspace all-target Clippy with warnings denied |
+| Production build | Passed — 2026-08-12 | Fresh production frontend build after the delta |
+| Focused Browser Mock | Passed (not native) — 2026-08-12 | Page-only first-level admission; no navigation load/focus steal; explicit load; shared default-visible rail across Preview/Physical entries; stored-only Hex + ASCII byte selection; Run-only Run Result; no horizontal overflow at 1440x920 light and 1080x700 dark |
+| Required-size light/dark matrix | Pending | `1440 × 920` and `1080 × 700`, light and dark, all four Panel Alignments |
+| Native acceptance | Pending | Real WKWebView/macOS Page Detail activation, Tool movement, rail interaction, source/Session lifecycle, and console/terminal check |
+
+### Automated and evidence contract
+
+- [x] Admit exactly six fixed Tool identities: Workspace Explorer, active-Tab
+  Outline, Evidence, Preview, Physical entries, and Run Result. Keep the set
+  closed and preserve generic Tool Dock filtering and remembered placement.
+- [x] Admit Physical entries only for an active File Tab whose typed Route
+  addresses one exact physical Parquet Page, including a nested Paimon data
+  file only through its existing walk-minted File Reference.
+- [x] Selecting a Page must neither request Page Detail nor focus Physical
+  entries. First explicit View activation starts the bounded request and shows
+  loading; matching retained evidence may be reused, while stale subject or
+  ordinal completion is rejected.
+- [x] Keep Preview as the File Tab's one replaceable logical-row slot. Remove
+  the nested Data rows/Physical entries mode row; loading or leaving Physical
+  entries must not replace, dismiss, or reveal a different Preview.
+- [x] Share metadata-rail visibility and width between Preview and Physical
+  entries as current-application-session presentation state. Default visible,
+  keep a reachable restore action, preserve pointer and keyboard resizing, and
+  do not persist the preference or move it into Tool Dock/Workspace/evidence.
+- [x] Replace repeated **Shared value stream** cells with one clear stream-level
+  provenance explanation and per-position physical-value consumption evidence;
+  invent no encoded byte span or file offset.
+- [x] Render only the already-retained 64-byte on-disk prefix as read-only Hex
+  + ASCII, with Page-payload-relative sample offsets, retained-byte and codec
+  labels, and selected-byte hex/decimal/eight-bit binary forms. Dispatch no new
+  native operation and claim neither complete Page coverage nor a file offset.
+- [x] Keep a complete-Page viewer deferred. Any future operation must be
+  separately decided and addressed by Session, optional walk-minted File
+  Reference, structural Page ordinals, and an opaque bounded cursor; WebView
+  paths, file offsets, byte offsets, and byte ranges remain forbidden.
+
+### Browser Mock delta
+
+- [x] Open a non-Page File Route and verify exactly Evidence plus Preview are
+  admitted. Open a physical Page and verify Physical entries appears as a
+  first-level Tool tab without a nested mode row and without taking focus.
+- [x] Observe the mock adapter before and after Page selection and verify no
+  Page Detail request occurs until Physical entries is activated. Activate it
+  once, observe loading then terminal evidence, switch away/back, and verify no
+  unrelated subject or ordinal evidence flashes.
+- [x] Open logical Preview and Physical entries in turn and verify the same
+  metadata-rail visibility and requested width are retained. Hide it, verify
+  both content surfaces expand and expose an accessible restore action, then
+  reload the application and verify default-visible state returns.
+- [x] Open the payload sample viewer and verify Hex + ASCII alignment, selected
+  byte forms, codec/representation/retained-length labels, keyboard access,
+  focus return, and no complete-Page or file-offset claim.
+- [x] Activate a Run Tab and verify Run Result remains the only contextual View;
+  switch back to the Page and verify remembered placements without mutating
+  Preview, Page Detail, or Run evidence.
+- [ ] Repeat at `1440 × 920` and `1080 × 700` in light and dark across Left,
+  Center, Right, and Justify Panel Alignment; check no page-level overflow or
+  final console warning/error.
+
+### Native delta
+
+- [ ] Against a real standalone Parquet file, select several Pages and verify
+  native Page Detail I/O begins only on explicit Physical entries activation,
+  returns the structurally addressed Page, and rejects stale completion after
+  rapid navigation.
+- [ ] Repeat through one Parquet-backed Paimon data-file subject and verify the
+  walk-minted File Reference remains part of matching and no arbitrary path,
+  file offset, or byte range crosses the WebView/native seam.
+- [ ] Move all six fixed Views through pointer and labelled keyboard/menu paths;
+  verify contextual filtering preserves placement, shared metadata-rail
+  interaction remains local presentation state, and closing the final Tab
+  retains existing Session lifetime behavior.
+- [ ] Exercise the read-only 64-byte viewer in WKWebView and check visible
+  focus, selection, theme contrast, WebView console, and Tauri terminal. Verify
+  it issues no additional native read.
+
+## 2026-08-12 ADR-0044 Page Introspect Editor migration gate
+
+[ADR-0044](decisions/0044-move-page-introspection-into-the-editor.md)
+supersedes ADR-0043's sixth Tool placement while preserving its explicit-load
+and bounded-evidence decisions. The owner accepted the design on 2026-08-12.
+The implementation, fresh automated/build gates, and focused 1280×720 DPR-1
+Browser Mock smoke pass; the complete required-size light/dark four-Panel-Alignment
+matrix and native verification remain pending.
+
+| Gate | Result | Evidence required |
+| --- | --- | --- |
+| Owner decision | Passed — accepted 2026-08-12 | ADR-0044 and recorded confirmation |
+| Working-tree implementation | Passed — 2026-08-12 | Five fixed Tools; typed `Page > Introspect > Stored payload` Editor hierarchy; explicit Introspect-side load; stream-level provenance; retained-sample-only Stored payload page |
+| Frontend tests | Passed — 2026-08-12 | `bun run test:frontend`: 438 passed / 0 failed / 2,472 `expect()` calls across 44 files |
+| Locked Rust workspace | Passed — 2026-08-12 | 71 tests; rustfmt; workspace all-target Clippy with warnings denied |
+| Production build | Passed — 2026-08-12 | Fresh production frontend build after the migration |
+| Focused Browser Mock | Passed (not native) — 2026-08-12 | 1280×720 DPR 1 with both Sidebars and a 220px Bottom Panel left a 574×435 Editor host; Page showed no Detail/loading before explicit Introspect, Introspect then loaded, Stored payload had no horizontal header overflow and kept labels on a second line, Back restored focus, semantic tones resolved, and the application console reported 0 errors |
+| Required-size light/dark matrix | Pending | `1440 × 920` and `1080 × 700`, light and dark, all four Panel Alignments |
+| Native acceptance | Pending | Real standalone and nested-Paimon Page Introspect workflow in WKWebView/macOS, including focus and console/terminal checks |
+
+### Automated and evidence contract
+
+- [x] Restore exactly five fixed Tool identities: Workspace Explorer,
+  active-Tab Outline, Evidence, Preview, and Run Result. Remove Physical entries
+  from layout defaults, transitions, availability, drag payloads, active and
+  collapsed state, menus, labels, and fixed-set exhaustiveness tests.
+- [x] Add typed default Overview and Introspect destinations beneath an exact
+  physical Page plus a typed Stored payload child beneath Introspect for
+  standalone Parquet and a Parquet-backed Paimon data-file subject. Preserve
+  Session, Revision, optional walk-minted File Reference, Row Group, Column
+  Chunk, and physical Page ordinal; do not invent a native Structure Node or
+  route-level Tab. Breadcrumb and Outline must display
+  `Page > Introspect > Stored payload`.
+- [x] Prove Page selection, Page Overview rendering, logical Preview,
+  Breadcrumb/Outline projection, tab restoration, and Stored payload navigation
+  dispatch zero Page Detail requests. The explicit Introspect transition must
+  dispatch at most one matching request; an explicit Retry may dispatch again
+  after terminal failure.
+- [x] Keep matching retained Page Detail reusable and reject stale completion
+  across Session, Revision, File Reference subject, Row Group, Column Chunk,
+  physical Page ordinal, route change, and final Session close.
+- [x] Render peer **Preview data** and **Introspect** actions on Page Overview.
+  Preview must replace/reveal only the File Tab's logical-row slot; Introspect
+  must change only the Editor route and Page Detail lifecycle. Neither action
+  may dismiss or substitute the other's evidence.
+- [x] Present definition-level, repetition-level, and encoded-value provenance
+  once at stream or payload-section level with each reported encoding. Decoded
+  rows may show position, levels, physical-value consumption, and decoded value
+  only; remove repeated **Shared value stream** cells and invent no per-entry
+  encoded byte offset or span.
+- [x] Keep the viewer limited to the already-retained 64-byte on-disk prefix.
+  Open it as the full typed Stored payload Editor child, label stored payload
+  and relative sample offsets, expose Hex/ASCII and selected-byte forms, issue
+  no Page Detail or other native request, exclude codec-decoded section
+  samples, and return to Introspect with focus restored to the invoking control
+  on Back. With no matching retained sample, show explicit unavailable state
+  rather than loading implicitly.
+- [x] Keep the complete-Page cursor interface deferred and preserve all current
+  Page Detail request and response bounds. Add no Tauri command, arbitrary path,
+  file offset, byte offset, byte range, persistence, or evidence owner.
+
+### Browser Mock delta
+
+The focused path recorded above passes. Unchecked items below remain broader
+scenario or complete required-size matrix work and are not implied by that
+single 1280×720 DPR-1 smoke.
+
+- [ ] Open a physical Page and verify Page Overview is selected by default,
+  exactly the **Preview data** and **Introspect** peer actions are available,
+  and neither navigation nor rendering starts Page Detail I/O.
+- [ ] Invoke Preview data and verify Preview opens in its remembered Tool region
+  with logical rows while the Editor stays on Page Overview. Dismiss or replace
+  Preview and verify no Introspect/Page Detail state changes.
+- [ ] Invoke Introspect and verify the Breadcrumb/route enters the Page child,
+  one bounded request advances through loading to terminal evidence in Editor,
+  Preview remains unchanged, and no Physical entries Tool tab appears.
+- [ ] Exercise idle, unavailable, failed, Retry, rapid Page switching, same
+  ordinals under different Sessions, and one nested Paimon File Reference. No
+  unrelated Revision or subject evidence may flash.
+- [ ] Verify stream-level definition/repetition/value provenance and decoded
+  physical positions at wide and narrow sizes without implying per-entry bytes.
+- [ ] Enter and leave Stored payload by pointer and keyboard; verify the full
+  Editor page plus Breadcrumb/Outline ancestry, Hex + ASCII alignment,
+  selected-byte forms, stored/codec/retained labels, focus return, zero new
+  I/O, and no codec-decoded, complete-Page, or file-offset claim.
+- [ ] Repeat at `1440 × 920` and `1080 × 700` in light and dark across Left,
+  Center, Right, and Justify Panel Alignment. Verify only the five fixed Tools
+  move, no page-level overflow appears, and the final console is clean.
+
+### Native delta
+
+- [ ] Against a real standalone Parquet file, enter and leave Introspect across
+  several Pages and verify Page Detail I/O starts only from explicit entry or
+  Retry, uses the structurally addressed Page, and rejects stale completion.
+- [ ] Repeat through a Parquet-backed Paimon data-file subject and verify the
+  walk-minted File Reference remains part of identity while no arbitrary path,
+  file offset, byte offset, or byte range crosses the WebView/native seam.
+- [ ] Move all five fixed Views through pointer and labelled keyboard/menu
+  paths; verify Page navigation never creates a sixth Tool or mutates Tool
+  placement, Preview ownership, Run evidence, or final-Tab Session lifetime.
+- [ ] Exercise Introspect, decoded positions, and the typed Stored payload page
+  in WKWebView. Check Breadcrumb/Outline ancestry, visible focus and focus
+  return, theme contrast, WebView console, Tauri terminal, and that entering
+  Stored payload issues no additional native read.
+
+## 2026-08-12 ADR-0045 inline Page Detail and Physical entries correction gate
+
+[ADR-0045](decisions/0045-keep-page-detail-inline-and-restore-physical-entries.md)
+supersedes ADR-0044's Editor-route placement while retaining explicit-only
+loading and bounded evidence. The working-tree automated/build plus focused
+1280×720 Browser Mock gates pass; the complete required-size
+matrix and native placement acceptance remain open.
+
+| Gate | Result | Evidence required |
+| --- | --- | --- |
+| Owner correction | Passed — 2026-08-12 | Page Detail remains on Page; Physical entries is a peer Tool beside Preview |
+| Working-tree implementation | Passed — 2026-08-12 | Introspect command keeps Page Route; inline structural Detail; contextual Physical entries; direct Stored payload child; shared rail preference |
+| Frontend tests | Passed — 2026-08-12 | `bun run test:frontend`: 455 passed / 0 failed / 2,608 `expect()` calls across 47 files |
+| Locked Rust workspace | Passed — 2026-08-12 | 71 tests; rustfmt check; workspace all-target Clippy with warnings denied |
+| Production build | Passed — 2026-08-12 | Fresh production frontend build after the correction |
+| Focused Browser Mock | Passed (not native) — 2026-08-12 | 1280×720 path plus focused control inspection: explicit load and Physical loading state; unchanged Page Breadcrumb; inline Detail; active Physical entries after Evidence/Preview; Editor decoded table 0 / Tool decoded table 1; vertical colored scope hierarchy; provenance in metadata rail; compact physical-value ordinal with hover/accessibility text distinguishing it from Dictionary index and byte offset; shared Preview/Physical rail visibility, requested width, and table metadata-column visibility; hidden-rail restore at Bottom Panel leading `x = 51` before tablist `x = 166`, with no ordinary buttons in the tablist; Sidebar placement restores from its stacked View header; Hide → restore and Show → Metadata columns transfer focus on the next animation frame; headers at or below 320px use an icon-only restore while retaining `aria-label` and `title`; Column Chunk metadata columns toggle from Physical Page + Chunk offset + Page offset + data to data only while rail/separator remain; Physical dismissal preserves Preview and Page Route; direct Stored payload child; preserved Tool selection; Page/focus return; body overflow 0; console errors 0 |
+| Required-size light/dark matrix | Pending | `1440 × 920` and `1080 × 700`, light and dark, all four Panel Alignments |
+| Native acceptance | Pending | Real standalone and nested-Paimon workflow in WKWebView/macOS, including Tool placement and console/terminal checks |
+
+### Automated and evidence contract
+
+- [x] Keep Introspect as an explicit command on the ordinary Page Route. Prove
+  Page selection, rendering, Preview, Breadcrumb/Outline projection, and Stored
+  payload navigation dispatch no Page Detail request; explicit Introspect or
+  Retry is the only admission.
+- [x] Render matching loading, unavailable, failed, Retry, header, storage,
+  retained-sample, and encoded-layout evidence inline beneath the Page summary.
+  Keep the decoded physical-position table out of this inline section.
+- [x] Restore Physical entries as one of six fixed Tool identities and place it
+  immediately after Preview in reset order. Admit and reveal it only for
+  matching Page Detail created by explicit Introspect; Page selection alone
+  must neither admit nor focus it.
+- [x] Keep Preview and Physical entries as first-level peer Tools with separate
+  evidence ownership. Physical entries must never replace, dismiss, or mutate
+  the File Tab's logical Preview slot.
+- [x] Present Physical entries loading explicitly, keep structural scope and
+  stream provenance in its metadata rail, and keep physical-value ordinals
+  compact while explaining in hover and accessibility text that each is
+  Page-local present-value occurrence order, not a Dictionary index or byte
+  offset.
+- [x] Keep repeated equal decoded values eligible for distinct physical-value
+  ordinals. Reserve any future Dictionary index for separate typed native
+  evidence; never infer one from `physicalValueOrdinal` or the decoded value.
+  Track the parquet-rs interface spike and upstream PR candidate in
+  [issue #93](https://github.com/prisena/prisena/issues/93).
+- [x] Dismiss Physical entries independently while preserving the active Page
+  Route and any logical Preview owned by that File Tab.
+- [x] Share default-visible, non-persisted metadata-rail visibility, requested
+  width, and table metadata-column visibility across Preview and Physical
+  entries without moving those preferences into Tool Dock, Workspace, Tab,
+  Session, or evidence. Keep rail restoration in the Tool's current region:
+  before Bottom Panel tabs or in its stacked Sidebar header. Hand focus to the
+  replacement control after Hide/Show; at or below 320px retain its accessible
+  name/title while presenting only the icon. Keep the table-column control
+  inside the visible rail.
+- [x] Address Stored payload directly as `Page > Stored payload`, reuse only the
+  matching retained 64-byte on-disk sample, perform zero new I/O, and return to
+  Page with focus restored to its invoking control.
+- [x] Keep encoded provenance stream- or payload-section-level and show no
+  inferred per-entry encoded byte offset or span.
+
+### Focused Browser Mock delta
+
+- [x] Open an exact Page and verify Breadcrumb/Outline end at Page, no Page
+  Detail request occurs, and Physical entries is not admitted.
+- [x] Invoke Preview data and verify only the logical Preview slot changes and
+  the Editor remains request-free.
+- [x] Invoke Introspect and verify the Breadcrumb remains on Page, one request
+  advances through loading, structural Detail expands beneath the Page summary,
+  and the Editor contains no decoded positions table.
+- [x] Verify Physical entries appears immediately after Preview as a first-level
+  Bottom Panel tab and shows only the exact Page's decoded positions. Switch
+  Preview ↔ Physical entries and verify independent evidence plus shared rail
+  visibility, requested width, and table metadata-column visibility. Hide the
+  rail and verify its restore control precedes the Tool tablist rather than
+  entering it. Move the Tool to a Sidebar and verify restore remains in the
+  stacked View header; verify Hide focuses restore, Show focuses Metadata
+  columns, and a header at or below 320px retains an accessible icon-only
+  restore. Keep the rail visible, hide table metadata columns, and verify
+  only structural/provenance columns leave the table while the rail, separator,
+  and data columns remain. Verify the Physical loading presentation,
+  readable vertical scope hierarchy, rail-local provenance, compact
+  physical-value ordinal cells with full hover detail, and that dismissing Physical
+  entries leaves the Page Route and Preview intact.
+- [ ] Navigate rapidly among Pages, Sessions, and a nested Paimon File Reference;
+  verify stale Detail never flashes and unavailable Physical entries leaves no
+  dead or misleading Tool surface.
+- [x] Enter Stored payload from inline Page Detail and verify Breadcrumb/Outline
+  show `Page > Stored payload`, the retained Hex + ASCII sample causes no new
+  request, Back returns to Page and restores focus, and no complete-Page or
+  file-offset claim appears.
+- [ ] Repeat at `1440 × 920` and `1080 × 700` in light and dark across Left,
+  Center, Right, and Justify Panel Alignment. Verify no overflow and a clean
+  application console.
+
+### Native delta
+
+- [ ] Against real standalone Parquet Pages, prove exact-click-only Page Detail
+  I/O, unchanged Page Route, inline structural presentation, and matching
+  decoded positions in Physical entries.
+- [ ] Repeat through a Parquet-backed Paimon data-file subject and prove the
+  walk-minted File Reference remains part of request and projection identity.
+- [ ] Move all six fixed Views through pointer and labelled keyboard/menu paths;
+  verify contextual filtering preserves placement and shared rail behavior.
+- [ ] Exercise Stored payload and Back in WKWebView; check focus, theme contrast,
+  WebView console, Tauri terminal, and zero additional native read.
+
+## 2026-08-12 ADR-0046 Bottom Panel viewport and maximize gate
+
+[ADR-0046](decisions/0046-let-the-bottom-panel-use-the-viewport.md) removes the
+fixed Bottom Panel state ceiling without admitting off-window rendered
+geometry. Normal resize retains a finite viewport-derived edge and a 35px
+Editor restore strip. Explicit Maximize temporarily replaces the Workbench
+content surface from Left, Center, Right, or Justify while preserving requested
+layout state for Restore. This deliberately differs from Code-OSS 1.132's
+Center-only top/bottom maximize gate.
+
+| Gate | Result | Evidence required |
+| --- | --- | --- |
+| Owner decision | Passed — 2026-08-12 | ADR-0046 records the user-prioritized Code-OSS deviation and viewport boundary |
+| Working-tree implementation | Passed — 2026-08-12 | No fixed bottom state ceiling; finite normal viewport clamp; 35px Editor restore strip; four-Alignment full-content maximize; peer occlusion with requested state retained |
+| Frontend tests | Passed — 2026-08-12 | 457 passed / 0 failed / 2,641 `expect()` calls across 47 files |
+| Production build | Passed — 2026-08-12 | Fresh production frontend build after the Bottom Panel change |
+| Focused Browser Mock | Passed (not native) — 2026-08-12 | 1280×720 DPR 1: pointer drag 220px → 620px; Editor restore strip 35px; Maximize 661px inside the 663px Workbench content row; Restore 220px; application console errors 0 |
+| Required-size light/dark matrix | Pending | `1440 × 920` and `1080 × 700`, light and dark, Left/Center/Right/Justify normal resize → Maximize → Restore |
+| Native acceptance | Pending | Real WKWebView/macOS pointer, keyboard, window-resize, fullscreen, occlusion, focus, and Restore matrix |
+
+### Automated and evidence contract
+
+- [x] Accept any finite bottom-positioned requested height at or above the
+  minimum without a fixed state-level maximum. Reject non-finite requests and
+  retain the existing finite 200–420px bounds when the Panel is side-positioned.
+- [x] Keep normal effective geometry inside the current Workbench viewport.
+  With the accepted chrome, sash, and restore-strip metrics, clamp a large
+  request to `H - 100px`: 820px at 920px, 620px at 720px, and 600px at 700px.
+  Preserve the larger finite requested size for later viewport growth.
+- [x] Implement pointer drag, Home/End and arrow-key resize, and ARIA separator
+  values against the same finite current-viewport bound. Source and SSR tests
+  prove a finite 820px/979px ARIA edge and no fixed 410px adapter ceiling;
+  direct DOM keyboard-handler coverage remains part of the matrix below.
+- [x] Permit explicit Maximize from Left, Center, Right, and Justify. Ignore the
+  normal horizontal footprint only while maximized and project `H - 59px`:
+  861px at 920px, 661px at 720px, and 641px at 700px.
+- [x] Mark requested-visible Primary and Secondary Sidebars as occluded rather
+  than closed or responsively suppressed, project the Editor at zero size, and
+  let the Shell adapter hide the Activity rail. Preserve peer-region requested
+  visibility and sizes, Tool placement, active Tool, and Alignment.
+- [x] Restore normal mode without rewriting the remembered request. Reproject
+  it against the viewport present at Restore time; changing dock orientation or
+  closing the Panel continues to leave maximized mode explicitly.
+
+### Focused Browser Mock delta
+
+- [x] At 1280×720 DPR 1 with the default Justify Alignment, drag the Bottom
+  Panel sash from 220px through the former 410px ceiling to 620px. Verify the
+  Editor retains a 35px restore strip and the page has no overflow.
+- [x] Maximize without first changing to Center. Verify the Panel is 661px
+  inside the 663px Workbench content row, the sash and peer Workbench surfaces
+  are occluded, App Chrome and Status Bar remain, and Restore is reachable.
+- [x] Restore and verify the Panel returns to 220px with requested peer-region
+  state and normal Justify geometry intact. Verify zero application-console
+  errors.
+- [ ] Repeat normal pointer plus keyboard End resize, finite ARIA values,
+  Maximize, viewport resize/fullscreen, and Restore at `1440 × 920` and
+  `1080 × 700`, in light and dark, for Left, Center, Right, and Justify.
+  Verify exact viewport-derived sizes, occlusion, focus, no page-level overflow,
+  and a clean application console.
+- [ ] Exercise the 574×419 pure-layout admission boundary, the typed outcome
+  below it, and a maximized-to-smaller-viewport Restore. Verify the boundary
+  never erases requested height and restored effective geometry remains inside
+  the current viewport.
+
+### Native delta
+
+- [ ] Repeat pointer and keyboard resize through the former fixed ceiling in a
+  real WKWebView, including finite separator announcements and the reachable
+  35px Editor restore strip.
+- [ ] Maximize and Restore from all four normal Alignments. Verify actual macOS
+  window resize and fullscreen transitions, peer occlusion, focus retention,
+  requested-state restoration, WebView console, and Tauri terminal.

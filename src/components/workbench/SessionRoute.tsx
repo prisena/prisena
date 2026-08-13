@@ -8,6 +8,7 @@ import {
 import { useI18n } from "../../i18n";
 import type {
   InspectionRoute,
+  InspectionPageDetailState,
   InspectionSessionBinding,
   PaimonInspectorActions,
   PaimonInspectorData,
@@ -16,6 +17,7 @@ import type {
   ParquetFileOverview,
   ParquetFileRoute,
   ParquetInspectorData,
+  ParquetPage,
   ParquetPreviewScope,
   QueryResult,
   SchemaField,
@@ -27,6 +29,7 @@ import {
   paimonRoute,
   parquetRoute,
   parquetRoutePage,
+  routeToParquetLevel,
 } from "../../workbench/inspectionRoute";
 import {
   parquetPageCollectionKey,
@@ -49,9 +52,15 @@ import { SqlHighlightedCode, sqlCompletionFields } from "../SqlEditor";
 import { StorageTypeTag } from "../StorageSemantics";
 import {
   ColumnChunkDetails,
+  matchingParquetPageDetailState,
+  parquetPageDetailIdentity,
+  pageStoredBytesTriggerId,
+  ParquetPageDetailEvidence,
   ParquetPageDetails,
   RowGroupDetails,
+  storedByteSample,
 } from "../parquet/ParquetDetailInspector";
+import { ByteSampleView } from "../parquet/ByteSampleView";
 import { ParquetPageTable } from "../parquet/ParquetPageViews";
 import {
   ContainmentNotice,
@@ -275,7 +284,9 @@ function SessionRouteView({
   const subjectKey = addressedParquetSubjectKey(route);
   if (!subjectKey) return null;
   const tableHeight = "fill";
-  const previewScope = parquetPreviewScopeForFileRoute(page);
+  const previewScope = page.page === "page-stored-payload"
+    ? null
+    : parquetPreviewScopeForFileRoute(page);
   let routeContent: ReactNode;
   if (page.page === "overview") {
     routeContent = (
@@ -365,27 +376,53 @@ function SessionRouteView({
           const parquetPage = pages?.items.find(
             (item) => item.ordinal === page.parquetPage,
           );
-          routeContent = parquetPage
-            ? (
-                <div className="native-detail-page">
-                  <ParquetPageDetails
-                    ownerKey={session.tab.tabId}
-                    subjectKey={subjectKey}
-                    page={parquetPage}
-                    columnPath={column.path}
-                    detailState={data.pageDetail}
-                    onLoadDetail={() => {
-                      void actions.loadParquetPageDetail(
-                        parquetPage.rowGroup,
-                        parquetPage.column,
-                        parquetPage.ordinal,
-                      );
-                    }}
-                    embedded
-                  />
-                </div>
-              )
-            : <MissingRoute message={t("route.readingPage")} />;
+          if (!parquetPage) {
+            routeContent = <MissingRoute message={t("route.readingPage")} />;
+          } else if (page.page === "page-stored-payload") {
+            routeContent = (
+              <StoredPayloadRoute
+                ownerKey={session.tab.tabId}
+                subjectKey={subjectKey}
+                page={parquetPage}
+                detailState={data.pageDetail}
+                onBack={() => onNavigate(routeToParquetLevel(route, {
+                  page: "page",
+                  rowGroup: page.rowGroup,
+                  column: page.column,
+                  parquetPage: page.parquetPage,
+                }))}
+              />
+            );
+          } else {
+            routeContent = (
+              <div className="native-detail-page">
+                <ParquetPageDetails
+                  ownerKey={session.tab.tabId}
+                  subjectKey={subjectKey}
+                  page={parquetPage}
+                  columnPath={column.path}
+                  embedded
+                />
+                <InlineParquetPageDetail
+                  ownerKey={session.tab.tabId}
+                  subjectKey={subjectKey}
+                  page={parquetPage}
+                  detailState={data.pageDetail}
+                  onOpenStoredPayload={() => onNavigate(routeToParquetLevel(route, {
+                    page: "page-stored-payload",
+                    rowGroup: page.rowGroup,
+                    column: page.column,
+                    parquetPage: page.parquetPage,
+                  }))}
+                  onRetry={() => void actions.loadParquetPageDetail(
+                    page.rowGroup,
+                    page.column,
+                    page.parquetPage,
+                  )}
+                />
+              </div>
+            );
+          }
         }
       }
     }
@@ -398,6 +435,22 @@ function SessionRouteView({
       scope={previewScope}
       ui={ui}
       actions={actions}
+      introspect={page.page === "page"
+        ? {
+            busy: pageDetailIsLoading(
+              data.pageDetail,
+              subjectKey,
+              page.rowGroup,
+              page.column,
+              page.parquetPage,
+            ),
+            onInvoke: () => void actions.loadParquetPageDetail(
+              page.rowGroup,
+              page.column,
+              page.parquetPage,
+            ),
+          }
+        : undefined}
     >
       {routeContent}
     </ParquetRoutePage>
@@ -499,12 +552,14 @@ function PaimonRouteView({
       }
     : null;
   const within = addressedParquetPage(route);
+  const subjectKey = addressedParquetSubjectKey(route);
   // A data file the walk refused, or one whose format this slice cannot open,
   // has no readable rows, so it gets no preview control rather than one that
   // would always fail.
   // A data file the walk did not authorize has no readable rows; the Data file
   // panel already says why, so the page shows its structure without a control.
   const scope = entry.drillIn.status === "available"
+    && within?.page !== "page-stored-payload"
     ? parquetPreviewScopeForFileRoute(within ?? { page: "overview" })
     : null;
   const content = dataFileRouteContent({
@@ -512,14 +567,15 @@ function PaimonRouteView({
     nested,
     within,
     ownerKey: session.tab.tabId,
-    subjectKey: addressedParquetSubjectKey(route),
-    data,
+    subjectKey,
     ui,
     actions,
     tableHeight,
     tableScroll,
     rememberTableScroll,
     t,
+    route,
+    onNavigate,
   });
   if (!scope) return content;
 
@@ -528,6 +584,22 @@ function PaimonRouteView({
       scope={scope}
       ui={ui}
       actions={actions}
+      introspect={within?.page === "page"
+        ? {
+            busy: Boolean(nested && subjectKey && pageDetailIsLoading(
+              nested.pageDetail,
+              subjectKey,
+              within.rowGroup,
+              within.column,
+              within.parquetPage,
+            )),
+            onInvoke: () => void actions.loadParquetPageDetail(
+              within.rowGroup,
+              within.column,
+              within.parquetPage,
+            ),
+          }
+        : undefined}
     >
       {content}
     </ParquetRoutePage>
@@ -547,19 +619,22 @@ function dataFileRouteContent({
   tableScroll,
   rememberTableScroll,
   t,
+  route,
+  onNavigate,
 }: {
   entry: PaimonManifestEntry;
   nested: ParquetInspectorData | null;
   within: ParquetFileRoute | null;
   ownerKey: string;
   subjectKey: string | null;
-  data: PaimonInspectorData;
   ui: InspectionSessionBinding["ui"];
   actions: PaimonInspectorActions;
   tableHeight: ViewportHeight;
   tableScroll: number;
   rememberTableScroll(value: number): void;
   t: ReturnType<typeof useI18n>["t"];
+  route: InspectionRoute;
+  onNavigate(route: InspectionRoute): void;
 }): ReactNode {
   if (!within || !nested) {
     return (
@@ -615,7 +690,11 @@ function dataFileRouteContent({
       </div>
     );
   }
-  if (within.page === "column-chunk" || within.page === "page") {
+  if (
+    within.page === "column-chunk"
+    || within.page === "page"
+    || within.page === "page-stored-payload"
+  ) {
     const column = nested.columnChunks[within.rowGroup]?.items.find(
       (item) => item.ordinal === within.column,
     );
@@ -643,27 +722,51 @@ function dataFileRouteContent({
       (item) => item.ordinal === within.parquetPage,
     );
     if (!subjectKey) return <MissingRoute message={t("route.readingPage")} />;
-    return parquetPage
-      ? (
-          <div className="native-detail-page">
-            <ParquetPageDetails
-              ownerKey={ownerKey}
-              subjectKey={subjectKey}
-              page={parquetPage}
-              columnPath={column.path}
-              detailState={nested.pageDetail}
-              onLoadDetail={() => {
-                void actions.loadParquetPageDetail(
-                  parquetPage.rowGroup,
-                  parquetPage.column,
-                  parquetPage.ordinal,
-                );
-              }}
-              embedded
-            />
-          </div>
-        )
-      : <MissingRoute message={t("route.readingPage")} />;
+    if (!parquetPage) return <MissingRoute message={t("route.readingPage")} />;
+    if (within.page === "page-stored-payload") {
+      return (
+        <StoredPayloadRoute
+          ownerKey={ownerKey}
+          subjectKey={subjectKey}
+          page={parquetPage}
+          detailState={nested.pageDetail}
+          onBack={() => onNavigate(routeToParquetLevel(route, {
+            page: "page",
+            rowGroup: within.rowGroup,
+            column: within.column,
+            parquetPage: within.parquetPage,
+          }))}
+        />
+      );
+    }
+    return (
+      <div className="native-detail-page">
+        <ParquetPageDetails
+          ownerKey={ownerKey}
+          subjectKey={subjectKey}
+          page={parquetPage}
+          columnPath={column.path}
+          embedded
+        />
+        <InlineParquetPageDetail
+          ownerKey={ownerKey}
+          subjectKey={subjectKey}
+          page={parquetPage}
+          detailState={nested.pageDetail}
+          onOpenStoredPayload={() => onNavigate(routeToParquetLevel(route, {
+            page: "page-stored-payload",
+            rowGroup: within.rowGroup,
+            column: within.column,
+            parquetPage: within.parquetPage,
+          }))}
+          onRetry={() => void actions.loadParquetPageDetail(
+            within.rowGroup,
+            within.column,
+            within.parquetPage,
+          )}
+        />
+      </div>
+    );
   }
   return <PaimonDataFilePanel entry={entry} actions={actions} />;
 }
@@ -672,8 +775,154 @@ function rowGroupOf(page: ParquetFileRoute): number {
   return page.page === "row-group"
     || page.page === "column-chunk"
     || page.page === "page"
+    || page.page === "page-stored-payload"
     ? page.rowGroup
     : -1;
+}
+
+function pageDetailIsLoading(
+  state: InspectionPageDetailState | null,
+  subjectKey: string,
+  rowGroup: number,
+  column: number,
+  page: number,
+) {
+  return Boolean(
+    state?.loading
+    && state.subjectKey === subjectKey
+    && state.rowGroup === rowGroup
+    && state.column === column
+    && state.page === page,
+  );
+}
+
+/**
+ * Page Detail is a lazy local section of the current physical Page. The
+ * toolbar action admits its request; rendering this section never starts I/O.
+ * Stored payload is the one typed child route and reuses the retained sample.
+ */
+function InlineParquetPageDetail({
+  ownerKey,
+  subjectKey,
+  page,
+  detailState,
+  onOpenStoredPayload,
+  onRetry,
+}: {
+  ownerKey: string;
+  subjectKey: string;
+  page: ParquetPage;
+  detailState: InspectionPageDetailState | null;
+  onOpenStoredPayload(): void;
+  onRetry(): void;
+}) {
+  const { t } = useI18n();
+  const matchingDetail = matchingParquetPageDetailState(
+    detailState,
+    page,
+    subjectKey,
+  );
+
+  if (matchingDetail?.loading) {
+    return (
+      <WorkbenchLoadingState
+        className="is-page-detail"
+        title={t("introspect.loadingTitle")}
+        message={t("introspect.loadingMessage")}
+      />
+    );
+  }
+  if (!matchingDetail) return null;
+  if (matchingDetail.error) {
+    return (
+      <div className="page-detail-state is-error" role="alert">
+        <WorkbenchIcon name="error" />
+        <strong>{t("pages.detailFailed")}</strong>
+        <p>{matchingDetail.error}</p>
+        <DataActionButton
+          kind="introspect"
+          busy={false}
+          onInvoke={onRetry}
+        />
+      </div>
+    );
+  }
+  if (!matchingDetail.data) {
+    return (
+      <div className="page-detail-state" role="status">
+        <WorkbenchIcon name="introspect" />
+        <strong>{t("introspect.unavailableTitle")}</strong>
+        <p>{t("introspect.unavailableMessage")}</p>
+        <DataActionButton
+          kind="introspect"
+          busy={false}
+          onInvoke={onRetry}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <section
+      className="parquet-page-inline-detail"
+      aria-label={t("pages.detailTitle", {
+        ordinal: page.ordinal,
+        kind: matchingDetail.data.header.kind,
+      })}
+    >
+      <ParquetPageDetailEvidence
+        ownerKey={ownerKey}
+        subjectKey={subjectKey}
+        detail={matchingDetail.data}
+        page={page}
+        onInspectStoredBytes={onOpenStoredPayload}
+        showDecodedEntries={false}
+        embedded
+      />
+    </section>
+  );
+}
+
+function StoredPayloadRoute({
+  ownerKey,
+  subjectKey,
+  page,
+  detailState,
+  onBack,
+}: {
+  ownerKey: string;
+  subjectKey: string;
+  page: ParquetPage;
+  detailState: InspectionPageDetailState | null;
+  onBack(): void;
+}) {
+  const { t } = useI18n();
+  const matchingDetail = matchingParquetPageDetailState(
+    detailState,
+    page,
+    subjectKey,
+  );
+  if (!matchingDetail?.data) {
+    return (
+      <div className="page-detail-state" role="status">
+        <WorkbenchIcon name="pageData" />
+        <strong>{t("introspect.bytesUnavailableTitle")}</strong>
+        <p>{t("introspect.bytesUnavailableMessage")}</p>
+        <button type="button" onClick={onBack}>{t("pages.byteViewerBack")}</button>
+      </div>
+    );
+  }
+  return (
+    <ByteSampleView
+      evidence={storedByteSample(matchingDetail.data, t)}
+      returnFocusId={pageStoredBytesTriggerId(parquetPageDetailIdentity(
+        ownerKey,
+        subjectKey,
+        page,
+      ))}
+      onBack={onBack}
+    />
+  );
 }
 
 function PaimonEntrypoints({
@@ -783,11 +1032,16 @@ function ParquetRoutePage({
   scope,
   ui,
   actions,
+  introspect,
   children,
 }: {
   scope: ParquetPreviewScope;
   ui: InspectionSessionBinding["ui"];
   actions: InspectionSessionBinding["actions"];
+  introspect?: {
+    busy: boolean;
+    onInvoke(): void;
+  };
   children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -795,16 +1049,28 @@ function ParquetRoutePage({
   return (
     <div className="parquet-route-page">
       <div className="parquet-route-page__toolbar">
-        <div>
-          <span className="eyebrow">{t("preview.routeKicker")}</span>
-          <p>{t("preview.routeHelp")}</p>
+        <div className="parquet-route-page__copy">
+          <span className="eyebrow">{t(introspect
+            ? "pages.actionsKicker"
+            : "preview.routeKicker")}</span>
+          <p>{t(introspect ? "pages.actionsHelp" : "preview.routeHelp")}</p>
         </div>
-        <DataActionButton
-          kind="preview"
-          busy={loading}
-          disabled={ui.busy !== null && !loading}
-          onInvoke={() => void actions.loadPreview(scope, 0)}
-        />
+        <div className="parquet-route-page__actions">
+          <DataActionButton
+            kind="preview"
+            busy={loading}
+            disabled={ui.busy !== null && !loading}
+            onInvoke={() => void actions.loadPreview(scope, 0)}
+          />
+          {introspect && (
+            <DataActionButton
+              kind="introspect"
+              busy={introspect.busy}
+              disabled={ui.busy === "opening" || ui.busy === "query"}
+              onInvoke={introspect.onInvoke}
+            />
+          )}
+        </div>
       </div>
       <div className="parquet-route-page__content">{children}</div>
     </div>

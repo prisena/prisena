@@ -11,6 +11,7 @@ export type WorkbenchIconName =
   | "folder"
   | "folderOpen"
   | "bottomPanel"
+  | "introspect"
   | "columnChunk"
   | "dataFile"
   | "manifest"
@@ -64,6 +65,7 @@ const codiconByName: Partial<Record<WorkbenchIconName, string>> = {
   folder: "folder",
   folderOpen: "folder-opened",
   manifest: "list-unordered",
+  introspect: "inspect",
   maximize: "screen-full",
   more: "more",
   move: "arrow-swap",

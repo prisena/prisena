@@ -3,23 +3,21 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { pageWindow } from "../../shared/paging";
 import type {
   InspectionPreviewState,
-  ParquetPreviewScope,
   ParquetPreviewSemantics,
 } from "../../types";
 import { Pager } from "../Pager";
 import {
-  parquetPageKindLabel,
+  ParquetPhysicalValueProvenance,
   parquetRowRangeSourceLabel,
 } from "../parquet/ParquetDetailInspector";
 import { SqlHighlightedCode } from "../SqlEditor";
-import { DataActionButton } from "../primitives/DataActionButton";
+import { StorageTypeTag } from "../StorageSemantics";
 import { Tag } from "../primitives/Tag";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
-import type {
-  ActivePageDetailContext,
-  ActivePreviewContext,
-} from "./activeTabTools";
+import type { ActivePreviewContext } from "./activeTabTools";
+import type { ActivePageDetailContext } from "./activeTabTools";
 import type { ActiveRunContext } from "./activeRunContext";
+import { ParquetScopeTrail } from "./ParquetScopeTrail";
 
 /**
  * File Preview context stays separate from Run Result at the public seam;
@@ -48,7 +46,7 @@ export function ActivePreviewContextRail({
   const facts = [
     {
       label: t("preview.scope"),
-      value: previewScopeLabel(context.preview.scope, t),
+      value: <ParquetScopeTrail scope={context.preview.scope} />,
     },
     {
       label: t("preview.window"),
@@ -71,7 +69,15 @@ export function ActivePreviewContextRail({
                 },
                 {
                   label: t("preview.dataType"),
-                  value: <code>{data.columns[0]?.type ?? "—"}</code>,
+                  value: (
+                    <span className="preview-data-type">
+                      <WorkbenchIcon name="columnChunk" />
+                      <StorageTypeTag
+                        value={data.columns[0]?.type ?? "—"}
+                        layer="logical"
+                      />
+                    </span>
+                  ),
                 },
               ]
             : []),
@@ -134,76 +140,49 @@ export function ActivePreviewContextRail({
 
 export function ActivePageDetailContextRail({
   context,
-  previewAction,
+  onDismiss,
 }: {
   context: ActivePageDetailContext;
-  previewAction?: {
-    busy: boolean;
-    disabled: boolean;
-    onInvoke(): void;
-  };
+  onDismiss(): void;
 }) {
   const { formats, t } = useI18n();
   const detail = context.detailState.data;
   return (
     <ContextRail
-      ariaLabel={t("preview.physicalContext")}
-      icon="pageData"
+      ariaLabel={t("pages.detailDecodedAria")}
+      icon="preview"
       title={t("pages.detailDecodedTitle")}
       sourceName={context.sourceName}
-      controls={previewAction
-        ? (
-            <DataActionButton
-              kind="preview"
-              busy={previewAction.busy}
-              disabled={previewAction.disabled}
-              onInvoke={previewAction.onInvoke}
-            />
-          )
-        : undefined}
+      dismiss={{ label: t("pages.closePhysicalEntries"), onDismiss }}
       facts={[
         {
           label: t("preview.scope"),
-          value: t("preview.scopePage", {
+          value: <ParquetScopeTrail scope={{
+            kind: "page",
             rowGroup: context.page.rowGroup,
             column: context.page.column,
             page: context.page.ordinal,
-          }),
+          }} />,
         },
-        {
-          label: t("pages.kind"),
-          value: parquetPageKindLabel(context.page.kind, t),
-        },
-        ...(detail
-          ? [
-              {
-                label: t("pages.columnPath"),
-                value: <code>{detail.columnPath}</code>,
-              },
-              {
-                label: t("pages.detailDecodedTitle"),
-                value: detail.decodedEntries.status === "available"
-                  ? t("pages.detailDecodedSubtitle", {
-                      captured: formats.number(detail.decodedEntries.items.length),
-                      total: formats.number(detail.decodedEntries.total),
-                    })
-                  : t("pages.detailDecodedUnavailable"),
-              },
-            ]
-          : []),
+        ...(detail ? [{
+          label: t("pages.columnPath"),
+          value: <code>{detail.columnPath}</code>,
+        }, {
+          label: t("pages.detailDecodedTitle"),
+          value: detail.decodedEntries.status === "available"
+            ? t("pages.detailDecodedSubtitle", {
+                captured: formats.number(detail.decodedEntries.items.length),
+                total: formats.number(detail.decodedEntries.total),
+              })
+            : t("pages.detailDecodedUnavailable"),
+        }] : []),
         {
           label: t("evidence.revision"),
           value: <code>{context.sourceRevision}</code>,
         },
       ]}
-      badge={detail
-        ? (
-            <Tag tone={detail.evidenceOrigin === "native" ? "neutral" : "warning"}>
-              {t(detail.evidenceOrigin === "native"
-                ? "preview.nativeEvidence"
-                : "preview.browserMock")}
-            </Tag>
-          )
+      supplement={detail?.decodedEntries.status === "available"
+        ? <ParquetPhysicalValueProvenance detail={detail} compact />
         : undefined}
     />
   );
@@ -254,17 +233,19 @@ function ContextRail({
   sql,
   navigation,
   controls,
+  supplement,
   dismiss,
   badge,
 }: {
   ariaLabel: string;
-  icon: "preview" | "results" | "pageData";
+  icon: "preview" | "results";
   title: string;
   sourceName: string;
   facts: ReadonlyArray<{ label: string; value: ReactNode }>;
   sql?: { label: string; text: string };
   navigation?: ReactNode;
   controls?: ReactNode;
+  supplement?: ReactNode;
   dismiss?: { label: string; onDismiss(): void };
   badge?: ReactNode;
 }) {
@@ -313,6 +294,7 @@ function ContextRail({
           </div>
         ))}
       </dl>
+      {supplement}
       {badge ?? null}
     </aside>
   );
@@ -359,31 +341,6 @@ function scrollEvidenceRegion(event: KeyboardEvent<HTMLPreElement>) {
   event.preventDefault();
   viewport.scrollLeft = Math.max(0, Math.min(maximumLeft, nextLeft));
   viewport.scrollTop = Math.max(0, Math.min(maximumTop, nextTop));
-}
-
-function previewScopeLabel(
-  scope: ParquetPreviewScope,
-  t: (key: MessageKey, params?: Record<string, string | number>) => string,
-): string {
-  switch (scope.kind) {
-    case "file":
-      return t("preview.scopeFile");
-    case "schemaField":
-      return t("preview.scopeSchemaField", { fieldPath: scope.fieldPath });
-    case "rowGroup":
-      return t("preview.scopeRowGroup", { rowGroup: scope.rowGroup });
-    case "columnChunk":
-      return t("preview.scopeColumnChunk", {
-        rowGroup: scope.rowGroup,
-        column: scope.column,
-      });
-    case "page":
-      return t("preview.scopePage", {
-        rowGroup: scope.rowGroup,
-        column: scope.column,
-        page: scope.page,
-      });
-  }
 }
 
 function previewWindowLabel(

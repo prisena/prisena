@@ -352,6 +352,8 @@ export interface ParquetPageDecodedEntry {
   position: number;
   repetitionLevel?: number;
   definitionLevel?: number;
+  /** Physical value ordinal when the native decoder can prove one exists. */
+  physicalValueOrdinal?: number;
   physicalValuePresent: boolean;
   decodedPhysicalValue?: string;
   displayTruncated: boolean;
@@ -724,11 +726,14 @@ export interface ParquetLevelActions {
     owner?: "route" | "outline",
   ): Promise<void>;
   selectParquetPage(page: ParquetPage): void;
+  /** Explicitly loads the bounded physical evidence for the current Page. */
   loadParquetPageDetail(
     rowGroup: number,
     column: number,
     page: number,
   ): Promise<void>;
+  /** Clears only the File Tab's retained Page Detail and derived Tool context. */
+  dismissPageDetail(): void;
 }
 
 export interface ParquetInspectorActions
@@ -856,6 +861,13 @@ export type ParquetFileRoute =
   | { page: "column-chunk"; rowGroup: number; column: number }
   | {
       page: "page";
+      rowGroup: number;
+      column: number;
+      parquetPage: number;
+    }
+  | {
+      /** Read-only viewer for the bounded payload sample already retained. */
+      page: "page-stored-payload";
       rowGroup: number;
       column: number;
       parquetPage: number;

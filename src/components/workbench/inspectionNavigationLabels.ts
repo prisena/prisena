@@ -33,6 +33,7 @@ export function inspectionNavigationLabels(
         })
       : t("workspace.outlinePage", { ordinal }),
     pageRange: (start, end) => t("workspace.outlinePageRange", { start, end }),
+    storedPayload: t("pages.byteViewerStoredLayer"),
     loading: t("workspace.outlineLoading"),
     snapshot: t("paimon.snapshotTitle"),
     manifests: t("paimon.manifestsTitle"),

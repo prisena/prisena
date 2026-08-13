@@ -69,6 +69,26 @@ Decision records:
   — keeps decoded Page Preview separate from a lazy, structurally addressed,
   fixed-budget view of Page headers, storage, encoded streams, and level/value
   positions
+- [ADR-0042: Project Page Detail through Overview and Preview](docs/decisions/0042-project-page-detail-through-overview-and-preview.md)
+  — removes the redundant Editor Page Detail subview and projects matching
+  Page Detail evidence through the Page Overview and, historically, Preview
+- [ADR-0043: Separate Physical entries from Preview](docs/decisions/0043-separate-physical-entries-from-preview.md)
+  — gives decoded physical positions their own explicit-activation Tool View,
+  shares only File-data presentation preferences, and keeps binary inspection
+  bounded to the already-retained Page payload sample
+- [ADR-0044: Move physical Page introspection into the Editor](docs/decisions/0044-move-page-introspection-into-the-editor.md)
+  — historically replaced ADR-0043's sixth Tool identity with a typed Page
+  Introspect Editor child; its placement and hierarchy are superseded by
+  ADR-0045 while its explicit-load and bounded-evidence decisions remain
+- [ADR-0045: Keep Page Detail inline and restore Physical entries](docs/decisions/0045-keep-page-detail-inline-and-restore-physical-entries.md)
+  — keeps Introspect as an explicit command on the ordinary Page Route, expands
+  structural Page Detail inline, restores decoded Physical entries beside
+  Preview, and addresses Stored payload directly beneath Page
+- [ADR-0046: Let the Bottom Panel use the viewport](docs/decisions/0046-let-the-bottom-panel-use-the-viewport.md)
+  — removes the fixed state-level height ceiling, keeps normal rendered size
+  within the current viewport with a reachable Editor restore strip, and lets
+  every normal Panel Alignment enter a temporary full-Workbench maximize mode
+  without rewriting peer-region or remembered normal Panel state
 
 ## Record policy
 

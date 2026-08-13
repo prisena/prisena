@@ -70,6 +70,7 @@ export function parquetPreviewScopeForFileRoute(
         column: filePage.column,
       };
     case "page":
+    case "page-stored-payload":
       return {
         kind: "page",
         rowGroup: filePage.rowGroup,

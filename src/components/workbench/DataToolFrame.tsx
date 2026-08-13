@@ -76,14 +76,20 @@ function beginDataToolRailPointerResize({
  */
 export function DataToolFrame({
   rail,
+  railVisible = true,
+  requestedRailWidth,
+  onRailWidthChange,
   resizeLabel,
   children,
 }: {
   rail: ReactNode;
+  railVisible?: boolean;
+  requestedRailWidth?: number;
+  onRailWidthChange?: (width: number) => void;
   resizeLabel: string;
   children: ReactNode;
 }) {
-  const [railWidth, setRailWidth] = useState<number>(
+  const [uncontrolledRailWidth, setUncontrolledRailWidth] = useState<number>(
     DATA_TOOL_RAIL_WIDTH.default,
   );
   const [maximumRailWidth, setMaximumRailWidth] = useState<number>(
@@ -91,11 +97,21 @@ export function DataToolFrame({
   );
   const frameRef = useRef<HTMLDivElement>(null);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
-  const setWidth = (next: number) => setRailWidth(clamp(
-    Math.round(next),
+  const railWidthIsControlled = requestedRailWidth !== undefined;
+  const railWidth = clamp(
+    requestedRailWidth ?? uncontrolledRailWidth,
     DATA_TOOL_RAIL_WIDTH.minimum,
     maximumRailWidth,
-  ));
+  );
+  const setWidth = (next: number) => {
+    const bounded = clamp(
+      Math.round(next),
+      DATA_TOOL_RAIL_WIDTH.minimum,
+      maximumRailWidth,
+    );
+    if (onRailWidthChange) onRailWidthChange(bounded);
+    else setUncontrolledRailWidth(bounded);
+  };
 
   useEffect(() => {
     const frame = frameRef.current;
@@ -112,15 +128,17 @@ export function DataToolFrame({
         DATA_TOOL_RAIL_WIDTH.maximum,
       );
       setMaximumRailWidth(nextMaximum);
-      setRailWidth((current) => clamp(
-        current,
-        DATA_TOOL_RAIL_WIDTH.minimum,
-        nextMaximum,
-      ));
+      if (!railWidthIsControlled) {
+        setUncontrolledRailWidth((current) => clamp(
+          current,
+          DATA_TOOL_RAIL_WIDTH.minimum,
+          nextMaximum,
+        ));
+      }
     });
     observer.observe(frame);
     return () => observer.disconnect();
-  }, []);
+  }, [railWidthIsControlled]);
 
   useEffect(() => () => {
     resizeCleanupRef.current?.();
@@ -130,49 +148,54 @@ export function DataToolFrame({
   return (
     <div
       ref={frameRef}
-      className="data-tool-view__frame data-tool-frame"
+      className={`data-tool-view__frame data-tool-frame${railVisible ? "" : " is-rail-hidden"}`}
       data-rail-width={railWidth}
+      data-rail-visible={railVisible}
       style={{
         "--data-tool-rail-width": `${railWidth}px`,
       } as CSSProperties}
     >
-      <div className="data-tool-frame__rail">{rail}</div>
-      <div
-        className="data-tool-frame__separator"
-        role="separator"
-        aria-label={resizeLabel}
-        aria-orientation="vertical"
-        aria-valuemin={DATA_TOOL_RAIL_WIDTH.minimum}
-        aria-valuemax={maximumRailWidth}
-        aria-valuenow={railWidth}
-        tabIndex={0}
-        onDoubleClick={() => setWidth(DATA_TOOL_RAIL_WIDTH.default)}
-        onPointerDown={(event) => {
-          if (event.button !== 0) return;
-          event.preventDefault();
-          resizeCleanupRef.current?.();
-          resizeCleanupRef.current = beginDataToolRailPointerResize({
-            target: window,
-            pointerId: event.pointerId,
-            startX: event.clientX,
-            startWidth: railWidth,
-            onWidth: setWidth,
-          });
-        }}
-        onKeyDown={(event) => {
-          const next = dataToolRailWidthForKey(
-            railWidth,
-            event.key,
-            event.shiftKey,
-          );
-          if (next === null) return;
-          event.preventDefault();
-          event.stopPropagation();
-          setWidth(next);
-        }}
-      >
-        <span aria-hidden="true" />
-      </div>
+      {railVisible && (
+        <>
+          <div className="data-tool-frame__rail">{rail}</div>
+          <div
+            className="data-tool-frame__separator"
+            role="separator"
+            aria-label={resizeLabel}
+            aria-orientation="vertical"
+            aria-valuemin={DATA_TOOL_RAIL_WIDTH.minimum}
+            aria-valuemax={maximumRailWidth}
+            aria-valuenow={railWidth}
+            tabIndex={0}
+            onDoubleClick={() => setWidth(DATA_TOOL_RAIL_WIDTH.default)}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              event.preventDefault();
+              resizeCleanupRef.current?.();
+              resizeCleanupRef.current = beginDataToolRailPointerResize({
+                target: window,
+                pointerId: event.pointerId,
+                startX: event.clientX,
+                startWidth: railWidth,
+                onWidth: setWidth,
+              });
+            }}
+            onKeyDown={(event) => {
+              const next = dataToolRailWidthForKey(
+                railWidth,
+                event.key,
+                event.shiftKey,
+              );
+              if (next === null) return;
+              event.preventDefault();
+              event.stopPropagation();
+              setWidth(next);
+            }}
+          >
+            <span aria-hidden="true" />
+          </div>
+        </>
+      )}
       <div className="data-tool-frame__content">{children}</div>
     </div>
   );

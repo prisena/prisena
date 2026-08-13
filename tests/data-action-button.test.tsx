@@ -42,6 +42,20 @@ describe("DataActionButton", () => {
     expect(markup).not.toContain("Preview data");
   });
 
+  test("owns the Editor Introspect language without claiming a Tool relationship", () => {
+    const markup = renderAction({
+      kind: "introspect",
+      busy: false,
+      onInvoke() {},
+    });
+
+    expect(markup).toContain('class="data-action-button is-introspect"');
+    expect(markup).toContain('data-data-action="introspect"');
+    expect(markup).toContain("Introspect");
+    expect(markup).toContain("codicon-inspect");
+    expect(markup).not.toContain("aria-controls");
+  });
+
   test("owns each variant's busy state and disables repeat activation", () => {
     const preview = renderAction({
       kind: "preview",

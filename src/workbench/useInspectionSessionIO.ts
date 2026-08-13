@@ -1,4 +1,4 @@
-import { useCallback, useRef, type RefObject } from "react";
+import { useMemo, useRef, type RefObject } from "react";
 import { inspectorApi } from "../api";
 import { errorMessage } from "../shared/errors";
 import type { InspectionRoute, ParquetPreviewScope } from "../types";
@@ -49,6 +49,45 @@ function inspectionRouteIsOpen(
   );
 }
 
+interface InspectionSessionIOSequences {
+  metadata: number;
+  preview: number;
+  pageDetail: number;
+}
+
+interface InspectionSessionIODependencies {
+  readonly workspaceRef: RefObject<InspectorWorkspaceState>;
+  readonly dispatch: WorkspaceDispatch;
+  readonly metadataRequests?: ReturnType<typeof createMetadataRequestCoordinator>;
+  readonly sequences?: InspectionSessionIOSequences;
+}
+
+interface InspectionSessionIOCallbackDependencies {
+  readonly workspaceRef: RefObject<InspectorWorkspaceState>;
+  readonly dispatch: WorkspaceDispatch;
+  readonly metadataRequests: ReturnType<typeof createMetadataRequestCoordinator>;
+  readonly sequences: InspectionSessionIOSequences;
+}
+
+/**
+ * Builds the Session I/O adapter without requiring a React renderer. Keeping
+ * the hooks wrapper below this seam lets lifecycle tests count native calls at
+ * the actual admission boundary rather than only exercising reducer actions.
+ */
+export function createInspectionSessionIO({
+  workspaceRef,
+  dispatch,
+  metadataRequests = createMetadataRequestCoordinator(),
+  sequences = { metadata: 0, preview: 0, pageDetail: 0 },
+}: InspectionSessionIODependencies) {
+  return createInspectionSessionIOCallbacks({
+    workspaceRef,
+    dispatch,
+    metadataRequests,
+    sequences,
+  });
+}
+
 export function useInspectionSessionIO({
   workspaceRef,
   dispatch,
@@ -56,12 +95,29 @@ export function useInspectionSessionIO({
   workspaceRef: RefObject<InspectorWorkspaceState>;
   dispatch: WorkspaceDispatch;
 }) {
-  const metadataRequestSequenceRef = useRef(0);
-  const previewRequestSequenceRef = useRef(0);
-  const pageDetailRequestSequenceRef = useRef(0);
+  const sequencesRef = useRef<InspectionSessionIOSequences>({
+    metadata: 0,
+    preview: 0,
+    pageDetail: 0,
+  });
   const metadataRequestsRef = useRef(createMetadataRequestCoordinator());
 
-  const loadRowGroupPage = useCallback((
+  return useMemo(() => createInspectionSessionIO({
+    workspaceRef,
+    dispatch,
+    metadataRequests: metadataRequestsRef.current,
+    sequences: sequencesRef.current,
+  }), [dispatch, workspaceRef]);
+}
+
+function createInspectionSessionIOCallbacks({
+  workspaceRef,
+  dispatch,
+  metadataRequests,
+  sequences,
+}: InspectionSessionIOCallbackDependencies) {
+
+  const loadRowGroupPage = (
     sessionId: string,
     offset: number,
     fileReference?: string,
@@ -74,7 +130,7 @@ export function useInspectionSessionIO({
       offset,
       ROW_GROUP_PAGE_SIZE,
     );
-    return metadataRequestsRef.current.run(
+    return metadataRequests.run(
       sessionId,
       key,
       () => {
@@ -86,8 +142,8 @@ export function useInspectionSessionIO({
           && pending.limit === ROW_GROUP_PAGE_SIZE;
       },
       async () => {
-        metadataRequestSequenceRef.current += 1;
-        const requestId = `metadata-${metadataRequestSequenceRef.current}`;
+        sequences.metadata += 1;
+        const requestId = `metadata-${sequences.metadata}`;
         if (!dispatch({
           type: "metadata/row-groups-started",
           sessionId,
@@ -123,9 +179,9 @@ export function useInspectionSessionIO({
         }
       },
     );
-  }, [dispatch, workspaceRef]);
+  };
 
-  const loadManifestPage = useCallback((
+  const loadManifestPage = (
     sessionId: string,
     offset: number,
   ) => {
@@ -134,7 +190,7 @@ export function useInspectionSessionIO({
       offset,
       MANIFEST_PAGE_SIZE,
     );
-    return metadataRequestsRef.current.run(
+    return metadataRequests.run(
       sessionId,
       key,
       () => {
@@ -145,8 +201,8 @@ export function useInspectionSessionIO({
           && pending.limit === MANIFEST_PAGE_SIZE;
       },
       async () => {
-        metadataRequestSequenceRef.current += 1;
-        const requestId = `metadata-${metadataRequestSequenceRef.current}`;
+        sequences.metadata += 1;
+        const requestId = `metadata-${sequences.metadata}`;
         if (!dispatch({
           type: "metadata/manifests-started",
           sessionId,
@@ -178,9 +234,9 @@ export function useInspectionSessionIO({
         }
       },
     );
-  }, [dispatch, workspaceRef]);
+  };
 
-  const loadManifestEntryPage = useCallback((
+  const loadManifestEntryPage = (
     sessionId: string,
     manifest: string,
     offset: number,
@@ -191,7 +247,7 @@ export function useInspectionSessionIO({
       offset,
       MANIFEST_PAGE_SIZE,
     );
-    return metadataRequestsRef.current.run(
+    return metadataRequests.run(
       sessionId,
       key,
       () => {
@@ -203,8 +259,8 @@ export function useInspectionSessionIO({
           && pending.limit === MANIFEST_PAGE_SIZE;
       },
       async () => {
-        metadataRequestSequenceRef.current += 1;
-        const requestId = `metadata-${metadataRequestSequenceRef.current}`;
+        sequences.metadata += 1;
+        const requestId = `metadata-${sequences.metadata}`;
         if (!dispatch({
           type: "metadata/manifest-entries-started",
           sessionId,
@@ -240,9 +296,9 @@ export function useInspectionSessionIO({
         }
       },
     );
-  }, [dispatch, workspaceRef]);
+  };
 
-  const loadColumnChunkPage = useCallback((
+  const loadColumnChunkPage = (
     sessionId: string,
     rowGroup: number,
     offset: number,
@@ -257,7 +313,7 @@ export function useInspectionSessionIO({
       offset,
       COLUMN_CHUNK_PAGE_SIZE,
     );
-    return metadataRequestsRef.current.run(
+    return metadataRequests.run(
       sessionId,
       key,
       () => {
@@ -270,8 +326,8 @@ export function useInspectionSessionIO({
           && pending.limit === COLUMN_CHUNK_PAGE_SIZE;
       },
       async () => {
-        metadataRequestSequenceRef.current += 1;
-        const requestId = `metadata-${metadataRequestSequenceRef.current}`;
+        sequences.metadata += 1;
+        const requestId = `metadata-${sequences.metadata}`;
         if (!dispatch({
           type: "metadata/column-chunks-started",
           sessionId,
@@ -311,9 +367,9 @@ export function useInspectionSessionIO({
         }
       },
     );
-  }, [dispatch, workspaceRef]);
+  };
 
-  const loadParquetPagePage = useCallback((
+  const loadParquetPagePage = (
     sessionId: string,
     route: InspectionRoute,
     rowGroup: number,
@@ -343,7 +399,7 @@ export function useInspectionSessionIO({
       PARQUET_PAGE_SIZE,
     );
     const routeKey = inspectionRouteKey(route);
-    return metadataRequestsRef.current.run(
+    return metadataRequests.run(
       routeOwned ? sessionId : `${sessionId}:outline`,
       key,
       () => {
@@ -371,8 +427,8 @@ export function useInspectionSessionIO({
             : getSessionState(workspaceRef.current, sessionId)?.metadata.parquetSubjectKey
                 !== subjectKey
         ) return;
-        metadataRequestSequenceRef.current += 1;
-        const requestId = `metadata-${metadataRequestSequenceRef.current}`;
+        sequences.metadata += 1;
+        const requestId = `metadata-${sequences.metadata}`;
         const started = routeOwned
           ? dispatch({
               type: "metadata/pages-started",
@@ -450,9 +506,9 @@ export function useInspectionSessionIO({
         }
       },
     );
-  }, [dispatch, workspaceRef]);
+  };
 
-  const loadPreview = useCallback(async (
+  const loadPreview = async (
     sessionId: string,
     tabId: string,
     scope: ParquetPreviewScope,
@@ -464,8 +520,8 @@ export function useInspectionSessionIO({
     const route = getTabState(workspaceRef.current, tabId)?.route;
     const fileReference = route ? addressedFileReference(route) : undefined;
     const scopeKey = parquetPreviewScopeKey(scope, fileReference);
-    previewRequestSequenceRef.current += 1;
-    const requestId = `preview-${previewRequestSequenceRef.current}`;
+    sequences.preview += 1;
+    const requestId = `preview-${sequences.preview}`;
     if (!dispatch({
       type: "preview/started",
       sessionId,
@@ -515,9 +571,9 @@ export function useInspectionSessionIO({
         error: errorMessage(error),
       });
     }
-  }, [dispatch, workspaceRef]);
+  };
 
-  const loadParquetPageDetail = useCallback(async (
+  const loadParquetPageDetail = async (
     sessionId: string,
     tabId: string,
     rowGroup: number,
@@ -535,8 +591,46 @@ export function useInspectionSessionIO({
     ) return;
     const fileReference = addressedFileReference(tab.route);
     const subjectKey = parquetSubjectKey(fileReference);
-    pageDetailRequestSequenceRef.current += 1;
-    const requestId = `page-detail-${pageDetailRequestSequenceRef.current}`;
+    const retained = tab.pageDetail;
+    if (
+      retained?.subjectKey === subjectKey
+      && retained.rowGroup === rowGroup
+      && retained.column === column
+      && retained.page === page
+    ) {
+      if (retained.loading) return;
+      if (retained.data !== null) {
+        // Re-activate the Tool without another native read. A fresh request ID
+        // is presentation-visible so clicking Introspect again can reveal the
+        // retained Physical entries after the user switched back to Preview.
+        sequences.pageDetail += 1;
+        const requestId = `page-detail-${sequences.pageDetail}`;
+        if (!dispatch({
+          type: "page-detail/started",
+          sessionId,
+          tabId,
+          requestId,
+          subjectKey,
+          rowGroup,
+          column,
+          page,
+        })) return;
+        dispatch({
+          type: "page-detail/loaded",
+          sessionId,
+          tabId,
+          requestId,
+          subjectKey,
+          rowGroup,
+          column,
+          page,
+          data: retained.data,
+        });
+        return;
+      }
+    }
+    sequences.pageDetail += 1;
+    const requestId = `page-detail-${sequences.pageDetail}`;
     if (!dispatch({
       type: "page-detail/started",
       sessionId,
@@ -579,9 +673,9 @@ export function useInspectionSessionIO({
         error: errorMessage(error),
       });
     }
-  }, [dispatch, workspaceRef]);
+  };
 
-  const ensureRouteData = useCallback(async (
+  const ensureRouteData = async (
     sessionId: string,
     route: InspectionRoute,
   ) => {
@@ -597,6 +691,7 @@ export function useInspectionSessionIO({
         fileRoute.page !== "row-group"
         && fileRoute.page !== "column-chunk"
         && fileRoute.page !== "page"
+        && fileRoute.page !== "page-stored-payload"
       )
     ) return;
     let session = getSessionState(workspaceRef.current, sessionId);
@@ -621,6 +716,7 @@ export function useInspectionSessionIO({
     }
     const requestedColumn = fileRoute.page === "column-chunk"
       || fileRoute.page === "page"
+      || fileRoute.page === "page-stored-payload"
       ? fileRoute.column
       : null;
     const loadedColumns = session.metadata.parquetSubjectKey === subjectKey
@@ -654,7 +750,11 @@ export function useInspectionSessionIO({
             ))
       ) return;
     }
-    if (fileRoute.page === "column-chunk" || fileRoute.page === "page") {
+    if (
+      fileRoute.page === "column-chunk"
+      || fileRoute.page === "page"
+      || fileRoute.page === "page-stored-payload"
+    ) {
       const pageKey = parquetPageCollectionKey(
         fileRoute.rowGroup,
         fileRoute.column,
@@ -665,6 +765,7 @@ export function useInspectionSessionIO({
         ? refreshedMetadata.pages[pageKey]
         : undefined;
       const requestedPage = fileRoute.page === "page"
+        || fileRoute.page === "page-stored-payload"
         ? fileRoute.parquetPage
         : 0;
       const inWindow = loaded?.items.some((page) => page.ordinal === requestedPage);
@@ -678,9 +779,9 @@ export function useInspectionSessionIO({
         );
       }
     }
-  }, [loadColumnChunkPage, loadParquetPagePage, loadRowGroupPage, workspaceRef]);
+  };
 
-  const initializeSession = useCallback(async (
+  const initializeSession = async (
     sessionId: string,
     route: InspectionRoute,
   ) => {
@@ -703,8 +804,9 @@ export function useInspectionSessionIO({
     const rowGroup = filePage
       && (
         filePage.page === "row-group"
-        || filePage.page === "column-chunk"
-        || filePage.page === "page"
+          || filePage.page === "column-chunk"
+          || filePage.page === "page"
+          || filePage.page === "page-stored-payload"
       )
       ? filePage.rowGroup
       : 0;
@@ -717,16 +819,23 @@ export function useInspectionSessionIO({
         filePage.page !== "row-group"
         && filePage.page !== "column-chunk"
         && filePage.page !== "page"
+        && filePage.page !== "page-stored-payload"
       )
     ) return;
     const columnOffset = filePage.page === "column-chunk"
       || filePage.page === "page"
+      || filePage.page === "page-stored-payload"
       ? Math.floor(filePage.column / COLUMN_CHUNK_PAGE_SIZE)
         * COLUMN_CHUNK_PAGE_SIZE
       : 0;
     await loadColumnChunkPage(sessionId, filePage.rowGroup, columnOffset);
-    if (filePage.page === "column-chunk" || filePage.page === "page") {
+    if (
+      filePage.page === "column-chunk"
+      || filePage.page === "page"
+      || filePage.page === "page-stored-payload"
+    ) {
       const pageOffset = filePage.page === "page"
+        || filePage.page === "page-stored-payload"
         ? Math.floor(filePage.parquetPage / PARQUET_PAGE_SIZE)
           * PARQUET_PAGE_SIZE
         : 0;
@@ -738,14 +847,7 @@ export function useInspectionSessionIO({
         pageOffset,
       );
     }
-  }, [
-    loadColumnChunkPage,
-    loadManifestEntryPage,
-    loadManifestPage,
-    loadParquetPagePage,
-    loadRowGroupPage,
-    workspaceRef,
-  ]);
+  };
 
   return {
     loadRowGroupPage,

@@ -24,6 +24,8 @@ import {
   type InspectorWorkspaceAction,
 } from "../src/workbench/workspaceReducer";
 import {
+  addressedPhysicalPage,
+  inspectionRouteKey,
   normalizeInspectionRoute,
   paimonRoute,
   parquetRoute,
@@ -62,6 +64,57 @@ const firstColumnPage: ColumnChunkPage = {
 };
 
 describe("Inspector Workspace state", () => {
+  test("admits only the first source activation while opening is in flight", () => {
+    const idle = createInspectorWorkspaceState();
+    const opening = inspectorWorkspaceReducer(idle, {
+      type: "workspace/open-started",
+    });
+
+    expect(opening).not.toBe(idle);
+    expect(opening.opening).toBe(true);
+    expect(inspectorWorkspaceReducer(opening, {
+      type: "workspace/open-started",
+    })).toBe(opening);
+  });
+
+  test("addresses Stored payload as a structural child of its physical Page", () => {
+    const pageRoute = {
+      root: "file",
+      file: parquetRoute({
+        page: "page",
+        rowGroup: 0,
+        column: 1,
+        parquetPage: 2,
+      }),
+    } satisfies InspectionRoute;
+    const storedPayloadRoute = {
+      root: "file",
+      file: parquetRoute({
+        page: "page-stored-payload",
+        rowGroup: 0,
+        column: 1,
+        parquetPage: 2,
+      }),
+    } satisfies InspectionRoute;
+
+    expect(inspectionRouteKey(pageRoute)).toBe(
+      "file/row-groups/0/columns/1/pages/2",
+    );
+    expect(inspectionRouteKey(storedPayloadRoute)).toBe(
+      "file/row-groups/0/columns/1/pages/2/stored-payload",
+    );
+    expect(addressedPhysicalPage(pageRoute)).toEqual({
+      rowGroup: 0,
+      column: 1,
+      parquetPage: 2,
+    });
+    expect(addressedPhysicalPage(storedPayloadRoute)).toEqual({
+      rowGroup: 0,
+      column: 1,
+      parquetPage: 2,
+    });
+  });
+
   test("synthesizes a fresh query draft from top-level Parquet metadata", () => {
     const state = reduce(
       createInspectorWorkspaceState(),
@@ -391,6 +444,22 @@ describe("Inspector Workspace state", () => {
       file: parquetRoute({ page: "column-chunk", rowGroup: 1, column: 1 }),
     });
     expect(normalizeInspectionRoute(
+      {
+        root: "file",
+        file: parquetRoute({
+          page: "page-stored-payload",
+          rowGroup: 1,
+          column: 1,
+          parquetPage: -1,
+        }),
+      },
+      overview,
+      null,
+    )).toEqual({
+      root: "file",
+      file: parquetRoute({ page: "column-chunk", rowGroup: 1, column: 1 }),
+    });
+    expect(normalizeInspectionRoute(
       { root: "run", page: "plans" },
       overview,
       null,
@@ -414,6 +483,18 @@ describe("Inspector Workspace state", () => {
     expect(routeForLatestRevision({
       root: "file",
       file: parquetRoute({ page: "page", rowGroup: 2, column: 3, parquetPage: 8 }),
+    }, overview)).toEqual({
+      root: "file",
+      file: parquetRoute({ page: "column-chunk", rowGroup: 2, column: 3 }),
+    });
+    expect(routeForLatestRevision({
+      root: "file",
+      file: parquetRoute({
+        page: "page-stored-payload",
+        rowGroup: 2,
+        column: 3,
+        parquetPage: 8,
+      }),
     }, overview)).toEqual({
       root: "file",
       file: parquetRoute({ page: "column-chunk", rowGroup: 2, column: 3 }),
@@ -1130,6 +1211,204 @@ describe("Inspector Workspace state", () => {
       .toMatchObject({ requestId: "pages-one" });
     expect(getTabState(metadataState, "session-metadata")?.pageDetail)
       .toMatchObject({ requestId: "detail-during-pages", loading: true });
+  });
+
+  test("dismisses Physical entries without changing its Page route or Preview", () => {
+    const route = {
+      root: "file" as const,
+      file: parquetRoute({
+        page: "page",
+        rowGroup: 0,
+        column: 1,
+        parquetPage: 1,
+      }),
+    };
+    const scope = {
+      kind: "page" as const,
+      rowGroup: 0,
+      column: 1,
+      page: 1,
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z", { route })),
+      {
+        type: "preview/started",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "preview-one",
+        scope,
+        scopeKey: parquetPreviewScopeKey(scope),
+        offset: 0,
+        limit: 50,
+      },
+      {
+        type: "page-detail/started",
+        sessionId: "session-a",
+        tabId: "session-a",
+        requestId: "detail-one",
+        subjectKey: "session",
+        rowGroup: 0,
+        column: 1,
+        page: 1,
+      },
+    );
+    const before = getTabState(state, "session-a");
+    if (before?.kind !== "file") throw new Error("Expected a File Tab");
+
+    state = reduce(state, {
+      type: "page-detail/dismissed",
+      sessionId: "session-a",
+      tabId: "session-a",
+    });
+    const after = getTabState(state, "session-a");
+    if (after?.kind !== "file") throw new Error("Expected a File Tab");
+    expect(after.route).toBe(before.route);
+    expect(after.preview).toBe(before.preview);
+    expect(after.pageDetail).toBeNull();
+
+    state = reduce(state, {
+      type: "page-detail/loaded",
+      sessionId: "session-a",
+      tabId: "session-a",
+      requestId: "detail-one",
+      subjectKey: "session",
+      rowGroup: 0,
+      column: 1,
+      page: 1,
+      data: makeMockParquetPageDetail(0, 1, 1),
+    });
+    expect(getTabState(state, "session-a")?.pageDetail).toBeNull();
+  });
+
+  test("starts Page Detail only on the exact physical Page Route", () => {
+    const pageRoute = {
+      root: "file" as const,
+      file: parquetRoute({ page: "page", rowGroup: 0, column: 1, parquetPage: 2 }),
+    };
+    const storedPayloadRoute = {
+      root: "file" as const,
+      file: parquetRoute({
+        page: "page-stored-payload",
+        rowGroup: 0,
+        column: 1,
+        parquetPage: 2,
+      }),
+    };
+    const request = {
+      type: "page-detail/started" as const,
+      sessionId: "session-a",
+      tabId: "session-a",
+      requestId: "detail-two",
+      subjectKey: "session",
+      rowGroup: 0,
+      column: 1,
+      page: 2,
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z", { route: pageRoute })),
+      request,
+    );
+    expect(getTabState(state, "session-a")?.pageDetail).toMatchObject({
+      requestId: "detail-two",
+      loading: true,
+    });
+
+    const storedPayloadOnlyState = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-bytes", "2026-08-01T10:00:00Z", {
+        route: storedPayloadRoute,
+      })),
+      { ...request, sessionId: "session-bytes", tabId: "session-bytes" },
+    );
+    expect(getTabState(storedPayloadOnlyState, "session-bytes")?.pageDetail)
+      .toBeNull();
+
+    state = reduce(state, {
+      type: "page-detail/loaded",
+      sessionId: "session-a",
+      tabId: "session-a",
+      requestId: "detail-two",
+      subjectKey: "session",
+      rowGroup: 0,
+      column: 1,
+      page: 2,
+      data: makeMockParquetPageDetail(0, 1, 2),
+    });
+    expect(getTabState(state, "session-a")?.pageDetail?.data).toMatchObject({
+      page: 2,
+    });
+    state = reduce(state, {
+      type: "tab/navigate",
+      sourceTabId: "session-a",
+      route: storedPayloadRoute,
+    });
+    expect(getTabState(state, "session-a")?.pageDetail?.data).toMatchObject({
+      page: 2,
+    });
+  });
+
+  test("keeps Page metadata windows reachable through Stored payload", () => {
+    const items = makeMockParquetPages(0, 1);
+    const pageRoute = {
+      root: "file" as const,
+      file: parquetRoute({
+        page: "page",
+        rowGroup: 0,
+        column: 1,
+        parquetPage: items[0].ordinal,
+      }),
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z", {
+        route: pageRoute,
+      })),
+      {
+        type: "metadata/pages-started",
+        sessionId: "session-a",
+        route: pageRoute,
+        requestId: "pages-for-physical-page",
+        rowGroup: 0,
+        column: 1,
+        offset: 0,
+        limit: 100,
+      },
+      {
+        type: "metadata/pages-loaded",
+        sessionId: "session-a",
+        route: pageRoute,
+        requestId: "pages-for-physical-page",
+        page: {
+          rowGroup: 0,
+          column: 1,
+          offset: 0,
+          limit: 100,
+          total: items.length,
+          items,
+          warnings: [],
+        },
+      },
+    );
+    expect(getSessionState(state, "session-a")?.metadata.pages["0:1"]?.items)
+      .toEqual(items);
+
+    state = reduce(state, {
+      type: "tab/navigate",
+      sourceTabId: "session-a",
+      route: {
+        root: "file",
+        file: parquetRoute({
+          page: "page-stored-payload",
+          rowGroup: 0,
+          column: 1,
+          parquetPage: items[0].ordinal,
+        }),
+      },
+    });
+    expect(getSessionState(state, "session-a")?.metadata.pages["0:1"]?.items)
+      .toEqual(items);
   });
 
   test("loads Outline Page windows without occupying route metadata state", () => {

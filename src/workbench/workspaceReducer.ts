@@ -449,11 +449,14 @@ export function inspectorWorkspaceReducer(
         );
         const routeFilePage = addressedParquetPage(route);
         const isCurrentColumn = routeFilePage !== null
-          && (routeFilePage.page === "column-chunk" || routeFilePage.page === "page")
+          && (
+            routeFilePage.page === "column-chunk"
+            || isPhysicalPageRoute(routeFilePage)
+          )
           && routeFilePage.rowGroup === action.page.rowGroup
           && routeFilePage.column === action.page.column;
         let containsCurrentPage = true;
-        if (routeFilePage !== null && routeFilePage.page === "page") {
+        if (isPhysicalPageRoute(routeFilePage)) {
           const currentPage = routeFilePage.parquetPage;
           containsCurrentPage = action.page.items.some(
             (page) => page.ordinal === currentPage,
@@ -669,6 +672,16 @@ export function inspectorWorkspaceReducer(
         action.tabId,
         (tab) => ({ ...tab, preview: null }),
       );
+    case "page-detail/dismissed":
+      if (
+        state.tabs[action.tabId]?.sessionId !== action.sessionId
+        || state.tabs[action.tabId].kind !== "file"
+      ) return state;
+      return updateTab(
+        state,
+        action.tabId,
+        (tab) => ({ ...tab, pageDetail: null }),
+      );
     case "page-detail/started": {
       const tab = state.tabs[action.tabId];
       const session = state.sessions[action.sessionId];
@@ -677,7 +690,7 @@ export function inspectorWorkspaceReducer(
         || tab.kind !== "file"
         || !session
         || session.closeRequest !== null
-        || !pageDetailRouteMatches(tab.route, action)
+        || !pageDetailStartRouteMatches(tab.route, action)
         || pageDetailRequestHasTarget(tab.pageDetail, action)
       ) return state;
       return updateTab(state, action.tabId, (current) => current.kind === "file"
@@ -1026,6 +1039,10 @@ function navigateWorkspaceTab(
     route,
     preview: previousScope === nextScope ? fileTab.preview : null,
     pageDetail: pageDetailRoutesMatch(fileTab.route, route)
+      && (
+        fileTab.pageDetail?.loading !== true
+        || inspectionRouteKey(fileTab.route) === inspectionRouteKey(route)
+      )
       ? fileTab.pageDetail
       : null,
   });
@@ -1467,7 +1484,7 @@ function pageRequestMatchesRoute(
   if (route.root !== "file") return false;
   const filePage = addressedParquetPage(route);
   return filePage !== null
-    && (filePage.page === "column-chunk" || filePage.page === "page")
+    && (filePage.page === "column-chunk" || isPhysicalPageRoute(filePage))
     && filePage.rowGroup === request.rowGroup
     && filePage.column === request.column;
 }
@@ -1680,6 +1697,21 @@ function pageDetailRequestMatches(
     && current.page === terminal.page;
 }
 
+function pageDetailStartRouteMatches(
+  route: InspectionRoute,
+  target: Pick<
+    PageDetailRequestAction,
+    "subjectKey" | "rowGroup" | "column" | "page"
+  >,
+): boolean {
+  const page = addressedParquetPage(route);
+  return addressedParquetSubjectKey(route) === target.subjectKey
+    && page?.page === "page"
+    && page.rowGroup === target.rowGroup
+    && page.column === target.column
+    && page.parquetPage === target.page;
+}
+
 function pageDetailRouteMatches(
   route: InspectionRoute,
   target: Pick<
@@ -1702,11 +1734,20 @@ function pageDetailRoutesMatch(
   const leftPage = addressedParquetPage(left);
   const rightPage = addressedParquetPage(right);
   return addressedParquetSubjectKey(left) === addressedParquetSubjectKey(right)
-    && leftPage?.page === "page"
-    && rightPage?.page === "page"
+    && isPhysicalPageRoute(leftPage)
+    && isPhysicalPageRoute(rightPage)
     && leftPage.rowGroup === rightPage.rowGroup
     && leftPage.column === rightPage.column
     && leftPage.parquetPage === rightPage.parquetPage;
+}
+
+function isPhysicalPageRoute(
+  page: ReturnType<typeof addressedParquetPage>,
+): page is Extract<NonNullable<typeof page>, {
+  page: "page" | "page-stored-payload";
+}> {
+  return page?.page === "page"
+    || page?.page === "page-stored-payload";
 }
 
 function nextActiveTab(

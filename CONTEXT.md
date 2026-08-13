@@ -41,12 +41,28 @@ The Page-scoped form of Preview: a bounded decoded logical-row window shown only
 _Avoid_: Page dump, encoded values, Page Detail, file offset
 
 **Page Detail**:
-A fixed-budget structural evidence snapshot loaded only when one revision-bound physical Parquet Page is addressed. It explains the Page header, on-disk payload sample, codec-decompressed stream layout, and bounded Page-local level/value positions. Its principal metadata enriches the Page Overview, while its decoded physical positions are projected as a separate Physical entries mode in the Preview Tool View; it never becomes Preview or logical rows.
+A fixed-budget structural evidence snapshot bound to one exact revision-scoped physical Parquet Page and rendered inline beneath that Page after Introspect. It describes the Page header, retained on-disk payload sample, encoded stream layout, and bounded Page-local level/value positions; it is neither Preview nor logical rows.
 _Avoid_: Preview, raw file access, complete Page export, logical rows
+
+**Introspect**:
+The explicit action on one exact physical Page that admits its matching Page Detail, expands that evidence inline on the current Page, and reveals Physical entries beside Preview. It does not change the File-or-Query Route and is neither a destination nor a Preview mode.
+_Avoid_: Page Introspect Route, Page Detail Tab, eager Page load
+
+**Physical entries**:
+The contextual Tool View for the bounded decoded level/value positions contained in the active Page Detail. It has a lifecycle separate from Preview and does not imply a logical row, Dictionary index, unique value identity, or per-entry encoded byte offset or span.
+_Avoid_: Preview mode, logical rows, Dictionary IDs, encoded row bytes
+
+**Stored payload**:
+The typed Editor child directly beneath one physical Page that renders Page Detail's already-retained 64-byte on-disk payload prefix as a read-only Hex + ASCII page. It creates no additional native read and never accepts or claims a file offset, codec-decoded section, or complete Page coverage.
+_Avoid_: child of Introspect, hex editor, complete Page dump, file range, raw file access
 
 **Page-local position**:
 An ordinal within one Page's decoded level/value stream. It does not imply a logical row, an application value identity, an original encoded value, or an independently addressable encoded byte range; encoded provenance remains stream- or section-scoped.
 _Avoid_: logical row number, file offset, byte address
+
+**Physical value ordinal**:
+The zero-based Page-local occurrence order among decoded positions whose levels consume a present physical value, exposed as `physicalValueOrdinal`. It is not a Dictionary index, unique-value ID, logical row, file/byte offset, or encoded span. Repeated equal decoded values remain distinct occurrences and therefore may have different ordinals. Any future real Dictionary index must arrive as separate typed native evidence and must never be inferred from this ordinal or from the decoded value.
+_Avoid_: Dictionary ID, dictionary index, unique value ordinal, byte offset
 
 **Run Tab**:
 The stable Pane-local work item for one successful Execution Run. It retains that Run's immutable frontend evidence snapshot and owns one mutable Run Route through Summary, Plans, Results, or Arrow; a later successful query creates another Run Tab and never rewrites this one.
@@ -97,11 +113,11 @@ The presentation-only arrangement of Prisena's fixed Tool Views among Primary Si
 _Avoid_: Dock Tree, Editor Split Tree, Workspace state, persisted layout
 
 **Panel Alignment**:
-The Bottom Panel's horizontal span relative to the Primary Sidebar, Editor Part, and Secondary Sidebar: Left spans Primary plus Editor, Center spans Editor only, Right spans Editor plus Secondary, and Justify spans all three. It changes presentation geometry only and never moves an Editor Tab or Tool View.
+The Bottom Panel's normal horizontal span relative to the Primary Sidebar, Editor Part, and Secondary Sidebar: Left spans Primary plus Editor, Center spans Editor only, Right spans Editor plus Secondary, and Justify spans all three. Maximize temporarily ignores that footprint and occludes the other Workbench content surfaces without changing their requested state; Restore returns to the normal Alignment.
 _Avoid_: Panel Position, Editor Split, Tool View placement, persisted layout
 
 **Tool View**:
-One of the fixed Workspace Explorer, active-Tab Outline, Evidence, Preview, or Run Result projections that the Tool Dock Layout may place, reveal, or hide without changing the projected object's identity or ownership.
+One of the fixed Workspace Explorer, active-Tab Outline, Evidence, Preview, Physical entries, or Run Result projections that the Tool Dock Layout may place, reveal, or hide without changing the projected object's identity or ownership.
 _Avoid_: Editor Tab, extension View, runtime plugin, lifecycle surface
 
 **Evidence Tool View**:
@@ -109,8 +125,12 @@ A read-only Tool View projection of exact typed state already available for the 
 _Avoid_: Event log, terminal output, telemetry, evidence owner
 
 **Preview Tool View**:
-The File-Tab-only read-only projection of that Tab's single Preview slot, including its honest empty or unavailable state. On a physical Page Route it may also co-locate the separately owned Page Detail positions behind an explicit Physical entries mode. It owns neither evidence state, never merges physical positions with logical Preview rows, and owns no query, Execution Run, Results evidence, or Editor Route; it never falls back to Latest Run.
+The File-Tab-only read-only projection of that Tab's single logical-row Preview slot, including its honest empty or unavailable state. It owns no Page Detail, physical entries, query, Execution Run, Results evidence, or Editor Route and never falls back to Latest Run.
 _Avoid_: combined Results Tool, Run result, Preview owner
+
+**Physical entries Tool View**:
+The File-Tab-only projection of bounded decoded positions from the matching Page Detail started by Introspect. It is contextual to that exact Page and separate from Preview. Preview and Physical entries share application-session presentation preferences for the metadata rail's visibility and width and for whether their tables include structural/provenance metadata columns. Hiding table metadata columns does not hide, resize, or remove the rail; hiding the rail leaves a restore action in the Tool's current region.
+_Avoid_: Preview mode, Page Detail owner, logical rows
 
 **Run Result Tool View**:
 The Run-Tab-only read-only projection of the active Run Tab's exact immutable Results. It owns no query, Execution Run, Results evidence, or Editor Route and never resolves through a File Tab's Latest Run pointer.

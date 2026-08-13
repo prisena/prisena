@@ -19,6 +19,12 @@ const inspectorWorkbench = await Bun.file(
 const layoutControls = await Bun.file(
   new URL("../src/components/workbench/WorkbenchLayoutControls.tsx", import.meta.url),
 ).text();
+const commandCenter = await Bun.file(
+  new URL("../src/components/workbench/CommandCenter.tsx", import.meta.url),
+).text();
+const sqlEditor = await Bun.file(
+  new URL("../src/components/sql-editor/SessionCodeMirrorEditor.tsx", import.meta.url),
+).text();
 const packageJson = await Bun.file(new URL("../package.json", import.meta.url)).json();
 const sources = (await Array.fromAsync(
   new Bun.Glob("src/**/*.tsx").scan({ cwd: new URL("..", import.meta.url).pathname }),
@@ -55,14 +61,15 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toContain("background: var(--surface-workbench)");
   });
 
-  test("keeps the dark titlebar plane and unifies the light shell on white", () => {
+  test("keeps outer chrome on the navigation plane and frames Quick Access", () => {
     expect(darkTheme).toContain("--surface-titlebar: #181818;");
     expect(darkTheme).toContain("--border-titlebar: #2b2b2b;");
     expect(darkTheme).toContain("--shadow-titlebar: 0 0 6px rgba(0, 0, 0, .08);");
     expect(darkTheme).toContain("--titlebar-foreground: #cccccc;");
     expect(darkTheme).not.toContain("--shadow-titlebar: none;");
-    expect(lightTheme).toContain("--surface-titlebar: #ffffff;");
-    expect(lightTheme).toContain("--surface-backdrop: #ffffff;");
+    expect(lightTheme).toContain("--surface-tool: #fafafd;");
+    expect(lightTheme).toContain("--surface-titlebar: #fafafd;");
+    expect(lightTheme).toContain("--surface-backdrop: #fafafd;");
     expect(lightTheme).toContain("--border-titlebar: transparent;");
     expect(lightTheme).toContain("--shadow-titlebar: none;");
     expect(lightTheme).toContain("--titlebar-foreground: #1e1e1e;");
@@ -70,6 +77,23 @@ describe("VS Code-shaped Shell visual contract", () => {
       /\.app-chrome \{[^}]*background: var\(--surface-titlebar\)[^}]*border-bottom: 1px solid var\(--border-titlebar\)[^}]*box-shadow: var\(--shadow-titlebar\)/,
     );
     expect(styles).not.toMatch(/\.app-chrome \{[^}]*background: transparent/);
+    expect(styles).toMatch(
+      /\.command-center \{[^}]*border: 1px solid var\(--border-action\)/,
+    );
+    expect(styles).toMatch(
+      /\.status-bar \{[^}]*background: transparent/,
+    );
+  });
+
+  test("uses the Code-OSS 1.132 regular single-label Command Center typography", () => {
+    expect(styles).toMatch(
+      /\.command-center \{[^}]*grid-template-columns: 16px minmax\(0, 1fr\) auto[^}]*color: var\(--titlebar-foreground\)[^}]*font-size: 12px[^}]*font-weight: 400[^}]*line-height: 22px/,
+    );
+    expect(styles).toMatch(
+      /\.command-center > span \{[^}]*font: inherit/,
+    );
+    expect(styles).not.toContain(".command-center > small");
+    expect(commandCenter).not.toContain("{triggerRoute && <small");
   });
 
   test("uses two flat, full-row Welcome commands without nested cards", () => {
@@ -86,6 +110,36 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toContain(".workspace-welcome-command__menu");
     expect(styles).not.toContain(".workspace-welcome__action-card");
     expect(styles).not.toContain(".open-source-split-button");
+  });
+
+  test("keeps Explorer hierarchy free of rasterized background guide lines", () => {
+    expect(styles).toMatch(
+      /\.workspace-explorer-entry \{[^}]*padding: 0 7px 0 calc\(8px \+ var\(--explorer-indent, 0px\)\)/,
+    );
+    expect(styles).not.toMatch(
+      /\.workspace-explorer-entry \{[^}]*background-image:/,
+    );
+  });
+
+  test("keeps Explorer row paint stable throughout pointer activation", () => {
+    expect(styles).not.toMatch(
+      /\.workspace-explorer-entry:active(?:[^\{]*)\{[^}]*background(?:-color)?:/,
+    );
+    expect(styles).not.toMatch(
+      /\.workspace-explorer-entry:active(?:[^\{]*)\{[^}]*border-left-color:/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer-entry:disabled \{ opacity: 1; \}/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer__heading > button,\s*\.workspace-explorer-root__actions button \{[^}]*width: 25px;[^}]*height: 25px;/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer__roots \{[^}]*padding: 6px 0 48px;/,
+    );
+    expect(styles).not.toMatch(
+      /\.workspace-explorer-entry\.is-active-source \.workspace-explorer-entry__name \{[^}]*font-weight:/,
+    );
   });
 
   test("keeps active Pane and Tab framing neutral at rest", () => {
@@ -125,9 +179,32 @@ describe("VS Code-shaped Shell visual contract", () => {
       /@container data-tool \(max-width: 460px\) \{[\s\S]*?\.data-tool-frame \{[^}]*grid-template-columns: minmax\(0, 1fr\);[^}]*grid-template-rows: minmax\(104px, \.38fr\) minmax\(0, 1fr\);[^}]*gap: 4px;[^}]*\}[\s\S]*?\.data-tool-frame__separator \{ display: none; \}/,
     );
     expect(styles).toMatch(
+      /\.file-data-tool-metadata-rail \{[^}]*grid-template-rows: 29px minmax\(0, 1fr\)[^}]*overflow: hidden/,
+    );
+    expect(styles).toMatch(
+      /\.workbench-dock-tabs__leading > \.file-data-tool-metadata-toggle\.is-restore,[\s\S]*?max-width: none; padding: 0 6px;/,
+    );
+    expect(styles).toMatch(
+      /@container dock-tabs \(max-width: 320px\) \{[\s\S]*?\.workbench-dock-tabs__leading > \.file-data-tool-metadata-toggle\.is-restore > span \{ display: none; \}[\s\S]*?\.workbench-dock-tabs__leading > \.file-data-tool-metadata-toggle\.is-restore \{ width: 24px; padding: 0; \}/,
+    );
+    expect(styles).toMatch(
+      /@container tool-view-header \(max-width: 320px\) \{[\s\S]*?\.workbench-tool-view__actions > \.file-data-tool-metadata-toggle\.is-restore > span \{ display: none; \}/,
+    );
+    expect(styles).toMatch(
       /\.structure-entrypoints__grid > button \{[^}]*min-height: 52px[^}]*border: 1px solid var\(--border-strong\)[^}]*border-radius: var\(--radius-inner\)/,
     );
     expect(styles).toContain(".structure-entrypoints__icon > .workbench-icon");
+  });
+
+  test("keeps Page Detail inline while decoded entries use a conditional peer Tool", () => {
+    expect(styles).toContain(".parquet-page-decoded-entries");
+    expect(sources).toContain("showDecodedEntries={false}");
+    expect(inspectorWorkbench).toContain('view === "physicalEntries"');
+    expect(inspectorWorkbench).toContain("<PhysicalEntriesToolView />");
+    expect(styles).toContain(".workspace-column.is-level-page-stored-payload");
+    expect(styles).toMatch(
+      /@container workspace-pane \(max-width: 680px\) \{[\s\S]*?\.byte-sample-view__header \{ grid-template-columns: auto minmax\(0, 1fr\); \}[\s\S]*?\.byte-sample-view__tags \{ grid-column: 1 \/ -1;/,
+    );
   });
 
   test("assigns horizontal and vertical VirtualTable scrolling to one owner each", () => {
@@ -136,6 +213,25 @@ describe("VS Code-shaped Shell visual contract", () => {
     );
     expect(styles).toMatch(
       /\.virtual-table__viewport \{[^}]*overflow-x: hidden;[^}]*overflow-y: auto/,
+    );
+  });
+
+  test("does not draw a second focus frame inside the SQL editor", () => {
+    expect(sqlEditor).toMatch(
+      /"&\.cm-focused": \{\s*outline: "none",?\s*\}/,
+    );
+    expect(sqlEditor).not.toMatch(
+      /"&\.cm-focused": \{[^}]*outlineOffset/,
+    );
+    expect(styles).toContain(
+      ".sql-editor--codemirror:has(.cm-content:focus-visible) { box-shadow: inset 2px 0 0 var(--focus-ring); }",
+    );
+    expect(styles).toMatch(
+      /@media \(forced-colors: active\) \{[\s\S]*?\.sql-editor--codemirror:has\(\.cm-content:focus-visible\) \{ outline: 2px solid Highlight; outline-offset: -2px; \}/,
+    );
+    expect(sqlEditor).toContain("StateEffect.reconfigure.of(");
+    expect(sqlEditor).toMatch(
+      /useEffect\(\(\) => \{[\s\S]*?new EditorView[\s\S]*?\}, \[documentId\]\);/,
     );
   });
 
@@ -225,6 +321,16 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(dockHost).toContain("panelPositionAt");
   });
 
+  test("lets a maximized bottom Panel replace the full workspace surface", () => {
+    expect(styles).toMatch(
+      /\.workspace-shell\.is-panel-bottom\.is-panel-maximized \{[^}]*grid-template: "panel" minmax\(0, 1fr\) \/ minmax\(0, 1fr\)/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-shell\.is-panel-bottom\.is-panel-maximized > :not\(\.workbench-dock-region\.is-bottomPanel\) \{[^}]*display: none/,
+    );
+    expect(dockHost).toContain('aria-pressed={projection.panelMaximized}');
+  });
+
   test("pins Modern UI Tab, Tool header, and named Shell slot geometry", () => {
     expect(styles).toContain(".workspace-center-stack { grid-area: center;");
     expect(styles).toMatch(/\.pane-tab-bar \{[^}]*height: 32px[^}]*padding: 4px 0 4px 4px/);
@@ -240,7 +346,7 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(/\.workbench-tool-view > header \{[^}]*height: 28px/);
     expect(styles).toMatch(/\.workbench-tool-view > header > strong \{[^}]*font-size: 12px; font-weight: 600/);
     expect(styles).toContain(".workbench-tool-view > header > small { display: none; }");
-    expect(styles).toContain('.workbench-dock-tabs > button[role="tab"] {');
+    expect(styles).toContain('.workbench-dock-tabs__tablist > button[role="tab"] {');
     expect(styles).not.toContain(".workbench-dock-tabs button { min-width: 72px");
     expect(styles).toMatch(
       /\.workbench-dock-tabs__actions > button,[^}]*min-width: 22px; max-width: 22px/,
@@ -255,6 +361,12 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(layoutControls).not.toContain(
       "aria-pressed={region.visible}",
     );
+  });
+
+  test("reveals Physical entries only through contextual Tool availability", () => {
+    expect(inspectorWorkbench).toContain('view: "physicalEntries"');
+    expect(inspectorWorkbench).toContain('view === "physicalEntries"');
+    expect(inspectorWorkbench).toContain("activeTabTools.availableViews");
   });
 
   test("uses the VS Code 1.132 breadcrumb geometry with Prisena tone on icons", () => {
@@ -281,7 +393,9 @@ describe("VS Code-shaped Shell visual contract", () => {
       ".structural-breadcrumbs li:last-child .structural-breadcrumbs__separator { display: none; }",
     );
     expect(styles).toMatch(/\.structural-breadcrumbs__item-icon \{[^}]*width: 16px/);
-    expect(styles).not.toContain("max-width: 220px");
+    expect(styles).not.toMatch(
+      /\.structural-breadcrumbs[^}]*max-width: 220px/,
+    );
     expect(styles).not.toContain(
       '.structural-breadcrumbs [aria-current="page"] { color: var(--breadcrumb-tone); font-weight:',
     );

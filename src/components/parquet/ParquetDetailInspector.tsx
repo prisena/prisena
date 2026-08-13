@@ -1,8 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  type ReactNode,
-} from "react";
+import type { ReactNode } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type {
   ColumnChunk,
@@ -29,7 +25,6 @@ import {
   SortingDirectionLabel,
 } from "../StorageEvidenceSemantics";
 import { DefinitionRows } from "../primitives/DefinitionRows";
-import { Spinner } from "../primitives/Spinner";
 import { Tag } from "../primitives/Tag";
 import {
   VirtualTable,
@@ -46,6 +41,7 @@ import {
   ParquetDetailSurface,
 } from "./ParquetDetailPresentation";
 import { ParquetPageKindBadge } from "./ParquetPageKindBadge";
+import type { ByteSampleEvidence } from "./ByteSampleView";
 
 /**
  * Concrete Parquet presentation module. It renders only evidence already
@@ -326,77 +322,26 @@ export function ParquetPageDetails({
   subjectKey,
   page,
   columnPath,
-  detailState = null,
-  onLoadDetail,
   embedded = false,
 }: {
   ownerKey: string;
   subjectKey: string;
   page: ParquetPage;
   columnPath?: string;
-  detailState?: InspectionPageDetailState | null;
-  onLoadDetail?(): void;
   embedded?: boolean;
 }) {
-  const detailRequestIdentityRef = useRef<string | null>(null);
   const pageIdentity = parquetPageDetailIdentity(ownerKey, subjectKey, page);
-  const renderedPageIdentityRef = useRef(pageIdentity);
-  detailRequestIdentityRef.current = normalizeParquetPageDetailRequestIdentity(
-    detailRequestIdentityRef.current,
-    renderedPageIdentityRef.current,
-    pageIdentity,
-  );
-  renderedPageIdentityRef.current = pageIdentity;
-  const matchingDetail = matchingParquetPageDetailState(
-    detailState,
-    page,
-    subjectKey,
-  );
-
-  useEffect(() => {
-    if (
-      onLoadDetail
-      && shouldRequestParquetPageDetail(
-        matchingDetail,
-        detailRequestIdentityRef.current,
-        pageIdentity,
-      )
-    ) {
-      detailRequestIdentityRef.current = pageIdentity;
-      onLoadDetail();
-    }
-  }, [matchingDetail, onLoadDetail, pageIdentity]);
 
   return (
     <section className="parquet-page-local-view" data-page-identity={pageIdentity}>
       <ParquetPageOverview
+        key={pageIdentity}
         page={page}
         columnPath={columnPath}
-        detailState={matchingDetail}
-        onRetryDetail={onLoadDetail}
         embedded={embedded}
       />
     </section>
   );
-}
-
-/** A Route change orphans any in-flight request admission owned by the prior Page. */
-export function normalizeParquetPageDetailRequestIdentity(
-  requestedPageIdentity: string | null,
-  renderedPageIdentity: string,
-  pageIdentity: string,
-) {
-  return renderedPageIdentity === pageIdentity ? requestedPageIdentity : null;
-}
-
-/** Suppresses a duplicate lazy request until the first one reaches a terminal state. */
-export function shouldRequestParquetPageDetail(
-  state: InspectionPageDetailState | null,
-  requestedPageIdentity: string | null,
-  pageIdentity: string,
-) {
-  if (requestedPageIdentity === pageIdentity) return false;
-  return state === null || (!state.loading && !state.data && !state.error);
 }
 
 /** Never project a prior Page's asynchronously retained Detail evidence. */
@@ -422,21 +367,20 @@ export function parquetPageDetailIdentity(
   return `${ownerKey}:${subjectKey}:${page.rowGroup}:${page.column}:${page.ordinal}`;
 }
 
+export function pageStoredBytesTriggerId(pageIdentity: string) {
+  return `page-stored-bytes-${pageIdentity.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+}
+
 function ParquetPageOverview({
   page,
   columnPath,
-  detailState,
-  onRetryDetail,
   embedded = false,
 }: {
   page: ParquetPage;
   columnPath?: string;
-  detailState: InspectionPageDetailState | null;
-  onRetryDetail?(): void;
   embedded?: boolean;
 }) {
   const { formats, t } = useI18n();
-  const detail = detailState?.data ?? null;
   const pageKind = parquetPageKindLabel(page.kind, t);
   const rowRange = page.rowCount === 0
     ? t("pages.zeroRows")
@@ -487,22 +431,6 @@ function ParquetPageOverview({
                     ? <StorageEncodingTag encoding={page.encoding} />
                     : t("inspector.notReported"),
                 ],
-                ...(detail
-                  ? [
-                      [
-                        t("inspector.physical"),
-                        <StorageTypeTag value={detail.physicalType} layer="physical" />,
-                      ] as [string, ReactNode],
-                      [
-                        t("pages.detailMaxRepetitionLevel"),
-                        formats.number(detail.maxRepetitionLevel),
-                      ] as [string, ReactNode],
-                      [
-                        t("pages.detailMaxDefinitionLevel"),
-                        formats.number(detail.maxDefinitionLevel),
-                      ] as [string, ReactNode],
-                    ]
-                  : []),
               ]}
             />
           </ParquetDetailCard>
@@ -518,20 +446,6 @@ function ParquetPageOverview({
                 [t("pages.headerBytes"), formats.bytes(page.headerBytes)],
                 [t("pages.compressedBytes"), formats.bytes(page.compressedBytes)],
                 [t("pages.uncompressedBytes"), formats.bytes(page.uncompressedBytes)],
-                ...(detail
-                  ? [
-                      [
-                        t("inspector.codec"),
-                        <StorageCodecTag codec={detail.storage.codec} />,
-                      ] as [string, ReactNode],
-                      [
-                        t("pages.detailSampleStatus"),
-                        t(detail.storage.sampleTruncated
-                          ? "pages.detailSampleTruncated"
-                          : "pages.detailSampleComplete"),
-                      ] as [string, ReactNode],
-                    ]
-                  : []),
                 [
                   t("overview.compressionRatio"),
                   <CompressionRatioIndicator
@@ -601,12 +515,6 @@ function ParquetPageOverview({
           </ParquetDetailCard>
         </>
       )}
-      details={(
-        <ParquetPageOverviewDetail
-          detailState={detailState}
-          onRetry={onRetryDetail}
-        />
-      )}
       evidence={(
         <EvidencePath
           items={[
@@ -621,58 +529,11 @@ function ParquetPageOverview({
   );
 }
 
-function ParquetPageOverviewDetail({
-  detailState,
-  onRetry,
-}: {
-  detailState: InspectionPageDetailState | null;
-  onRetry?(): void;
-}) {
-  const { t } = useI18n();
-  if (!detailState || detailState.loading) {
-    return (
-      <div className="parquet-page-detail-state is-inline" role="status">
-        <Spinner />
-        <span>{t("pages.detailLoading")}</span>
-      </div>
-    );
-  }
-  if (detailState.error) {
-    return (
-      <div className="parquet-page-detail-state is-error is-inline" role="alert">
-        <strong>{t("pages.detailFailed")}</strong>
-        <span>{detailState.error}</span>
-        {onRetry && (
-          <button type="button" onClick={onRetry}>
-            {t("pages.detailRetry")}
-          </button>
-        )}
-      </div>
-    );
-  }
-  if (!detailState.data) {
-    return null;
-  }
-  const detail = detailState.data;
-  return (
-    <div className="parquet-page-detail__tables parquet-page-overview__detail">
-      <Panel
-        title={t("pages.detailOnDiskPayload")}
-        subtitle={t("pages.detailOnDiskPayloadNote")}
-        surface="metadata"
-        flush
-      >
-        <PagePayloadHexEvidence detail={detail} />
-      </Panel>
-      <PagePayloadLayout detail={detail} />
-      {detail.warnings.length > 0 && <PageDetailWarnings detail={detail} />}
-    </div>
-  );
-}
-
-function PagePayloadLayout({ detail }: { detail: ParquetPageDetail }) {
-  const { formats, t } = useI18n();
-  const columns: VirtualColumn<ParquetPageLayoutSection>[] = [
+function pagePayloadLayoutColumns(
+  formats: ReturnType<typeof useI18n>["formats"],
+  t: ReturnType<typeof useI18n>["t"],
+): VirtualColumn<ParquetPageLayoutSection>[] {
+  return [
     {
       key: "layer",
       label: t("pages.detailLayer"),
@@ -728,34 +589,10 @@ function PagePayloadLayout({ detail }: { detail: ParquetPageDetail }) {
       grow: 1,
       accessibilityLabel: t("pages.detailEncodedPrefix"),
       render: (section) => section.encodedPrefixHex
-        ? (
-            <code
-              className={`parquet-page-detail__hex-inline ${pagePayloadSectionClass(section.kind)}`}
-              title={section.encodedPrefixHex}
-            >
-              {section.encodedPrefixHex}
-            </code>
-          )
+        ? <code className={`parquet-page-detail__hex-inline ${pagePayloadSectionClass(section.kind)}`}>{section.encodedPrefixHex}</code>
         : t("inspector.notReported"),
     },
   ];
-  return (
-    <Panel
-      title={t("pages.detailLayoutTitle")}
-      subtitle={t("pages.detailLayoutSubtitle")}
-      surface="metadata"
-      flush
-    >
-      <VirtualTable
-        ariaLabel={t("pages.detailLayoutAria")}
-        columns={columns}
-        rows={detail.layout.sections}
-        rowKey={(section, index) => `${section.kind}-${section.decompressedOffset}-${index}`}
-        height={boundedDetailTableHeight(detail.layout.sections.length)}
-        emptyLabel={t("pages.detailLayoutEmpty")}
-      />
-    </Panel>
-  );
 }
 
 function PageDetailWarnings({ detail }: { detail: ParquetPageDetail }) {
@@ -775,13 +612,15 @@ function PageDetailWarnings({ detail }: { detail: ParquetPageDetail }) {
 export function ParquetPageDecodedEntriesView({
   detail,
   height,
+  showMetadataColumns = true,
 }: {
   detail: ParquetPageDetail;
   height?: number | "fill";
+  showMetadataColumns?: boolean;
 }) {
   const { formats, t } = useI18n();
   const decoded = detail.decodedEntries;
-  const columns = decodedEntryColumns(detail, formats, t);
+  const columns = decodedEntryColumns(detail, formats, t, showMetadataColumns);
   return (
     <section className="parquet-page-decoded-entries">
       <header>
@@ -827,10 +666,77 @@ export function ParquetPageDecodedEntriesView({
   );
 }
 
+/**
+ * Page-level stream provenance belongs to the Physical entries metadata rail,
+ * not to every decoded row or to the table's primary content surface.
+ */
+export function ParquetPhysicalValueProvenance({
+  detail,
+  compact = false,
+}: {
+  detail: ParquetPageDetail;
+  compact?: boolean;
+}) {
+  const { t } = useI18n();
+  const valueEncoding = detail.header.valueEncoding ?? t("inspector.notReported");
+  return (
+    <div
+      className={[
+        "parquet-page-detail__value-provenance",
+        compact ? "is-context-rail" : "",
+      ].filter(Boolean).join(" ")}
+      role="note"
+      aria-label={t("pages.detailValueProvenance")}
+    >
+      <strong>{t("pages.detailValueProvenance")}</strong>
+      <div className="parquet-page-detail__value-flow">
+        {detail.maxRepetitionLevel > 0 && (
+          <>
+            <span className="is-levels">
+              <small>{t("pages.detailLayerRepetition")}</small>
+              {detail.header.repetitionLevelEncoding
+                ? <StorageEncodingTag encoding={detail.header.repetitionLevelEncoding} />
+                : <code>{t("inspector.notReported")}</code>}
+            </span>
+            <i aria-hidden="true">→</i>
+          </>
+        )}
+        {detail.maxDefinitionLevel > 0 && (
+          <>
+            <span className="is-levels">
+              <small>{t("pages.detailLayerDefinition")}</small>
+              {detail.header.definitionLevelEncoding
+                ? <StorageEncodingTag encoding={detail.header.definitionLevelEncoding} />
+                : <code>{t("inspector.notReported")}</code>}
+            </span>
+            <i aria-hidden="true">→</i>
+            <span className="is-decision">
+              <small>{t("pages.detailValueDecision")}</small>
+              <code>{t("pages.detailValueProvenanceDefinitions")}</code>
+            </span>
+            <i aria-hidden="true">→</i>
+          </>
+        )}
+        <span className="is-values">
+          <small>{t("pages.detailValueStream")}</small>
+          <StorageEncodingTag encoding={valueEncoding} />
+        </span>
+        <i aria-hidden="true">→</i>
+        <span className="is-decoded">
+          <small>{t("pages.detailDecodedOutput")}</small>
+          <code>{detail.physicalType}</code>
+        </span>
+      </div>
+      <p>{t("pages.detailValueProvenanceStream")}</p>
+    </div>
+  );
+}
+
 function decodedEntryColumns(
   detail: ParquetPageDetail,
   formats: ReturnType<typeof useI18n>["formats"],
   t: ReturnType<typeof useI18n>["t"],
+  showMetadataColumns = true,
 ): VirtualColumn<ParquetPageDecodedEntry>[] {
   const columns: VirtualColumn<ParquetPageDecodedEntry>[] = [{
       key: "position",
@@ -878,21 +784,60 @@ function decodedEntryColumns(
   }
   columns.push(
     {
-      key: "encoded-source",
-      label: t("pages.detailEncodedSource"),
-      width: 214,
-      minWidth: 168,
+      key: "physical-value-ordinal",
+      label: t("pages.detailPhysicalValueOrdinal"),
+      width: 210,
+      minWidth: 170,
       maxWidth: 320,
-      tone: "encoded",
-      accessibilityLabel: t("pages.detailEncodedSource"),
-      render: (entry) => entry.physicalValuePresent
-        ? (
-            <span className="parquet-page-detail__encoded-source">
-              <StorageEncodingTag encoding={detail.header.valueEncoding ?? t("inspector.notReported")} />
-              <span>{t("pages.detailEncodedValueStream")}</span>
+      tone: "metadata",
+      sortValue: (entry) => entry.physicalValueOrdinal,
+      accessibilityLabel: t("pages.detailPhysicalValueOrdinal"),
+      render: (entry) => {
+        if (!entry.physicalValuePresent) {
+          const absentLabel = [
+            t("pages.detailNoPhysicalValueOrdinal"),
+            t("pages.detailNoPhysicalValueOrdinalNote"),
+          ].join(" · ");
+          return (
+            <span
+              className="parquet-page-detail__encoded-source is-absent"
+              aria-label={absentLabel}
+              title={absentLabel}
+              tabIndex={0}
+            >
+              <strong aria-hidden="true">{t("pages.detailNoPhysicalValueOrdinal")}</strong>
             </span>
-          )
-        : <span className="muted">{t("pages.detailEncodedLevelStreams")}</span>,
+          );
+        }
+        const valueLabel = entry.physicalValueOrdinal === undefined
+          ? t("inspector.notReported")
+          : t("pages.detailPhysicalValueOrdinalValue", {
+              ordinal: formats.number(entry.physicalValueOrdinal),
+            });
+        const accessibleValueLabel = [
+          t("pages.detailPhysicalValueOrdinal"),
+          valueLabel,
+        ].join(" ");
+        const encoding = detail.header.valueEncoding
+          ?? t("inspector.notReported");
+        const sourceDetail = [
+          accessibleValueLabel,
+          encoding,
+          t("pages.detailPhysicalValueOrdinalNote"),
+        ].join(" · ");
+        return (
+          <span
+            className="parquet-page-detail__encoded-source"
+            aria-label={sourceDetail}
+            title={sourceDetail}
+            tabIndex={0}
+          >
+            <span aria-hidden="true">
+              <strong>{valueLabel}</strong>
+            </span>
+          </span>
+        );
+      },
     },
     {
       key: "physical-value",
@@ -918,88 +863,62 @@ function decodedEntryColumns(
         : <span className="muted">{t("pages.detailNoPhysicalValue")}</span>,
     },
   );
-  return columns;
+  return showMetadataColumns
+    ? columns
+    : columns.filter((column) => column.key === "physical-value");
 }
 
 export function ParquetPageDetailEvidence({
+  ownerKey,
+  subjectKey,
   detail,
   page,
+  onInspectStoredBytes,
+  showDecodedEntries = true,
   embedded = false,
 }: {
+  ownerKey: string;
+  subjectKey: string;
   detail: ParquetPageDetail;
   page: ParquetPage;
+  onInspectStoredBytes(): void;
+  showDecodedEntries?: boolean;
   embedded?: boolean;
 }) {
+  const pageIdentity = parquetPageDetailIdentity(ownerKey, subjectKey, page);
+  return (
+    <ParquetPageDetailEvidenceForIdentity
+      key={pageIdentity}
+      pageIdentity={pageIdentity}
+      detail={detail}
+      page={page}
+      onInspectStoredBytes={onInspectStoredBytes}
+      showDecodedEntries={showDecodedEntries}
+      embedded={embedded}
+    />
+  );
+}
+
+function ParquetPageDetailEvidenceForIdentity({
+  pageIdentity,
+  detail,
+  page,
+  onInspectStoredBytes,
+  showDecodedEntries,
+  embedded,
+}: {
+  pageIdentity: string;
+  detail: ParquetPageDetail;
+  page: ParquetPage;
+  onInspectStoredBytes(): void;
+  showDecodedEntries: boolean;
+  embedded: boolean;
+}) {
   const { formats, t } = useI18n();
+  const byteTriggerId = pageStoredBytesTriggerId(pageIdentity);
   const header = detail.header;
   const storage = detail.storage;
-  const layoutColumns: VirtualColumn<ParquetPageLayoutSection>[] = [
-    {
-      key: "layer",
-      label: t("pages.detailLayer"),
-      width: 176,
-      minWidth: 138,
-      maxWidth: 260,
-      tone: "page",
-      sortValue: (section) => section.kind,
-      accessibilityLabel: t("pages.detailLayer"),
-      render: (section) => pageLayoutKindLabel(section.kind, t),
-    },
-    {
-      key: "encoding",
-      label: t("pages.detailEncoding"),
-      width: 150,
-      minWidth: 110,
-      maxWidth: 220,
-      sortValue: (section) => section.encoding,
-      accessibilityLabel: t("pages.detailEncoding"),
-      render: (section) => section.encoding
-        ? <StorageEncodingTag encoding={section.encoding} />
-        : t("pages.notApplicable"),
-    },
-    {
-      key: "payload-offset",
-      label: t("pages.detailPayloadOffset"),
-      width: 184,
-      minWidth: 144,
-      maxWidth: 270,
-      align: "end",
-      tone: "page",
-      sortValue: (section) => section.decompressedOffset,
-      accessibilityLabel: t("pages.detailPayloadOffset"),
-      render: (section) => formats.bytes(section.decompressedOffset),
-    },
-    {
-      key: "bytes",
-      label: t("pages.detailByteLength"),
-      width: 118,
-      minWidth: 90,
-      maxWidth: 180,
-      align: "end",
-      sortValue: (section) => section.byteLength,
-      accessibilityLabel: t("pages.detailByteLength"),
-      render: (section) => formats.bytes(section.byteLength),
-    },
-    {
-      key: "encoded-prefix",
-      label: t("pages.detailEncodedPrefix"),
-      width: 290,
-      minWidth: 180,
-      maxWidth: 560,
-      grow: 1,
-      accessibilityLabel: t("pages.detailEncodedPrefix"),
-      render: (section) => section.encodedPrefixHex
-        ? (
-            <code
-              className={`parquet-page-detail__hex-inline ${pagePayloadSectionClass(section.kind)}`}
-              title={section.encodedPrefixHex}
-            >
-              {section.encodedPrefixHex}
-            </code>
-          )
-        : t("inspector.notReported"),
-    },
-  ];
+  const layoutColumns = pagePayloadLayoutColumns(formats, t);
   const decodedColumns = decodedEntryColumns(detail, formats, t);
   const decoded = detail.decodedEntries;
   const detailRatio = storage.compressionRatio
@@ -1084,7 +1003,11 @@ export function ParquetPageDetailEvidence({
             title={t("pages.detailOnDiskPayload")}
             subtitle={t("pages.detailOnDiskPayloadNote")}
           >
-            <PagePayloadHexEvidence detail={detail} />
+            <PagePayloadHexEvidence
+              detail={detail}
+              inspectButtonId={byteTriggerId}
+              onInspect={onInspectStoredBytes}
+            />
           </ParquetDetailCard>
         </>
       )}
@@ -1105,7 +1028,7 @@ export function ParquetPageDetailEvidence({
               emptyLabel={t("pages.detailLayoutEmpty")}
             />
           </Panel>
-          <Panel
+          {showDecodedEntries && <Panel
             title={t("pages.detailDecodedTitle")}
             subtitle={decoded.status === "available"
               ? t("pages.detailDecodedSubtitle", {
@@ -1130,14 +1053,16 @@ export function ParquetPageDetailEvidence({
           >
             {decoded.status === "available"
               ? (
-                  <VirtualTable
-                    ariaLabel={t("pages.detailDecodedAria")}
-                    columns={decodedColumns}
-                    rows={decoded.items}
-                    rowKey={(entry) => entry.position}
-                    height={boundedDetailTableHeight(decoded.items.length)}
-                    emptyLabel={t("pages.detailDecodedEmpty")}
-                  />
+                  <div className="parquet-page-detail__decoded-editor-evidence">
+                    <VirtualTable
+                      ariaLabel={t("pages.detailDecodedAria")}
+                      columns={decodedColumns}
+                      rows={decoded.items}
+                      rowKey={(entry) => entry.position}
+                      height={boundedDetailTableHeight(decoded.items.length)}
+                      emptyLabel={t("pages.detailDecodedEmpty")}
+                    />
+                  </div>
                 )
               : (
                   <div className="parquet-page-detail__unavailable" role="status">
@@ -1146,7 +1071,7 @@ export function ParquetPageDetailEvidence({
                     <code>{decoded.code}</code>
                   </div>
                 )}
-          </Panel>
+          </Panel>}
           {detail.warnings.length > 0 && (
             <details className="parquet-evidence-warnings">
               <summary>{t("preview.warnings", { count: detail.warnings.length })}</summary>
@@ -1220,6 +1145,20 @@ function pageLayoutKindLabel(
   return t(key[kind]);
 }
 
+export function storedByteSample(
+  detail: ParquetPageDetail,
+  t: ReturnType<typeof useI18n>["t"],
+): ByteSampleEvidence {
+  return {
+    subject: t("pages.detailOnDiskPayload"),
+    hex: detail.storage.onDiskPrefixHex,
+    retainedBytes: detail.storage.sampledBytes,
+    totalBytes: detail.header.compressedBytes,
+    sampleTruncated: detail.storage.sampleTruncated,
+    codec: detail.storage.codec,
+  };
+}
+
 type PagePayloadSegmentKind = ParquetPageLayoutKind | "compressed" | "unmapped";
 
 interface PagePayloadHexSegment {
@@ -1227,7 +1166,15 @@ interface PagePayloadHexSegment {
   value: string;
 }
 
-function PagePayloadHexEvidence({ detail }: { detail: ParquetPageDetail }) {
+function PagePayloadHexEvidence({
+  detail,
+  inspectButtonId,
+  onInspect,
+}: {
+  detail: ParquetPageDetail;
+  inspectButtonId: string;
+  onInspect(): void;
+}) {
   const { t } = useI18n();
   const segments = pagePayloadHexSegments(detail);
   const kinds = [...new Set(segments.map((segment) => segment.kind))];
@@ -1236,6 +1183,16 @@ function PagePayloadHexEvidence({ detail }: { detail: ParquetPageDetail }) {
   }
   return (
     <div className="parquet-page-detail__hex-evidence">
+      <div className="parquet-page-detail__hex-toolbar">
+        <span>
+          <strong>{t("pages.byteViewerStoredLayer")}</strong>
+          <small>{t("pages.byteViewerRepresentation")}</small>
+        </span>
+        <button id={inspectButtonId} type="button" onClick={onInspect}>
+          {t("pages.byteViewerInspect")}
+          <span aria-hidden="true">›</span>
+        </button>
+      </div>
       <pre
         className="parquet-page-detail__hex"
         role="region"

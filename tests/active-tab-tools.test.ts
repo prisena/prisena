@@ -1,17 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import {
-  projectActivePageDetailContext,
   projectActivePreviewContext,
   projectActiveTabTools,
 } from "../src/components/workbench/activeTabTools";
 import {
   makeMockParquetPreview,
-  makeMockParquetPageDetail,
   makeMockParquetPages,
   mockOverview,
   mockQueryResult,
 } from "../src/mockData";
 import type {
+  InspectionPageDetailState,
   InspectionPreviewState,
   InspectionSessionBinding,
   InspectionTabBinding,
@@ -34,6 +33,7 @@ const reference = {
 function session(
   tab: InspectionTabBinding,
   preview: InspectionPreviewState | null,
+  pageDetail: InspectionPageDetailState | null = null,
 ): InspectionSessionBinding {
   return {
     tab,
@@ -48,7 +48,7 @@ function session(
       columnChunks: {},
       pages: {},
       preview,
-      pageDetail: null,
+      pageDetail,
       query: null,
     },
     latestRun: mockQueryResult,
@@ -63,6 +63,7 @@ describe("active Tab Tool availability", () => {
       activeTabKind: "none",
       availableViews: ["workspaceExplorer", "activeTabOutline"],
       preview: null,
+      physicalEntries: null,
       runResult: null,
     });
     expect(projectActivePreviewContext(null)).toBeNull();
@@ -108,6 +109,7 @@ describe("active Tab Tool availability", () => {
         "preview",
       ],
       preview: expectedPreview,
+      physicalEntries: null,
       runResult: null,
     });
   });
@@ -129,12 +131,15 @@ describe("active Tab Tool availability", () => {
         "preview",
       ],
       preview: null,
+      physicalEntries: null,
       runResult: null,
     });
   });
 
-  test("projects only matching physical Page evidence without turning it into Preview", () => {
-    const page = makeMockParquetPages(0, 6)[1];
+  test("admits Physical entries beside Preview only after explicit Page introspection starts", () => {
+    const pages = makeMockParquetPages(0, 1);
+    const page = pages[0];
+    if (!page) throw new Error("Expected a mock physical Page");
     const active = session({
       ...reference,
       kind: "file",
@@ -143,40 +148,77 @@ describe("active Tab Tool availability", () => {
         root: "file",
         file: {
           kind: "parquetFile",
-          page: { page: "page", rowGroup: 0, column: 6, parquetPage: page.ordinal },
+          page: {
+            page: "page",
+            rowGroup: 0,
+            column: 1,
+            parquetPage: page.ordinal,
+          },
         },
       },
-    }, null);
-    active.data.pages = {
-      "0:6": {
-        rowGroup: 0,
-        column: 6,
-        offset: 0,
-        limit: 100,
-        total: 1,
-        items: [page],
-        warnings: [],
-      },
-    };
-    active.data.pageDetail = {
+    }, null, {
       requestId: "detail-1",
       subjectKey: "session",
       rowGroup: 0,
-      column: 6,
+      column: 1,
       page: page.ordinal,
-      data: makeMockParquetPageDetail(0, 6, page.ordinal),
-      loading: false,
+      data: null,
+      loading: true,
       error: null,
-    };
-
-    expect(projectActivePreviewContext(active)).toBeNull();
-    expect(projectActivePageDetailContext(active)).toMatchObject({
-      kind: "pageDetail",
-      subjectKey: "session",
-      page: { ordinal: page.ordinal },
-      detailState: { requestId: "detail-1" },
     });
-    active.data.pageDetail = { ...active.data.pageDetail, page: page.ordinal + 1 };
-    expect(projectActivePageDetailContext(active)).toBeNull();
+    if (active.data.targetKind !== "parquetFile") throw new Error("Expected Parquet data");
+    active.data.pages["0:1"] = {
+      rowGroup: 0,
+      column: 1,
+      offset: 0,
+      limit: 100,
+      total: pages.length,
+      items: pages,
+      warnings: [],
+    };
+    const projection = projectActiveTabTools(active);
+    expect(projection).toMatchObject({
+      activeTabKind: "file",
+      availableViews: [
+        "workspaceExplorer",
+        "activeTabOutline",
+        "evidence",
+        "preview",
+        "physicalEntries",
+      ],
+      preview: null,
+      physicalEntries: {
+        kind: "pageDetail",
+        subjectKey: "session",
+        detailState: { requestId: "detail-1", loading: true },
+      },
+      runResult: null,
+    });
+
+    active.route = {
+      root: "file",
+      file: {
+        kind: "parquetFile",
+        page: {
+          page: "page-stored-payload",
+          rowGroup: 0,
+          column: 1,
+          parquetPage: page.ordinal,
+        },
+      },
+    };
+    expect(projectActiveTabTools(active)).toMatchObject({
+      availableViews: [
+        "workspaceExplorer",
+        "activeTabOutline",
+        "evidence",
+        "preview",
+        "physicalEntries",
+      ],
+      physicalEntries: {
+        kind: "pageDetail",
+        detailState: { requestId: "detail-1", loading: true },
+      },
+    });
   });
 });

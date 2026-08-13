@@ -5,7 +5,7 @@ import type {
   ParquetPage,
 } from "../../types";
 import {
-  addressedParquetPage,
+  addressedPhysicalPage,
   addressedParquetSubjectKey,
 } from "../../workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
@@ -41,18 +41,21 @@ export type ActiveTabToolsProjection =
       readonly activeTabKind: "none";
       readonly availableViews: readonly WorkbenchViewId[];
       readonly preview: null;
+      readonly physicalEntries: null;
       readonly runResult: null;
     }
   | {
       readonly activeTabKind: "file";
       readonly availableViews: readonly WorkbenchViewId[];
       readonly preview: ActivePreviewContext | null;
+      readonly physicalEntries: ActivePageDetailContext | null;
       readonly runResult: null;
     }
   | {
       readonly activeTabKind: "run";
       readonly availableViews: readonly WorkbenchViewId[];
       readonly preview: null;
+      readonly physicalEntries: null;
       readonly runResult: ActiveRunContext | null;
     };
 
@@ -75,9 +78,9 @@ const RUN_VIEWS = [
 /**
  * Admits Tool Views from active-Tab identity without moving lifecycle state
  * into the Tool Dock. File Tabs expose Evidence plus their single Preview
- * slot; the Preview View may also project separately owned physical Page
- * detail through its own focused projector. Run Tabs expose only the immutable
- * result bound to that Run Tab.
+ * slot. Explicit Page introspection additionally admits the separately owned
+ * Physical entries Tool. Run Tabs expose only the immutable result bound to
+ * that Run Tab.
  */
 export function projectActiveTabTools(
   session: InspectionSessionBinding | null,
@@ -87,14 +90,19 @@ export function projectActiveTabTools(
       activeTabKind: "none",
       availableViews: SHELL_VIEWS,
       preview: null,
+      physicalEntries: null,
       runResult: null,
     };
   }
   if (session.tab.kind === "file") {
+    const physicalEntries = projectActivePageDetailContext(session);
     return {
       activeTabKind: "file",
-      availableViews: FILE_VIEWS,
+      availableViews: physicalEntries
+        ? [...FILE_VIEWS, "physicalEntries"]
+        : FILE_VIEWS,
       preview: projectActivePreviewContext(session),
+      physicalEntries,
       runResult: null,
     };
   }
@@ -102,7 +110,46 @@ export function projectActiveTabTools(
     activeTabKind: "run",
     availableViews: RUN_VIEWS,
     preview: null,
+    physicalEntries: null,
     runResult: projectActiveRunContext(session),
+  };
+}
+
+/**
+ * Projects only retained/loading/error Page Detail for the exact active Page.
+ * Mere Page navigation is deliberately insufficient to admit the Tool View.
+ */
+export function projectActivePageDetailContext(
+  session: InspectionSessionBinding | null,
+): ActivePageDetailContext | null {
+  if (session?.tab.kind !== "file") return null;
+  const routePage = addressedPhysicalPage(session.route);
+  const subjectKey = addressedParquetSubjectKey(session.route);
+  if (!routePage || !subjectKey) return null;
+  const levels = session.data.targetKind === "parquetFile"
+    ? session.data
+    : session.data.nested;
+  const page = levels?.pages[
+    parquetPageCollectionKey(routePage.rowGroup, routePage.column)
+  ]?.items.find((candidate) => candidate.ordinal === routePage.parquetPage);
+  const detailState = session.data.pageDetail;
+  if (
+    !page
+    || !detailState
+    || detailState.subjectKey !== subjectKey
+    || detailState.rowGroup !== routePage.rowGroup
+    || detailState.column !== routePage.column
+    || detailState.page !== routePage.parquetPage
+  ) return null;
+  return {
+    kind: "pageDetail",
+    sessionId: session.tab.sessionId,
+    tabId: session.tab.tabId,
+    sourceName: session.tab.sourceName,
+    sourceRevision: session.tab.sourceRevision,
+    subjectKey,
+    page,
+    detailState,
   };
 }
 
@@ -125,46 +172,5 @@ export function projectActivePreviewContext(
     showRowGroupColumn: session.route.root === "file"
       && session.route.file.kind === "parquetFile"
       && session.route.file.page.page === "row-groups",
-  };
-}
-
-/**
- * Projects the active physical Page's retained structural evidence. This does
- * not turn Page Detail into Preview state; the Preview Tool merely co-locates
- * two visibly distinct, File-owned evidence projections.
- */
-export function projectActivePageDetailContext(
-  session: InspectionSessionBinding | null,
-): ActivePageDetailContext | null {
-  if (session?.tab.kind !== "file") return null;
-  const routePage = addressedParquetPage(session.route);
-  const subjectKey = addressedParquetSubjectKey(session.route);
-  if (routePage?.page !== "page" || !subjectKey) return null;
-  const levels = session.data.targetKind === "parquetFile"
-    ? session.data
-    : session.data.nested;
-  const page = levels?.pages[
-    parquetPageCollectionKey(routePage.rowGroup, routePage.column)
-  ]?.items.find((candidate) => candidate.ordinal === routePage.parquetPage);
-  const detailState = session.data.pageDetail;
-  if (
-    !page
-    || !detailState
-    || detailState.subjectKey !== subjectKey
-    || detailState.rowGroup !== routePage.rowGroup
-    || detailState.column !== routePage.column
-    || detailState.page !== routePage.parquetPage
-  ) {
-    return null;
-  }
-  return {
-    kind: "pageDetail",
-    sessionId: session.tab.sessionId,
-    tabId: session.tab.tabId,
-    sourceName: session.tab.sourceName,
-    sourceRevision: session.tab.sourceRevision,
-    subjectKey,
-    page,
-    detailState,
   };
 }

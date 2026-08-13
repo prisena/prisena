@@ -631,28 +631,6 @@ function ExplorerFileEntry({
       <span className="visually-hidden" id={shortcutHelpId}>
         {t("explorer.keyboardHelp")}
       </span>
-      <div className="workspace-explorer-file__actions">
-        <button
-          type="button"
-          tabIndex={-1}
-          disabled={opening}
-          aria-label={t("explorer.openFresh", { name: entry.name })}
-          title={t("explorer.openFreshHelp")}
-          onClick={() => onActivate(entry.entryId, "fresh")}
-        >
-          <ExplorerIcon name="duplicate" />
-        </button>
-        <button
-          type="button"
-          tabIndex={-1}
-          disabled={opening}
-          aria-label={t("explorer.openFreshSide", { name: entry.name })}
-          title={t("explorer.openFreshSideHelp")}
-          onClick={() => onActivate(entry.entryId, "fresh", true)}
-        >
-          <ExplorerIcon name="columns" />
-        </button>
-      </div>
     </li>
   );
 }
@@ -718,8 +696,6 @@ type ExplorerIconName =
   | "chevronDown"
   | "chevronRight"
   | "close"
-  | "columns"
-  | "duplicate"
   | "file"
   | "folder"
   | "folderOpen"
@@ -730,8 +706,6 @@ function ExplorerIcon({ name }: { name: ExplorerIconName }) {
     chevronDown: "chevronDown",
     chevronRight: "chevron",
     close: "close",
-    columns: "columns",
-    duplicate: "duplicate",
     file: "parquet",
     folder: "folder",
     folderOpen: "folderOpen",

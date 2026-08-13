@@ -115,7 +115,15 @@ export function inspectionOutlineRowVisual(
 }
 
 function parquetOutlineVisual(
-  page: "overview" | "schema" | "schema-field" | "row-groups" | "row-group" | "column-chunk" | "page",
+  page:
+    | "overview"
+    | "schema"
+    | "schema-field"
+    | "row-groups"
+    | "row-group"
+    | "column-chunk"
+    | "page"
+    | "page-stored-payload",
 ): InspectionOutlineVisual {
   if (page === "schema" || page === "schema-field") {
     return { icon: "schema", tone: "schema" };
@@ -126,7 +134,9 @@ function parquetOutlineVisual(
   if (page === "column-chunk") {
     return { icon: "columnChunk", tone: "column-chunk" };
   }
-  if (page === "page") return { icon: "page", tone: "page" };
+  if (page === "page" || page === "page-stored-payload") {
+    return { icon: "page", tone: "page" };
+  }
   return { icon: "parquet", tone: "file" };
 }
 

@@ -12,31 +12,43 @@ import {
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
 
-const regionControls = [
-  {
+const regionControlById = {
+  primarySidebar: {
     region: "primarySidebar",
     label: "shell.primarySidebar",
     toggleLabel: "shell.togglePrimarySidebar",
     icon: "primarySidebar",
   },
-  {
+  secondarySidebar: {
     region: "secondarySidebar",
     label: "shell.secondarySidebar",
     toggleLabel: "shell.toggleSecondarySidebar",
     icon: "secondarySidebar",
   },
-  {
+  bottomPanel: {
     region: "bottomPanel",
     label: "shell.bottomPanel",
     toggleLabel: "shell.toggleBottomPanel",
     icon: "bottomPanel",
   },
-] as const satisfies ReadonlyArray<{
+} as const satisfies Record<WorkbenchRegionId, {
   readonly region: WorkbenchRegionId;
   readonly label: MessageKey;
   readonly toggleLabel: MessageKey;
   readonly icon: WorkbenchIconName;
 }>;
+
+const titleBarRegionControls = [
+  regionControlById.primarySidebar,
+  regionControlById.bottomPanel,
+  regionControlById.secondarySidebar,
+] as const;
+
+const customizeLayoutRegionControls = [
+  regionControlById.primarySidebar,
+  regionControlById.secondarySidebar,
+  regionControlById.bottomPanel,
+] as const;
 
 const panelAlignments = [
   {
@@ -84,7 +96,7 @@ export function WorkbenchLayoutControls({
       role="group"
       aria-label={t("layout.ariaLabel")}
     >
-      {regionControls.map((item) => (
+      {titleBarRegionControls.map((item) => (
         <RegionVisibilityToggle
           key={item.region}
           item={item}
@@ -129,7 +141,7 @@ export function WorkbenchLayoutControls({
           <fieldset className="customize-layout-visibility">
             <legend>{t("layout.visibility")}</legend>
             <div className="customize-layout-visibility__options">
-              {regionControls.map((item) => (
+              {customizeLayoutRegionControls.map((item) => (
                 <RegionVisibilityToggle
                   key={item.region}
                   item={item}
@@ -211,7 +223,7 @@ function RegionVisibilityToggle({
   presentation,
   onToggle,
 }: {
-  item: (typeof regionControls)[number];
+  item: (typeof regionControlById)[keyof typeof regionControlById];
   projection: WorkbenchLayoutProjection;
   presentation: "toolbar" | "popover";
   onToggle(): void;

@@ -274,6 +274,11 @@ describe("Parquet inspection browser adapter", () => {
     if (detail.decodedEntries.status === "available") {
       expect(detail.decodedEntries.items.length).toBeLessThanOrEqual(100);
       expect(detail.decodedEntries.total).toBeLessThanOrEqual(100_000);
+      const physicalValues = detail.decodedEntries.items
+        .filter((item) => item.physicalValuePresent);
+      expect(physicalValues.map((item) => item.physicalValueOrdinal)).toEqual(
+        physicalValues.map((_, ordinal) => ordinal),
+      );
     }
   });
 
@@ -406,6 +411,33 @@ describe("Parquet inspection browser adapter", () => {
       response,
       () => inspectorApi.getParquetPageDetail(sessionId, 0, 6, 1),
     )).rejects.toThrow("inconsistent decoded truncation");
+  });
+
+  test("rejects decoded Page Detail evidence with an inconsistent physical-value ordinal", async () => {
+    const detail = makeMockParquetPageDetail(0, 6, 1);
+    if (detail.decodedEntries.status !== "available") {
+      throw new Error("Expected available mock Page Detail entries");
+    }
+    const physicalIndex = detail.decodedEntries.items.findIndex(
+      (item) => item.physicalValuePresent,
+    );
+    if (physicalIndex < 0) {
+      throw new Error("Expected a retained physical value");
+    }
+    const items = detail.decodedEntries.items.map((item, index) => (
+      index === physicalIndex
+        ? { ...item, physicalValueOrdinal: (item.physicalValueOrdinal ?? 0) + 1 }
+        : item
+    ));
+
+    await expect(withNativeResponse(
+      {
+        ...detail,
+        evidenceOrigin: "native",
+        decodedEntries: { ...detail.decodedEntries, items },
+      },
+      () => inspectorApi.getParquetPageDetail(sessionId, 0, 6, 1),
+    )).rejects.toThrow("physical-value ordinals");
   });
 
   test("rejects Page Detail layout and decoded evidence that contradict the physical Page kind", async () => {

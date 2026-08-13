@@ -16,6 +16,8 @@ const inspectorActions: InspectorActions = {
   selectColumn() {},
   async loadParquetPagePage() {},
   selectParquetPage() {},
+  async loadParquetPageDetail() {},
+  dismissPageDetail() {},
   async loadPreview() {},
   dismissPreview() {},
   updateQueryDraft() {},

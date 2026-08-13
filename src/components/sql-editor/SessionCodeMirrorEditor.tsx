@@ -8,7 +8,12 @@ import {
   ifNotIn,
   type CompletionSource,
 } from "@codemirror/autocomplete";
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+} from "@codemirror/commands";
 import {
   bracketMatching,
   HighlightStyle,
@@ -22,7 +27,7 @@ import {
   type SQLConfig,
 } from "@codemirror/lang-sql";
 import { searchKeymap } from "@codemirror/search";
-import { Annotation, EditorState } from "@codemirror/state";
+import { Annotation, EditorState, StateEffect } from "@codemirror/state";
 import { styleTags, tags } from "@lezer/highlight";
 import {
   EditorView,
@@ -53,7 +58,15 @@ const PrisenaSQL = StandardSQL.configureLanguage({
 
 export const sqlCompletionAcceptanceKeymap: readonly KeyBinding[] = [
   { key: "Tab", run: acceptCompletion },
+  indentWithTab,
 ];
+
+export function sqlEditorConfigurationIdentity(
+  ariaLabel: string,
+  completionFields: readonly string[],
+): string {
+  return JSON.stringify([ariaLabel, completionFields]);
+}
 
 export function releaseCodeMirrorDocument(documentId: string) {
   documents.delete(documentId);
@@ -72,6 +85,10 @@ export function SessionCodeMirrorEditor({
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
+  const configurationIdentity = sqlEditorConfigurationIdentity(
+    ariaLabel,
+    completionFields,
+  );
   onChangeRef.current = onChange;
 
   useEffect(() => {
@@ -97,7 +114,17 @@ export function SessionCodeMirrorEditor({
       view.destroy();
       viewRef.current = null;
     };
-  }, [ariaLabel, completionFields, documentId]);
+  }, [documentId]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: StateEffect.reconfigure.of(
+        editorExtensions(documentId, ariaLabel, completionFields),
+      ),
+    });
+  }, [configurationIdentity, documentId]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -213,8 +240,7 @@ function editorExtensions(
       },
       ".cm-scroller": { overflow: "auto" },
       "&.cm-focused": {
-        outline: "2px solid var(--focus-ring)",
-        outlineOffset: "-2px",
+        outline: "none",
       },
     }),
   ];

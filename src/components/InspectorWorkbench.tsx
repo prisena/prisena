@@ -70,8 +70,13 @@ import { CommandCenter } from "./workbench/CommandCenter";
 import { SharedTabOutline } from "./workbench/SharedTabOutline";
 import { ActiveEvidenceView } from "./workbench/ActiveEvidenceView";
 import { PreviewToolView } from "./workbench/PreviewToolView";
+import { PhysicalEntriesToolView } from "./workbench/PhysicalEntriesToolView";
 import { RunResultToolView } from "./workbench/RunResultToolView";
 import { projectActiveTabTools } from "./workbench/activeTabTools";
+import {
+  FileDataToolMetadataToggle,
+  FileDataToolPresentationProvider,
+} from "./workbench/FileDataToolPresentation";
 import { WorkbenchDockHost } from "./workbench/WorkbenchDockHost";
 import { WorkbenchLoadingState } from "./workbench/WorkbenchLoadingState";
 import { WorkspaceWelcome } from "./workbench/WorkspaceWelcome";
@@ -125,13 +130,15 @@ export function InspectorWorkbench({
       scrollMemory={scrollMemory}
       actions={workspaceActions}
     >
-      <InspectorWorkbenchLayout
-        workspaceRoot={workspaceRoot}
-        layout={layout}
-        error={error}
-        errorCategory={errorCategory}
-        browserPreview={browserPreview}
-      />
+      <FileDataToolPresentationProvider>
+        <InspectorWorkbenchLayout
+          workspaceRoot={workspaceRoot}
+          layout={layout}
+          error={error}
+          errorCategory={errorCategory}
+          browserPreview={browserPreview}
+        />
+      </FileDataToolPresentationProvider>
     </WorkbenchProjectionProvider>
   );
 }
@@ -262,7 +269,10 @@ function InspectorWorkbenchLayout({
   const ownedErrorCategory = error
     ? errorCategory
     : activeSession?.ui.errorCategory ?? null;
-  const sourceOpenBlocked = opening || runningSessionId !== null;
+  // Opening admission is synchronously serialized by the Workspace reducer.
+  // Keep already-mounted shell controls visually stable while that request is
+  // in flight; an executing query is the state that truly blocks source work.
+  const sourceOpenBlocked = runningSessionId !== null;
   const openFile = useCallback(() => {
     void workspaceActions.openFile();
   }, [workspaceActions]);
@@ -310,6 +320,19 @@ function InspectorWorkbenchLayout({
     previousPreviewRevealKey.current = previewRevealKey;
     applyDockTransition({ type: "view.reveal", view: "preview" });
   }, [applyDockTransition, previewRevealKey]);
+  const physicalEntries = activeTabTools.activeTabKind === "file"
+    ? activeTabTools.physicalEntries
+    : null;
+  const physicalRevealKey = physicalEntries
+    ? `${physicalEntries.tabId}:${physicalEntries.detailState.requestId}`
+    : null;
+  const previousPhysicalRevealKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (physicalRevealKey === null) return;
+    if (previousPhysicalRevealKey.current === physicalRevealKey) return;
+    previousPhysicalRevealKey.current = physicalRevealKey;
+    applyDockTransition({ type: "view.reveal", view: "physicalEntries" });
+  }, [applyDockTransition, physicalRevealKey]);
 
   return (
     <PlanInspectorProjectionProvider>
@@ -353,7 +376,11 @@ function InspectorWorkbenchLayout({
                   presentation={explorerPresentation}
                   root={workspaceRoot}
                   activePaneId={activePaneId}
-                  opening={sourceOpenBlocked}
+                  // An in-flight source activation must not restyle every
+                  // discovered row as disabled. Admission is already owned by
+                  // the Workspace reducer; keeping the rows mounted and
+                  // enabled avoids a native-button repaint in WKWebView.
+                  opening={runningSessionId !== null}
                   openSourcePaths={openSourcePaths}
                   activeSourcePaths={activeSourcePaths}
                   onAddRoot={workspaceActions.pickWorkspaceRoot}
@@ -370,23 +397,36 @@ function InspectorWorkbenchLayout({
             }
             if (view === "evidence") return <ActiveEvidenceView />;
             if (view === "preview") return <PreviewToolView />;
+            if (view === "physicalEntries") return <PhysicalEntriesToolView />;
             if (view === "runResult") return <RunResultToolView />;
             return assertNeverWorkbenchView(view);
           }}
-          renderViewActions={(view) => view === "workspaceExplorer" ? (
-            <button
-              id="workspace-open-folder-button"
-              type="button"
-              aria-label={t("explorer.openFolder")}
-              title={workspaceRoot
-                ? t("explorer.replaceFolderHelp")
-                : t("explorer.openFolder")}
-              disabled={sourceOpenBlocked}
-              onClick={() => void workspaceActions.pickWorkspaceRoot()}
-            >
-              <WorkbenchIcon name="root" />
-            </button>
-          ) : null}
+          renderViewActions={(view) => {
+            return view === "workspaceExplorer" ? (
+              <button
+                id="workspace-open-folder-button"
+                type="button"
+                aria-label={t("explorer.openFolder")}
+                title={workspaceRoot
+                  ? t("explorer.replaceFolderHelp")
+                  : t("explorer.openFolder")}
+                disabled={sourceOpenBlocked}
+                onClick={() => void workspaceActions.pickWorkspaceRoot()}
+              >
+                <WorkbenchIcon name="root" />
+              </button>
+            ) : null;
+          }}
+          renderPanelLeadingAccessory={(view) => (
+            view === "preview" || view === "physicalEntries"
+              ? <FileDataToolMetadataToggle view={view} />
+              : null
+          )}
+          renderStackedViewActions={(view) => (
+            view === "preview" || view === "physicalEntries"
+              ? <FileDataToolMetadataToggle view={view} />
+              : null
+          )}
           editor={(
             <WorkspaceTabDnd
               onActivate={workspaceActions.activateTab}
@@ -608,7 +648,7 @@ const WorkspacePane = memo(function WorkspacePane() {
           </DocumentTabDropTarget>
         </div>
       )}
-          {opening && active ? (
+          {opening && active && !session ? (
         <WorkbenchLoadingState
           className="is-opening-local"
           title={t("workspace.openingTitle")}
@@ -732,5 +772,6 @@ function inspectionLevelClass(route: InspectionRoute) {
     case "row-group": return "is-level-row-group";
     case "column-chunk": return "is-level-column-chunk";
     case "page": return "is-level-page";
+    case "page-stored-payload": return "is-level-page-stored-payload";
   }
 }

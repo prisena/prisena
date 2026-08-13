@@ -30,6 +30,7 @@ export interface InspectionNavigationLabels {
   columnRange(start: number, end: number): string;
   page(ordinal: number, kind?: ParquetPage["kind"]): string;
   pageRange(start: number, end: number): string;
+  storedPayload: string;
   loading: string;
   snapshot: string;
   manifests: string;
@@ -104,20 +105,24 @@ function projectParquetFile(
   const rowGroupChildren: InspectionNavigationNode[] = [];
   if (rowGroup !== null) {
     const columnChildren: InspectionNavigationNode[] = [];
-    if (filePage?.page === "column-chunk" || filePage?.page === "page") {
+    if (
+      filePage?.page === "column-chunk"
+      || filePage?.page === "page"
+      || filePage?.page === "page-stored-payload"
+    ) {
       const column = session.data.targetKind === "parquetFile"
         ? session.data.columnChunks[rowGroup]?.items.find(
             (item) => item.ordinal === filePage.column,
           )
         : undefined;
-      const pageChildren = filePage.page === "page"
-        ? [leaf(
-            `page:${rowGroup}:${filePage.column}:${filePage.parquetPage}`,
-            labels.page(
+      const pageChildren: InspectionNavigationNode[] = filePage.page !== "column-chunk"
+        ? [{
+            id: `page:${rowGroup}:${filePage.column}:${filePage.parquetPage}`,
+            label: labels.page(
               filePage.parquetPage,
               currentParquetPage(session)?.kind,
             ),
-            {
+            route: {
               root: "file",
               file: parquetRoute({
                 page: "page",
@@ -126,7 +131,20 @@ function projectParquetFile(
                 parquetPage: filePage.parquetPage,
               }),
             },
-          )]
+            children: [leaf(
+              `page-stored-payload:${rowGroup}:${filePage.column}:${filePage.parquetPage}`,
+              labels.storedPayload,
+              {
+                root: "file",
+                file: parquetRoute({
+                  page: "page-stored-payload",
+                  rowGroup,
+                  column: filePage.column,
+                  parquetPage: filePage.parquetPage,
+                }),
+              },
+            )],
+          }]
         : [];
       columnChildren.push({
         id: `column:${rowGroup}:${filePage.column}`,
@@ -262,11 +280,16 @@ function projectNestedParquet(
     within.page === "row-group"
     || within.page === "column-chunk"
     || within.page === "page"
+    || within.page === "page-stored-payload"
   ) ? within.rowGroup : null;
   const rowGroupChildren: InspectionNavigationNode[] = [];
   if (rowGroup !== null) {
     const columnOrdinal = within
-      && (within.page === "column-chunk" || within.page === "page")
+      && (
+        within.page === "column-chunk"
+        || within.page === "page"
+        || within.page === "page-stored-payload"
+      )
       ? within.column
       : null;
     const columnChildren: InspectionNavigationNode[] = [];
@@ -274,17 +297,36 @@ function projectNestedParquet(
       const column = session.data.nested.columnChunks[rowGroup]?.items.find(
         (item) => item.ordinal === columnOrdinal,
       );
-      const pageChildren = within?.page === "page"
-        ? [leaf(
-            `nested-page:${within.parquetPage}`,
-            labels.page(
-              within.parquetPage,
+      const addressedPage = within && (
+        within.page === "page"
+        || within.page === "page-stored-payload"
+      ) ? within : null;
+      const pageChildren: InspectionNavigationNode[] = addressedPage
+        ? [{
+            id: `nested-page:${addressedPage.parquetPage}`,
+            label: labels.page(
+              addressedPage.parquetPage,
               session.data.nested.pages[
                 parquetPageCollectionKey(rowGroup, columnOrdinal)
-              ]?.items.find((item) => item.ordinal === within.parquetPage)?.kind,
+              ]?.items.find((item) => item.ordinal === addressedPage.parquetPage)?.kind,
             ),
-            level(within),
-          )]
+            route: level({
+              page: "page",
+              rowGroup,
+              column: columnOrdinal,
+              parquetPage: addressedPage.parquetPage,
+            }),
+            children: [leaf(
+              `nested-page-stored-payload:${addressedPage.parquetPage}`,
+              labels.storedPayload,
+              level({
+                page: "page-stored-payload",
+                rowGroup,
+                column: columnOrdinal,
+                parquetPage: addressedPage.parquetPage,
+              }),
+            )],
+          }]
         : [];
       columnChildren.push({
         id: `nested-column:${columnOrdinal}`,
@@ -323,6 +365,7 @@ function currentRowGroup(route: InspectionRoute): number | null {
     filePage.page === "row-group"
     || filePage.page === "column-chunk"
     || filePage.page === "page"
+    || filePage.page === "page-stored-payload"
   ) ? filePage.rowGroup : null;
 }
 
@@ -330,7 +373,11 @@ function currentParquetPage(session: InspectionSessionBinding): ParquetPage | nu
   const route = session.route;
   if (route.root !== "file" || session.data.targetKind !== "parquetFile") return null;
   const filePage = parquetRoutePage(route.file);
-  if (!filePage || filePage.page !== "page") return null;
+  if (
+    !filePage
+    || (filePage.page !== "page"
+      && filePage.page !== "page-stored-payload")
+  ) return null;
   return session.data.pages[parquetPageCollectionKey(
     filePage.rowGroup,
     filePage.column,

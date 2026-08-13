@@ -1,0 +1,211 @@
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useReducer,
+  type ReactNode,
+} from "react";
+import { useI18n } from "../../i18n";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { DataToolFrame } from "./DataToolFrame";
+
+const DEFAULT_METADATA_WIDTH = 280;
+export type FileDataToolViewId = "preview" | "physicalEntries";
+
+function metadataControlId(
+  control: "columns" | "hide" | "restore",
+  view: FileDataToolViewId,
+) {
+  return `file-data-tool-metadata-${control}-${view}`;
+}
+
+export function scheduleFileDataToolFocus(
+  elementId: string,
+  schedule: (callback: () => void) => void = (callback) => {
+    window.requestAnimationFrame(callback);
+  },
+  find: (id: string) => { focus(): void } | null = (id) => (
+    document.getElementById(id)
+  ),
+) {
+  schedule(() => find(elementId)?.focus());
+}
+
+export interface FileDataToolPresentationState {
+  readonly metadataVisible: boolean;
+  readonly metadataColumnsVisible: boolean;
+  readonly metadataWidth: number;
+}
+
+export type FileDataToolPresentationTransition =
+  | { readonly type: "metadata.visibility.set"; readonly visible: boolean }
+  | { readonly type: "metadata-columns.visibility.set"; readonly visible: boolean }
+  | { readonly type: "metadata.width.set"; readonly width: number };
+
+interface FileDataToolPresentation extends FileDataToolPresentationState {
+  readonly setMetadataVisible: (visible: boolean) => void;
+  readonly setMetadataColumnsVisible: (visible: boolean) => void;
+  readonly resizeMetadata: (width: number) => void;
+}
+
+const FileDataToolPresentationContext = createContext<
+  FileDataToolPresentation | null
+>(null);
+
+/**
+ * Pure transition for the one ephemeral Preview/Physical metadata-rail
+ * preference. Visibility changes deliberately retain the requested width.
+ */
+export function transitionFileDataToolPresentation(
+  state: FileDataToolPresentationState,
+  transition: FileDataToolPresentationTransition,
+): FileDataToolPresentationState {
+  if (transition.type === "metadata.visibility.set") {
+    return { ...state, metadataVisible: transition.visible };
+  }
+  if (transition.type === "metadata-columns.visibility.set") {
+    return { ...state, metadataColumnsVisible: transition.visible };
+  }
+  return { ...state, metadataWidth: transition.width };
+}
+
+/**
+ * Owns the one application-session metadata-rail preference shared by the
+ * File-owned Preview and Physical entries Tool Views. It never owns evidence,
+ * route identity, Tool placement, Introspect lifecycle, or persistence.
+ */
+export function FileDataToolPresentationProvider({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const [state, dispatch] = useReducer(transitionFileDataToolPresentation, {
+    metadataVisible: true,
+    metadataColumnsVisible: true,
+    metadataWidth: DEFAULT_METADATA_WIDTH,
+  });
+  const value = useMemo<FileDataToolPresentation>(() => ({
+    ...state,
+    setMetadataVisible: (visible) => dispatch({
+      type: "metadata.visibility.set",
+      visible,
+    }),
+    setMetadataColumnsVisible: (visible) => dispatch({
+      type: "metadata-columns.visibility.set",
+      visible,
+    }),
+    resizeMetadata: (width) => dispatch({
+      type: "metadata.width.set",
+      width,
+    }),
+  }), [state]);
+
+  return (
+    <FileDataToolPresentationContext.Provider value={value}>
+      {children}
+    </FileDataToolPresentationContext.Provider>
+  );
+}
+
+/** Controlled frame shared by the File-owned Preview and Physical entries. */
+export function FileDataToolFrame({
+  view,
+  rail,
+  children,
+}: {
+  view: FileDataToolViewId;
+  rail: ReactNode;
+  children: ReactNode;
+}) {
+  const { t } = useI18n();
+  const presentation = useFileDataToolPresentation();
+  const hidePanelLabel = t("dataTool.hideMetadata");
+  const columnsLabel = t("dataTool.metadataColumns");
+  const columnsTitle = t(presentation.metadataColumnsVisible
+    ? "dataTool.hideMetadataColumns"
+    : "dataTool.showMetadataColumns");
+  return (
+    <DataToolFrame
+      rail={(
+        <div className="file-data-tool-metadata-rail">
+          <div className="file-data-tool-metadata-rail__toolbar">
+            <strong>
+              <WorkbenchIcon name="secondarySidebar" />
+              <span>{t("dataTool.metadata")}</span>
+            </strong>
+            <button
+              id={metadataControlId("columns", view)}
+              type="button"
+              className="file-data-tool-metadata-columns-toggle"
+              aria-pressed={presentation.metadataColumnsVisible}
+              aria-label={columnsLabel}
+              title={columnsTitle}
+              onClick={() => presentation.setMetadataColumnsVisible(
+                !presentation.metadataColumnsVisible,
+              )}
+            >
+              <WorkbenchIcon name="columnChunk" />
+              <span>{columnsLabel}</span>
+            </button>
+            <button
+              id={metadataControlId("hide", view)}
+              type="button"
+              className="file-data-tool-metadata-toggle is-rail"
+              aria-label={hidePanelLabel}
+              title={hidePanelLabel}
+              onClick={() => {
+                presentation.setMetadataVisible(false);
+                scheduleFileDataToolFocus(metadataControlId("restore", view));
+              }}
+            >
+              <WorkbenchIcon name="secondarySidebar" />
+            </button>
+          </div>
+          <div className="file-data-tool-metadata-rail__body">{rail}</div>
+        </div>
+      )}
+      railVisible={presentation.metadataVisible}
+      requestedRailWidth={presentation.metadataWidth}
+      onRailWidthChange={presentation.resizeMetadata}
+      resizeLabel={t("dataTool.resizeContext")}
+    >
+      {children}
+    </DataToolFrame>
+  );
+}
+
+/** Panel-leading restore action shown only while the metadata rail is hidden. */
+export function FileDataToolMetadataToggle({
+  view,
+}: {
+  view: FileDataToolViewId;
+}) {
+  const { t } = useI18n();
+  const presentation = useFileDataToolPresentation();
+  if (presentation.metadataVisible) return null;
+  const label = t("dataTool.showMetadata");
+  return (
+    <button
+      id={metadataControlId("restore", view)}
+      type="button"
+      className="file-data-tool-metadata-toggle is-restore"
+      aria-label={label}
+      title={label}
+      onClick={() => {
+        presentation.setMetadataVisible(true);
+        scheduleFileDataToolFocus(metadataControlId("columns", view));
+      }}
+    >
+      <WorkbenchIcon name="secondarySidebar" />
+      <span>{label}</span>
+    </button>
+  );
+}
+
+export function useFileDataToolPresentation(): FileDataToolPresentation {
+  const value = useContext(FileDataToolPresentationContext);
+  if (!value) {
+    throw new Error("File data Tool presentation is unavailable");
+  }
+  return value;
+}

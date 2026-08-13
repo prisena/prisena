@@ -218,6 +218,15 @@ export function inspectionOutlineAncestorIds(
     pageTotal,
     [page.rowGroup, page.column],
   ));
+  if (page.page === "page-stored-payload") {
+    ancestors.push(addressNodeId(
+      standaloneParquetProjection(session.data),
+      "page",
+      page.rowGroup,
+      page.column,
+      page.parquetPage,
+    ));
+  }
   return ancestors;
 }
 
@@ -1170,13 +1179,13 @@ function appendPageCollection(
             currentKey,
           );
         } else {
-          appendPages(start, end, rowGroup, column, depth + 1, rows, labels, projection, currentKey);
+          appendPages(start, end, rowGroup, column, depth + 1, expandedIds, rows, labels, projection, currentKey);
         }
       }
     }
     return;
   }
-  appendPages(0, total, rowGroup, column, depth, rows, labels, projection, currentKey);
+  appendPages(0, total, rowGroup, column, depth, expandedIds, rows, labels, projection, currentKey);
 }
 
 function appendPageRange(
@@ -1193,7 +1202,7 @@ function appendPageRange(
 ) {
   const count = end - start;
   if (count <= DIRECT_CHILD_LIMIT) {
-    appendPages(start, end, rowGroup, column, depth, rows, labels, projection, currentKey);
+    appendPages(start, end, rowGroup, column, depth, expandedIds, rows, labels, projection, currentKey);
     return;
   }
   const span = boundedRangeSpan(count);
@@ -1238,6 +1247,7 @@ function appendPages(
   rowGroup: number,
   column: number,
   depth: number,
+  expandedIds: ReadonlySet<string>,
   rows: InspectionOutlineRow[],
   labels: InspectionNavigationLabels,
   projection: ParquetAddressProjection,
@@ -1254,15 +1264,34 @@ function appendPages(
       column,
       parquetPage: ordinal,
     });
+    const id = addressNodeId(projection, "page", rowGroup, column, ordinal);
+    const expanded = expandedIds.has(id);
     rows.push({
-      id: addressNodeId(projection, "page", rowGroup, column, ordinal),
+      id,
       label: labels.page(ordinal, evidence?.kind),
       depth,
       route,
       current: inspectionRouteKey(route) === currentKey,
-      expandable: false,
-      expanded: false,
+      expandable: true,
+      expanded,
     });
+    if (expanded) {
+      const storedPayloadRoute = projection.buildRoute({
+        page: "page-stored-payload",
+        rowGroup,
+        column,
+        parquetPage: ordinal,
+      });
+      rows.push({
+        id: `${id}:stored-payload`,
+        label: labels.storedPayload,
+        depth: depth + 1,
+        route: storedPayloadRoute,
+        current: inspectionRouteKey(storedPayloadRoute) === currentKey,
+        expandable: false,
+        expanded: false,
+      });
+    }
   }
 }
 
@@ -1605,5 +1634,14 @@ function paimonOutlineAncestorIds(
     pageTotal,
     [within.rowGroup, within.column],
   ));
+  if (within.page === "page-stored-payload") {
+    ancestors.push(addressNodeId(
+      projection,
+      "page",
+      within.rowGroup,
+      within.column,
+      within.parquetPage,
+    ));
+  }
   return ancestors;
 }

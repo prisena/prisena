@@ -799,6 +799,7 @@ export function makeMockParquetPageDetail(
           sampleTruncated: Math.max(0, page.uncompressedBytes - levelBytes) > 32,
         },
       ];
+  let nextPhysicalValueOrdinal = 0;
 
   return {
     evidenceOrigin: "browserMock",
@@ -844,18 +845,25 @@ export function makeMockParquetPageDetail(
       : {
           status: "available",
           total: decodedTotal,
-          items: Array.from({ length: retained }, (_, position) => ({
-            position,
-            repetitionLevel: maxRepetitionLevel > 0 ? position % 2 : undefined,
-            definitionLevel: maxDefinitionLevel > 0
-              ? (position % 9 === 0 ? 0 : maxDefinitionLevel)
-              : undefined,
-            physicalValuePresent: maxDefinitionLevel === 0 || position % 9 !== 0,
-            decodedPhysicalValue: maxDefinitionLevel > 0 && position % 9 === 0
-              ? undefined
-              : String(mockPreviewValue(chunk.path, position)),
-            displayTruncated: false,
-          })),
+          items: Array.from({ length: retained }, (_, position) => {
+            const physicalValuePresent = maxDefinitionLevel === 0 || position % 9 !== 0;
+            const physicalValueOrdinal = physicalValuePresent
+              ? nextPhysicalValueOrdinal++
+              : undefined;
+            return {
+              position,
+              repetitionLevel: maxRepetitionLevel > 0 ? position % 2 : undefined,
+              definitionLevel: maxDefinitionLevel > 0
+                ? (position % 9 === 0 ? 0 : maxDefinitionLevel)
+                : undefined,
+              physicalValueOrdinal,
+              physicalValuePresent,
+              decodedPhysicalValue: physicalValuePresent
+                ? String(mockPreviewValue(chunk.path, position))
+                : undefined,
+              displayTruncated: false,
+            };
+          }),
           truncated: retained < decodedTotal,
           byteLimited: false,
         },

@@ -696,7 +696,17 @@ mod tests {
     use datafusion::parquet::basic::{Compression, Encoding};
     use datafusion::parquet::file::properties::{WriterProperties, WriterVersion};
     use std::io::Write;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_SCRATCH_FILE: AtomicU64 = AtomicU64::new(1);
+
+    fn unique_scratch_path(stem: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "prisena-parquet-{stem}-{}-{}.parquet",
+            std::process::id(),
+            NEXT_SCRATCH_FILE.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
 
     struct ScratchParquet(PathBuf);
 
@@ -708,13 +718,7 @@ mod tests {
 
     fn large_dictionary_fixture(data_page_size_limit: usize) -> (ScratchParquet, ParquetSubject) {
         const VALUE_COUNT: usize = 160_000;
-        let scratch = ScratchParquet(std::env::temp_dir().join(format!(
-            "prisena-parquet-large-dictionary-{}.parquet",
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        )));
+        let scratch = ScratchParquet(unique_scratch_path("large-dictionary"));
         let schema = Arc::new(Schema::new(vec![Field::new(
             "value",
             DataType::Int32,
@@ -805,13 +809,7 @@ mod tests {
             }
         }
 
-        let scratch = ScratchPath(std::env::temp_dir().join(format!(
-            "prisena-parquet-changed-{}.parquet",
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        )));
+        let scratch = ScratchPath(unique_scratch_path("changed"));
         std::fs::copy(parquet_fixture(), &scratch.0).expect("fixture copy should succeed");
         let (subject, _) =
             inspect_parquet_file(&scratch.0, 2).expect("scratch fixture should open");
@@ -963,6 +961,7 @@ mod tests {
             .expect("decoded entries should be an array");
         assert_eq!(items.len(), usize::try_from(total.min(100)).unwrap());
         assert_eq!(decoded["truncated"], total > 100);
+        let mut expected_physical_value_ordinal = 0_u64;
         for (position, item) in items.iter().enumerate() {
             assert_eq!(item["position"], position);
             if let Some(display) = item["decodedPhysicalValue"].as_str() {
@@ -970,6 +969,13 @@ mod tests {
             }
             if item["physicalValuePresent"] == false {
                 assert!(item.get("decodedPhysicalValue").is_none());
+                assert!(item.get("physicalValueOrdinal").is_none());
+            } else {
+                assert_eq!(
+                    item["physicalValueOrdinal"],
+                    expected_physical_value_ordinal
+                );
+                expected_physical_value_ordinal += 1;
             }
         }
 
@@ -1489,13 +1495,7 @@ mod tests {
             .and_then(|page| page["offset"].as_u64())
             .expect("later data Page should expose its physical offset");
 
-        let scratch = ScratchPath(std::env::temp_dir().join(format!(
-            "prisena-parquet-optional-page-inventory-{}.parquet",
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        )));
+        let scratch = ScratchPath(unique_scratch_path("optional-page-inventory"));
         std::fs::copy(parquet_fixture(), &scratch.0).expect("fixture copy should succeed");
         let mut file = std::fs::OpenOptions::new()
             .write(true)

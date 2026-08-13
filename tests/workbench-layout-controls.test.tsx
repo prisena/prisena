@@ -25,6 +25,19 @@ describe("Workbench layout controls", () => {
     expect(markup).not.toContain("Move Active Tab");
   });
 
+  test("matches the Code-OSS title-bar order for layout toggles", () => {
+    const markup = renderControls(project(defaultLayout()));
+    const primary = markup.indexOf('data-region="primarySidebar"');
+    const panel = markup.indexOf('data-region="bottomPanel"');
+    const secondary = markup.indexOf('data-region="secondarySidebar"');
+    const customize = markup.indexOf('aria-label="Customize Layout"');
+
+    expect(primary).toBeGreaterThan(-1);
+    expect(panel).toBeGreaterThan(primary);
+    expect(secondary).toBeGreaterThan(panel);
+    expect(customize).toBeGreaterThan(secondary);
+  });
+
   test("binds four native alignment radios to projection and exact Codicons", async () => {
     const source = await componentSource();
     expect(source.match(/alignment: "(?:left|center|right|justify)"/g) ?? [])

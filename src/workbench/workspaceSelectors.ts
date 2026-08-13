@@ -414,7 +414,11 @@ function routeMetadataBusy(
       if (page.page === "row-group") {
         return page.rowGroup === request.rowGroup ? "columns" : null;
       }
-      if (page.page === "column-chunk" || page.page === "page") {
+      if (
+        page.page === "column-chunk"
+        || page.page === "page"
+        || page.page === "page-stored-payload"
+      ) {
         return page.rowGroup === request.rowGroup
           && ordinalInWindow(page.column, request.offset, request.limit)
           ? "columns"
@@ -587,6 +591,7 @@ function sectionFromRoute(route: InspectionRoute): SectionKey {
       return "row-groups";
     case "column-chunk":
     case "page":
+    case "page-stored-payload":
       return "columns";
   }
 }
@@ -598,7 +603,8 @@ function selectedRowGroupFromRoute(route: InspectionRoute): number | null {
     filePage
     && (filePage.page === "row-group"
       || filePage.page === "column-chunk"
-      || filePage.page === "page")
+      || filePage.page === "page"
+      || filePage.page === "page-stored-payload")
   ) {
     return filePage.rowGroup;
   }
@@ -611,7 +617,12 @@ function selectedColumnFromRoute(
 ): ColumnChunk | null {
   if (route.root !== "file") return null;
   const filePage = addressedParquetPage(route);
-  if (!filePage || (filePage.page !== "column-chunk" && filePage.page !== "page")) {
+  if (
+    !filePage
+    || (filePage.page !== "column-chunk"
+      && filePage.page !== "page"
+      && filePage.page !== "page-stored-payload")
+  ) {
     return null;
   }
   if (

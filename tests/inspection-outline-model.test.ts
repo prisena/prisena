@@ -48,6 +48,7 @@ const labels: InspectionNavigationLabels = {
   columnRange: (start, end) => `Columns ${start}-${end}`,
   page: (ordinal, kind) => `Page #${ordinal}${kind ? ` ${kind}` : ""}`,
   pageRange: (start, end) => `Pages ${start}-${end}`,
+  storedPayload: "Stored payload",
   loading: "Loading",
   snapshot: "Snapshot",
   manifests: "Manifests",
@@ -92,6 +93,7 @@ function session(
       columnChunks: {},
       pages: {},
       preview: null,
+      pageDetail: null,
       query: null,
     },
     latestRun: null,
@@ -148,6 +150,7 @@ function paimonSession({
       manifestEntries: {},
       nested: null,
       preview: null,
+      pageDetail: null,
       query: null,
       ...data,
     },
@@ -388,6 +391,53 @@ describe("full Inspection Outline projection", () => {
       current: true,
       expanded: false,
     });
+  });
+
+  test("projects Stored payload directly under Page without an Introspect route", () => {
+    const rowGroups = [mockRowGroups[0]];
+    const columns = makeMockColumnChunks(0);
+    const pages = makeMockParquetPages(0, 0);
+    const route = {
+      root: "file",
+      file: {
+        kind: "parquetFile",
+        page: {
+          page: "page-stored-payload",
+          rowGroup: 0,
+          column: 0,
+          parquetPage: pages[0].ordinal,
+        },
+      },
+    } as const;
+    const base = session(route, 1);
+    const active: InspectionSessionBinding = {
+      ...base,
+      data: base.data.targetKind === "parquetFile"
+        ? {
+            ...base.data,
+            rowGroups,
+            columnChunks: {
+              0: { offset: 0, limit: 100, total: columns.length, items: columns },
+            },
+            pages: {
+              [parquetPageCollectionKey(0, 0)]: {
+                rowGroup: 0,
+                column: 0,
+                offset: 0,
+                limit: 100,
+                total: pages.length,
+                items: pages,
+                warnings: [],
+              },
+            },
+          }
+        : base.data,
+    };
+    const ancestors = inspectionOutlineAncestorIds(active);
+    expect(ancestors).toContain("page:0:0:0");
+    const rows = projectInspectionOutline(active, labels, new Set(ancestors));
+    expect(rows.find((row) => row.id === "page:0:0:0:stored-payload"))
+      .toMatchObject({ label: "Stored payload", current: true });
   });
 
   test("uses hierarchical ranges so even enormous collections have bounded fanout", () => {

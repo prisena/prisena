@@ -253,11 +253,13 @@ export function ParquetInlinePreview({
   actions,
   height = TABLE_HEIGHT.inlinePreview,
   showRowGroupColumn = false,
+  showMetadataColumns = true,
 }: {
   state: InspectionPreviewState;
   actions: InspectorActions;
   height?: ViewportHeight;
   showRowGroupColumn?: boolean;
+  showMetadataColumns?: boolean;
 }) {
   const { formats, t } = useI18n();
   const data = state.data;
@@ -443,7 +445,9 @@ export function ParquetInlinePreview({
         },
       }]
     : [];
-  const columns = [...rowGroupColumn, ...structuralColumns, ...dataColumns];
+  const columns = showMetadataColumns
+    ? [...rowGroupColumn, ...structuralColumns, ...dataColumns]
+    : dataColumns;
   return (
     <section className="parquet-inline-preview parquet-inline-preview--tool">
       {data.semantics === "physicalFileRows" && (

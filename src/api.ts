@@ -1084,6 +1084,7 @@ function normalizeParquetPageDetail(
     ) {
       throw new Error("Parquet Page Detail exceeds its decoded-entry bound");
     }
+    let expectedPhysicalValueOrdinal = 0;
     const items = rawItems.map((candidate, index) => {
       const item = record(candidate);
       const position = requiredNonNegativeInteger(
@@ -1125,6 +1126,20 @@ function normalizeParquetPageDetail(
       if (physicalValuePresent !== expectedPhysicalValue) {
         throw new Error("Parquet Page Detail decoded physical-value presence contradicts its definition level");
       }
+      const physicalValueOrdinal = optionalNonNegativeInteger(
+        item.physicalValueOrdinal,
+        "Page Detail physicalValueOrdinal",
+      );
+      if (
+        (physicalValueOrdinal !== undefined) !== physicalValuePresent
+        || (physicalValueOrdinal !== undefined
+          && physicalValueOrdinal !== expectedPhysicalValueOrdinal)
+      ) {
+        throw new Error("Parquet Page Detail returned inconsistent physical-value ordinals");
+      }
+      if (physicalValueOrdinal !== undefined) {
+        expectedPhysicalValueOrdinal += 1;
+      }
       const decodedPhysicalValue = typeof item.decodedPhysicalValue === "string"
         ? item.decodedPhysicalValue
         : undefined;
@@ -1147,6 +1162,7 @@ function normalizeParquetPageDetail(
         position,
         repetitionLevel,
         definitionLevel,
+        physicalValueOrdinal,
         physicalValuePresent,
         decodedPhysicalValue,
         displayTruncated,

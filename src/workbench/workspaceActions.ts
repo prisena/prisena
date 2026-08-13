@@ -294,6 +294,7 @@ export type InspectorWorkspaceAction =
       error: string;
     }
   | { type: "preview/dismissed"; sessionId: string; tabId: string }
+  | { type: "page-detail/dismissed"; sessionId: string; tabId: string }
   | {
       type: "page-detail/started";
       sessionId: string;
