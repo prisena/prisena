@@ -718,6 +718,10 @@ minimum `1080 x 700` window in both light and dark modes.
   milestone ordering.
 - `docs/ARCHITECTURE.md` owns module interfaces, command contracts, state
   lifetime, collection/length limits, and security assumptions.
+- `docs/APP_ICON_SPEC.md` owns the application icon: composition, geometry,
+  layer split, appearances, palette, source and build contract, and the
+  acceptance gate. It is a specification, not a description of current
+  behavior.
 - `CONTRIBUTING.md` owns setup, checks, and review workflow.
 - `SECURITY.md` owns the threat model, known risks, and release blockers.
 - `docs/decisions/` contains immutable decision records. Supersede an accepted

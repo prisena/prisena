@@ -249,7 +249,6 @@
   --product-mark-beam-core: #ffffff;
   --product-mark-beam-air: #ffffff;
   --product-mark-glow: #4ee0ff;
-  --product-mark-shadow: rgba(0, 5, 18, .42);
 }
 
 [data-theme="light"] {
@@ -457,7 +456,6 @@
   --product-mark-beam-core: #ffffff;
   --product-mark-beam-air: #0596b8;
   --product-mark-glow: #22d3ee;
-  --product-mark-shadow: rgba(48, 76, 108, .3);
 }
 
 * { box-sizing: border-box; }
@@ -490,7 +488,6 @@ code, .is-number, .plan-code, .sql-editor, .source-path { font-family: "SFMono-R
 .app-chrome__identity { min-width: 0; display: flex; align-items: center; gap: 8px; pointer-events: none; user-select: none; }
 .app-chrome__identity > div { display: flex; align-items: baseline; gap: 9px; }
 .app-chrome__identity strong { font-size: var(--font-size-md); letter-spacing: .01em; white-space: nowrap; }
-.app-chrome__identity .product-mark { width: 20px; height: 20px; border-radius: var(--radius-inner); }
 .app-chrome__center { min-width: 0; width: min(42vw, 600px); justify-self: center; -webkit-app-region: no-drag; }
 .app-chrome__actions { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 4px; -webkit-app-region: no-drag; }
 .app-chrome__actions > button,
@@ -507,8 +504,6 @@ code, .is-number, .plan-code, .sql-editor, .source-path { font-family: "SFMono-R
 .workbench-layout-controls__region > .workbench-icon,
 .workbench-layout-controls__customize > .workbench-icon { width: 16px; height: 16px; font-size: 16px; }
 .customize-layout-menu { position: relative; display: grid; -webkit-app-region: no-drag; }
-.product-mark { display: grid; place-items: center; flex: 0 0 auto; width: 24px; height: 24px; border-radius: var(--radius-inner); filter: drop-shadow(0 3px 6px var(--product-mark-shadow)); }
-.product-mark__svg { display: block; width: 100%; height: 100%; overflow: visible; fill: none; stroke: none; stroke-width: 0; }
 .prototype-label { color: var(--text-faint); font-size: 11px; font-weight: 700; letter-spacing: .11em; }
 .command-center { width: 100%; min-width: 0; height: 22px; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; justify-content: center; gap: 7px; padding: 0 7px 0 9px; color: var(--titlebar-foreground); background: transparent; border: 1px solid var(--border-action); border-radius: var(--radius-inner); box-shadow: none; font-size: 12px; font-weight: 400; line-height: 22px; -webkit-app-region: no-drag; }
 .command-center:hover,

@@ -22,8 +22,18 @@ the image is the 1024px rendered brand foundation.
 What ships is a second reading of the same idea: [`PrisenaMark`](src/components/PrisenaMark.tsx)
 draws three glass panes pierced by one focused beam as a single inline SVG,
 deriving every pane, bore, and the tile from one shared plane projection. It is
-the title-bar mark and, through `bun run icon`, the source of the bundled
-application icon — the artwork exists once, in the component.
+not rendered anywhere in the interface; through `bun run icon` it is the source
+of the bundled application icon and nothing else. The generator resolves the
+component through its light and dark palettes, then compiles those two
+appearances into Apple's adaptive icon resources; the artwork geometry still
+exists once, in the component.
+
+This shipped icon does not satisfy Apple's app-icon contract: it draws its own
+enclosure inside the system one, bakes the lighting the system supplies, and
+loses its beam entirely in the tinted and clear appearances.
+[ADR-0047](docs/decisions/0047-realign-the-app-icon-with-the-macos-icon-contract.md)
+accepts a replacement and [`docs/APP_ICON_SPEC.md`](docs/APP_ICON_SPEC.md)
+specifies it. Neither is implemented yet.
 
 ## Project status
 
@@ -39,7 +49,7 @@ application icon — the artwork exists once, in the component.
 | Results | Fully drained execution with authoritative totals and up to 500 retained rows; the Run Result Tool View projects only the active Run Tab's immutable snapshot, while File Tabs never fall back to Latest Run output |
 | Arrow | Total output batch count and up to 64 batch summaries |
 | Persistence | In-memory Roots, Tabs, Sessions, and open Run snapshots only; no persisted Workspace, layout, Revision, or Run history |
-| Distribution | `tauri build` produces a local `.app` carrying the generated application icon; it is neither signed nor notarized |
+| Distribution | `tauri build` produces a local `.app` carrying system-selected Default/Dark icon appearances plus an `icns` fallback; it is neither signed nor notarized |
 
 See [Product Map](docs/PRODUCT_MAP.md) for the complete current/deferred
 capability map and [Architecture](docs/ARCHITECTURE.md) for runtime contracts.
