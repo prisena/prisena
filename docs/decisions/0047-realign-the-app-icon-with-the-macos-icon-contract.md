@@ -1,8 +1,7 @@
 # ADR-0047: Realign the application icon with the macOS icon contract
 
-- **Status:** Accepted 2026-08-13. **Specification only; not implemented.** The
-  shipped icon is still generated from `PrisenaMark` and does not satisfy this
-  decision. The buildable specification is
+- **Status:** Accepted and implemented 2026-08-13; the appearance-background and
+  palette clauses were superseded by ADR-0048. The buildable specification is
   [Application Icon Specification](../APP_ICON_SPEC.md)
 - **Date:** 2026-08-13
 - **Decision owners:** Repository owner and prototype maintainers
@@ -110,9 +109,8 @@ Every threshold in the specification was measured on documents compiled with
 calibrated against a rejected design so that it fails something rather than
 merely passing the chosen one.
 
-The specification itself is **not yet implemented and therefore not verified as
-a whole**. Implementation must satisfy the five assertions before this record
-moves to implemented.
+The tracked document compiles with Xcode 26.4 and passes all five executable
+assertions across Default, Dark, Clear Light/Dark, and Tinted Light/Dark.
 
 ## Revisit conditions
 

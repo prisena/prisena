@@ -1,0 +1,98 @@
+{
+  "fill": "automatic",
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "pane-3-default.svg",
+          "name": "Pane 3 Default",
+          "opacity-specializations": [
+            { "value": 1 },
+            { "appearance": "dark", "value": 0 }
+          ]
+        },
+        {
+          "image-name": "pane-3-dark.svg",
+          "name": "Pane 3 Dark",
+          "opacity-specializations": [
+            { "value": 0 },
+            { "appearance": "dark", "value": 1 }
+          ]
+        }
+      ],
+      "shadow": { "kind": "neutral", "opacity": 0.5 },
+      "specular": true,
+      "translucency": { "enabled": true, "value": 0.95 }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "pane-2-default.svg",
+          "name": "Pane 2 Default",
+          "opacity-specializations": [
+            { "value": 1 },
+            { "appearance": "dark", "value": 0 }
+          ]
+        },
+        {
+          "image-name": "pane-2-dark.svg",
+          "name": "Pane 2 Dark",
+          "opacity-specializations": [
+            { "value": 0 },
+            { "appearance": "dark", "value": 1 }
+          ]
+        }
+      ],
+      "shadow": { "kind": "neutral", "opacity": 0.5 },
+      "specular": true,
+      "translucency": { "enabled": true, "value": 0.8 }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "pane-1-default.svg",
+          "name": "Pane 1 Default",
+          "opacity-specializations": [
+            { "value": 1 },
+            { "appearance": "dark", "value": 0 }
+          ]
+        },
+        {
+          "image-name": "pane-1-dark.svg",
+          "name": "Pane 1 Dark",
+          "opacity-specializations": [
+            { "value": 0 },
+            { "appearance": "dark", "value": 1 }
+          ]
+        }
+      ],
+      "shadow": { "kind": "neutral", "opacity": 0.5 },
+      "specular": true,
+      "translucency": { "enabled": true, "value": 0.7 }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "beam-ground-default.svg",
+          "name": "Beam and Ground Default",
+          "opacity-specializations": [
+            { "value": 1 },
+            { "appearance": "dark", "value": 0 }
+          ]
+        },
+        {
+          "image-name": "beam-ground-dark.svg",
+          "name": "Beam and Ground Dark",
+          "opacity-specializations": [
+            { "value": 0 },
+            { "appearance": "dark", "value": 1 }
+          ]
+        }
+      ],
+      "shadow": { "kind": "neutral", "opacity": 0 },
+      "specular": false,
+      "translucency": { "enabled": false, "value": 0 }
+    }
+  ],
+  "supported-platforms": { "squares": ["macOS"] }
+}

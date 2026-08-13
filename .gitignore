@@ -45,7 +45,7 @@ vite.config.*.timestamp-*
 /src-tauri/gen/
 /src-tauri/target/
 /spikes/*/target/
-# The whole icon set is rasterised from the mark by `bun run icon`.
+# Compiled icon resources; the editable Icon Composer document lives beside it.
 /src-tauri/icons/
 
 # Environment files

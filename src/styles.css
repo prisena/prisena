@@ -216,39 +216,6 @@
   --accent-button-border: #448cce;
   --focus-ring: var(--accent);
 
-  /* The product mark keeps one geometry and swaps its whole palette per theme.
-     The beam cannot read as "brighter" against a pale tile, so the light
-     variant carries it on saturation instead: the bores stay dark so the core
-     still burns white inside them, and the free-air run becomes a saturated
-     cyan line under a paler bloom. */
-  --product-mark-tile-start: #121920;
-  --product-mark-tile-mid: #080d13;
-  --product-mark-tile-end: #03060a;
-  --product-mark-tile-rim: #7d97a8;
-  --product-mark-halo: #2f7690;
-  --product-mark-halo-far: #12303f;
-  --product-mark-slab-lit: #78838f;
-  --product-mark-slab: #616c79;
-  --product-mark-slab-far: #414b57;
-  --product-mark-slab-side: #3d4751;
-  --product-mark-slab-side-deep: #222a32;
-  --product-mark-slab-side-bounce: #323c45;
-  --product-mark-rim: #f0f7ff;
-  --product-mark-rim-edge: #c2d3e0;
-  --product-mark-rim-soft: #9aa6b3;
-  --product-mark-cast: #02060b;
-  --product-mark-bore-lit: #175c6b;
-  --product-mark-bore: #07202a;
-  --product-mark-bore-deep: #04090c;
-  --product-mark-spectrum-0: #7ce8ff;
-  --product-mark-spectrum-1: #8ba6ff;
-  --product-mark-spectrum-2: #5fffd4;
-  --product-mark-piping: .45;
-  --product-mark-beam: #5ce0ff;
-  --product-mark-beam-pale: #e2fbff;
-  --product-mark-beam-core: #ffffff;
-  --product-mark-beam-air: #ffffff;
-  --product-mark-glow: #4ee0ff;
 }
 
 [data-theme="light"] {
@@ -428,34 +395,6 @@
   --accent-button-border: #12609c;
   --focus-ring: var(--accent);
 
-  --product-mark-tile-start: #ffffff;
-  --product-mark-tile-mid: #e6eef6;
-  --product-mark-tile-end: #c6d6e4;
-  --product-mark-tile-rim: #47606f;
-  --product-mark-halo: #8fd6ec;
-  --product-mark-halo-far: #bcd9e8;
-  --product-mark-slab-lit: #bccadb;
-  --product-mark-slab: #9db0c5;
-  --product-mark-slab-far: #7e93aa;
-  --product-mark-slab-side: #8296aa;
-  --product-mark-slab-side-deep: #647b92;
-  --product-mark-slab-side-bounce: #7a8fa3;
-  --product-mark-rim: #ffffff;
-  --product-mark-rim-edge: #ffffff;
-  --product-mark-rim-soft: #5f778c;
-  --product-mark-cast: #55708a;
-  --product-mark-bore-lit: #0e7490;
-  --product-mark-bore: #073c4a;
-  --product-mark-bore-deep: #04222b;
-  --product-mark-spectrum-0: #0b93b5;
-  --product-mark-spectrum-1: #4a5fd8;
-  --product-mark-spectrum-2: #05a184;
-  --product-mark-piping: .72;
-  --product-mark-beam: #12b3d4;
-  --product-mark-beam-pale: #45cfe8;
-  --product-mark-beam-core: #ffffff;
-  --product-mark-beam-air: #0596b8;
-  --product-mark-glow: #22d3ee;
 }
 
 * { box-sizing: border-box; }

@@ -1,19 +1,18 @@
 # Application Icon Specification
 
-**Status: proposed. Not implemented.** The shipped icon is still generated from
-`src/components/PrisenaMark.tsx` by `scripts/generate-app-icon.ts` and does not
-satisfy this specification. This document describes what to build; nothing here
-describes current behaviour.
+**Status: implemented 2026-08-13.** The tracked Icon Composer document under
+`src-tauri/AppIcon.icon/` is the design source and the executable acceptance
+gate lives in `tests/app-icon-generation.test.ts`.
 
 This is the consolidated output of the icon-realignment stretch on the brand map
 ([GitHub issue #1](https://github.com/prisena/prisena/issues/1)). It holds what
 is true now. The reasoning, the measurements, and the rejected alternatives stay
 in the tickets linked at the end — including answers that were later superseded.
 
-## Why the shipped icon fails
+## Why the previous icon failed
 
-Rendered through `ictool`, the shipped icon shows the system enclosure wrapped
-around the artwork's own tile, and its beam disappears entirely in the
+Rendered through `ictool`, the previous icon showed the system enclosure wrapped
+around the artwork's own tile, and its beam disappeared entirely in the
 mono-derived tinted and clear renditions. It draws its own enclosure, bakes
 shadow, bloom, and specular highlights into the artwork, switches two flat
 full-artwork layers by opacity instead of stacking real layers, and explicitly
@@ -109,20 +108,19 @@ Three consequences of this split are worth keeping:
 derivation as a verified default rather than an omission: the derived tinted and
 clear renditions meet the gate below on this artwork.
 
-Dark is designed, not derived. The ground goes near-black and the glass recedes
-further while the beam holds its colour, so the dark appearance is more subdued
-without being less legible — it measures the highest beam contrast of any
-rendition.
+Default and Dark deliberately reverse the light relationship. Default uses a
+light ice ground with a dark teal beam; Dark uses a near-black ground with a
+bright cyan beam. The panes also recede in Dark. This makes the external icon's
+background follow the system appearance while preserving the beam as the one
+unbroken subject in both.
 
 Without an explicit dark artwork the two appearances are the same picture: the
 system has nothing to derive a subdued variant from when the artwork is already
 dark, and separation measures 0.2%.
 
-**This is a behaviour change against the shipped icon**, whose Default is a
-light-ground appearance. The concept does not survive a light ground: a beam
-bright enough to read inside the glass is invisible against a pale ground, and
-one saturated enough to read against the ground loses its contrast inside the
-glass. A dark ground is the only one where a single beam does both.
+The beam colour therefore belongs to the appearance rather than being shared.
+A single bright beam cannot read against the light Default ground, while one
+dark beam cannot retain the intended luminance in Dark.
 
 ## Palette
 
@@ -132,15 +130,15 @@ expression in `scripts/generate-app-icon.ts` that parsed it.
 
 | Element | Default | Dark |
 | --- | --- | --- |
-| Ground | `#0A1622` | `#04090F` |
-| Pane 1 | `#2A3F78` | `#1D2C57` |
-| Pane 2 | `#17758C` | `#0F5364` |
-| Pane 3 | `#2A9880` | `#1F7A66` |
-| Beam | `#7CE8FF` | `#7CE8FF` |
+| Ground | `#E7F0F5` | `#04090F` |
+| Pane 1 | `#8799C4` | `#1D2C57` |
+| Pane 2 | `#6CB0BD` | `#0F5364` |
+| Pane 3 | `#78C5B1` | `#1F7A66` |
+| Beam | `#0D3E50` | `#7CE8FF` |
 
-Three hues, ascending in luminance from left to right, so the progression
-survives mono. Saturating the beam costs contrast and the material pays it: the
-glass ladder sits where it does because `#7CE8FF` has to clear it.
+Both pane palettes ascend in luminance from left to right, so the progression
+survives mono. The beam reverses polarity between appearances to clear both the
+ground and each pane without changing its geometry.
 
 ## Source and build
 
@@ -156,8 +154,8 @@ glass ladder sits where it does because `#7CE8FF` has to clear it.
   narrows to the `.icns` alone.
 - `src-tauri/Info.plist` is tracked and referenced explicitly through
   `bundle.macOS.infoPlist` rather than resting on the filename convention.
-- `--minimum-deployment-target` takes a deliberate value. The current `14.0`
-  predates the adaptive document.
+- `--minimum-deployment-target` is `26.0`, matching the product's current icon
+  generation floor.
 
 `actool` matches the document by filename: compiling a document not named
 `AppIcon.icon` while passing `--app-icon AppIcon` exits 0 and emits only the
@@ -168,9 +166,9 @@ route is that Xcode generates those images at build time; this repository has no
 Xcode target. `AppIcon.icns` is what a system without adaptive icon support
 falls back to, and the product targets macOS 26 and later.
 
-Two things to settle while implementing: whether `build.rs` still needs its
-1 × 1 fallback PNG once `bundle.icon` lists only the `.icns`, and what remains of
-`scripts/generate-app-icon.ts` at roughly twenty lines.
+`build.rs` retains its 1 × 1 fallback PNG only because Tauri's generated Rust
+context still expects that path during clean Rust-only checks; `bundle.icon`
+lists only the `.icns`, so the fallback is not a bundled application icon.
 
 ## Acceptance
 
@@ -181,21 +179,18 @@ something.
 
 1. **Artefacts exist.** `Assets.car` and `AppIcon.icns` are present and
    non-empty. Never trust `actool`'s exit code.
-2. **Beam versus glass** ≥ 0.20 Weber, per pane per rendition, sampled in each
+2. **Beam versus glass** ≥ 0.20 absolute Weber, per pane per rendition, sampled in each
    pane's **exclusive** span. In the overlap bands the glass doubles up and local
    contrast falls to nearly zero although the beam reads fine, so an assertion
-   sweeping the whole beam fails a correct icon. Tightest cell: ClearDark,
-   pane 3, 0.23 — structural, since pane 3 is the most transmissive glass.
-3. **Beam versus ground** ≥ +0.5 Weber, per rendition, sampled where the beam
-   crosses bare ground. Signed: light must be brighter than what it crosses.
-   Rejected light-ground variants measured 0.048 and −0.231; this design runs
-   2.66 to 9.86.
-4. **Default versus Dark** mean-luminance separation ≥ 3%. This design measures
-   6.2%. It replaces "the six renditions are mutually distinct", which an icon
-   with no dark specialization passes at 0.2% separation.
-5. **32pt legibility** ≥ 0.25 Weber between the beam's row band and the bands
-   immediately above and below, per rendition. This design measures 0.37 to 0.99;
-   the rejected light-ground variant measures 0.01.
+   sweeping the whole beam fails a correct icon.
+3. **Beam versus ground** ≥ 0.5 absolute Weber, per rendition, sampled where the
+   beam crosses bare ground. Default intentionally uses a dark beam on light;
+   Dark and the derived appearances may use the opposite polarity.
+4. **Default versus Dark** mean-luminance separation ≥ 3%. It replaces "the six
+   renditions are mutually distinct", which an icon with no dark specialization
+   can pass despite no useful appearance change.
+5. **32pt legibility** ≥ 0.25 absolute Weber between the beam's row band and the
+   bands immediately above and below, per rendition.
 
 Where a threshold here and the test disagree, **the test is authoritative** —
 it is the executable copy.
@@ -203,7 +198,7 @@ it is the executable copy.
 This gate is not composition-agnostic, and should not be. It knows the beam is a
 horizontal band across the vertical centre and that the panes occupy three known
 spans. A generic assertion could only check that renditions differ, which is
-exactly the check that let the shipped icon collapse in tinted and clear without
+exactly the check that let the previous icon collapse in tinted and clear without
 anyone noticing.
 
 ## Deliberately not
@@ -217,7 +212,8 @@ anyone noticing.
   progression is the background colour. A variant that darkened the panes along
   the light path lost its third pane entirely at 32pt. Diminish by size.
 - **A split beam**, for the round-cap artefact described above.
-- **A light ground**, for the two-sided contrast reason described above.
+- **One beam colour shared by Default and Dark.** The background polarity now
+  follows the system, so the beam polarity must follow it too.
 - **Thin converging rays.** The most light-like beam form built, and the only one
   that breaks Apple's guidance on thin line weights: at 32pt they smear into a
   band less legible than a plain bar.

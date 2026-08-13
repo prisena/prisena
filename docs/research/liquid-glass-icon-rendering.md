@@ -1,7 +1,8 @@
 # Liquid Glass Rendering for the Prisena Mark
 
-Status: research snapshot, 2026-08-03, with an implementation note added
-2026-08-09. Its recommendation was adopted; the composition it assumed was not.
+Status: historical research snapshot, 2026-08-03. Its runtime SVG recommendation
+and later generated-icon implementation were superseded by ADR-0047's tracked,
+system-material Icon Composer document.
 
 Research date: 2026-08-03
 
@@ -22,7 +23,7 @@ two themes now differ only in palette, not geometry — the light variant keeps
 its bores dark so the beam core still burns white inside them, and carries the
 free-air run of the beam on saturation instead of brightness.
 
-Update, 2026-08-13: the same component now supplies the external application
+Historical update, 2026-08-13: the same component supplied the external application
 icon without freezing it to one palette. `bun run icon` resolves the component
 once with the light palette and once with the dark palette, places those SVGs
 as mutually exclusive Default/Dark layers in an Apple Icon Composer `.icon`
@@ -31,6 +32,9 @@ macOS select the external appearance; `AppIcon.icns` remains the fallback for
 older systems. A conventional macOS `.appiconset` was tested and rejected for
 this purpose because `actool` treated its luminosity-specialized children as
 unassigned; the adaptive contract depends on the newer `.icon` document.
+
+Later on 2026-08-13, ADR-0047 replaced that generated, single-artwork document
+with the four-group tracked source now described in `docs/APP_ICON_SPEC.md`.
 
 ## Recommendation
 
@@ -46,7 +50,8 @@ The latter is the recommended implementation. It gives the mark actual local pix
 ## Target constraints
 
 - Prisena currently targets macOS and Tauri uses the system WebKit through `WKWebView`; Tauri does not bundle a fixed browser engine, so available behavior varies with the installed macOS WebKit version. [Tauri webview versions](https://v2.tauri.app/reference/webview-versions/#webkit-macos-ios--linux)
-- The existing mark is a React inline SVG with a `48 48` view box and CSS theme variables. [Current `PrisenaMark` implementation](../../src/components/PrisenaMark.tsx)
+- At the research date, the mark was a React inline SVG with a `48 48` view box
+  and CSS theme variables; ADR-0047 later removed that component.
 - The required composition is not a generic card or pill: it needs three differently sized and tinted perspective plates, followed by a perspective circular lens that reads as an ellipse with thickness.
 - The output must remain legible in light and dark modes at 29px, without a continuous animation or a separate rendering lifecycle.
 

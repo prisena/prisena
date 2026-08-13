@@ -706,8 +706,8 @@ minimum `1080 x 700` window in both light and dark modes.
   `docs/research/paimon-snapshot-correctness-verification.md`, not from a
   Rust example; do not hand-edit their tracked Avro/ORC bytes.
 - Do not hand-edit generated Tauri schemas or build output. The application
-  icon set is rasterised from `PrisenaMark` by `scripts/generate-app-icon.ts`;
-  change the component, not `src-tauri/icons/`.
+  icon's tracked source is `src-tauri/AppIcon.icon/`; change that document, not
+  compiled files under `src-tauri/icons/`.
 - Never commit secrets or machine-specific credentials.
 - Preserve unrelated user changes and keep changes focused.
 

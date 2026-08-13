@@ -19,21 +19,15 @@ its metadata to query plans and a focused result. The editable visual asset is
 available at [docs/assets/prisena-optical-layer-concept.blend](docs/assets/prisena-optical-layer-concept.blend);
 the image is the 1024px rendered brand foundation.
 
-What ships is a second reading of the same idea: [`PrisenaMark`](src/components/PrisenaMark.tsx)
-draws three glass panes pierced by one focused beam as a single inline SVG,
-deriving every pane, bore, and the tile from one shared plane projection. It is
-not rendered anywhere in the interface; through `bun run icon` it is the source
-of the bundled application icon and nothing else. The generator resolves the
-component through its light and dark palettes, then compiles those two
-appearances into Apple's adaptive icon resources; the artwork geometry still
-exists once, in the component.
-
-This shipped icon does not satisfy Apple's app-icon contract: it draws its own
-enclosure inside the system one, bakes the lighting the system supplies, and
-loses its beam entirely in the tinted and clear appearances.
-[ADR-0047](docs/decisions/0047-realign-the-app-icon-with-the-macos-icon-contract.md)
-accepts a replacement and [`docs/APP_ICON_SPEC.md`](docs/APP_ICON_SPEC.md)
-specifies it. Neither is implemented yet.
+The shipped application icon is the same idea reduced to three upright,
+overlapping glass panes crossed by one narrowing beam. Its editable source is
+the tracked [`AppIcon.icon`](src-tauri/AppIcon.icon/) document: flat, full-bleed
+SVG layers let macOS supply the enclosure and material, while authored Default
+and Dark artwork lets the external Dock/Finder icon follow the system
+appearance. `bun run icon` compiles that source into the ignored bundle
+resources. [ADR-0047](docs/decisions/0047-realign-the-app-icon-with-the-macos-icon-contract.md)
+records the decision and [`docs/APP_ICON_SPEC.md`](docs/APP_ICON_SPEC.md) owns
+the exact geometry and acceptance gate.
 
 ## Project status
 
