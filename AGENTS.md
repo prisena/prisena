@@ -693,8 +693,8 @@ minimum `1080 x 700` window in both light and dark modes.
 
 - Preserve `bun.lock` and the root `Cargo.lock`; this is an application, not a
   published library.
-- Do not commit `node_modules/`, `dist/`, the root `target/`,
-  `src-tauri/gen/`, `src-tauri/icons/icon.png`, environment files, logs, or
+- Do not commit `node_modules/`, `dist/`, the root `target/`, `src-tauri/target/`,
+  `src-tauri/gen/`, `src-tauri/icons/`, environment files, logs, or
   macOS metadata.
 - `test-data/prisena-demo.parquet` is an intentional tracked fixture, and
   `test-data/paimon/` is an intentional tracked fixture set alongside it:
@@ -705,8 +705,9 @@ minimum `1080 x 700` window in both light and dark modes.
   fixtures are reproducible only from the Java Paimon/Spark pipeline in
   `docs/research/paimon-snapshot-correctness-verification.md`, not from a
   Rust example; do not hand-edit their tracked Avro/ORC bytes.
-- Do not hand-edit generated Tauri schemas, the generated development icon, or
-  build output.
+- Do not hand-edit generated Tauri schemas or build output. The application
+  icon's tracked source is `src-tauri/AppIcon.icon/`; change that document, not
+  compiled files under `src-tauri/icons/`.
 - Never commit secrets or machine-specific credentials.
 - Preserve unrelated user changes and keep changes focused.
 
@@ -717,6 +718,10 @@ minimum `1080 x 700` window in both light and dark modes.
   milestone ordering.
 - `docs/ARCHITECTURE.md` owns module interfaces, command contracts, state
   lifetime, collection/length limits, and security assumptions.
+- `docs/APP_ICON_SPEC.md` owns the application icon: composition, geometry,
+  layer split, appearances, palette, source and build contract, and the
+  acceptance gate. It is a specification, not a description of current
+  behavior.
 - `CONTRIBUTING.md` owns setup, checks, and review workflow.
 - `SECURITY.md` owns the threat model, known risks, and release blockers.
 - `docs/decisions/` contains immutable decision records. Supersede an accepted

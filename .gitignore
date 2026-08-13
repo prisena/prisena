@@ -43,10 +43,10 @@ vite.config.*.timestamp-*
 # src-tauri, so both locations have to be covered.
 /target/
 /src-tauri/gen/
-/target/
 /src-tauri/target/
 /spikes/*/target/
-/src-tauri/icons/icon.png
+# Compiled icon resources; the editable Icon Composer document lives beside it.
+/src-tauri/icons/
 
 # Environment files
 .env

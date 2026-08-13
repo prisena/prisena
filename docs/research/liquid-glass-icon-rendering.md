@@ -1,6 +1,40 @@
 # Liquid Glass Rendering for the Prisena Mark
 
+Status: historical research snapshot, 2026-08-03. Its runtime SVG recommendation
+and later generated-icon implementation were superseded by ADR-0047's tracked,
+system-material Icon Composer document.
+
 Research date: 2026-08-03
+
+Update, 2026-08-09: the recommended technique shipped, on a different subject.
+The mark is now the optical stack — three glass panes pierced by one focused
+beam — drawn in a `512 512` view box, where every pane, bore, and the tile share
+one plane projection, and the panes widen and thicken downward so the stack
+reads as a pedestal. Each pane refracts a clipped copy of the beam through the
+single reused `feTurbulence -> feDisplacementMap -> feGaussianBlur` chain
+described below, with the filter region pinned in user space to the stack, and
+each pane does it at its own wavelength: the light it spills onto its surface,
+the flare across its bore, and the light it pipes out of its rim all carry that
+pane's hue, which is where the prism in the product name shows up.
+No SVG reference filter is routed through CSS `backdrop-filter`, and no Liquid
+Glass, canvas, or 3D dependency was added. What changed against the sections
+below: there is no front lens, the plates are a stack rather than a row, and the
+two themes now differ only in palette, not geometry — the light variant keeps
+its bores dark so the beam core still burns white inside them, and carries the
+free-air run of the beam on saturation instead of brightness.
+
+Historical update, 2026-08-13: the same component supplied the external application
+icon without freezing it to one palette. `bun run icon` resolves the component
+once with the light palette and once with the dark palette, places those SVGs
+as mutually exclusive Default/Dark layers in an Apple Icon Composer `.icon`
+document, and compiles it with Xcode `actool`. The bundled `Assets.car` lets
+macOS select the external appearance; `AppIcon.icns` remains the fallback for
+older systems. A conventional macOS `.appiconset` was tested and rejected for
+this purpose because `actool` treated its luminosity-specialized children as
+unassigned; the adaptive contract depends on the newer `.icon` document.
+
+Later on 2026-08-13, ADR-0047 replaced that generated, single-artwork document
+with the four-group tracked source now described in `docs/APP_ICON_SPEC.md`.
 
 ## Recommendation
 
@@ -16,7 +50,8 @@ The latter is the recommended implementation. It gives the mark actual local pix
 ## Target constraints
 
 - Prisena currently targets macOS and Tauri uses the system WebKit through `WKWebView`; Tauri does not bundle a fixed browser engine, so available behavior varies with the installed macOS WebKit version. [Tauri webview versions](https://v2.tauri.app/reference/webview-versions/#webkit-macos-ios--linux)
-- The existing mark is a React inline SVG with a `48 48` view box and CSS theme variables. [Current `PrisenaMark` implementation](../../src/components/PrisenaMark.tsx)
+- At the research date, the mark was a React inline SVG with a `48 48` view box
+  and CSS theme variables; ADR-0047 later removed that component.
 - The required composition is not a generic card or pill: it needs three differently sized and tinted perspective plates, followed by a perspective circular lens that reads as an ellipse with thickness.
 - The output must remain legible in light and dark modes at 29px, without a continuous animation or a separate rendering lifecycle.
 

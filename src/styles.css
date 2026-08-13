@@ -216,23 +216,6 @@
   --accent-button-border: #448cce;
   --focus-ring: var(--accent);
 
-  --product-mark-tile-start: #17366c;
-  --product-mark-tile-mid: #091d46;
-  --product-mark-tile-end: #030a1c;
-  --product-mark-rim-start: #ccecff;
-  --product-mark-rim-mid: #6ca7ff;
-  --product-mark-rim-end: #020817;
-  --product-mark-ambient-start: #435cff;
-  --product-mark-ambient-mid: #087ee8;
-  --product-mark-glass-blue: #43bfff;
-  --product-mark-glass-blue-highlight: #e3faff;
-  --product-mark-glass-violet: #aa7aff;
-  --product-mark-glass-violet-highlight: #f1e8ff;
-  --product-mark-glass-teal: #4ee5c9;
-  --product-mark-glass-teal-highlight: #e4fff9;
-  --product-mark-lens: #56c8ff;
-  --product-mark-lens-highlight: #e7fcff;
-  --product-mark-shadow: rgba(0, 5, 18, .42);
 }
 
 [data-theme="light"] {
@@ -412,23 +395,6 @@
   --accent-button-border: #12609c;
   --focus-ring: var(--accent);
 
-  --product-mark-tile-start: #f7fcff;
-  --product-mark-tile-mid: #c8dcef;
-  --product-mark-tile-end: #7898bd;
-  --product-mark-rim-start: #ffffff;
-  --product-mark-rim-mid: #d9ecff;
-  --product-mark-rim-end: #55779e;
-  --product-mark-ambient-start: #7768ff;
-  --product-mark-ambient-mid: #1e91e5;
-  --product-mark-glass-blue: #168bd8;
-  --product-mark-glass-blue-highlight: #f7fdff;
-  --product-mark-glass-violet: #8354db;
-  --product-mark-glass-violet-highlight: #fff7ff;
-  --product-mark-glass-teal: #139f91;
-  --product-mark-glass-teal-highlight: #f2fffc;
-  --product-mark-lens: #178fce;
-  --product-mark-lens-highlight: #f4feff;
-  --product-mark-shadow: rgba(48, 76, 108, .25);
 }
 
 * { box-sizing: border-box; }
@@ -461,7 +427,6 @@ code, .is-number, .plan-code, .sql-editor, .source-path { font-family: "SFMono-R
 .app-chrome__identity { min-width: 0; display: flex; align-items: center; gap: 8px; pointer-events: none; user-select: none; }
 .app-chrome__identity > div { display: flex; align-items: baseline; gap: 9px; }
 .app-chrome__identity strong { font-size: var(--font-size-md); letter-spacing: .01em; white-space: nowrap; }
-.app-chrome__identity .product-mark { width: 20px; height: 20px; border-radius: var(--radius-inner); }
 .app-chrome__center { min-width: 0; width: min(42vw, 600px); justify-self: center; -webkit-app-region: no-drag; }
 .app-chrome__actions { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 4px; -webkit-app-region: no-drag; }
 .app-chrome__actions > button,
@@ -478,8 +443,6 @@ code, .is-number, .plan-code, .sql-editor, .source-path { font-family: "SFMono-R
 .workbench-layout-controls__region > .workbench-icon,
 .workbench-layout-controls__customize > .workbench-icon { width: 16px; height: 16px; font-size: 16px; }
 .customize-layout-menu { position: relative; display: grid; -webkit-app-region: no-drag; }
-.product-mark { display: grid; place-items: center; flex: 0 0 auto; width: 24px; height: 24px; border-radius: var(--radius-inner); filter: drop-shadow(0 3px 6px var(--product-mark-shadow)); }
-.product-mark__svg { display: block; width: 100%; height: 100%; overflow: visible; fill: none; stroke: none; stroke-width: 0; }
 .prototype-label { color: var(--text-faint); font-size: 11px; font-weight: 700; letter-spacing: .11em; }
 .command-center { width: 100%; min-width: 0; height: 22px; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; justify-content: center; gap: 7px; padding: 0 7px 0 9px; color: var(--titlebar-foreground); background: transparent; border: 1px solid var(--border-action); border-radius: var(--radius-inner); box-shadow: none; font-size: 12px; font-weight: 400; line-height: 22px; -webkit-app-region: no-drag; }
 .command-center:hover,

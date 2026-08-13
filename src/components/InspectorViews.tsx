@@ -29,7 +29,6 @@ import { Panel } from "./Panel";
 import { Pager } from "./Pager";
 import { compressionRatio } from "./parquet/parquetModel";
 import { PlanPane } from "./plan/PlanPane";
-import { PrisenaMark } from "./PrisenaMark";
 import { DefinitionRows } from "./primitives/DefinitionRows";
 import { DrillLink } from "./primitives/DrillLink";
 import { FolderGlyph } from "./primitives/FolderGlyph";
@@ -85,7 +84,6 @@ export function AppChrome({
     >
       <div className="app-chrome__native-controls" aria-hidden="true" />
       <div className="app-chrome__identity">
-        <PrisenaMark />
         <div>
           <strong>{t("app.title")}</strong>
           <span className="prototype-label">{t("app.prototypeLabel")}</span>

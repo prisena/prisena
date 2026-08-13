@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "bun run build",
+    "beforeBuildCommand": "bun run icon && bun run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -33,7 +33,17 @@
     }
   },
   "bundle": {
-    "active": false,
-    "targets": ["app"]
+    "active": true,
+    "targets": ["app"],
+    "resources": {
+      "icons/Assets.car": "Assets.car"
+    },
+    "icon": [
+      "icons/AppIcon.icns"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "26.0",
+      "infoPlist": "Info.plist"
+    }
   }
 }

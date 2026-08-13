@@ -19,6 +19,16 @@ its metadata to query plans and a focused result. The editable visual asset is
 available at [docs/assets/prisena-optical-layer-concept.blend](docs/assets/prisena-optical-layer-concept.blend);
 the image is the 1024px rendered brand foundation.
 
+The shipped application icon is the same idea reduced to three upright,
+overlapping glass panes crossed by one narrowing beam. Its editable source is
+the tracked [`AppIcon.icon`](src-tauri/AppIcon.icon/) document: flat, full-bleed
+SVG layers let macOS supply the enclosure and material, while authored Default
+and Dark artwork lets the external Dock/Finder icon follow the system
+appearance. `bun run icon` compiles that source into the ignored bundle
+resources. [ADR-0047](docs/decisions/0047-realign-the-app-icon-with-the-macos-icon-contract.md)
+records the decision and [`docs/APP_ICON_SPEC.md`](docs/APP_ICON_SPEC.md) owns
+the exact geometry and acceptance gate.
+
 ## Project status
 
 | Area | Current state |
@@ -33,7 +43,7 @@ the image is the 1024px rendered brand foundation.
 | Results | Fully drained execution with authoritative totals and up to 500 retained rows; the Run Result Tool View projects only the active Run Tab's immutable snapshot, while File Tabs never fall back to Latest Run output |
 | Arrow | Total output batch count and up to 64 batch summaries |
 | Persistence | In-memory Roots, Tabs, Sessions, and open Run snapshots only; no persisted Workspace, layout, Revision, or Run history |
-| Distribution | No packaged, signed, or notarized application |
+| Distribution | `tauri build` produces a local `.app` carrying system-selected Default/Dark icon appearances plus an `icns` fallback; it is neither signed nor notarized |
 
 See [Product Map](docs/PRODUCT_MAP.md) for the complete current/deferred
 capability map and [Architecture](docs/ARCHITECTURE.md) for runtime contracts.
