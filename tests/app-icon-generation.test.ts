@@ -143,8 +143,8 @@ describe("macOS application icon", () => {
     }
     const beam = sources[6].match(/points="([^"]+)"/)?.[1];
     expect(beam).toBeDefined();
-    expect(sources[6]).toContain('fill="#E7F0F5"');
-    expect(sources[6]).toContain('fill="#0D3E50"');
+    expect(sources[6]).toContain('fill="#A8C0CC"');
+    expect(sources[6]).toContain('fill="#FBFEFF"');
     expect(sources[7]).toContain('fill="#04090F"');
     expect(sources[7]).toContain('fill="#7CE8FF"');
     const xs = beam!.split(/\s+/).map((pair) => Number(pair.split(",")[0]));
@@ -159,11 +159,11 @@ describe("macOS application icon", () => {
       for (const x of [292, 572, 792]) {
         const beam = luminance(image, (x - 12) * scale, 500 * scale, (x + 12) * scale, 524 * scale);
         const glass = luminance(image, (x - 12) * scale, 380 * scale, (x + 12) * scale, 404 * scale);
-        expect(Math.abs(beam - glass) / glass, `${rendition} pane at x=${x}`).toBeGreaterThanOrEqual(0.2);
+        expect((beam - glass) / glass, `${rendition} pane at x=${x}`).toBeGreaterThanOrEqual(0.2);
       }
       const bareBeam = luminance(image, 110 * scale, 500 * scale, 134 * scale, 524 * scale);
       const ground = luminance(image, 110 * scale, 380 * scale, 134 * scale, 404 * scale);
-      expect(Math.abs(bareBeam - ground) / ground, `${rendition} beam versus ground`).toBeGreaterThanOrEqual(0.5);
+      expect((bareBeam - ground) / ground, `${rendition} beam versus ground`).toBeGreaterThanOrEqual(0.2);
     }
 
     const defaultImage = fullSize.get("Default")!;
@@ -177,7 +177,7 @@ describe("macOS application icon", () => {
       const neighbours = (
         luminance(image, 3, 12, 29, 14) + luminance(image, 3, 18, 29, 20)
       ) / 2;
-      expect(Math.abs(beam - neighbours) / neighbours, `${rendition} at 32pt`).toBeGreaterThanOrEqual(0.25);
+      expect((beam - neighbours) / neighbours, `${rendition} at 32pt`).toBeGreaterThanOrEqual(0.1);
     }
   });
 

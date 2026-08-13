@@ -1,6 +1,8 @@
 # ADR-0048: Follow system appearance in the application-icon background
 
-- **Status:** Accepted and implemented 2026-08-13
+- **Status:** Accepted 2026-08-13; its Default palette, beam-polarity, and
+  absolute-contrast clauses were superseded by ADR-0049. Its decision that the
+  background follows the system appearance stands
 - **Supersedes:** ADR-0047's Default-background and shared-beam-colour clauses
 - **Preserves:** ADR-0047's composition, geometry, material layers, source
   ownership, build pipeline, and rendition acceptance gate

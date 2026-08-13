@@ -108,19 +108,25 @@ Three consequences of this split are worth keeping:
 derivation as a verified default rather than an omission: the derived tinted and
 clear renditions meet the gate below on this artwork.
 
-Default and Dark deliberately reverse the light relationship. Default uses a
-light ice ground with a dark teal beam; Dark uses a near-black ground with a
-bright cyan beam. The panes also recede in Dark. This makes the external icon's
-background follow the system appearance while preserving the beam as the one
-unbroken subject in both.
+Default keeps a light ground and Dark a near-black one, so the two read as
+genuinely different modes rather than one dimmed copy of the other. **In both,
+the beam is brighter than everything it crosses.** A beam darker than its
+surroundings is a shadow; inverting it to suit a light ground abandons the one
+thing the mark means.
+
+A light ground is workable only inside a narrow measured band, because white is
+a hard ceiling and the lighter the ground the less room the beam has above it.
+At a near-white `#E7F0F5` the beam clears the ground by 15 luminance and is
+invisible; at `#A8C0CC` it clears by 66 and reads.
 
 Without an explicit dark artwork the two appearances are the same picture: the
 system has nothing to derive a subdued variant from when the artwork is already
 dark, and separation measures 0.2%.
 
-The beam colour therefore belongs to the appearance rather than being shared.
-A single bright beam cannot read against the light Default ground, while one
-dark beam cannot retain the intended luminance in Dark.
+The beam colour still differs between appearances, but only in how it spends
+its headroom: near-white on the light ground, where every step of luminance is
+needed to stay the brightest thing in the frame, and cyan on the dark one, where
+there is room to be coloured as well as bright.
 
 ## Palette
 
@@ -130,15 +136,15 @@ expression in `scripts/generate-app-icon.ts` that parsed it.
 
 | Element | Default | Dark |
 | --- | --- | --- |
-| Ground | `#E7F0F5` | `#04090F` |
-| Pane 1 | `#8799C4` | `#1D2C57` |
-| Pane 2 | `#6CB0BD` | `#0F5364` |
-| Pane 3 | `#78C5B1` | `#1F7A66` |
-| Beam | `#0D3E50` | `#7CE8FF` |
+| Ground | `#A8C0CC` | `#04090F` |
+| Pane 1 | `#2E4686` | `#1D2C57` |
+| Pane 2 | `#186E85` | `#0F5364` |
+| Pane 3 | `#218D74` | `#1F7A66` |
+| Beam | `#FBFEFF` | `#7CE8FF` |
 
 Both pane palettes ascend in luminance from left to right, so the progression
-survives mono. The beam reverses polarity between appearances to clear both the
-ground and each pane without changing its geometry.
+survives mono. The beam never reverses polarity: it clears the ground and every
+pane in both appearances, which is what keeps it reading as light.
 
 ## Source and build
 
@@ -179,18 +185,28 @@ something.
 
 1. **Artefacts exist.** `Assets.car` and `AppIcon.icns` are present and
    non-empty. Never trust `actool`'s exit code.
-2. **Beam versus glass** ≥ 0.20 absolute Weber, per pane per rendition, sampled in each
+2. **Beam versus glass** ≥ +0.20 Weber, **signed**, per pane per rendition, sampled in each
    pane's **exclusive** span. In the overlap bands the glass doubles up and local
    contrast falls to nearly zero although the beam reads fine, so an assertion
    sweeping the whole beam fails a correct icon.
-3. **Beam versus ground** ≥ 0.5 absolute Weber, per rendition, sampled where the
-   beam crosses bare ground. Default intentionally uses a dark beam on light;
-   Dark and the derived appearances may use the opposite polarity.
+3. **Beam versus ground** ≥ +0.20 Weber, **signed**, per rendition, sampled where
+   the beam crosses bare ground. Light must be brighter than what it crosses; an
+   unsigned form of this assertion certifies a shadow as readily as a beam, and
+   passed an icon whose beam measured −0.77.
+
+   The threshold is deliberately the same perceptibility figure as assertion 2.
+   An earlier +0.5 was not a perceptual number — it was picked to sit between the
+   rejected variants and a dark-ground design, where a near-black denominator
+   inflates Weber contrast and makes generosity look free. On a light ground that
+   generosity becomes a bias. This design runs 0.28 to 28.02; `#E7F0F5` measures
+   0.06 and `#C8DAE4` 0.18.
 4. **Default versus Dark** mean-luminance separation ≥ 3%. It replaces "the six
    renditions are mutually distinct", which an icon with no dark specialization
    can pass despite no useful appearance change.
-5. **32pt legibility** ≥ 0.25 absolute Weber between the beam's row band and the
-   bands immediately above and below, per rendition.
+5. **32pt legibility** ≥ +0.10 Weber, **signed**, between the beam's row band and
+   the bands immediately above and below, per rendition. This design measures
+   0.11 to 1.24; `#C8DAE4` measures 0.08 and `#E7F0F5` 0.02. See
+   **Accepted weakness**.
 
 Where a threshold here and the test disagree, **the test is authoritative** —
 it is the executable copy.
@@ -212,8 +228,12 @@ anyone noticing.
   progression is the background colour. A variant that darkened the panes along
   the light path lost its third pane entirely at 32pt. Diminish by size.
 - **A split beam**, for the round-cap artefact described above.
-- **One beam colour shared by Default and Dark.** The background polarity now
-  follows the system, so the beam polarity must follow it too.
+- **A near-white ground.** `#E7F0F5` leaves the beam 15 luminance of headroom
+  and 0.02 Weber at 32pt — no visible light at all. The workable band tops out
+  around `#A8C0CC`.
+- **An inverted beam on the light ground.** A dark bar clears every unsigned
+  contrast check and is not light. It also propagates: tinted and clear derive
+  from the Default artwork, so inverting Default breaks three appearances.
 - **Thin converging rays.** The most light-like beam form built, and the only one
   that breaks Apple's guidance on thin line weights: at 32pt they smear into a
   band less legible than a plain bar.
@@ -235,3 +255,22 @@ anyone noticing.
 | [#100](https://github.com/prisena/prisena/issues/100) | Source and output contract |
 | [#101](https://github.com/prisena/prisena/issues/101) | Acceptance gate |
 | [#96](https://github.com/prisena/prisena/issues/96) | What macOS 27 changes, and what the local toolchain can verify |
+
+## Accepted weakness
+
+**The light Default is weak at 32pt, and this is a deliberate trade.**
+
+At 32pt the beam separates from its neighbouring rows by 18 luminance on the
+light ground against 55 on the dark one. The gate's fifth assertion sits at 0.10
+for that reason, and ClearDark measures 0.11 — the tightest cell anywhere in the
+gate, by construction rather than by oversight.
+
+The limit is the ground, not the beam. Widening the beam's taper from 62→20 to
+62→32 or 70→40 changes the 32pt measurement by nothing at all: what constrains
+it is how much brighter than a light ground a near-white beam can be, and that
+is fixed once the ground is chosen.
+
+Grounds darker than `#A8C0CC` recover it — `#8FA9B8` reaches 0.23 and `#7A96A6`
+0.30 — at the cost of no longer reading as a light appearance. That was weighed
+and declined. Anyone revisiting this should know the exchange rate rather than
+rediscover it.
