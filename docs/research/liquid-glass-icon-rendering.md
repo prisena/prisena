@@ -22,6 +22,16 @@ two themes now differ only in palette, not geometry — the light variant keeps
 its bores dark so the beam core still burns white inside them, and carries the
 free-air run of the beam on saturation instead of brightness.
 
+Update, 2026-08-13: the same component now supplies the external application
+icon without freezing it to one palette. `bun run icon` resolves the component
+once with the light palette and once with the dark palette, places those SVGs
+as mutually exclusive Default/Dark layers in an Apple Icon Composer `.icon`
+document, and compiles it with Xcode `actool`. The bundled `Assets.car` lets
+macOS select the external appearance; `AppIcon.icns` remains the fallback for
+older systems. A conventional macOS `.appiconset` was tested and rejected for
+this purpose because `actool` treated its luminosity-specialized children as
+unassigned; the adaptive contract depends on the newer `.icon` document.
+
 ## Recommendation
 
 Keep the mark as one small React-owned inline SVG and build the refraction effect in-house. Do not add a Liquid Glass, canvas, or 3D dependency for the 29px product mark.
