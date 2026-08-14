@@ -58,6 +58,7 @@ const EMPTY_PARQUET_LEVELS: ParquetLevels = {
   rowGroupOffset: 0,
   rowGroupLimit: 100,
   rowGroupTotal: 0,
+  columnPaths: {},
   columnChunks: {},
   pages: {},
 };
@@ -226,8 +227,14 @@ export function projectSessionState(
   const pendingOutlinePage = session.pendingOutlinePage;
   const outline = outlineSubjectKey !== null
     && session.metadata.parquetSubjectKey === outlineSubjectKey
-    ? {
+      ? {
         pages: session.metadata.outlinePages,
+        pendingColumn: session.pendingOutlineColumn?.subjectKey === outlineSubjectKey
+          ? {
+              rowGroup: session.pendingOutlineColumn.rowGroup,
+              offset: session.pendingOutlineColumn.offset,
+            }
+          : null,
         pendingPage: pendingOutlinePage?.subjectKey === outlineSubjectKey
           ? {
               rowGroup: pendingOutlinePage.rowGroup,
@@ -245,6 +252,7 @@ export function projectSessionState(
         rowGroupOffset: session.metadata.rowGroupOffset,
         rowGroupLimit: session.metadata.rowGroupLimit,
         rowGroupTotal: session.metadata.rowGroupTotal,
+        columnPaths: session.metadata.columnPaths,
         columnChunks: session.metadata.columnChunks,
         pages: session.metadata.pages,
         preview,
@@ -268,6 +276,7 @@ export function projectSessionState(
                 rowGroupOffset: session.metadata.rowGroupOffset,
                 rowGroupLimit: session.metadata.rowGroupLimit,
                 rowGroupTotal: session.metadata.rowGroupTotal,
+                columnPaths: session.metadata.columnPaths,
                 columnChunks: session.metadata.columnChunks,
                 pages: session.metadata.pages,
               }
@@ -370,7 +379,9 @@ export function inspectionSessionBusy(
   if (metadataBusy !== null) return metadataBusy;
   // Outline uses an independent request lane. It must disable conflicting
   // Session actions without replacing the ready Editor Route with a loader.
-  if (session.pendingOutlinePage) return "outline-pages";
+  if (session.pendingOutlineColumn || session.pendingOutlinePage) {
+    return "outline-pages";
+  }
   return tab.kind === "file" && tab.preview?.loading ? "preview" : null;
 }
 
@@ -477,6 +488,7 @@ export function sessionHasPendingActivity(
   const session = state.sessions[sessionId];
   if (
     session?.pendingMetadata
+    || session?.pendingOutlineColumn
     || session?.pendingOutlinePage
     || session?.closeRequest
   ) return true;

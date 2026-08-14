@@ -67,8 +67,8 @@
   successful Open publishes a complete admitted Structure Snapshot, Parquet
   and Paimon structure paging performs zero later source I/O, one foreground
   Open Attempt owns progress/cancellation/drain, and a versioned policy admits
-  the Session plus Retained Account atomically. The current gate passes 473
-  frontend tests across 49 files with 2,812 `expect()` calls, 95 locked Rust
+  the Session plus Retained Account atomically. The current gate passes 478
+  frontend tests across 49 files with 2,828 `expect()` calls, 95 locked Rust
   workspace tests (including five Tauri IPC tests), the production build,
   rustfmt, and workspace all-target Clippy with warnings denied. Their ADR
   status sections retain the larger representation, cancellation, parallelism,
@@ -273,6 +273,11 @@ boundary:
   direct-child sets remain bounded by range projection. The narrower Command
   Center and Structural Quick Navigation continue to use their current-trace
   projection;
+- Column paths are schema-scoped structural labels accumulated through bounded
+  projections of the current Parquet subject's already-retained native arena.
+  The Outline projection lane cannot replace the Editor Route's richer Column
+  Chunk window, and one resolver supplies Outline, Quick Navigation, and
+  Breadcrumb labels for both standalone Parquet and Paimon child subjects;
 - the Plan editor publishes only transient Tab/Run, mode, Artifact, Projection
   node, and representation IDs. Shared Outline resolves those IDs against the
   active Run Tab's immutable Plan evidence before rendering the single selected

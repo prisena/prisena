@@ -228,6 +228,8 @@ function sameOutlineState(
 ): boolean {
   if (!left || !right) return left === right;
   return left.pages === right.pages
+    && left.pendingColumn?.rowGroup === right.pendingColumn?.rowGroup
+    && left.pendingColumn?.offset === right.pendingColumn?.offset
     && left.pendingPage?.rowGroup === right.pendingPage?.rowGroup
     && left.pendingPage?.column === right.pendingPage?.column
     && left.pendingPage?.offset === right.pendingPage?.offset;
@@ -245,6 +247,7 @@ function sameInspectorData(
       rowGroupOffset: leftRowGroupOffset,
       rowGroupLimit: leftRowGroupLimit,
       rowGroupTotal: leftRowGroupTotal,
+      columnPaths: leftColumnPaths,
       columnChunks: leftColumnChunks,
       pages: leftPages,
       preview: leftPreview,
@@ -259,6 +262,7 @@ function sameInspectorData(
       rowGroupOffset: rightRowGroupOffset,
       rowGroupLimit: rightRowGroupLimit,
       rowGroupTotal: rightRowGroupTotal,
+      columnPaths: rightColumnPaths,
       columnChunks: rightColumnChunks,
       pages: rightPages,
       preview: rightPreview,
@@ -274,6 +278,7 @@ function sameInspectorData(
       && leftRowGroupOffset === rightRowGroupOffset
       && leftRowGroupLimit === rightRowGroupLimit
       && leftRowGroupTotal === rightRowGroupTotal
+      && leftColumnPaths === rightColumnPaths
       && leftColumnChunks === rightColumnChunks
       && leftPages === rightPages
       && leftPreview === rightPreview

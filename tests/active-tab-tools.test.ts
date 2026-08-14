@@ -45,6 +45,7 @@ function session(
       rowGroupOffset: 0,
       rowGroupLimit: 100,
       rowGroupTotal: mockOverview.rowGroupCount,
+      columnPaths: {},
       columnChunks: {},
       pages: {},
       preview,

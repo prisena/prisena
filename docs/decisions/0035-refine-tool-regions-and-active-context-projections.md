@@ -78,6 +78,16 @@ Column Chunks or physical Pages. Large direct-child sets use bounded range
 nodes or existing paged loaders rather than mounting an unbounded DOM or
 inventing unloaded evidence.
 
+Column paths are schema-scoped structural labels, not ownership of the richer
+Column Chunk statistics page. When a Row Group or bounded Column range is
+disclosed, Outline projects paths from the already-retained native structure
+arena through an independent request lane. The Session accumulates those small
+labels for the current Parquet subject, so replacing the route-owned Column
+Chunk window does not make names disappear. Outline, Structural Quick
+Navigation, and Breadcrumbs resolve names through that one directory. A Paimon
+child uses the same projection through its walk-minted File Reference. None of
+these label projections performs a source-path stat or reopen.
+
 The Outline owns neither the addresses nor the evidence behind them. It derives
 format-valid nodes from the active File/Run Tab and current bounded evidence,
 dispatches existing typed navigation or load actions, and owns only disclosure

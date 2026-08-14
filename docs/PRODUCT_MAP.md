@@ -61,8 +61,8 @@
   required-size matrix and native acceptance remain pending.
   ADR-0050 through ADR-0052's product-critical complete Open-time Structure
   Snapshot, immutable Parquet/Paimon arenas, Open Attempt lifecycle, and
-  versioned Session/process admission are implemented. Their gate passes 473 frontend
-  tests across 49 files with 2,812 `expect()` calls, 95 locked Rust workspace
+  versioned Session/process admission are implemented. Their gate passes 478 frontend
+  tests across 49 files with 2,828 `expect()` calls, 95 locked Rust workspace
   tests, the production build, rustfmt, and workspace all-target Clippy with
   warnings denied. Their ADR status sections retain the larger representation,
   cancellation, parallelism, settings, and diagnostic acceptance work. Native

@@ -730,6 +730,8 @@ export interface ParquetLevels {
   rowGroupOffset: number;
   rowGroupLimit: number;
   rowGroupTotal: number;
+  /** Lightweight structural labels accumulated from bounded arena projections. */
+  columnPaths: Record<number, string>;
   columnChunks: Record<number, ColumnChunkPage>;
   /** Retains only the currently reachable bounded Page metadata window. */
   pages: Record<string, ParquetPagePage>;
@@ -772,7 +774,11 @@ export interface SharedInspectorActions {
 export interface ParquetLevelActions {
   loadRowGroupPage(offset: number): Promise<void>;
   selectRowGroup(ordinal: number): Promise<void>;
-  loadColumnChunkPage(rowGroup: number, offset: number): Promise<void>;
+  loadColumnChunkPage(
+    rowGroup: number,
+    offset: number,
+    owner?: "route" | "outline",
+  ): Promise<void>;
   selectColumn(column: ColumnChunk): void;
   loadParquetPagePage(
     rowGroup: number,
@@ -998,6 +1004,10 @@ export interface InspectionSessionBinding {
   /** Bounded Session evidence loaded lazily by the shared Outline. */
   outline?: {
     pages: Record<string, ParquetPagePage>;
+    pendingColumn: {
+      rowGroup: number;
+      offset: number;
+    } | null;
     pendingPage: {
       rowGroup: number;
       column: number;

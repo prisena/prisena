@@ -62,6 +62,12 @@ const initialData: InspectorData = {
   rowGroupOffset: 0,
   rowGroupLimit: ROW_GROUP_PAGE_SIZE,
   rowGroupTotal: browser ? mockRowGroups.length : 0,
+  columnPaths: browser
+    ? Object.fromEntries(initialMockChunks.map((column) => [
+        column.ordinal,
+        column.path,
+      ]))
+    : {},
   columnChunks: browser
     ? {
         0: {
@@ -259,8 +265,18 @@ export function App() {
     selectRowGroup(ordinal: number) {
       return selectRowGroup(tabId, ordinal);
     },
-    loadColumnChunkPage(rowGroup: number, offset: number) {
-      return loadColumnChunkPage(sessionId, rowGroup, offset, reference());
+    loadColumnChunkPage(
+      rowGroup: number,
+      offset: number,
+      owner: "route" | "outline" = "route",
+    ) {
+      return loadColumnChunkPage(
+        sessionId,
+        rowGroup,
+        offset,
+        reference(),
+        owner,
+      );
     },
     selectColumn(column: ColumnChunk) {
       selectColumn(tabId, column);

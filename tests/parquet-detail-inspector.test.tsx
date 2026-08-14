@@ -56,6 +56,7 @@ const data: ParquetInspectorData = {
   rowGroupOffset: 0,
   rowGroupLimit: 100,
   rowGroupTotal: mockRowGroups.length,
+  columnPaths: {},
   columnChunks: {
     0: {
       offset: 0,

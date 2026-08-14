@@ -1,14 +1,13 @@
 import { memo } from "react";
 import { useI18n } from "../../i18n";
 import type {
-  ColumnChunkPage,
   FileRoute,
   InspectionRoute,
   InspectionSessionBinding,
   InspectionTabBinding,
   PaneId,
   ParquetFileRoute,
-  ParquetPagePage,
+  ParquetLevels,
   SchemaField,
 } from "../../types";
 import {
@@ -18,6 +17,7 @@ import {
   parquetRoutePage,
 } from "../../workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
+import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
 import { parquetPageKindLabel } from "../parquet/ParquetDetailInspector";
 import {
@@ -538,8 +538,7 @@ function breadcrumbItems(
     ...items,
     ...parquetLevelBreadcrumbItems(
       file,
-      session.data.columnChunks,
-      session.data.pages,
+      session.data,
       parquetRoute,
       t,
     ),
@@ -584,8 +583,7 @@ function schemaBreadcrumbItems(
  */
 function parquetLevelBreadcrumbItems(
   file: ParquetFileRoute,
-  columnChunks: Record<number, ColumnChunkPage>,
-  pages: Record<string, ParquetPagePage>,
+  levels: ParquetLevels,
   buildRoute: (page: ParquetFileRoute) => FileRoute,
   t: Translate,
 ): BreadcrumbItem[] {
@@ -617,12 +615,14 @@ function parquetLevelBreadcrumbItems(
   });
   if (file.page === "row-group") return items;
 
-  const column = columnChunks[file.rowGroup]?.items.find(
-    (item) => item.ordinal === file.column,
+  const columnPath = parquetColumnPath(
+    levels,
+    file.rowGroup,
+    file.column,
   );
   items.push({
     key: `column:${file.column}`,
-    label: column?.path ?? t("pages.columnOrdinal", { column: file.column }),
+    label: columnPath ?? t("pages.columnOrdinal", { column: file.column }),
     tone: "column-chunk",
     route: {
       root: "file",
@@ -635,7 +635,7 @@ function parquetLevelBreadcrumbItems(
   });
   if (file.page === "column-chunk") return items;
 
-  const parquetPage = pages[
+  const parquetPage = levels.pages[
     parquetPageCollectionKey(file.rowGroup, file.column)
   ]?.items.find((item) => item.ordinal === file.parquetPage);
   items.push({
@@ -743,8 +743,7 @@ function paimonBreadcrumbItems(
     ...items,
     ...parquetLevelBreadcrumbItems(
       within,
-      data.nested.columnChunks,
-      data.nested.pages,
+      data.nested,
       (nestedPage) => paimonRoute({ ...page, within: nestedPage }),
       t,
     ),

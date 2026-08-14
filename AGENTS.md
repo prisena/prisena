@@ -66,7 +66,7 @@ Use a single-context layout with `CONTEXT.md` at the repository root and archite
 ## Product scope
 
 The current implementation is a local, multi-Session inspection prototype. Its
-473 frontend tests across 49 files with 2,812 `expect()` calls, 95 locked Rust
+478 frontend tests across 49 files with 2,828 `expect()` calls, 95 locked Rust
 workspace tests, production build, workspace all-target Clippy with warnings
 denied, and ADR-0045/ADR-0046 focused 1280×720
 Browser Mock gates pass; the complete required-size light/dark four-Panel-Alignment
@@ -367,6 +367,11 @@ native command, PTY/Terminal, extension registry, or detached window.
   existing collection bounds. It is collapsed by default, loads descendants
   lazily through existing typed actions, and owns no Route, Session, Run,
   evidence, file offset, manifest reference, or Projection Node Reference.
+- Column paths are schema-scoped structural labels accumulated through bounded
+  projections of the current Parquet subject's already-retained native arena.
+  Outline owns an independent projection lane, so disclosure neither rereads
+  the source nor replaces the Editor Route's richer Column Chunk evidence
+  window; Outline, Quick Navigation, and Breadcrumbs share one path resolver.
 - A bottom-positioned Panel may remember any finite requested height but has no
   fixed state-level maximum. Its normal effective size remains within the
   current viewport, leaves the 35px Editor restore strip and finite separator

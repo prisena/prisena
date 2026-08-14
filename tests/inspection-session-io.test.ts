@@ -223,6 +223,51 @@ describe("Inspection Session Page Detail I/O admission", () => {
   });
 });
 
+describe("Inspection Session Outline Column-path I/O", () => {
+  test("projects a Paimon child's cached Column paths without replacing route evidence", async () => {
+    const entry = makeMockPaimonEntries("mf-0").find(
+      (candidate) => candidate.drillIn.status === "available",
+    );
+    if (!entry) throw new Error("Expected a readable mock data file");
+    const fileReference = readableReference(entry);
+    const route = paimonPageRoute(entry.ordinal, fileReference, 0);
+    const harness = createHarness(paimonSeed(route, fileReference));
+    const before = harness.state.sessions["session-paimon-io"].metadata.columnChunks;
+    const columns = makeMockColumnChunks(0);
+    const calls: unknown[][] = [];
+    const chunksSpy = spyOn(inspectorApi, "getColumnChunks")
+      .mockImplementation(async (...args) => {
+        calls.push(args);
+        return { offset: 0, limit: 100, total: columns.length, items: columns };
+      });
+
+    try {
+      await harness.io.loadColumnChunkPage(
+        "session-paimon-io",
+        0,
+        0,
+        fileReference,
+        "outline",
+      );
+      expect(calls).toEqual([[
+        "session-paimon-io",
+        0,
+        0,
+        100,
+        fileReference,
+      ]]);
+      const metadata = harness.state.sessions["session-paimon-io"].metadata;
+      expect(metadata.columnChunks).toBe(before);
+      expect(metadata.columnPaths[1])
+        .toBe("pickup_at");
+      expect(harness.state.sessions["session-paimon-io"].pendingOutlineColumn)
+        .toBeNull();
+    } finally {
+      chunksSpy.mockRestore();
+    }
+  });
+});
+
 function createHarness(seed: InspectionSessionSeed) {
   let state = reduce(createInspectorWorkspaceState(), {
     type: "session/opened",
@@ -276,6 +321,10 @@ function loadedMetadata(subjectKey: string): NonNullable<InspectionSessionSeed["
     rowGroupOffset: 0,
     rowGroupLimit: 100,
     rowGroupTotal: mockRowGroups.length,
+    columnPaths: Object.fromEntries(columns.map((column) => [
+      column.ordinal,
+      column.path,
+    ])),
     columnChunks: {
       0: { offset: 0, limit: 100, total: columns.length, items: columns },
     },
