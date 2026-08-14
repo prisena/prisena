@@ -13,8 +13,9 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::RwLock;
 
 use super::{
-    CommandResult, FileOverview, FileStamp, InspectionSession, Workbench, file_stamp,
-    insert_session, load_parquet, make_scoped_id, source_revision,
+    CommandResult, FileOverview, FileStamp, InspectionSession, Workbench, begin_open_attempt,
+    file_stamp, make_scoped_id, next_internal_open_request_id, publish_open, settle_open_result,
+    source_revision, stage_paimon_session, stage_parquet_session,
 };
 
 pub const DEFAULT_WORKSPACE_PAGE_LIMIT: usize = 100;
@@ -403,9 +404,19 @@ pub(super) async fn activate_workspace_entry_inner(
     entry_id: &str,
     mode: WorkspaceActivationMode,
 ) -> CommandResult<WorkspaceEntryActivation> {
+    activate_workspace_entry_inner_with_request(state, root_id, entry_id, mode, None).await
+}
+
+pub(super) async fn activate_workspace_entry_inner_with_request(
+    state: &Workbench,
+    root_id: &str,
+    entry_id: &str,
+    mode: WorkspaceActivationMode,
+    open_request_id: Option<String>,
+) -> CommandResult<WorkspaceEntryActivation> {
     let snapshot = entry_snapshot(&state.workspace_roots, root_id, entry_id).await?;
     if snapshot.kind == WorkspaceEntryKind::PaimonTableCandidate {
-        return activate_paimon_table(state, snapshot, mode).await;
+        return activate_paimon_table(state, snapshot, mode, open_request_id).await;
     }
     let validation_snapshot = snapshot.clone();
     let validated =
@@ -439,22 +450,39 @@ pub(super) async fn activate_workspace_entry_inner(
         }
     }
 
+    let path = validated.path;
+    let policy = state.open_budget_policy().await;
+    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let attempt = begin_open_attempt(state, request_id, policy).await?;
     let session_number = state
         .session_sequence
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         + 1;
-    let path = validated.path;
-    let current = tokio::task::spawn_blocking(move || load_parquet(path, session_number))
+    let result = async {
+        let (current, audit) = stage_parquet_session(
+            path,
+            session_number,
+            &attempt.policy,
+            &attempt.runtime,
+        )
+        .await?;
+        ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
+        if current.subject.path() != snapshot.entry_path {
+            return Err(
+                "The Workspace file resolved to a different location while it was being opened. Try again."
+                    .to_string(),
+            );
+        }
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Parquet(current),
+            audit,
+        )
         .await
-        .map_err(|error| format!("Parquet inspection worker failed: {error}"))??;
-    ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
-    if current.subject.path() != snapshot.entry_path {
-        return Err(
-            "The Workspace file resolved to a different location while it was being opened. Try again."
-                .to_string(),
-        );
     }
-    let overview = insert_session(state, InspectionSession::Parquet(current)).await;
+    .await;
+    let overview = settle_open_result(state, &attempt, result).await?;
     Ok(WorkspaceEntryActivation::Opened {
         overview: Box::new(overview),
     })
@@ -470,6 +498,7 @@ async fn activate_paimon_table(
     state: &Workbench,
     snapshot: EntrySnapshot,
     mode: WorkspaceActivationMode,
+    open_request_id: Option<String>,
 ) -> CommandResult<WorkspaceEntryActivation> {
     let validation_snapshot = snapshot.clone();
     let table_dir = tokio::task::spawn_blocking(move || {
@@ -507,23 +536,38 @@ async fn activate_paimon_table(
         }
     }
 
+    let policy = state.open_budget_policy().await;
+    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let attempt = begin_open_attempt(state, request_id, policy).await?;
     let session_number = state
         .session_sequence
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         + 1;
-    let opened = prisena_paimon::open_paimon_table(table_dir.clone(), session_number).await?;
-    ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
-    if opened.table_dir() != table_dir {
-        return Err(
-            "The Workspace table resolved to a different location while it was being opened. Try again."
-                .to_string(),
-        );
+    let result = async {
+        let (opened, audit) = stage_paimon_session(
+            table_dir.clone(),
+            session_number,
+            &attempt.policy,
+            &attempt.runtime,
+        )
+        .await?;
+        ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
+        if opened.table_dir() != table_dir {
+            return Err(
+                "The Workspace table resolved to a different location while it was being opened. Try again."
+                    .to_string(),
+            );
+        }
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Paimon(std::sync::Arc::new(opened)),
+            audit,
+        )
+        .await
     }
-    let overview = insert_session(
-        state,
-        InspectionSession::Paimon(std::sync::Arc::new(opened)),
-    )
     .await;
+    let overview = settle_open_result(state, &attempt, result).await?;
     Ok(WorkspaceEntryActivation::Opened {
         overview: Box::new(overview),
     })

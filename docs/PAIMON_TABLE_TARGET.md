@@ -14,6 +14,20 @@
   `docs/research/paimon-fixture-generation.md`,
   `docs/research/paimon-snapshot-correctness-verification.md`
 
+> **Current amendment (2026-08-14):** ADR-0050 through ADR-0052 supersede
+> sections 4.2, 4.3, and the old partial/budget lifecycle below. Open now
+> selects one Snapshot first, loads that Snapshot's exact referenced Schema,
+> retains the complete admitted Manifest graph and active-file decisions, and
+> captures every unique active Parquet child's structure before atomic Session
+> publication. Structure and Retained Value routes perform zero later source
+> reads, even after expiration; Preview, Page Detail, Query, refresh, and a
+> separate-target Open remain live. Child reads validate the bound Snapshot and
+> child witness; Query checks the complete retained provider inventory — roots,
+> artifacts, primary data, sidecars, active-file Schemas, deletion vectors, and
+> index files — before and after execution. A versioned policy supplies
+> all adjustable Open defaults and process admission for future settings UI.
+> The original first-slice text remains below as historical specification.
+
 This document is the single reference an implementation effort works from. Every
 decision it states is already accepted; where it fixes a number that no ADR
 fixed, the number is marked as a first-slice value chosen against existing
@@ -30,8 +44,9 @@ as the fixed table `data` and query it with snapshot-correct semantics.
 ### In scope
 
 - Filesystem paths only, one table directory per Session.
-- Append-only and primary-key tables, deletion vectors, and schema evolution, all
-  queryable without a staged gate.
+- Append-only and primary-key tables, deletion vectors, and schema evolution,
+  all queryable when the current amendment's complete provider closure is
+  available, without a separate format-support staged gate.
 - Structure evidence from snapshot through manifests to data files.
 - Drill-in and inline preview for Parquet-backed data files.
 - ORC-backed tables are queryable at the table level.

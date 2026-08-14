@@ -1,10 +1,13 @@
 //! Revision-bound Apache Paimon table inspection.
 //!
 //! One Paimon table directory is one Inspection Target (ADR-0021). Opening it
-//! binds the latest `main`-branch snapshot and walks that snapshot's closed
-//! manifest set exactly once. That single walk both enforces containment
-//! (ADR-0023) and produces the structure evidence the routes render (ADR-0024),
-//! so evidence cannot exist for a path the walk never validated.
+//! binds the latest `main`-branch snapshot and decodes each artifact once for
+//! one retained structural walk. That walk both enforces containment (ADR-0023)
+//! and produces the structure evidence the routes render (ADR-0024), so
+//! evidence cannot exist for a path the walk never validated. Still inside
+//! Open, the exact pinned provider separately enumerates the live-read paths a
+//! later Query may touch; no post-publication structure route repeats either
+//! traversal.
 //!
 //! Containment here is temporal, not physical. The dependency follows
 //! manifest-supplied paths without confinement and cannot be confined at the
@@ -21,36 +24,35 @@
 //! resolves inside the root, and is read without complaint. The gate below is
 //! what refuses it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use base64::Engine as _;
 use chrono::{SecondsFormat, TimeZone, Utc};
 use paimon::catalog::Identifier;
 use paimon::io::FileIO;
 use paimon::spec::{
-    DataFileMeta, IndexManifest, Manifest, ManifestEntry, ManifestFileMeta, ManifestList, Snapshot,
-    TableSchema,
+    DataFileMeta, FileKind, IndexManifest, Manifest, ManifestEntry, ManifestFileMeta, ManifestList,
+    Snapshot, TableSchema,
 };
-use paimon::table::{SchemaManager, Table};
+use paimon::table::{SchemaManager, SnapshotManager, Table};
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 
-use prisena_model::{CommandResult, make_scoped_id, page_bounds, truncate_chars};
+use prisena_model::{
+    CommandResult, FileStamp, OpenBudgetPolicy, PaimonOpenBudget, file_stamp, fnv1a,
+    make_scoped_id, page_bounds, truncate_chars,
+};
 use prisena_parquet::ParquetSubject;
 
 /// Only `main` is reachable in this slice. The selector exists so branch and tag
 /// support can be added without changing the Revision's shape (ADR-0028).
 const BRANCH: &str = "main";
 
-/// First-slice walk bounds. Exceeding either disables query and marks the
-/// structure validated-through-N; neither refuses the open.
-const MAX_VALIDATED_ENTRIES: usize = 20_000;
-const MAX_WALK_BYTES: u64 = 64 * 1_024 * 1_024;
-
-/// Snapshot and schema files are the authoritative raw evidence, but they are
-/// still untrusted input, so the retained text is bounded.
-const MAX_RETAINED_JSON_CHARS: usize = 256 * 1_024;
 const MAX_PARTITION_HEX_BYTES: usize = 32;
+const MAX_NATIVE_ENTRY_PREVIEW_BYTES: usize = 64;
 const MAX_REJECTIONS: usize = 64;
 
 /// A physical file the validated walk authorized reads of.
@@ -58,10 +60,41 @@ const MAX_REJECTIONS: usize = 64;
 /// The reference is opaque and process-local, and only [`ValidatedWalk`] mints
 /// one. Because no other code path can produce a reference, containment extends
 /// to Parquet drill-in by construction rather than by discipline (ADR-0026).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 struct WalkedDataFile {
     path: PathBuf,
     file_name: String,
+    capture: ParquetCapture,
+}
+
+#[derive(Clone)]
+enum ParquetCapture {
+    Available(ParquetSubject),
+    Unavailable(String),
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct FileIdentity {
+    bucket: i32,
+    partition: Vec<u8>,
+    level: i32,
+    file_name: String,
+    extra_files: Vec<String>,
+    embedded_index: Option<Vec<u8>>,
+    external_path: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+struct ManifestOccurrence {
+    manifest: usize,
+    entry: usize,
+    kind: &'static str,
+    role: ManifestRole,
+    identity: Option<FileIdentity>,
+    path: Option<PathBuf>,
+    file_name: String,
+    format: DataFileFormat,
+    declared_bytes: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -266,6 +299,11 @@ pub enum DrillIn {
     #[serde(rename_all = "camelCase")]
     Available { file_reference: String },
     #[serde(rename_all = "camelCase")]
+    Unavailable {
+        file_reference: String,
+        reason: String,
+    },
+    #[serde(rename_all = "camelCase")]
     NotImplemented { reason: String },
     #[serde(rename_all = "camelCase")]
     Rejected { reason: String },
@@ -307,12 +345,34 @@ pub struct PaimonManifestEntry {
     min_key_bytes: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     max_key_bytes: Option<usize>,
+    retained_value_reference: String,
+    native_entry_bytes: usize,
+    native_entry_preview_hex: String,
+    native_entry_preview_truncated: bool,
     drill_in: DrillIn,
+}
+
+#[derive(Clone)]
+struct RetainedValue {
+    kind: &'static str,
+    bytes: Arc<[u8]>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaimonRetainedValueWindow {
+    reference: String,
+    kind: &'static str,
+    offset: usize,
+    limit: usize,
+    total: usize,
+    bytes_base64: String,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaimonManifestPage {
+    status: &'static str,
     offset: usize,
     limit: usize,
     total: usize,
@@ -322,6 +382,7 @@ pub struct PaimonManifestPage {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaimonManifestEntryPage {
+    status: &'static str,
     manifest: String,
     manifest_file_name: String,
     offset: usize,
@@ -335,10 +396,13 @@ pub struct PaimonManifestEntryPage {
 struct WalkedManifest {
     summary: PaimonManifest,
     entries: Vec<PaimonManifestEntry>,
+    /// Complete decoder-native entries retained for bounded later projections.
+    /// No structure route reopens the manifest artifact.
+    native_entries: Vec<ManifestEntry>,
 }
 
 /// The single traversal of the pinned snapshot's closed manifest set.
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct ValidatedWalk {
     table_dir: PathBuf,
     /// A partitioned table's data files live one level deeper, under escaped
@@ -348,6 +412,20 @@ struct ValidatedWalk {
     manifests: Vec<WalkedManifest>,
     by_reference: BTreeMap<String, usize>,
     data_files: BTreeMap<String, WalkedDataFile>,
+    occurrences: Vec<ManifestOccurrence>,
+    active_identities: BTreeSet<FileIdentity>,
+    witnesses: BTreeMap<PathBuf, FileStamp>,
+    artifact_manifest_indices: BTreeMap<PathBuf, BTreeSet<usize>>,
+    child_witnesses: BTreeMap<PathBuf, FileStamp>,
+    /// Every local path the pinned provider may read for this snapshot. This
+    /// includes primary data files, their sidecars, referenced schemas, and
+    /// active index/deletion-vector files. Structure routes never consult it;
+    /// live Query validates it before and after execution.
+    provider_witnesses: BTreeMap<PathBuf, FileStamp>,
+    /// Paths named by the Index Manifest are collected while decoding and
+    /// witnessed only after the exact pinned provider has produced its plan.
+    provider_path_candidates: BTreeSet<PathBuf>,
+    retained_values: BTreeMap<String, RetainedValue>,
     rejections: Vec<ContainmentRejection>,
     truncated_rejections: bool,
     validated_entries: usize,
@@ -356,6 +434,11 @@ struct ValidatedWalk {
     declared_data_bytes: u64,
     data_file_count: usize,
     index_file_count: usize,
+    child_capture_failure: Option<String>,
+    provider_capture_failure: Option<String>,
+    artifact_capture_failure: Option<String>,
+    merge_conflict: Option<String>,
+    provider_inventory_source_read_bytes: u64,
 }
 
 impl ValidatedWalk {
@@ -373,10 +456,27 @@ impl ValidatedWalk {
         mint_reference("mf", self.manifests.len())
     }
 
-    fn push_manifest(&mut self, summary: PaimonManifest, entries: Vec<PaimonManifestEntry>) {
-        self.by_reference
-            .insert(summary.reference.clone(), self.manifests.len());
-        self.manifests.push(WalkedManifest { summary, entries });
+    fn push_manifest(
+        &mut self,
+        summary: PaimonManifest,
+        entries: Vec<PaimonManifestEntry>,
+        native_entries: Vec<ManifestEntry>,
+    ) -> usize {
+        let index = self.manifests.len();
+        self.by_reference.insert(summary.reference.clone(), index);
+        self.manifests.push(WalkedManifest {
+            summary,
+            entries,
+            native_entries,
+        });
+        index
+    }
+
+    fn link_artifact_to_manifest(&mut self, path: &Path, manifest: usize) {
+        self.artifact_manifest_indices
+            .entry(path.to_path_buf())
+            .or_default()
+            .insert(manifest);
     }
 
     fn reject(
@@ -430,7 +530,19 @@ impl ValidatedWalk {
                 if self.rejections.len() == 1 { "" } else { "s" }
             ));
         }
-        self.bound_exceeded.clone()
+        self.bound_exceeded
+            .clone()
+            .or_else(|| self.artifact_capture_failure.clone())
+            .or_else(|| self.merge_conflict.clone())
+            .or_else(|| self.provider_capture_failure.clone())
+            .or_else(|| self.child_capture_failure.clone())
+    }
+
+    fn can_capture_provider_inventory(&self) -> bool {
+        self.rejections.is_empty()
+            && self.bound_exceeded.is_none()
+            && self.artifact_capture_failure.is_none()
+            && self.merge_conflict.is_none()
     }
 }
 
@@ -444,9 +556,11 @@ pub struct PaimonSession {
     /// A table that failed containment never gets a pinned handle at all.
     pinned: Option<Table>,
     query_block: Option<String>,
-    /// The most recently resolved data-file footer. Drill-in walks one file at a
-    /// time, so a single slot gives a high hit rate with no eviction policy.
-    parquet_cache: Mutex<Option<(String, ParquetSubject)>>,
+    retained_bytes: u64,
+    metadata_source_read_bytes: u64,
+    retained_value_window_bytes: usize,
+    all_live_reads_invalid: AtomicBool,
+    query_live_reads_invalid: AtomicBool,
 }
 
 impl PaimonSession {
@@ -458,12 +572,68 @@ impl PaimonSession {
         &self.table_dir
     }
 
-    /// Later native calls check only that the bound snapshot still exists.
-    ///
-    /// A committed snapshot is immutable, so a concurrent writer committing a
-    /// new one does not invalidate this Session. Expiration does, and is named
-    /// as the cause (ADR-0028).
+    pub fn retained_bytes(&self) -> u64 {
+        self.retained_bytes
+    }
+
+    pub fn metadata_source_read_bytes(&self) -> u64 {
+        self.metadata_source_read_bytes
+    }
+
+    pub fn witnessed_subjects(&self) -> u64 {
+        let unique = self
+            .walk
+            .witnesses
+            .keys()
+            .chain(self.walk.child_witnesses.keys())
+            .chain(self.walk.provider_witnesses.keys())
+            .collect::<BTreeSet<_>>();
+        u64::try_from(unique.len()).unwrap_or(u64::MAX)
+    }
+
+    pub fn provider_paths(&self) -> u64 {
+        u64::try_from(self.walk.provider_witnesses.len()).unwrap_or(u64::MAX)
+    }
+
+    pub fn opaque_handles(&self) -> u64 {
+        u64::from(self.pinned.is_some())
+    }
+
+    pub fn retained_value_window(
+        &self,
+        reference: &str,
+        offset: usize,
+        requested_limit: usize,
+    ) -> CommandResult<PaimonRetainedValueWindow> {
+        let value = self.walk.retained_values.get(reference).ok_or_else(|| {
+            "That Retained Value Reference was not produced by this Paimon Session".to_string()
+        })?;
+        let limit = if requested_limit == 0 {
+            self.retained_value_window_bytes
+        } else {
+            requested_limit.min(self.retained_value_window_bytes)
+        };
+        let start = offset.min(value.bytes.len());
+        let end = start.saturating_add(limit).min(value.bytes.len());
+        Ok(PaimonRetainedValueWindow {
+            reference: reference.to_string(),
+            kind: value.kind,
+            offset: start,
+            limit,
+            total: value.bytes.len(),
+            bytes_base64: base64::engine::general_purpose::STANDARD
+                .encode(&value.bytes[start..end]),
+        })
+    }
+
+    /// Live Query admission checks that the bound snapshot still exists.
+    /// Structure and Retained Value routes never call this: their immutable
+    /// Open-time arena remains available after expiration. A newer committed
+    /// snapshot also does not invalidate this Session (ADR-0028/ADR-0050).
     pub fn ensure_snapshot_present(&self) -> CommandResult<()> {
+        if self.all_live_reads_invalid.load(Ordering::Acquire) {
+            return Err(snapshot_live_read_invalid_message(self.snapshot_id));
+        }
         let Some(snapshot_id) = self.snapshot_id else {
             return Ok(());
         };
@@ -471,18 +641,137 @@ impl PaimonSession {
             .table_dir
             .join("snapshot")
             .join(format!("snapshot-{snapshot_id}"));
-        if path.exists() {
-            return Ok(());
+        let observed = match path.metadata() {
+            Ok(metadata) if metadata.is_file() => file_stamp(&metadata)?,
+            Ok(_) => {
+                self.invalidate_all_live_reads();
+                return Err(snapshot_live_read_invalid_message(Some(snapshot_id)));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                self.invalidate_all_live_reads();
+                return Err(snapshot_live_read_invalid_message(Some(snapshot_id)));
+            }
+            Err(error) => {
+                return Err(format!(
+                    "Snapshot {snapshot_id} could not be checked for this live read: {error}"
+                ));
+            }
+        };
+        if self.walk.witnesses.get(&path) == Some(&observed) {
+            Ok(())
+        } else {
+            self.invalidate_all_live_reads();
+            Err(snapshot_live_read_invalid_message(Some(snapshot_id)))
         }
-        Err(format!(
-            "Snapshot {snapshot_id} is no longer present in this table; it was expired after this session was opened. Use Open Latest Revision to bind the current snapshot."
-        ))
+    }
+
+    /// Best-effort live-read pre/post witness validation. Structure routes do
+    /// not call this; only operations that will touch source bytes do.
+    pub fn ensure_live_sources_unchanged(&self) -> CommandResult<()> {
+        if self.all_live_reads_invalid.load(Ordering::Acquire) {
+            return Err(snapshot_live_read_invalid_message(self.snapshot_id));
+        }
+        if self.query_live_reads_invalid.load(Ordering::Acquire) {
+            return Err(query_live_read_invalid_message());
+        }
+        for (path, expected) in self
+            .walk
+            .witnesses
+            .iter()
+            .chain(self.walk.child_witnesses.iter())
+            .chain(self.walk.provider_witnesses.iter())
+        {
+            let metadata = match path.metadata() {
+                Ok(metadata) if metadata.is_file() => metadata,
+                Ok(_) => {
+                    self.invalidate_query_for_path(path);
+                    return Err(query_live_read_invalid_message());
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    self.invalidate_query_for_path(path);
+                    return Err(query_live_read_invalid_message());
+                }
+                Err(error) => {
+                    return Err(format!(
+                        "A source required for this Paimon live read could not be checked (`{}`): {error}",
+                        path.display()
+                    ));
+                }
+            };
+            let observed = file_stamp(&metadata)?;
+            if &observed != expected {
+                self.invalidate_query_for_path(path);
+                return Err(query_live_read_invalid_message());
+            }
+        }
+        Ok(())
+    }
+
+    /// Validate one child Live Source Read without touching retained structure.
+    /// Confirmed child drift also closes whole-table Query for this Session.
+    pub fn ensure_child_live(&self, file_reference: &str) -> CommandResult<()> {
+        self.ensure_snapshot_present()?;
+        let walked = self.walk.data_files.get(file_reference).ok_or_else(|| {
+            "That file reference was not produced by this session's validated walk".to_string()
+        })?;
+        let subject = match &walked.capture {
+            ParquetCapture::Available(subject) => subject,
+            ParquetCapture::Unavailable(reason) => {
+                return Err(format!(
+                    "Data file `{}` has terminal unavailable structure from Open: {reason}",
+                    walked.file_name
+                ));
+            }
+        };
+        if let Err(error) = prisena_parquet::ensure_unchanged(subject) {
+            self.query_live_reads_invalid.store(true, Ordering::Release);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn invalidate_child_live(&self, file_reference: &str) -> CommandResult<()> {
+        let walked = self.walk.data_files.get(file_reference).ok_or_else(|| {
+            "That file reference was not produced by this session's validated walk".to_string()
+        })?;
+        if let ParquetCapture::Available(subject) = &walked.capture {
+            subject.invalidate_live_reads();
+        }
+        self.query_live_reads_invalid.store(true, Ordering::Release);
+        Ok(())
+    }
+
+    fn invalidate_query_for_path(&self, path: &Path) {
+        self.query_live_reads_invalid.store(true, Ordering::Release);
+        for file in self.walk.data_files.values() {
+            if file.path == path
+                && let ParquetCapture::Available(subject) = &file.capture
+            {
+                subject.invalidate_live_reads();
+            }
+        }
+    }
+
+    fn invalidate_all_live_reads(&self) {
+        self.all_live_reads_invalid.store(true, Ordering::Release);
+        self.query_live_reads_invalid.store(true, Ordering::Release);
+        for file in self.walk.data_files.values() {
+            if let ParquetCapture::Available(subject) = &file.capture {
+                subject.invalidate_live_reads();
+            }
+        }
     }
 
     /// The pinned table, or the reason query is unavailable.
     pub fn queryable(&self) -> Result<&Table, String> {
         if let Some(reason) = &self.query_block {
             return Err(reason.clone());
+        }
+        if self.all_live_reads_invalid.load(Ordering::Acquire) {
+            return Err(snapshot_live_read_invalid_message(self.snapshot_id));
+        }
+        if self.query_live_reads_invalid.load(Ordering::Acquire) {
+            return Err(query_live_read_invalid_message());
         }
         self.pinned.as_ref().ok_or_else(|| {
             "This table has no snapshot yet, so there is nothing to query.".to_string()
@@ -493,6 +782,7 @@ impl PaimonSession {
         let total = self.walk.manifests.len();
         let (start, end, effective_limit) = page_bounds(total, offset, limit);
         PaimonManifestPage {
+            status: "available",
             offset: start,
             limit: effective_limit,
             total,
@@ -519,6 +809,7 @@ impl PaimonSession {
         let total = walked.entries.len();
         let (start, end, effective_limit) = page_bounds(total, offset, limit);
         Ok(PaimonManifestEntryPage {
+            status: "available",
             manifest: manifest.to_string(),
             manifest_file_name: walked.summary.file_name.clone(),
             offset: start,
@@ -538,26 +829,13 @@ impl PaimonSession {
             "That file reference was not produced by this session's validated walk".to_string()
         })?;
 
-        if let Some((cached_reference, subject)) = self
-            .parquet_cache
-            .lock()
-            .ok()
-            .and_then(|cache| cache.clone())
-            && cached_reference == file_reference
-        {
-            return Ok(subject);
-        }
-
-        let subject = prisena_parquet::load_parquet_subject(&walked.path).map_err(|error| {
-            format!(
-                "Data file `{}` could not be read as Parquet: {error}",
+        match &walked.capture {
+            ParquetCapture::Available(subject) => Ok(subject.clone()),
+            ParquetCapture::Unavailable(reason) => Err(format!(
+                "Data file `{}` has terminal unavailable structure from Open: {reason}",
                 walked.file_name
-            )
-        })?;
-        if let Ok(mut cache) = self.parquet_cache.lock() {
-            *cache = Some((file_reference.to_string(), subject.clone()));
+            )),
         }
-        Ok(subject)
     }
 }
 
@@ -566,6 +844,18 @@ pub async fn open_paimon_table(
     table_dir: PathBuf,
     session_number: u64,
 ) -> CommandResult<PaimonSession> {
+    let policy = OpenBudgetPolicy::default();
+    open_paimon_table_with_policy(table_dir, session_number, &policy).await
+}
+
+/// Probe, select one snapshot, capture its complete format-native structure,
+/// and retain every active Parquet child under one frozen Open policy.
+pub async fn open_paimon_table_with_policy(
+    table_dir: PathBuf,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+) -> CommandResult<PaimonSession> {
+    policy.validate()?;
     let table_dir = table_dir
         .canonicalize()
         .map_err(|error| format!("Could not resolve selected directory: {error}"))?;
@@ -584,57 +874,162 @@ pub async fn open_paimon_table(
     let file_io = FileIO::from_path(&location)
         .and_then(|builder| builder.build())
         .map_err(|error| format!("Could not open the selected directory: {error}"))?;
-    let schema_manager = SchemaManager::new(file_io.clone(), location.clone());
-    let schema = schema_manager
-        .latest()
-        .await
-        .map_err(|error| format!("Could not read this table's schema: {error}"))?
-        .ok_or_else(|| {
-            "The selected directory has a schema directory but no readable schema file, so it is not a Paimon table"
-                .to_string()
-        })?;
-    let table = Table::new(
-        file_io.clone(),
-        Identifier::new("prisena", "data"),
-        location.clone(),
-        (*schema).clone(),
-        None,
-    );
-
-    let snapshot = table
-        .snapshot_manager()
+    // This call is the explicit selection point. A later concurrent commit is
+    // ignored. Snapshot selection requires no Schema projection, so a schema
+    // evolution racing Open cannot mix `latest schema` with an older selected
+    // snapshot. The exact selected snapshot and its exact schema are then read
+    // from their named root files below.
+    let selected_snapshot = SnapshotManager::new(file_io.clone(), location.clone())
         .get_latest_snapshot()
         .await
         .map_err(|error| format!("Could not read this table's latest snapshot: {error}"))?;
 
+    let (snapshot, snapshot_json, snapshot_stamp, snapshot_json_bytes) = match selected_snapshot
+        .as_ref()
+    {
+        Some(selected) => {
+            let path = snapshot_path(&table_dir, selected.id());
+            let (decoded, raw, stamp, bytes) = read_json_root::<Snapshot>(
+                &path,
+                policy.paimon.snapshot_json_bytes,
+                "selected snapshot",
+            )?;
+            if decoded.id() != selected.id() || &decoded != selected {
+                return Err(format!(
+                    "Selected snapshot {} changed or decoded differently while Open was binding it",
+                    selected.id()
+                ));
+            }
+            (Some(decoded), Some(raw), Some((path, stamp)), bytes)
+        }
+        None => (None, None, None, 0),
+    };
+
+    let latest_no_snapshot_schema = if snapshot.is_none() {
+        Some(
+            SchemaManager::new(file_io.clone(), location.clone())
+                .latest()
+                .await
+                .map_err(|error| format!("Could not read this table's schema: {error}"))?
+                .ok_or_else(|| {
+                    "The selected directory has a schema directory but no readable schema file, so it is not a Paimon table"
+                        .to_string()
+                })?,
+        )
+    } else {
+        None
+    };
+    let exact_schema_id = snapshot
+        .as_ref()
+        .map(Snapshot::schema_id)
+        .or_else(|| latest_no_snapshot_schema.as_ref().map(|schema| schema.id()))
+        .expect("a no-snapshot table selected its latest schema above");
+    let exact_schema_path = schema_path(&table_dir, exact_schema_id);
+    let (schema, schema_json, schema_stamp, schema_json_bytes) = read_json_root::<TableSchema>(
+        &exact_schema_path,
+        policy.paimon.schema_json_bytes,
+        "bound schema",
+    )?;
+    if schema.id() != exact_schema_id {
+        return Err(format!(
+            "Schema file `schema-{exact_schema_id}` declares schema ID {}",
+            schema.id()
+        ));
+    }
+    if let Some(latest) = latest_no_snapshot_schema
+        && schema != *latest
+    {
+        return Err(
+            "The latest schema changed while the no-snapshot table was being bound".to_string(),
+        );
+    }
+
+    let table = Table::new(
+        file_io.clone(),
+        Identifier::new("prisena", "data"),
+        location,
+        schema.clone(),
+        None,
+    );
+
     let mut warnings = vec![
-        "Prototype mode reads the selected table directory directly. The bound snapshot is immutable, so a concurrent writer committing a new snapshot does not invalidate this session; expiring the bound snapshot does."
+        "Prototype mode reads live data through selected paths. Retained structure remains available after later source mutation; Preview, Page Detail, standalone refresh, and Query may fail until Open Latest Revision. A newer snapshot does not alter this Session's selected snapshot/schema pair."
             .to_string(),
     ];
 
-    let walk = match snapshot.as_ref() {
+    let mut walk = match snapshot.as_ref() {
         Some(snapshot) => {
             walk_snapshot(
                 &file_io,
                 &table_dir,
                 snapshot,
                 !schema.partition_keys().is_empty(),
+                &policy.paimon,
             )
-            .await
+            .await?
         }
-        None => ValidatedWalk::default(),
+        None => ValidatedWalk::of(&table_dir, !schema.partition_keys().is_empty()),
     };
+    let mut root_witnesses = BTreeMap::new();
+    if let Some((path, stamp)) = snapshot_stamp {
+        root_witnesses.insert(path.clone(), stamp);
+        walk.witnesses.insert(path, stamp);
+    }
+    root_witnesses.insert(exact_schema_path.clone(), schema_stamp);
+    walk.witnesses
+        .insert(exact_schema_path.clone(), schema_stamp);
+
+    intern_native_entries(&mut walk, &policy.paimon)?;
+    finalize_active_files(&mut walk, policy)?;
+    // Snapshot and exact Schema are binding roots: drift rejects the whole
+    // Open. Manifest artifacts are descendants: drift settles those artifacts
+    // unavailable and disables Query without discarding stable peer evidence.
+    validate_witnesses(&root_witnesses)?;
+    downgrade_drifted_artifacts(&mut walk, &root_witnesses);
+    downgrade_drifted_children(&mut walk);
+
+    // Temporarily pin an otherwise coherent closure even when one live child
+    // was unavailable: the exact provider is needed to enumerate partitioned
+    // paths, sidecars, old schemas, and deletion-vector/index inputs. The
+    // staged handle is retained only if the final Query admission remains
+    // clean; a rejected or incomplete containment closure never gets one.
+    let mut staged_pinned = match (snapshot.as_ref(), walk.can_capture_provider_inventory()) {
+        (Some(snapshot), true) => {
+            let pinned = pin_snapshot(&table, snapshot.id()).await?;
+            if pinned.travel_snapshot() != Some(snapshot)
+                || !pinned_schema_matches(pinned.schema(), &schema)
+            {
+                return Err(format!(
+                    "Pinned table did not resolve the exact snapshot/schema pair selected by Open: snapshot {}, schema {}",
+                    snapshot.id(),
+                    schema.id()
+                ));
+            }
+            Some(pinned)
+        }
+        _ => None,
+    };
+    if let Some(pinned) = staged_pinned.as_ref() {
+        capture_provider_inventory(&mut walk, pinned, policy).await?;
+    }
+
+    // Provider planning is itself part of Open and may race expiration or
+    // replacement. Revalidate every binding root and downgrade only unstable
+    // descendants before the one publication boundary.
+    validate_witnesses(&root_witnesses)?;
+    downgrade_drifted_artifacts(&mut walk, &root_witnesses);
+    downgrade_drifted_children(&mut walk);
+    downgrade_drifted_provider_paths(&mut walk);
+    walk.provider_path_candidates.clear();
 
     let query_block = match snapshot.as_ref() {
         None => Some("This table has no snapshot yet, so there is nothing to query.".to_string()),
         Some(_) => walk.query_block(),
     };
-
-    // Pinning only happens for a table that passed containment, so a violating
-    // table never holds a handle a query could be built from.
-    let pinned = match (snapshot.as_ref(), query_block.as_ref()) {
-        (Some(snapshot), None) => Some(pin_snapshot(&table, snapshot.id()).await?),
-        _ => None,
+    let pinned = if query_block.is_none() {
+        staged_pinned.take()
+    } else {
+        None
     };
 
     if let Some(reason) = &walk.bound_exceeded {
@@ -647,16 +1042,6 @@ pub async fn open_paimon_table(
         );
     }
 
-    let snapshot_json = snapshot
-        .as_ref()
-        .and_then(|snapshot| read_bounded_text(&snapshot_path(&table_dir, snapshot.id())));
-    let schema_json = read_bounded_text(&schema_path(&table_dir, schema.id()));
-    if snapshot.is_some() && snapshot_json.is_none() {
-        warnings.push(
-            "The snapshot file's own JSON text could not be retained as raw evidence.".to_string(),
-        );
-    }
-
     let overview = build_overview(
         session_number,
         &table_dir,
@@ -664,10 +1049,33 @@ pub async fn open_paimon_table(
         &schema,
         &walk,
         snapshot_json,
-        schema_json,
+        Some(schema_json),
         query_block.clone(),
         warnings,
     );
+
+    let retained_bytes = measure_paimon_retained_bytes(&overview, &walk)?;
+    if retained_bytes > policy.common.session_retained_bytes {
+        return Err(format!(
+            "Open budget exceeded for Paimon Session retained bytes: attempted {retained_bytes}, limit {}",
+            policy.common.session_retained_bytes
+        ));
+    }
+    let child_metadata_bytes = walk.data_files.values().try_fold(0_u64, |total, file| {
+        let bytes = match &file.capture {
+            ParquetCapture::Available(subject) => subject.metadata_source_read_bytes(),
+            ParquetCapture::Unavailable(_) => 0,
+        };
+        total
+            .checked_add(bytes)
+            .ok_or_else(|| "Paimon child metadata source-read accounting overflowed".to_string())
+    })?;
+    let metadata_source_read_bytes = snapshot_json_bytes
+        .checked_add(schema_json_bytes)
+        .and_then(|bytes| bytes.checked_add(walk.validated_bytes))
+        .and_then(|bytes| bytes.checked_add(walk.provider_inventory_source_read_bytes))
+        .and_then(|bytes| bytes.checked_add(child_metadata_bytes))
+        .ok_or_else(|| "Paimon metadata source-read accounting overflowed".to_string())?;
 
     Ok(PaimonSession {
         table_dir,
@@ -676,8 +1084,46 @@ pub async fn open_paimon_table(
         walk,
         pinned,
         query_block,
-        parquet_cache: Mutex::new(None),
+        retained_bytes,
+        metadata_source_read_bytes,
+        retained_value_window_bytes: usize::try_from(policy.paimon.retained_value_window_bytes)
+            .map_err(|_| "Paimon retained-value window does not fit this platform".to_string())?,
+        all_live_reads_invalid: AtomicBool::new(false),
+        query_live_reads_invalid: AtomicBool::new(false),
     })
+}
+
+fn snapshot_live_read_invalid_message(snapshot_id: Option<i64>) -> String {
+    match snapshot_id {
+        Some(snapshot_id) => format!(
+            "Snapshot {snapshot_id} changed or expired after this Session opened. Retained structure remains available; use Open Latest Revision to bind the current snapshot."
+        ),
+        None => "This table has no bound snapshot for a live read.".to_string(),
+    }
+}
+
+fn query_live_read_invalid_message() -> String {
+    "A source required by the pinned Paimon provider changed after Open or disappeared. Retained structure remains available; use Open Latest Revision before querying again."
+        .to_string()
+}
+
+fn pinned_schema_matches(observed: &TableSchema, selected: &TableSchema) -> bool {
+    let Ok(mut observed) = serde_json::to_value(observed) else {
+        return false;
+    };
+    let Ok(selected) = serde_json::to_value(selected) else {
+        return false;
+    };
+    // `copy_with_time_travel` materializes the selector as one dynamic schema
+    // option even when the selected schema ID already matches. Remove only
+    // that selector before comparing every value from the exact schema file.
+    if let Some(options) = observed
+        .get_mut("options")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        options.remove("scan.snapshot-id");
+    }
+    observed == selected
 }
 
 /// Whether a directory looks like a Paimon table, for Workspace discovery.
@@ -754,13 +1200,364 @@ fn schema_path(table_dir: &Path, schema_id: i64) -> PathBuf {
     table_dir.join("schema").join(format!("schema-{schema_id}"))
 }
 
+fn read_json_root<T: DeserializeOwned>(
+    path: &Path,
+    limit: u64,
+    label: &str,
+) -> CommandResult<(T, String, FileStamp, u64)> {
+    let before_metadata = path
+        .metadata()
+        .map_err(|error| format!("Could not inspect {label} `{}`: {error}", path.display()))?;
+    if !before_metadata.is_file() {
+        return Err(format!(
+            "{label} `{}` is not a regular file",
+            path.display()
+        ));
+    }
+    let before = file_stamp(&before_metadata)?;
+    if before.bytes > limit {
+        return Err(format!(
+            "Open budget exceeded for {label} bytes: attempted {}, limit {limit}",
+            before.bytes
+        ));
+    }
+    let bytes = std::fs::read(path)
+        .map_err(|error| format!("Could not read {label} `{}`: {error}", path.display()))?;
+    let after =
+        file_stamp(&path.metadata().map_err(|error| {
+            format!("Could not recheck {label} `{}`: {error}", path.display())
+        })?)?;
+    if before != after || u64::try_from(bytes.len()).ok() != Some(before.bytes) {
+        return Err(format!(
+            "{label} `{}` changed while Open was reading it",
+            path.display()
+        ));
+    }
+    let decoded = serde_json::from_slice(&bytes).map_err(|error| {
+        format!(
+            "Could not decode {label} `{}` from its retained bytes: {error}",
+            path.display()
+        )
+    })?;
+    let raw = String::from_utf8(bytes).map_err(|error| {
+        format!(
+            "{label} `{}` is not valid UTF-8 JSON: {error}",
+            path.display()
+        )
+    })?;
+    Ok((decoded, raw, before, after.bytes))
+}
+
+fn validate_witnesses(witnesses: &BTreeMap<PathBuf, FileStamp>) -> CommandResult<()> {
+    for (path, expected) in witnesses {
+        let observed = file_stamp(&path.metadata().map_err(|error| {
+            format!(
+                "Captured path `{}` disappeared before Session publication: {error}",
+                path.display()
+            )
+        })?)?;
+        if &observed != expected {
+            return Err(format!(
+                "Captured path `{}` changed before Session publication; Open published nothing",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn downgrade_drifted_artifacts(
+    walk: &mut ValidatedWalk,
+    root_witnesses: &BTreeMap<PathBuf, FileStamp>,
+) {
+    let drifted = walk
+        .witnesses
+        .iter()
+        .filter(|(path, _)| !root_witnesses.contains_key(*path))
+        .filter_map(|(path, expected)| {
+            let observed = path
+                .metadata()
+                .ok()
+                .and_then(|value| file_stamp(&value).ok());
+            (observed.as_ref() != Some(expected)).then_some(path.clone())
+        })
+        .collect::<BTreeSet<_>>();
+    if drifted.is_empty() {
+        return;
+    }
+
+    let affected = drifted
+        .iter()
+        .filter_map(|path| walk.artifact_manifest_indices.get(path))
+        .flatten()
+        .copied()
+        .collect::<BTreeSet<_>>();
+    for index in &affected {
+        let Some(manifest) = walk.manifests.get_mut(*index) else {
+            continue;
+        };
+        manifest.summary.entry_count = 0;
+        manifest.summary.entries = EntryAvailability::Unavailable {
+            reason: "This manifest occurrence or its authorizing Manifest List changed during Open. Its decoded descendants were discarded before publication."
+                .to_string(),
+        };
+        manifest.entries.clear();
+        manifest.native_entries.clear();
+    }
+    walk.occurrences
+        .retain(|occurrence| !affected.contains(&occurrence.manifest));
+
+    // Once any artifact needed by the selected closure drifts, the active set
+    // is incomplete. Stable peer occurrences remain inspectable, but none may
+    // keep an active label or usable child reference derived from the earlier
+    // incomplete merge.
+    for manifest in &mut walk.manifests {
+        for entry in &mut manifest.entries {
+            if matches!(
+                entry.drill_in,
+                DrillIn::Available { .. } | DrillIn::Unavailable { .. }
+            ) {
+                entry.drill_in = DrillIn::NotImplemented {
+                    reason: "The complete active file set became unavailable during Open because a required manifest artifact changed."
+                        .to_string(),
+                };
+            }
+        }
+    }
+    let retained_references = walk
+        .manifests
+        .iter()
+        .flat_map(|manifest| manifest.entries.iter())
+        .map(|entry| entry.retained_value_reference.as_str())
+        .collect::<BTreeSet<_>>();
+    walk.retained_values
+        .retain(|reference, _| retained_references.contains(reference.as_str()));
+    walk.data_files.clear();
+    walk.active_identities.clear();
+    walk.child_witnesses.clear();
+    walk.provider_witnesses.clear();
+    walk.provider_path_candidates.clear();
+    walk.data_file_count = 0;
+    walk.declared_data_bytes = 0;
+    walk.index_file_count = 0;
+    walk.validated_entries = walk
+        .manifests
+        .iter()
+        .map(|manifest| manifest.entries.len())
+        .sum();
+    walk.artifact_capture_failure = Some(format!(
+        "{} required manifest artifact{} changed during Open-time capture. Affected decoded descendants and all derived active-file references were discarded; Query is disabled while stable peer structure remains inspectable.",
+        drifted.len(),
+        if drifted.len() == 1 { "" } else { "s" }
+    ));
+}
+
+fn downgrade_drifted_children(walk: &mut ValidatedWalk) {
+    let drifted = walk
+        .child_witnesses
+        .iter()
+        .filter_map(|(path, expected)| {
+            let observed = path
+                .metadata()
+                .ok()
+                .and_then(|value| file_stamp(&value).ok());
+            (observed.as_ref() != Some(expected)).then_some(path.clone())
+        })
+        .collect::<BTreeSet<_>>();
+    if drifted.is_empty() {
+        return;
+    }
+
+    let mut changed_references = BTreeMap::new();
+    for (reference, file) in &mut walk.data_files {
+        if drifted.contains(&file.path) {
+            let reason = format!(
+                "Active Parquet child `{}` changed during Open-time capture; partial child evidence was discarded.",
+                file.path.display()
+            );
+            file.capture = ParquetCapture::Unavailable(reason.clone());
+            changed_references.insert(reference.clone(), reason);
+        }
+    }
+    for manifest in &mut walk.manifests {
+        for entry in &mut manifest.entries {
+            let reference = match &entry.drill_in {
+                DrillIn::Available { file_reference } => Some(file_reference.clone()),
+                _ => None,
+            };
+            if let Some(reference) = reference
+                && let Some(reason) = changed_references.get(&reference)
+            {
+                entry.drill_in = DrillIn::Unavailable {
+                    file_reference: reference,
+                    reason: reason.clone(),
+                };
+            }
+        }
+    }
+    walk.child_capture_failure = Some(format!(
+        "{} active data file{} changed during Open-time capture. Query is disabled; stable peer structure remains inspectable.",
+        drifted.len(),
+        if drifted.len() == 1 { "" } else { "s" }
+    ));
+}
+
+fn downgrade_drifted_provider_paths(walk: &mut ValidatedWalk) {
+    let drifted = walk
+        .provider_witnesses
+        .iter()
+        .filter_map(|(path, expected)| {
+            let observed = path
+                .metadata()
+                .ok()
+                .and_then(|value| file_stamp(&value).ok());
+            (observed.as_ref() != Some(expected)).then_some(path.clone())
+        })
+        .collect::<BTreeSet<_>>();
+    if drifted.is_empty() {
+        return;
+    }
+    walk.provider_capture_failure = Some(format!(
+        "{} provider-readable path{} changed during Open-time capture. Query is disabled; retained structure remains inspectable.",
+        drifted.len(),
+        if drifted.len() == 1 { "" } else { "s" }
+    ));
+}
+
+fn measure_paimon_retained_bytes(
+    overview: &PaimonOverview,
+    walk: &ValidatedWalk,
+) -> CommandResult<u64> {
+    let mut total = u64::try_from(
+        serde_json::to_vec(overview)
+            .map_err(|error| format!("Could not measure Paimon Overview: {error}"))?
+            .len(),
+    )
+    .unwrap_or(u64::MAX);
+    for manifest in &walk.manifests {
+        for bytes in [
+            serde_json::to_vec(&manifest.summary)
+                .map_err(|error| format!("Could not measure Paimon manifest: {error}"))?
+                .len(),
+            serde_json::to_vec(&manifest.entries)
+                .map_err(|error| format!("Could not measure Paimon manifest entries: {error}"))?
+                .len(),
+            serde_json::to_vec(&manifest.native_entries)
+                .map_err(|error| {
+                    format!("Could not measure native Paimon manifest entries: {error}")
+                })?
+                .len(),
+        ] {
+            total = total
+                .checked_add(u64::try_from(bytes).unwrap_or(u64::MAX))
+                .ok_or_else(|| "Paimon retained-resource measurement overflowed".to_string())?;
+        }
+    }
+    for (reference, file) in &walk.data_files {
+        let identity_bytes = reference
+            .len()
+            .saturating_add(file.file_name.len())
+            .saturating_add(file.path.as_os_str().len());
+        total = total
+            .checked_add(u64::try_from(identity_bytes).unwrap_or(u64::MAX))
+            .ok_or_else(|| "Paimon retained-resource measurement overflowed".to_string())?;
+        if let ParquetCapture::Available(subject) = &file.capture {
+            total = total
+                .checked_add(subject.retained_bytes())
+                .ok_or_else(|| "Paimon retained-resource measurement overflowed".to_string())?;
+        }
+    }
+    for (reference, value) in &walk.retained_values {
+        let bytes = reference.len().saturating_add(value.bytes.len());
+        total = total
+            .checked_add(u64::try_from(bytes).unwrap_or(u64::MAX))
+            .ok_or_else(|| "Paimon retained-resource measurement overflowed".to_string())?;
+    }
+    for witnesses in [
+        &walk.witnesses,
+        &walk.child_witnesses,
+        &walk.provider_witnesses,
+    ] {
+        for path in witnesses.keys() {
+            let bytes = path
+                .as_os_str()
+                .len()
+                .saturating_add(std::mem::size_of::<FileStamp>());
+            total = total
+                .checked_add(u64::try_from(bytes).unwrap_or(u64::MAX))
+                .ok_or_else(|| "Paimon retained-resource measurement overflowed".to_string())?;
+        }
+    }
+    for identity in &walk.active_identities {
+        total = total
+            .checked_add(file_identity_retained_bytes(identity))
+            .ok_or_else(|| "Paimon retained-resource measurement overflowed".to_string())?;
+    }
+    total = total
+        .checked_add(u64::try_from(std::mem::size_of::<AtomicBool>() * 2).unwrap_or(u64::MAX))
+        .ok_or_else(|| "Paimon retained-resource measurement overflowed".to_string())?;
+    Ok(total)
+}
+
+fn file_identity_retained_bytes(identity: &FileIdentity) -> u64 {
+    let dynamic = identity
+        .partition
+        .len()
+        .saturating_add(identity.file_name.len())
+        .saturating_add(identity.extra_files.iter().map(String::len).sum::<usize>())
+        .saturating_add(identity.embedded_index.as_ref().map_or(0, Vec::len))
+        .saturating_add(identity.external_path.as_ref().map_or(0, String::len));
+    u64::try_from(std::mem::size_of::<FileIdentity>().saturating_add(dynamic)).unwrap_or(u64::MAX)
+}
+
+struct ManifestArtifactDecoder<'a> {
+    file_io: &'a FileIO,
+    manifest_lists: BTreeMap<PathBuf, Result<Vec<ManifestFileMeta>, String>>,
+    manifests: BTreeMap<PathBuf, Result<Vec<ManifestEntry>, String>>,
+}
+
+impl<'a> ManifestArtifactDecoder<'a> {
+    fn new(file_io: &'a FileIO) -> Self {
+        Self {
+            file_io,
+            manifest_lists: BTreeMap::new(),
+            manifests: BTreeMap::new(),
+        }
+    }
+
+    async fn manifest_list(&mut self, path: &Path) -> Result<Vec<ManifestFileMeta>, String> {
+        if let Some(decoded) = self.manifest_lists.get(path) {
+            return decoded.clone();
+        }
+        let decoded = ManifestList::read(self.file_io, &path_string(path))
+            .await
+            .map_err(|error| error.to_string());
+        self.manifest_lists
+            .insert(path.to_path_buf(), decoded.clone());
+        decoded
+    }
+
+    async fn manifest(&mut self, path: &Path) -> Result<Vec<ManifestEntry>, String> {
+        if let Some(decoded) = self.manifests.get(path) {
+            return decoded.clone();
+        }
+        let decoded = Manifest::read(self.file_io, &path_string(path))
+            .await
+            .map_err(|error| error.to_string());
+        self.manifests.insert(path.to_path_buf(), decoded.clone());
+        decoded
+    }
+}
+
 async fn walk_snapshot(
     file_io: &FileIO,
     table_dir: &Path,
     snapshot: &Snapshot,
     partitioned: bool,
-) -> ValidatedWalk {
+    policy: &PaimonOpenBudget,
+) -> CommandResult<ValidatedWalk> {
     let mut walk = ValidatedWalk::of(table_dir, partitioned);
+    let mut decoder = ManifestArtifactDecoder::new(file_io);
     let manifest_dir = table_dir.join("manifest");
     let origin = format!("snapshot {}", snapshot.id());
 
@@ -780,10 +1577,11 @@ async fn walk_snapshot(
         let Some(path) = accept_name(&mut walk, "manifestList", &field, &manifest_dir, name) else {
             continue;
         };
-        let Some(bytes) = charge_bytes(&mut walk, "manifestList", &field, name, &path) else {
+        let Some(bytes) = charge_bytes(&mut walk, "manifestList", &field, name, &path, policy)
+        else {
             continue;
         };
-        let metas = match ManifestList::read(file_io, &path_string(&path)).await {
+        let metas = match decoder.manifest_list(&path).await {
             Ok(metas) => metas,
             Err(error) => {
                 let summary = unavailable_manifest(
@@ -793,7 +1591,8 @@ async fn walk_snapshot(
                     bytes,
                     format!("This manifest list could not be decoded: {error}"),
                 );
-                walk.push_manifest(summary, Vec::new());
+                let manifest = walk.push_manifest(summary, Vec::new(), Vec::new());
+                walk.link_artifact_to_manifest(&path, manifest);
                 walk.reject(
                     "manifestList",
                     &field,
@@ -807,7 +1606,16 @@ async fn walk_snapshot(
             if walk.bound_exceeded.is_some() {
                 break;
             }
-            walk_manifest(&mut walk, file_io, &manifest_dir, role, &meta, name).await;
+            if u64::try_from(walk.manifests.len()).unwrap_or(u64::MAX)
+                >= policy.manifest_occurrences
+            {
+                walk.bound_exceeded = Some(format!(
+                    "Open budget exceeded for Paimon manifest occurrences: limit {}",
+                    policy.manifest_occurrences
+                ));
+                break;
+            }
+            walk_manifest(&mut walk, &mut decoder, role, &meta, name, &path, policy).await;
         }
     }
 
@@ -819,30 +1627,52 @@ async fn walk_snapshot(
             &field,
             &manifest_dir,
             index_manifest,
-        ) && let Some(bytes) =
-            charge_bytes(&mut walk, "manifestList", &field, index_manifest, &path)
-        {
-            walk_index_manifest(&mut walk, file_io, table_dir, index_manifest, &path, bytes).await;
+        ) && let Some(bytes) = charge_bytes(
+            &mut walk,
+            "manifestList",
+            &field,
+            index_manifest,
+            &path,
+            policy,
+        ) {
+            walk_index_manifest(
+                &mut walk,
+                file_io,
+                table_dir,
+                index_manifest,
+                &path,
+                bytes,
+                policy,
+            )
+            .await;
         }
     }
 
-    walk
+    if let Some(reason) = &walk.bound_exceeded {
+        Err(reason.clone())
+    } else {
+        Ok(walk)
+    }
 }
 
 async fn walk_manifest(
     walk: &mut ValidatedWalk,
-    file_io: &FileIO,
-    manifest_dir: &Path,
+    decoder: &mut ManifestArtifactDecoder<'_>,
     role: ManifestRole,
     meta: &ManifestFileMeta,
     list_name: &str,
+    list_path: &Path,
+    policy: &PaimonOpenBudget,
 ) {
     let name = meta.file_name();
     let field = format!("manifest list {list_name}");
+    let manifest_dir = list_path
+        .parent()
+        .expect("an accepted Manifest List always has its manifest directory parent");
     let Some(path) = accept_name(walk, "manifest", &field, manifest_dir, name) else {
         return;
     };
-    let Some(observed_bytes) = charge_bytes(walk, "manifest", &field, name, &path) else {
+    let Some(observed_bytes) = charge_bytes(walk, "manifest", &field, name, &path, policy) else {
         return;
     };
 
@@ -864,13 +1694,15 @@ async fn walk_manifest(
         entries: EntryAvailability::Decoded,
     };
 
-    let entries = match Manifest::read(file_io, &path_string(&path)).await {
+    let entries = match decoder.manifest(&path).await {
         Ok(entries) => entries,
         Err(error) => {
             summary.entries = EntryAvailability::Unavailable {
                 reason: format!("This manifest could not be decoded: {error}"),
             };
-            walk.push_manifest(summary, Vec::new());
+            let manifest = walk.push_manifest(summary, Vec::new(), Vec::new());
+            walk.link_artifact_to_manifest(list_path, manifest);
+            walk.link_artifact_to_manifest(&path, manifest);
             // An undecodable manifest cannot be validated, so the whole table
             // is refused for query even though the structure degrades gracefully.
             walk.reject(
@@ -885,18 +1717,21 @@ async fn walk_manifest(
 
     let mut rendered = Vec::with_capacity(entries.len());
     for (ordinal, entry) in entries.iter().enumerate() {
-        if walk.validated_entries >= MAX_VALIDATED_ENTRIES {
+        if u64::try_from(walk.validated_entries).unwrap_or(u64::MAX) >= policy.manifest_entries {
             walk.bound_exceeded = Some(format!(
-                "This snapshot references more than {MAX_VALIDATED_ENTRIES} manifest entries. Structure is shown for the entries validated so far and query is disabled, because a partial validation cannot support a whole-table read."
+                "Open budget exceeded for Paimon manifest entries: limit {}",
+                policy.manifest_entries
             ));
             break;
         }
         walk.validated_entries += 1;
-        rendered.push(walk_entry(walk, ordinal, entry, name));
+        rendered.push(walk_entry(walk, ordinal, entry, name, role));
     }
 
     summary.entry_count = rendered.len();
-    walk.push_manifest(summary, rendered);
+    let manifest = walk.push_manifest(summary, rendered, entries);
+    walk.link_artifact_to_manifest(list_path, manifest);
+    walk.link_artifact_to_manifest(&path, manifest);
 }
 
 fn walk_entry(
@@ -904,6 +1739,7 @@ fn walk_entry(
     ordinal: usize,
     entry: &ManifestEntry,
     manifest_name: &str,
+    role: ManifestRole,
 ) -> PaimonManifestEntry {
     let file = entry.file();
     let origin = format!("manifest {manifest_name} entry {ordinal}");
@@ -943,6 +1779,17 @@ fn walk_entry(
     }
 
     let (kind, bucket) = entry_kind_and_bucket(entry);
+    let identity = accepted.then(|| FileIdentity {
+        bucket,
+        partition: entry.partition().to_vec(),
+        level: file.level,
+        file_name: file.file_name.clone(),
+        extra_files: file.extra_files.clone(),
+        embedded_index: file.embedded_index.clone(),
+        external_path: file.external_path.clone(),
+    });
+    let path =
+        (accepted && !walk.partitioned).then(|| bucket_dir(walk, bucket).join(&file.file_name));
     let drill_in = if !accepted {
         DrillIn::Rejected {
             reason: "This entry names a path outside the table directory, so it is not opened."
@@ -957,16 +1804,9 @@ fn walk_entry(
                     .to_string(),
         }
     } else if format == DataFileFormat::Parquet {
-        let reference = mint_reference("df", walk.data_files.len());
-        walk.data_files.insert(
-            reference.clone(),
-            WalkedDataFile {
-                path: bucket_dir(walk, bucket).join(&file.file_name),
-                file_name: file.file_name.clone(),
-            },
-        );
-        DrillIn::Available {
-            file_reference: reference,
+        DrillIn::NotImplemented {
+            reason: "This occurrence is resolved against the complete active file set before Open publishes."
+                .to_string(),
         }
     } else {
         DrillIn::NotImplemented {
@@ -975,14 +1815,572 @@ fn walk_entry(
         }
     };
 
-    if accepted {
-        walk.data_file_count += 1;
-        walk.declared_data_bytes = walk
-            .declared_data_bytes
-            .saturating_add(u64::try_from(file.file_size).unwrap_or(0));
-    }
+    walk.occurrences.push(ManifestOccurrence {
+        manifest: walk.manifests.len(),
+        entry: ordinal,
+        kind,
+        role,
+        identity,
+        path,
+        file_name: file.file_name.clone(),
+        format,
+        declared_bytes: u64::try_from(file.file_size).unwrap_or(0),
+    });
 
     render_entry(ordinal, kind, bucket, entry, file, format, drill_in)
+}
+
+fn intern_native_entries(walk: &mut ValidatedWalk, policy: &PaimonOpenBudget) -> CommandResult<()> {
+    let mut by_fingerprint = BTreeMap::<(u64, usize), Vec<String>>::new();
+    let mut retained_bytes = 0_u64;
+
+    for manifest in 0..walk.manifests.len() {
+        let native_entries = std::mem::take(&mut walk.manifests[manifest].native_entries);
+        for (entry, native) in native_entries.into_iter().enumerate() {
+            let bytes = serde_json::to_vec(&native).map_err(|error| {
+                format!(
+                    "Could not normalize native Paimon manifest entry {entry} for retained evidence: {error}"
+                )
+            })?;
+            let fingerprint = (fnv1a(&bytes), bytes.len());
+            let existing = by_fingerprint.get(&fingerprint).and_then(|references| {
+                references.iter().find(|reference| {
+                    walk.retained_values
+                        .get(*reference)
+                        .is_some_and(|value| value.bytes.as_ref() == bytes.as_slice())
+                })
+            });
+            let reference = if let Some(existing) = existing {
+                existing.clone()
+            } else {
+                let attempted = retained_bytes
+                    .checked_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX))
+                    .ok_or_else(|| {
+                        "Paimon retained-value byte accounting overflowed".to_string()
+                    })?;
+                if attempted > policy.retained_large_value_bytes {
+                    return Err(format!(
+                        "Open budget exceeded for complete retained Paimon native values: attempted {attempted}, limit {}",
+                        policy.retained_large_value_bytes
+                    ));
+                }
+                retained_bytes = attempted;
+                let reference = mint_reference("rv", walk.retained_values.len());
+                walk.retained_values.insert(
+                    reference.clone(),
+                    RetainedValue {
+                        kind: "manifestEntryJson",
+                        bytes: Arc::from(bytes.clone()),
+                    },
+                );
+                by_fingerprint
+                    .entry(fingerprint)
+                    .or_default()
+                    .push(reference.clone());
+                reference
+            };
+
+            let projected = walk.manifests[manifest]
+                .entries
+                .get_mut(entry)
+                .ok_or_else(|| {
+                    format!(
+                        "Native Paimon manifest entry {entry} has no matching retained occurrence"
+                    )
+                })?;
+            projected.retained_value_reference = reference;
+            projected.native_entry_bytes = bytes.len();
+            projected.native_entry_preview_hex = hex_prefix(&bytes, MAX_NATIVE_ENTRY_PREVIEW_BYTES);
+            projected.native_entry_preview_truncated = bytes.len() > MAX_NATIVE_ENTRY_PREVIEW_BYTES;
+        }
+    }
+    Ok(())
+}
+
+fn finalize_active_files(walk: &mut ValidatedWalk, policy: &OpenBudgetPolicy) -> CommandResult<()> {
+    let identities = walk
+        .occurrences
+        .iter()
+        .filter_map(|occurrence| occurrence.identity.as_ref())
+        .collect::<BTreeSet<_>>();
+    if u64::try_from(identities.len()).unwrap_or(u64::MAX) > policy.paimon.file_identities {
+        return Err(format!(
+            "Open budget exceeded for unique Paimon data-file identities: attempted {}, limit {}",
+            identities.len(),
+            policy.paimon.file_identities
+        ));
+    }
+
+    // Match Paimon's scan semantics exactly: collect the complete DELETE set
+    // first, then retain ADD identities that are absent from it. Sequential
+    // insert/remove is wrong when a compaction emits DELETE before a later ADD
+    // for the same identity in another artifact.
+    let (active, merge_conflict) = merged_active_occurrences(&walk.occurrences);
+    if walk.merge_conflict.is_none() {
+        walk.merge_conflict = merge_conflict;
+    }
+
+    if u64::try_from(active.len()).unwrap_or(u64::MAX) > policy.paimon.active_files {
+        return Err(format!(
+            "Open budget exceeded for Paimon active files: attempted {}, limit {}",
+            active.len(),
+            policy.paimon.active_files
+        ));
+    }
+    walk.active_identities = active.keys().cloned().collect();
+    walk.data_file_count = active.len();
+    walk.declared_data_bytes = active.values().fold(0_u64, |total, occurrence| {
+        total.saturating_add(walk.occurrences[*occurrence].declared_bytes)
+    });
+
+    let path_conflicts = active_path_conflicts(&active, &walk.occurrences);
+    if !path_conflicts.is_empty() {
+        walk.merge_conflict.get_or_insert_with(|| {
+            format!(
+                "{} distinct active Paimon file identit{} resolve to the same physical path. They are retained as conflicting manifest evidence, no File Reference is minted for them, and Query is disabled.",
+                path_conflicts.len(),
+                if path_conflicts.len() == 1 { "y" } else { "ies" }
+            )
+        });
+    }
+
+    let mut decisions = BTreeMap::<FileIdentity, DrillIn>::new();
+    let mut child_failures = 0_usize;
+    let mut child_row_groups = 0_u64;
+    let mut child_column_chunks = 0_u64;
+    let mut child_pages = 0_u64;
+    let mut offset_index_bytes = 0_u64;
+
+    // Query planning and data-evolution readers may reopen the schema named by
+    // each active file, not only the snapshot's current schema. Retain those
+    // exact paths in the provider inventory even when several files share one.
+    for occurrence_ordinal in active.values() {
+        let occurrence = &walk.occurrences[*occurrence_ordinal];
+        let retained_entry = walk
+            .manifests
+            .get(occurrence.manifest)
+            .and_then(|manifest| manifest.entries.get(occurrence.entry))
+            .ok_or_else(|| {
+                format!(
+                    "Active Paimon occurrence {}:{} lost its retained entry before provider capture",
+                    occurrence.manifest, occurrence.entry
+                )
+            })?;
+        walk.provider_path_candidates
+            .insert(schema_path(&walk.table_dir, retained_entry.schema_id));
+    }
+
+    for (identity, occurrence_ordinal) in &active {
+        let occurrence = walk.occurrences[*occurrence_ordinal].clone();
+        let Some(path) = occurrence.path.clone() else {
+            continue;
+        };
+
+        if path_conflicts.contains(identity) {
+            decisions.insert(
+                identity.clone(),
+                DrillIn::Rejected {
+                    reason: "This active file identity conflicts with another active identity that resolves to the same path, so Open minted no usable File Reference."
+                        .to_string(),
+                },
+            );
+            continue;
+        }
+
+        if occurrence.format != DataFileFormat::Parquet {
+            if let Err(reason) = retain_path_witness(&mut walk.child_witnesses, &path) {
+                child_failures = child_failures.saturating_add(1);
+                walk.child_capture_failure.get_or_insert_with(|| {
+                    format!(
+                        "An active data file required by the selected snapshot was unavailable during Open: {reason}. Query is disabled."
+                    )
+                });
+            }
+            continue;
+        }
+
+        if u64::try_from(walk.data_files.len()).unwrap_or(u64::MAX) >= policy.paimon.file_references
+        {
+            return Err(format!(
+                "Open budget exceeded for Paimon File References: limit {}",
+                policy.paimon.file_references
+            ));
+        }
+        // One reference belongs to one complete active Paimon identity. Repeated
+        // occurrences of that identity reuse this decision through `decisions`;
+        // a coincident path alone is never grounds for sharing a reference.
+        let reference = mint_reference("df", walk.data_files.len());
+        let capture = match retain_path_witness(&mut walk.child_witnesses, &path) {
+            Ok(()) => {
+                match prisena_parquet::load_parquet_subject_with_policy(&path, &policy.parquet) {
+                    Ok(subject) => {
+                        let counts = subject.structure_counts();
+                        child_row_groups = checked_child_total(
+                            "Paimon child Row Groups",
+                            child_row_groups,
+                            counts.row_groups,
+                            policy.paimon.child_row_groups,
+                        )?;
+                        child_column_chunks = checked_child_total(
+                            "Paimon child Column Chunks",
+                            child_column_chunks,
+                            counts.column_chunks,
+                            policy.paimon.child_column_chunks,
+                        )?;
+                        child_pages = checked_child_total(
+                            "Paimon child Pages",
+                            child_pages,
+                            counts.pages,
+                            policy.paimon.child_pages,
+                        )?;
+                        offset_index_bytes = offset_index_bytes
+                            .checked_add(subject.offset_index_retained_bytes())
+                            .ok_or_else(|| {
+                                "Paimon child Offset Index accounting overflowed".to_string()
+                            })?;
+                        if offset_index_bytes > policy.parquet.offset_index_bytes_per_session {
+                            return Err(format!(
+                                "Open budget exceeded for Paimon Session Offset Index bytes: attempted {offset_index_bytes}, limit {}",
+                                policy.parquet.offset_index_bytes_per_session
+                            ));
+                        }
+                        ParquetCapture::Available(subject)
+                    }
+                    Err(reason) => {
+                        child_failures = child_failures.saturating_add(1);
+                        ParquetCapture::Unavailable(reason)
+                    }
+                }
+            }
+            Err(reason) => {
+                child_failures = child_failures.saturating_add(1);
+                ParquetCapture::Unavailable(reason)
+            }
+        };
+        walk.data_files.insert(
+            reference.clone(),
+            WalkedDataFile {
+                path: path.clone(),
+                file_name: occurrence.file_name.clone(),
+                capture,
+            },
+        );
+
+        let decision = match &walk.data_files[&reference].capture {
+            ParquetCapture::Available(_) => DrillIn::Available {
+                file_reference: reference,
+            },
+            ParquetCapture::Unavailable(reason) => DrillIn::Unavailable {
+                file_reference: reference,
+                reason: reason.clone(),
+            },
+        };
+        decisions.insert(identity.clone(), decision);
+    }
+
+    if child_failures > 0 {
+        walk.child_capture_failure.get_or_insert_with(|| {
+            format!(
+                "{child_failures} unique active data file{} could not produce stable Open-time structure. Query is disabled; peer structure remains inspectable.",
+                if child_failures == 1 { "" } else { "s" }
+            )
+        });
+    }
+
+    for occurrence in &walk.occurrences {
+        let entry = &mut walk.manifests[occurrence.manifest].entries[occurrence.entry];
+        if occurrence.kind == "delete" {
+            entry.drill_in = DrillIn::NotImplemented {
+                reason: "DELETE occurrences are retained as manifest evidence but do not name an active drill-in target."
+                    .to_string(),
+            };
+            continue;
+        }
+        let Some(identity) = &occurrence.identity else {
+            continue;
+        };
+        if !active.contains_key(identity) {
+            entry.drill_in = DrillIn::NotImplemented {
+                reason: "This ADD occurrence is not part of the merged active file set for the selected snapshot."
+                    .to_string(),
+            };
+        } else if let Some(decision) = decisions.get(identity) {
+            entry.drill_in = decision.clone();
+        }
+    }
+    Ok(())
+}
+
+fn merged_active_occurrences(
+    occurrences: &[ManifestOccurrence],
+) -> (BTreeMap<FileIdentity, usize>, Option<String>) {
+    let mut deleted = BTreeSet::<FileIdentity>::new();
+    let mut conflict = None;
+    for occurrence in occurrences {
+        if !matches!(occurrence.role, ManifestRole::Base | ManifestRole::Delta) {
+            continue;
+        }
+        let Some(identity) = &occurrence.identity else {
+            continue;
+        };
+        match occurrence.kind {
+            "delete" => {
+                deleted.insert(identity.clone());
+            }
+            "add" => {}
+            _ => {
+                conflict.get_or_insert_with(|| {
+                    format!(
+                        "Manifest occurrence for `{}` has an unknown ADD/DELETE kind, so the active file set is ambiguous and Query is disabled.",
+                        occurrence.file_name
+                    )
+                });
+            }
+        }
+    }
+    let mut active = BTreeMap::<FileIdentity, usize>::new();
+    for (ordinal, occurrence) in occurrences.iter().enumerate() {
+        if !matches!(occurrence.role, ManifestRole::Base | ManifestRole::Delta)
+            || occurrence.kind != "add"
+        {
+            continue;
+        }
+        let Some(identity) = &occurrence.identity else {
+            continue;
+        };
+        if !deleted.contains(identity) {
+            // Duplicate occurrences of one active identity deliberately share
+            // one decision and one File Reference.
+            active.entry(identity.clone()).or_insert(ordinal);
+        }
+    }
+    (active, conflict)
+}
+
+/// Ask the exact pinned provider for the active snapshot plan, then retain a
+/// witness for every path a later SQL statement may open. This second metadata
+/// traversal happens inside Open; after publication Query only validates the
+/// resulting inventory and structure routes never consult the source.
+async fn capture_provider_inventory(
+    walk: &mut ValidatedWalk,
+    pinned: &Table,
+    policy: &OpenBudgetPolicy,
+) -> CommandResult<()> {
+    // The dependency does not expose byte counters for planning. Charge the
+    // complete already-observed root/artifact closure once more as a
+    // conservative deterministic upper bound for this required re-traversal.
+    // This cannot undercount those known reads and keeps the value governed by
+    // the frozen Open policy instead of a hidden constant.
+    walk.provider_inventory_source_read_bytes = walk
+        .witnesses
+        .values()
+        .try_fold(0_u64, |total, stamp| total.checked_add(stamp.bytes))
+        .ok_or_else(|| "Paimon provider-inventory source-read accounting overflowed".to_string())?;
+
+    let plan = match pinned
+        .new_read_builder()
+        .new_scan()
+        .with_scan_all_files()
+        .plan()
+        .await
+    {
+        Ok(plan) => plan,
+        Err(error) => {
+            walk.provider_capture_failure = Some(format!(
+                "The exact pinned provider could not enumerate its complete live-read path inventory during Open: {error}. Query is disabled; retained structure remains inspectable."
+            ));
+            return Ok(());
+        }
+    };
+
+    let mut candidates = BTreeSet::new();
+    for candidate in std::mem::take(&mut walk.provider_path_candidates) {
+        insert_provider_candidate(&mut candidates, candidate, policy)?;
+    }
+
+    let mut planned_identities = BTreeSet::new();
+    for split in plan.splits() {
+        let partition = split.partition().to_serialized_bytes();
+        for file in split.data_files() {
+            planned_identities.insert(FileIdentity {
+                bucket: split.bucket(),
+                partition: partition.clone(),
+                level: file.level,
+                file_name: file.file_name.clone(),
+                extra_files: file.extra_files.clone(),
+                embedded_index: file.embedded_index.clone(),
+                external_path: file.external_path.clone(),
+            });
+            for raw_path in file.collect_files(split.bucket_path()) {
+                match local_provider_path(&walk.table_dir, &raw_path) {
+                    Ok(path) => insert_provider_candidate(&mut candidates, path, policy)?,
+                    Err(reason) => walk.reject(
+                        "providerPath",
+                        format!("active data file {}", file.file_name),
+                        raw_path,
+                        reason,
+                    ),
+                }
+            }
+        }
+        if let Some(deletion_files) = split.data_deletion_files() {
+            for deletion in deletion_files.iter().flatten() {
+                match local_provider_path(&walk.table_dir, deletion.path()) {
+                    Ok(path) => insert_provider_candidate(&mut candidates, path, policy)?,
+                    Err(reason) => walk.reject(
+                        "providerPath",
+                        "active deletion-vector file",
+                        deletion.path(),
+                        reason,
+                    ),
+                }
+            }
+        }
+    }
+
+    if planned_identities != walk.active_identities {
+        walk.provider_capture_failure = Some(format!(
+            "The exact pinned provider planned {} unique active file identities, but the retained manifest closure resolved {}. Query is disabled rather than reading an ambiguous active set.",
+            planned_identities.len(),
+            walk.active_identities.len()
+        ));
+    }
+
+    let schema_dir = walk.table_dir.join("schema");
+    for path in candidates
+        .iter()
+        .filter(|path| path.parent() == Some(&schema_dir))
+    {
+        if walk.witnesses.contains_key(path) {
+            continue;
+        }
+        if let Ok(metadata) = path.metadata() {
+            walk.provider_inventory_source_read_bytes = walk
+                .provider_inventory_source_read_bytes
+                .checked_add(metadata.len())
+                .ok_or_else(|| {
+                    "Paimon provider-inventory source-read accounting overflowed".to_string()
+                })?;
+        }
+    }
+
+    let mut unavailable = 0_usize;
+    for path in candidates {
+        if let Err(reason) = retain_path_witness(&mut walk.provider_witnesses, &path) {
+            unavailable = unavailable.saturating_add(1);
+            walk.provider_capture_failure.get_or_insert_with(|| {
+                format!(
+                    "A path the exact pinned provider may read was unavailable during Open: {reason}. Query is disabled; retained structure remains inspectable."
+                )
+            });
+        }
+    }
+    if unavailable > 1 {
+        walk.provider_capture_failure = Some(format!(
+            "{unavailable} paths the exact pinned provider may read were unavailable during Open. Query is disabled; retained structure remains inspectable."
+        ));
+    }
+    Ok(())
+}
+
+fn insert_provider_candidate(
+    candidates: &mut BTreeSet<PathBuf>,
+    path: PathBuf,
+    policy: &OpenBudgetPolicy,
+) -> CommandResult<()> {
+    if candidates.contains(&path) {
+        return Ok(());
+    }
+    if u64::try_from(candidates.len()).unwrap_or(u64::MAX) >= policy.common.provider_paths {
+        return Err(format!(
+            "Open budget exceeded for provider-readable paths: limit {}",
+            policy.common.provider_paths
+        ));
+    }
+    candidates.insert(path);
+    Ok(())
+}
+
+fn local_provider_path(table_dir: &Path, raw_path: &str) -> CommandResult<PathBuf> {
+    let local = raw_path
+        .strip_prefix("file://")
+        .or_else(|| raw_path.strip_prefix("file:"))
+        .unwrap_or(raw_path);
+    if local.contains("://") {
+        return Err(
+            "The provider resolved a non-local path; this local-table slice does not authorize it"
+                .to_string(),
+        );
+    }
+    let path = PathBuf::from(local);
+    if !path.is_absolute() {
+        return Err("The provider resolved a non-absolute path outside the table's structural addressing rules".to_string());
+    }
+    if !path.starts_with(table_dir) {
+        return Err(format!(
+            "The provider resolved a path outside the selected table directory `{}`",
+            table_dir.display()
+        ));
+    }
+    Ok(path)
+}
+
+fn active_path_conflicts(
+    active: &BTreeMap<FileIdentity, usize>,
+    occurrences: &[ManifestOccurrence],
+) -> BTreeSet<FileIdentity> {
+    let mut owner_by_path = BTreeMap::<PathBuf, FileIdentity>::new();
+    let mut conflicts = BTreeSet::new();
+    for (identity, occurrence) in active {
+        let Some(path) = occurrences
+            .get(*occurrence)
+            .and_then(|occurrence| occurrence.path.as_ref())
+        else {
+            continue;
+        };
+        if let Some(owner) = owner_by_path.get(path) {
+            if owner != identity {
+                conflicts.insert(owner.clone());
+                conflicts.insert(identity.clone());
+            }
+        } else {
+            owner_by_path.insert(path.clone(), identity.clone());
+        }
+    }
+    conflicts
+}
+
+fn checked_child_total(label: &str, current: u64, added: usize, limit: u64) -> CommandResult<u64> {
+    let attempted = current
+        .checked_add(u64::try_from(added).unwrap_or(u64::MAX))
+        .ok_or_else(|| format!("{label} accounting overflowed"))?;
+    if attempted > limit {
+        Err(format!(
+            "Open budget exceeded for {label}: attempted {attempted}, limit {limit}"
+        ))
+    } else {
+        Ok(attempted)
+    }
+}
+
+fn retain_path_witness(
+    witnesses: &mut BTreeMap<PathBuf, FileStamp>,
+    path: &Path,
+) -> CommandResult<()> {
+    let metadata = path.metadata().map_err(|error| {
+        format!(
+            "active data path `{}` could not be inspected: {error}",
+            path.display()
+        )
+    })?;
+    if !metadata.is_file() {
+        return Err(format!(
+            "active data path `{}` is not a regular file",
+            path.display()
+        ));
+    }
+    witnesses.insert(path.to_path_buf(), file_stamp(&metadata)?);
+    Ok(())
 }
 
 /// `ManifestEntry::kind` and `bucket` are `pub(crate)`, so they are read through
@@ -1059,6 +2457,10 @@ fn render_entry(
         partition_bytes: entry.partition().len(),
         min_key_bytes: (!file.min_key.is_empty()).then_some(file.min_key.len()),
         max_key_bytes: (!file.max_key.is_empty()).then_some(file.max_key.len()),
+        retained_value_reference: String::new(),
+        native_entry_bytes: 0,
+        native_entry_preview_hex: String::new(),
+        native_entry_preview_truncated: false,
         drill_in,
     }
 }
@@ -1070,6 +2472,7 @@ async fn walk_index_manifest(
     name: &str,
     path: &Path,
     observed_bytes: u64,
+    policy: &PaimonOpenBudget,
 ) {
     let mut summary = PaimonManifest {
         reference: walk.next_manifest_reference(),
@@ -1091,20 +2494,32 @@ async fn walk_index_manifest(
 
     match IndexManifest::read(file_io, &path_string(path)).await {
         Ok(entries) => {
+            if u64::try_from(entries.len()).unwrap_or(u64::MAX) > policy.manifest_entries {
+                walk.bound_exceeded = Some(format!(
+                    "Open budget exceeded for Paimon index manifest entries: attempted {}, limit {}",
+                    entries.len(),
+                    policy.manifest_entries
+                ));
+                return;
+            }
             summary.entry_count = entries.len();
             let index_dir = table_dir.join("index");
             for (ordinal, entry) in entries.iter().enumerate() {
                 let field = format!("index manifest {name} entry {ordinal}");
-                if accept_name(
+                if let Some(index_path) = accept_name(
                     walk,
                     "indexFile",
                     &field,
                     &index_dir,
                     &entry.index_file.file_name,
-                )
-                .is_some()
-                {
+                ) {
                     walk.index_file_count += 1;
+                    // Paimon's provider scanners may open any active ADD index
+                    // depending on the later SQL predicate (including a
+                    // deletion-vector container). DELETE entries are not read.
+                    if entry.kind == FileKind::Add {
+                        walk.provider_path_candidates.insert(index_path);
+                    }
                 }
             }
         }
@@ -1121,7 +2536,8 @@ async fn walk_index_manifest(
         }
     }
 
-    walk.push_manifest(summary, Vec::new());
+    let manifest = walk.push_manifest(summary, Vec::new(), Vec::new());
+    walk.link_artifact_to_manifest(path, manifest);
 }
 
 fn unavailable_manifest(
@@ -1181,9 +2597,16 @@ fn charge_bytes(
     origin: &str,
     name: &str,
     path: &Path,
+    policy: &PaimonOpenBudget,
 ) -> Option<u64> {
-    let bytes = match std::fs::metadata(path) {
-        Ok(metadata) => metadata.len(),
+    let (bytes, stamp) = match std::fs::metadata(path) {
+        Ok(metadata) => match file_stamp(&metadata) {
+            Ok(stamp) => (metadata.len(), stamp),
+            Err(error) => {
+                walk.reject(scope, origin, name, error);
+                return None;
+            }
+        },
         Err(error) => {
             // A name the snapshot declares but that cannot be read leaves the
             // paths behind it unvalidated, so the table is refused for query.
@@ -1196,13 +2619,41 @@ fn charge_bytes(
             return None;
         }
     };
-    if walk.validated_bytes.saturating_add(bytes) > MAX_WALK_BYTES {
+    if let Some(existing) = walk.witnesses.get(path) {
+        if existing != &stamp {
+            walk.artifact_capture_failure.get_or_insert_with(|| {
+                format!(
+                    "Manifest artifact `{name}` changed between repeated declarations during Open; its derived closure is unavailable and Query is disabled."
+                )
+            });
+            return None;
+        }
+        return Some(bytes);
+    }
+    if u64::try_from(walk.witnesses.len()).unwrap_or(u64::MAX) >= policy.manifest_artifacts {
         walk.bound_exceeded = Some(format!(
-            "This snapshot's manifests exceed the {MAX_WALK_BYTES}-byte per-session validation budget. Structure is shown for the manifests validated so far and query is disabled, because a partial validation cannot support a whole-table read."
+            "Open budget exceeded for unique Paimon manifest artifacts: limit {}",
+            policy.manifest_artifacts
         ));
         return None;
     }
-    walk.validated_bytes = walk.validated_bytes.saturating_add(bytes);
+    if bytes > policy.manifest_artifact_bytes {
+        walk.bound_exceeded = Some(format!(
+            "Open budget exceeded for one Paimon manifest artifact: `{name}` has {bytes} bytes, limit {}",
+            policy.manifest_artifact_bytes
+        ));
+        return None;
+    }
+    let attempted = walk.validated_bytes.saturating_add(bytes);
+    if attempted > policy.all_manifest_artifact_bytes {
+        walk.bound_exceeded = Some(format!(
+            "Open budget exceeded for all Paimon manifest artifacts: attempted {attempted}, limit {}",
+            policy.all_manifest_artifact_bytes
+        ));
+        return None;
+    }
+    walk.validated_bytes = attempted;
+    walk.witnesses.insert(path.to_path_buf(), stamp);
     Some(bytes)
 }
 
@@ -1215,19 +2666,18 @@ fn path_string(path: &Path) -> String {
 }
 
 fn hex_preview(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len().min(MAX_PARTITION_HEX_BYTES) * 2 + 1);
-    for byte in bytes.iter().take(MAX_PARTITION_HEX_BYTES) {
+    hex_prefix(bytes, MAX_PARTITION_HEX_BYTES)
+}
+
+fn hex_prefix(bytes: &[u8], limit: usize) -> String {
+    let mut out = String::with_capacity(bytes.len().min(limit) * 2 + 1);
+    for byte in bytes.iter().take(limit) {
         out.push_str(&format!("{byte:02x}"));
     }
-    if bytes.len() > MAX_PARTITION_HEX_BYTES {
+    if bytes.len() > limit {
         out.push('…');
     }
     out
-}
-
-fn read_bounded_text(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    Some(truncate_chars(text, MAX_RETAINED_JSON_CHARS))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1362,6 +2812,76 @@ mod tests {
     }
 
     #[test]
+    fn distinct_active_identities_are_not_merged_by_coincident_path() {
+        let identity = |level| FileIdentity {
+            bucket: 0,
+            partition: Vec::new(),
+            level,
+            file_name: "data-a-0.parquet".to_string(),
+            extra_files: Vec::new(),
+            embedded_index: None,
+            external_path: None,
+        };
+        let path = PathBuf::from("/table/bucket-0/data-a-0.parquet");
+        let occurrence = |identity| ManifestOccurrence {
+            manifest: 0,
+            entry: 0,
+            kind: "add",
+            role: ManifestRole::Base,
+            identity: Some(identity),
+            path: Some(path.clone()),
+            file_name: "data-a-0.parquet".to_string(),
+            format: DataFileFormat::Parquet,
+            declared_bytes: 1,
+        };
+        let occurrences = vec![occurrence(identity(0)), occurrence(identity(1))];
+        let active = BTreeMap::from([(identity(0), 0), (identity(1), 1)]);
+
+        let conflicts = active_path_conflicts(&active, &occurrences);
+
+        assert_eq!(conflicts, BTreeSet::from([identity(0), identity(1)]));
+    }
+
+    #[test]
+    fn active_merge_collects_deletes_before_adds_and_deduplicates_occurrences() {
+        let identity = FileIdentity {
+            bucket: 0,
+            partition: Vec::new(),
+            level: 0,
+            file_name: "data-a-0.parquet".to_string(),
+            extra_files: Vec::new(),
+            embedded_index: None,
+            external_path: None,
+        };
+        let occurrence = |kind: &'static str, entry| ManifestOccurrence {
+            manifest: 0,
+            entry,
+            kind,
+            role: ManifestRole::Base,
+            identity: Some(identity.clone()),
+            path: Some(PathBuf::from("/table/bucket-0/data-a-0.parquet")),
+            file_name: "data-a-0.parquet".to_string(),
+            format: DataFileFormat::Parquet,
+            declared_bytes: 1,
+        };
+
+        for occurrences in [
+            vec![occurrence("add", 0), occurrence("delete", 1)],
+            vec![occurrence("delete", 0), occurrence("add", 1)],
+        ] {
+            let (active, conflict) = merged_active_occurrences(&occurrences);
+            assert!(active.is_empty());
+            assert!(conflict.is_none());
+        }
+
+        let occurrences = vec![occurrence("add", 0), occurrence("add", 1)];
+        let (active, conflict) = merged_active_occurrences(&occurrences);
+        assert_eq!(active.len(), 1);
+        assert_eq!(active.get(&identity), Some(&0));
+        assert!(conflict.is_none());
+    }
+
+    #[test]
     fn rejections_are_bounded_and_report_truncation() {
         let mut walk = ValidatedWalk::default();
         for ordinal in 0..(MAX_REJECTIONS + 5) {
@@ -1428,7 +2948,7 @@ mod tests {
         })
         .await;
         let mut walk = ValidatedWalk::of(Path::new("/tmp/table"), false);
-        let rendered = walk_entry(&mut walk, 0, &entry, "manifest-abc-0");
+        let rendered = walk_entry(&mut walk, 0, &entry, "manifest-abc-0", ManifestRole::Base);
 
         assert_eq!(walk.status(), ContainmentStatus::Rejected);
         let rejection = walk
@@ -1445,23 +2965,79 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_plain_entry_mints_a_reference_under_its_own_bucket() {
+    async fn a_plain_entry_waits_for_active_set_finalization_before_minting() {
         let entry = fixture_entry(|file| {
             file.file_name = "data-abc-0.parquet".to_string();
         })
         .await;
         let mut walk = ValidatedWalk::of(Path::new("/tmp/table"), false);
-        let rendered = walk_entry(&mut walk, 0, &entry, "manifest-abc-0");
+        let rendered = walk_entry(&mut walk, 0, &entry, "manifest-abc-0", ManifestRole::Base);
 
         assert_eq!(walk.status(), ContainmentStatus::Clean);
-        let DrillIn::Available { file_reference } = &rendered.drill_in else {
-            panic!("a plain Parquet entry should offer drill-in");
-        };
+        assert!(matches!(rendered.drill_in, DrillIn::NotImplemented { .. }));
+        assert!(walk.data_files.is_empty());
         assert_eq!(
-            walk.data_files[file_reference].path,
-            Path::new("/tmp/table/bucket-0/data-abc-0.parquet"),
+            walk.occurrences[0].path.as_deref(),
+            Some(Path::new("/tmp/table/bucket-0/data-abc-0.parquet")),
             "the bucket directory comes from the entry's bucket number, never from a name in the file"
         );
+    }
+
+    #[tokio::test]
+    async fn a_drifted_manifest_artifact_discards_only_derived_closure_evidence() {
+        let entry = fixture_entry(|file| {
+            file.file_name = "data-abc-0.parquet".to_string();
+        })
+        .await;
+        let artifact = std::env::temp_dir().join(format!(
+            "prisena-paimon-artifact-drift-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        std::fs::write(&artifact, b"a").expect("artifact should be writable");
+
+        let mut walk = ValidatedWalk::of(Path::new("/tmp/table"), false);
+        let mut rendered = walk_entry(&mut walk, 0, &entry, "manifest-a", ManifestRole::Base);
+        rendered.retained_value_reference = "rv-0".to_string();
+        rendered.drill_in = DrillIn::Available {
+            file_reference: "df-0".to_string(),
+        };
+        let mut summary = unavailable_manifest(
+            "mf-0".to_string(),
+            "manifest-a",
+            ManifestRole::Base,
+            1,
+            String::new(),
+        );
+        summary.entries = EntryAvailability::Decoded;
+        summary.entry_count = 1;
+        let manifest = walk.push_manifest(summary, vec![rendered], vec![entry]);
+        walk.link_artifact_to_manifest(&artifact, manifest);
+        retain_path_witness(&mut walk.witnesses, &artifact)
+            .expect("artifact witness should be retained");
+        walk.retained_values.insert(
+            "rv-0".to_string(),
+            RetainedValue {
+                kind: "manifestEntryJson",
+                bytes: Arc::from(&b"{}"[..]),
+            },
+        );
+        std::fs::write(&artifact, b"changed").expect("artifact should drift");
+
+        downgrade_drifted_artifacts(&mut walk, &BTreeMap::new());
+
+        assert!(matches!(
+            walk.manifests[0].summary.entries,
+            EntryAvailability::Unavailable { .. }
+        ));
+        assert!(walk.manifests[0].entries.is_empty());
+        assert!(walk.occurrences.is_empty());
+        assert!(walk.retained_values.is_empty());
+        assert!(walk.artifact_capture_failure.is_some());
+        assert!(walk.query_block().is_some());
+        let _ = std::fs::remove_file(artifact);
     }
 
     #[tokio::test]
@@ -1471,7 +3047,7 @@ mod tests {
         })
         .await;
         let mut walk = ValidatedWalk::of(Path::new("/tmp/table"), true);
-        let rendered = walk_entry(&mut walk, 0, &entry, "manifest-abc-0");
+        let rendered = walk_entry(&mut walk, 0, &entry, "manifest-abc-0", ManifestRole::Base);
 
         // The name is fine; the layout is what this slice cannot resolve. The
         // table still opens and queries, so this is a capability gap on one
@@ -1491,7 +3067,7 @@ mod tests {
         })
         .await;
         let mut walk = ValidatedWalk::of(Path::new("/tmp/table"), false);
-        walk_entry(&mut walk, 0, &entry, "manifest-abc-0");
+        walk_entry(&mut walk, 0, &entry, "manifest-abc-0", ManifestRole::Base);
 
         assert_eq!(walk.status(), ContainmentStatus::Rejected);
         assert!(walk.data_files.is_empty());
@@ -1505,7 +3081,7 @@ mod tests {
     }
 
     #[test]
-    fn an_exceeded_bound_disables_query_without_a_rejection() {
+    fn a_recorded_bound_breach_is_distinct_from_a_containment_rejection() {
         let walk = ValidatedWalk {
             bound_exceeded: Some("too large".to_string()),
             ..ValidatedWalk::default()

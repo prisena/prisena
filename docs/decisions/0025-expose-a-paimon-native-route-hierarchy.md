@@ -7,6 +7,8 @@
   Inspection Target), ADR-0023 (open-time containment), ADR-0024 (structure
   evidence from the validated walk)
 - **Supersedes:** nothing
+- **Amended by:** ADR-0051's complete native retention and bounded Retained
+  Value Reference projection for large `DataFileMeta` and root JSON values
 - **Scope:** Which routes a Paimon File Tab exposes, what evidence each carries,
   and how inline preview is defined there. The contracts that carry this and the
   query semantics are decided separately.

@@ -36,8 +36,9 @@ the exact geometry and acceptance gate.
 | Platform | macOS development build |
 | Sources | User-authorized local-directory Workspace Roots discover `.parquet` / `.pq` candidates and Paimon table-directory candidates; every opened target is still an independent revision-bound Inspection Session. A Paimon table may be opened through the explicit picker or by activating its Explorer candidate |
 | Workspace | ADR-0045 uses six fixed Tool projections—Explorer, one shared active-Tab Outline, File-only Evidence and Preview, contextual Physical entries after Introspect, and Run-only Run Result. ADR-0046 lets the Bottom Panel use the current viewport and maximize across every normal Alignment without persisting layout |
-| Parquet inspection | Footer overview, nested schema, paged Row Groups, Column Chunks, and physical Pages, plus bounded logical Preview, explicit-click-only inline Page Detail, and the direct `Page > Stored payload` byte-inspection depth |
-| Paimon inspection | A local table directory opens as one revision-bound Target bound to its latest `main`-branch snapshot; Overview, Snapshot, Schema, Manifests, Manifest, and Data-file routes, with a Parquet-backed data file nesting the existing Row Group/Column Chunk/Page routes |
+| Open lifecycle | One non-queued foreground Open Attempt captures, finally validates, admits, and atomically publishes a complete Structure Snapshot plus Retained Account; progress/cancellation are bounded, and a versioned replaceable policy supplies future-settings defaults |
+| Parquet inspection | Open retains Footer, nested Schema, every Row Group and Column Chunk, and the complete admitted physical Page inventory; those paged structure routes perform no later source I/O. Bounded logical Preview, explicit-click-only Page Detail, and the direct `Page > Stored payload` depth remain live reads |
+| Paimon inspection | A local table directory selects one latest `main` Snapshot then its exact Schema, retains the complete Manifest/native-entry graph and active-file merge, and captures every unique active Parquet child's structure before publication. Overview through nested Page routes then perform no source reread |
 | DataFusion | Read-only SQL against the fixed table name `data`, backed by a Parquet file or an already-pinned Paimon table snapshot |
 | Plans | Native phases with searchable, foldable, virtualized Map views, bounded Captured Projection path navigation, and a bounded overview rail; qualified captured native-metric Profile sequences; Raw views; and a same-Run Evidence Overview → Twin Canvas Phase Pair |
 | Results | Fully drained execution with authoritative totals and up to 500 retained rows; the Run Result Tool View projects only the active Run Tab's immutable snapshot, while File Tabs never fall back to Latest Run output |
@@ -438,8 +439,10 @@ bun run tauri dev
    pinned snapshot's manifests name a file outside the table directory, the
    table still opens and Structure lists the rejected path verbatim, but query
    is disabled for the whole table. Unlike a Parquet Session, a concurrent
-   writer committing new Paimon snapshots does not invalidate an already-open
-   Paimon Session; only the bound snapshot being removed does.
+   writer committing a newer Paimon snapshot does not invalidate the already
+   selected Snapshot. Expiration or later drift of the bound roots, Manifest
+   closure, active data/sidecar/schema inputs, or index/deletion-vector inputs
+   blocks only the affected live-read scope; retained structure stays visible.
 5. Open another file to add a File Tab, move an existing File or Run Tab to a second Pane without
    rereading it, or use **Open Latest Revision to Right** to create a new Session
    with a copied draft and valid route but no copied Run. Side-by-side Panes are
@@ -449,7 +452,8 @@ bun run tauri dev
    top-level field reported by the Parquet schema in metadata order; a fresh
    Paimon Session's draft starts empty instead. Every Paimon table kind in this
    slice — append-only, primary-key, deletion-vector, and schema-evolution — is
-   queryable without a staged gate. Each successful execution adds a Run Tab;
+   queryable when Open captured its complete coherent provider-readable closure.
+   Each successful execution adds a Run Tab;
    Summary, Plans, Results, and Arrow remain destinations inside it. The typed
    Results destination is a compatibility bridge to the movable Run Result Tool
    View and never renders a duplicate table. An active File Tab exposes Evidence
@@ -527,9 +531,11 @@ Tab or Session.
 Queries are fully drained so `totalRows`, `totalBatches`, and terminal metrics
 describe the completed output stream. Only one query runs at a time. If a
 Session's path changes, its File and Run Tabs remain visible with their
-cached revision-scoped evidence. Any later native metadata I/O or query still
-validates the path stamp and may fail; **Open Latest Revision** creates a new File Tab
-instead of relabeling or clearing the old one.
+complete revision-scoped structural evidence: Row Groups, Column Chunks, Pages,
+and Paimon structure continue to page from the Open-time arena without source
+I/O. Preview, Page Detail, Query, **Open Latest Revision**, and opening a child
+as a separate target remain live reads and may fail after source drift; refresh
+creates a new File Tab instead of relabeling or clearing the old one.
 
 ## Demo Parquet file
 
@@ -671,8 +677,11 @@ exists.
 - Native file selection and the complete Tauri GUI workflow are manually rather
   than automatically verified. The current prototype is accepted, but future
   cross-stack changes must rerun that smoke gate.
-- The native Session registry has no explicit open-Session or aggregate retained
-  footer-memory limit yet.
+- Open capture has versioned per-attempt and process Session/retained-byte
+  admission plus cooperative cancellation. Its Retained Account is policy
+  accounting rather than allocator-exact RSS, a blocking dependency call may
+  delay cancellation drain, and the future settings panel/persistence is not
+  implemented. Query still has separate cancellation and resource-control debt.
 - Workspace Roots are process-local discovery scopes with bounded, on-demand
   directory listings. They have no watcher, persistence, or dataset semantics.
 - Workspace containment checks are path-based and do not eliminate a
@@ -765,6 +774,10 @@ exists.
   modification time; it is not a content hash. A Paimon Session's Target
   Revision instead composes table directory, branch, snapshot ID, and schema
   ID — a composite identity, never a hash either.
+- Open admission uses a validated versioned policy frozen per attempt, with
+  default per-Session and process retained-byte/count bounds. The native policy
+  can be replaced for future Opens, but no settings panel or persistence exists
+  yet. Cancellation cannot preempt a blocking dependency call already running.
 - Tauri bundling is disabled and the development configuration has no CSP.
 
 These limitations are intentional prototype boundaries, not supported behavior
@@ -783,6 +796,7 @@ waiting behind hidden flags.
 |   `-- theme/                   system/light/dark mode state
 |-- crates/                      frontend-independent Rust kernel
 |   |-- prisena-model/           shared types and pure helpers
+|   |-- prisena-capture/         Open budgets, progress, cancellation, drain, and retained accounting
 |   |-- prisena-parquet/         Parquet evidence, Pages, and inline-data inspection
 |   |-- prisena-paimon/          validated Paimon walk and table evidence
 |   |-- prisena-query/           DataFusion execution and Plan evidence capture

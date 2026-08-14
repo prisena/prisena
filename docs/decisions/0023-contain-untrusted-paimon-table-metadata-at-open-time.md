@@ -6,6 +6,10 @@
   its own subtree), ADR-0022 (adoption of the Paimon crates is conditional on
   this gate)
 - **Supersedes:** nothing
+- **Amended by:** ADR-0050's staged capture, final Revision Witness validation,
+  and atomic Session publication rules; ADR-0052's encoded, decoded, retained,
+  source-read, high-water, and deadline admission budgets, which still do not
+  claim to intercept the adopted decoder's hidden transient allocations
 - **Scope:** Where containment runs, what it validates, what a violation does,
   and which residual risks are accepted. The route hierarchy, session lifecycle,
   and query registration consume this gate and are decided separately.

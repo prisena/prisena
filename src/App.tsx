@@ -65,6 +65,7 @@ const initialData: InspectorData = {
   columnChunks: browser
     ? {
         0: {
+          status: "available" as const,
           offset: 0,
           limit: COLUMN_CHUNK_PAGE_SIZE,
           total: initialMockChunks.length,
@@ -75,6 +76,7 @@ const initialData: InspectorData = {
   pages: browser
     ? {
         [parquetPageCollectionKey(0, 0)]: {
+          status: "available" as const,
           rowGroup: 0,
           column: 0,
           offset: 0,

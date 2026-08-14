@@ -1,5 +1,5 @@
 import { useCallback, useRef, type RefObject } from "react";
-import { inspectorApi } from "../api";
+import { createOpenRequestId, inspectorApi } from "../api";
 import { errorMessage } from "../shared/errors";
 import type {
   FileOverview,
@@ -135,11 +135,13 @@ export function useWorkspaceSources({
     );
     const requestedMode = options.openToSide ? "fresh" : options.mode;
     if (!dispatch({ type: "workspace/open-started" })) return;
+    const openRequestId = createOpenRequestId();
     try {
       let activation = await inspectorApi.activateWorkspaceEntry(
         rootId,
         entryId,
         requestedMode,
+        openRequestId,
       );
       if (activation.kind === "existing") {
         if (requestedMode === "fresh") {
@@ -166,6 +168,7 @@ export function useWorkspaceSources({
           rootId,
           entryId,
           "fresh",
+          openRequestId,
         );
       }
       if (activation.kind !== "opened") {
@@ -200,8 +203,9 @@ export function useWorkspaceSources({
       workspaceRef.current.activePaneId,
     );
     if (!dispatch({ type: "workspace/open-started" })) return;
+    const openRequestId = createOpenRequestId();
     try {
-      const picked = await inspectorApi.pickParquet();
+      const picked = await inspectorApi.pickParquet(openRequestId);
       if (picked.canceled || !picked.file) {
         dispatch({ type: "workspace/open-cancelled" });
         return;
@@ -228,8 +232,9 @@ export function useWorkspaceSources({
       workspaceRef.current.activePaneId,
     );
     if (!dispatch({ type: "workspace/open-started" })) return;
+    const openRequestId = createOpenRequestId();
     try {
-      const picked = await inspectorApi.pickPaimonTable();
+      const picked = await inspectorApi.pickPaimonTable(openRequestId);
       if (picked.canceled || !picked.file) {
         dispatch({ type: "workspace/open-cancelled" });
         return;
@@ -263,10 +268,12 @@ export function useWorkspaceSources({
       workspaceRef.current.activePaneId,
     );
     if (!dispatch({ type: "workspace/open-started" })) return;
+    const openRequestId = createOpenRequestId();
     try {
       const overview = await inspectorApi.openPaimonDataFileAsTarget(
         sessionId,
         fileReference,
+        openRequestId,
       );
       const route: InspectionRoute = {
         root: "file",
@@ -305,8 +312,12 @@ export function useWorkspaceSources({
       ? { kind: "other-column" as const, originPaneId }
       : { kind: "pane" as const, paneId: originPaneId };
     if (!dispatch({ type: "workspace/open-started" })) return;
+    const openRequestId = createOpenRequestId();
     try {
-      const overview = await inspectorApi.openLatestRevision(sourceSessionId);
+      const overview = await inspectorApi.openLatestRevision(
+        sourceSessionId,
+        openRequestId,
+      );
       const route = routeForLatestRevision(sourceTab.route, overview);
       dispatch({
         type: "session/opened",

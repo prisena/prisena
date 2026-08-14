@@ -69,8 +69,40 @@ The stable Pane-local work item for one successful Execution Run. It retains tha
 _Avoid_: Latest Run pointer, Query editor Tab, route Tab
 
 **Inspection Session**:
-One independently opened Inspection Target bound once to one Target Revision. It owns cached inspection evidence, one SQL draft, and the Latest successful Run pointer but no durable presentation Route. Its File Tab and any retained Run Tabs may reference it until the final Tab closes.
+One independently opened Inspection Target bound once to one Target Revision. It owns retained inspection evidence, one SQL draft, and the Latest successful Run pointer but no durable presentation Route. Its File Tab and any retained Run Tabs may reference it until the final Tab closes.
 _Avoid_: Inspection Document, Execution Run, shared source session
+
+**Open-time Structure Snapshot**:
+The complete, revision-bound structural outcome captured while an Inspection Session opens. Every reachable node in the supported Structure Views has retained evidence or an explicit Structure Availability such as `unavailable` or `notImplemented`; none remains unloaded for a later source read. Later bounded structure navigation and paging project this retained outcome without rereading the source. It is not a byte snapshot and excludes later payload or row evidence such as Preview, Page Detail and its Stored payload or decoded positions, and Execution Runs.
+_Avoid_: WebView preload, complete file copy, data cache, query snapshot
+
+**Open Attempt**:
+One foreground effort to capture and admit an Open-time Structure Snapshot for a new Inspection Session. It owns progress and cancellation until it publishes that Session or ends without one, and is neither a queued job nor a partial Session.
+_Avoid_: Open Session, background job, open queue item
+
+**Open Budget Policy**:
+The versioned capacity policy frozen by one Open Attempt and used to decide whether its complete Open-time Structure Snapshot may be captured and admitted. Its adjustable limits are distinct from fixed parser-safety and bounded-projection protocol rules.
+_Avoid_: hard-coded format limit, Retained Account, RSS limit, parser safety rule
+
+**Session Publication Point**:
+The one boundary at which a complete, coherent, and admitted Open-time Structure Snapshot becomes an Inspection Session. Before it an Open Attempt owns no Session and cannot publish partial evidence; after it source drift may change Live Read Availability but never the retained structure snapshot.
+_Avoid_: partial registration, first visible metadata page, UI completion
+
+**Retained Account**:
+The audited representation-accounted resource ownership carried by one published Inspection Session until its final close. It measures the retained native snapshot contract rather than allocator overhead, operating-system cache, WebView memory, or process RSS.
+_Avoid_: RSS, heap profile, Open Budget Policy, query memory
+
+**Structure Availability**:
+The terminal open-time disposition of one structural subject or optional evidence item. `available` means its evidence was captured; `unavailable` means supported capture was attempted but failed; `notImplemented` marks a deliberate product cut; `rejected` marks a containment or authorization failure; `inactive` marks a Paimon occurrence netted out by table semantics; `conflict` marks contradictory identity or artifact claims; and `notRetained` records optional evidence deliberately omitted with a reason. A successful Inspection Session contains no unloaded or retry-pending structural subject; a failure that prevents a coherent or admitted snapshot rejects the Session instead.
+_Avoid_: Loading state, Live Source Read availability, retry queue
+
+**Live Source Read**:
+A post-open operation that must access an Inspection Target's current source bytes rather than only project retained evidence. Preview, acquiring Page Detail and its Stored payload sample, Execution Runs, and opening a nested file as a separate Inspection Target are Live Source Reads; rendering already committed evidence, structure navigation, and metadata paging are not. A Live Source Read may become unavailable when the bound source bytes change or disappear without invalidating the retained structure snapshot.
+_Avoid_: metadata paging, structure navigation, byte snapshot
+
+**Live Read Availability**:
+The monotonic, scope-specific eligibility of an Inspection Session, File Reference, or table Query for new Live Source Reads. Confirmed source drift can make it unavailable without changing Structure Availability or erasing already committed evidence; a transient operation failure alone does not.
+_Avoid_: Structure Availability, loading state, retry status
 
 **Query Context**:
 An accepted-next query-analysis scope that would own a SQL draft, explicit Table Bindings, and at most one Current Run across several Target Revisions. The implemented single-file Query remains Session-scoped and creates immutable Run Tabs after success.
@@ -88,9 +120,37 @@ _Avoid_: File, source
 An Inspection Target whose resolved subject is a self-describing table directory, one whose own metadata defines its member files, partitioning, schema history, and committed revisions. The table is the subject; a file reached beneath it is not thereby the same Target as that file opened on its own.
 _Avoid_: Directory-backed dataset, Workspace Root, folder
 
+**Paimon Manifest Artifact**:
+One decoded manifest file belonging to a pinned Paimon snapshot, distinct from each manifest-list occurrence that references it. Repeated occurrences preserve their own role and provenance while referring to the same artifact evidence.
+_Avoid_: Manifest occurrence, manifest entry, data file
+
+**Manifest Occurrence Reference**:
+One opaque, process-local, Session- and Revision-scoped reference to one manifest-list occurrence. Repeated occurrences keep distinct references even when they share one Paimon Manifest Artifact.
+_Avoid_: Manifest file name, Manifest Artifact identity, File Reference
+
+**Paimon Manifest Entry Occurrence**:
+One position in one Paimon Manifest Artifact recording an ADD or DELETE claim about a Paimon Data File Identity. Occurrences remain evidence when they duplicate or net out and do not themselves become active files or File References.
+_Avoid_: Active data file, File Reference, physical file
+
+**Paimon Data File Identity**:
+The format-native identity used within one pinned Paimon snapshot to determine which ADD and DELETE occurrences refer to the same data file: partition, bucket, level, file name, extra files, embedded index, and external path. It is distinct from a filesystem path, a Manifest Entry occurrence, and a File Reference.
+_Avoid_: File name, canonical path, File Reference
+
+**File Reference**:
+One opaque, process-local, Session- and Revision-scoped reference for one unique active Paimon Data File Identity. Every active ADD occurrence for that identity shares the reference; DELETE, inactive, rejected, and deliberately non-drillable occurrences have none. It addresses the file subject and its captured Structure Availability within the table Inspection Session, including a terminal `unavailable` outcome when supported Parquet capture fails; it does not promise readable source bytes. It is neither a filesystem path nor a Manifest Entry occurrence.
+_Avoid_: File path, Manifest Entry reference, Retained Value Reference, standalone Target identity
+
+**Retained Value Reference**:
+One opaque, process-local, Session- and Revision-scoped reference to a complete text or binary value already owned by an Open-time Structure Snapshot. It permits bounded projection of that value without a Live Source Read and is neither a File Reference nor a source-file offset or byte range.
+_Avoid_: File Reference, source offset, lazy source value, payload cache key
+
 **Target Revision**:
 The scheme-qualified identity of the exact target state that was observed, with its scope and guarantees kept explicit.
 _Avoid_: Content digest, source version
+
+**Revision Witness**:
+A format-native observation used to test whether source required by evidence still belongs to one Target Revision. It supports validated attribution but is neither a content digest, byte snapshot, lock, nor promise that every mutation is detectable.
+_Avoid_: content identity, immutable bytes, filesystem snapshot
 
 **File-or-Query Route**:
 One File Tab's current presentation path through either its Session's format-native File structure or its SQL Query editor. The Route changes inside the File Tab and is not evidence identity or browser history.

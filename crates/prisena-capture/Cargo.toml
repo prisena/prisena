@@ -1,0 +1,14 @@
+[package]
+name = "prisena-capture"
+version = "0.1.0"
+description = "Bounded, cancellable open-time capture lifecycle for Prisena structure snapshots"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.91"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }

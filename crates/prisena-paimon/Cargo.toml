@@ -11,6 +11,7 @@ prisena-model = { path = "../prisena-model" }
 # A Paimon data file is a Parquet file, so opening one reuses the Parquet
 # footer loader rather than duplicating it.
 prisena-parquet = { path = "../prisena-parquet" }
+base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 datafusion = { workspace = true }
 # ADR-0022 adopts these under a bounded dependency policy. Default features are

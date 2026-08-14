@@ -8,6 +8,9 @@
   and accepted Comparison Studio composition
 - **Preserves:** ADR-0007's Plan evidence model and ADR-0008's same-Run Plan
   Phase Pair boundary
+- **Amended by:** ADR-0050's Session Publication Point, retained structure, and
+  scope-specific Live Read Availability contract; ADR-0052's versioned Open
+  Budget Policy, Retained Account, and process Session admission
 - **Implementation status:** Implemented; automated and Browser Mock gates pass.
   Native GUI file selection and the full workflow still require manual sign-off
 

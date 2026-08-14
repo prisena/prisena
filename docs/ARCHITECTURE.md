@@ -62,7 +62,19 @@
   calls, production frontend build, and focused 1280×720 Browser Mock
   interaction pass; the complete required-size matrix and native acceptance
   remain pending.
-- **Last updated:** 2026-08-12
+  ADR-0050 through ADR-0052's product-critical structural and admission slice
+  is implemented in the working tree: every
+  successful Open publishes a complete admitted Structure Snapshot, Parquet
+  and Paimon structure paging performs zero later source I/O, one foreground
+  Open Attempt owns progress/cancellation/drain, and a versioned policy admits
+  the Session plus Retained Account atomically. The current gate passes 473
+  frontend tests across 49 files with 2,812 `expect()` calls, 95 locked Rust
+  workspace tests (including five Tauri IPC tests), the production build,
+  rustfmt, and workspace all-target Clippy with warnings denied. Their ADR
+  status sections retain the larger representation, cancellation, parallelism,
+  settings, and diagnostic acceptance work; native WKWebView
+  source-mutation/Open-lifecycle acceptance also remains pending.
+- **Last updated:** 2026-08-14
 
 This document defines the current runtime architecture and labels deferred
 interfaces separately. The
@@ -602,7 +614,9 @@ general window mutation commands.
 
 The frontend-independent kernel is split by concern so a second frontend, or a
 CLI, can take only what it needs. `prisena-model` holds the types and pure
-helpers everything shares. `prisena-parquet`, `prisena-paimon`, and
+helpers everything shares; `prisena-capture` owns bounded Open lifecycle,
+progress, cancellation/drain, reservations, and retained-resource audit.
+`prisena-parquet`, `prisena-paimon`, and
 `prisena-query` own Parquet evidence, the validated Paimon walk, and DataFusion
 execution; they never call each other — `prisena-core` composes them — except
 that a Paimon data file is a Parquet file, so `prisena-paimon` reuses the
@@ -610,7 +624,7 @@ Parquet footer loader. `prisena-core` is the composition: the `Workbench`
 Session kernel, Workspace discovery, and `FileOverview` as the union across
 formats. It selectively re-exports shell-facing evidence types, so a shell can
 depend on the kernel alone. No crate in this set depends on Tauri. `src-tauri` is one
-consumer of that kernel — it owns the eighteen registered commands, the native
+consumer of that kernel — it owns the twenty-one registered commands, the native
 pickers that obtain the user's authorization for a path, and the application
 lifecycle, and holds no inspection behaviour of its own. Choosing a path is the
 shell's job because only the shell can obtain that authorization; validating it
@@ -633,9 +647,10 @@ to the implementation.
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest successful Run, async request guards, and native lifetime until its final File/Run Tab closes; own no durable presentation Route |
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |
 | Native Workspace Root registry | Four discovery commands backed by `crates/prisena-core/src/workspace_root.rs` | Own the one authorized local-directory Root, opaque references, generation-scoped lazy listings, and bounded discovery caches; activating a table candidate also opens and pins it as a Paimon Session (ADR-0021's amendment), so this module is a second entry point into Session creation, not only discovery |
-| Native Session registry | The `Workbench` kernel in `crates/prisena-core/src/lib.rs` | Create, look up, dispatch revision validation and operations by target kind, and close revision-bound Parquet or Paimon Inspection Sessions |
-| Native Parquet inspection | The `prisena-parquet` module interface, reached after `prisena-core` resolves a Session and optional File Reference | Own the Parquet subject and stamp validation, footer Overview and Schema, bounded Row Group and Column Chunk evidence, physical Page inventory, revision-scoped inline-data paging, lazy bounded Page Detail, and explicit unavailable evidence |
-| Native Paimon table inspection | The `prisena-paimon` module interface, reached after `prisena-core` resolves a Paimon Session or opens an authorized table directory | Probe a directory, read its latest schema and snapshot, perform the one validated walk that both enforces open-time containment and produces structure evidence, pin the bound snapshot, and mint the opaque File Reference that is the only way to name a data file for Parquet drill-in. `activate_workspace_entry` (Native Workspace Root registry, above) runs this same open on a discovered table directory, so `pick_paimon_table` is not the only caller |
+| Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze one versioned policy, bound reservations/source readers/blocking work, expose constant-size progress, make cancellation wait for drain, and seal an independently remeasured Retained Account without learning format routes |
+| Native Session registry | The `Workbench` kernel in `crates/prisena-core/src/lib.rs` | Own the one non-queued foreground Open Attempt, process admission, atomic cancellation/publication claim, Session registry/account insertion, lookup, target-kind dispatch, and final close |
+| Native Parquet inspection | The `prisena-parquet` module interface, reached after `prisena-core` resolves a Session and optional File Reference | Capture one immutable footer/Schema/Row Group/Column Chunk/physical-Page arena at Open, project every structure page without source I/O, and keep Preview/Page Detail/query as separately validated live source reads |
+| Native Paimon table inspection | The `prisena-paimon` module interface, reached after `prisena-core` resolves a Paimon Session or opens an authorized table directory | Select one exact Snapshot then its exact referenced Schema, retain the closed Manifest graph and complete native entries, resolve the active ADD set, capture each unique active Parquet child at Open, and mint identity-scoped File References. Structure projection performs no later source read; Query remains live and validated. `activate_workspace_entry` runs this same open on a discovered table directory |
 | Native Execution Run | `execute_datafusion_run` behind `run_query` | Own logical and physical planning, the exact executed plan instance, complete drain, result capture, native Plan Artifacts, and derived Plan Projections |
 | Presentation | Scoped Workbench projections plus typed leaf props under `src/components/` | Render tables, evidence, details, and query controls without inventing or rewriting native evidence |
 | Contextual Tool projection | `projectActiveTabTools` in `src/components/workbench/activeTabTools.ts` | Admit Evidence plus Preview for File, conditionally admit matching Physical entries after explicit Introspect, admit Run Result only for Run, and admit no contextual View for no active Tab; mere Page selection changes no Tool availability. Own no layout or evidence |
@@ -654,15 +669,22 @@ to the implementation.
 `crates/prisena-paimon/src/lib.rs` opens a Paimon table directory as a second
 Inspection Target kind behind the same Session seam, rather than through a new
 per-command structure interface. `open_paimon_table` probes for a
-`schema/schema-N` file, reads the latest schema and the latest `main`-branch
-snapshot pointer, and then performs one validated walk of that snapshot's
-closed manifest set before pinning the table with `copy_with_time_travel`. A
-caller needs to know only that this single walk both enforces open-time
+`schema/schema-N` file, selects one observed latest `main`-branch Snapshot,
+reads that exact `snapshot/snapshot-N` file and its exact referenced
+`schema/schema-N`, and compares both decoded objects with the table pinned by
+`copy_with_time_travel`. Only a no-Snapshot table resolves latest Schema as its
+root. It then performs one retained structural walk of the selected Snapshot's
+closed manifest set and captures every active Parquet child before publication.
+Each artifact is decoded once for that arena. The exact pinned provider then
+performs a separate Open-time plan traversal to enumerate primary data,
+sidecar, active-file Schema, deletion-vector, and index paths that later SQL may
+read. A caller needs to know that the structural walk both enforces open-time
 containment — an allowlist over every manifest-list, manifest, and
 data/changelog/deletion-vector/index file name the snapshot can cause to be
 read — and produces the structure evidence the Snapshot/Schema/Manifests/
 Manifest/Data-file routes render, so evidence can never exist for a path the
-walk did not validate. The opaque File Reference that lets a Paimon data file
+walk did not validate. The provider traversal contributes witnesses only, not
+later-fillable structure. The opaque File Reference that lets a Paimon data file
 drill into the existing Parquet Row Group/Column Chunk/Page routes is minted
 only by that walk; no other code path can produce one, so containment on
 drill-in holds by construction rather than by a rule callers must remember.
@@ -901,34 +923,37 @@ and is being replaced rather than extended as a second state model.
 
 ### Current File/Run Tab Session Workspace
 
-The Rust `AppState` uses:
+The Rust `Workbench` uses:
 
 - an in-memory map from opaque process-local Session ID to `InspectionSession`,
   a target-kind-discriminated enum whose two variants hold a `ParquetSession`
   or an `Arc<PaimonSession>`;
+- a matching Retained Account map plus a process admission gate, so a Session
+  and its independently remeasured account publish or disappear together;
+- one non-queued foreground Open Attempt with constant-size progress,
+  cancellation/drain state, and a frozen versioned Open Budget;
 - a bounded `WorkspaceRootRegistry` containing canonical authorized local
   directories, generation-scoped entry/listing caches, and opaque cursors;
 - one `Mutex<()>` that serializes query execution across Sessions;
 - atomic Session and Run sequences used to create process-local identifiers.
 
 A `ParquetSession` contains one canonical path, its opening file stamp, the full
-parsed `ParquetMetaData`, and a precomputed overview. The footer remains in
-native memory until the Session closes. When the footer declares no more than
-16 MiB of Offset Index data for that Session, native loading may also retain its
-locations to support evidence-qualified Page row ranges. Row Group, Column
-Chunk, physical Page, and inline-data paging bound individual IPC collections;
-they do not perform a partial footer read.
+parsed `ParquetMetaData`, precomputed overview, normalized Row Groups and Column
+Chunks, retained eligible Offset Index locations, and the complete admitted
+physical Page inventory. The immutable structure arena remains native until the
+Session closes. Row Group, Column Chunk, and Page paging only slice that arena;
+Preview and Page Detail remain separately validated Live Source Reads.
 
 A `PaimonSession` additionally retains the pinned `Table` handle returned by
-`copy_with_time_travel`, the validated walk's complete result (every manifest
-summary and its rendered entries, up to the entry and byte bounds in Capacity
-and performance limits below), the snapshot and schema files' own retained
-JSON text, and the containment outcome — so every later structure call re-serves
-that one walk's evidence instead of repeating it. A one-slot cache remembers the
-most recently resolved data file's Parquet footer so repeated drill-in into the
-same file does not reopen it. Neither Session kind deduplicates equal paths,
-table directories, or Revisions, because every native open creates an
-independent Inspection Session.
+`copy_with_time_travel`, the selected Snapshot and exact referenced Schema
+objects plus their complete JSON, the closed Manifest graph, complete retained
+native entry values, active-file merge decisions, and every unique active
+Parquet child's immutable structure arena. Repeated Manifest artifact
+declarations share one decode; repeated occurrences of one active Data File
+Identity share one File Reference and child arena. Conflicting identities that
+resolve to one path remain explicit conflict evidence and disable Query. Equal
+paths, table directories, or Revisions across separate Opens still create
+independent Inspection Sessions.
 
 The React Workspace owns separate discriminated Tab and Session collections
 plus a recursive Split Tree. A File Tab references one Session and owns one
@@ -1282,9 +1307,9 @@ successful Latest Run.
 ## Native command interface
 
 All successful response structs serialize field names as camelCase. Commands
-return a string error on failure. The registered surface contains eighteen
-commands: four for Workspace discovery and activation plus fourteen for
-Session-scoped inspection and execution. `open_latest_revision` and
+return a string error on failure. The registered surface contains twenty-one
+commands: the prior eighteen plus bounded Open-attempt progress, Open-attempt
+cancellation, and Paimon Retained Value projection. `open_latest_revision` and
 `run_query` dispatch on the existing Session's target kind rather than
 assuming Parquet; `close_inspection_session` needs no dispatch, since closing
 is the same map removal regardless of kind and releasing a Paimon Session's
@@ -1298,21 +1323,24 @@ minted by a Paimon Session's validated walk, and any other value is rejected.
 | --- | --- | --- | --- |
 | `pick_local_workspace_root` | None | `{ canceled, root? }`, where Root contains `kind`, opaque `rootId`, `displayName`, and `displayPath` | Opens the native folder picker; validates and canonicalizes a regular non-symlink directory; reselecting the same canonical directory returns its existing Root; any other directory replaces it, and the superseded Root's references stop resolving |
 | `list_workspace_entries` | `rootId`, optional opaque `parentEntryId`, optional opaque `cursor`, optional `limit` | `{ rootId, parentEntryId?, generation, items, nextCursor?, truncated }` | A root-level request without Cursor starts a new generation; a directory is scanned lazily once per generation; Cursors are single-use and generation/parent scoped; limit defaults to 100 and clamps to 500 |
-| `activate_workspace_entry` | `rootId`, opaque `entryId`, `mode: focusOrOpen | fresh` | `{ kind: existing, sessionIds, sourceRevision }` or `{ kind: opened, overview }` | Revalidates the authorized Root and the entry. For a regular Parquet candidate this is a file (path and stamp); `focusOrOpen` returns exact matches when present, `fresh` always reads and creates a Session. For a Paimon table candidate this is a directory, matched on the directory alone with no stamp — two Sessions on the same directory can hold different snapshots — and activation runs the same open, probe, and validated walk `pick_paimon_table` does |
+| `activate_workspace_entry` | `rootId`, opaque `entryId`, `mode: focusOrOpen | fresh`, correlation-only `openRequestId` | `{ kind: existing, sessionIds, sourceRevision }` or `{ kind: opened, overview }` | Revalidates the authorized Root and entry; an actual Open enters the one foreground Open gate and publishes only after complete capture/final validation/admission. `focusOrOpen` may return an exact existing Session without starting an attempt |
 | `remove_workspace_root` | `rootId` | `boolean` | Removes only the Root and its discovery caches; does not close Sessions created from its entries |
-| `pick_parquet` | None | `{ canceled, overview }` | Opens native picker; success creates and retains a new Session |
-| `pick_paimon_table` | None | `{ canceled, overview }` | Opens the native folder picker; success probes for `schema/schema-N`, reads the latest schema and snapshot, performs the validated walk, pins the bound snapshot, and creates a new Session |
-| `open_latest_revision` | `sessionId` | `FileOverview` | Dispatches on the existing Session's target kind: rereads only the stored canonical Parquet path, or re-resolves the latest snapshot for the stored Paimon table directory and re-walks and re-pins it; either way creates another Session and leaves the source Session unchanged |
+| `pick_parquet` | correlation-only `openRequestId` | `{ canceled, overview }` | Picker dismissal creates no attempt; selection captures and admits a complete Parquet Structure Snapshot as a new Session |
+| `pick_paimon_table` | correlation-only `openRequestId` | `{ canceled, overview }` | Picker dismissal creates no attempt; selection captures and admits the exact Snapshot/Schema/Manifest/active-child closure as a new Session |
+| `open_latest_revision` | `sessionId`, correlation-only `openRequestId` | `FileOverview` | Dispatches on target kind and performs a fresh complete Open; it leaves the source Session unchanged |
+| `get_open_attempt` | correlation-only `openRequestId` | Constant-size `{ openRequestId, status, progress, failure? }` | Returns only the current/most-recent matching attempt; progress has phases/counters but no source paths or event history |
+| `cancel_open_attempt` | correlation-only `openRequestId` | `boolean` | Returns true only when cancellation wins before publication; the main Open stays `canceling` until all work and subjects drain |
 | `close_inspection_session` | `sessionId` | `boolean` | Removes only that native Session and reports whether it existed; for a Paimon Session this also releases the pinned table and the retained walk |
-| `get_row_groups` | `sessionId`, optional opaque `fileReference`, `offset`, `limit` | `{ offset, limit, total, items }` | Requires an existing Session and unchanged path stamp; clamps limit to 500 |
-| `get_column_chunks` | `sessionId`, optional opaque `fileReference`, `rowGroup`, `offset`, `limit` | `{ rowGroup, offset, limit, total, items }` | Requires an existing Session, Row Group, and unchanged path stamp; clamps limit to 500 |
-| `get_parquet_pages` | `sessionId`, optional opaque `fileReference`, `rowGroup`, `column`, `offset`, `limit` | `{ rowGroup, column, offset, limit, total, items, warnings }` | Requires an existing unchanged Session and valid Row Group/Column Chunk; scans at most 100,000 physical Pages, distinguishes physical and data-page ordinals, and clamps the returned page to 500 items |
+| `get_row_groups` | `sessionId`, optional opaque `fileReference`, `offset`, `limit` | `{ status: available, offset, limit, total, items }` | Purely slices retained Open-time structure; performs no stat/open/read and clamps limit to 500 |
+| `get_column_chunks` | `sessionId`, optional opaque `fileReference`, `rowGroup`, `offset`, `limit` | `{ status: available, rowGroup, offset, limit, total, items }` | Purely slices retained Open-time structure; performs no stat/open/read and clamps limit to 500 |
+| `get_parquet_pages` | `sessionId`, optional opaque `fileReference`, `rowGroup`, `column`, `offset`, `limit` | `{ status: available, rowGroup, column, offset, limit, total, items, warnings }` | Purely slices the complete physical Page inventory captured at Open; performs no Page-header rescan and clamps the returned page to 500 items |
 | `preview_parquet_data` | `sessionId`, optional opaque `fileReference`, typed `scope`, `offset`, `limit`; `schemaField` scope carries `fieldPath` of at most 4,096 characters | Tagged `rows` or `unavailable` evidence | Requires an existing unchanged Session and valid Parquet-native scope; returns independently paged rows with scope semantics and limits, or explicitly withholds values when a Page has no trustworthy logical row range |
 | `get_parquet_page_detail` | `sessionId`, optional opaque `fileReference`, `rowGroup`, `column`, `page` | Bounded `ParquetPageDetail` header, storage, payload-layout, decoded-position, and warning evidence | Requires an existing unchanged Session and valid physical Page address; returns explicit unavailable decoded detail for unsupported or over-budget content while retaining valid header/storage evidence; accepts no path, file offset, or byte range |
-| `get_paimon_manifests` | `sessionId`, `offset`, `limit` | `{ offset, limit, total, items }` | Requires an existing Paimon Session; checks only that the bound snapshot file still exists, then serves the already-walked manifest list without repeating the walk; clamps limit to 500 |
-| `get_paimon_manifest_entries` | `sessionId`, `manifest` (opaque manifest reference), `offset`, `limit` | `{ manifest, manifestFileName, offset, limit, total, items, entries }` | Requires an existing Paimon Session, a bound snapshot that still exists, and a manifest reference from this Session's own walk; serves already-walked entries; clamps limit to 500 |
+| `get_paimon_manifests` | `sessionId`, `offset`, `limit` | `{ status: available, offset, limit, total, items }` | Slices the retained selected-snapshot Manifest graph with zero source I/O, even after Snapshot expiration |
+| `get_paimon_manifest_entries` | `sessionId`, opaque `manifest`, `offset`, `limit` | `{ status: available, manifest, manifestFileName, offset, limit, total, items, entries }` | Slices complete normalized entry occurrences retained at Open; a terminal artifact disposition remains explicit |
+| `get_paimon_retained_value` | `sessionId`, opaque `retainedValueReference`, `offset`, `limit` | Bounded `{ reference, kind, offset, limit, total, bytesBase64 }` | Projects a window from complete native value bytes already retained by this Session; performs no source I/O |
 | `preview_paimon_file_rows` | `sessionId`, required opaque `fileReference`, `offset`, `limit` | Tagged `rows` or `unavailable` evidence, `rows` labelled `physicalFileRows` | Requires an existing unchanged Session and a `fileReference` minted by this Session's validated walk; reuses the Parquet inline-preview implementation and its limits, only relabelling the semantics |
-| `open_paimon_data_file_as_target` | `sessionId`, required opaque `fileReference` | `FileOverview` | Resolves the referenced data file, then opens it as an independent standalone Parquet Session with no asserted relationship to the originating Paimon Session |
+| `open_paimon_data_file_as_target` | `sessionId`, required opaque `fileReference`, correlation-only `openRequestId` | `FileOverview` | Resolves an Open-minted active-file identity, then performs a fresh standalone Parquet Open with independent admission |
 | `run_query` | `sessionId`, `sql`, `previewRows` | `QueryResult` including `PlanEvidence` | Requires an existing unchanged Session; rejects empty or non-read-only SQL; dispatches on target kind to register either the Session's Parquet path or its already-pinned Paimon table as `data`; serializes execution; clamps retained rows and Plan evidence collections |
 
 The interface is process-local and has no version negotiation. Any payload
@@ -1330,12 +1358,13 @@ same-mtime replacement may not be detected.
 
 An Inspection Session never advances this Revision in place. Overview evidence
 and metadata pages already retained in the WebView remain attributable to the
-old Revision and may still be browsed. A later metadata page request or query is
-native I/O: the native module resolves the Session and verifies the current path
-stamp before serving it. A mismatch rejects that operation and directs the user
-to open a Latest Revision Session; the old Tab and its cached evidence are not
-cleared. Prisena does not retain a byte snapshot that would make the old path
-queryable after mutation.
+old Revision and may still be browsed. Row Group, Column Chunk, and Page page
+requests are pure projections of the native Open-time arena and perform no
+source I/O. Preview, Page Detail, Query, Open Latest Revision, and a separate-
+target Open remain live: they verify the relevant path stamp and may fail after
+mutation. The old Tab and its complete structural evidence are not cleared.
+Prisena does not retain a byte snapshot that would make the old path queryable
+after mutation.
 
 A Paimon Target Revision instead composes the canonical table directory, the
 branch (currently always `main`), the snapshot ID, and the schema ID — for
@@ -1344,14 +1373,18 @@ timestamp or size stamp. This is a composite identity, not a hash: a committed P
 snapshot is immutable, so the snapshot ID alone is already the commit identity,
 and nothing about this Revision is ever a content digest.
 
-A later native call on a Paimon Session checks only that the bound snapshot
-file still exists; it does not re-stat or re-walk the table. A missing snapshot
-file rejects the call and names expiration as the cause. A concurrent writer
-committing new snapshots after the Session opened does **not** invalidate it —
-unlike a Parquet Session, where any observed path-stamp change does. Cached
-evidence remains visible under its old Revision label exactly as it does for a
-Parquet Session; **Open Latest Revision** re-resolves the latest snapshot and
-opens a new Session rather than mutating the existing one.
+Paimon structure and Retained Value routes perform no later source check. A
+Snapshot can expire and a Manifest or data path can change without removing
+the Session's retained structure. Live reads remain path-based: Physical File
+Rows, Page Detail, and separate-target Open validate both the bound Snapshot
+and selected child; Query validates roots, artifacts, primary data, sidecars,
+active-file Schemas, deletion vectors, and index paths before and after
+execution and discards a Run on detected drift. Confirmed invalidation is
+latched at the affected native scope. A concurrent writer committing a newer Snapshot does
+**not** invalidate the bound Session. **Open Latest Revision** selects a fresh
+Snapshot and opens a new Session rather than mutating the existing one. These
+witnesses are length/mtime path observations, not a byte snapshot, content
+identity, descriptor binding, or guaranteed mutation detector.
 
 ### Parquet metadata
 
@@ -1364,8 +1397,9 @@ opens a new Session rather than mutating the existing one.
   `Loaded` when its declared aggregate size is at most 16 MiB and loading
   succeeds; retained Page locations support Page-row mapping but are not yet a
   dedicated content view.
-- Physical Page inventory scans compact-Thrift Page headers within the declared
-  local Column Chunk range. It reports kind, encoding, physical offset, header
+- Open captures physical Page inventory by scanning compact-Thrift Page headers
+  within every declared local Column Chunk range. Later structure paging only
+  slices that immutable arena. It reports kind, encoding, physical offset, header
   and compressed/uncompressed byte counts, header value/row/null counts when
   present, and an explicitly sourced row range when one can be proven. It does
   not expose decoded dictionary/index content or raw encoded Page payloads.
@@ -1396,10 +1430,15 @@ partition key/value pairs in this slice.
 A manifest that fails to decode becomes an explicit unavailable state on that
 part of the structure rather than failing the whole open, but an undecodable
 manifest still disables query for the whole table, because the paths it names
-could not be validated. Overview additionally reports the walk's containment
-outcome — clean, a listed rejection, or validated-through-N — and whether query
-is enabled, both decided once at open time; see Security and capability model
-for the containment gate itself.
+could not be validated. Its partial decoded descendants are discarded; stable
+peer artifacts remain inspectable. Because an incomplete Manifest closure
+cannot decide an active set, it mints no usable active File References. A
+missing, corrupt, or unstable unique active Parquet child instead retains that
+child's terminal unavailable File Reference, discards its partial Parquet
+evidence, and disables whole-table Query while stable peers remain available.
+Overview additionally reports the containment outcome and whether Query is
+enabled, both decided once at Open; see Security and capability model for the
+containment gate itself.
 
 ### Inline Parquet data preview
 
@@ -1703,14 +1742,25 @@ Comparison, persistence, linked navigation, and semantic deltas are deferred.
 
 | Limit | Value | Purpose |
 | --- | ---: | --- |
+| Open Budget schema / default policy | `1` / `open-budget-v1` | One validated policy is cloned per attempt; Workbench replacement affects only later Opens and is the seam for a future settings panel |
+| Retained bytes per Session | 256 MiB | Reject a complete snapshot before publication rather than evicting, refetching, spilling, or retaining a prefix |
+| Accounted attempt high-water / metadata source bytes | 512 MiB / 512 MiB | Bound simultaneous retained-plus-temporary reservations and bytes observed while capturing structure |
+| Open deadline / blocking tasks / open subjects | 60 seconds / 4 / 4 | Bound one foreground attempt; a dependency call already in progress may delay cancellation drain |
+| Process retained bytes / Inspection Sessions | 1 GiB / 32 | Joint process admission under the same gate that publishes Session and Retained Account |
+| Parquet subject / footer retained bytes | 192 MiB / 64 MiB | Bound one complete standalone or nested Parquet structure arena and its encoded footer source |
+| Parquet Schema fields / Row Groups / Column Chunks | 8,192 / 16,384 / 262,144 | Count admission for a complete subject before it can publish |
 | Default native metadata page | 100 items | Stable default for command callers, including Paimon Manifests and Manifest-entries paging, which reuse this contract |
 | Maximum native metadata page | 500 items | Bound IPC response size, including Paimon Manifests and Manifest-entries paging |
-| Physical Pages scanned per Column Chunk | 100,000 | Bound one Page-inventory header scan before any returned-page slicing |
+| Physical Pages retained per standalone Parquet subject / across Paimon Parquet children | 500,000 / 500,000 | Aggregate Open-time Page admission; the former 100,000-per-Column-Chunk lazy-scan cap is removed |
 | Decoded Page header | 64 KiB | Bound compact-Thrift header reads for one physical Page |
-| Offset Index data retained per Session | 16 MiB declared aggregate | Permit bounded Page-row mapping; larger or failed loads remain unavailable with a warning |
-| Validated Paimon manifest entries per Session | 20,000 | Bound the validated walk that both enforces containment and produces structure evidence; exceeding it disables query and marks the structure validated-through-N without refusing the open |
-| Paimon manifest bytes charged per walk | 64 MiB | Bound ordinary walk work, charged from each file's observed size rather than its attacker-declared size; does not stop a decompression bomb |
-| Paimon snapshot / schema JSON text retained | 262,144 characters | Bound the authoritative raw text kept from each file even though both are untrusted input |
+| Offset Index data per Parquet subject / Session | 16 MiB / 64 MiB declared aggregate | Permit bounded Page-row mapping; larger or failed loads remain explicitly not retained |
+| Paimon Manifest occurrences / unique artifacts | 8,192 / 8,192 | Retain every occurrence while decoding a repeated stable artifact once |
+| Validated Paimon manifest entries per Session | 20,000 | Bound the complete validated walk; exceeding it rejects the candidate rather than publishing a prefix |
+| One / all unique Paimon manifest artifacts | 64 MiB / 128 MiB | Bound ordinary encoded artifact work from observed size; repeated declarations share one decode, but this does not stop a decompression bomb |
+| Paimon snapshot / schema JSON bytes retained | 8 MiB each | Bound the complete authoritative exact-root text retained from each untrusted file |
+| Paimon Data File identities / active files / File References | 20,000 each | Bound active-set merge and identity-scoped drill-in independently from Manifest occurrence count |
+| Paimon retained native values / one projection window | 64 MiB / 64 KiB | Keep complete normalized native entry evidence while bounding one zero-I/O WebView projection; the native Session applies its frozen window when the caller sends zero |
+| Paimon child Row Groups / Column Chunks / Pages | 65,536 / 262,144 / 500,000 | Joint admission across all unique active Parquet child arenas |
 | Paimon containment rejections retained | 64 | Bound the rejected-path evidence listed on a violation; further violations are reported as a truncation rather than dropped silently |
 | Paimon partition `BinaryRow` hex preview | 32 bytes | Bound the undecoded partition-bytes preview shown per manifest entry |
 | Default / maximum inline-data preview | 50 / 100 rows | Bound one current-scope read and frontend page; also the Physical File Rows preview at a Paimon data file, which reuses this contract unchanged |
@@ -1756,8 +1806,8 @@ still matches the filesystem; activation revalidates the selected candidate.
 
 Tables, Map operators, Profile observations, and Raw Plan lines use viewport
 virtualization. Inline preview has independent row, projection, cell, and local
-response-accounting limits, while one Page-inventory request may still scan up
-to its full 100,000-header cap before slicing the returned page. Query work
+response-accounting limits. Structure paging performs no source I/O; Page
+inventory scan cost and aggregate admission are paid once during Open. Query work
 itself is not bounded by these UI limits: DataFusion still scans, computes, and
 drains the complete result. There is currently no query timeout, cancellation,
 memory budget, spill budget, scanned-byte budget, or total IPC response-byte
@@ -1766,15 +1816,14 @@ local capture limits, but complete schema text, SQL, metadata strings,
 Workspace display strings, and result width can still exceed the collection
 bounds in the table above.
 
-There is not yet an explicit maximum number of open Inspection Sessions. Every
-Parquet Session retains one complete parsed footer, and may retain up to 16 MiB
-of declared Offset Index contents. Every Paimon Session instead retains its
-pinned table handle and the validated walk's complete result, bounded by the
-20,000-entry and 64 MiB limits above, plus the retained snapshot and schema
-JSON text. Both kinds also retain bounded frontend pages. Opening many Sessions
-can therefore grow memory independently of the visible Pane count. The
-recursive layout is not a memory bound. This is documented architectural debt, not an
-implicit unlimited-capacity promise.
+These numbers are defaults, not route constants. `OpenBudgetPolicy` owns them in
+`prisena-model`; `Workbench::replace_open_budget_policy` validates and replaces
+the policy for future attempts, which is the native seam for a future settings
+panel. Each in-progress attempt and published Session keeps its frozen version.
+The default process admission allows at most 32 Sessions and 1 GiB of remeasured
+retained accounts. The measurement is deterministic policy accounting over the
+owned graphs, not allocator-exact RSS, and the recursive Pane layout is not an
+additional memory bound.
 
 ## Error model
 
@@ -1833,7 +1882,9 @@ restated here.
 
 Those containment and stamp checks are path-based, not descriptor-relative.
 The filesystem can therefore change between validation and `read_dir` or file
-open, including the opens used for Page scanning and inline preview; the
+open, including the Open-time Page-inventory scan and later Live Source Reads;
+same-size/same-mtime replacement or a change restored before a witness check
+can also evade the current `FileStamp`. The
 prototype does not eliminate that TOCTOU race and assumes the trusted local
 user is not racing authorized paths. A production implementation must
 traverse and open components with descriptor-relative no-follow semantics and
@@ -1888,9 +1939,14 @@ interface.
 - JavaScript version is `0.0.0` while Rust/Tauri version is `0.1.0`.
 - Frontend model and SSR presentation-module tests exist; browser end-to-end,
   automated accessibility, and CI test layers do not.
-- There is no cancellation or resource-control interface.
-- The in-memory native Session registry has no explicit open-Session or total
-  retained-footer memory limit.
+- Query has no cancellation, timeout, memory budget, spill budget, or scanned-
+  byte budget. Open has a foreground cancellation and versioned resource-
+  admission interface, but cancellation is cooperative at Prisena checkpoints:
+  a blocking dependency decode already in progress cannot be preempted and may
+  delay the required drain.
+- Retained Accounts are deterministic remeasurements of Prisena-owned graphs,
+  not allocator-exact resident-memory measurements. The versioned policy has a
+  native future-settings seam but no settings panel or persistence yet.
 - Workspace discovery has explicit per-Root limits, but no watcher, persisted
   Root configuration, or aggregate byte budget for retained names and display
   paths.
@@ -1898,8 +1954,8 @@ interface.
   strings, or wide results. Plan evidence has local capture limits but does not
   make the complete `QueryResult` byte-bounded.
 - Inline preview has an approximate 2 MiB accounting budget, not a hard
-  serialized-message limit, and physical Page paging still rescans up to the
-  per-Column-Chunk header cap for each request.
+  serialized-message limit. Physical Page paging is now a zero-I/O slice of the
+  Open-time arena, but Page Detail and Preview remain live source reads.
 - There is no CSP, packaging pipeline, signing, notarization, updater, public
   security contact, or selected license.
 - Paimon manifest Avro decoding has no bound on decompressed size and

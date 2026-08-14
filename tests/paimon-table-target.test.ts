@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { inspectorApi } from "../src/api";
 import type {
   InspectionRoute,
   PaimonManifestEntry,
@@ -488,5 +489,50 @@ describe("Open Latest Revision", () => {
       file: paimonRoute({ page: "schema" }),
     };
     expect(routeForLatestRevision(route, paimonOverview())).toBe(route);
+  });
+});
+
+describe("Retained Value policy delegation", () => {
+  test("sends zero by default so native applies the Session's frozen Open Budget", async () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    let invoked: { command: string; args: Record<string, unknown> } | null = null;
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        __TAURI_INTERNALS__: {
+          invoke: async (command: string, args: Record<string, unknown>) => {
+            invoked = { command, args };
+            return {
+              reference: "rv-0",
+              kind: "manifestEntryJson",
+              offset: 0,
+              limit: 7,
+              total: 13,
+              bytesBase64: "eyJtb2NrIg==",
+            };
+          },
+        },
+      },
+    });
+
+    try {
+      const window = await inspectorApi.getPaimonRetainedValue(
+        "session-paimon-1",
+        "rv-0",
+      );
+      expect(window.limit).toBe(7);
+      expect(invoked).toEqual({
+        command: "get_paimon_retained_value",
+        args: {
+          sessionId: "session-paimon-1",
+          retainedValueReference: "rv-0",
+          offset: 0,
+          limit: 0,
+        },
+      });
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
   });
 });
