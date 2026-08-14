@@ -25,7 +25,7 @@
 //! what refuses it.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -1673,6 +1673,20 @@ async fn walk_manifest(
         return;
     };
     let Some(observed_bytes) = charge_bytes(walk, "manifest", &field, name, &path, policy) else {
+        // An artifact this Open could not read or that drifted between repeated
+        // declarations stays visible as terminal unavailable evidence; only a
+        // budget breach, which refuses the whole Open, publishes nothing.
+        if walk.bound_exceeded.is_none() {
+            let summary = unavailable_manifest(
+                walk.next_manifest_reference(),
+                name,
+                role,
+                0,
+                "This manifest could not be read as one stable artifact during Open, so its entries were never decoded.".to_string(),
+            );
+            let manifest = walk.push_manifest(summary, Vec::new(), Vec::new());
+            walk.link_artifact_to_manifest(list_path, manifest);
+        }
         return;
     };
 
@@ -2012,7 +2026,18 @@ fn finalize_active_files(walk: &mut ValidatedWalk, policy: &OpenBudgetPolicy) ->
         let reference = mint_reference("df", walk.data_files.len());
         let capture = match retain_path_witness(&mut walk.child_witnesses, &path) {
             Ok(()) => {
-                match prisena_parquet::load_parquet_subject_with_policy(&path, &policy.parquet) {
+                // Children draw the Session-wide optional Offset Index pool in
+                // stable active-identity order. A child that no longer fits
+                // records its content as not retained instead of failing Open.
+                let pool_remaining = policy
+                    .parquet
+                    .offset_index_bytes_per_session
+                    .saturating_sub(offset_index_bytes);
+                match prisena_parquet::load_parquet_subject_in_optional_pool(
+                    &path,
+                    &policy.parquet,
+                    pool_remaining,
+                ) {
                     Ok(subject) => {
                         let counts = subject.structure_counts();
                         child_row_groups = checked_child_total(
@@ -2038,12 +2063,6 @@ fn finalize_active_files(walk: &mut ValidatedWalk, policy: &OpenBudgetPolicy) ->
                             .ok_or_else(|| {
                                 "Paimon child Offset Index accounting overflowed".to_string()
                             })?;
-                        if offset_index_bytes > policy.parquet.offset_index_bytes_per_session {
-                            return Err(format!(
-                                "Open budget exceeded for Paimon Session Offset Index bytes: attempted {offset_index_bytes}, limit {}",
-                                policy.parquet.offset_index_bytes_per_session
-                            ));
-                        }
                         ParquetCapture::Available(subject)
                     }
                     Err(reason) => {
@@ -2315,6 +2334,17 @@ fn local_provider_path(table_dir: &Path, raw_path: &str) -> CommandResult<PathBu
     let path = PathBuf::from(local);
     if !path.is_absolute() {
         return Err("The provider resolved a non-absolute path outside the table's structural addressing rules".to_string());
+    }
+    // `starts_with` compares components, so an unresolved `..` would otherwise
+    // satisfy a prefix it actually escapes.
+    if path
+        .components()
+        .any(|component| matches!(component, Component::ParentDir))
+    {
+        return Err(
+            "The provider resolved a path with traversal components this local-table slice does not authorize"
+                .to_string(),
+        );
     }
     if !path.starts_with(table_dir) {
         return Err(format!(
@@ -3071,6 +3101,67 @@ mod tests {
 
         assert_eq!(walk.status(), ContainmentStatus::Rejected);
         assert!(walk.data_files.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_exhausted_child_offset_index_pool_still_publishes_every_child() {
+        let full = open_paimon_table(fixture_table(), 1)
+            .await
+            .expect("the fixture table should open under the default policy");
+        let references: Vec<String> = full.walk.data_files.keys().cloned().collect();
+        assert!(
+            references.len() > 1,
+            "this fixture needs several active children to allocate a pool across"
+        );
+        let retained_by_default: u64 = references
+            .iter()
+            .filter_map(|reference| full.parquet_subject(reference).ok())
+            .map(|subject| subject.offset_index_retained_bytes())
+            .sum();
+        assert!(
+            retained_by_default > 0,
+            "the fixture children declare Offset Index content"
+        );
+
+        // A pool that cannot cover every child must leave the later children in
+        // stable order without optional content, never refuse the Open.
+        let mut policy = OpenBudgetPolicy::default();
+        policy.parquet.offset_index_bytes_per_session = 1;
+        policy.parquet.offset_index_bytes_per_subject = 1;
+        let bounded = open_paimon_table_with_policy(fixture_table(), 2, &policy)
+            .await
+            .expect("an exhausted optional pool must not refuse a Paimon Open");
+
+        assert_eq!(
+            bounded.walk.data_files.len(),
+            full.walk.data_files.len(),
+            "every active child still receives its File Reference"
+        );
+        for reference in &references {
+            let subject = bounded
+                .parquet_subject(reference)
+                .expect("every child keeps its complete required structure");
+            assert_eq!(subject.offset_index_retained_bytes(), 0);
+        }
+        assert!(bounded.walk.query_block().is_none());
+    }
+
+    #[test]
+    fn a_provider_path_with_traversal_components_is_refused() {
+        let table = Path::new("/tmp/table");
+        let inside = local_provider_path(table, "/tmp/table/bucket-0/data-0.parquet")
+            .expect("an ordinary path inside the table is authorized");
+        assert!(inside.starts_with(table));
+
+        let escaping = local_provider_path(table, "/tmp/table/../other/data-0.parquet")
+            .expect_err("an unresolved traversal must not satisfy the containment prefix");
+        assert!(escaping.contains("traversal components"), "{escaping}");
+
+        // A `.` component is dropped by component comparison itself, so it
+        // neither escapes the prefix nor needs its own refusal.
+        let dotted = local_provider_path(table, "/tmp/table/./bucket-0/data-0.parquet")
+            .expect("a redundant component still addresses inside the table");
+        assert_eq!(dotted, inside);
     }
 
     #[test]

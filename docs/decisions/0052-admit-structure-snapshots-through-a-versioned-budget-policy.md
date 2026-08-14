@@ -26,15 +26,18 @@ validated `OpenBudgetPolicy`, freezes one version for an attempt, passes typed
 sub-policies into the format Modules, seals one common Retained Account, and
 admits that account together with the Session against independent process byte
 and count limits. Replacing the policy affects later attempts only; closing a
-Session releases its account. Current tests cover invalid and concurrent policy
-replacement, per-attempt freezing, required budget breaches with no
-publication, retained-value windows, provider-path limits, process Session
-count, and account release.
+Session releases its account. Current tests cover invalid policy replacement,
+per-attempt freezing, required budget breaches with no publication,
+retained-value windows, provider-path limits, process Session count, account
+release, and optional Offset Index exhaustion at both the per-subject limit and
+the Session-wide pool. Replacement under a concurrent attempt is argued from
+the frozen policy rather than exercised by a test.
 
 Accounting is deterministic policy accounting, not allocator or RSS
 measurement. The current retained-byte audit measures serialized normalized
 projections plus known retained paths, witnesses, flags, native large values,
-child subjects, and explicit opaque-handle counts. Format-specific axes are
+retained optional Offset Index content, child subjects, and explicit
+opaque-handle counts. Format-specific axes are
 enforced inside the owning format Module, while `prisena-capture` seals the
 shared retained/source-read/count vector; the runtime does not yet expose every
 format axis as one exhaustive representation vector. The normative fixture,

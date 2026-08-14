@@ -66,7 +66,7 @@ Use a single-context layout with `CONTEXT.md` at the repository root and archite
 ## Product scope
 
 The current implementation is a local, multi-Session inspection prototype. Its
-478 frontend tests across 49 files with 2,828 `expect()` calls, 95 locked Rust
+478 frontend tests across 49 files with 2,828 `expect()` calls, 103 locked Rust
 workspace tests, production build, workspace all-target Clippy with warnings
 denied, and ADR-0045/ADR-0046 focused 1280×720
 Browser Mock gates pass; the complete required-size light/dark four-Panel-Alignment
@@ -535,9 +535,15 @@ native command, PTY/Terminal, extension registry, or detached window.
 - Column/Offset index and Bloom-filter contracts reserve distinct `Loaded`,
   `NotLoaded`, and `NotPresent` states. Column Index and Bloom Filter currently
   emit only `NotLoaded` or `NotPresent`. Offset Index may be `Loaded` when its
-  declared aggregate data is no more than 16 MiB for that Session and loading
-  succeeds; its retained locations support Page-row mapping but do not imply a
-  dedicated index-content view.
+  declared aggregate data fits the Open Budget's 16 MiB per-subject allowance,
+  the Session's remaining 64 MiB pool, and the subject's remaining general
+  retention, and loading succeeds; its retained locations support Page-row
+  mapping but do not imply a dedicated index-content view. Offset Index content
+  is optional evidence: exhausting any of those allowances retains a
+  `notRetained` disposition naming the limiting axis and never fails an Open,
+  never displaces required structure, and never crowds required evidence out of
+  the subject's retention. Retained Offset Index bytes are charged to that
+  Session's Retained Account, so they count toward process admission.
 - External Parquet Column Chunk files are not followed by this prototype.
 - Query result rows use row- and cell-limited JSON over the Tauri interface. Do
   not label the current transport as Arrow IPC or as having a total byte cap.

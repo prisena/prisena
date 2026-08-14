@@ -2261,6 +2261,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_unreadable_manifest_artifact_stays_visible_as_terminal_evidence() {
+        let scratch = ScratchTable::of("append_only", "unreadable-manifest");
+        let removed = std::fs::read_dir(scratch.path.join("manifest"))
+            .expect("scratch Manifest directory should list")
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        name.starts_with("manifest-") && !name.starts_with("manifest-list-")
+                    })
+            })
+            .expect("the fixture should hold a Manifest artifact");
+        let removed_name = removed
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("Manifest name should be UTF-8")
+            .to_string();
+        std::fs::remove_file(&removed)
+            .expect("a Manifest artifact should be removable before Open");
+
+        let state = Workbench::default();
+        let overview = open_paimon_table_directory(&state, scratch.path.clone())
+            .await
+            .expect("a damaged table is still worth inspecting");
+        let manifests = serde_json::to_value(
+            get_paimon_manifests(&state, overview.session_id().to_string(), 0, 100)
+                .await
+                .expect("the Manifests page should project"),
+        )
+        .expect("manifest page should serialize");
+
+        let listed = manifests["items"]
+            .as_array()
+            .and_then(|items| {
+                items
+                    .iter()
+                    .find(|item| item["fileName"].as_str() == Some(removed_name.as_str()))
+            })
+            .expect("an artifact this Open could not read still occupies its occurrence");
+        assert_eq!(listed["entries"]["status"], "unavailable");
+        assert_eq!(listed["entryCount"], 0);
+        assert!(
+            listed["entries"]["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("could not be read as one stable artifact"),
+            "{listed}"
+        );
+
+        let session = paimon_session(&state, overview.session_id())
+            .await
+            .expect("the damaged table should still publish a Session");
+        assert!(
+            session.queryable().is_err(),
+            "an unvalidated Manifest closure keeps whole-table Query unavailable"
+        );
+    }
+
+    #[tokio::test]
     async fn a_run_records_the_revision_it_read_rather_than_borrowing_one() {
         let state = Workbench::default();
         let overview = insert_paimon_session(&state, "append_only").await;

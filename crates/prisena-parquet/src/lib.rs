@@ -19,7 +19,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use datafusion::parquet::arrow::arrow_reader::{
@@ -250,7 +250,23 @@ pub fn load_parquet_subject_with_policy(
     path: &Path,
     policy: &ParquetOpenBudget,
 ) -> CommandResult<ParquetSubject> {
-    load_parquet_subject_with_evidence(path, policy).map(|(subject, _, _)| subject)
+    load_parquet_subject_in_optional_pool(path, policy, policy.offset_index_bytes_per_session)
+}
+
+/// Capture one subject that draws its optional Offset Index content from a
+/// Session-wide pool a caller is allocating across several subjects.
+///
+/// A Paimon Session passes the pool it has left in stable active-identity
+/// order. Exhausting the pool never fails the Open: the subject keeps its
+/// complete required structure and records the optional content as not
+/// retained (ADR-0052).
+pub fn load_parquet_subject_in_optional_pool(
+    path: &Path,
+    policy: &ParquetOpenBudget,
+    optional_pool_remaining: u64,
+) -> CommandResult<ParquetSubject> {
+    load_parquet_subject_with_evidence(path, policy, optional_pool_remaining)
+        .map(|(subject, _, _)| subject)
 }
 
 /// Open one standalone Parquet target and construct its complete overview.
@@ -269,7 +285,7 @@ pub fn inspect_parquet_file_with_policy(
     policy: &ParquetOpenBudget,
 ) -> CommandResult<(ParquetSubject, ParquetOverview)> {
     let (subject, footer_bytes, offset_index_warning) =
-        load_parquet_subject_with_evidence(path, policy)?;
+        load_parquet_subject_with_evidence(path, policy, policy.offset_index_bytes_per_session)?;
     let mut overview = build_overview(
         &subject.path,
         subject.stamp,
@@ -370,6 +386,7 @@ pub fn get_column_chunks(
 fn load_parquet_subject_with_evidence(
     path: &Path,
     policy: &ParquetOpenBudget,
+    optional_pool_remaining: u64,
 ) -> CommandResult<(ParquetSubject, u64, Option<String>)> {
     let path = path
         .canonicalize()
@@ -409,97 +426,193 @@ fn load_parquet_subject_with_evidence(
     let builder = ParquetRecordBatchReaderBuilder::try_new(footer_subject)
         .map_err(|error| format!("The selected file is not readable Parquet: {error}"))?;
     let initial_metadata = Arc::clone(builder.metadata());
-    let (metadata, offset_index_warning, offset_index_bytes, offset_index_source_bytes) =
-        retain_bounded_offset_indexes(&file, initial_metadata, footer_bytes, policy)?;
+    let mut retention = retain_bounded_offset_indexes(
+        &file,
+        Arc::clone(&initial_metadata),
+        footer_bytes,
+        policy,
+        optional_pool_remaining,
+    )?;
 
     let mut subject = ParquetSubject {
         path,
         stamp,
         object_witness: opened_witness,
-        metadata,
+        metadata: Arc::clone(&retention.metadata),
         structure: Arc::new(ParquetStructureArena::default()),
         retained_bytes: 0,
         metadata_source_read_bytes: 0,
         offset_index_retained_bytes: 0,
         live_reads_invalid: Arc::new(AtomicBool::new(false)),
     };
-    let (structure, page_header_bytes) = capture_structure_arena(&subject, &file, policy)?;
-    let retained_bytes = measure_subject_retained_bytes(footer_bytes, &subject.path, &structure)?;
+    let (mut structure, mut page_header_bytes) = capture_structure_arena(&subject, &file, policy)?;
+    let mut required_bytes =
+        measure_subject_retained_bytes(footer_bytes, &subject.path, &structure)?;
+    // Required closure is admitted on its own. Only a required arena that does
+    // not fit may refuse the Open.
     enforce_limit(
         "Parquet subject retained bytes",
-        retained_bytes,
+        required_bytes,
         policy.subject_retained_bytes,
     )?;
+    let mut retained_bytes = checked_total(required_bytes, retention.retained_bytes)?;
+    if retained_bytes > policy.subject_retained_bytes && retention.retained_bytes > 0 {
+        // Optional Offset Index content may never displace required evidence,
+        // so release it and recapture rather than refusing this Open.
+        retention = OffsetIndexRetention::not_retained(
+            Arc::clone(&initial_metadata),
+            retention.declared_bytes,
+            retention.source_bytes,
+            format!(
+                "Offset Index contents were not retained because the complete required structure needs {required_bytes} of this Open policy's {}-byte per-subject retention.",
+                policy.subject_retained_bytes
+            ),
+        );
+        subject.metadata = Arc::clone(&retention.metadata);
+        let (recaptured, extra_header_bytes) = capture_structure_arena(&subject, &file, policy)?;
+        page_header_bytes = checked_total(page_header_bytes, extra_header_bytes)?;
+        structure = recaptured;
+        required_bytes = measure_subject_retained_bytes(footer_bytes, &subject.path, &structure)?;
+        enforce_limit(
+            "Parquet subject retained bytes",
+            required_bytes,
+            policy.subject_retained_bytes,
+        )?;
+        retained_bytes = required_bytes;
+    }
     subject.structure = Arc::new(structure);
     subject.retained_bytes = retained_bytes;
-    subject.metadata_source_read_bytes = 8_u64
-        .checked_add(footer_bytes)
-        .and_then(|bytes| bytes.checked_add(offset_index_source_bytes))
-        .and_then(|bytes| bytes.checked_add(page_header_bytes))
-        .ok_or_else(|| "Parquet metadata source-read accounting overflowed".to_string())?;
-    subject.offset_index_retained_bytes = offset_index_bytes;
+    subject.metadata_source_read_bytes = checked_total(8, footer_bytes)
+        .and_then(|bytes| checked_total(bytes, retention.source_bytes))
+        .and_then(|bytes| checked_total(bytes, page_header_bytes))?;
+    subject.offset_index_retained_bytes = retention.retained_bytes;
     ensure_open_witness_unchanged(&subject, &file, opened_witness)?;
 
-    Ok((subject, footer_bytes, offset_index_warning))
+    Ok((subject, footer_bytes, retention.warning))
 }
 
+fn checked_total(left: u64, right: u64) -> CommandResult<u64> {
+    left.checked_add(right)
+        .ok_or_else(|| "Parquet retained-resource accounting overflowed".to_string())
+}
+
+/// One subject's decision about optional Offset Index content.
+struct OffsetIndexRetention {
+    metadata: Arc<ParquetMetaData>,
+    warning: Option<String>,
+    /// Retained representation bytes; zero whenever the content was released.
+    retained_bytes: u64,
+    /// Bytes the source delivered while deciding, retained or not.
+    source_bytes: u64,
+    declared_bytes: u64,
+}
+
+impl OffsetIndexRetention {
+    fn absent(metadata: Arc<ParquetMetaData>, warning: Option<String>) -> Self {
+        Self {
+            metadata,
+            warning,
+            retained_bytes: 0,
+            source_bytes: 0,
+            declared_bytes: 0,
+        }
+    }
+
+    fn not_retained(
+        metadata: Arc<ParquetMetaData>,
+        declared_bytes: u64,
+        source_bytes: u64,
+        reason: String,
+    ) -> Self {
+        Self {
+            metadata,
+            warning: Some(reason),
+            retained_bytes: 0,
+            source_bytes,
+            declared_bytes,
+        }
+    }
+}
+
+/// Decide this subject's optional Offset Index content against its own limit
+/// and the Session-wide pool the caller has left.
+///
+/// Exhausting either allowance is never an Open failure: the subject keeps a
+/// terminal not-retained disposition naming the declared size and the axis
+/// that bound it (ADR-0052).
 fn retain_bounded_offset_indexes(
     capture_file: &File,
     initial_metadata: Arc<ParquetMetaData>,
     footer_bytes: u64,
     policy: &ParquetOpenBudget,
-) -> CommandResult<(Arc<ParquetMetaData>, Option<String>, u64, u64)> {
+    optional_pool_remaining: u64,
+) -> CommandResult<OffsetIndexRetention> {
     let declared_bytes = match declared_offset_index_bytes(&initial_metadata) {
         Ok(Some(bytes)) => bytes,
-        Ok(None) => return Ok((initial_metadata, None, 0, 0)),
-        Err(warning) => return Ok((initial_metadata, Some(warning), 0, 0)),
+        Ok(None) => return Ok(OffsetIndexRetention::absent(initial_metadata, None)),
+        Err(warning) => {
+            return Ok(OffsetIndexRetention::absent(
+                initial_metadata,
+                Some(warning),
+            ));
+        }
     };
     if declared_bytes > policy.offset_index_bytes_per_subject {
-        return Ok((
+        return Ok(OffsetIndexRetention::not_retained(
             initial_metadata,
-            Some(format!(
+            declared_bytes,
+            0,
+            format!(
                 "Offset Index contents were not retained because the footer declares {declared_bytes} bytes, above this Open policy's {}-byte per-subject limit.",
                 policy.offset_index_bytes_per_subject
-            )),
+            ),
+        ));
+    }
+    if declared_bytes > optional_pool_remaining {
+        return Ok(OffsetIndexRetention::not_retained(
+            initial_metadata,
+            declared_bytes,
             0,
-            0,
+            format!(
+                "Offset Index contents were not retained because the footer declares {declared_bytes} bytes and this Session's {}-byte Offset Index pool has {optional_pool_remaining} bytes left.",
+                policy.offset_index_bytes_per_session
+            ),
         ));
     }
 
     let file = match capture_file.try_clone() {
         Ok(file) => file,
         Err(error) => {
-            return Ok((
+            return Ok(OffsetIndexRetention::not_retained(
                 initial_metadata,
-                Some(format!(
+                declared_bytes,
+                0,
+                format!(
                     "Offset Index contents could not be retained because the opened subject could not be cloned: {error}"
-                )),
-                0,
-                0,
+                ),
             ));
         }
     };
-    let source_bytes = footer_bytes
-        .checked_add(declared_bytes)
-        .ok_or_else(|| "Parquet Offset Index source-read accounting overflowed".to_string())?;
+    let source_bytes = checked_total(footer_bytes, declared_bytes)?;
     let options = ArrowReaderOptions::new()
         .with_column_index_policy(PageIndexPolicy::Skip)
         .with_offset_index_policy(PageIndexPolicy::Optional);
     Ok(
         match ParquetRecordBatchReaderBuilder::try_new_with_options(file, options) {
-            Ok(builder) => (
-                Arc::clone(builder.metadata()),
-                None,
+            Ok(builder) => OffsetIndexRetention {
+                metadata: Arc::clone(builder.metadata()),
+                warning: None,
+                retained_bytes: declared_bytes,
+                source_bytes,
+                declared_bytes,
+            },
+            Err(error) => OffsetIndexRetention::not_retained(
+                initial_metadata,
                 declared_bytes,
                 source_bytes,
-            ),
-            Err(error) => (
-                initial_metadata,
-                Some(format!(
+                format!(
                     "Offset Index contents could not be retained; Page row ranges will use header evidence where possible: {error}"
-                )),
-                0,
-                source_bytes,
+                ),
             ),
         },
     )
@@ -651,6 +764,13 @@ fn ensure_open_witness_unchanged(
     Ok(())
 }
 
+fn witness_modified_duration(stamp: FileStamp) -> Duration {
+    const NANOS_PER_SECOND: u128 = 1_000_000_000;
+    let seconds = u64::try_from(stamp.modified_nanos / NANOS_PER_SECOND).unwrap_or(u64::MAX);
+    let subsec = u32::try_from(stamp.modified_nanos % NANOS_PER_SECOND).unwrap_or_default();
+    Duration::new(seconds, subsec)
+}
+
 fn opened_file_witness(metadata: &std::fs::Metadata) -> CommandResult<OpenedFileWitness> {
     #[cfg(unix)]
     use std::os::unix::fs::MetadataExt as _;
@@ -711,11 +831,9 @@ fn build_overview(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string());
-    let modified = path
-        .metadata()
-        .ok()
-        .and_then(|value| value.modified().ok())
-        .unwrap_or(UNIX_EPOCH);
+    // Displayed provenance comes from the witness that qualified this capture,
+    // never from a later stat that could observe different bytes (ADR-0050).
+    let modified = UNIX_EPOCH + witness_modified_duration(stamp);
     let root = file_metadata.schema();
     let schema = root
         .get_fields()
@@ -1043,6 +1161,137 @@ mod tests {
 
     fn opened(session_number: u64) -> (ParquetSubject, ParquetOverview) {
         inspect_parquet_file(&parquet_fixture(), session_number).expect("fixture should open")
+    }
+
+    #[test]
+    fn an_exhausted_offset_index_pool_never_refuses_the_open() {
+        let policy = OpenBudgetPolicy::default();
+        let (retained, _) =
+            inspect_parquet_file_with_policy(&parquet_fixture(), 40, &policy.parquet)
+                .expect("the fixture should open under the default policy");
+        assert!(
+            retained.offset_index_retained_bytes() > 0,
+            "the fixture declares Offset Index content the default policy retains"
+        );
+
+        // A Session pool with nothing left is the Paimon case: a later child in
+        // stable active-identity order must still open completely.
+        let (exhausted, _, warning) =
+            load_parquet_subject_with_evidence(&parquet_fixture(), &policy.parquet, 0)
+                .expect("an exhausted optional pool must not refuse the Open");
+
+        assert_eq!(exhausted.offset_index_retained_bytes(), 0);
+        let warning = warning.expect("the released optional content should be explained");
+        assert!(
+            warning.contains("Offset Index contents were not retained"),
+            "{warning}"
+        );
+        assert!(
+            warning.contains("Offset Index pool has 0 bytes left"),
+            "{warning}"
+        );
+        // The complete required closure is captured either way.
+        assert_eq!(exhausted.structure_counts(), retained.structure_counts());
+    }
+
+    #[test]
+    fn a_subject_over_its_own_offset_index_limit_still_opens() {
+        let mut policy = OpenBudgetPolicy::default();
+        policy.parquet.offset_index_bytes_per_subject = 1;
+        policy.parquet.offset_index_bytes_per_session = 1;
+        let (subject, overview) =
+            inspect_parquet_file_with_policy(&parquet_fixture(), 41, &policy.parquet)
+                .expect("an oversized optional Offset Index must not refuse the Open");
+
+        assert_eq!(subject.offset_index_retained_bytes(), 0);
+        assert!(
+            overview
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("per-subject limit")),
+            "{:?}",
+            overview.warnings
+        );
+        let chunks = get_column_chunks(&subject, 0, 0, 1).expect("required structure still pages");
+        assert_eq!(chunks.items[0].offset_index, "NotLoaded");
+    }
+
+    #[test]
+    fn retained_offset_index_bytes_are_charged_to_the_subject_account() {
+        let (subject, overview) = opened(42);
+        let indexes = subject.offset_index_retained_bytes();
+        assert!(indexes > 0, "the fixture retains Offset Index content");
+
+        // The account is the normalized arena plus the optional content that is
+        // genuinely resident beside it, so Session and process admission see it.
+        let arena_bytes = measure_subject_retained_bytes(
+            overview.footer_bytes,
+            &subject.path,
+            &subject.structure,
+        )
+        .expect("the retained arena should measure");
+        assert_eq!(subject.retained_bytes(), arena_bytes + indexes);
+    }
+
+    #[test]
+    fn optional_content_is_released_before_required_structure_is_refused() {
+        // One column chunk with many Pages: its Offset Index outweighs the
+        // fallback warning that releasing the index adds to the arena.
+        let (scratch, subject) = large_dictionary_fixture(4_096);
+        let indexes = subject.offset_index_retained_bytes();
+        assert!(indexes > 0, "the fixture retains Offset Index content");
+
+        let mut policy = OpenBudgetPolicy::default();
+        policy.parquet.subject_retained_bytes = subject.retained_bytes() - 1;
+        let (degraded, overview) =
+            inspect_parquet_file_with_policy(&scratch.0, 45, &policy.parquet)
+                .expect("optional content must never refuse an Open");
+
+        assert_eq!(degraded.offset_index_retained_bytes(), 0);
+        assert!(degraded.retained_bytes() <= policy.parquet.subject_retained_bytes);
+        assert!(
+            overview
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("complete required structure needs")),
+            "{:?}",
+            overview.warnings
+        );
+        assert_eq!(degraded.structure_counts(), subject.structure_counts());
+
+        // A required arena that does not fit on its own still refuses the Open.
+        let mut refusing = OpenBudgetPolicy::default();
+        refusing.parquet.subject_retained_bytes = 1;
+        let error = inspect_parquet_file_with_policy(&scratch.0, 46, &refusing.parquet)
+            .err()
+            .expect("a required arena over budget must refuse the Open");
+        assert!(error.contains("Parquet subject retained bytes"), "{error}");
+    }
+
+    #[test]
+    fn displayed_modification_time_comes_from_the_qualified_witness() {
+        let (subject, overview) = opened(47);
+        assert_eq!(
+            overview.modified_at,
+            DateTime::<Utc>::from(UNIX_EPOCH + witness_modified_duration(subject.stamp))
+                .to_rfc3339_opts(SecondsFormat::Millis, true)
+        );
+
+        // Provenance is read from the witness that qualified the capture, so a
+        // path that reports something else can never relabel the evidence.
+        let elsewhere = FileStamp {
+            bytes: 4_096,
+            modified_nanos: 1_700_000_000_123_456_789,
+        };
+        let relabelled = build_overview(
+            &subject.path,
+            elsewhere,
+            overview.footer_bytes,
+            &subject.metadata,
+            48,
+        );
+        assert_eq!(relabelled.modified_at, "2023-11-14T22:13:20.123Z");
+        assert_eq!(relabelled.file_size, 4_096);
     }
 
     #[test]
