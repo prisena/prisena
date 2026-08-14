@@ -176,6 +176,7 @@ function renderPhysicalEntries(
       rowGroupOffset: 0,
       rowGroupLimit: 100,
       rowGroupTotal: mockOverview.rowGroupCount,
+      columnPaths: {},
       columnChunks: {},
       pages: {
         "0:6": {

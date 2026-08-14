@@ -6,8 +6,24 @@
   ADR-0023 (open-time containment), ADR-0024 (the validated walk), ADR-0026 (the
   seam at the Session), ADR-0027 (registration takes a pinned table)
 - **Supersedes:** nothing
+- **Amended by:** ADR-0050's snapshot-first exact-Schema selection, complete
+  retained structure, and separation of expiration from structure navigation;
+  ADR-0052's complete-or-fail Paimon budget and process admission policy
 - **Scope:** Revision identity, what opening reads, what later validation checks,
   what Open Latest Revision re-resolves, and close semantics for a Paimon target.
+
+## Amendment enacted by ADR-0050 through ADR-0052
+
+The historical Decision below no longer defines opening order or post-Open
+structure access. Current Open selects one Snapshot first, reads that exact
+Snapshot file and its exact referenced Schema, compares both with the pinned
+table, retains the complete admitted Manifest/active-child structure, and
+publishes atomically with a Retained Account. Structure and Retained Value
+routes never check Snapshot existence or reread a source. Only later live reads
+validate retained path witnesses; whole-table Query validates the complete
+provider-readable inventory before and after execution. Snapshot expiration can
+therefore block a live read without invalidating retained structure. Budget
+exhaustion rejects Open rather than publishing a validated prefix.
 
 ## Context
 

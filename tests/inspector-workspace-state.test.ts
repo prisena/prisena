@@ -975,6 +975,160 @@ describe("Inspector Workspace state", () => {
       .toEqual(newerPage);
   });
 
+  test("retains Column paths across route pages and independent Outline loads", () => {
+    const laterColumn = {
+      ...firstChunks[0],
+      ordinal: 100,
+      path: "late_column",
+    };
+    const laterPage: ColumnChunkPage = {
+      offset: 100,
+      limit: 100,
+      total: 101,
+      items: [laterColumn],
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z", {
+        metadata: { ...metadata(), columnPaths: {} },
+      })),
+      {
+        type: "metadata/column-chunks-started",
+        sessionId: "session-a",
+        requestId: "columns-route",
+        subjectKey: "session",
+        rowGroup: 0,
+        offset: 0,
+        limit: 100,
+      },
+      {
+        type: "metadata/column-chunks-loaded",
+        sessionId: "session-a",
+        requestId: "columns-route",
+        subjectKey: "session",
+        rowGroup: 0,
+        page: firstColumnPage,
+      },
+    );
+    expect(getSessionState(state, "session-a")?.metadata.columnPaths[
+      0
+    ]).toBe(firstChunks[0].path);
+
+    state = reduce(
+      state,
+      {
+        type: "metadata/outline-column-chunks-started",
+        sessionId: "session-a",
+        requestId: "columns-outline",
+        subjectKey: "session",
+        rowGroup: 0,
+        offset: 100,
+        limit: 100,
+      },
+      {
+        type: "metadata/outline-column-chunks-loaded",
+        sessionId: "session-a",
+        requestId: "columns-outline",
+        subjectKey: "session",
+        rowGroup: 0,
+        page: laterPage,
+      },
+    );
+    const metadataAfterOutline = getSessionState(state, "session-a")?.metadata;
+    expect(metadataAfterOutline?.columnChunks[0]).toEqual(firstColumnPage);
+    expect(metadataAfterOutline?.columnPaths).toMatchObject({
+      0: firstChunks[0].path,
+      100: "late_column",
+    });
+  });
+
+  test("keeps an Outline Column projection across same-subject Row Group paging", () => {
+    const laterPage: ColumnChunkPage = {
+      offset: 100,
+      limit: 100,
+      total: 101,
+      items: [{ ...firstChunks[0], ordinal: 100, path: "late_column" }],
+    };
+    const rowGroupPage = {
+      items: mockRowGroups.slice(0, 1),
+      offset: 0,
+      limit: 100,
+      total: mockRowGroups.length,
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z", {
+        metadata: metadata(),
+      })),
+      {
+        type: "metadata/outline-column-chunks-started",
+        sessionId: "session-a",
+        requestId: "columns-outline",
+        subjectKey: "session",
+        rowGroup: 0,
+        offset: 100,
+        limit: 100,
+      },
+      {
+        type: "metadata/row-groups-started",
+        sessionId: "session-a",
+        requestId: "rows-route",
+        subjectKey: "session",
+        offset: 0,
+        limit: 100,
+      },
+      {
+        type: "metadata/row-groups-loaded",
+        sessionId: "session-a",
+        requestId: "rows-route",
+        subjectKey: "session",
+        page: rowGroupPage,
+      },
+    );
+    expect(getSessionState(state, "session-a")?.pendingOutlineColumn?.requestId)
+      .toBe("columns-outline");
+
+    state = reduce(state, {
+      type: "metadata/outline-column-chunks-loaded",
+      sessionId: "session-a",
+      requestId: "columns-outline",
+      subjectKey: "session",
+      rowGroup: 0,
+      page: laterPage,
+    });
+    expect(getSessionState(state, "session-a")?.metadata.columnPaths[100])
+      .toBe("late_column");
+
+    state = reduce(
+      state,
+      {
+        type: "metadata/outline-column-chunks-started",
+        sessionId: "session-a",
+        requestId: "old-subject-outline",
+        subjectKey: "session",
+        rowGroup: 0,
+        offset: 0,
+        limit: 100,
+      },
+      {
+        type: "metadata/row-groups-started",
+        sessionId: "session-a",
+        requestId: "new-subject-rows",
+        subjectKey: "file:new-subject",
+        offset: 0,
+        limit: 100,
+      },
+      {
+        type: "metadata/row-groups-loaded",
+        sessionId: "session-a",
+        requestId: "new-subject-rows",
+        subjectKey: "file:new-subject",
+        page: rowGroupPage,
+      },
+    );
+    expect(getSessionState(state, "session-a")?.pendingOutlineColumn).toBeNull();
+  });
+
   test("keeps physical Page windows and inline preview paging Session-local", () => {
     const items = makeMockParquetPages(0, 0);
     const page = {
@@ -2807,6 +2961,10 @@ function metadata(): NonNullable<InspectionSessionSeed["metadata"]> {
     rowGroupOffset: 0,
     rowGroupLimit: 100,
     rowGroupTotal: mockRowGroups.length,
+    columnPaths: Object.fromEntries(firstChunks.map((column) => [
+      column.ordinal,
+      column.path,
+    ])),
     columnChunks: { 0: firstColumnPage },
     pages: {},
     outlinePages: {},

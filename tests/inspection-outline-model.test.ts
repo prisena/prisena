@@ -29,7 +29,10 @@ import {
   resolveInspectionOutlineExpandedIds,
 } from "../src/components/InspectionSessionOutline";
 import { I18nProvider } from "../src/i18n";
-import type { InspectionNavigationLabels } from "../src/components/workbench/inspectionNavigationModel";
+import {
+  projectInspectionNavigation,
+  type InspectionNavigationLabels,
+} from "../src/components/workbench/inspectionNavigationModel";
 import { parquetPageCollectionKey } from "../src/workbench/previewScope";
 
 const labels: InspectionNavigationLabels = {
@@ -90,6 +93,7 @@ function session(
       rowGroupOffset: 0,
       rowGroupLimit: 100,
       rowGroupTotal: rowGroupCount,
+      columnPaths: {},
       columnChunks: {},
       pages: {},
       preview: null,
@@ -173,6 +177,10 @@ function nestedLevels(rowGroupTotal = 3): NonNullable<PaimonInspectorData["neste
     rowGroupOffset: 0,
     rowGroupLimit: 100,
     rowGroupTotal,
+    columnPaths: Object.fromEntries(columns.map((column) => [
+      column.ordinal,
+      column.path,
+    ])),
     columnChunks: {
       0: { offset: 0, limit: 100, total: columns.length, items: columns },
     },
@@ -965,12 +973,16 @@ describe("paged Paimon Outline addresses", () => {
 });
 
 describe("Outline disclosure ownership and accessibility", () => {
-  test("Parquet disclosure never swaps the Editor's route-local evidence window", async () => {
-    const calls: Array<[number, number]> = [];
+  test("loads Column paths through Outline without swapping the Editor window", async () => {
+    const calls: Array<[number, number, "route" | "outline" | undefined]> = [];
     const actions = {
       targetKind: "parquetFile",
-      loadColumnChunkPage: async (rowGroup: number, offset: number) => {
-        calls.push([rowGroup, offset]);
+      loadColumnChunkPage: async (
+        rowGroup: number,
+        offset: number,
+        owner?: "route" | "outline",
+      ) => {
+        calls.push([rowGroup, offset, owner]);
       },
     } as InspectionSessionBinding["actions"];
     const current = { ...session(), actions };
@@ -982,7 +994,7 @@ describe("Outline disclosure ownership and accessibility", () => {
     const rowGroup = rows.find((row) => row.id === "row-group:0")!;
     const navigated: InspectionRoute[] = [];
     await loadInspectionOutlineRow(current, rowGroup, (route) => navigated.push(route));
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([[0, 0, "outline"]]);
     expect(navigated).toEqual([]);
 
     const wide: InspectionSessionBinding = {
@@ -1007,7 +1019,10 @@ describe("Outline disclosure ownership and accessibility", () => {
       ]),
     ).find((row) => row.id === "column-range:0:100:199")!;
     await loadInspectionOutlineRow(wide, ranged, (route) => navigated.push(route));
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([
+      [0, 0, "outline"],
+      [0, 100, "outline"],
+    ]);
     expect(navigated).toEqual([]);
   });
 
@@ -1045,6 +1060,39 @@ describe("Outline disclosure ownership and accessibility", () => {
       .toBe("Column Chunk #0 · vendor_id");
     expect(rows.find((row) => row.id === "column:0:1")?.label)
       .toBe("Column Chunk #1 · pickup_at");
+  });
+
+  test("shares retained Column paths with Outline and Quick Navigation", () => {
+    const route: InspectionRoute = {
+      root: "file",
+      file: {
+        kind: "parquetFile",
+        page: { page: "column-chunk", rowGroup: 0, column: 1 },
+      },
+    };
+    const base = session(route);
+    const withDirectory: InspectionSessionBinding = {
+      ...base,
+      data: base.data.targetKind === "parquetFile"
+        ? {
+            ...base.data,
+            columnPaths: {
+              1: "pickup_at",
+            },
+            columnChunks: {},
+          }
+        : base.data,
+    };
+    const rows = projectInspectionOutline(
+      withDirectory,
+      labels,
+      new Set(inspectionOutlineAncestorIds(withDirectory)),
+    );
+    expect(rows.find((row) => row.id === "column:0:1")?.label)
+      .toBe("Column Chunk #1 · pickup_at");
+    const navigation = projectInspectionNavigation(withDirectory, labels);
+    expect(navigation[0].children[1].children[0].children[0]?.label)
+      .toBe("pickup_at");
   });
 
   test("loads a non-addressed Column's Pages from disclosure without navigating", async () => {
@@ -1103,6 +1151,7 @@ describe("Outline disclosure ownership and accessibility", () => {
             warnings: [],
           },
         },
+        pendingColumn: null,
         pendingPage: null,
       },
     };
@@ -1131,6 +1180,7 @@ describe("Outline disclosure ownership and accessibility", () => {
       ...base,
       outline: {
         pages: {},
+        pendingColumn: null,
         pendingPage: { rowGroup: 0, column: 0, offset: 0 },
       },
     };

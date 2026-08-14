@@ -18,6 +18,11 @@ import {
   parquetRoutePage,
 } from "../../workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
+import { COLUMN_CHUNK_PAGE_SIZE } from "../../workbench/inspectionPaging";
+import {
+  hasParquetColumnPathRange,
+  parquetColumnPath,
+} from "../../workbench/parquetColumnPaths";
 import {
   projectInspectionNavigation,
   type InspectionNavigationLabels,
@@ -29,6 +34,11 @@ const ROW_GROUP_DIRECT_CHILD_LIMIT = 100;
 const RANGE_SIZE = 100;
 
 export type InspectionOutlineLoad =
+  | {
+      readonly kind: "parquetColumnChunks";
+      readonly rowGroup: number;
+      readonly offset: number;
+    }
   | {
       readonly kind: "parquetPages";
       readonly rowGroup: number;
@@ -924,6 +934,24 @@ function nestedParquetProjection(
   };
 }
 
+function columnPathLoad(
+  projection: ParquetAddressProjection,
+  rowGroup: number,
+  start: number,
+  end: number,
+): InspectionOutlineLoad | undefined {
+  if (
+    end <= start
+    || end - start > COLUMN_CHUNK_PAGE_SIZE
+    || hasParquetColumnPathRange(projection.levels, rowGroup, start, end)
+  ) return undefined;
+  const pending = projection.outline?.pendingColumn;
+  if (pending?.offset === start) {
+    return undefined;
+  }
+  return { kind: "parquetColumnChunks", rowGroup, offset: start };
+}
+
 function appendAddressCollection({
   kind,
   total,
@@ -952,7 +980,9 @@ function appendAddressCollection({
   const count = Math.max(0, end - start);
   const directChildLimit = kind === "row-group"
     ? ROW_GROUP_DIRECT_CHILD_LIMIT
-    : DIRECT_CHILD_LIMIT;
+    : kind === "column"
+      ? COLUMN_CHUNK_PAGE_SIZE
+      : DIRECT_CHILD_LIMIT;
   if (count > directChildLimit) {
     const span = boundedRangeSpan(count, directChildLimit);
     for (let rangeStart = start; rangeStart < end; rangeStart += span) {
@@ -973,6 +1003,14 @@ function appendAddressCollection({
         current: false,
         expandable: true,
         expanded: expandedIds.has(id),
+        loadOnExpand: kind === "column" && rowGroup !== undefined
+          ? columnPathLoad(
+              projection,
+              rowGroup,
+              rangeStart,
+              rangeEnd,
+            )
+          : undefined,
       });
       if (expandedIds.has(id)) {
         appendAddressCollection({
@@ -1038,6 +1076,9 @@ function appendRowGroup(
     current: inspectionRouteKey(route) === currentKey,
     expandable,
     expanded,
+    loadOnExpand: expandable && total <= COLUMN_CHUNK_PAGE_SIZE
+      ? columnPathLoad(projection, ordinal, 0, total)
+      : undefined,
   });
   if (!expanded) return;
   appendAddressCollection({
@@ -1064,9 +1105,7 @@ function appendColumn(
   currentKey: string,
 ) {
   const id = addressNodeId(projection, "column", rowGroup, ordinal);
-  const column = projection.levels.columnChunks[rowGroup]?.items.find(
-    (item) => item.ordinal === ordinal,
-  );
+  const path = parquetColumnPath(projection.levels, rowGroup, ordinal);
   const route = projection.buildRoute({
     page: "column-chunk",
     rowGroup,
@@ -1106,8 +1145,8 @@ function appendColumn(
     : undefined;
   rows.push({
     id,
-    label: column?.path
-      ? `${labels.columnChunk(ordinal)} · ${column.path}`
+    label: path
+      ? `${labels.columnChunk(ordinal)} · ${path}`
       : labels.columnChunk(ordinal),
     depth,
     route,
@@ -1478,7 +1517,9 @@ function addressRangeAncestorIds(
   let scopeEnd = total;
   const directChildLimit = kind === "row-group"
     ? ROW_GROUP_DIRECT_CHILD_LIMIT
-    : DIRECT_CHILD_LIMIT;
+    : kind === "column"
+      ? COLUMN_CHUNK_PAGE_SIZE
+      : DIRECT_CHILD_LIMIT;
   while (scopeEnd - scopeStart > directChildLimit) {
     const span = boundedRangeSpan(scopeEnd - scopeStart, directChildLimit);
     const start = scopeStart

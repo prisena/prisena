@@ -24,11 +24,13 @@ pub mod workspace_root;
 /// kernel no longer re-exports each leaf module's whole interface; a narrower
 /// Rust consumer can depend on the corresponding crate directly.
 pub mod model {
-    pub use prisena_model::{CommandResult, FileStamp};
+    pub use prisena_model::{CommandResult, FileStamp, OpenBudgetPolicy};
 }
 
 pub mod paimon_table {
-    pub use prisena_paimon::{PaimonManifestEntryPage, PaimonManifestPage, PaimonOverview};
+    pub use prisena_paimon::{
+        PaimonManifestEntryPage, PaimonManifestPage, PaimonOverview, PaimonRetainedValueWindow,
+    };
 }
 
 pub mod parquet_inspection {
@@ -42,14 +44,23 @@ pub mod execution_run {
     pub use prisena_query::{ArrowBatchSummary, PlanEvidence, ResultColumn};
 }
 
+use prisena_capture::{
+    CaptureCheckpoint, CaptureLimits, CapturePhase, CaptureProgress, CaptureRuntime, ResourceDelta,
+    RetainedAccount, RetainedAudit,
+};
 pub use prisena_model::CommandResult;
-use prisena_model::{FileStamp, elapsed_millis, file_stamp, make_scoped_id, source_revision};
+use prisena_model::{
+    FileStamp, OpenBudgetPolicy, ParquetOpenBudget, elapsed_millis, file_stamp, make_scoped_id,
+    source_revision, truncate_chars,
+};
 use prisena_paimon::{
-    PaimonManifestEntryPage, PaimonManifestPage, PaimonOverview, PaimonSession, open_paimon_table,
+    PaimonManifestEntryPage, PaimonManifestPage, PaimonOverview, PaimonRetainedValueWindow,
+    PaimonSession, open_paimon_table_with_policy,
 };
 use prisena_parquet::{
     ColumnChunkPage, ParquetDataPreview, ParquetOverview, ParquetPageDetail, ParquetPagePage,
-    ParquetPreviewScope, ParquetSubject, RowGroupPage, ensure_unchanged, inspect_parquet_file,
+    ParquetPreviewScope, ParquetSubject, RowGroupPage, ensure_unchanged,
+    inspect_parquet_file_with_policy,
 };
 use prisena_query::{ArrowBatchSummary, PlanEvidence, ResultColumn};
 
@@ -58,13 +69,261 @@ use workspace_root::{
     WorkspaceEntryPage,
 };
 
-#[derive(Default)]
 pub struct Workbench {
     sessions: RwLock<BTreeMap<String, InspectionSession>>,
+    session_accounts: RwLock<BTreeMap<String, RetainedAccount>>,
+    session_admission_gate: Mutex<()>,
+    open_attempt: Mutex<Option<OpenAttemptRecord>>,
+    open_budget_policy: RwLock<OpenBudgetPolicy>,
     workspace_roots: RwLock<workspace_root::WorkspaceRootRegistry>,
     run_gate: Mutex<()>,
     session_sequence: AtomicU64,
+    open_attempt_sequence: AtomicU64,
     run_sequence: AtomicU64,
+}
+
+#[derive(Clone)]
+struct OpenAttempt {
+    request_id: String,
+    runtime: CaptureRuntime,
+    policy: OpenBudgetPolicy,
+}
+
+struct OpenAttemptRecord {
+    request_id: String,
+    runtime: CaptureRuntime,
+    publication_claimed: bool,
+    terminal: Option<OpenAttemptTerminal>,
+}
+
+#[derive(Clone)]
+enum OpenAttemptTerminal {
+    Succeeded,
+    Failed(String),
+    Canceled,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OpenAttemptStatus {
+    Running,
+    Canceling,
+    Succeeded,
+    Failed,
+    Canceled,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenAttemptSnapshot {
+    open_request_id: String,
+    status: OpenAttemptStatus,
+    progress: CaptureProgress,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failure: Option<String>,
+}
+
+impl OpenAttemptRecord {
+    fn snapshot(&self) -> OpenAttemptSnapshot {
+        let progress = self.runtime.progress();
+        let (status, failure) = match &self.terminal {
+            Some(OpenAttemptTerminal::Succeeded) => (OpenAttemptStatus::Succeeded, None),
+            Some(OpenAttemptTerminal::Failed(failure)) => {
+                (OpenAttemptStatus::Failed, Some(failure.clone()))
+            }
+            Some(OpenAttemptTerminal::Canceled) => (OpenAttemptStatus::Canceled, None),
+            None if progress.cancel_requested => (OpenAttemptStatus::Canceling, None),
+            None => (OpenAttemptStatus::Running, None),
+        };
+        OpenAttemptSnapshot {
+            open_request_id: self.request_id.clone(),
+            status,
+            progress,
+            failure,
+        }
+    }
+}
+
+impl Default for Workbench {
+    fn default() -> Self {
+        Self::with_open_budget_policy(OpenBudgetPolicy::default())
+            .expect("the repository's default Open budget policy must be valid")
+    }
+}
+
+impl Workbench {
+    pub fn with_open_budget_policy(policy: OpenBudgetPolicy) -> CommandResult<Self> {
+        policy.validate()?;
+        Ok(Self {
+            sessions: RwLock::new(BTreeMap::new()),
+            session_accounts: RwLock::new(BTreeMap::new()),
+            session_admission_gate: Mutex::new(()),
+            open_attempt: Mutex::new(None),
+            open_budget_policy: RwLock::new(policy),
+            workspace_roots: RwLock::new(workspace_root::WorkspaceRootRegistry::default()),
+            run_gate: Mutex::new(()),
+            session_sequence: AtomicU64::new(0),
+            open_attempt_sequence: AtomicU64::new(0),
+            run_sequence: AtomicU64::new(0),
+        })
+    }
+
+    /// Replace the policy only for Opens that start after this write. Active
+    /// attempts and published Sessions keep the policy version they froze.
+    pub async fn replace_open_budget_policy(&self, policy: OpenBudgetPolicy) -> CommandResult<()> {
+        policy.validate()?;
+        *self.open_budget_policy.write().await = policy;
+        Ok(())
+    }
+
+    pub async fn open_budget_policy(&self) -> OpenBudgetPolicy {
+        self.open_budget_policy.read().await.clone()
+    }
+}
+
+fn validate_open_request_id(open_request_id: &str) -> CommandResult<()> {
+    if open_request_id.is_empty() || open_request_id.len() > 128 {
+        return Err("openRequestId must contain between 1 and 128 bytes".to_string());
+    }
+    if !open_request_id
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':'))
+    {
+        return Err(
+            "openRequestId may contain only ASCII letters, digits, '-', '_', '.', and ':'"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+fn next_internal_open_request_id(state: &Workbench) -> String {
+    let sequence = state.open_attempt_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    format!("internal-open-{sequence}")
+}
+
+async fn begin_open_attempt(
+    state: &Workbench,
+    open_request_id: String,
+    policy: OpenBudgetPolicy,
+) -> CommandResult<OpenAttempt> {
+    validate_open_request_id(&open_request_id)?;
+    policy.validate()?;
+    let runtime = CaptureRuntime::new(policy.policy_version.clone(), capture_limits(&policy))
+        .map_err(|error| error.to_string())?;
+    let mut current = state.open_attempt.lock().await;
+    if let Some(existing) = current.as_ref() {
+        if existing.terminal.is_none() {
+            return Err(
+                "Another Open attempt is already running; foreground Opens are not queued"
+                    .to_string(),
+            );
+        }
+        if existing.request_id == open_request_id {
+            return Err(format!(
+                "openRequestId `{open_request_id}` has already reached a terminal state and cannot be reused"
+            ));
+        }
+    }
+    *current = Some(OpenAttemptRecord {
+        request_id: open_request_id.clone(),
+        runtime: runtime.clone(),
+        publication_claimed: false,
+        terminal: None,
+    });
+    Ok(OpenAttempt {
+        request_id: open_request_id,
+        runtime,
+        policy,
+    })
+}
+
+pub async fn get_open_attempt(
+    state: &Workbench,
+    open_request_id: String,
+) -> CommandResult<OpenAttemptSnapshot> {
+    validate_open_request_id(&open_request_id)?;
+    state
+        .open_attempt
+        .lock()
+        .await
+        .as_ref()
+        .filter(|attempt| attempt.request_id == open_request_id)
+        .map(OpenAttemptRecord::snapshot)
+        .ok_or_else(|| format!("Open attempt `{open_request_id}` is not current"))
+}
+
+pub async fn cancel_open_attempt(
+    state: &Workbench,
+    open_request_id: String,
+) -> CommandResult<bool> {
+    validate_open_request_id(&open_request_id)?;
+    let current = state.open_attempt.lock().await;
+    let Some(attempt) = current
+        .as_ref()
+        .filter(|attempt| attempt.request_id == open_request_id)
+    else {
+        return Ok(false);
+    };
+    if attempt.terminal.is_some() || attempt.publication_claimed {
+        return Ok(false);
+    }
+    Ok(attempt.runtime.request_cancel())
+}
+
+async fn settle_open_result<T>(
+    state: &Workbench,
+    attempt: &OpenAttempt,
+    result: CommandResult<T>,
+) -> CommandResult<T> {
+    match result {
+        Ok(value) => Ok(value),
+        Err(failure) => {
+            let canceled = {
+                let mut current = state.open_attempt.lock().await;
+                let record = current
+                    .as_mut()
+                    .filter(|record| record.request_id == attempt.request_id)
+                    .ok_or_else(|| {
+                        format!(
+                            "Open attempt `{}` disappeared before it reached a terminal state",
+                            attempt.request_id
+                        )
+                    })?;
+                if record.terminal.is_some() {
+                    return Err(failure);
+                }
+                if record.runtime.progress().cancel_requested {
+                    true
+                } else {
+                    record.terminal = Some(OpenAttemptTerminal::Failed(truncate_chars(
+                        failure.clone(),
+                        2_048,
+                    )));
+                    false
+                }
+            };
+            if !canceled {
+                return Err(failure);
+            }
+
+            // The foreground gate remains occupied until every worker, source
+            // subject, and transactional reservation has unwound.
+            attempt.runtime.cancel_and_drain().await;
+            let mut current = state.open_attempt.lock().await;
+            if let Some(record) = current
+                .as_mut()
+                .filter(|record| record.request_id == attempt.request_id)
+                && record.terminal.is_none()
+            {
+                record.terminal = Some(OpenAttemptTerminal::Canceled);
+            }
+            Err(format!(
+                "Open attempt `{}` was canceled",
+                attempt.request_id
+            ))
+        }
+    }
 }
 
 /// Adopt one already-authorized local directory as the open Workspace Root.
@@ -116,12 +375,29 @@ pub async fn activate_workspace_entry(
     workspace_root::activate_workspace_entry_inner(state, &root_id, &entry_id, mode).await
 }
 
+pub async fn activate_workspace_entry_with_request(
+    state: &Workbench,
+    root_id: String,
+    entry_id: String,
+    mode: WorkspaceActivationMode,
+    open_request_id: String,
+) -> CommandResult<WorkspaceEntryActivation> {
+    workspace_root::activate_workspace_entry_inner_with_request(
+        state,
+        &root_id,
+        &entry_id,
+        mode,
+        Some(open_request_id),
+    )
+    .await
+}
+
 pub async fn remove_workspace_root(state: &Workbench, root_id: String) -> CommandResult<bool> {
     Ok(workspace_root::remove_workspace_root_inner(&state.workspace_roots, &root_id).await)
 }
 
 #[derive(Clone)]
-struct ParquetSession {
+pub(crate) struct ParquetSession {
     subject: ParquetSubject,
     overview: FileOverview,
 }
@@ -163,10 +439,7 @@ impl InspectionSession {
                 "This session is a single Parquet file, so it has no addressable file references"
                     .to_string(),
             ),
-            (Self::Paimon(session), Some(reference)) => {
-                session.ensure_snapshot_present()?;
-                session.parquet_subject(reference)
-            }
+            (Self::Paimon(session), Some(reference)) => session.parquet_subject(reference),
             (Self::Paimon(_), None) => Err(
                 "This session is a Paimon table, so Parquet structure needs the data file to read"
                     .to_string(),
@@ -282,12 +555,26 @@ pub enum RunStatus {
 
 /// Open one already-authorized local Parquet file as a new Inspection Session.
 pub async fn open_parquet_file(state: &Workbench, path: PathBuf) -> CommandResult<FileOverview> {
-    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
-    let current = tokio::task::spawn_blocking(move || load_parquet(path, session_number))
-        .await
-        .map_err(|error| format!("Parquet inspection worker failed: {error}"))??;
+    let open_request_id = next_internal_open_request_id(state);
+    open_parquet_file_with_request(state, path, open_request_id).await
+}
 
-    Ok(insert_session(state, InspectionSession::Parquet(current)).await)
+pub async fn open_parquet_file_with_request(
+    state: &Workbench,
+    path: PathBuf,
+    open_request_id: String,
+) -> CommandResult<FileOverview> {
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let (current, audit) =
+            stage_parquet_session(path, session_number, &attempt.policy, &attempt.runtime).await?;
+        publish_open(state, &attempt, InspectionSession::Parquet(current), audit).await
+    }
+    .await;
+
+    settle_open_result(state, &attempt, result).await
 }
 
 /// The picker entry point. `activate_workspace_entry` in `workspace_root.rs`
@@ -299,40 +586,90 @@ pub async fn open_paimon_table_directory(
     state: &Workbench,
     path: PathBuf,
 ) -> CommandResult<FileOverview> {
+    let open_request_id = next_internal_open_request_id(state);
+    open_paimon_table_directory_with_request(state, path, open_request_id).await
+}
+
+pub async fn open_paimon_table_directory_with_request(
+    state: &Workbench,
+    path: PathBuf,
+    open_request_id: String,
+) -> CommandResult<FileOverview> {
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
     let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
-    let session = open_paimon_table(path, session_number).await?;
-    Ok(insert_session(state, InspectionSession::Paimon(Arc::new(session))).await)
+    let result = async {
+        let (session, audit) =
+            stage_paimon_session(path, session_number, &attempt.policy, &attempt.runtime).await?;
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Paimon(Arc::new(session)),
+            audit,
+        )
+        .await
+    }
+    .await;
+
+    settle_open_result(state, &attempt, result).await
 }
 
 pub async fn open_latest_revision(
     state: &Workbench,
     session_id: &str,
 ) -> CommandResult<FileOverview> {
+    let open_request_id = next_internal_open_request_id(state);
+    open_latest_revision_with_request(state, session_id, open_request_id).await
+}
+
+pub async fn open_latest_revision_with_request(
+    state: &Workbench,
+    session_id: &str,
+    open_request_id: String,
+) -> CommandResult<FileOverview> {
     // Refresh reads the source again on purpose. The originating session can
     // represent an older revision and remains available until it is closed.
+    let source = inspection_session(state, session_id).await?;
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
     let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
-    let opened = match inspection_session(state, session_id).await? {
-        InspectionSession::Parquet(session) => {
-            let path = session.subject.path().to_path_buf();
-            let reloaded = tokio::task::spawn_blocking(move || load_parquet(path, session_number))
-                .await
-                .map_err(|error| format!("Parquet inspection worker failed: {error}"))??;
-            InspectionSession::Parquet(reloaded)
-        }
-        InspectionSession::Paimon(session) => {
-            // Re-resolving the latest snapshot walks and pins again, so the new
-            // Session's evidence and its Revision label describe the same commit.
-            let table_dir = session.table_dir().to_path_buf();
-            InspectionSession::Paimon(Arc::new(
-                open_paimon_table(table_dir, session_number).await?,
-            ))
-        }
-    };
-    Ok(insert_session(state, opened).await)
+    let result = async {
+        let (opened, audit) = match source {
+            InspectionSession::Parquet(session) => {
+                let path = session.subject.path().to_path_buf();
+                let (reloaded, audit) =
+                    stage_parquet_session(path, session_number, &attempt.policy, &attempt.runtime)
+                        .await?;
+                (InspectionSession::Parquet(reloaded), audit)
+            }
+            InspectionSession::Paimon(session) => {
+                // Re-resolving the latest snapshot walks and pins again, so the new
+                // Session's evidence and its Revision label describe the same commit.
+                let table_dir = session.table_dir().to_path_buf();
+                let (opened, audit) = stage_paimon_session(
+                    table_dir,
+                    session_number,
+                    &attempt.policy,
+                    &attempt.runtime,
+                )
+                .await?;
+                (InspectionSession::Paimon(Arc::new(opened)), audit)
+            }
+        };
+        publish_open(state, &attempt, opened, audit).await
+    }
+    .await;
+
+    settle_open_result(state, &attempt, result).await
 }
 
 pub async fn close_inspection_session(state: &Workbench, session_id: &str) -> bool {
-    state.sessions.write().await.remove(session_id).is_some()
+    let _admission = state.session_admission_gate.lock().await;
+    let mut sessions = state.sessions.write().await;
+    let mut accounts = state.session_accounts.write().await;
+    let removed = sessions.remove(session_id).is_some();
+    accounts.remove(session_id);
+    removed
 }
 
 pub async fn get_row_groups(
@@ -387,12 +724,15 @@ pub async fn get_parquet_page_detail(
     column: usize,
     page: usize,
 ) -> CommandResult<ParquetPageDetail> {
-    let current = parquet_subject(state, &session_id, file_reference.as_deref()).await?;
-    tokio::task::spawn_blocking(move || {
-        prisena_parquet::inspect_parquet_page_detail(&current, row_group, column, page)
+    let live = live_parquet_read(state, &session_id, file_reference.as_deref()).await?;
+    let subject = live.subject.clone();
+    let outcome = tokio::task::spawn_blocking(move || {
+        prisena_parquet::inspect_parquet_page_detail(&subject, row_group, column, page)
     })
     .await
-    .map_err(|error| format!("Parquet Page detail worker failed: {error}"))?
+    .map_err(|error| format!("Parquet Page detail worker failed: {error}"))?;
+    live.validate()?;
+    outcome
 }
 
 pub async fn preview_parquet_data(
@@ -403,17 +743,20 @@ pub async fn preview_parquet_data(
     offset: usize,
     limit: usize,
 ) -> CommandResult<ParquetDataPreview> {
-    let current = parquet_subject(state, &session_id, file_reference.as_deref()).await?;
+    let live = live_parquet_read(state, &session_id, file_reference.as_deref()).await?;
+    let subject = live.subject.clone();
     let through_reference = file_reference.is_some();
-    tokio::task::spawn_blocking(move || {
+    let outcome = tokio::task::spawn_blocking(move || {
         if through_reference {
-            prisena_parquet::preview_referenced_parquet_data(&current, scope, offset, limit)
+            prisena_parquet::preview_referenced_parquet_data(&subject, scope, offset, limit)
         } else {
-            prisena_parquet::preview_parquet_data(&current, scope, offset, limit)
+            prisena_parquet::preview_parquet_data(&subject, scope, offset, limit)
         }
     })
     .await
-    .map_err(|error| format!("Parquet data preview worker failed: {error}"))?
+    .map_err(|error| format!("Parquet data preview worker failed: {error}"))?;
+    live.validate()?;
+    outcome
 }
 
 /// Open one of a Paimon table's data files as its own standalone Parquet Target.
@@ -427,13 +770,42 @@ pub async fn open_paimon_data_file_as_target(
     session_id: String,
     file_reference: String,
 ) -> CommandResult<FileOverview> {
-    let subject = parquet_subject(state, &session_id, Some(&file_reference)).await?;
-    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
-    let path = subject.path().to_path_buf();
-    let opened = tokio::task::spawn_blocking(move || load_parquet(path, session_number))
+    let open_request_id = next_internal_open_request_id(state);
+    open_paimon_data_file_as_target_with_request(state, session_id, file_reference, open_request_id)
         .await
-        .map_err(|error| format!("Parquet inspection worker failed: {error}"))??;
-    Ok(insert_session(state, InspectionSession::Parquet(opened)).await)
+}
+
+pub async fn open_paimon_data_file_as_target_with_request(
+    state: &Workbench,
+    session_id: String,
+    file_reference: String,
+    open_request_id: String,
+) -> CommandResult<FileOverview> {
+    let live = live_parquet_read(state, &session_id, Some(&file_reference)).await?;
+    let path = live.subject.path().to_path_buf();
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let staged =
+            stage_parquet_session(path, session_number, &attempt.policy, &attempt.runtime).await;
+        let post_validation = live.validate();
+        post_validation?;
+        let (opened, audit) = staged?;
+        if !live.subject.same_revision(&opened.subject) {
+            if let Some((session, reference)) = &live.paimon {
+                session.invalidate_child_live(reference)?;
+            }
+            return Err(
+                "The Paimon child changed while it was being opened as an independent target; Open published no Session"
+                    .to_string(),
+            );
+        }
+        publish_open(state, &attempt, InspectionSession::Parquet(opened), audit).await
+    }
+    .await;
+
+    settle_open_result(state, &attempt, result).await
 }
 
 pub async fn get_paimon_manifests(
@@ -443,7 +815,6 @@ pub async fn get_paimon_manifests(
     limit: usize,
 ) -> CommandResult<PaimonManifestPage> {
     let session = paimon_session(state, &session_id).await?;
-    session.ensure_snapshot_present()?;
     Ok(session.manifests_page(offset, limit))
 }
 
@@ -455,8 +826,18 @@ pub async fn get_paimon_manifest_entries(
     limit: usize,
 ) -> CommandResult<PaimonManifestEntryPage> {
     let session = paimon_session(state, &session_id).await?;
-    session.ensure_snapshot_present()?;
     session.manifest_entries_page(&manifest, offset, limit)
+}
+
+pub async fn get_paimon_retained_value(
+    state: &Workbench,
+    session_id: String,
+    retained_value_reference: String,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<PaimonRetainedValueWindow> {
+    let session = paimon_session(state, &session_id).await?;
+    session.retained_value_window(&retained_value_reference, offset, limit)
 }
 
 /// Physical File Rows for one data file, addressed by File Reference.
@@ -467,17 +848,20 @@ pub async fn preview_paimon_file_rows(
     offset: usize,
     limit: usize,
 ) -> CommandResult<ParquetDataPreview> {
-    let current = parquet_subject(state, &session_id, Some(&file_reference)).await?;
-    tokio::task::spawn_blocking(move || {
+    let live = live_parquet_read(state, &session_id, Some(&file_reference)).await?;
+    let subject = live.subject.clone();
+    let outcome = tokio::task::spawn_blocking(move || {
         prisena_parquet::preview_referenced_parquet_data(
-            &current,
+            &subject,
             ParquetPreviewScope::File,
             offset,
             limit,
         )
     })
     .await
-    .map_err(|error| format!("Paimon file row preview worker failed: {error}"))?
+    .map_err(|error| format!("Paimon file row preview worker failed: {error}"))?;
+    live.validate()?;
+    outcome
 }
 
 pub async fn run_query(
@@ -535,6 +919,7 @@ pub async fn run_query(
         }
         InspectionSession::Paimon(paimon) => {
             paimon.ensure_snapshot_present()?;
+            paimon.ensure_live_sources_unchanged()?;
             // Registration accepts only a table this Session already pinned. An
             // unpinned provider re-resolves the latest snapshot on every scan,
             // which would make the Revision label a lie (ADR-0027).
@@ -566,6 +951,16 @@ pub async fn run_query(
     let output =
         prisena_query::execute_datafusion_run(&context, dataframe, &run_id, preview_rows).await?;
 
+    // Discard a completed Run if a path changed while the engine was reading
+    // it. FileStamp is still a path observation, not descriptor-bound identity.
+    match &session {
+        InspectionSession::Parquet(parquet) => ensure_unchanged(&parquet.subject)?,
+        InspectionSession::Paimon(paimon) => {
+            paimon.ensure_snapshot_present()?;
+            paimon.ensure_live_sources_unchanged()?;
+        }
+    }
+
     Ok(QueryResult {
         run_id,
         status: RunStatus::Completed,
@@ -581,14 +976,107 @@ pub async fn run_query(
     })
 }
 
-async fn insert_session(state: &Workbench, session: InspectionSession) -> FileOverview {
+async fn publish_open(
+    state: &Workbench,
+    attempt: &OpenAttempt,
+    session: InspectionSession,
+    audit: RetainedAudit,
+) -> CommandResult<FileOverview> {
+    attempt
+        .runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::Admission,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|error| error.to_string())?;
+    let account = attempt
+        .runtime
+        .seal(audit)
+        .map_err(|error| error.to_string())?;
     let overview = session.overview();
-    state
-        .sessions
-        .write()
-        .await
-        .insert(session.session_id().to_string(), session);
-    overview
+    let session_id = session.session_id().to_string();
+
+    // Process admission and registry mutation share this gate with Session
+    // close. Once the attempt wins the cancellation/publication claim below,
+    // insertion performs no await and therefore cannot expose a partial pair.
+    let _admission = state.session_admission_gate.lock().await;
+    if account.policy_version != attempt.policy.policy_version {
+        return Err(format!(
+            "Open capture policy `{}` does not match frozen admission policy `{}`",
+            account.policy_version, attempt.policy.policy_version
+        ));
+    }
+    let mut sessions = state.sessions.write().await;
+    let mut accounts = state.session_accounts.write().await;
+    if sessions.len() >= attempt.policy.process.sessions as usize {
+        return Err(format!(
+            "Open process admission rejected Session count: attempted {}, limit {} under policy `{}`",
+            sessions.len().saturating_add(1),
+            attempt.policy.process.sessions,
+            attempt.policy.policy_version
+        ));
+    }
+    let retained = accounts
+        .values()
+        .try_fold(0_u64, |total, existing| {
+            total.checked_add(existing.retained.retained_bytes)
+        })
+        .ok_or_else(|| "Open process retained-byte accounting overflowed".to_string())?;
+    let attempted = retained
+        .checked_add(account.retained.retained_bytes)
+        .ok_or_else(|| "Open process retained-byte accounting overflowed".to_string())?;
+    if attempted > attempt.policy.process.retained_bytes {
+        return Err(format!(
+            "Open process admission rejected retained bytes: attempted {attempted}, limit {} under policy `{}`",
+            attempt.policy.process.retained_bytes, attempt.policy.policy_version
+        ));
+    }
+    if sessions.contains_key(&session_id) {
+        return Err(format!(
+            "Inspection session `{session_id}` already exists; Open published nothing"
+        ));
+    }
+
+    attempt
+        .runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::Publishing,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|error| error.to_string())?;
+    let mut current = state.open_attempt.lock().await;
+    let record = current
+        .as_mut()
+        .filter(|record| record.request_id == attempt.request_id)
+        .ok_or_else(|| {
+            format!(
+                "Open attempt `{}` disappeared before publication",
+                attempt.request_id
+            )
+        })?;
+    if record.terminal.is_some() || record.publication_claimed {
+        return Err(format!(
+            "Open attempt `{}` no longer owns the publication claim",
+            attempt.request_id
+        ));
+    }
+    if record.runtime.progress().cancel_requested {
+        return Err(format!(
+            "Open attempt `{}` was canceled",
+            attempt.request_id
+        ));
+    }
+
+    // This flag and cancellation are protected by the same mutex. From here
+    // through both map insertions and the terminal transition there is no
+    // await, so exactly one side can win.
+    record.publication_claimed = true;
+    sessions.insert(session_id.clone(), session);
+    accounts.insert(session_id, account);
+    record.terminal = Some(OpenAttemptTerminal::Succeeded);
+    Ok(overview)
 }
 
 async fn inspection_session(
@@ -623,18 +1111,182 @@ async fn parquet_subject(
         .parquet_subject(file_reference)
 }
 
-fn load_parquet(path: PathBuf, session_number: u64) -> CommandResult<ParquetSession> {
-    let (subject, overview) = inspect_parquet_file(&path, session_number)?;
+struct LiveParquetRead {
+    subject: ParquetSubject,
+    paimon: Option<(Arc<PaimonSession>, String)>,
+}
+
+impl LiveParquetRead {
+    fn validate(&self) -> CommandResult<()> {
+        match &self.paimon {
+            Some((session, reference)) => session.ensure_child_live(reference),
+            None => ensure_unchanged(&self.subject),
+        }
+    }
+}
+
+async fn live_parquet_read(
+    state: &Workbench,
+    session_id: &str,
+    file_reference: Option<&str>,
+) -> CommandResult<LiveParquetRead> {
+    let session = inspection_session(state, session_id).await?;
+    let subject = session.parquet_subject(file_reference)?;
+    let paimon = match (&session, file_reference) {
+        (InspectionSession::Paimon(session), Some(reference)) => {
+            Some((Arc::clone(session), reference.to_string()))
+        }
+        _ => None,
+    };
+    let live = LiveParquetRead { subject, paimon };
+    live.validate()?;
+    Ok(live)
+}
+
+fn load_parquet(
+    path: PathBuf,
+    session_number: u64,
+    policy: &ParquetOpenBudget,
+) -> CommandResult<ParquetSession> {
+    let (subject, overview) = inspect_parquet_file_with_policy(&path, session_number, policy)?;
     Ok(ParquetSession {
         subject,
         overview: FileOverview::ParquetFile(Box::new(overview)),
     })
 }
 
+async fn stage_parquet_session(
+    path: PathBuf,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+) -> CommandResult<(ParquetSession, RetainedAudit)> {
+    policy.validate()?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingMetadata,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let subject_permit = runtime
+        .open_subject()
+        .await
+        .map_err(|error| error.to_string())?;
+    let parquet_policy = policy.parquet.clone();
+    let current = runtime
+        .run_blocking(move || load_parquet(path, session_number, &parquet_policy))
+        .await
+        .map_err(|error| error.to_string())?;
+    drop(subject_permit);
+
+    runtime
+        .charge_metadata_source_read(current.subject.metadata_source_read_bytes())
+        .map_err(|error| error.to_string())?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::FinalValidation,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|error| error.to_string())?;
+
+    let retained = current.subject.retained_bytes();
+    let audit = RetainedAudit {
+        retained_bytes: retained,
+        witnessed_subjects: 1,
+        provider_paths: 1,
+        opaque_handles: 0,
+    };
+    let reservation = runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(retained)
+                .witnessed_subjects(1)
+                .provider_paths(1),
+        )
+        .map_err(|error| error.to_string())?;
+    reservation.commit().map_err(|error| error.to_string())?;
+    Ok((current, audit))
+}
+
+async fn stage_paimon_session(
+    table_dir: PathBuf,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+) -> CommandResult<(PaimonSession, RetainedAudit)> {
+    policy.validate()?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::BindingRevision,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let subject_permit = runtime
+        .open_subject()
+        .await
+        .map_err(|error| error.to_string())?;
+    let session = open_paimon_table_with_policy(table_dir, session_number, policy).await?;
+    drop(subject_permit);
+
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingChildren,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|error| error.to_string())?;
+    runtime
+        .charge_metadata_source_read(session.metadata_source_read_bytes())
+        .map_err(|error| error.to_string())?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::FinalValidation,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|error| error.to_string())?;
+    let audit = RetainedAudit {
+        retained_bytes: session.retained_bytes(),
+        witnessed_subjects: session.witnessed_subjects(),
+        provider_paths: session.provider_paths(),
+        opaque_handles: session.opaque_handles(),
+    };
+    let reservation = runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(audit.retained_bytes)
+                .witnessed_subjects(audit.witnessed_subjects)
+                .provider_paths(audit.provider_paths)
+                .opaque_handles(audit.opaque_handles),
+        )
+        .map_err(|error| error.to_string())?;
+    reservation.commit().map_err(|error| error.to_string())?;
+    Ok((session, audit))
+}
+
+fn capture_limits(policy: &OpenBudgetPolicy) -> CaptureLimits {
+    CaptureLimits {
+        retained_bytes: policy.common.session_retained_bytes,
+        accounted_high_water_bytes: policy.common.attempt_accounted_high_water_bytes,
+        metadata_source_read_bytes: policy.common.metadata_source_read_bytes,
+        witnessed_subjects: policy.common.witnessed_subjects,
+        provider_paths: policy.common.provider_paths,
+        opaque_handles: policy.common.opaque_handles,
+        deadline_millis: policy.common.deadline_millis,
+        max_blocking_tasks: policy.common.max_blocking_tasks,
+        max_open_subjects: policy.common.max_open_subjects,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use prisena_model::{DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE};
+    use prisena_paimon::open_paimon_table;
+    use std::io::Write as _;
     use std::path::Path;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -643,10 +1295,9 @@ mod tests {
     }
 
     async fn insert_fixture_session(state: &Workbench) -> FileOverview {
-        let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
-        let current = load_parquet(parquet_fixture(), session_number)
-            .expect("fixture should load into command state");
-        insert_session(state, InspectionSession::Parquet(current)).await
+        open_parquet_file(state, parquet_fixture())
+            .await
+            .expect("fixture should pass process admission")
     }
 
     #[tokio::test]
@@ -711,6 +1362,7 @@ mod tests {
         assert_eq!(first.source_path(), second.source_path());
         assert_eq!(first.source_revision(), second.source_revision());
         assert_eq!(state.sessions.read().await.len(), 2);
+        assert_eq!(state.session_accounts.read().await.len(), 2);
 
         let latest = open_latest_revision(&state, first.session_id())
             .await
@@ -719,9 +1371,17 @@ mod tests {
         assert_eq!(latest.source_path(), first.source_path());
         assert_eq!(latest.source_revision(), first.source_revision());
         assert_eq!(state.sessions.read().await.len(), 3);
+        assert_eq!(state.session_accounts.read().await.len(), 3);
 
         assert!(close_inspection_session(&state, first.session_id()).await);
         assert!(!close_inspection_session(&state, first.session_id()).await);
+        assert!(
+            !state
+                .session_accounts
+                .read()
+                .await
+                .contains_key(first.session_id())
+        );
         assert!(
             inspection_session(&state, first.session_id())
                 .await
@@ -736,6 +1396,231 @@ mod tests {
             inspection_session(&state, latest.session_id())
                 .await
                 .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn replacing_open_policy_changes_only_later_attempts() {
+        let mut first_policy = OpenBudgetPolicy {
+            policy_version: "test-one-session".to_string(),
+            ..OpenBudgetPolicy::default()
+        };
+        first_policy.process.sessions = 1;
+        let state = Workbench::with_open_budget_policy(first_policy)
+            .expect("one-Session policy should be valid");
+
+        let first = open_parquet_file(&state, parquet_fixture())
+            .await
+            .expect("first Open should pass admission");
+        let error = expect_error(
+            open_parquet_file(&state, parquet_fixture()).await,
+            "second Open should hit the frozen one-Session limit",
+        );
+        assert!(error.contains("Session count"), "{error}");
+        assert_eq!(state.sessions.read().await.len(), 1);
+
+        let mut later_policy = OpenBudgetPolicy {
+            policy_version: "test-two-sessions".to_string(),
+            ..OpenBudgetPolicy::default()
+        };
+        later_policy.process.sessions = 2;
+        state
+            .replace_open_budget_policy(later_policy)
+            .await
+            .expect("later policy should replace cleanly");
+        let second = open_parquet_file(&state, parquet_fixture())
+            .await
+            .expect("a later Open should use the replacement policy");
+
+        let accounts = state.session_accounts.read().await;
+        assert_eq!(
+            accounts[first.session_id()].policy_version,
+            "test-one-session"
+        );
+        assert_eq!(
+            accounts[second.session_id()].policy_version,
+            "test-two-sessions"
+        );
+    }
+
+    #[tokio::test]
+    async fn required_structure_budget_breaches_publish_no_session_or_account() {
+        let mut parquet_policy = OpenBudgetPolicy {
+            policy_version: "test-one-page".to_string(),
+            ..OpenBudgetPolicy::default()
+        };
+        parquet_policy.parquet.pages = 1;
+        let parquet_state = Workbench::with_open_budget_policy(parquet_policy)
+            .expect("one-Page policy should be valid");
+        let parquet_error = expect_error(
+            open_parquet_file(&parquet_state, parquet_fixture()).await,
+            "the complete fixture Page inventory must not publish a prefix",
+        );
+        assert!(
+            parquet_error.contains("Parquet physical Pages"),
+            "{parquet_error}"
+        );
+        assert!(parquet_state.sessions.read().await.is_empty());
+        assert!(parquet_state.session_accounts.read().await.is_empty());
+
+        let mut paimon_policy = OpenBudgetPolicy {
+            policy_version: "test-one-manifest-entry".to_string(),
+            ..OpenBudgetPolicy::default()
+        };
+        paimon_policy.paimon.manifest_entries = 1;
+        let paimon_state = Workbench::with_open_budget_policy(paimon_policy)
+            .expect("one-entry policy should be valid");
+        let paimon_error = expect_error(
+            open_paimon_table_directory(&paimon_state, paimon_fixture("append_only")).await,
+            "the complete Manifest graph must not publish a validated prefix",
+        );
+        assert!(paimon_error.contains("manifest entries"), "{paimon_error}");
+        assert!(paimon_state.sessions.read().await.is_empty());
+        assert!(paimon_state.session_accounts.read().await.is_empty());
+
+        let mut provider_policy = OpenBudgetPolicy {
+            policy_version: "test-one-provider-path".to_string(),
+            ..OpenBudgetPolicy::default()
+        };
+        provider_policy.common.provider_paths = 1;
+        let provider_state = Workbench::with_open_budget_policy(provider_policy)
+            .expect("one-provider-path policy should be valid");
+        let provider_error = expect_error(
+            open_paimon_table_directory(&provider_state, paimon_fixture("append_only")).await,
+            "the complete provider path inventory must not publish a prefix",
+        );
+        assert!(
+            provider_error.contains("provider-readable paths"),
+            "{provider_error}"
+        );
+        assert!(provider_state.sessions.read().await.is_empty());
+        assert!(provider_state.session_accounts.read().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn retained_value_default_window_comes_from_the_frozen_session_policy() {
+        let mut policy = OpenBudgetPolicy {
+            policy_version: "test-retained-window".to_string(),
+            ..OpenBudgetPolicy::default()
+        };
+        policy.paimon.retained_value_window_bytes = 7;
+        let state = Workbench::with_open_budget_policy(policy)
+            .expect("custom retained-value window should be valid");
+        let overview = open_paimon_table_directory(&state, paimon_fixture("append_only"))
+            .await
+            .expect("fixture should open under the adjusted policy");
+        let session = paimon_session(&state, overview.session_id())
+            .await
+            .expect("published Paimon Session should resolve");
+        let manifests = serde_json::to_value(session.manifests_page(0, 100))
+            .expect("Manifest page should serialize");
+        let reference = manifests["items"]
+            .as_array()
+            .expect("Manifest page should contain items")
+            .iter()
+            .find_map(|manifest| {
+                let manifest_reference = manifest["reference"].as_str()?;
+                let entries = session
+                    .manifest_entries_page(manifest_reference, 0, 100)
+                    .ok()?;
+                let entries = serde_json::to_value(entries).ok()?;
+                entries["items"].as_array()?.first()?["retainedValueReference"]
+                    .as_str()
+                    .map(str::to_string)
+            })
+            .expect("fixture should retain at least one native entry");
+
+        let window =
+            get_paimon_retained_value(&state, overview.session_id().to_string(), reference, 0, 0)
+                .await
+                .expect("zero should select the Session's frozen policy window");
+        let window = serde_json::to_value(window).expect("window should serialize");
+        assert_eq!(window["limit"], 7);
+        assert_eq!(window["bytesBase64"].as_str().unwrap().len(), 12);
+    }
+
+    #[tokio::test]
+    async fn open_attempt_gate_cancels_only_after_drain_and_publishes_nothing() {
+        let state = Workbench::default();
+        let policy = state.open_budget_policy().await;
+        let attempt = begin_open_attempt(&state, "request-cancel".to_string(), policy.clone())
+            .await
+            .expect("first foreground attempt should begin");
+        let busy = match begin_open_attempt(&state, "request-busy".to_string(), policy).await {
+            Ok(_) => panic!("a second foreground attempt must not queue"),
+            Err(error) => error,
+        };
+        assert!(busy.contains("already running"), "{busy}");
+        assert!(
+            matches!(
+                get_open_attempt(&state, "request-cancel".to_string())
+                    .await
+                    .expect("attempt should be visible")
+                    .status,
+                OpenAttemptStatus::Running
+            ),
+            "the current attempt should expose coalesced running progress"
+        );
+
+        assert!(
+            cancel_open_attempt(&state, "request-cancel".to_string())
+                .await
+                .expect("cancel command should route")
+        );
+        assert!(matches!(
+            get_open_attempt(&state, "request-cancel".to_string())
+                .await
+                .expect("canceling attempt should remain visible")
+                .status,
+            OpenAttemptStatus::Canceling
+        ));
+        let error = settle_open_result::<()>(
+            &state,
+            &attempt,
+            Err("discard this staged candidate".to_string()),
+        )
+        .await
+        .expect_err("accepted cancellation must be terminal");
+        assert!(error.contains("was canceled"), "{error}");
+        assert!(state.sessions.read().await.is_empty());
+        assert!(matches!(
+            get_open_attempt(&state, "request-cancel".to_string())
+                .await
+                .expect("terminal attempt should remain observable")
+                .status,
+            OpenAttemptStatus::Canceled
+        ));
+    }
+
+    #[tokio::test]
+    async fn publication_wins_before_a_late_cancel_request() {
+        let state = Workbench::default();
+        let overview = open_parquet_file_with_request(
+            &state,
+            parquet_fixture(),
+            "request-published".to_string(),
+        )
+        .await
+        .expect("fixture Open should publish");
+
+        assert!(
+            state
+                .sessions
+                .read()
+                .await
+                .contains_key(overview.session_id())
+        );
+        assert!(matches!(
+            get_open_attempt(&state, "request-published".to_string())
+                .await
+                .expect("published attempt should remain observable")
+                .status,
+            OpenAttemptStatus::Succeeded
+        ));
+        assert!(
+            !cancel_open_attempt(&state, "request-published".to_string())
+                .await
+                .expect("late cancel should route")
         );
     }
 
@@ -756,11 +1641,9 @@ mod tests {
     }
 
     async fn insert_paimon_session(state: &Workbench, name: &str) -> FileOverview {
-        let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
-        let session = open_paimon_table(paimon_fixture(name), session_number)
+        open_paimon_table_directory(state, paimon_fixture(name))
             .await
-            .unwrap_or_else(|error| panic!("fixture `{name}` should open: {error}"));
-        insert_session(state, InspectionSession::Paimon(Arc::new(session))).await
+            .unwrap_or_else(|error| panic!("fixture `{name}` should open: {error}"))
     }
 
     /// Rows as `id/name` pairs, so an expectation reads like the fixture's
@@ -911,6 +1794,94 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn paimon_index_mutation_blocks_query_without_hiding_structure() {
+        let scratch = ScratchTable::of("pk_dv", "index-witness");
+        let state = Workbench::default();
+        let overview = open_paimon_table_directory(&state, scratch.path.clone())
+            .await
+            .expect("deletion-vector table should capture its provider inventory");
+        let session = paimon_session(&state, overview.session_id())
+            .await
+            .expect("published table should resolve");
+        let child_reference = first_available_file_reference(&session)
+            .expect("fixture should expose one active Parquet child");
+
+        for entry in std::fs::read_dir(scratch.path.join("index"))
+            .expect("scratch index directory should list")
+        {
+            let path = entry.expect("index entry should resolve").path();
+            if path.is_file() {
+                std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&path)
+                    .expect("index file should reopen")
+                    .write_all(&[0])
+                    .expect("index file should mutate");
+            }
+        }
+
+        get_paimon_manifests(&state, overview.session_id().to_string(), 0, 100)
+            .await
+            .expect("retained Paimon structure must not reopen an index file");
+        let error = expect_error(
+            run_query(
+                &state,
+                overview.session_id(),
+                "SELECT id, name FROM data ORDER BY id".to_string(),
+                50,
+            )
+            .await,
+            "a changed deletion-vector/index input must block Query",
+        );
+        assert!(error.contains("changed after Open"), "{error}");
+        assert!(
+            error.contains("Retained structure remains available"),
+            "{error}"
+        );
+        assert!(session.queryable().is_err());
+        preview_paimon_file_rows(
+            &state,
+            overview.session_id().to_string(),
+            child_reference,
+            0,
+            1,
+        )
+        .await
+        .expect("provider-only index drift must not disable an unchanged child read");
+    }
+
+    #[tokio::test]
+    async fn paimon_active_file_schema_removal_blocks_query_only() {
+        let scratch = ScratchTable::of("schema_evo", "active-schema-witness");
+        let state = Workbench::default();
+        let overview = open_paimon_table_directory(&state, scratch.path.clone())
+            .await
+            .expect("schema-evolved table should capture every active file schema");
+
+        std::fs::remove_file(scratch.path.join("schema").join("schema-0"))
+            .expect("the older active-file schema should be removable after Open");
+        get_paimon_manifests(&state, overview.session_id().to_string(), 0, 100)
+            .await
+            .expect("retained structure must not reopen an older schema file");
+
+        let error = expect_error(
+            run_query(
+                &state,
+                overview.session_id(),
+                "SELECT id, age FROM data ORDER BY id".to_string(),
+                50,
+            )
+            .await,
+            "removing an active file's schema must block Query",
+        );
+        assert!(error.contains("changed after Open"), "{error}");
+        assert!(
+            error.contains("Retained structure remains available"),
+            "{error}"
+        );
+    }
+
+    #[tokio::test]
     async fn schema_evolution_leaves_pre_alter_rows_null_in_the_added_column() {
         let state = Workbench::default();
         let overview = insert_paimon_session(&state, "schema_evo").await;
@@ -986,6 +1957,24 @@ mod tests {
             }
         }
         Vec::new()
+    }
+
+    fn first_available_file_reference(session: &PaimonSession) -> Option<String> {
+        let manifests = serde_json::to_value(session.manifests_page(0, 500)).ok()?;
+        for manifest in manifests["items"].as_array()? {
+            let reference = manifest["reference"].as_str()?;
+            let entries =
+                serde_json::to_value(session.manifest_entries_page(reference, 0, 500).ok()?)
+                    .ok()?;
+            if let Some(reference) = entries["items"].as_array()?.iter().find_map(|entry| {
+                entry["drillIn"]["fileReference"]
+                    .as_str()
+                    .map(str::to_string)
+            }) {
+                return Some(reference);
+            }
+        }
+        None
     }
 
     #[tokio::test]
@@ -1100,7 +2089,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn expiring_the_bound_snapshot_invalidates_the_session_and_names_why() {
+    async fn expiring_the_bound_snapshot_blocks_live_reads_and_names_why() {
         let scratch = ScratchTable::of("append_only", "expired-snapshot");
         let session = open_paimon_table(scratch.path.clone(), 1)
             .await
@@ -1111,9 +2100,225 @@ mod tests {
 
         let error = session
             .ensure_snapshot_present()
-            .expect_err("an expired bound snapshot invalidates the session");
+            .expect_err("an expired bound snapshot must block live reads");
         assert!(error.contains("expired"), "{error}");
         assert!(error.contains("Open Latest Revision"), "{error}");
+        assert!(session.queryable().is_err());
+    }
+
+    #[tokio::test]
+    async fn paimon_structure_survives_snapshot_and_data_file_removal() {
+        let scratch = ScratchTable::of("append_only", "retained-structure");
+        let state = Workbench::default();
+        let overview = open_paimon_table_directory(&state, scratch.path.clone())
+            .await
+            .expect("scratch table should capture and publish completely");
+        let session = paimon_session(&state, overview.session_id())
+            .await
+            .expect("published scratch table should resolve");
+        let manifests = serde_json::to_value(session.manifests_page(0, 100))
+            .expect("manifest page should serialize");
+        let manifest_reference = manifests["items"]
+            .as_array()
+            .and_then(|items| {
+                items
+                    .iter()
+                    .find(|item| item["entryCount"].as_u64().unwrap_or(0) > 0)
+            })
+            .and_then(|item| item["reference"].as_str())
+            .expect("fixture should expose one populated manifest")
+            .to_string();
+        let entries = serde_json::to_value(
+            session
+                .manifest_entries_page(&manifest_reference, 0, 100)
+                .expect("manifest entries should page"),
+        )
+        .expect("manifest entries should serialize");
+        let file_reference = entries["items"]
+            .as_array()
+            .and_then(|items| {
+                items.iter().find_map(|entry| {
+                    entry["drillIn"]["fileReference"]
+                        .as_str()
+                        .map(str::to_string)
+                })
+            })
+            .expect("fixture should expose one active Parquet File Reference");
+        let retained_value_reference = entries["items"]
+            .as_array()
+            .and_then(|items| items.first())
+            .and_then(|entry| entry["retainedValueReference"].as_str())
+            .expect("each complete native entry should expose retained bytes")
+            .to_string();
+        let data_path = session
+            .parquet_subject(&file_reference)
+            .expect("captured child should resolve")
+            .path()
+            .to_path_buf();
+        std::fs::remove_file(scratch.path.join("snapshot").join("snapshot-2"))
+            .expect("bound snapshot should be removable after Open");
+        std::fs::remove_file(scratch.path.join("schema").join("schema-0"))
+            .expect("exact bound schema should be removable after Open");
+        for entry in std::fs::read_dir(scratch.path.join("manifest"))
+            .expect("scratch Manifest directory should list")
+        {
+            let path = entry.expect("Manifest entry should resolve").path();
+            if path.is_file() {
+                std::fs::remove_file(path)
+                    .expect("captured Manifest artifacts should be removable after Open");
+            }
+        }
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&data_path)
+            .expect("active data file should reopen")
+            .write_all(&[0])
+            .expect("active data file should mutate");
+
+        get_paimon_manifests(&state, overview.session_id().to_string(), 0, 100)
+            .await
+            .expect("retained manifest structure must not consult the snapshot path");
+        get_paimon_manifest_entries(
+            &state,
+            overview.session_id().to_string(),
+            manifest_reference,
+            0,
+            100,
+        )
+        .await
+        .expect("retained occurrence structure must not consult source paths");
+        get_row_groups(
+            &state,
+            overview.session_id().to_string(),
+            Some(file_reference.clone()),
+            0,
+            1,
+        )
+        .await
+        .expect("retained child Row Groups must survive data-file mutation");
+        get_column_chunks(
+            &state,
+            overview.session_id().to_string(),
+            Some(file_reference.clone()),
+            0,
+            0,
+            1,
+        )
+        .await
+        .expect("retained child Column Chunks must survive data-file mutation");
+        get_parquet_pages(
+            &state,
+            overview.session_id().to_string(),
+            Some(file_reference.clone()),
+            0,
+            0,
+            0,
+            1,
+        )
+        .await
+        .expect("retained child Pages must survive data-file mutation");
+        let retained = get_paimon_retained_value(
+            &state,
+            overview.session_id().to_string(),
+            retained_value_reference,
+            0,
+            8,
+        )
+        .await
+        .expect("retained native value windows must perform zero source I/O");
+        let retained = serde_json::to_value(retained).expect("retained window should serialize");
+        assert_eq!(retained["offset"], 0);
+        assert_eq!(retained["limit"], 8);
+        assert!(retained["total"].as_u64().unwrap_or(0) > 8);
+        assert!(!retained["bytesBase64"].as_str().unwrap_or("").is_empty());
+
+        let preview_error = preview_paimon_file_rows(
+            &state,
+            overview.session_id().to_string(),
+            file_reference,
+            0,
+            1,
+        )
+        .await
+        .expect_err("live child Preview must reject source mutation");
+        assert!(preview_error.contains("expired"), "{preview_error}");
+        assert!(
+            preview_error.contains("Retained structure remains available"),
+            "{preview_error}"
+        );
+        let query_error = expect_error(
+            run_query(
+                &state,
+                overview.session_id(),
+                "SELECT * FROM data".to_string(),
+                1,
+            )
+            .await,
+            "Query must reject the expired bound snapshot",
+        );
+        assert!(query_error.contains("expired"), "{query_error}");
+        assert!(session.queryable().is_err());
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_manifest_artifact_stays_visible_as_terminal_evidence() {
+        let scratch = ScratchTable::of("append_only", "unreadable-manifest");
+        let removed = std::fs::read_dir(scratch.path.join("manifest"))
+            .expect("scratch Manifest directory should list")
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        name.starts_with("manifest-") && !name.starts_with("manifest-list-")
+                    })
+            })
+            .expect("the fixture should hold a Manifest artifact");
+        let removed_name = removed
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("Manifest name should be UTF-8")
+            .to_string();
+        std::fs::remove_file(&removed)
+            .expect("a Manifest artifact should be removable before Open");
+
+        let state = Workbench::default();
+        let overview = open_paimon_table_directory(&state, scratch.path.clone())
+            .await
+            .expect("a damaged table is still worth inspecting");
+        let manifests = serde_json::to_value(
+            get_paimon_manifests(&state, overview.session_id().to_string(), 0, 100)
+                .await
+                .expect("the Manifests page should project"),
+        )
+        .expect("manifest page should serialize");
+
+        let listed = manifests["items"]
+            .as_array()
+            .and_then(|items| {
+                items
+                    .iter()
+                    .find(|item| item["fileName"].as_str() == Some(removed_name.as_str()))
+            })
+            .expect("an artifact this Open could not read still occupies its occurrence");
+        assert_eq!(listed["entries"]["status"], "unavailable");
+        assert_eq!(listed["entryCount"], 0);
+        assert!(
+            listed["entries"]["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("could not be read as one stable artifact"),
+            "{listed}"
+        );
+
+        let session = paimon_session(&state, overview.session_id())
+            .await
+            .expect("the damaged table should still publish a Session");
+        assert!(
+            session.queryable().is_err(),
+            "an unvalidated Manifest closure keeps whole-table Query unavailable"
+        );
     }
 
     #[tokio::test]

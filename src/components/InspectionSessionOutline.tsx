@@ -211,6 +211,13 @@ export function loadInspectionOutlineRow(
 ): void | Promise<void> {
   const load: InspectionOutlineLoad | undefined = row.loadOnExpand;
   if (!load) return;
+  if (load.kind === "parquetColumnChunks") {
+    return session.actions.loadColumnChunkPage(
+      load.rowGroup,
+      load.offset,
+      "outline",
+    );
+  }
   if (load.kind === "parquetPages") {
     return session.actions.loadParquetPagePage(
       load.rowGroup,

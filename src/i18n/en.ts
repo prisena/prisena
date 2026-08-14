@@ -1047,6 +1047,7 @@ export const en = {
   "paimon.drillInAvailable": "Available",
   "paimon.drillInAvailableDetail": "This file's Parquet layout opens inside this tab.",
   "paimon.drillInNotImplemented": "Not implemented in this slice",
+  "paimon.drillInUnavailable": "Unavailable at Open",
   "paimon.drillInRejected": "Refused",
   "paimon.openAsStandalone": "Open as a standalone Parquet target",
   "paimon.openAsStandaloneDetail": "A separate Inspection Target with its own session; nothing is asserted about its relationship to this table.",

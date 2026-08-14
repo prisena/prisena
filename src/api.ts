@@ -22,12 +22,15 @@ import type {
   ColumnChunk,
   ContainmentReport,
   FileOverview,
+  OpenAttemptPhase,
+  OpenAttemptSnapshot,
   PaimonDrillIn,
   PaimonEntryAvailability,
   PaimonManifest,
   PaimonManifestEntry,
   PaimonManifestEntryPage,
   PaimonManifestPage,
+  PaimonRetainedValueWindow,
   PaimonTableOverview,
   ParquetFileOverview,
   QueryAvailability,
@@ -68,6 +71,7 @@ declare global {
 }
 
 export interface Page<T> {
+  status: "available";
   offset: number;
   limit: number;
   total: number;
@@ -87,6 +91,13 @@ export interface WorkspaceRootPickResult {
 let browserSessionSequence = 0;
 let browserRunSequence = 0;
 let browserWorkspaceGeneration = 0;
+let openRequestSequence = 0;
+
+/** Correlation only; it grants no path, Session, or File Reference authority. */
+export function createOpenRequestId(): string {
+  openRequestSequence += 1;
+  return `open-${Date.now().toString(36)}-${openRequestSequence.toString(36)}`;
+}
 
 interface BrowserSessionRecord {
   entryId: string | null;
@@ -362,6 +373,13 @@ function normalizeDrillIn(value: unknown): PaimonDrillIn {
       fileReference: requiredText(raw.fileReference, "fileReference"),
     };
   }
+  if (raw.status === "unavailable") {
+    return {
+      status: "unavailable",
+      fileReference: requiredText(raw.fileReference, "fileReference"),
+      reason: requiredText(raw.reason, "reason"),
+    };
+  }
   if (raw.status === "notImplemented" || raw.status === "rejected") {
     return { status: raw.status, reason: requiredText(raw.reason, "reason") };
   }
@@ -400,6 +418,13 @@ function normalizeManifestEntry(value: unknown): PaimonManifestEntry {
     partitionBytes: number(raw.partitionBytes),
     minKeyBytes: optionalNumber(raw.minKeyBytes),
     maxKeyBytes: optionalNumber(raw.maxKeyBytes),
+    retainedValueReference: requiredText(
+      raw.retainedValueReference,
+      "retainedValueReference",
+    ),
+    nativeEntryBytes: number(raw.nativeEntryBytes),
+    nativeEntryPreviewHex: text(raw.nativeEntryPreviewHex),
+    nativeEntryPreviewTruncated: raw.nativeEntryPreviewTruncated === true,
     drillIn: normalizeDrillIn(raw.drillIn),
   };
 }
@@ -498,6 +523,127 @@ function normalizeWorkspaceActivation(value: unknown): WorkspaceActivation {
     return { kind: "opened", overview };
   }
   throw new Error("Workspace activation returned an invalid response");
+}
+
+const OPEN_ATTEMPT_PHASES: readonly OpenAttemptPhase[] = [
+  "bindingRevision",
+  "capturingMetadata",
+  "capturingChildren",
+  "finalValidation",
+  "admission",
+  "publishing",
+  "canceling",
+];
+
+const OPEN_ATTEMPT_STATUSES = [
+  "running",
+  "canceling",
+  "succeeded",
+  "failed",
+  "canceled",
+] as const;
+
+function requiredOpenAttemptBoolean(value: unknown, field: string): boolean {
+  if (typeof value !== "boolean") {
+    throw new Error(`Open attempt returned an invalid ${field}`);
+  }
+  return value;
+}
+
+function normalizeOpenAttempt(
+  value: unknown,
+  expectedOpenRequestId: string,
+): OpenAttemptSnapshot {
+  const raw = record(value);
+  const openRequestId = requiredText(raw.openRequestId, "openRequestId");
+  if (openRequestId !== expectedOpenRequestId) {
+    throw new Error("Open attempt response does not match the requested correlation ID");
+  }
+  if (
+    typeof raw.status !== "string"
+    || !OPEN_ATTEMPT_STATUSES.includes(
+      raw.status as typeof OPEN_ATTEMPT_STATUSES[number],
+    )
+  ) {
+    throw new Error("Open attempt returned an invalid status");
+  }
+  const progress = record(raw.progress);
+  if (
+    typeof progress.phase !== "string"
+    || !OPEN_ATTEMPT_PHASES.includes(progress.phase as OpenAttemptPhase)
+  ) {
+    throw new Error("Open attempt returned an invalid phase");
+  }
+  return {
+    openRequestId,
+    status: raw.status as OpenAttemptSnapshot["status"],
+    progress: {
+      phase: progress.phase as OpenAttemptPhase,
+      completedUnits: requiredNonNegativeInteger(
+        progress.completedUnits,
+        "completedUnits",
+      ),
+      totalUnits: optionalNonNegativeInteger(progress.totalUnits, "totalUnits"),
+      cancelRequested: requiredOpenAttemptBoolean(
+        progress.cancelRequested,
+        "cancelRequested",
+      ),
+      deadlineExceeded: requiredOpenAttemptBoolean(
+        progress.deadlineExceeded,
+        "deadlineExceeded",
+      ),
+      sealed: requiredOpenAttemptBoolean(progress.sealed, "sealed"),
+      elapsedMillis: requiredNonNegativeInteger(
+        progress.elapsedMillis,
+        "elapsedMillis",
+      ),
+      retainedBytes: requiredNonNegativeInteger(
+        progress.retainedBytes,
+        "retainedBytes",
+      ),
+      reservedRetainedBytes: requiredNonNegativeInteger(
+        progress.reservedRetainedBytes,
+        "reservedRetainedBytes",
+      ),
+      workingBytes: requiredNonNegativeInteger(
+        progress.workingBytes,
+        "workingBytes",
+      ),
+      accountedHighWaterBytes: requiredNonNegativeInteger(
+        progress.accountedHighWaterBytes,
+        "accountedHighWaterBytes",
+      ),
+      metadataSourceReadBytes: requiredNonNegativeInteger(
+        progress.metadataSourceReadBytes,
+        "metadataSourceReadBytes",
+      ),
+      witnessedSubjects: requiredNonNegativeInteger(
+        progress.witnessedSubjects,
+        "witnessedSubjects",
+      ),
+      providerPaths: requiredNonNegativeInteger(
+        progress.providerPaths,
+        "providerPaths",
+      ),
+      opaqueHandles: requiredNonNegativeInteger(
+        progress.opaqueHandles,
+        "opaqueHandles",
+      ),
+      inFlightBlockingTasks: requiredNonNegativeInteger(
+        progress.inFlightBlockingTasks,
+        "inFlightBlockingTasks",
+      ),
+      openSubjects: requiredNonNegativeInteger(
+        progress.openSubjects,
+        "openSubjects",
+      ),
+      outstandingReservations: requiredNonNegativeInteger(
+        progress.outstandingReservations,
+        "outstandingReservations",
+      ),
+    },
+    failure: optionalText(raw.failure),
+  };
 }
 
 function normalizeRowGroup(value: unknown): RowGroup {
@@ -734,6 +880,9 @@ function normalizeParquetPagePage(
   requestedLimit: number,
 ): ParquetPagePage {
   const raw = record(value);
+  if (raw.status !== "available") {
+    throw new Error("Parquet Page window did not return available retained structure");
+  }
   const rowGroup = requiredNonNegativeInteger(raw.rowGroup, "Page page rowGroup");
   const column = requiredNonNegativeInteger(raw.column, "Page page column");
   if (rowGroup !== expectedRowGroup || column !== expectedColumn) {
@@ -770,6 +919,7 @@ function normalizeParquetPagePage(
     throw new Error("Parquet Page window exceeds its warning limit");
   }
   return {
+    status: "available",
     rowGroup,
     column,
     offset,
@@ -2200,6 +2350,7 @@ export const inspectorApi = {
     rootId: string,
     entryId: string,
     mode: "focusOrOpen" | "fresh",
+    openRequestId: string,
   ): Promise<WorkspaceActivation> {
     if (!isTauri()) {
       if (
@@ -2235,6 +2386,7 @@ export const inspectorApi = {
         rootId,
         entryId,
         mode,
+        openRequestId,
       }),
     );
   },
@@ -2251,14 +2403,14 @@ export const inspectorApi = {
     return raw;
   },
 
-  async pickParquet(): Promise<PickResult> {
+  async pickParquet(openRequestId: string): Promise<PickResult> {
     if (!isTauri()) {
       return mockDelay(
         { canceled: false, file: freshMockOverview(mockOverview) },
         340,
       );
     }
-    const raw = await invoke<unknown>("pick_parquet");
+    const raw = await invoke<unknown>("pick_parquet", { openRequestId });
     const envelope = record(raw);
     return {
       canceled: envelope.canceled === true,
@@ -2271,14 +2423,14 @@ export const inspectorApi = {
    * opens an illustrative table instead, labelled the same way every other
    * browser-mock payload is.
    */
-  async pickPaimonTable(): Promise<PickResult> {
+  async pickPaimonTable(openRequestId: string): Promise<PickResult> {
     if (!isTauri()) {
       return mockDelay(
         { canceled: false, file: freshMockOverview(mockPaimonOverview, null) },
         340,
       );
     }
-    const raw = await invoke<unknown>("pick_paimon_table");
+    const raw = await invoke<unknown>("pick_paimon_table", { openRequestId });
     const envelope = record(raw);
     return {
       canceled: envelope.canceled === true,
@@ -2296,6 +2448,7 @@ export const inspectorApi = {
       browserPaimonSession(sessionId);
       const start = Math.min(offset, mockPaimonManifests.length);
       return mockDelay({
+        status: "available" as const,
         offset: start,
         limit,
         total: mockPaimonManifests.length,
@@ -2305,7 +2458,11 @@ export const inspectorApi = {
     const raw = record(
       await invoke<unknown>("get_paimon_manifests", { sessionId, offset, limit }),
     );
+    if (raw.status !== "available") {
+      throw new Error("Manifest page did not return available retained structure");
+    }
     return {
+      status: "available",
       offset: number(raw.offset, offset),
       limit: number(raw.limit, limit),
       total: number(raw.total),
@@ -2329,6 +2486,7 @@ export const inspectorApi = {
       const items = makeMockPaimonEntries(manifest);
       const start = Math.min(offset, items.length);
       return mockDelay({
+        status: "available" as const,
         manifest,
         manifestFileName: summary.fileName,
         offset: start,
@@ -2350,7 +2508,11 @@ export const inspectorApi = {
     if (returned !== manifest) {
       throw new Error("Manifest entry page does not match the requested manifest");
     }
+    if (raw.status !== "available") {
+      throw new Error("Manifest entry page did not return available retained structure");
+    }
     return {
+      status: "available",
       manifest: returned,
       manifestFileName: text(raw.manifestFileName),
       offset: number(raw.offset, offset),
@@ -2358,6 +2520,56 @@ export const inspectorApi = {
       total: number(raw.total),
       items: array(raw.items).map(normalizeManifestEntry),
       entries: normalizeEntryAvailability(raw.entries),
+    };
+  },
+
+  async getPaimonRetainedValue(
+    sessionId: string,
+    retainedValueReference: string,
+    offset = 0,
+    limit = 0,
+  ): Promise<PaimonRetainedValueWindow> {
+    requiredNonNegativeInteger(offset, "requested retained-value offset");
+    requiredNonNegativeInteger(limit, "requested retained-value limit");
+    if (!isTauri()) {
+      browserPaimonSession(sessionId);
+      const known = mockPaimonManifests
+        .flatMap((manifest) => makeMockPaimonEntries(manifest.reference))
+        .some((entry) => entry.retainedValueReference === retainedValueReference);
+      if (!known) {
+        throw new Error(
+          "That Retained Value Reference was not produced by this Paimon Session",
+        );
+      }
+      return mockDelay({
+        reference: retainedValueReference,
+        kind: "manifestEntryJson",
+        offset: Math.min(offset, 13),
+        limit: limit === 0 ? 64 * 1024 : Math.min(limit, 64 * 1024),
+        total: 13,
+        bytesBase64: offset === 0 ? "eyJtb2NrIjp0cnVlfQ==" : "",
+      }, 120);
+    }
+    const raw = record(
+      await invoke<unknown>("get_paimon_retained_value", {
+        sessionId,
+        retainedValueReference,
+        offset,
+        // Zero asks the native Session to apply the Open Budget frozen for it.
+        limit,
+      }),
+    );
+    const reference = requiredText(raw.reference, "reference");
+    if (reference !== retainedValueReference) {
+      throw new Error("Retained value window does not match the requested reference");
+    }
+    return {
+      reference,
+      kind: requiredText(raw.kind, "kind"),
+      offset: number(raw.offset, offset),
+      limit: number(raw.limit, limit),
+      total: number(raw.total),
+      bytesBase64: text(raw.bytesBase64),
     };
   },
 
@@ -2414,6 +2626,7 @@ export const inspectorApi = {
   async openPaimonDataFileAsTarget(
     sessionId: string,
     fileReference: string,
+    openRequestId: string,
   ): Promise<FileOverview> {
     if (!isTauri()) {
       browserPaimonSession(sessionId);
@@ -2428,6 +2641,7 @@ export const inspectorApi = {
       await invoke<unknown>("open_paimon_data_file_as_target", {
         sessionId,
         fileReference,
+        openRequestId,
       }),
     );
     if (!overview) {
@@ -2436,7 +2650,10 @@ export const inspectorApi = {
     return overview;
   },
 
-  async openLatestRevision(sessionId: string): Promise<FileOverview> {
+  async openLatestRevision(
+    sessionId: string,
+    openRequestId: string,
+  ): Promise<FileOverview> {
     if (!isTauri()) {
       const source = browserSessions.get(sessionId);
       return mockDelay(freshMockOverview(
@@ -2445,10 +2662,32 @@ export const inspectorApi = {
       ), 340);
     }
     const overview = normalizeOverview(
-      await invoke<unknown>("open_latest_revision", { sessionId }),
+      await invoke<unknown>("open_latest_revision", {
+        sessionId,
+        openRequestId,
+      }),
     );
     if (!overview) throw new Error("Native session did not return a file overview");
     return overview;
+  },
+
+  async getOpenAttempt(openRequestId: string): Promise<OpenAttemptSnapshot> {
+    if (!isTauri()) {
+      throw new Error("Mock Open attempt is no longer current");
+    }
+    return normalizeOpenAttempt(
+      await invoke<unknown>("get_open_attempt", { openRequestId }),
+      openRequestId,
+    );
+  },
+
+  async cancelOpenAttempt(openRequestId: string): Promise<boolean> {
+    if (!isTauri()) return false;
+    const raw = await invoke<unknown>("cancel_open_attempt", { openRequestId });
+    if (typeof raw !== "boolean") {
+      throw new Error("Native Open cancellation returned an invalid response");
+    }
+    return raw;
   },
 
   async closeInspectionSession(sessionId: string): Promise<boolean> {
@@ -2472,6 +2711,7 @@ export const inspectorApi = {
         mockRowGroups.length,
       );
       return mockDelay({
+        status: "available" as const,
         offset,
         limit,
         total,
@@ -2486,7 +2726,11 @@ export const inspectorApi = {
         limit,
       }),
     );
+    if (raw.status !== "available") {
+      throw new Error("Row Group page did not return available retained structure");
+    }
     return {
+      status: "available",
       offset: number(raw.offset, offset),
       limit: number(raw.limit, limit),
       total: number(raw.total),
@@ -2508,6 +2752,7 @@ export const inspectorApi = {
         ? allItems
         : allItems.slice(0, leafColumnCount);
       return mockDelay({
+        status: "available" as const,
         offset,
         limit,
         total: items.length,
@@ -2523,7 +2768,11 @@ export const inspectorApi = {
         limit,
       }),
     );
+    if (raw.status !== "available") {
+      throw new Error("Column Chunk page did not return available retained structure");
+    }
     return {
+      status: "available",
       offset: number(raw.offset, offset),
       limit: number(raw.limit, limit),
       total: number(raw.total),
@@ -2559,6 +2808,7 @@ export const inspectorApi = {
       const pages = makeMockParquetPages(rowGroup, column);
       const start = Math.min(offset, pages.length);
       return mockDelay({
+        status: "available" as const,
         rowGroup,
         column,
         offset: start,

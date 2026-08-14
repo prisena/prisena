@@ -396,6 +396,10 @@ function mockPaimonEntry(
     partitionBytes: 0,
     minKeyBytes: 16,
     maxKeyBytes: 16,
+    retainedValueReference: `rv-${ordinal}${overrides.bucket}`,
+    nativeEntryBytes: 384,
+    nativeEntryPreviewHex: "7b225f4b494e44223a307d",
+    nativeEntryPreviewTruncated: true,
     drillIn: format === "parquet"
       ? { status: "available", fileReference: `df-${ordinal}${overrides.bucket}` }
       : {

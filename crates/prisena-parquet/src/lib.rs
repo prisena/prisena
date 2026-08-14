@@ -18,7 +18,8 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::UNIX_EPOCH;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, UNIX_EPOCH};
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use datafusion::parquet::arrow::arrow_reader::{
@@ -31,13 +32,9 @@ use datafusion::parquet::schema::types::Type as ParquetType;
 use serde::Serialize;
 
 use prisena_model::{
-    CommandResult, FileStamp, coverage, file_stamp, make_scoped_id, nonnegative, page_bounds,
-    source_revision, truncate_chars,
+    CommandResult, FileStamp, OpenBudgetPolicy, ParquetOpenBudget, coverage, file_stamp,
+    make_scoped_id, nonnegative, page_bounds, source_revision, truncate_chars,
 };
-
-/// Offset Index evidence is retained only when the footer's own declaration
-/// fits this budget, so a pathological file cannot make one Session resident.
-const MAX_RETAINED_OFFSET_INDEX_BYTES: u64 = 16 * 1_024 * 1_024;
 
 /// One physical Parquet file a Session has authorized reads of.
 ///
@@ -50,7 +47,25 @@ const MAX_RETAINED_OFFSET_INDEX_BYTES: u64 = 16 * 1_024 * 1_024;
 pub struct ParquetSubject {
     path: PathBuf,
     stamp: FileStamp,
+    object_witness: OpenedFileWitness,
     metadata: Arc<ParquetMetaData>,
+    structure: Arc<ParquetStructureArena>,
+    retained_bytes: u64,
+    metadata_source_read_bytes: u64,
+    offset_index_retained_bytes: u64,
+    live_reads_invalid: Arc<AtomicBool>,
+}
+
+/// Internal identity of the regular-file object held throughout one Open.
+/// `FileStamp` remains the public/path-level prototype witness; device/inode
+/// stop the capture itself from silently switching objects between path opens.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct OpenedFileWitness {
+    stamp: FileStamp,
+    #[cfg(unix)]
+    device: u64,
+    #[cfg(unix)]
+    inode: u64,
 }
 
 impl ParquetSubject {
@@ -63,6 +78,62 @@ impl ParquetSubject {
     pub fn matches_revision(&self, path: &Path, stamp: FileStamp) -> bool {
         self.path == path && self.stamp == stamp
     }
+
+    /// Whether two retained subjects qualified the same canonical path witness.
+    /// Used when a Paimon child is explicitly reopened as an independent Target
+    /// so that operation cannot silently switch to later bytes.
+    pub fn same_revision(&self, other: &Self) -> bool {
+        self.path == other.path && self.object_witness == other.object_witness
+    }
+
+    /// Monotonically close future live reads after another owner confirms that
+    /// this subject's path drifted. Retained structure is unaffected.
+    pub fn invalidate_live_reads(&self) {
+        self.live_reads_invalid.store(true, Ordering::Release);
+    }
+
+    /// Accounted bytes retained by this subject's footer and normalized
+    /// structure arena. The Session registry uses this for process admission.
+    pub fn retained_bytes(&self) -> u64 {
+        self.retained_bytes
+    }
+
+    /// Metadata bytes observed from the source while producing this arena.
+    pub fn metadata_source_read_bytes(&self) -> u64 {
+        self.metadata_source_read_bytes
+    }
+
+    pub fn offset_index_retained_bytes(&self) -> u64 {
+        self.offset_index_retained_bytes
+    }
+
+    pub fn structure_counts(&self) -> ParquetStructureCounts {
+        ParquetStructureCounts {
+            row_groups: self.structure.row_groups.len(),
+            column_chunks: self.structure.column_chunks.iter().map(Vec::len).sum(),
+            pages: self
+                .structure
+                .page_inventories
+                .iter()
+                .flat_map(|columns| columns.iter())
+                .map(|inventory| inventory.page_count())
+                .sum(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParquetStructureCounts {
+    pub row_groups: usize,
+    pub column_chunks: usize,
+    pub pages: usize,
+}
+
+#[derive(Default, Serialize)]
+struct ParquetStructureArena {
+    row_groups: Vec<RowGroup>,
+    column_chunks: Vec<Vec<ColumnChunk>>,
+    page_inventories: Vec<Vec<inspection::ParquetPageInventory>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -104,16 +175,17 @@ pub struct SchemaField {
     pub children: Vec<SchemaField>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RowGroupPage {
+    pub status: &'static str,
     pub offset: usize,
     pub limit: usize,
     pub total: usize,
     pub items: Vec<RowGroup>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RowGroup {
     pub ordinal: usize,
@@ -129,9 +201,10 @@ pub struct RowGroup {
     pub sort_key: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ColumnChunkPage {
+    pub status: &'static str,
     pub row_group: usize,
     pub offset: usize,
     pub limit: usize,
@@ -139,7 +212,7 @@ pub struct ColumnChunkPage {
     pub items: Vec<ColumnChunk>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ColumnChunk {
     pub row_group: usize,
@@ -167,7 +240,33 @@ pub struct ColumnChunk {
 /// corresponding File Reference. A standalone Parquet target should use
 /// [`inspect_parquet_file`] so overview construction remains in this module.
 pub fn load_parquet_subject(path: &Path) -> CommandResult<ParquetSubject> {
-    load_parquet_subject_with_evidence(path).map(|(subject, _, _)| subject)
+    let policy = OpenBudgetPolicy::default();
+    load_parquet_subject_with_policy(path, &policy.parquet)
+}
+
+/// Capture one complete, immutable Parquet structure arena using the policy
+/// frozen for this Open attempt.
+pub fn load_parquet_subject_with_policy(
+    path: &Path,
+    policy: &ParquetOpenBudget,
+) -> CommandResult<ParquetSubject> {
+    load_parquet_subject_in_optional_pool(path, policy, policy.offset_index_bytes_per_session)
+}
+
+/// Capture one subject that draws its optional Offset Index content from a
+/// Session-wide pool a caller is allocating across several subjects.
+///
+/// A Paimon Session passes the pool it has left in stable active-identity
+/// order. Exhausting the pool never fails the Open: the subject keeps its
+/// complete required structure and records the optional content as not
+/// retained (ADR-0052).
+pub fn load_parquet_subject_in_optional_pool(
+    path: &Path,
+    policy: &ParquetOpenBudget,
+    optional_pool_remaining: u64,
+) -> CommandResult<ParquetSubject> {
+    load_parquet_subject_with_evidence(path, policy, optional_pool_remaining)
+        .map(|(subject, _, _)| subject)
 }
 
 /// Open one standalone Parquet target and construct its complete overview.
@@ -175,7 +274,18 @@ pub fn inspect_parquet_file(
     path: &Path,
     session_number: u64,
 ) -> CommandResult<(ParquetSubject, ParquetOverview)> {
-    let (subject, footer_bytes, offset_index_warning) = load_parquet_subject_with_evidence(path)?;
+    let policy = OpenBudgetPolicy::default();
+    inspect_parquet_file_with_policy(path, session_number, &policy.parquet)
+}
+
+/// Open one standalone target under a caller-supplied frozen policy.
+pub fn inspect_parquet_file_with_policy(
+    path: &Path,
+    session_number: u64,
+    policy: &ParquetOpenBudget,
+) -> CommandResult<(ParquetSubject, ParquetOverview)> {
+    let (subject, footer_bytes, offset_index_warning) =
+        load_parquet_subject_with_evidence(path, policy, policy.offset_index_bytes_per_session)?;
     let mut overview = build_overview(
         &subject.path,
         subject.stamp,
@@ -191,18 +301,36 @@ pub fn inspect_parquet_file(
 
 /// Reject later reads if the opened Parquet file's path stamp changed.
 pub fn ensure_unchanged(current: &ParquetSubject) -> CommandResult<()> {
-    let metadata = current
-        .path
-        .metadata()
-        .map_err(|error| format!("The selected file is no longer accessible: {error}"))?;
+    if current.live_reads_invalid.load(Ordering::Acquire) {
+        return Err(live_read_invalid_message());
+    }
+    let metadata = match current.path.metadata() {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            current.invalidate_live_reads();
+            return Err(live_read_invalid_message());
+        }
+        Err(error) => {
+            return Err(format!(
+                "The selected file could not be checked for this live read: {error}"
+            ));
+        }
+    };
+    if !metadata.is_file() {
+        current.invalidate_live_reads();
+        return Err(live_read_invalid_message());
+    }
     let observed = file_stamp(&metadata)?;
     if observed != current.stamp {
-        return Err(
-            "The selected file changed after it was opened. Use Open Latest Revision before inspecting or running SQL."
-                .to_string(),
-        );
+        current.invalidate_live_reads();
+        return Err(live_read_invalid_message());
     }
     Ok(())
+}
+
+fn live_read_invalid_message() -> String {
+    "The selected file changed after it was opened or disappeared. Retained structure remains available; use Open Latest Revision before inspecting live data or running SQL."
+        .to_string()
 }
 
 /// Return one bounded Row Group evidence page without exposing footer types.
@@ -211,16 +339,12 @@ pub fn get_row_groups(
     offset: usize,
     requested_limit: usize,
 ) -> CommandResult<RowGroupPage> {
-    ensure_unchanged(current)?;
-    let total = current.metadata.num_row_groups();
+    let total = current.structure.row_groups.len();
     let (start, end, effective_limit) = page_bounds(total, offset, requested_limit);
-    let items = current.metadata.row_groups()[start..end]
-        .iter()
-        .enumerate()
-        .map(|(relative, row_group)| row_group_summary(start + relative, row_group))
-        .collect();
+    let items = current.structure.row_groups[start..end].to_vec();
 
     Ok(RowGroupPage {
+        status: "available",
         offset: start,
         limit: effective_limit,
         total,
@@ -235,36 +359,22 @@ pub fn get_column_chunks(
     offset: usize,
     requested_limit: usize,
 ) -> CommandResult<ColumnChunkPage> {
-    ensure_unchanged(current)?;
-    let group = current
-        .metadata
-        .row_groups()
+    let chunks = current
+        .structure
+        .column_chunks
         .get(row_group)
         .ok_or_else(|| {
             format!(
                 "Row group {row_group} does not exist (file has {} row groups)",
-                current.metadata.num_row_groups()
+                current.structure.row_groups.len()
             )
         })?;
-    let total = group.num_columns();
+    let total = chunks.len();
     let (start, end, effective_limit) = page_bounds(total, offset, requested_limit);
-    let items = group.columns()[start..end]
-        .iter()
-        .enumerate()
-        .map(|(relative, column)| {
-            let ordinal = start + relative;
-            let offset_index_loaded = column.offset_index_offset().is_some()
-                && current
-                    .metadata
-                    .offset_index()
-                    .and_then(|groups| groups.get(row_group))
-                    .and_then(|columns| columns.get(ordinal))
-                    .is_some();
-            column_chunk_summary(row_group, ordinal, column, offset_index_loaded)
-        })
-        .collect();
+    let items = chunks[start..end].to_vec();
 
     Ok(ColumnChunkPage {
+        status: "available",
         row_group,
         offset: start,
         limit: effective_limit,
@@ -275,80 +385,237 @@ pub fn get_column_chunks(
 
 fn load_parquet_subject_with_evidence(
     path: &Path,
+    policy: &ParquetOpenBudget,
+    optional_pool_remaining: u64,
 ) -> CommandResult<(ParquetSubject, u64, Option<String>)> {
     let path = path
         .canonicalize()
         .map_err(|error| format!("Could not resolve selected path: {error}"))?;
-    let os_metadata = path
+    let path_metadata = path
         .metadata()
         .map_err(|error| format!("Could not inspect selected path: {error}"))?;
-    if !os_metadata.is_file() {
+    if !path_metadata.is_file() {
         return Err("The selected path is not a regular file".to_string());
     }
-    let stamp = file_stamp(&os_metadata)?;
+    let path_witness = opened_file_witness(&path_metadata)?;
 
     let mut file = File::open(&path)
         .map_err(|error| format!("Could not open selected Parquet file: {error}"))?;
-    let footer_bytes = read_footer_size(&mut file, stamp.bytes)?;
-    file.seek(SeekFrom::Start(0))
-        .map_err(|error| format!("Could not rewind selected file: {error}"))?;
-    let builder = ParquetRecordBatchReaderBuilder::try_new(file)
-        .map_err(|error| format!("The selected file is not readable Parquet: {error}"))?;
-    let initial_metadata = Arc::clone(builder.metadata());
-    let (metadata, offset_index_warning) = retain_bounded_offset_indexes(&path, initial_metadata);
-
-    Ok((
-        ParquetSubject {
-            path,
-            stamp,
-            metadata,
-        },
-        footer_bytes,
-        offset_index_warning,
-    ))
-}
-
-fn retain_bounded_offset_indexes(
-    path: &Path,
-    initial_metadata: Arc<ParquetMetaData>,
-) -> (Arc<ParquetMetaData>, Option<String>) {
-    let declared_bytes = match declared_offset_index_bytes(&initial_metadata) {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return (initial_metadata, None),
-        Err(warning) => return (initial_metadata, Some(warning)),
-    };
-    if declared_bytes > MAX_RETAINED_OFFSET_INDEX_BYTES {
-        return (
-            initial_metadata,
-            Some(format!(
-                "Offset Index contents were not retained because the footer declares {declared_bytes} bytes, above the {MAX_RETAINED_OFFSET_INDEX_BYTES}-byte per-Session limit."
-            )),
+    let opened_metadata = file
+        .metadata()
+        .map_err(|error| format!("Could not inspect opened Parquet subject: {error}"))?;
+    if !opened_metadata.is_file() {
+        return Err("The opened Parquet subject is not a regular file".to_string());
+    }
+    let opened_witness = opened_file_witness(&opened_metadata)?;
+    if opened_witness != path_witness {
+        return Err(
+            "The selected Parquet path resolved to a different file object while Open was binding it"
+                .to_string(),
         );
     }
+    let stamp = opened_witness.stamp;
+    let footer_bytes = read_footer_size(&mut file, stamp.bytes)?;
+    enforce_limit("Parquet footer bytes", footer_bytes, policy.footer_bytes)?;
+    let mut footer_subject = file
+        .try_clone()
+        .map_err(|error| format!("Could not clone opened Parquet subject: {error}"))?;
+    footer_subject
+        .seek(SeekFrom::Start(0))
+        .map_err(|error| format!("Could not rewind selected file: {error}"))?;
+    let builder = ParquetRecordBatchReaderBuilder::try_new(footer_subject)
+        .map_err(|error| format!("The selected file is not readable Parquet: {error}"))?;
+    let initial_metadata = Arc::clone(builder.metadata());
+    let mut retention = retain_bounded_offset_indexes(
+        &file,
+        Arc::clone(&initial_metadata),
+        footer_bytes,
+        policy,
+        optional_pool_remaining,
+    )?;
 
-    let file = match File::open(path) {
-        Ok(file) => file,
-        Err(error) => {
-            return (
+    let mut subject = ParquetSubject {
+        path,
+        stamp,
+        object_witness: opened_witness,
+        metadata: Arc::clone(&retention.metadata),
+        structure: Arc::new(ParquetStructureArena::default()),
+        retained_bytes: 0,
+        metadata_source_read_bytes: 0,
+        offset_index_retained_bytes: 0,
+        live_reads_invalid: Arc::new(AtomicBool::new(false)),
+    };
+    let (mut structure, mut page_header_bytes) = capture_structure_arena(&subject, &file, policy)?;
+    let mut required_bytes =
+        measure_subject_retained_bytes(footer_bytes, &subject.path, &structure)?;
+    // Required closure is admitted on its own. Only a required arena that does
+    // not fit may refuse the Open.
+    enforce_limit(
+        "Parquet subject retained bytes",
+        required_bytes,
+        policy.subject_retained_bytes,
+    )?;
+    let mut retained_bytes = checked_total(required_bytes, retention.retained_bytes)?;
+    if retained_bytes > policy.subject_retained_bytes && retention.retained_bytes > 0 {
+        // Optional Offset Index content may never displace required evidence,
+        // so release it and recapture rather than refusing this Open.
+        retention = OffsetIndexRetention::not_retained(
+            Arc::clone(&initial_metadata),
+            retention.declared_bytes,
+            retention.source_bytes,
+            format!(
+                "Offset Index contents were not retained because the complete required structure needs {required_bytes} of this Open policy's {}-byte per-subject retention.",
+                policy.subject_retained_bytes
+            ),
+        );
+        subject.metadata = Arc::clone(&retention.metadata);
+        let (recaptured, extra_header_bytes) = capture_structure_arena(&subject, &file, policy)?;
+        page_header_bytes = checked_total(page_header_bytes, extra_header_bytes)?;
+        structure = recaptured;
+        required_bytes = measure_subject_retained_bytes(footer_bytes, &subject.path, &structure)?;
+        enforce_limit(
+            "Parquet subject retained bytes",
+            required_bytes,
+            policy.subject_retained_bytes,
+        )?;
+        retained_bytes = required_bytes;
+    }
+    subject.structure = Arc::new(structure);
+    subject.retained_bytes = retained_bytes;
+    subject.metadata_source_read_bytes = checked_total(8, footer_bytes)
+        .and_then(|bytes| checked_total(bytes, retention.source_bytes))
+        .and_then(|bytes| checked_total(bytes, page_header_bytes))?;
+    subject.offset_index_retained_bytes = retention.retained_bytes;
+    ensure_open_witness_unchanged(&subject, &file, opened_witness)?;
+
+    Ok((subject, footer_bytes, retention.warning))
+}
+
+fn checked_total(left: u64, right: u64) -> CommandResult<u64> {
+    left.checked_add(right)
+        .ok_or_else(|| "Parquet retained-resource accounting overflowed".to_string())
+}
+
+/// One subject's decision about optional Offset Index content.
+struct OffsetIndexRetention {
+    metadata: Arc<ParquetMetaData>,
+    warning: Option<String>,
+    /// Retained representation bytes; zero whenever the content was released.
+    retained_bytes: u64,
+    /// Bytes the source delivered while deciding, retained or not.
+    source_bytes: u64,
+    declared_bytes: u64,
+}
+
+impl OffsetIndexRetention {
+    fn absent(metadata: Arc<ParquetMetaData>, warning: Option<String>) -> Self {
+        Self {
+            metadata,
+            warning,
+            retained_bytes: 0,
+            source_bytes: 0,
+            declared_bytes: 0,
+        }
+    }
+
+    fn not_retained(
+        metadata: Arc<ParquetMetaData>,
+        declared_bytes: u64,
+        source_bytes: u64,
+        reason: String,
+    ) -> Self {
+        Self {
+            metadata,
+            warning: Some(reason),
+            retained_bytes: 0,
+            source_bytes,
+            declared_bytes,
+        }
+    }
+}
+
+/// Decide this subject's optional Offset Index content against its own limit
+/// and the Session-wide pool the caller has left.
+///
+/// Exhausting either allowance is never an Open failure: the subject keeps a
+/// terminal not-retained disposition naming the declared size and the axis
+/// that bound it (ADR-0052).
+fn retain_bounded_offset_indexes(
+    capture_file: &File,
+    initial_metadata: Arc<ParquetMetaData>,
+    footer_bytes: u64,
+    policy: &ParquetOpenBudget,
+    optional_pool_remaining: u64,
+) -> CommandResult<OffsetIndexRetention> {
+    let declared_bytes = match declared_offset_index_bytes(&initial_metadata) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return Ok(OffsetIndexRetention::absent(initial_metadata, None)),
+        Err(warning) => {
+            return Ok(OffsetIndexRetention::absent(
                 initial_metadata,
-                Some(format!(
-                    "Offset Index contents could not be retained because the file could not be reopened: {error}"
-                )),
-            );
+                Some(warning),
+            ));
         }
     };
+    if declared_bytes > policy.offset_index_bytes_per_subject {
+        return Ok(OffsetIndexRetention::not_retained(
+            initial_metadata,
+            declared_bytes,
+            0,
+            format!(
+                "Offset Index contents were not retained because the footer declares {declared_bytes} bytes, above this Open policy's {}-byte per-subject limit.",
+                policy.offset_index_bytes_per_subject
+            ),
+        ));
+    }
+    if declared_bytes > optional_pool_remaining {
+        return Ok(OffsetIndexRetention::not_retained(
+            initial_metadata,
+            declared_bytes,
+            0,
+            format!(
+                "Offset Index contents were not retained because the footer declares {declared_bytes} bytes and this Session's {}-byte Offset Index pool has {optional_pool_remaining} bytes left.",
+                policy.offset_index_bytes_per_session
+            ),
+        ));
+    }
+
+    let file = match capture_file.try_clone() {
+        Ok(file) => file,
+        Err(error) => {
+            return Ok(OffsetIndexRetention::not_retained(
+                initial_metadata,
+                declared_bytes,
+                0,
+                format!(
+                    "Offset Index contents could not be retained because the opened subject could not be cloned: {error}"
+                ),
+            ));
+        }
+    };
+    let source_bytes = checked_total(footer_bytes, declared_bytes)?;
     let options = ArrowReaderOptions::new()
         .with_column_index_policy(PageIndexPolicy::Skip)
         .with_offset_index_policy(PageIndexPolicy::Optional);
-    match ParquetRecordBatchReaderBuilder::try_new_with_options(file, options) {
-        Ok(builder) => (Arc::clone(builder.metadata()), None),
-        Err(error) => (
-            initial_metadata,
-            Some(format!(
-                "Offset Index contents could not be retained; Page row ranges will use header evidence where possible: {error}"
-            )),
-        ),
-    }
+    Ok(
+        match ParquetRecordBatchReaderBuilder::try_new_with_options(file, options) {
+            Ok(builder) => OffsetIndexRetention {
+                metadata: Arc::clone(builder.metadata()),
+                warning: None,
+                retained_bytes: declared_bytes,
+                source_bytes,
+                declared_bytes,
+            },
+            Err(error) => OffsetIndexRetention::not_retained(
+                initial_metadata,
+                declared_bytes,
+                source_bytes,
+                format!(
+                    "Offset Index contents could not be retained; Page row ranges will use header evidence where possible: {error}"
+                ),
+            ),
+        },
+    )
 }
 
 fn declared_offset_index_bytes(metadata: &ParquetMetaData) -> Result<Option<u64>, String> {
@@ -377,6 +644,144 @@ fn declared_offset_index_bytes(metadata: &ParquetMetaData) -> Result<Option<u64>
         }
     }
     Ok(found.then_some(total))
+}
+
+fn capture_structure_arena(
+    subject: &ParquetSubject,
+    capture_file: &File,
+    policy: &ParquetOpenBudget,
+) -> CommandResult<(ParquetStructureArena, u64)> {
+    let schema_fields = count_schema_fields(subject.metadata.file_metadata().schema());
+    enforce_limit("Parquet schema fields", schema_fields, policy.schema_fields)?;
+
+    let row_group_count = u64::try_from(subject.metadata.num_row_groups())
+        .map_err(|_| "Parquet Row Group count does not fit the capture counter".to_string())?;
+    enforce_limit("Parquet Row Groups", row_group_count, policy.row_groups)?;
+
+    let mut column_chunk_count = 0_u64;
+    let mut row_groups = Vec::with_capacity(subject.metadata.num_row_groups());
+    let mut column_chunks = Vec::with_capacity(subject.metadata.num_row_groups());
+    for (row_group_ordinal, row_group) in subject.metadata.row_groups().iter().enumerate() {
+        row_groups.push(row_group_summary(row_group_ordinal, row_group));
+        column_chunk_count = column_chunk_count
+            .checked_add(u64::try_from(row_group.num_columns()).map_err(|_| {
+                "Parquet Column Chunk count does not fit the capture counter".to_string()
+            })?)
+            .ok_or_else(|| "Parquet Column Chunk count overflowed".to_string())?;
+        enforce_limit(
+            "Parquet Column Chunks",
+            column_chunk_count,
+            policy.column_chunks,
+        )?;
+        let chunks = row_group
+            .columns()
+            .iter()
+            .enumerate()
+            .map(|(ordinal, column)| {
+                let offset_index_loaded = column.offset_index_offset().is_some()
+                    && subject
+                        .metadata
+                        .offset_index()
+                        .and_then(|groups| groups.get(row_group_ordinal))
+                        .and_then(|columns| columns.get(ordinal))
+                        .is_some();
+                column_chunk_summary(row_group_ordinal, ordinal, column, offset_index_loaded)
+            })
+            .collect();
+        column_chunks.push(chunks);
+    }
+
+    let captured = inspection::capture_page_inventories(subject, capture_file, policy)?;
+    Ok((
+        ParquetStructureArena {
+            row_groups,
+            column_chunks,
+            page_inventories: captured.inventories,
+        },
+        captured.header_bytes,
+    ))
+}
+
+fn count_schema_fields(field: &ParquetType) -> u64 {
+    if !field.is_group() {
+        return 0;
+    }
+    field.get_fields().iter().fold(0_u64, |total, child| {
+        total.saturating_add(1 + count_schema_fields(child.as_ref()))
+    })
+}
+
+fn measure_subject_retained_bytes(
+    footer_bytes: u64,
+    path: &Path,
+    arena: &ParquetStructureArena,
+) -> CommandResult<u64> {
+    let normalized_bytes = serde_json::to_vec(arena)
+        .map_err(|error| format!("Could not measure normalized Parquet structure: {error}"))?;
+    footer_bytes
+        .checked_add(u64::try_from(normalized_bytes.len()).unwrap_or(u64::MAX))
+        .and_then(|bytes| {
+            bytes.checked_add(u64::try_from(path.as_os_str().len()).unwrap_or(u64::MAX))
+        })
+        .and_then(|bytes| {
+            bytes.checked_add(
+                u64::try_from(
+                    std::mem::size_of::<OpenedFileWitness>() + std::mem::size_of::<AtomicBool>(),
+                )
+                .unwrap_or(u64::MAX),
+            )
+        })
+        .ok_or_else(|| "Parquet retained-resource measurement overflowed".to_string())
+}
+
+fn enforce_limit(label: &str, attempted: u64, limit: u64) -> CommandResult<()> {
+    if attempted > limit {
+        Err(format!(
+            "Open budget exceeded for {label}: attempted {attempted}, limit {limit}"
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn ensure_open_witness_unchanged(
+    subject: &ParquetSubject,
+    capture_file: &File,
+    expected: OpenedFileWitness,
+) -> CommandResult<()> {
+    let opened = opened_file_witness(&capture_file.metadata().map_err(|error| {
+        format!("The opened Parquet subject became inaccessible during capture: {error}")
+    })?)?;
+    let path = opened_file_witness(&subject.path.metadata().map_err(|error| {
+        format!("The selected file disappeared while it was opening: {error}")
+    })?)?;
+    if opened != expected || path != expected || subject.stamp != expected.stamp {
+        return Err(
+            "The selected file changed while its complete structure was being captured; Open published no Session"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+fn witness_modified_duration(stamp: FileStamp) -> Duration {
+    const NANOS_PER_SECOND: u128 = 1_000_000_000;
+    let seconds = u64::try_from(stamp.modified_nanos / NANOS_PER_SECOND).unwrap_or(u64::MAX);
+    let subsec = u32::try_from(stamp.modified_nanos % NANOS_PER_SECOND).unwrap_or_default();
+    Duration::new(seconds, subsec)
+}
+
+fn opened_file_witness(metadata: &std::fs::Metadata) -> CommandResult<OpenedFileWitness> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt as _;
+
+    Ok(OpenedFileWitness {
+        stamp: file_stamp(metadata)?,
+        #[cfg(unix)]
+        device: metadata.dev(),
+        #[cfg(unix)]
+        inode: metadata.ino(),
+    })
 }
 
 fn build_overview(
@@ -410,7 +815,7 @@ fn build_overview(
     }
 
     let mut warnings = vec![
-        "Prototype mode reads the selected path directly; changing the file invalidates this session."
+        "Prototype mode reads live data through the selected path. Retained Overview, Schema, Row Group, Column Chunk, and Page structure remains available after later mutation; Preview, Page Detail, standalone refresh, and Query may fail until Open Latest Revision."
             .to_string(),
     ];
     if !has_bloom_filter {
@@ -426,11 +831,9 @@ fn build_overview(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string());
-    let modified = path
-        .metadata()
-        .ok()
-        .and_then(|value| value.modified().ok())
-        .unwrap_or(UNIX_EPOCH);
+    // Displayed provenance comes from the witness that qualified this capture,
+    // never from a later stat that could observe different bytes (ADR-0050).
+    let modified = UNIX_EPOCH + witness_modified_duration(stamp);
     let root = file_metadata.schema();
     let schema = root
         .get_fields()
@@ -761,6 +1164,137 @@ mod tests {
     }
 
     #[test]
+    fn an_exhausted_offset_index_pool_never_refuses_the_open() {
+        let policy = OpenBudgetPolicy::default();
+        let (retained, _) =
+            inspect_parquet_file_with_policy(&parquet_fixture(), 40, &policy.parquet)
+                .expect("the fixture should open under the default policy");
+        assert!(
+            retained.offset_index_retained_bytes() > 0,
+            "the fixture declares Offset Index content the default policy retains"
+        );
+
+        // A Session pool with nothing left is the Paimon case: a later child in
+        // stable active-identity order must still open completely.
+        let (exhausted, _, warning) =
+            load_parquet_subject_with_evidence(&parquet_fixture(), &policy.parquet, 0)
+                .expect("an exhausted optional pool must not refuse the Open");
+
+        assert_eq!(exhausted.offset_index_retained_bytes(), 0);
+        let warning = warning.expect("the released optional content should be explained");
+        assert!(
+            warning.contains("Offset Index contents were not retained"),
+            "{warning}"
+        );
+        assert!(
+            warning.contains("Offset Index pool has 0 bytes left"),
+            "{warning}"
+        );
+        // The complete required closure is captured either way.
+        assert_eq!(exhausted.structure_counts(), retained.structure_counts());
+    }
+
+    #[test]
+    fn a_subject_over_its_own_offset_index_limit_still_opens() {
+        let mut policy = OpenBudgetPolicy::default();
+        policy.parquet.offset_index_bytes_per_subject = 1;
+        policy.parquet.offset_index_bytes_per_session = 1;
+        let (subject, overview) =
+            inspect_parquet_file_with_policy(&parquet_fixture(), 41, &policy.parquet)
+                .expect("an oversized optional Offset Index must not refuse the Open");
+
+        assert_eq!(subject.offset_index_retained_bytes(), 0);
+        assert!(
+            overview
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("per-subject limit")),
+            "{:?}",
+            overview.warnings
+        );
+        let chunks = get_column_chunks(&subject, 0, 0, 1).expect("required structure still pages");
+        assert_eq!(chunks.items[0].offset_index, "NotLoaded");
+    }
+
+    #[test]
+    fn retained_offset_index_bytes_are_charged_to_the_subject_account() {
+        let (subject, overview) = opened(42);
+        let indexes = subject.offset_index_retained_bytes();
+        assert!(indexes > 0, "the fixture retains Offset Index content");
+
+        // The account is the normalized arena plus the optional content that is
+        // genuinely resident beside it, so Session and process admission see it.
+        let arena_bytes = measure_subject_retained_bytes(
+            overview.footer_bytes,
+            &subject.path,
+            &subject.structure,
+        )
+        .expect("the retained arena should measure");
+        assert_eq!(subject.retained_bytes(), arena_bytes + indexes);
+    }
+
+    #[test]
+    fn optional_content_is_released_before_required_structure_is_refused() {
+        // One column chunk with many Pages: its Offset Index outweighs the
+        // fallback warning that releasing the index adds to the arena.
+        let (scratch, subject) = large_dictionary_fixture(4_096);
+        let indexes = subject.offset_index_retained_bytes();
+        assert!(indexes > 0, "the fixture retains Offset Index content");
+
+        let mut policy = OpenBudgetPolicy::default();
+        policy.parquet.subject_retained_bytes = subject.retained_bytes() - 1;
+        let (degraded, overview) =
+            inspect_parquet_file_with_policy(&scratch.0, 45, &policy.parquet)
+                .expect("optional content must never refuse an Open");
+
+        assert_eq!(degraded.offset_index_retained_bytes(), 0);
+        assert!(degraded.retained_bytes() <= policy.parquet.subject_retained_bytes);
+        assert!(
+            overview
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("complete required structure needs")),
+            "{:?}",
+            overview.warnings
+        );
+        assert_eq!(degraded.structure_counts(), subject.structure_counts());
+
+        // A required arena that does not fit on its own still refuses the Open.
+        let mut refusing = OpenBudgetPolicy::default();
+        refusing.parquet.subject_retained_bytes = 1;
+        let error = inspect_parquet_file_with_policy(&scratch.0, 46, &refusing.parquet)
+            .err()
+            .expect("a required arena over budget must refuse the Open");
+        assert!(error.contains("Parquet subject retained bytes"), "{error}");
+    }
+
+    #[test]
+    fn displayed_modification_time_comes_from_the_qualified_witness() {
+        let (subject, overview) = opened(47);
+        assert_eq!(
+            overview.modified_at,
+            DateTime::<Utc>::from(UNIX_EPOCH + witness_modified_duration(subject.stamp))
+                .to_rfc3339_opts(SecondsFormat::Millis, true)
+        );
+
+        // Provenance is read from the witness that qualified the capture, so a
+        // path that reports something else can never relabel the evidence.
+        let elsewhere = FileStamp {
+            bytes: 4_096,
+            modified_nanos: 1_700_000_000_123_456_789,
+        };
+        let relabelled = build_overview(
+            &subject.path,
+            elsewhere,
+            overview.footer_bytes,
+            &subject.metadata,
+            48,
+        );
+        assert_eq!(relabelled.modified_at, "2023-11-14T22:13:20.123Z");
+        assert_eq!(relabelled.file_size, 4_096);
+    }
+
+    #[test]
     fn inspects_real_parquet_through_the_evidence_interface() {
         let (subject, overview) = opened(1);
         assert_eq!(overview.row_count, 6_000);
@@ -800,7 +1334,7 @@ mod tests {
     }
 
     #[test]
-    fn later_evidence_reads_reject_a_file_changed_after_open() {
+    fn cached_structure_survives_change_while_live_reads_reject_it() {
         struct ScratchPath(PathBuf);
 
         impl Drop for ScratchPath {
@@ -821,11 +1355,22 @@ mod tests {
             .write_all(&[0])
             .expect("scratch fixture should change");
 
-        let error = get_row_groups(&subject, 0, 1)
-            .err()
-            .expect("evidence must reject a changed Parquet target");
+        let groups = get_row_groups(&subject, 0, 1)
+            .expect("retained Row Group structure must survive source mutation");
+        assert_eq!(groups.items.len(), 1);
+        let chunks = get_column_chunks(&subject, 0, 0, 1)
+            .expect("retained Column Chunk structure must survive source mutation");
+        assert_eq!(chunks.items.len(), 1);
+        let pages = get_parquet_pages(&subject, 0, 0, 0, 1)
+            .expect("retained Page inventory must survive source mutation");
+        let pages = serde_json::to_value(pages).expect("Page inventory should serialize");
+        assert_eq!(pages["items"].as_array().map(Vec::len), Some(1));
+
+        let error = preview_parquet_data(&subject, ParquetPreviewScope::File, 0, 1)
+            .expect_err("live Preview must reject a changed Parquet target");
         assert!(error.contains("changed after it was opened"), "{error}");
         assert!(error.contains("Open Latest Revision"), "{error}");
+        assert!(subject.live_reads_invalid.load(Ordering::Acquire));
     }
 
     #[test]
@@ -1461,7 +2006,7 @@ mod tests {
     }
 
     #[test]
-    fn column_preview_survives_an_unreadable_later_page_inventory() {
+    fn open_rejects_an_unreadable_required_page_inventory() {
         struct ScratchPath(PathBuf);
 
         impl Drop for ScratchPath {
@@ -1485,11 +2030,6 @@ mod tests {
             data_pages.len() >= 2,
             "fixture must have a later data Page that a one-row Preview need not read"
         );
-        let corrupt_page = data_pages
-            .last()
-            .and_then(|page| page["ordinal"].as_u64())
-            .expect("later data Page should expose its physical ordinal")
-            as usize;
         let corrupt_offset = data_pages
             .last()
             .and_then(|page| page["offset"].as_u64())
@@ -1507,50 +2047,12 @@ mod tests {
             .expect("later Page header should become unreadable");
         drop(file);
 
-        let (subject, _) =
-            inspect_parquet_file(&scratch.0, 7).expect("footer evidence should remain readable");
-        let preview = serde_json::to_value(
-            preview_parquet_data(
-                &subject,
-                ParquetPreviewScope::ColumnChunk {
-                    row_group: 0,
-                    column: 0,
-                },
-                0,
-                1,
-            )
-            .expect("optional Page ownership must not block bounded column values"),
-        )
-        .expect("column Preview should serialize");
-
-        assert_eq!(preview["kind"], "rows");
-        assert_eq!(preview["rows"].as_array().map(Vec::len), Some(1));
-        assert_eq!(preview["pageOrdinals"], serde_json::json!([null]));
-        assert_eq!(preview["pageRowOffsets"], serde_json::json!([null]));
-        let warnings = preview["warnings"]
-            .as_array()
-            .expect("column Preview warnings should be an array");
-        assert_eq!(warnings.len(), 1);
-        assert!(
-            warnings[0].as_str().is_some_and(|warning| warning
-                .contains("Physical Page ownership is unavailable for this Column Chunk Preview")),
-            "warning must state that Page ownership was not established: {warnings:?}"
-        );
-
-        let page_error = preview_parquet_data(
-            &subject,
-            ParquetPreviewScope::Page {
-                row_group: 0,
-                column: 0,
-                page: corrupt_page,
-            },
-            0,
-            1,
-        )
-        .expect_err("Page scope must still require a trustworthy Page inventory");
+        let page_error = inspect_parquet_file(&scratch.0, 7)
+            .err()
+            .expect("Open must reject a partial required Page inventory");
         assert!(
             page_error.contains("Could not decode Parquet Page header"),
-            "Page scope should preserve the scanner failure: {page_error}"
+            "Open should preserve the capture failure: {page_error}"
         );
     }
 }

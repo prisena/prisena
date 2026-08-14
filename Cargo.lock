@@ -4648,11 +4648,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "prisena-capture"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tokio",
+]
+
+[[package]]
 name = "prisena-core"
 version = "0.1.0"
 dependencies = [
  "datafusion",
  "paimon-datafusion",
+ "prisena-capture",
  "prisena-model",
  "prisena-paimon",
  "prisena-parquet",
@@ -4665,11 +4674,15 @@ dependencies = [
 [[package]]
 name = "prisena-model"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "prisena-paimon"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "datafusion",
  "paimon",

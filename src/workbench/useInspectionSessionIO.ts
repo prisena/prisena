@@ -303,10 +303,17 @@ function createInspectionSessionIOCallbacks({
     rowGroup: number,
     offset: number,
     fileReference?: string,
+    owner: "route" | "outline" = "route",
   ) => {
     const subjectKey = parquetSubjectKey(fileReference);
+    const routeOwned = owner === "route";
+    if (
+      !routeOwned
+      && getSessionState(workspaceRef.current, sessionId)?.metadata.parquetSubjectKey
+        !== subjectKey
+    ) return Promise.resolve();
     const key = metadataRequestKey(
-      "columnChunks",
+      routeOwned ? "columnChunks" : "outlineColumnChunks",
       sessionId,
       subjectKey,
       rowGroup,
@@ -314,29 +321,52 @@ function createInspectionSessionIOCallbacks({
       COLUMN_CHUNK_PAGE_SIZE,
     );
     return metadataRequests.run(
-      sessionId,
+      routeOwned ? sessionId : `${sessionId}:outline-columns`,
       key,
       () => {
-        const pending = getSessionState(workspaceRef.current, sessionId)
-          ?.pendingMetadata;
-        return pending?.kind === "columnChunks"
-          && pending.subjectKey === subjectKey
+        const session = getSessionState(workspaceRef.current, sessionId);
+        if (routeOwned) {
+          const pending = session?.pendingMetadata;
+          return pending?.kind === "columnChunks"
+            && pending.subjectKey === subjectKey
+            && pending.rowGroup === rowGroup
+            && pending.offset === offset
+            && pending.limit === COLUMN_CHUNK_PAGE_SIZE;
+        }
+        const pending = session?.pendingOutlineColumn;
+        return pending?.subjectKey === subjectKey
           && pending.rowGroup === rowGroup
           && pending.offset === offset
           && pending.limit === COLUMN_CHUNK_PAGE_SIZE;
       },
       async () => {
+        if (
+          !routeOwned
+          && getSessionState(workspaceRef.current, sessionId)?.metadata.parquetSubjectKey
+            !== subjectKey
+        ) return;
         sequences.metadata += 1;
         const requestId = `metadata-${sequences.metadata}`;
-        if (!dispatch({
-          type: "metadata/column-chunks-started",
-          sessionId,
-          requestId,
-          subjectKey,
-          rowGroup,
-          offset,
-          limit: COLUMN_CHUNK_PAGE_SIZE,
-        })) return;
+        const started = dispatch(routeOwned
+          ? {
+              type: "metadata/column-chunks-started",
+              sessionId,
+              requestId,
+              subjectKey,
+              rowGroup,
+              offset,
+              limit: COLUMN_CHUNK_PAGE_SIZE,
+            }
+          : {
+              type: "metadata/outline-column-chunks-started",
+              sessionId,
+              requestId,
+              subjectKey,
+              rowGroup,
+              offset,
+              limit: COLUMN_CHUNK_PAGE_SIZE,
+            });
+        if (!started) return;
         try {
           const page = await inspectorApi.getColumnChunks(
             sessionId,
@@ -345,25 +375,45 @@ function createInspectionSessionIOCallbacks({
             COLUMN_CHUNK_PAGE_SIZE,
             fileReference,
           );
-          dispatch({
-            type: "metadata/column-chunks-loaded",
-            sessionId,
-            requestId,
-            subjectKey,
-            rowGroup,
-            page,
-          });
+          dispatch(routeOwned
+            ? {
+                type: "metadata/column-chunks-loaded",
+                sessionId,
+                requestId,
+                subjectKey,
+                rowGroup,
+                page,
+              }
+            : {
+                type: "metadata/outline-column-chunks-loaded",
+                sessionId,
+                requestId,
+                subjectKey,
+                rowGroup,
+                page,
+              });
         } catch (error) {
-          dispatch({
-            type: "metadata/column-chunks-failed",
-            sessionId,
-            requestId,
-            subjectKey,
-            rowGroup,
-            offset,
-            limit: COLUMN_CHUNK_PAGE_SIZE,
-            error: errorMessage(error),
-          });
+          dispatch(routeOwned
+            ? {
+                type: "metadata/column-chunks-failed",
+                sessionId,
+                requestId,
+                subjectKey,
+                rowGroup,
+                offset,
+                limit: COLUMN_CHUNK_PAGE_SIZE,
+                error: errorMessage(error),
+              }
+            : {
+                type: "metadata/outline-column-chunks-failed",
+                sessionId,
+                requestId,
+                subjectKey,
+                rowGroup,
+                offset,
+                limit: COLUMN_CHUNK_PAGE_SIZE,
+                error: errorMessage(error),
+              });
         }
       },
     );

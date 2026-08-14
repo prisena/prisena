@@ -8,6 +8,10 @@
 - **Preserves:** The separation between structure inspection and Execution Runs,
   authoritative native evidence, bounded WebView collections, and local
   Parquet-only scope
+- **Amended by:** ADR-0050, which moves physical Page inventory into the
+  Open-time Structure Snapshot while Preview remains a Live Source Read;
+  ADR-0052, which replaces the per-Column-Chunk Page cap with joint subject and
+  Session admission while keeping Offset Index explicitly optional
 
 ## Context
 

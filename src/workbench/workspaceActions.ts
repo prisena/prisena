@@ -206,6 +206,33 @@ export type InspectorWorkspaceAction =
       error: string;
     }
   | {
+      type: "metadata/outline-column-chunks-started";
+      sessionId: string;
+      requestId: string;
+      subjectKey: string;
+      rowGroup: number;
+      offset: number;
+      limit: number;
+    }
+  | {
+      type: "metadata/outline-column-chunks-loaded";
+      sessionId: string;
+      requestId: string;
+      subjectKey: string;
+      rowGroup: number;
+      page: ColumnChunkPage;
+    }
+  | {
+      type: "metadata/outline-column-chunks-failed";
+      sessionId: string;
+      requestId: string;
+      subjectKey: string;
+      rowGroup: number;
+      offset: number;
+      limit: number;
+      error: string;
+    }
+  | {
       type: "metadata/pages-started";
       sessionId: string;
       route: InspectionRoute;

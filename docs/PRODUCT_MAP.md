@@ -59,7 +59,15 @@
   457 frontend tests across 47 files with 2,641 `expect()` calls, production
   frontend build, and focused 1280×720 Browser Mock interaction pass; the full
   required-size matrix and native acceptance remain pending.
-- **Last updated:** 2026-08-12
+  ADR-0050 through ADR-0052's product-critical complete Open-time Structure
+  Snapshot, immutable Parquet/Paimon arenas, Open Attempt lifecycle, and
+  versioned Session/process admission are implemented. Their gate passes 478 frontend
+  tests across 49 files with 2,828 `expect()` calls, 103 locked Rust workspace
+  tests, the production build, rustfmt, and workspace all-target Clippy with
+  warnings denied. Their ADR status sections retain the larger representation,
+  cancellation, parallelism, settings, and diagnostic acceptance work. Native
+  WKWebView source-mutation/Open-lifecycle acceptance remains pending.
+- **Last updated:** 2026-08-15
 - **Scope:** macOS, bounded local-directory discovery, local Parquet files, a
   local Apache Paimon table directory opened through the picker or discovered
   and activated from the Explorer, in-memory revision-bound Inspection
@@ -747,8 +755,8 @@ Status above has not separately covered this slice:
   standalone Parquet Target;
 - registering the already-pinned table read-only as the fixed table `data`;
   append-only, primary-key, deletion-vector, and schema-evolution tables are
-  all queryable without a staged gate, and the Run's Target Binding names the
-  bound snapshot and schema IDs;
+  queryable when Open captured a coherent provider-readable closure, and the
+  Run's Target Binding names the bound snapshot and schema IDs;
 - inline preview at a data file that shows Physical File Rows — the rows as
   that file stores them before merge, delete markers, deletion vectors, and
   schema mapping, including Paimon system columns — labelled as such and
@@ -779,8 +787,19 @@ Status above has not separately covered this slice:
   tables rather than only asserting them; and
 - a documented asymmetry with the Parquet Session: a concurrent writer
   committing new Paimon snapshots does not invalidate an open Paimon Session,
-  where a concurrent file change does invalidate an open Parquet Session. Later
-  Paimon calls check only that the bound snapshot file still exists.
+  while source drift can block later live reads in either format. Paimon and
+  nested Parquet structure remain available from the complete Open-time arena
+  without checking the Snapshot, Manifest, or data-file paths again. Query
+  validates the retained provider-readable witness inventory before and after
+  execution and discards a Run on detected drift;
+- snapshot-first exact-Schema binding, complete Manifest native-value retention,
+  active ADD/DELETE merge semantics, identity-shared File References, and
+  Open-time capture of every unique active Parquet child's complete admitted
+  structure; and
+- one non-queued foreground Open Attempt with progress/cancellation/drain,
+  atomic Session plus Retained Account publication, and versioned policy-based
+  per-Session/process admission. Policy replacement applies to future Opens and
+  is the native seam for a later settings panel.
 
 Catalogs, remote or object storage, writes, branch and tag selection,
 historical snapshots, snapshot-history browsing, ORC/Avro drill-in,
@@ -793,7 +812,8 @@ after — see ADR-0021's amendment.
 
 These items are candidates, not accepted commitments:
 
-- query cancellation, timeout, and explicit resource budgets;
+- query cancellation, timeout, and execution resource budgets; Open capture has
+  separate versioned admission and cooperative cancellation already;
 - native bridge integration and corrupt/large-file tests beyond the tracked,
   reproducible real-file metadata/query fixture;
 - dedicated Column Index, Offset Index-location, and Bloom-filter content views,
@@ -861,8 +881,10 @@ The executable checklist and sign-off record live in
   native Session, copies draft plus a valid route, and copies no Run;
 - closing a Tab releases its Session only after the final File or Run Tab reference, and
   an empty Pane contracts;
-- old cached evidence remains attributable to its Revision after path mutation,
-  while later native I/O still validates the stamp and may reject;
+- complete Row Group, Column Chunk, Page, Paimon Manifest, and nested-child
+  structure remains attributable to its Revision and continues paging without
+  source I/O after path mutation, while Preview, Page Detail, Query, refresh, or
+  separate-target Open may reject detected drift;
 - Row Groups, Column Chunks, and physical Page inventories do not truncate
   collections at a returned-page boundary;
 - physical Page inventory and inline current-data windows page independently and
@@ -915,7 +937,7 @@ The following decisions should be made only when their milestone begins:
 | Complete-Page binary viewer | Session + optional walk-minted File Reference + structural Page identity + opaque bounded cursor | The accepted viewer intentionally transforms only the retained 64-byte prefix. Full bytes need explicit response/aggregate budgets, cursor lifetime, stored/decoded modes, security review, and native acceptance; the WebView must never submit a file offset or byte range |
 | Query control | Cooperative cancel plus timeout before arbitrary large-file use | Requires a DataFusion execution and state-lifetime design |
 | Large Plan reading | Add an artifact store and cursor protocol only after measured need | The latest-Run prototype currently returns bounded evidence in `run_query` |
-| Open Session capacity | Measure retained footer and WebView state, then choose an explicit cap | The Session registry removes the singleton's implicit memory bound but current evidence does not justify a guessed limit |
+| Open Budget settings UI | Edit and validate the existing versioned policy for future Opens; show frozen policy/version and process admission without mutating published Sessions | Native policy replacement and admission are implemented, but settings presentation and persistence remain deliberately undecided |
 | Semantic Plan comparison | Add explicit capabilities, anchors, alignments, metric rules, and coverage | Same-Run Phase Pair deliberately provides layout without equivalence claims |
 | Directory-backed dataset (loose files) | One logical dataset with explicit file membership | Discovery alone does not define partition membership or schema reconciliation. ADR-0021 does not settle this row; it decides self-describing table directories, whose formats define membership themselves |
 | Remote source | Native remote adapter or external collector protocol | Security and deployment topology must be selected together |

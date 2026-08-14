@@ -62,9 +62,16 @@ const initialData: InspectorData = {
   rowGroupOffset: 0,
   rowGroupLimit: ROW_GROUP_PAGE_SIZE,
   rowGroupTotal: browser ? mockRowGroups.length : 0,
+  columnPaths: browser
+    ? Object.fromEntries(initialMockChunks.map((column) => [
+        column.ordinal,
+        column.path,
+      ]))
+    : {},
   columnChunks: browser
     ? {
         0: {
+          status: "available" as const,
           offset: 0,
           limit: COLUMN_CHUNK_PAGE_SIZE,
           total: initialMockChunks.length,
@@ -75,6 +82,7 @@ const initialData: InspectorData = {
   pages: browser
     ? {
         [parquetPageCollectionKey(0, 0)]: {
+          status: "available" as const,
           rowGroup: 0,
           column: 0,
           offset: 0,
@@ -257,8 +265,18 @@ export function App() {
     selectRowGroup(ordinal: number) {
       return selectRowGroup(tabId, ordinal);
     },
-    loadColumnChunkPage(rowGroup: number, offset: number) {
-      return loadColumnChunkPage(sessionId, rowGroup, offset, reference());
+    loadColumnChunkPage(
+      rowGroup: number,
+      offset: number,
+      owner: "route" | "outline" = "route",
+    ) {
+      return loadColumnChunkPage(
+        sessionId,
+        rowGroup,
+        offset,
+        reference(),
+        owner,
+      );
     },
     selectColumn(column: ColumnChunk) {
       selectColumn(tabId, column);

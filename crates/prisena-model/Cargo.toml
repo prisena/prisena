@@ -5,3 +5,6 @@ description = "Shared Prisena types and pure helpers, independent of any fronten
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.91"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

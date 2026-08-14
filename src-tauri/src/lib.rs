@@ -3,12 +3,14 @@
 //! Every inspection, evidence, and execution behaviour lives in
 //! [`prisena_core`]. This crate owns only what needs the desktop shell: the
 //! native pickers that obtain the user's authorization for a path, the
-//! eighteen explicitly registered commands that expose the kernel to the
+//! twenty-one explicitly registered commands that expose the kernel to the
 //! WebView, and the application lifecycle.
 
 use std::path::PathBuf;
 
-use prisena_core::paimon_table::{PaimonManifestEntryPage, PaimonManifestPage};
+use prisena_core::paimon_table::{
+    PaimonManifestEntryPage, PaimonManifestPage, PaimonRetainedValueWindow,
+};
 use prisena_core::parquet_inspection::{
     ColumnChunkPage, ParquetDataPreview, ParquetPageDetail, ParquetPagePage, ParquetPreviewScope,
     RowGroupPage,
@@ -17,7 +19,9 @@ use prisena_core::workspace_root::{
     PickLocalWorkspaceRootResponse, WorkspaceActivationMode, WorkspaceEntryActivation,
     WorkspaceEntryPage,
 };
-use prisena_core::{CommandResult, FileOverview, OpenFileResponse, QueryResult, Workbench};
+use prisena_core::{
+    CommandResult, FileOverview, OpenAttemptSnapshot, OpenFileResponse, QueryResult, Workbench,
+};
 use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Runtime, State};
 use tauri_plugin_dialog::DialogExt;
@@ -164,8 +168,23 @@ async fn activate_workspace_entry(
     root_id: String,
     entry_id: String,
     mode: WorkspaceActivationMode,
+    open_request_id: Option<String>,
 ) -> CommandResult<WorkspaceEntryActivation> {
-    prisena_core::activate_workspace_entry(state.inner(), root_id, entry_id, mode).await
+    match open_request_id {
+        Some(open_request_id) => {
+            prisena_core::activate_workspace_entry_with_request(
+                state.inner(),
+                root_id,
+                entry_id,
+                mode,
+                open_request_id,
+            )
+            .await
+        }
+        None => {
+            prisena_core::activate_workspace_entry(state.inner(), root_id, entry_id, mode).await
+        }
+    }
 }
 
 #[tauri::command]
@@ -180,6 +199,7 @@ async fn remove_workspace_root(
 async fn pick_parquet(
     app: AppHandle,
     state: State<'_, Workbench>,
+    open_request_id: Option<String>,
 ) -> CommandResult<OpenFileResponse> {
     let picked = pick_path(
         move || {
@@ -197,7 +217,13 @@ async fn pick_parquet(
     let Some(path) = picked else {
         return Ok(OpenFileResponse::canceled());
     };
-    let overview = prisena_core::open_parquet_file(state.inner(), path).await?;
+    let overview = match open_request_id {
+        Some(open_request_id) => {
+            prisena_core::open_parquet_file_with_request(state.inner(), path, open_request_id)
+                .await?
+        }
+        None => prisena_core::open_parquet_file(state.inner(), path).await?,
+    };
     Ok(OpenFileResponse::opened(overview))
 }
 
@@ -208,6 +234,7 @@ async fn pick_parquet(
 async fn pick_paimon_table(
     app: AppHandle,
     state: State<'_, Workbench>,
+    open_request_id: Option<String>,
 ) -> CommandResult<OpenFileResponse> {
     let picked = pick_path(
         move || {
@@ -224,7 +251,17 @@ async fn pick_paimon_table(
     let Some(path) = picked else {
         return Ok(OpenFileResponse::canceled());
     };
-    let overview = prisena_core::open_paimon_table_directory(state.inner(), path).await?;
+    let overview = match open_request_id {
+        Some(open_request_id) => {
+            prisena_core::open_paimon_table_directory_with_request(
+                state.inner(),
+                path,
+                open_request_id,
+            )
+            .await?
+        }
+        None => prisena_core::open_paimon_table_directory(state.inner(), path).await?,
+    };
     Ok(OpenFileResponse::opened(overview))
 }
 
@@ -232,8 +269,35 @@ async fn pick_paimon_table(
 async fn open_latest_revision(
     state: State<'_, Workbench>,
     session_id: String,
+    open_request_id: Option<String>,
 ) -> CommandResult<FileOverview> {
-    prisena_core::open_latest_revision(state.inner(), &session_id).await
+    match open_request_id {
+        Some(open_request_id) => {
+            prisena_core::open_latest_revision_with_request(
+                state.inner(),
+                &session_id,
+                open_request_id,
+            )
+            .await
+        }
+        None => prisena_core::open_latest_revision(state.inner(), &session_id).await,
+    }
+}
+
+#[tauri::command]
+async fn get_open_attempt(
+    state: State<'_, Workbench>,
+    open_request_id: String,
+) -> CommandResult<OpenAttemptSnapshot> {
+    prisena_core::get_open_attempt(state.inner(), open_request_id).await
+}
+
+#[tauri::command]
+async fn cancel_open_attempt(
+    state: State<'_, Workbench>,
+    open_request_id: String,
+) -> CommandResult<bool> {
+    prisena_core::cancel_open_attempt(state.inner(), open_request_id).await
 }
 
 #[tauri::command]
@@ -345,8 +409,23 @@ async fn open_paimon_data_file_as_target(
     state: State<'_, Workbench>,
     session_id: String,
     file_reference: String,
+    open_request_id: Option<String>,
 ) -> CommandResult<FileOverview> {
-    prisena_core::open_paimon_data_file_as_target(state.inner(), session_id, file_reference).await
+    match open_request_id {
+        Some(open_request_id) => {
+            prisena_core::open_paimon_data_file_as_target_with_request(
+                state.inner(),
+                session_id,
+                file_reference,
+                open_request_id,
+            )
+            .await
+        }
+        None => {
+            prisena_core::open_paimon_data_file_as_target(state.inner(), session_id, file_reference)
+                .await
+        }
+    }
 }
 
 #[tauri::command]
@@ -369,6 +448,24 @@ async fn get_paimon_manifest_entries(
 ) -> CommandResult<PaimonManifestEntryPage> {
     prisena_core::get_paimon_manifest_entries(state.inner(), session_id, manifest, offset, limit)
         .await
+}
+
+#[tauri::command]
+async fn get_paimon_retained_value(
+    state: State<'_, Workbench>,
+    session_id: String,
+    retained_value_reference: String,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<PaimonRetainedValueWindow> {
+    prisena_core::get_paimon_retained_value(
+        state.inner(),
+        session_id,
+        retained_value_reference,
+        offset,
+        limit,
+    )
+    .await
 }
 
 /// Physical File Rows for one data file, addressed by File Reference.
@@ -413,6 +510,8 @@ pub fn run() {
             pick_parquet,
             pick_paimon_table,
             open_latest_revision,
+            get_open_attempt,
+            cancel_open_attempt,
             close_inspection_session,
             get_row_groups,
             get_column_chunks,
@@ -421,6 +520,7 @@ pub fn run() {
             preview_parquet_data,
             get_paimon_manifests,
             get_paimon_manifest_entries,
+            get_paimon_retained_value,
             preview_paimon_file_rows,
             open_paimon_data_file_as_target,
             run_query
@@ -567,6 +667,8 @@ mod tests {
             .manage(state)
             .invoke_handler(tauri::generate_handler![
                 open_latest_revision,
+                get_open_attempt,
+                cancel_open_attempt,
                 close_inspection_session,
                 get_row_groups,
                 get_column_chunks,
@@ -601,6 +703,7 @@ mod tests {
         .expect("row-group command should succeed")
         .deserialize::<serde_json::Value>()
         .expect("row-group response should deserialize");
+        assert_eq!(row_groups["status"], "available");
         assert_eq!(row_groups["total"], 12);
         assert_eq!(row_groups["items"].as_array().unwrap().len(), 2);
         assert!(row_groups["items"][0].get("compressedBytes").is_some());
@@ -621,6 +724,7 @@ mod tests {
         .expect("column-chunk command should succeed")
         .deserialize::<serde_json::Value>()
         .expect("column-chunk response should deserialize");
+        assert_eq!(column_chunks["status"], "available");
         assert_eq!(column_chunks["total"], 15);
         assert_eq!(column_chunks["items"].as_array().unwrap().len(), 3);
         assert_eq!(column_chunks["rowGroup"], 0);
@@ -645,6 +749,7 @@ mod tests {
         .expect("Page command should succeed")
         .deserialize::<serde_json::Value>()
         .expect("Page response should deserialize");
+        assert_eq!(pages["status"], "available");
         assert!(pages["total"].as_u64().unwrap() >= 2);
         let previewable_page = pages["items"]
             .as_array()
@@ -739,7 +844,10 @@ mod tests {
             &webview,
             request(
                 "open_latest_revision",
-                json!({ "sessionId": second_session_id }),
+                json!({
+                    "sessionId": second_session_id,
+                    "openRequestId": "ipc-open-latest"
+                }),
             ),
         )
         .expect("latest-revision command should succeed")
@@ -754,6 +862,34 @@ mod tests {
         assert_eq!(latest["sourceRevision"], second.source_revision());
         assert!(latest.get("session_id").is_none());
         assert!(latest.get("source_revision").is_none());
+
+        let attempt = get_ipc_response(
+            &webview,
+            request(
+                "get_open_attempt",
+                json!({ "openRequestId": "ipc-open-latest" }),
+            ),
+        )
+        .expect("Open attempt progress command should succeed")
+        .deserialize::<serde_json::Value>()
+        .expect("Open attempt response should deserialize");
+        assert_eq!(attempt["openRequestId"], "ipc-open-latest");
+        assert_eq!(attempt["status"], "succeeded");
+        assert_eq!(attempt["progress"]["phase"], "publishing");
+        assert!(attempt["progress"].get("retainedBytes").is_some());
+        assert!(attempt["progress"].get("retained_bytes").is_none());
+
+        let late_cancel = get_ipc_response(
+            &webview,
+            request(
+                "cancel_open_attempt",
+                json!({ "openRequestId": "ipc-open-latest" }),
+            ),
+        )
+        .expect("late Open cancel command should route")
+        .deserialize::<bool>()
+        .expect("late cancel response should deserialize");
+        assert!(!late_cancel);
 
         let closed = get_ipc_response(
             &webview,
@@ -814,6 +950,7 @@ mod tests {
             .invoke_handler(tauri::generate_handler![
                 get_paimon_manifests,
                 get_paimon_manifest_entries,
+                get_paimon_retained_value,
                 preview_paimon_file_rows,
                 open_paimon_data_file_as_target,
                 get_row_groups,
@@ -845,6 +982,7 @@ mod tests {
             "get_paimon_manifests",
             json!({ "sessionId": session_id, "offset": 0, "limit": 100 }),
         );
+        assert_eq!(manifests["status"], "available");
         assert!(manifests["total"].as_u64().unwrap() > 0);
         assert!(manifests["items"][0].get("fileName").is_some());
         assert!(manifests["items"][0].get("file_name").is_none());
@@ -852,6 +990,7 @@ mod tests {
         // Find a manifest that actually records entries, then a Parquet data
         // file inside it that the validated walk authorized.
         let mut file_reference = None;
+        let mut retained_value_reference = None;
         for manifest in manifests["items"].as_array().unwrap() {
             let entries = call(
                 "get_paimon_manifest_entries",
@@ -862,7 +1001,15 @@ mod tests {
                     "limit": 100
                 }),
             );
+            assert_eq!(entries["status"], "available");
             assert_eq!(entries["manifest"], manifest["reference"]);
+            retained_value_reference = retained_value_reference.or_else(|| {
+                entries["items"].as_array().and_then(|items| {
+                    items.first().and_then(|entry| {
+                        entry["retainedValueReference"].as_str().map(str::to_string)
+                    })
+                })
+            });
             if let Some(reference) = entries["items"]
                 .as_array()
                 .unwrap()
@@ -874,6 +1021,23 @@ mod tests {
             }
         }
         let file_reference = file_reference.expect("a Parquet data file should offer drill-in");
+        let retained_value_reference = retained_value_reference
+            .expect("a complete manifest entry should expose retained native bytes");
+
+        let retained = call(
+            "get_paimon_retained_value",
+            json!({
+                "sessionId": session_id,
+                "retainedValueReference": retained_value_reference,
+                "offset": 0,
+                "limit": 64
+            }),
+        );
+        assert_eq!(retained["reference"], retained_value_reference);
+        assert_eq!(retained["kind"], "manifestEntryJson");
+        assert!(retained["total"].as_u64().unwrap() > 0);
+        assert!(retained["bytesBase64"].is_string());
+        assert!(retained.get("bytes_base64").is_none());
 
         let rows = call(
             "preview_paimon_file_rows",
@@ -914,7 +1078,11 @@ mod tests {
 
         let standalone = call(
             "open_paimon_data_file_as_target",
-            json!({ "sessionId": session_id, "fileReference": file_reference }),
+            json!({
+                "sessionId": session_id,
+                "fileReference": file_reference,
+                "openRequestId": "ipc-open-child"
+            }),
         );
         assert_eq!(standalone["targetKind"], "parquetFile");
         assert_ne!(standalone["sessionId"], serde_json::json!(session_id));
@@ -991,7 +1159,8 @@ mod tests {
                 json!({
                     "rootId": root_id,
                     "entryId": entry_id,
-                    "mode": "fresh"
+                    "mode": "fresh",
+                    "openRequestId": "ipc-workspace-open"
                 }),
             ),
         )

@@ -9,6 +9,7 @@ rust-version = "1.91"
 [dependencies]
 # The kernel composes the per-concern crates; it owns Sessions, Workspace
 # discovery, and the union across formats, and no evidence logic of its own.
+prisena-capture = { path = "../prisena-capture" }
 prisena-model = { path = "../prisena-model" }
 prisena-paimon = { path = "../prisena-paimon" }
 prisena-parquet = { path = "../prisena-parquet" }

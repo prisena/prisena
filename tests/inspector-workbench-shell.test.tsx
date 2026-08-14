@@ -767,6 +767,27 @@ describe("Inspector Workbench shell", () => {
     expect(outline).not.toContain("pickup_location.borough");
   });
 
+  test("keeps a retained Column path after the detailed page moves", () => {
+    const current = session("session-column-directory", {
+      root: "file",
+      file: parquetRoute({ page: "column-chunk", rowGroup: 12, column: 9 }),
+    });
+    if (current.data.targetKind === "parquetFile") {
+      current.data.columnPaths = {
+        9: "pickup_location.borough",
+      };
+      current.data.columnChunks = {};
+    }
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+
+    expect(extractSharedOutline(markup))
+      .toContain("Column Chunk #9 · pickup_location.borough");
+    expect(extractBreadcrumbs(markup)).toContain("pickup_location.borough");
+  });
+
   test("derives breadcrumbs from the current structural route", () => {
     const current = session("session-rg", {
       root: "file",
@@ -1747,6 +1768,7 @@ function session(
       rowGroupOffset: 0,
       rowGroupLimit: 100,
       rowGroupTotal: mockOverview.rowGroupCount,
+      columnPaths: {},
       columnChunks: {},
       pages: {},
       preview: null,
@@ -2293,6 +2315,7 @@ function paimonSession(
       rowGroupOffset: 0,
       rowGroupLimit: 100,
       rowGroupTotal: 12,
+      columnPaths: {},
       columnChunks: {},
       pages: {},
     },

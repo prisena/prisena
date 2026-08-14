@@ -29,14 +29,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thrift::protocol::TCompactInputProtocol;
 
-use prisena_model::{CommandResult, truncate_chars};
+use prisena_model::{CommandResult, ParquetOpenBudget, truncate_chars};
 
 use crate::{ParquetSubject, ensure_unchanged};
 
 const DEFAULT_PAGE_METADATA_LIMIT: usize = 100;
 const MAX_PAGE_METADATA_LIMIT: usize = 500;
-const MAX_PHYSICAL_PAGES_PER_COLUMN_CHUNK: usize = 100_000;
-const MAX_PAGE_HEADER_BYTES: u64 = 64 * 1_024;
 const MAX_PAGE_WARNINGS: usize = 16;
 
 const MAX_PAGE_DETAIL_PREFIX_BYTES: usize = 64;
@@ -81,6 +79,7 @@ pub enum ParquetPreviewScope {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ParquetPagePage {
+    status: &'static str,
     row_group: usize,
     column: usize,
     offset: usize,
@@ -119,6 +118,24 @@ struct ParquetPage {
     preview_available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     preview_unavailable_reason: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ParquetPageInventory {
+    pages: Vec<ParquetPage>,
+    warnings: Vec<String>,
+}
+
+impl ParquetPageInventory {
+    pub(crate) fn page_count(&self) -> usize {
+        self.pages.len()
+    }
+}
+
+pub(crate) struct CapturedPageInventories {
+    pub(crate) inventories: Vec<Vec<ParquetPageInventory>>,
+    pub(crate) header_bytes: u64,
 }
 
 /// One fixed, bounded inspection snapshot of a physical Parquet Page.
@@ -387,22 +404,22 @@ pub fn get_parquet_pages(
     offset: usize,
     requested_limit: usize,
 ) -> CommandResult<ParquetPagePage> {
-    ensure_unchanged(current)?;
-    let (pages, warnings) = scan_column_chunk_pages(current, row_group, column)?;
-    ensure_unchanged(current)?;
+    let inventory = cached_page_inventory(current, row_group, column)?;
+    let pages = &inventory.pages;
 
     let total = pages.len();
     let limit = metadata_limit(requested_limit);
     let start = offset.min(total);
     let end = start.saturating_add(limit).min(total);
     Ok(ParquetPagePage {
+        status: "available",
         row_group,
         column,
         offset: start,
         limit,
         total,
         items: pages[start..end].to_vec(),
-        warnings,
+        warnings: inventory.warnings.clone(),
     })
 }
 
@@ -425,7 +442,9 @@ pub fn inspect_parquet_page_detail(
     let chunk = column_chunk_metadata(group, row_group, column)?;
     reject_external_column_chunk(chunk, row_group, column)?;
     let descriptor = metadata.file_metadata().schema_descr().column(column);
-    let (pages, warnings) = scan_column_chunk_pages(current, row_group, column)?;
+    let inventory = cached_page_inventory(current, row_group, column)?;
+    let pages = &inventory.pages;
+    let warnings = inventory.warnings.clone();
     let selected = pages.get(page).ok_or_else(|| {
         format!(
             "Physical page {page} does not exist in row group {row_group}, column {column} (column chunk has {} pages)",
@@ -437,6 +456,7 @@ pub fn inspect_parquet_page_detail(
             format!("Could not open selected Parquet file for Page Detail: {error}")
         })?,
         selected.offset,
+        selected.header_bytes,
     )?;
     if observed_header_bytes != selected.header_bytes || page_kind(&raw_header) != selected.kind {
         return Err(format!(
@@ -464,7 +484,7 @@ pub fn inspect_parquet_page_detail(
         group,
         chunk,
         descriptor.clone(),
-        &pages,
+        pages,
         selected,
         &raw_header,
     )?;
@@ -1626,33 +1646,21 @@ fn build_preview_plan(
             let group = row_group_metadata(metadata, *row_group)?;
             let chunk = column_chunk_metadata(group, *row_group, *column)?;
             reject_external_column_chunk(chunk, *row_group, *column)?;
-            let (page_ownership, warnings) = match scan_column_chunk_pages(
-                current, *row_group, *column,
-            ) {
-                Ok((pages, warnings)) => {
-                    let page_ranges = pages
-                        .into_iter()
-                        .filter_map(|page| {
-                            let first_row_index = page.first_row_index?;
-                            let row_count = page.row_count?;
-                            let row_end = first_row_index.checked_add(row_count)?;
-                            page.preview_available.then_some(PreviewPageRange {
-                                ordinal: page.ordinal,
-                                first_row_index,
-                                row_end,
-                            })
-                        })
-                        .collect();
-                    (PreviewPageOwnership::Ranges(page_ranges), warnings)
-                }
-                Err(error) => {
-                    let mut warnings = BoundedWarnings::default();
-                    warnings.push(format!(
-                            "Physical Page ownership is unavailable for this Column Chunk Preview because its Page inventory could not be scanned: {error}"
-                        ));
-                    (PreviewPageOwnership::Unavailable, warnings.finish())
-                }
-            };
+            let inventory = cached_page_inventory(current, *row_group, *column)?;
+            let page_ranges = inventory
+                .pages
+                .iter()
+                .filter_map(|page| {
+                    let first_row_index = page.first_row_index?;
+                    let row_count = page.row_count?;
+                    let row_end = first_row_index.checked_add(row_count)?;
+                    page.preview_available.then_some(PreviewPageRange {
+                        ordinal: page.ordinal,
+                        first_row_index,
+                        row_end,
+                    })
+                })
+                .collect();
             PreviewReadPlan {
                 row_groups: Some(vec![*row_group]),
                 source_row_group: Some(*row_group),
@@ -1663,8 +1671,8 @@ fn build_preview_plan(
                 scope_rows: nonnegative_i64(group.num_rows()),
                 semantics: PreviewSemantics::ColumnValues,
                 row_range_source: None,
-                page_ownership,
-                warnings,
+                page_ownership: PreviewPageOwnership::Ranges(page_ranges),
+                warnings: inventory.warnings.clone(),
             }
         }
         ParquetPreviewScope::Page {
@@ -1675,7 +1683,9 @@ fn build_preview_plan(
             let group = row_group_metadata(metadata, *row_group)?;
             let chunk = column_chunk_metadata(group, *row_group, *column)?;
             reject_external_column_chunk(chunk, *row_group, *column)?;
-            let (pages, warnings) = scan_column_chunk_pages(current, *row_group, *column)?;
+            let inventory = cached_page_inventory(current, *row_group, *column)?;
+            let pages = &inventory.pages;
+            let warnings = inventory.warnings.clone();
             let selected = pages.get(*page).ok_or_else(|| {
                 format!(
                     "Physical page {page} does not exist in row group {row_group}, column {column} (column chunk has {} pages)",
@@ -1763,11 +1773,74 @@ fn leaf_projection_warnings(total_leaf_columns: usize) -> Vec<String> {
     }
 }
 
-#[allow(deprecated)]
-fn scan_column_chunk_pages(
+pub(crate) fn capture_page_inventories(
+    current: &ParquetSubject,
+    capture_file: &File,
+    policy: &ParquetOpenBudget,
+) -> CommandResult<CapturedPageInventories> {
+    let aggregate_limit = usize::try_from(policy.pages)
+        .map_err(|_| "Parquet Page budget does not fit this platform".to_string())?;
+    let mut captured_pages = 0_usize;
+    let mut header_bytes = 0_u64;
+    let mut inventories = Vec::with_capacity(current.metadata.num_row_groups());
+    for (row_group, group) in current.metadata.row_groups().iter().enumerate() {
+        let mut columns = Vec::with_capacity(group.num_columns());
+        for column in 0..group.num_columns() {
+            let remaining = aggregate_limit.saturating_sub(captured_pages);
+            let (pages, warnings) = scan_column_chunk_pages(
+                current,
+                capture_file,
+                row_group,
+                column,
+                policy.page_header_bytes,
+                remaining,
+            )?;
+            captured_pages = captured_pages
+                .checked_add(pages.len())
+                .ok_or_else(|| "Parquet aggregate physical Page count overflowed".to_string())?;
+            header_bytes = pages.iter().try_fold(header_bytes, |total, page| {
+                total.checked_add(page.header_bytes).ok_or_else(|| {
+                    "Parquet aggregate Page-header byte count overflowed".to_string()
+                })
+            })?;
+            columns.push(ParquetPageInventory { pages, warnings });
+        }
+        inventories.push(columns);
+    }
+    Ok(CapturedPageInventories {
+        inventories,
+        header_bytes,
+    })
+}
+
+fn cached_page_inventory(
     current: &ParquetSubject,
     row_group: usize,
     column: usize,
+) -> CommandResult<&ParquetPageInventory> {
+    let groups = &current.structure.page_inventories;
+    let columns = groups.get(row_group).ok_or_else(|| {
+        format!(
+            "Row group {row_group} does not exist (file has {} row groups)",
+            groups.len()
+        )
+    })?;
+    columns.get(column).ok_or_else(|| {
+        format!(
+            "Column chunk {column} does not exist in row group {row_group} (row group has {} columns)",
+            columns.len()
+        )
+    })
+}
+
+#[allow(deprecated)]
+fn scan_column_chunk_pages(
+    current: &ParquetSubject,
+    capture_file: &File,
+    row_group: usize,
+    column: usize,
+    max_page_header_bytes: u64,
+    max_pages: usize,
 ) -> CommandResult<(Vec<ParquetPage>, Vec<String>)> {
     let metadata = current.metadata.as_ref();
     let group = row_group_metadata(metadata, row_group)?;
@@ -1812,8 +1885,8 @@ fn scan_column_chunk_pages(
         );
     }
 
-    let mut file = File::open(&current.path).map_err(|error| {
-        format!("Could not open selected Parquet file for Page inspection: {error}")
+    let mut file = capture_file.try_clone().map_err(|error| {
+        format!("Could not clone opened Parquet subject for Page inspection: {error}")
     })?;
     let mut pages = Vec::new();
     let mut position = chunk_start;
@@ -1823,12 +1896,12 @@ fn scan_column_chunk_pages(
     let row_group_rows = nonnegative_i64(group.num_rows());
 
     while position < chunk_end {
-        if pages.len() >= MAX_PHYSICAL_PAGES_PER_COLUMN_CHUNK {
+        if pages.len() >= max_pages {
             return Err(format!(
-                "Column chunk {column} in row group {row_group} exceeds the {MAX_PHYSICAL_PAGES_PER_COLUMN_CHUNK}-Page inspection limit"
+                "Open budget for aggregate Parquet physical Pages was exhausted while capturing row group {row_group}, column {column} (remaining allowance {max_pages})"
             ));
         }
-        let (header_bytes, header) = read_page_header(&mut file, position)?;
+        let (header_bytes, header) = read_page_header(&mut file, position, max_page_header_bytes)?;
         let compressed_bytes = u64::try_from(header.compressed_page_size).map_err(|_| {
             format!(
                 "Physical page {} in row group {row_group}, column {column} has a negative compressed size",
@@ -2021,11 +2094,15 @@ fn reject_external_column_chunk(
 }
 
 #[allow(deprecated)]
-fn read_page_header(file: &mut File, offset: u64) -> CommandResult<(u64, PageHeader)> {
+fn read_page_header(
+    file: &mut File,
+    offset: u64,
+    max_page_header_bytes: u64,
+) -> CommandResult<(u64, PageHeader)> {
     file.seek(SeekFrom::Start(offset)).map_err(|error| {
         format!("Could not seek to Parquet Page header at byte {offset}: {error}")
     })?;
-    let limited = file.take(MAX_PAGE_HEADER_BYTES);
+    let limited = file.take(max_page_header_bytes);
     let mut tracked = CountingRead {
         inner: limited,
         bytes: 0,
@@ -2033,13 +2110,13 @@ fn read_page_header(file: &mut File, offset: u64) -> CommandResult<(u64, PageHea
     let mut protocol = TCompactInputProtocol::new(&mut tracked);
     let header = PageHeader::read_from_in_protocol(&mut protocol).map_err(|error| {
         format!(
-            "Could not decode Parquet Page header at byte {offset} within the {MAX_PAGE_HEADER_BYTES}-byte header limit: {error}"
+            "Could not decode Parquet Page header at byte {offset} within the {max_page_header_bytes}-byte header limit: {error}"
         )
     })?;
     drop(protocol);
-    if tracked.bytes == 0 || tracked.bytes > MAX_PAGE_HEADER_BYTES {
+    if tracked.bytes == 0 || tracked.bytes > max_page_header_bytes {
         return Err(format!(
-            "Parquet Page header at byte {offset} exceeds the {MAX_PAGE_HEADER_BYTES}-byte header limit"
+            "Parquet Page header at byte {offset} exceeds the {max_page_header_bytes}-byte header limit"
         ));
     }
     Ok((tracked.bytes, header))

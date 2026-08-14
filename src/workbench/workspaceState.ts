@@ -32,6 +32,8 @@ export interface InspectionSessionMetadataState {
   rowGroupOffset: number;
   rowGroupLimit: number;
   rowGroupTotal: number;
+  /** Structural labels survive route-owned Column Chunk page replacement. */
+  columnPaths: Record<number, string>;
   /** Retains only the currently reachable bounded Column Chunk page. */
   columnChunks: Record<number, ColumnChunkPage>;
   /** Retains only the currently reachable bounded physical Page window. */
@@ -53,6 +55,15 @@ export interface InspectionOutlinePageRequest {
   subjectKey: string;
   rowGroup: number;
   column: number;
+  offset: number;
+  limit: number;
+}
+
+/** One non-navigating Column-path projection request owned by Outline. */
+export interface InspectionOutlineColumnRequest {
+  requestId: string;
+  subjectKey: string;
+  rowGroup: number;
   offset: number;
   limit: number;
 }
@@ -115,6 +126,8 @@ export interface InspectionSessionState {
   /** Admission and completion authority for route-owned metadata effects. */
   pendingMetadata: InspectionMetadataRequest | null;
   /** Independent from route-owned metadata so disclosure cannot swallow navigation. */
+  pendingOutlineColumn: InspectionOutlineColumnRequest | null;
+  /** Independent physical Page inventory request owned by Outline. */
   pendingOutlinePage: InspectionOutlinePageRequest | null;
   /** Retains the final Tab until the matching native close succeeds. */
   closeRequest: { requestId: string; tabId: string } | null;

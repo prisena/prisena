@@ -7,6 +7,8 @@
   `src-tauri/Cargo.lock` locations only
 - **Preserves:** ADR-0003's published DataFusion `54.1.0` policy and
   ADR-0022's bounded Paimon dependency policy
+- **Amended by:** ADR-0051, which adds the frontend-independent
+  `prisena-capture` lifecycle Module without adding a universal format seam
 - **Relates to:** ADR-0001's Tauri adapter, ADR-0026's Session seam, and
   ADR-0038's parked GPUI route
 

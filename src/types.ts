@@ -162,6 +162,7 @@ export interface PaimonManifest {
 }
 
 export interface PaimonManifestPage {
+  status: "available";
   offset: number;
   limit: number;
   total: number;
@@ -176,6 +177,7 @@ export type PaimonDataFileFormat = "parquet" | "orc" | "avro" | "unknown";
  */
 export type PaimonDrillIn =
   | { status: "available"; fileReference: string }
+  | { status: "unavailable"; fileReference: string; reason: string }
   | { status: "notImplemented"; reason: string }
   | { status: "rejected"; reason: string };
 
@@ -204,10 +206,61 @@ export interface PaimonManifestEntry {
   partitionBytes: number;
   minKeyBytes?: number;
   maxKeyBytes?: number;
+  retainedValueReference: string;
+  nativeEntryBytes: number;
+  nativeEntryPreviewHex: string;
+  nativeEntryPreviewTruncated: boolean;
   drillIn: PaimonDrillIn;
 }
 
+export interface PaimonRetainedValueWindow {
+  reference: string;
+  kind: string;
+  offset: number;
+  limit: number;
+  total: number;
+  bytesBase64: string;
+}
+
+export type OpenAttemptPhase =
+  | "bindingRevision"
+  | "capturingMetadata"
+  | "capturingChildren"
+  | "finalValidation"
+  | "admission"
+  | "publishing"
+  | "canceling";
+
+export interface OpenAttemptProgress {
+  phase: OpenAttemptPhase;
+  completedUnits: number;
+  totalUnits?: number;
+  cancelRequested: boolean;
+  deadlineExceeded: boolean;
+  sealed: boolean;
+  elapsedMillis: number;
+  retainedBytes: number;
+  reservedRetainedBytes: number;
+  workingBytes: number;
+  accountedHighWaterBytes: number;
+  metadataSourceReadBytes: number;
+  witnessedSubjects: number;
+  providerPaths: number;
+  opaqueHandles: number;
+  inFlightBlockingTasks: number;
+  openSubjects: number;
+  outstandingReservations: number;
+}
+
+export interface OpenAttemptSnapshot {
+  openRequestId: string;
+  status: "running" | "canceling" | "succeeded" | "failed" | "canceled";
+  progress: OpenAttemptProgress;
+  failure?: string;
+}
+
 export interface PaimonManifestEntryPage {
+  status: "available";
   manifest: string;
   manifestFileName: string;
   offset: number;
@@ -251,6 +304,7 @@ export interface ColumnChunk {
 }
 
 export interface ColumnChunkPage {
+  status: "available";
   offset: number;
   limit: number;
   total: number;
@@ -295,6 +349,7 @@ export interface ParquetPage {
 }
 
 export interface ParquetPagePage {
+  status: "available";
   rowGroup: number;
   column: number;
   offset: number;
@@ -675,6 +730,8 @@ export interface ParquetLevels {
   rowGroupOffset: number;
   rowGroupLimit: number;
   rowGroupTotal: number;
+  /** Lightweight structural labels accumulated from bounded arena projections. */
+  columnPaths: Record<number, string>;
   columnChunks: Record<number, ColumnChunkPage>;
   /** Retains only the currently reachable bounded Page metadata window. */
   pages: Record<string, ParquetPagePage>;
@@ -717,7 +774,11 @@ export interface SharedInspectorActions {
 export interface ParquetLevelActions {
   loadRowGroupPage(offset: number): Promise<void>;
   selectRowGroup(ordinal: number): Promise<void>;
-  loadColumnChunkPage(rowGroup: number, offset: number): Promise<void>;
+  loadColumnChunkPage(
+    rowGroup: number,
+    offset: number,
+    owner?: "route" | "outline",
+  ): Promise<void>;
   selectColumn(column: ColumnChunk): void;
   loadParquetPagePage(
     rowGroup: number,
@@ -943,6 +1004,10 @@ export interface InspectionSessionBinding {
   /** Bounded Session evidence loaded lazily by the shared Outline. */
   outline?: {
     pages: Record<string, ParquetPagePage>;
+    pendingColumn: {
+      rowGroup: number;
+      offset: number;
+    } | null;
     pendingPage: {
       rowGroup: number;
       column: number;

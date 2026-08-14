@@ -10,6 +10,9 @@
 - **Preserves:** Revision-bound Sessions; structural-ordinal addressing;
   Parquet-native evidence; File-owned Preview; bounded WebView responses; the
   separation between inspection, Preview, Query, and Execution Run lifecycles
+- **Amended by:** ADR-0050, which captures Page inventory at Open and keeps only
+  Page Detail as a live Page-local read; ADR-0052, which replaces the historical
+  per-Column-Chunk Page scan bound with aggregate policy admission
 
 ## Context
 

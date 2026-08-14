@@ -12,6 +12,7 @@ import {
   parquetRoutePage,
 } from "../../workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
+import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
 
 export interface InspectionNavigationLabels {
@@ -110,10 +111,8 @@ function projectParquetFile(
       || filePage?.page === "page"
       || filePage?.page === "page-stored-payload"
     ) {
-      const column = session.data.targetKind === "parquetFile"
-        ? session.data.columnChunks[rowGroup]?.items.find(
-            (item) => item.ordinal === filePage.column,
-          )
+      const columnPath = session.data.targetKind === "parquetFile"
+        ? parquetColumnPath(session.data, rowGroup, filePage.column)
         : undefined;
       const pageChildren: InspectionNavigationNode[] = filePage.page !== "column-chunk"
         ? [{
@@ -148,7 +147,7 @@ function projectParquetFile(
         : [];
       columnChildren.push({
         id: `column:${rowGroup}:${filePage.column}`,
-        label: column?.path ?? labels.columnChunk(filePage.column),
+        label: columnPath ?? labels.columnChunk(filePage.column),
         route: {
           root: "file",
           file: parquetRoute({
@@ -294,8 +293,10 @@ function projectNestedParquet(
       : null;
     const columnChildren: InspectionNavigationNode[] = [];
     if (columnOrdinal !== null) {
-      const column = session.data.nested.columnChunks[rowGroup]?.items.find(
-        (item) => item.ordinal === columnOrdinal,
+      const columnPath = parquetColumnPath(
+        session.data.nested,
+        rowGroup,
+        columnOrdinal,
       );
       const addressedPage = within && (
         within.page === "page"
@@ -330,7 +331,7 @@ function projectNestedParquet(
         : [];
       columnChildren.push({
         id: `nested-column:${columnOrdinal}`,
-        label: column?.path ?? labels.columnChunk(columnOrdinal),
+        label: columnPath ?? labels.columnChunk(columnOrdinal),
         route: level({ page: "column-chunk", rowGroup, column: columnOrdinal }),
         children: pageChildren,
       });

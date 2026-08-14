@@ -802,6 +802,8 @@ function DrillInState({
       <Tag tone="warning">
         {entry.drillIn.status === "rejected"
           ? t("paimon.drillInRejected")
+          : entry.drillIn.status === "unavailable"
+            ? t("paimon.drillInUnavailable")
           : t("paimon.drillInNotImplemented")}
       </Tag>
       <p>{entry.drillIn.reason}</p>

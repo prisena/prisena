@@ -27,6 +27,7 @@ import {
   parquetPageCollectionKey,
   parquetPreviewScopeKeyForRoute,
 } from "./previewScope";
+import { mergeParquetColumnPaths } from "./parquetColumnPaths";
 import {
   findSessionPaneId,
   findTabPaneId,
@@ -35,6 +36,7 @@ import {
 } from "./workspaceSelectors";
 import {
   type InspectionMetadataRequest,
+  type InspectionOutlineColumnRequest,
   type InspectionOutlinePageRequest,
   type InspectionSessionMetadataState,
   type InspectionSessionState,
@@ -106,6 +108,7 @@ export function createInspectorWorkspaceState(
         rowGroupOffset: initialData.rowGroupOffset,
         rowGroupLimit: initialData.rowGroupLimit,
         rowGroupTotal: initialData.rowGroupTotal,
+        columnPaths: initialData.columnPaths,
         columnChunks: initialData.columnChunks,
         pages: initialData.pages ?? {},
       },
@@ -237,9 +240,13 @@ export function inspectorWorkspaceReducer(
           offset: action.page.offset,
           limit: action.page.limit,
         })) return session;
+        const sameSubject = session.metadata.parquetSubjectKey === action.subjectKey;
         return {
           ...session,
           pendingMetadata: null,
+          pendingOutlineColumn: sameSubject
+            ? session.pendingOutlineColumn
+            : null,
           pendingOutlinePage: null,
           error: null,
           errorCategory: null,
@@ -250,6 +257,7 @@ export function inspectorWorkspaceReducer(
             rowGroupOffset: action.page.offset,
             rowGroupLimit: action.page.limit,
             rowGroupTotal: action.page.total,
+            columnPaths: sameSubject ? session.metadata.columnPaths : {},
             columnChunks: {},
             pages: {},
             outlinePages: {},
@@ -393,6 +401,10 @@ export function inspectorWorkspaceReducer(
           errorCategory: null,
           metadata: {
             ...session.metadata,
+            columnPaths: mergeParquetColumnPaths(
+              session.metadata.columnPaths,
+              action.page,
+            ),
             columnChunks: { [action.rowGroup]: action.page },
             pages: {},
           },
@@ -411,6 +423,62 @@ export function inspectorWorkspaceReducer(
           ? {
               ...session,
               pendingMetadata: null,
+              error: action.error,
+              errorCategory: "metadata",
+            }
+          : session
+      ));
+    case "metadata/outline-column-chunks-started":
+      if (
+        state.sessions[action.sessionId]?.metadata.parquetSubjectKey
+          !== action.subjectKey
+      ) return state;
+      return startOutlineColumnRequest(state, action.sessionId, {
+        requestId: action.requestId,
+        subjectKey: action.subjectKey,
+        rowGroup: action.rowGroup,
+        offset: action.offset,
+        limit: action.limit,
+      });
+    case "metadata/outline-column-chunks-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.metadata.parquetSubjectKey !== action.subjectKey
+          || !outlineColumnRequestMatches(session.pendingOutlineColumn, {
+            requestId: action.requestId,
+            subjectKey: action.subjectKey,
+            rowGroup: action.rowGroup,
+            offset: action.page.offset,
+            limit: action.page.limit,
+          })
+        ) return session;
+        return {
+          ...session,
+          pendingOutlineColumn: null,
+          error: null,
+          errorCategory: null,
+          metadata: {
+            ...session.metadata,
+            columnPaths: mergeParquetColumnPaths(
+              session.metadata.columnPaths,
+              action.page,
+            ),
+          },
+        };
+      });
+    case "metadata/outline-column-chunks-failed":
+      return updateSession(state, action.sessionId, (session) => (
+        session.metadata.parquetSubjectKey === action.subjectKey
+        && outlineColumnRequestMatches(session.pendingOutlineColumn, {
+          requestId: action.requestId,
+          subjectKey: action.subjectKey,
+          rowGroup: action.rowGroup,
+          offset: action.offset,
+          limit: action.limit,
+        })
+          ? {
+              ...session,
+              pendingOutlineColumn: null,
               error: action.error,
               errorCategory: "metadata",
             }
@@ -876,6 +944,7 @@ function openSession(
       ?? defaultQueryForOverview(action.session.overview),
     latestRun,
     pendingMetadata: null,
+    pendingOutlineColumn: null,
     pendingOutlinePage: null,
     closeRequest: null,
     error: null,
@@ -1059,9 +1128,12 @@ function navigateWorkspaceTab(
     pendingMetadata: cancelRoutePages && current.pendingMetadata?.kind === "pages"
       ? null
       : current.pendingMetadata,
+    pendingOutlineColumn: changeOutlineSubject
+      ? null
+      : current.pendingOutlineColumn,
     pendingOutlinePage: changeOutlineSubject ? null : current.pendingOutlinePage,
     metadata: changeOutlineSubject
-      ? { ...current.metadata, outlinePages: {} }
+      ? { ...current.metadata, columnPaths: {}, outlinePages: {} }
       : current.metadata,
   }));
 }
@@ -1441,6 +1513,7 @@ function cloneMetadata(
   return {
     ...metadata,
     rowGroups: [...metadata.rowGroups],
+    columnPaths: { ...metadata.columnPaths },
     columnChunks: Object.fromEntries(
       Object.entries(metadata.columnChunks).map(([rowGroup, page]) => [
         rowGroup,
@@ -1469,6 +1542,7 @@ function emptyMetadata(): InspectionSessionMetadataState {
     rowGroupOffset: 0,
     rowGroupLimit: DEFAULT_PAGE_SIZE,
     rowGroupTotal: 0,
+    columnPaths: {},
     columnChunks: {},
     pages: {},
     outlinePages: {},
@@ -1537,6 +1611,7 @@ function startSessionClose(
   return updateSession(withoutPreview, action.sessionId, (current) => ({
     ...current,
     pendingMetadata: null,
+    pendingOutlineColumn: null,
     pendingOutlinePage: null,
     closeRequest: { requestId: action.requestId, tabId: action.tabId },
     error: null,
@@ -1598,6 +1673,45 @@ function retainOutlinePageWindow(
     ...entries,
     [key, page] as const,
   ].slice(-OUTLINE_PAGE_WINDOW_LIMIT));
+}
+
+function startOutlineColumnRequest(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+  request: InspectionOutlineColumnRequest,
+): InspectorWorkspaceState {
+  const session = state.sessions[sessionId];
+  if (
+    !session
+    || session.closeRequest !== null
+    || state.runningSessionId === sessionId
+    || outlineColumnRequestHasTarget(session.pendingOutlineColumn, request)
+  ) return state;
+  return updateSession(state, sessionId, (current) => ({
+    ...current,
+    pendingOutlineColumn: request,
+    error: null,
+    errorCategory: null,
+  }));
+}
+
+function outlineColumnRequestMatches(
+  current: InspectionOutlineColumnRequest | null,
+  terminal: InspectionOutlineColumnRequest,
+): boolean {
+  return current?.requestId === terminal.requestId
+    && outlineColumnRequestHasTarget(current, terminal);
+}
+
+function outlineColumnRequestHasTarget(
+  left: InspectionOutlineColumnRequest | null,
+  right: InspectionOutlineColumnRequest,
+): boolean {
+  return left !== null
+    && left.subjectKey === right.subjectKey
+    && left.rowGroup === right.rowGroup
+    && left.offset === right.offset
+    && left.limit === right.limit;
 }
 
 function startOutlinePageRequest(

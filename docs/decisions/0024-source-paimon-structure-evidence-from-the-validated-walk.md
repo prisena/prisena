@@ -6,6 +6,9 @@
   (structure inspection separate from query analysis), ADR-0022 (adoption of the
   Paimon crates), ADR-0023 (open-time containment)
 - **Supersedes:** nothing
+- **Amended by:** ADR-0050's complete retained closure, artifact drift, and
+  post-publication no-reread rules; ADR-0052's complete retained-value budget,
+  bounded retained-value windows, and whole-Open overflow behaviour
 - **Scope:** Where Paimon structure evidence comes from, how its provenance is
   labelled, and what happens when a file cannot be parsed. The route hierarchy
   that displays this evidence, and the Session lifetime that caches it, are
