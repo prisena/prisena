@@ -1,31 +1,90 @@
+import type { KeyboardEvent } from "react";
 import { useI18n } from "../../i18n";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
-/**
- * The leftmost Shell rail retains only the Workspace Explorer entry. Outline
- * and Evidence are Tool Views managed through Region controls and View move
- * menus rather than additional top-level activity destinations.
- */
+export type WorkbenchActivity = "explorer" | "connections";
+
 export function ActivityBar({
-  explorerActive,
+  activeActivity,
+  explorerVisible,
+  onSelectActivity,
   onToggleExplorer,
 }: {
-  explorerActive: boolean;
+  activeActivity: WorkbenchActivity;
+  explorerVisible: boolean;
+  onSelectActivity(activity: WorkbenchActivity): void;
   onToggleExplorer(): void;
 }) {
   const { t } = useI18n();
+  const activate = (activity: WorkbenchActivity) => {
+    if (activity === "explorer" && activeActivity === "explorer") {
+      onToggleExplorer();
+      return;
+    }
+    onSelectActivity(activity);
+  };
+  const handleKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    const activities = ["explorer", "connections"] as const;
+    const next = event.key === "Home"
+      ? 0
+      : event.key === "End"
+        ? activities.length - 1
+        : event.key === "ArrowUp"
+          ? Math.max(0, index - 1)
+          : event.key === "ArrowDown"
+            ? Math.min(activities.length - 1, index + 1)
+            : null;
+    if (next === null || next === index) return;
+    event.preventDefault();
+    const activity = activities[next];
+    activate(activity);
+    event.currentTarget.parentElement
+      ?.querySelector<HTMLButtonElement>(`#activity-${activity}`)
+      ?.focus();
+  };
+
   return (
     <nav className="activity-bar" aria-label={t("shell.activityBar")}>
-      <div className="activity-bar__views">
+      <div
+        className="activity-bar__views"
+        role="tablist"
+        aria-label={t("shell.activityBar")}
+        aria-orientation="vertical"
+      >
         <button
+          id="activity-explorer"
           type="button"
-          className={`activity-bar__item ${explorerActive ? "is-active" : ""}`}
-          aria-label={t("shell.toggleExplorer")}
-          aria-pressed={explorerActive}
+          role="tab"
+          aria-selected={activeActivity === "explorer"}
+          tabIndex={activeActivity === "explorer" ? 0 : -1}
+          className={`activity-bar__item ${
+            activeActivity === "explorer" && explorerVisible ? "is-active" : ""
+          }`}
+          aria-label={t("shell.explorerActivity")}
           title={t("shell.toggleExplorer")}
-          onClick={onToggleExplorer}
+          onClick={() => activate("explorer")}
+          onKeyDown={(event) => handleKeyDown(event, 0)}
         >
           <WorkbenchIcon name="explorer" />
+        </button>
+        <button
+          id="activity-connections"
+          type="button"
+          role="tab"
+          aria-selected={activeActivity === "connections"}
+          tabIndex={activeActivity === "connections" ? 0 : -1}
+          className={`activity-bar__item ${
+            activeActivity === "connections" ? "is-active" : ""
+          }`}
+          aria-label={t("shell.connectionsActivity")}
+          title={t("shell.connectionsActivity")}
+          onClick={() => activate("connections")}
+          onKeyDown={(event) => handleKeyDown(event, 1)}
+        >
+          <WorkbenchIcon name="connections" />
         </button>
       </div>
     </nav>

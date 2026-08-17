@@ -10,7 +10,9 @@
   Phase Pair boundary
 - **Amended by:** ADR-0050's Session Publication Point, retained structure, and
   scope-specific Live Read Availability contract; ADR-0052's versioned Open
-  Budget Policy, Retained Account, and process Session admission
+  Budget Policy, Retained Account, and process Session admission; ADR-0056's
+  immutable remote access lease, Object Revision binding, and reused Session
+  interface
 - **Implementation status:** Implemented; automated and Browser Mock gates pass.
   Native GUI file selection and the full workflow still require manual sign-off
 

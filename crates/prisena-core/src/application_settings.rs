@@ -1,0 +1,1854 @@
+//! Application-wide, non-secret settings ownership.
+//!
+//! These tracers recognize first run, hold one process-lifetime settings lock,
+//! classify the fixed mirrors, and strictly validate V1's Connection, Mount,
+//! and tombstone records. Typed Connection, Mount, and cleanup mutations use
+//! one optimistic-concurrency and atomic current-mirror commit boundary. The
+//! module is deliberately not composed into the Tauri lifecycle or a
+//! Connection Authority yet.
+
+use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::fs::{DirBuilder, File, TryLockError};
+use std::io::{self, Read, Seek, Write};
+use std::net::Ipv4Addr;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::Path;
+use url::Url;
+
+const PRIMARY_FILE_NAME: &str = "application-settings.json";
+const BACKUP_FILE_NAME: &str = "application-settings.backup.json";
+const LOCK_FILE_NAME: &str = "application-settings.lock";
+const UNREADABLE_FILE_PREFIX: &str = "application-settings.unreadable.";
+const MAX_SETTINGS_BYTES: u64 = 8 * 1024 * 1024;
+pub const PORTABLE_SETTINGS_MAX_BYTES: u64 = MAX_SETTINGS_BYTES;
+const SETTINGS_FORMAT: &str = "prisena.application-settings";
+const CURRENT_SCHEMA_VERSION: u64 = 1;
+const PORTABLE_SETTINGS_FORMAT: &str = "prisena.portable-connection-settings";
+const PORTABLE_SETTINGS_SCHEMA_VERSION: u64 = 1;
+const MAX_CONNECTIONS: usize = 256;
+const MAX_MOUNTS_PER_CONNECTION: usize = 32;
+const MAX_MOUNTED_ROOTS: usize = 1_024;
+const MAX_COMBINED_TOMBSTONES: usize = 256;
+const MAX_REGISTRY_ID_BYTES: usize = 128;
+const MAX_DISPLAY_NAME_BYTES: usize = 256;
+const MAX_PROFILE_NAME_BYTES: usize = 128;
+const MAX_REGION_BYTES: usize = 128;
+const MAX_ENDPOINT_BYTES: usize = 2_048;
+const MAX_PATH_STYLE_BUCKET_BYTES: usize = 255;
+const MAX_VIRTUAL_HOSTED_BUCKET_BYTES: usize = 63;
+const MAX_PREFIX_BYTES: usize = 1_024;
+
+/// The concrete owner of one process's application settings snapshot.
+#[derive(Debug)]
+pub struct NativeSettings {
+    app_config_directory: File,
+    _lifetime_lock: File,
+    snapshot: SettingsSnapshot,
+    write_state: SettingsWriteState,
+    #[cfg(test)]
+    commit_failpoint: SettingsCommitFailpoint,
+}
+
+/// An exclusive settings owner that cannot interpret a future document.
+#[derive(Debug)]
+pub struct UnsupportedSettings {
+    _app_config_directory: File,
+    _lifetime_lock: File,
+    schema_version: u64,
+}
+
+/// An exclusive settings owner that requires an explicit mirror recovery.
+#[derive(Debug)]
+pub struct RecoverableSettings {
+    app_config_directory: File,
+    lifetime_lock: File,
+    snapshot: SettingsSnapshot,
+    primary: RecoveryPrimary,
+}
+
+/// An exclusive settings owner preserving mirrors that cannot be validated.
+#[derive(Debug)]
+pub struct DamagedSettings {
+    _app_config_directory: File,
+    _lifetime_lock: File,
+}
+
+/// The explicit result of opening the application settings directory.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum SettingsStartup {
+    /// Neither committed mirror exists, so the registry begins empty.
+    FirstRun(NativeSettings),
+    /// Another settings owner holds the process-lifetime lock.
+    SecondProcessLock,
+    /// The authoritative supported document is ready for projection.
+    Ready(NativeSettings),
+    /// The authoritative document belongs to a future schema.
+    UnsupportedVersion(UnsupportedSettings),
+    /// The primary is unavailable but the committed backup is supported.
+    RecoveryRequired(RecoverableSettings),
+    /// Neither existing mirror can establish a supported committed snapshot.
+    Damaged(DamagedSettings),
+}
+
+/// One semantic change to the non-secret settings document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SettingsMutation {
+    /// Introduces one native-identified non-secret Connection record.
+    CreateConnection { connection: ConnectionRecord },
+    /// Changes only presentation fields and preserves Connection Revision.
+    UpdateConnectionPresentation {
+        connection_id: String,
+        display_name: String,
+        presentation_order: u32,
+    },
+    /// Replaces access-affecting fields and creates one fresh Revision.
+    ReplaceConnectionAccess {
+        connection_id: String,
+        expected_connection_revision: String,
+        connection_revision: String,
+        endpoint: ConnectionEndpoint,
+        addressing: Addressing,
+        transport: TransportSecurity,
+        credential_binding: CredentialBinding,
+    },
+    /// Removes one Connection and all of its Mounted Root Specifications.
+    DeleteConnection {
+        connection_id: String,
+        expected_connection_revision: String,
+    },
+    /// Introduces one native-identified Mounted Root Specification.
+    CreateMountedRoot { mounted_root: MountedRootRecord },
+    /// Updates one Mount while preserving its stable identity and Connection.
+    UpdateMountedRoot {
+        mount_id: String,
+        display_name: String,
+        bucket: String,
+        prefix: String,
+        region_binding: RegionBinding,
+    },
+    /// Removes discovery configuration without touching a Connection or Session.
+    ForgetMountedRoot { mount_id: String },
+    /// Atomically replaces desired Connection/Mount configuration while
+    /// preserving every existing cleanup/deletion obligation. All supplied
+    /// identities must already be freshly minted by the native authority.
+    ReplaceDesiredConfiguration {
+        connections: Vec<ConnectionRecord>,
+        mounted_roots: Vec<MountedRootRecord>,
+    },
+    /// Removes a deletion tombstone after every cleanup obligation is gone.
+    CompleteConnectionDeletion { connection_id: String },
+    /// Records that one exact superseded Keychain item has already been removed.
+    CompleteCredentialCleanup {
+        connection_id: String,
+        keychain_binding_id: String,
+    },
+}
+
+/// The durable result of applying one settings mutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MutationReceipt {
+    document_revision: u64,
+    changed: bool,
+}
+
+/// A settings mutation that was not durably and unambiguously published.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum SettingsApplyError {
+    StaleDocumentRevision { expected: u64, actual: u64 },
+    InvalidMutation,
+    DocumentRevisionExhausted,
+    Io(io::Error),
+    CommitIndeterminate(io::Error),
+}
+
+/// An explicit mirror recovery that could not establish one committed primary.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum SettingsRecoveryError {
+    /// The fixed primary child no longer identifies the file classified at open.
+    PrimaryChanged,
+    /// Recovery failed before replacing the primary commit point.
+    Io(io::Error),
+    /// Recovery replaced the primary but could not prove final durability.
+    CommitIndeterminate(io::Error),
+}
+
+/// A credential-free portable desired-settings document was invalid.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum PortableSettingsError {
+    TooLarge,
+    Invalid,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SettingsWriteState {
+    Writable,
+    CommitIndeterminate,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SettingsCommitFailpoint {
+    None,
+    #[cfg(test)]
+    AfterBackupSync,
+    #[cfg(test)]
+    AfterPrimaryReplace,
+}
+
+#[derive(Debug)]
+enum RecoveryPrimary {
+    Missing,
+    Unreadable(File),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SettingsDocumentProbe {
+    format: String,
+    schema_version: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SettingsDocumentV1 {
+    format: String,
+    schema_version: u64,
+    document_revision: u64,
+    connections: Vec<ConnectionRecord>,
+    mounted_roots: Vec<MountedRootRecord>,
+    connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
+    credential_cleanup_tombstones: Vec<CredentialCleanupTombstoneV1>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PortableSettingsDocumentV1 {
+    format: String,
+    schema_version: u64,
+    pub(crate) connections: Vec<PortableConnectionV1>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PortableConnectionV1 {
+    pub(crate) display_name: String,
+    pub(crate) presentation_order: u32,
+    pub(crate) endpoint: ConnectionEndpoint,
+    pub(crate) addressing: Addressing,
+    pub(crate) transport: TransportSecurity,
+    pub(crate) mounted_roots: Vec<PortableMountedRootV1>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PortableMountedRootV1 {
+    pub(crate) display_name: String,
+    pub(crate) bucket: String,
+    pub(crate) prefix: String,
+    pub(crate) region_binding: RegionBinding,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConnectionRecord {
+    pub connection_id: String,
+    pub display_name: String,
+    pub presentation_order: u32,
+    pub connection_revision: String,
+    pub endpoint: ConnectionEndpoint,
+    pub addressing: Addressing,
+    pub transport: TransportSecurity,
+    pub credential_binding: CredentialBinding,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ConnectionEndpoint {
+    AwsRegional {
+        region: String,
+    },
+    Custom {
+        #[serde(rename = "baseUrl")]
+        base_url: String,
+        #[serde(rename = "signingRegion")]
+        signing_region: String,
+        #[serde(rename = "defaultBucketRegion")]
+        default_bucket_region: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Addressing {
+    PathStyle,
+    VirtualHostedStyle,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TransportSecurity {
+    HttpsSystemTrust,
+    HttpCleartext,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CredentialBinding {
+    pub binding_id: String,
+    pub source: CredentialSource,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum CredentialSource {
+    KeychainStatic {},
+    EnvironmentOnly {},
+    SharedStaticProfile {
+        #[serde(rename = "profileName")]
+        profile_name: String,
+    },
+    Anonymous {},
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MountedRootRecord {
+    pub mount_id: String,
+    pub connection_id: String,
+    pub display_name: String,
+    pub bucket: String,
+    pub prefix: String,
+    pub region_binding: RegionBinding,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum RegionBinding {
+    Fixed { region: String },
+    ConnectionDefault,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ConnectionDeletionTombstoneV1 {
+    connection_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CredentialCleanupTombstoneV1 {
+    connection_id: String,
+    keychain_binding_id: String,
+}
+
+enum SettingsMirrorClassification {
+    Future(u64),
+    Ready(SettingsSnapshot),
+    Damaged,
+}
+
+/// A non-secret projection of the committed application registry.
+#[derive(Clone, Debug)]
+pub struct SettingsSnapshot {
+    document_revision: u64,
+    connections: Vec<ConnectionRecord>,
+    mounted_roots: Vec<MountedRootRecord>,
+    connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
+    credential_cleanup_tombstones: Vec<CredentialCleanupTombstoneV1>,
+}
+
+impl NativeSettings {
+    /// Classifies the two fixed settings mirrors without creating settings,
+    /// acquiring credentials, performing recovery, or doing remote I/O.
+    pub fn open(app_config_directory: impl AsRef<Path>) -> io::Result<SettingsStartup> {
+        let app_config_directory = app_config_directory.as_ref();
+        let app_config_directory = open_app_config_directory(app_config_directory)?;
+        let Some(lifetime_lock) = acquire_lifetime_lock(&app_config_directory)? else {
+            return Ok(SettingsStartup::SecondProcessLock);
+        };
+        let mut primary = open_optional_settings_mirror(&app_config_directory, PRIMARY_FILE_NAME)?;
+        let primary_classification = match primary.as_mut() {
+            Some(primary) => Some(classify_settings_mirror(primary)?),
+            None => None,
+        };
+        let recovery_primary = match primary_classification {
+            Some(SettingsMirrorClassification::Future(schema_version)) => {
+                return Ok(SettingsStartup::UnsupportedVersion(UnsupportedSettings {
+                    _app_config_directory: app_config_directory,
+                    _lifetime_lock: lifetime_lock,
+                    schema_version,
+                }));
+            }
+            Some(SettingsMirrorClassification::Ready(snapshot)) => {
+                return Ok(SettingsStartup::Ready(Self {
+                    app_config_directory,
+                    _lifetime_lock: lifetime_lock,
+                    snapshot,
+                    write_state: SettingsWriteState::Writable,
+                    #[cfg(test)]
+                    commit_failpoint: SettingsCommitFailpoint::None,
+                }));
+            }
+            Some(SettingsMirrorClassification::Damaged) => {
+                RecoveryPrimary::Unreadable(primary.take().ok_or_else(|| {
+                    io::Error::other("classified application settings primary was not retained")
+                })?)
+            }
+            None => RecoveryPrimary::Missing,
+        };
+        let mut backup = open_optional_settings_mirror(&app_config_directory, BACKUP_FILE_NAME)?;
+        let backup_classification = match backup.as_mut() {
+            Some(backup) => Some(classify_settings_mirror(backup)?),
+            None => None,
+        };
+        match backup_classification {
+            Some(SettingsMirrorClassification::Future(schema_version)) => {
+                return Ok(SettingsStartup::UnsupportedVersion(UnsupportedSettings {
+                    _app_config_directory: app_config_directory,
+                    _lifetime_lock: lifetime_lock,
+                    schema_version,
+                }));
+            }
+            Some(SettingsMirrorClassification::Ready(snapshot)) => {
+                return Ok(SettingsStartup::RecoveryRequired(RecoverableSettings {
+                    app_config_directory,
+                    lifetime_lock,
+                    snapshot,
+                    primary: recovery_primary,
+                }));
+            }
+            Some(SettingsMirrorClassification::Damaged) | None => {}
+        }
+
+        if matches!(&recovery_primary, RecoveryPrimary::Missing) && backup.is_none() {
+            return Ok(SettingsStartup::FirstRun(Self {
+                app_config_directory,
+                _lifetime_lock: lifetime_lock,
+                snapshot: SettingsSnapshot::empty(),
+                write_state: SettingsWriteState::Writable,
+                #[cfg(test)]
+                commit_failpoint: SettingsCommitFailpoint::None,
+            }));
+        }
+
+        Ok(SettingsStartup::Damaged(DamagedSettings {
+            _app_config_directory: app_config_directory,
+            _lifetime_lock: lifetime_lock,
+        }))
+    }
+
+    /// Returns the current non-secret registry projection.
+    pub fn snapshot(&self) -> &SettingsSnapshot {
+        &self.snapshot
+    }
+
+    /// Serializes only portable desired Connection/Mount configuration. Local
+    /// document, Connection, Revision, Binding, Mount, and tombstone identity
+    /// never enters this document.
+    pub(crate) fn export_portable_settings(&self) -> Result<Vec<u8>, PortableSettingsError> {
+        let mut connections = self.snapshot.connections.iter().collect::<Vec<_>>();
+        connections.sort_by(|left, right| {
+            left.presentation_order
+                .cmp(&right.presentation_order)
+                .then_with(|| left.connection_id.cmp(&right.connection_id))
+        });
+        let connections = connections
+            .into_iter()
+            .map(|connection| {
+                let mut mounted_roots = self
+                    .snapshot
+                    .mounted_roots
+                    .iter()
+                    .filter(|mounted| mounted.connection_id == connection.connection_id)
+                    .collect::<Vec<_>>();
+                mounted_roots.sort_by(|left, right| left.mount_id.cmp(&right.mount_id));
+                PortableConnectionV1 {
+                    display_name: connection.display_name.clone(),
+                    presentation_order: connection.presentation_order,
+                    endpoint: connection.endpoint.clone(),
+                    addressing: connection.addressing,
+                    transport: connection.transport,
+                    mounted_roots: mounted_roots
+                        .into_iter()
+                        .map(|mounted| PortableMountedRootV1 {
+                            display_name: mounted.display_name.clone(),
+                            bucket: mounted.bucket.clone(),
+                            prefix: mounted.prefix.clone(),
+                            region_binding: mounted.region_binding.clone(),
+                        })
+                        .collect(),
+                }
+            })
+            .collect();
+        let document = PortableSettingsDocumentV1 {
+            format: PORTABLE_SETTINGS_FORMAT.to_owned(),
+            schema_version: PORTABLE_SETTINGS_SCHEMA_VERSION,
+            connections,
+        };
+        let serialized =
+            serde_json::to_vec_pretty(&document).map_err(|_| PortableSettingsError::Invalid)?;
+        if serialized.len() as u64 > MAX_SETTINGS_BYTES {
+            return Err(PortableSettingsError::TooLarge);
+        }
+        Ok(serialized)
+    }
+
+    pub(crate) fn decode_portable_settings(
+        bytes: &[u8],
+    ) -> Result<PortableSettingsDocumentV1, PortableSettingsError> {
+        if bytes.len() as u64 > MAX_SETTINGS_BYTES {
+            return Err(PortableSettingsError::TooLarge);
+        }
+        let document: PortableSettingsDocumentV1 =
+            serde_json::from_slice(bytes).map_err(|_| PortableSettingsError::Invalid)?;
+        if !is_valid_portable_settings_document(&document) {
+            return Err(PortableSettingsError::Invalid);
+        }
+        Ok(document)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_commit_failpoint_for_test(&mut self, failpoint: SettingsCommitFailpoint) {
+        self.commit_failpoint = failpoint;
+    }
+
+    /// Validates one candidate without publishing it. The Connection
+    /// Authority uses this before presenting/staging a native credential so an
+    /// invalid non-secret draft cannot create a Keychain side effect.
+    pub(crate) fn validate_mutation(
+        &self,
+        expected_document_revision: u64,
+        mutation: &SettingsMutation,
+    ) -> Result<(), SettingsApplyError> {
+        if self.write_state == SettingsWriteState::CommitIndeterminate {
+            return Err(SettingsApplyError::CommitIndeterminate(io::Error::other(
+                "application settings writes remain frozen after an indeterminate commit",
+            )));
+        }
+        let actual_document_revision = self.snapshot.document_revision;
+        if expected_document_revision != actual_document_revision {
+            return Err(SettingsApplyError::StaleDocumentRevision {
+                expected: expected_document_revision,
+                actual: actual_document_revision,
+            });
+        }
+        let mut candidate = self.snapshot.clone().into_document();
+        if !apply_settings_mutation(&mut candidate, mutation.clone())? {
+            return Ok(());
+        }
+        candidate.document_revision = actual_document_revision
+            .checked_add(1)
+            .ok_or(SettingsApplyError::DocumentRevisionExhausted)?;
+        if !is_valid_settings_document(&candidate) {
+            return Err(SettingsApplyError::InvalidMutation);
+        }
+        let serialized =
+            serde_json::to_vec(&candidate).map_err(|_| SettingsApplyError::InvalidMutation)?;
+        if serialized.len() as u64 > MAX_SETTINGS_BYTES {
+            return Err(SettingsApplyError::InvalidMutation);
+        }
+        Ok(())
+    }
+
+    /// Applies one semantic mutation against the exact current document
+    /// revision and publishes it only after both mirrors are durably committed.
+    pub fn apply(
+        &mut self,
+        expected_document_revision: u64,
+        mutation: SettingsMutation,
+    ) -> Result<MutationReceipt, SettingsApplyError> {
+        if self.write_state == SettingsWriteState::CommitIndeterminate {
+            return Err(SettingsApplyError::CommitIndeterminate(io::Error::other(
+                "application settings writes remain frozen after an indeterminate commit",
+            )));
+        }
+        let actual_document_revision = self.snapshot.document_revision;
+        if expected_document_revision != actual_document_revision {
+            return Err(SettingsApplyError::StaleDocumentRevision {
+                expected: expected_document_revision,
+                actual: actual_document_revision,
+            });
+        }
+
+        let mut candidate = self.snapshot.clone().into_document();
+        if !apply_settings_mutation(&mut candidate, mutation)? {
+            return Ok(MutationReceipt {
+                document_revision: actual_document_revision,
+                changed: false,
+            });
+        }
+        candidate.document_revision = actual_document_revision
+            .checked_add(1)
+            .ok_or(SettingsApplyError::DocumentRevisionExhausted)?;
+        if !is_valid_settings_document(&candidate) {
+            return Err(SettingsApplyError::InvalidMutation);
+        }
+        let serialized =
+            serde_json::to_vec(&candidate).map_err(|_| SettingsApplyError::InvalidMutation)?;
+        if serialized.len() as u64 > MAX_SETTINGS_BYTES {
+            return Err(SettingsApplyError::InvalidMutation);
+        }
+
+        let commit_failpoint = {
+            #[cfg(test)]
+            {
+                std::mem::replace(&mut self.commit_failpoint, SettingsCommitFailpoint::None)
+            }
+            #[cfg(not(test))]
+            {
+                SettingsCommitFailpoint::None
+            }
+        };
+        match commit_settings_document(&self.app_config_directory, &serialized, commit_failpoint) {
+            Ok(()) => {
+                self.snapshot = SettingsSnapshot::from_document(candidate);
+                Ok(MutationReceipt {
+                    document_revision: self.snapshot.document_revision,
+                    changed: true,
+                })
+            }
+            Err(SettingsCommitError::BeforeCommit(error)) => Err(SettingsApplyError::Io(error)),
+            Err(SettingsCommitError::AfterCommit(error)) => {
+                self.write_state = SettingsWriteState::CommitIndeterminate;
+                Err(SettingsApplyError::CommitIndeterminate(error))
+            }
+        }
+    }
+}
+
+impl MutationReceipt {
+    pub const fn document_revision(&self) -> u64 {
+        self.document_revision
+    }
+
+    pub const fn changed(&self) -> bool {
+        self.changed
+    }
+}
+
+impl fmt::Display for SettingsApplyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::StaleDocumentRevision { expected, actual } => write!(
+                formatter,
+                "stale application settings revision: expected {expected}, actual {actual}"
+            ),
+            Self::InvalidMutation => formatter.write_str("invalid application settings mutation"),
+            Self::DocumentRevisionExhausted => {
+                formatter.write_str("application settings document revision is exhausted")
+            }
+            Self::Io(_) => formatter.write_str("application settings commit failed before commit"),
+            Self::CommitIndeterminate(_) => {
+                formatter.write_str("application settings commit is indeterminate")
+            }
+        }
+    }
+}
+
+impl std::error::Error for SettingsApplyError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) | Self::CommitIndeterminate(error) => Some(error),
+            Self::StaleDocumentRevision { .. }
+            | Self::InvalidMutation
+            | Self::DocumentRevisionExhausted => None,
+        }
+    }
+}
+
+impl fmt::Display for SettingsRecoveryError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::PrimaryChanged => {
+                formatter.write_str("application settings primary changed during recovery")
+            }
+            Self::Io(_) => {
+                formatter.write_str("application settings recovery failed before commit")
+            }
+            Self::CommitIndeterminate(_) => {
+                formatter.write_str("application settings recovery commit is indeterminate")
+            }
+        }
+    }
+}
+
+impl std::error::Error for SettingsRecoveryError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) | Self::CommitIndeterminate(error) => Some(error),
+            Self::PrimaryChanged => None,
+        }
+    }
+}
+
+impl fmt::Display for PortableSettingsError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooLarge => formatter.write_str("portable settings exceed the 8 MiB limit"),
+            Self::Invalid => formatter.write_str("portable settings are invalid"),
+        }
+    }
+}
+
+impl std::error::Error for PortableSettingsError {}
+
+impl UnsupportedSettings {
+    pub const fn schema_version(&self) -> u64 {
+        self.schema_version
+    }
+}
+
+impl RecoverableSettings {
+    pub fn snapshot(&self) -> &SettingsSnapshot {
+        &self.snapshot
+    }
+
+    /// Explicitly restores the supported backup at its same committed revision.
+    /// An unreadable primary is first moved to a random, non-authoritative
+    /// quarantine child; no temporary file is ever considered a recovery source.
+    pub fn recover(self) -> Result<NativeSettings, SettingsRecoveryError> {
+        let Self {
+            app_config_directory,
+            lifetime_lock,
+            snapshot,
+            primary,
+        } = self;
+        if !recovery_primary_is_unchanged(&app_config_directory, &primary)
+            .map_err(SettingsRecoveryError::Io)?
+        {
+            return Err(SettingsRecoveryError::PrimaryChanged);
+        }
+        if matches!(&primary, RecoveryPrimary::Unreadable(_)) {
+            quarantine_unreadable_primary(&app_config_directory)
+                .map_err(SettingsRecoveryError::Io)?;
+            app_config_directory
+                .sync_all()
+                .map_err(SettingsRecoveryError::Io)?;
+        }
+
+        let document = snapshot.clone().into_document();
+        if !is_valid_settings_document(&document) {
+            return Err(SettingsRecoveryError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "recovery snapshot failed application settings validation",
+            )));
+        }
+        let serialized = serde_json::to_vec(&document).map_err(|error| {
+            SettingsRecoveryError::Io(io::Error::new(io::ErrorKind::InvalidData, error))
+        })?;
+        if serialized.len() as u64 > MAX_SETTINGS_BYTES {
+            return Err(SettingsRecoveryError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "recovery snapshot exceeds the 8 MiB application settings limit",
+            )));
+        }
+
+        match commit_settings_document(
+            &app_config_directory,
+            &serialized,
+            SettingsCommitFailpoint::None,
+        ) {
+            Ok(()) => Ok(NativeSettings {
+                app_config_directory,
+                _lifetime_lock: lifetime_lock,
+                snapshot,
+                write_state: SettingsWriteState::Writable,
+                #[cfg(test)]
+                commit_failpoint: SettingsCommitFailpoint::None,
+            }),
+            Err(SettingsCommitError::BeforeCommit(error)) => Err(SettingsRecoveryError::Io(error)),
+            Err(SettingsCommitError::AfterCommit(error)) => {
+                Err(SettingsRecoveryError::CommitIndeterminate(error))
+            }
+        }
+    }
+}
+
+fn recovery_primary_is_unchanged(
+    app_config_directory: &File,
+    primary: &RecoveryPrimary,
+) -> io::Result<bool> {
+    let current = match rustix::fs::statat(
+        app_config_directory,
+        PRIMARY_FILE_NAME,
+        AtFlags::SYMLINK_NOFOLLOW,
+    ) {
+        Ok(current) => Some(current),
+        Err(error) if error == rustix::io::Errno::NOENT => None,
+        Err(error) => return Err(io::Error::from(error)),
+    };
+    match (primary, current) {
+        (RecoveryPrimary::Missing, None) => Ok(true),
+        (RecoveryPrimary::Unreadable(opened), Some(current)) => {
+            let opened = rustix::fs::fstat(opened).map_err(io::Error::from)?;
+            Ok(opened.st_dev == current.st_dev
+                && opened.st_ino == current.st_ino
+                && FileType::from_raw_mode(current.st_mode).is_file())
+        }
+        (RecoveryPrimary::Missing, Some(_)) | (RecoveryPrimary::Unreadable(_), None) => Ok(false),
+    }
+}
+
+fn quarantine_unreadable_primary(app_config_directory: &File) -> io::Result<()> {
+    const MAX_NAME_ATTEMPTS: usize = 16;
+
+    for _ in 0..MAX_NAME_ATTEMPTS {
+        let quarantine_name = format!("{UNREADABLE_FILE_PREFIX}{}.json", random_file_identity()?);
+        match rustix::fs::renameat_with(
+            app_config_directory,
+            PRIMARY_FILE_NAME,
+            app_config_directory,
+            quarantine_name.as_str(),
+            RenameFlags::NOREPLACE,
+        ) {
+            Ok(()) => return Ok(()),
+            Err(error) if error == rustix::io::Errno::EXIST => continue,
+            Err(error) => return Err(io::Error::from(error)),
+        }
+    }
+
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not allocate an unreadable application settings quarantine name",
+    ))
+}
+
+fn apply_settings_mutation(
+    document: &mut SettingsDocumentV1,
+    mutation: SettingsMutation,
+) -> Result<bool, SettingsApplyError> {
+    match mutation {
+        SettingsMutation::CreateConnection { connection } => {
+            if document
+                .connections
+                .iter()
+                .any(|current| current.connection_id == connection.connection_id)
+            {
+                return Err(SettingsApplyError::InvalidMutation);
+            }
+            document.connections.push(connection);
+            Ok(true)
+        }
+        SettingsMutation::UpdateConnectionPresentation {
+            connection_id,
+            display_name,
+            presentation_order,
+        } => {
+            if !is_valid_registry_id(&connection_id) || !is_valid_display_name(&display_name) {
+                return Err(SettingsApplyError::InvalidMutation);
+            }
+            let Some(connection) = document
+                .connections
+                .iter_mut()
+                .find(|connection| connection.connection_id == connection_id)
+            else {
+                return Err(SettingsApplyError::InvalidMutation);
+            };
+            if connection.display_name == display_name
+                && connection.presentation_order == presentation_order
+            {
+                return Ok(false);
+            }
+            connection.display_name = display_name;
+            connection.presentation_order = presentation_order;
+            Ok(true)
+        }
+        SettingsMutation::ReplaceConnectionAccess {
+            connection_id,
+            expected_connection_revision,
+            connection_revision,
+            endpoint,
+            addressing,
+            transport,
+            credential_binding,
+        } => {
+            if !is_valid_registry_id(&connection_id)
+                || !is_valid_registry_id(&expected_connection_revision)
+                || !is_valid_registry_id(&connection_revision)
+                || !is_valid_registry_id(&credential_binding.binding_id)
+                || !is_valid_credential_source(&credential_binding.source)
+                || !is_valid_endpoint(&endpoint, transport)
+            {
+                return Err(SettingsApplyError::InvalidMutation);
+            }
+            let Some(connection) = document
+                .connections
+                .iter_mut()
+                .find(|connection| connection.connection_id == connection_id)
+            else {
+                return Err(SettingsApplyError::InvalidMutation);
+            };
+            if connection.connection_revision != expected_connection_revision {
+                return Err(SettingsApplyError::InvalidMutation);
+            }
+            let access_is_unchanged = connection.endpoint == endpoint
+                && connection.addressing == addressing
+                && connection.transport == transport
+                && connection.credential_binding == credential_binding;
+            if access_is_unchanged {
+                return Ok(false);
+            }
+            if connection.connection_revision == connection_revision
+                || (connection.credential_binding.source != credential_binding.source
+                    && connection.credential_binding.binding_id == credential_binding.binding_id)
+            {
+                return Err(SettingsApplyError::InvalidMutation);
+            }
+            if connection.credential_binding.source == (CredentialSource::KeychainStatic {})
+                && connection.credential_binding.binding_id != credential_binding.binding_id
+            {
+                document
+                    .credential_cleanup_tombstones
+                    .push(CredentialCleanupTombstoneV1 {
+                        connection_id: connection_id.clone(),
+                        keychain_binding_id: connection.credential_binding.binding_id.clone(),
+                    });
+            }
+            connection.connection_revision = connection_revision;
+            connection.endpoint = endpoint;
+            connection.addressing = addressing;
+            connection.transport = transport;
+            connection.credential_binding = credential_binding;
+            Ok(true)
+        }
+        SettingsMutation::DeleteConnection {
+            connection_id,
+            expected_connection_revision,
+        } => {
+            if !is_valid_registry_id(&connection_id)
+                || !is_valid_registry_id(&expected_connection_revision)
+            {
+                return Err(SettingsApplyError::InvalidMutation);
+            }
+            let Some(connection_index) = document
+                .connections
+                .iter()
+                .position(|connection| connection.connection_id == connection_id)
+            else {
+                if document
+                    .connection_deletion_tombstones
+                    .iter()
+                    .any(|tombstone| tombstone.connection_id == connection_id)
+                {
+                    return Ok(false);
+                }
+                return Err(SettingsApplyError::InvalidMutation);
+            };
+            if document.connections[connection_index].connection_revision
+                != expected_connection_revision
+            {
+                return Err(SettingsApplyError::InvalidMutation);
+            }
+            let connection = document.connections.remove(connection_index);
+            document
+                .mounted_roots
+                .retain(|mounted_root| mounted_root.connection_id != connection_id);
+            document
+                .connection_deletion_tombstones
+                .push(ConnectionDeletionTombstoneV1 {
+                    connection_id: connection_id.clone(),
+                });
+            if connection.credential_binding.source == (CredentialSource::KeychainStatic {}) {
+                document
+                    .credential_cleanup_tombstones
+                    .push(CredentialCleanupTombstoneV1 {
+                        connection_id,
+                        keychain_binding_id: connection.credential_binding.binding_id,
+                    });
+            }
+            Ok(true)
+        }
+        SettingsMutation::CreateMountedRoot { mounted_root } => {
+            if document
+                .mounted_roots
+                .iter()
+                .any(|current| current.mount_id == mounted_root.mount_id)
+            {
+                return Err(SettingsApplyError::InvalidMutation);
+            }
+            document.mounted_roots.push(mounted_root);
+            Ok(true)
+        }
+        SettingsMutation::UpdateMountedRoot {
+            mount_id,
+            display_name,
+            bucket,
+            prefix,
+            region_binding,
+        } => {
+            if !is_valid_registry_id(&mount_id)
+                || !is_valid_display_name(&display_name)
+                || !is_valid_prefix(&prefix)
+                || !is_valid_region_binding(&region_binding)
+            {
+                return Err(SettingsApplyError::InvalidMutation);
+            }
+            let Some(mounted_root_index) = document
+                .mounted_roots
+                .iter()
+                .position(|mounted_root| mounted_root.mount_id == mount_id)
+            else {
+                return Err(SettingsApplyError::InvalidMutation);
+            };
+            let Some(addressing) = document
+                .connections
+                .iter()
+                .find(|connection| {
+                    connection.connection_id
+                        == document.mounted_roots[mounted_root_index].connection_id
+                })
+                .map(|connection| connection.addressing)
+            else {
+                return Err(SettingsApplyError::InvalidMutation);
+            };
+            if !is_valid_bucket(&bucket, addressing) {
+                return Err(SettingsApplyError::InvalidMutation);
+            }
+            let mounted_root = &mut document.mounted_roots[mounted_root_index];
+            if mounted_root.display_name == display_name
+                && mounted_root.bucket == bucket
+                && mounted_root.prefix == prefix
+                && mounted_root.region_binding == region_binding
+            {
+                return Ok(false);
+            }
+            mounted_root.display_name = display_name;
+            mounted_root.bucket = bucket;
+            mounted_root.prefix = prefix;
+            mounted_root.region_binding = region_binding;
+            Ok(true)
+        }
+        SettingsMutation::ForgetMountedRoot { mount_id } => {
+            if !is_valid_registry_id(&mount_id) {
+                return Err(SettingsApplyError::InvalidMutation);
+            }
+            let retained = document.mounted_roots.len();
+            document
+                .mounted_roots
+                .retain(|mounted_root| mounted_root.mount_id != mount_id);
+            Ok(document.mounted_roots.len() != retained)
+        }
+        SettingsMutation::ReplaceDesiredConfiguration {
+            connections,
+            mounted_roots,
+        } => {
+            let changed = !document.connections.is_empty()
+                || !document.mounted_roots.is_empty()
+                || !connections.is_empty()
+                || !mounted_roots.is_empty();
+            if !changed {
+                return Ok(false);
+            }
+            for connection in &document.connections {
+                document
+                    .connection_deletion_tombstones
+                    .push(ConnectionDeletionTombstoneV1 {
+                        connection_id: connection.connection_id.clone(),
+                    });
+                if connection.credential_binding.source == (CredentialSource::KeychainStatic {}) {
+                    document
+                        .credential_cleanup_tombstones
+                        .push(CredentialCleanupTombstoneV1 {
+                            connection_id: connection.connection_id.clone(),
+                            keychain_binding_id: connection.credential_binding.binding_id.clone(),
+                        });
+                }
+            }
+            document.connections = connections;
+            document.mounted_roots = mounted_roots;
+            Ok(true)
+        }
+        SettingsMutation::CompleteConnectionDeletion { connection_id } => {
+            if !is_valid_registry_id(&connection_id) {
+                return Err(SettingsApplyError::InvalidMutation);
+            }
+            if document
+                .credential_cleanup_tombstones
+                .iter()
+                .any(|tombstone| tombstone.connection_id == connection_id)
+            {
+                return Err(SettingsApplyError::InvalidMutation);
+            }
+            let retained = document.connection_deletion_tombstones.len();
+            document
+                .connection_deletion_tombstones
+                .retain(|tombstone| tombstone.connection_id != connection_id);
+            Ok(document.connection_deletion_tombstones.len() != retained)
+        }
+        SettingsMutation::CompleteCredentialCleanup {
+            connection_id,
+            keychain_binding_id,
+        } => {
+            if !is_valid_registry_id(&connection_id) || !is_valid_registry_id(&keychain_binding_id)
+            {
+                return Err(SettingsApplyError::InvalidMutation);
+            }
+            let Some(cleanup_index) =
+                document
+                    .credential_cleanup_tombstones
+                    .iter()
+                    .position(|tombstone| {
+                        tombstone.connection_id == connection_id
+                            && tombstone.keychain_binding_id == keychain_binding_id
+                    })
+            else {
+                return Ok(false);
+            };
+            document.credential_cleanup_tombstones.remove(cleanup_index);
+            let connection_is_deleted = document
+                .connection_deletion_tombstones
+                .iter()
+                .any(|tombstone| tombstone.connection_id == connection_id);
+            let cleanup_remains = document
+                .credential_cleanup_tombstones
+                .iter()
+                .any(|tombstone| tombstone.connection_id == connection_id);
+            if connection_is_deleted && !cleanup_remains {
+                document
+                    .connection_deletion_tombstones
+                    .retain(|tombstone| tombstone.connection_id != connection_id);
+            }
+            Ok(true)
+        }
+    }
+}
+
+enum SettingsCommitError {
+    BeforeCommit(io::Error),
+    AfterCommit(io::Error),
+}
+
+struct SettingsCandidate<'a> {
+    directory: &'a File,
+    name: String,
+    file: File,
+    unlink_on_drop: bool,
+}
+
+impl SettingsCandidate<'_> {
+    fn replace(mut self, target_name: &str) -> io::Result<()> {
+        rustix::fs::renameat(
+            self.directory,
+            self.name.as_str(),
+            self.directory,
+            target_name,
+        )
+        .map_err(io::Error::from)?;
+        self.unlink_on_drop = false;
+        Ok(())
+    }
+}
+
+impl Drop for SettingsCandidate<'_> {
+    fn drop(&mut self) {
+        if self.unlink_on_drop {
+            let _ = rustix::fs::unlinkat(self.directory, self.name.as_str(), AtFlags::empty());
+        }
+    }
+}
+
+fn commit_settings_document(
+    app_config_directory: &File,
+    serialized: &[u8],
+    failpoint: SettingsCommitFailpoint,
+) -> Result<(), SettingsCommitError> {
+    let backup_candidate =
+        write_settings_candidate(app_config_directory, BACKUP_FILE_NAME, serialized)
+            .map_err(SettingsCommitError::BeforeCommit)?;
+    let primary_candidate =
+        write_settings_candidate(app_config_directory, PRIMARY_FILE_NAME, serialized)
+            .map_err(SettingsCommitError::BeforeCommit)?;
+
+    backup_candidate
+        .replace(BACKUP_FILE_NAME)
+        .map_err(SettingsCommitError::BeforeCommit)?;
+    app_config_directory
+        .sync_all()
+        .map_err(SettingsCommitError::BeforeCommit)?;
+    #[cfg(test)]
+    if failpoint == SettingsCommitFailpoint::AfterBackupSync {
+        return Err(SettingsCommitError::BeforeCommit(io::Error::other(
+            "injected failure after backup synchronization",
+        )));
+    }
+    primary_candidate
+        .replace(PRIMARY_FILE_NAME)
+        .map_err(SettingsCommitError::BeforeCommit)?;
+    #[cfg(test)]
+    if failpoint == SettingsCommitFailpoint::AfterPrimaryReplace {
+        return Err(SettingsCommitError::AfterCommit(io::Error::other(
+            "injected failure after primary replacement",
+        )));
+    }
+    let _ = failpoint;
+    app_config_directory
+        .sync_all()
+        .map_err(SettingsCommitError::AfterCommit)?;
+    Ok(())
+}
+
+fn write_settings_candidate<'a>(
+    app_config_directory: &'a File,
+    target_name: &str,
+    serialized: &[u8],
+) -> io::Result<SettingsCandidate<'a>> {
+    const MAX_NAME_ATTEMPTS: usize = 16;
+
+    for _ in 0..MAX_NAME_ATTEMPTS {
+        let candidate_name = format!(".{target_name}.tmp.{}", random_file_identity()?);
+        let file = match rustix::fs::openat(
+            app_config_directory,
+            candidate_name.as_str(),
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+        ) {
+            Ok(file) => File::from(file),
+            Err(error) if error == rustix::io::Errno::EXIST => continue,
+            Err(error) => return Err(io::Error::from(error)),
+        };
+        let mut candidate = SettingsCandidate {
+            directory: app_config_directory,
+            name: candidate_name,
+            file,
+            unlink_on_drop: true,
+        };
+        rustix::fs::fchmod(&candidate.file, Mode::RUSR | Mode::WUSR).map_err(io::Error::from)?;
+        candidate.file.write_all(serialized)?;
+        candidate.file.sync_all()?;
+        return Ok(candidate);
+    }
+
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not allocate an application settings candidate name",
+    ))
+}
+
+fn random_file_identity() -> io::Result<String> {
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).map_err(|error| io::Error::other(error.to_string()))?;
+    Ok(format!("{:032x}", u128::from_be_bytes(random)))
+}
+
+fn open_app_config_directory(app_config_directory: &Path) -> io::Result<File> {
+    let mut builder = DirBuilder::new();
+    builder.mode(0o700);
+    match builder.create(app_config_directory) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error),
+    }
+
+    let directory = File::from(
+        rustix::fs::open(
+            app_config_directory,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(io::Error::from)?,
+    );
+    rustix::fs::fchmod(&directory, Mode::RWXU).map_err(io::Error::from)?;
+    Ok(directory)
+}
+
+fn open_optional_settings_mirror(
+    app_config_directory: &File,
+    name: &str,
+) -> io::Result<Option<File>> {
+    let mirror = match rustix::fs::openat(
+        app_config_directory,
+        name,
+        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
+        Ok(file) => File::from(file),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error == rustix::io::Errno::LOOP => {
+            return Err(invalid_settings_child(name));
+        }
+        Err(error) => return Err(io::Error::from(error)),
+    };
+    let metadata = rustix::fs::fstat(&mirror).map_err(io::Error::from)?;
+    if !FileType::from_raw_mode(metadata.st_mode).is_file() {
+        return Err(invalid_settings_child(name));
+    }
+    let size = u64::try_from(metadata.st_size).map_err(|_| invalid_settings_child(name))?;
+    if size > MAX_SETTINGS_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("application settings child {name} exceeds the 8 MiB limit"),
+        ));
+    }
+    rustix::fs::fchmod(&mirror, Mode::RUSR | Mode::WUSR).map_err(io::Error::from)?;
+    Ok(Some(mirror))
+}
+
+fn classify_settings_mirror(mirror: &mut File) -> io::Result<SettingsMirrorClassification> {
+    let bytes = read_settings_mirror(mirror)?;
+    let Ok(probe) = serde_json::from_slice::<SettingsDocumentProbe>(&bytes) else {
+        return Ok(SettingsMirrorClassification::Damaged);
+    };
+    if probe.format != SETTINGS_FORMAT {
+        return Ok(SettingsMirrorClassification::Damaged);
+    }
+    if probe.schema_version > CURRENT_SCHEMA_VERSION {
+        return Ok(SettingsMirrorClassification::Future(probe.schema_version));
+    }
+    if probe.schema_version != CURRENT_SCHEMA_VERSION {
+        return Ok(SettingsMirrorClassification::Damaged);
+    }
+    let Ok(document) = serde_json::from_slice::<SettingsDocumentV1>(&bytes) else {
+        return Ok(SettingsMirrorClassification::Damaged);
+    };
+    if document.format != SETTINGS_FORMAT || document.schema_version != CURRENT_SCHEMA_VERSION {
+        return Ok(SettingsMirrorClassification::Damaged);
+    }
+    if !is_valid_settings_document(&document) {
+        return Ok(SettingsMirrorClassification::Damaged);
+    }
+    Ok(SettingsMirrorClassification::Ready(
+        SettingsSnapshot::from_document(document),
+    ))
+}
+
+fn is_valid_settings_document(document: &SettingsDocumentV1) -> bool {
+    if document.connections.len() > MAX_CONNECTIONS
+        || document.mounted_roots.len() > MAX_MOUNTED_ROOTS
+        || document
+            .connection_deletion_tombstones
+            .len()
+            .saturating_add(document.credential_cleanup_tombstones.len())
+            > MAX_COMBINED_TOMBSTONES
+    {
+        return false;
+    }
+
+    let mut connections = HashMap::new();
+    let mut revisions = HashSet::new();
+    let mut current_bindings = HashSet::new();
+    for connection in &document.connections {
+        if !is_valid_registry_id(&connection.connection_id)
+            || !is_valid_display_name(&connection.display_name)
+            || !is_valid_registry_id(&connection.connection_revision)
+            || !revisions.insert(connection.connection_revision.as_str())
+            || !is_valid_registry_id(&connection.credential_binding.binding_id)
+            || !current_bindings.insert(connection.credential_binding.binding_id.as_str())
+            || !is_valid_endpoint(&connection.endpoint, connection.transport)
+            || !is_valid_credential_source(&connection.credential_binding.source)
+            || connections
+                .insert(connection.connection_id.as_str(), connection.addressing)
+                .is_some()
+        {
+            return false;
+        }
+        let _ = connection.presentation_order;
+    }
+
+    let mut deleted_connections = HashSet::new();
+    for tombstone in &document.connection_deletion_tombstones {
+        if !is_valid_registry_id(&tombstone.connection_id)
+            || connections.contains_key(tombstone.connection_id.as_str())
+            || !deleted_connections.insert(tombstone.connection_id.as_str())
+        {
+            return false;
+        }
+    }
+
+    let mut mounts = HashSet::new();
+    let mut mount_counts = HashMap::new();
+    for mounted_root in &document.mounted_roots {
+        let Some(addressing) = connections.get(mounted_root.connection_id.as_str()) else {
+            return false;
+        };
+        let mount_count = mount_counts
+            .entry(mounted_root.connection_id.as_str())
+            .or_insert(0usize);
+        *mount_count += 1;
+        if *mount_count > MAX_MOUNTS_PER_CONNECTION
+            || !is_valid_registry_id(&mounted_root.mount_id)
+            || !mounts.insert(mounted_root.mount_id.as_str())
+            || !is_valid_display_name(&mounted_root.display_name)
+            || !is_valid_bucket(&mounted_root.bucket, *addressing)
+            || !is_valid_prefix(&mounted_root.prefix)
+            || !is_valid_region_binding(&mounted_root.region_binding)
+        {
+            return false;
+        }
+    }
+
+    let mut cleanup_bindings = HashSet::new();
+    for tombstone in &document.credential_cleanup_tombstones {
+        if !is_valid_registry_id(&tombstone.connection_id)
+            || !is_valid_registry_id(&tombstone.keychain_binding_id)
+            || (!connections.contains_key(tombstone.connection_id.as_str())
+                && !deleted_connections.contains(tombstone.connection_id.as_str()))
+            || current_bindings.contains(tombstone.keychain_binding_id.as_str())
+            || !cleanup_bindings.insert(tombstone.keychain_binding_id.as_str())
+        {
+            return false;
+        }
+    }
+
+    true
+}
+
+fn is_valid_portable_settings_document(document: &PortableSettingsDocumentV1) -> bool {
+    if document.format != PORTABLE_SETTINGS_FORMAT
+        || document.schema_version != PORTABLE_SETTINGS_SCHEMA_VERSION
+        || document.connections.len() > MAX_CONNECTIONS
+    {
+        return false;
+    }
+    let mut total_mounted_roots = 0usize;
+    for connection in &document.connections {
+        if !is_valid_display_name(&connection.display_name)
+            || !is_valid_endpoint(&connection.endpoint, connection.transport)
+            || connection.mounted_roots.len() > MAX_MOUNTS_PER_CONNECTION
+        {
+            return false;
+        }
+        total_mounted_roots = match total_mounted_roots.checked_add(connection.mounted_roots.len())
+        {
+            Some(total) if total <= MAX_MOUNTED_ROOTS => total,
+            _ => return false,
+        };
+        for mounted_root in &connection.mounted_roots {
+            if !is_valid_display_name(&mounted_root.display_name)
+                || !is_valid_bucket(&mounted_root.bucket, connection.addressing)
+                || !is_valid_prefix(&mounted_root.prefix)
+                || !is_valid_region_binding(&mounted_root.region_binding)
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn is_valid_display_name(name: &str) -> bool {
+    is_valid_bounded_text(name, MAX_DISPLAY_NAME_BYTES)
+}
+
+fn is_valid_profile_name(name: &str) -> bool {
+    is_valid_bounded_text(name, MAX_PROFILE_NAME_BYTES)
+}
+
+fn is_valid_bounded_text(value: &str, max_bytes: usize) -> bool {
+    !value.is_empty()
+        && value.len() <= max_bytes
+        && value.trim() == value
+        && !value.chars().any(is_forbidden_control)
+}
+
+pub(crate) fn is_valid_region(region: &str) -> bool {
+    !region.is_empty()
+        && region.len() <= MAX_REGION_BYTES
+        && region
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+}
+
+fn is_valid_endpoint(endpoint: &ConnectionEndpoint, transport: TransportSecurity) -> bool {
+    match endpoint {
+        ConnectionEndpoint::AwsRegional { region } => is_valid_region(region),
+        ConnectionEndpoint::Custom {
+            base_url,
+            signing_region,
+            default_bucket_region,
+        } => {
+            is_valid_custom_endpoint(base_url, transport)
+                && is_valid_region(signing_region)
+                && is_valid_region(default_bucket_region)
+        }
+    }
+}
+
+fn is_valid_custom_endpoint(base_url: &str, transport: TransportSecurity) -> bool {
+    if base_url.is_empty()
+        || base_url.len() > MAX_ENDPOINT_BYTES
+        || base_url.trim() != base_url
+        || base_url.chars().any(is_forbidden_control)
+    {
+        return false;
+    }
+    let Ok(url) = Url::parse(base_url) else {
+        return false;
+    };
+    let scheme_matches = matches!(
+        (transport, url.scheme()),
+        (TransportSecurity::HttpsSystemTrust, "https") | (TransportSecurity::HttpCleartext, "http")
+    );
+    let root_path_only = base_url
+        .split_once("://")
+        .map(|(_, authority_and_path)| {
+            authority_and_path
+                .find('/')
+                .is_none_or(|path_start| &authority_and_path[path_start..] == "/")
+        })
+        .unwrap_or(false);
+    scheme_matches
+        && root_path_only
+        && url.path() == "/"
+        && url.host_str().is_some_and(|host| !host.is_empty())
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+}
+
+fn is_valid_credential_source(source: &CredentialSource) -> bool {
+    match source {
+        CredentialSource::SharedStaticProfile { profile_name } => {
+            is_valid_profile_name(profile_name)
+        }
+        CredentialSource::KeychainStatic {}
+        | CredentialSource::EnvironmentOnly {}
+        | CredentialSource::Anonymous {} => true,
+    }
+}
+
+fn is_valid_region_binding(region_binding: &RegionBinding) -> bool {
+    match region_binding {
+        RegionBinding::Fixed { region } => is_valid_region(region),
+        RegionBinding::ConnectionDefault => true,
+    }
+}
+
+pub(crate) fn is_valid_bucket(bucket: &str, addressing: Addressing) -> bool {
+    if bucket.is_empty()
+        || matches!(bucket, "." | "..")
+        || bucket.len() > MAX_PATH_STYLE_BUCKET_BYTES
+        || !bucket
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    {
+        return false;
+    }
+    match addressing {
+        Addressing::PathStyle => true,
+        Addressing::VirtualHostedStyle => {
+            bucket.len() >= 3
+                && bucket.len() <= MAX_VIRTUAL_HOSTED_BUCKET_BYTES
+                && bucket.bytes().all(|byte| {
+                    byte.is_ascii_lowercase()
+                        || byte.is_ascii_digit()
+                        || matches!(byte, b'.' | b'-')
+                })
+                && bucket.split('.').all(|label| {
+                    label
+                        .as_bytes()
+                        .first()
+                        .is_some_and(u8::is_ascii_alphanumeric)
+                        && label
+                            .as_bytes()
+                            .last()
+                            .is_some_and(u8::is_ascii_alphanumeric)
+                })
+                && bucket.parse::<Ipv4Addr>().is_err()
+        }
+    }
+}
+
+fn is_valid_prefix(prefix: &str) -> bool {
+    prefix.is_empty()
+        || (prefix.len() <= MAX_PREFIX_BYTES
+            && !prefix.starts_with('/')
+            && !prefix.ends_with('/')
+            && !prefix.contains("//")
+            && !prefix.contains("://")
+            && !prefix.contains(['\\', '%', '?', '#'])
+            && !prefix.chars().any(is_forbidden_control)
+            && prefix
+                .split('/')
+                .all(|segment| !segment.is_empty() && segment != "." && segment != ".."))
+}
+
+fn is_forbidden_control(character: char) -> bool {
+    character <= '\u{001f}' || character == '\u{007f}'
+}
+
+fn is_valid_registry_id(identity: &str) -> bool {
+    !identity.is_empty()
+        && identity.len() <= MAX_REGISTRY_ID_BYTES
+        && identity
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
+}
+
+fn read_settings_mirror(mirror: &mut File) -> io::Result<Vec<u8>> {
+    mirror.rewind()?;
+    let mut bytes = Vec::new();
+    mirror
+        .take(MAX_SETTINGS_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_SETTINGS_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "application settings mirror exceeds the 8 MiB limit while reading",
+        ));
+    }
+    Ok(bytes)
+}
+
+fn invalid_settings_child(name: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("application settings child {name} must be a regular file"),
+    )
+}
+
+fn acquire_lifetime_lock(app_config_directory: &File) -> io::Result<Option<File>> {
+    let lock_file = File::from(
+        rustix::fs::openat(
+            app_config_directory,
+            LOCK_FILE_NAME,
+            OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+        )
+        .map_err(io::Error::from)?,
+    );
+    rustix::fs::fchmod(&lock_file, Mode::RUSR | Mode::WUSR).map_err(io::Error::from)?;
+
+    match lock_file.try_lock() {
+        Ok(()) => Ok(Some(lock_file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
+}
+
+impl SettingsSnapshot {
+    const fn empty() -> Self {
+        Self {
+            document_revision: 0,
+            connections: Vec::new(),
+            mounted_roots: Vec::new(),
+            connection_deletion_tombstones: Vec::new(),
+            credential_cleanup_tombstones: Vec::new(),
+        }
+    }
+
+    fn from_document(document: SettingsDocumentV1) -> Self {
+        Self {
+            document_revision: document.document_revision,
+            connections: document.connections,
+            mounted_roots: document.mounted_roots,
+            connection_deletion_tombstones: document.connection_deletion_tombstones,
+            credential_cleanup_tombstones: document.credential_cleanup_tombstones,
+        }
+    }
+
+    fn into_document(self) -> SettingsDocumentV1 {
+        SettingsDocumentV1 {
+            format: SETTINGS_FORMAT.to_owned(),
+            schema_version: CURRENT_SCHEMA_VERSION,
+            document_revision: self.document_revision,
+            connections: self.connections,
+            mounted_roots: self.mounted_roots,
+            connection_deletion_tombstones: self.connection_deletion_tombstones,
+            credential_cleanup_tombstones: self.credential_cleanup_tombstones,
+        }
+    }
+
+    pub const fn document_revision(&self) -> u64 {
+        self.document_revision
+    }
+
+    pub const fn connection_count(&self) -> usize {
+        self.connections.len()
+    }
+
+    pub fn connections(&self) -> &[ConnectionRecord] {
+        &self.connections
+    }
+
+    pub const fn mounted_root_count(&self) -> usize {
+        self.mounted_roots.len()
+    }
+
+    pub fn mounted_roots(&self) -> &[MountedRootRecord] {
+        &self.mounted_roots
+    }
+
+    pub const fn connection_deletion_tombstone_count(&self) -> usize {
+        self.connection_deletion_tombstones.len()
+    }
+
+    pub const fn credential_cleanup_tombstone_count(&self) -> usize {
+        self.credential_cleanup_tombstones.len()
+    }
+
+    pub(crate) fn credential_cleanup_obligations(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.credential_cleanup_tombstones.iter().map(|tombstone| {
+            (
+                tombstone.connection_id.as_str(),
+                tombstone.keychain_binding_id.as_str(),
+            )
+        })
+    }
+
+    pub(crate) fn deletion_reconciliation_candidates(&self) -> impl Iterator<Item = &str> {
+        self.connection_deletion_tombstones
+            .iter()
+            .filter(|deleted| {
+                !self
+                    .credential_cleanup_tombstones
+                    .iter()
+                    .any(|cleanup| cleanup.connection_id == deleted.connection_id)
+            })
+            .map(|deleted| deleted.connection_id.as_str())
+    }
+
+    pub(crate) fn has_connection_deletion_tombstone(&self, connection_id: &str) -> bool {
+        self.connection_deletion_tombstones
+            .iter()
+            .any(|tombstone| tombstone.connection_id == connection_id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failure_after_primary_replace_freezes_writes_until_disk_reload() {
+        let app_config_directory =
+            tempfile::tempdir().expect("create isolated app config directory");
+        std::fs::write(
+            app_config_directory
+                .path()
+                .join("application-settings.json"),
+            br#"{
+              "format": "prisena.application-settings",
+              "schemaVersion": 1,
+              "documentRevision": 18,
+              "connections": [],
+              "mountedRoots": [],
+              "connectionDeletionTombstones": [
+                {"connectionId": "connection-deleted-1"}
+              ],
+              "credentialCleanupTombstones": [
+                {
+                  "connectionId": "connection-deleted-1",
+                  "keychainBindingId": "binding-static-7"
+                }
+              ]
+            }"#,
+        )
+        .expect("create a committed cleanup obligation");
+        let mut settings = match NativeSettings::open(app_config_directory.path())
+            .expect("open the committed cleanup obligation")
+        {
+            SettingsStartup::Ready(settings) => settings,
+            _ => panic!("the valid V1 primary must be ready"),
+        };
+        settings.commit_failpoint = SettingsCommitFailpoint::AfterPrimaryReplace;
+
+        let error = settings
+            .apply(
+                18,
+                SettingsMutation::CompleteCredentialCleanup {
+                    connection_id: "connection-deleted-1".to_owned(),
+                    keychain_binding_id: "binding-static-7".to_owned(),
+                },
+            )
+            .expect_err("a post-commit failure must be indeterminate");
+
+        assert!(matches!(error, SettingsApplyError::CommitIndeterminate(_)));
+        assert_eq!(settings.snapshot().document_revision(), 18);
+        assert_eq!(settings.snapshot().credential_cleanup_tombstone_count(), 1);
+        assert!(matches!(
+            settings.apply(
+                18,
+                SettingsMutation::CompleteCredentialCleanup {
+                    connection_id: "connection-deleted-1".to_owned(),
+                    keychain_binding_id: "binding-static-7".to_owned(),
+                },
+            ),
+            Err(SettingsApplyError::CommitIndeterminate(_))
+        ));
+
+        drop(settings);
+        let reloaded = match NativeSettings::open(app_config_directory.path())
+            .expect("reload the authoritative post-commit primary")
+        {
+            SettingsStartup::Ready(settings) => settings,
+            _ => panic!("disk reload must reconcile the replaced primary"),
+        };
+        assert_eq!(reloaded.snapshot().document_revision(), 19);
+        assert_eq!(reloaded.snapshot().credential_cleanup_tombstone_count(), 0);
+    }
+
+    #[test]
+    fn failure_before_primary_replace_keeps_the_old_primary_authoritative() {
+        let app_config_directory =
+            tempfile::tempdir().expect("create isolated app config directory");
+        std::fs::write(
+            app_config_directory
+                .path()
+                .join("application-settings.json"),
+            br#"{
+              "format": "prisena.application-settings",
+              "schemaVersion": 1,
+              "documentRevision": 18,
+              "connections": [],
+              "mountedRoots": [],
+              "connectionDeletionTombstones": [
+                {"connectionId": "connection-deleted-1"}
+              ],
+              "credentialCleanupTombstones": [
+                {
+                  "connectionId": "connection-deleted-1",
+                  "keychainBindingId": "binding-static-7"
+                }
+              ]
+            }"#,
+        )
+        .expect("create a committed cleanup obligation");
+        let mut settings = match NativeSettings::open(app_config_directory.path())
+            .expect("open the committed cleanup obligation")
+        {
+            SettingsStartup::Ready(settings) => settings,
+            _ => panic!("the valid V1 primary must be ready"),
+        };
+        settings.commit_failpoint = SettingsCommitFailpoint::AfterBackupSync;
+
+        let error = settings
+            .apply(
+                18,
+                SettingsMutation::CompleteCredentialCleanup {
+                    connection_id: "connection-deleted-1".to_owned(),
+                    keychain_binding_id: "binding-static-7".to_owned(),
+                },
+            )
+            .expect_err("a pre-commit failure must not publish the candidate");
+
+        assert!(matches!(error, SettingsApplyError::Io(_)));
+        assert_eq!(settings.snapshot().document_revision(), 18);
+        drop(settings);
+
+        let mut reloaded = match NativeSettings::open(app_config_directory.path())
+            .expect("reload after the failed pre-commit attempt")
+        {
+            SettingsStartup::Ready(settings) => settings,
+            _ => panic!("the old primary must remain authoritative"),
+        };
+        assert_eq!(reloaded.snapshot().document_revision(), 18);
+        let receipt = reloaded
+            .apply(
+                18,
+                SettingsMutation::CompleteCredentialCleanup {
+                    connection_id: "connection-deleted-1".to_owned(),
+                    keychain_binding_id: "binding-static-7".to_owned(),
+                },
+            )
+            .expect("a pre-commit failure must remain retryable");
+        assert_eq!(receipt.document_revision(), 19);
+    }
+}

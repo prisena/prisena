@@ -120,6 +120,10 @@ export function SourceHero({
     );
   }
 
+  const remoteAccess = overview.sourceAccess?.kind === "remote"
+    ? overview.sourceAccess
+    : null;
+
   return (
     <div className="source-heading">
       <div className="file-emblem"><FileGlyph /></div>
@@ -130,6 +134,13 @@ export function SourceHero({
       </div>
       <div className="source-heading__status">
         <Tag tone="positive">{t("source.metadataReady")}</Tag>
+        {remoteAccess && (
+          <Tag tone={remoteAccess.httpWarning ? "warning" : "accent"}>
+            {remoteAccess.httpWarning
+              ? t("source.httpCleartext")
+              : t("source.remoteGuarded")}
+          </Tag>
+        )}
         <span>{overview.sourceRevision}</span>
       </div>
     </div>
@@ -138,6 +149,10 @@ export function SourceHero({
 
 export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
   const { formats, t } = useI18n();
+  const remoteAccess = overview.sourceAccess?.kind === "remote"
+    ? overview.sourceAccess
+    : null;
+  const remoteSummary = overview.remoteReadSummary;
   const compression = compressionRatio(
     overview.uncompressedBytes,
     overview.compressedBytes,
@@ -251,10 +266,55 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
                 />,
               ],
               [t("overview.revisionBinding"), t("overview.verified")],
+              [
+                t("overview.sourceAccess"),
+                remoteAccess?.connectionName ?? t("overview.localSource"),
+              ],
+              ...(remoteAccess
+                ? [
+                    [
+                      t("overview.connectionRevision"),
+                      <code>{remoteAccess.connectionRevision}</code>,
+                    ],
+                    [
+                      t("overview.guardStrength"),
+                      t(
+                        remoteAccess.guardStrength === "versionQualified"
+                          ? "overview.versionQualified"
+                          : "overview.etagConditioned",
+                      ),
+                    ],
+                    [
+                      t("overview.revisionFingerprint"),
+                      <code>{remoteAccess.revisionFingerprint}</code>,
+                    ],
+                  ] as Array<[string, ReactNode]>
+                : []),
+              ...(remoteSummary
+                ? [
+                    [
+                      t("overview.remoteRequests"),
+                      `${formats.number(remoteSummary.logicalRequests)} / ${formats.number(remoteSummary.httpAttempts)}`,
+                    ],
+                    [
+                      t("overview.remoteBytes"),
+                      `${formats.bytes(remoteSummary.admittedSourceBytes)} / ${formats.bytes(remoteSummary.wireBodyBytes)}`,
+                    ],
+                  ] as Array<[string, ReactNode]>
+                : []),
             ]}
           />
         </OverviewDetailCard>
       </div>
+      {remoteAccess?.httpWarning && (
+        <div className="notice-row" data-remote-http-warning="true">
+          <WarningGlyph />
+          <div>
+            <strong>{t("overview.httpWarningTitle")}</strong>
+            <span>{t("overview.httpWarningDetail")}</span>
+          </div>
+        </div>
+      )}
       {overview.warnings.length > 0 && (
         <div className="notice-row">
           <WarningGlyph />

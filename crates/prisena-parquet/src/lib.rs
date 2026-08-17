@@ -9,24 +9,33 @@ mod inspection;
 pub use inspection::{
     ParquetDataPreview, ParquetPageDetail, ParquetPagePage, ParquetPreviewScope, PreviewColumn,
     PreviewSemantics, RowRangeSource, get_parquet_pages, inspect_parquet_page_detail,
-    preview_parquet_data, preview_referenced_parquet_data,
+    inspect_parquet_page_detail_from_random_access, parquet_arrow_schema, preview_parquet_data,
+    preview_parquet_data_from_random_access, preview_referenced_parquet_data,
+    preview_referenced_parquet_data_from_random_access, random_access_async_file_reader,
 };
 
 use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::fs::File;
+use std::future::Future;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
+use bytes::{Bytes, BytesMut};
 use chrono::{DateTime, SecondsFormat, Utc};
 use datafusion::parquet::arrow::arrow_reader::{
     ArrowReaderOptions, ParquetRecordBatchReaderBuilder,
 };
+use datafusion::parquet::arrow::async_reader::MetadataFetch;
 use datafusion::parquet::basic::{ConvertedType, Repetition, Type as PhysicalType};
-use datafusion::parquet::file::metadata::{PageIndexPolicy, ParquetMetaData};
+use datafusion::parquet::errors::{ParquetError, Result as ParquetResult};
+use datafusion::parquet::file::metadata::{
+    PageIndexPolicy, ParquetMetaData, ParquetMetaDataReader,
+};
 use datafusion::parquet::file::statistics::{Statistics, ValueStatistics};
 use datafusion::parquet::schema::types::Type as ParquetType;
 use serde::Serialize;
@@ -35,6 +44,54 @@ use prisena_model::{
     CommandResult, FileStamp, OpenBudgetPolicy, ParquetOpenBudget, coverage, file_stamp,
     make_scoped_id, nonnegative, page_bounds, source_revision, truncate_chars,
 };
+
+const REMOTE_METADATA_RANGE_BYTES: u64 = 8 * 1024 * 1024;
+
+/// One format-native asynchronous random-read source. The trait deliberately
+/// knows no URL, bucket, signer, credential, object store, Connection, or
+/// Session; the composing kernel must enforce those concerns before bytes
+/// cross this seam.
+pub trait ParquetRandomAccess: Send + Sync {
+    fn len(&self) -> u64;
+
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn read_range(&self, range: std::ops::Range<u64>) -> ParquetRangeFuture<'_>;
+}
+
+pub type ParquetRangeFuture<'a> = Pin<Box<dyn Future<Output = CommandResult<Bytes>> + Send + 'a>>;
+
+/// Display-only provenance supplied by the owner that already bound the
+/// random-read source to an immutable Revision.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RemoteParquetOverviewProvenance {
+    pub source_name: String,
+    pub source_path: String,
+    pub source_revision: String,
+    pub modified_at: String,
+}
+
+struct ChunkedMetadataFetch<'a, Reader: ?Sized> {
+    reader: &'a Reader,
+}
+
+impl<Reader> MetadataFetch for ChunkedMetadataFetch<'_, Reader>
+where
+    Reader: ParquetRandomAccess + ?Sized,
+{
+    fn fetch(
+        &mut self,
+        range: std::ops::Range<u64>,
+    ) -> futures::future::BoxFuture<'_, ParquetResult<Bytes>> {
+        Box::pin(async move {
+            read_random_access_range(self.reader, range)
+                .await
+                .map_err(ParquetError::General)
+        })
+    }
+}
 
 /// One physical Parquet file a Session has authorized reads of.
 ///
@@ -47,7 +104,7 @@ use prisena_model::{
 pub struct ParquetSubject {
     path: PathBuf,
     stamp: FileStamp,
-    object_witness: OpenedFileWitness,
+    object_witness: Option<OpenedFileWitness>,
     metadata: Arc<ParquetMetaData>,
     structure: Arc<ParquetStructureArena>,
     retained_bytes: u64,
@@ -83,13 +140,28 @@ impl ParquetSubject {
     /// Used when a Paimon child is explicitly reopened as an independent Target
     /// so that operation cannot silently switch to later bytes.
     pub fn same_revision(&self, other: &Self) -> bool {
-        self.path == other.path && self.object_witness == other.object_witness
+        self.path == other.path
+            && matches!(
+                (self.object_witness, other.object_witness),
+                (Some(left), Some(right)) if left == right
+            )
     }
 
     /// Monotonically close future live reads after another owner confirms that
     /// this subject's path drifted. Retained structure is unaffected.
     pub fn invalidate_live_reads(&self) {
         self.live_reads_invalid.store(true, Ordering::Release);
+    }
+
+    /// Reject a new live operation after another owner established a
+    /// definitive source failure. Remote adapters use this without probing a
+    /// synthetic local path.
+    pub fn ensure_live_reads_available(&self) -> CommandResult<()> {
+        if self.live_reads_invalid.load(Ordering::Acquire) {
+            Err(live_read_invalid_message())
+        } else {
+            Ok(())
+        }
     }
 
     /// Accounted bytes retained by this subject's footer and normalized
@@ -299,11 +371,410 @@ pub fn inspect_parquet_file_with_policy(
     Ok((subject, overview))
 }
 
+/// Read only the bounded Parquet footer through a caller-owned random-read
+/// boundary and project a retained Overview. This intentionally publishes no
+/// [`ParquetSubject`]: the complete remote structure arena and Session
+/// publication remain a later composition step.
+pub async fn inspect_parquet_overview_from_random_access<Reader>(
+    reader: &Reader,
+    provenance: RemoteParquetOverviewProvenance,
+    session_number: u64,
+    policy: &ParquetOpenBudget,
+) -> CommandResult<ParquetOverview>
+where
+    Reader: ParquetRandomAccess + ?Sized,
+{
+    validate_remote_provenance(&provenance)?;
+    let file_size = reader.len();
+    if file_size < 8 {
+        return Err("The remote object is too short to contain a Parquet footer".to_owned());
+    }
+    let tail = read_random_access_range(reader, file_size - 8..file_size).await?;
+    if tail.len() != 8 || &tail[4..] != b"PAR1" {
+        return Err("The remote object does not end with a valid Parquet footer".to_owned());
+    }
+    let metadata_bytes = u32::from_le_bytes(
+        tail[..4]
+            .try_into()
+            .expect("the exact eight-byte footer contains four length bytes"),
+    );
+    let footer_bytes = u64::from(metadata_bytes)
+        .checked_add(8)
+        .ok_or_else(|| "Remote Parquet footer length overflowed".to_owned())?;
+    if footer_bytes > file_size {
+        return Err("The remote Parquet footer is larger than its object".to_owned());
+    }
+    enforce_limit("Parquet footer bytes", footer_bytes, policy.footer_bytes)?;
+
+    let metadata = ParquetMetaDataReader::new()
+        .load_and_finish(ChunkedMetadataFetch { reader }, file_size)
+        .await
+        .map_err(|error| format!("The remote object is not readable Parquet: {error}"))?;
+    validate_remote_overview_bounds(&metadata, policy)?;
+
+    let mut overview = build_overview(
+        Path::new(&provenance.source_path),
+        FileStamp {
+            bytes: file_size,
+            modified_nanos: 0,
+        },
+        footer_bytes,
+        &metadata,
+        session_number,
+    );
+    overview.source_name = provenance.source_name;
+    overview.source_path = provenance.source_path;
+    overview.source_revision = provenance.source_revision;
+    overview.modified_at = provenance.modified_at;
+    overview.warnings[0] = "Remote Overview metadata was read only through revision-guarded byte ranges. A complete remote structure arena and live Query capability are not published by this tracer."
+        .to_owned();
+    Ok(overview)
+}
+
+/// Capture one complete immutable Parquet structure arena through a caller-
+/// owned asynchronous random-read boundary.
+///
+/// This is the remote counterpart to [`inspect_parquet_file_with_policy`]. It
+/// retains footer metadata, bounded optional Offset Index content, and every
+/// admitted physical Page header before returning. The returned subject owns
+/// no reader or credential capability; the composing Session must retain its
+/// bound source separately for later live reads.
+pub async fn inspect_parquet_file_from_random_access<Reader>(
+    reader: &Reader,
+    provenance: RemoteParquetOverviewProvenance,
+    session_number: u64,
+    policy: &ParquetOpenBudget,
+) -> CommandResult<(ParquetSubject, ParquetOverview)>
+where
+    Reader: ParquetRandomAccess + ?Sized,
+{
+    inspect_parquet_file_from_random_access_in_optional_pool(
+        reader,
+        provenance,
+        session_number,
+        policy,
+        policy.offset_index_bytes_per_session,
+    )
+    .await
+}
+
+/// Capture one remote Parquet child while drawing optional Offset Index
+/// content from a caller-owned Session pool. Paimon uses this in stable active
+/// file order so optional content from an early child cannot silently multiply
+/// the Session-wide allowance.
+pub async fn inspect_parquet_file_from_random_access_in_optional_pool<Reader>(
+    reader: &Reader,
+    provenance: RemoteParquetOverviewProvenance,
+    session_number: u64,
+    policy: &ParquetOpenBudget,
+    optional_pool_remaining: u64,
+) -> CommandResult<(ParquetSubject, ParquetOverview)>
+where
+    Reader: ParquetRandomAccess + ?Sized,
+{
+    validate_remote_provenance(&provenance)?;
+    let counted = CountingRandomAccess::new(reader);
+    let file_size = counted.len();
+    let footer_bytes = remote_footer_size(&counted, policy).await?;
+
+    let initial_metadata = Arc::new(
+        ParquetMetaDataReader::new()
+            .with_column_index_policy(PageIndexPolicy::Skip)
+            .with_offset_index_policy(PageIndexPolicy::Skip)
+            .load_and_finish(ChunkedMetadataFetch { reader: &counted }, file_size)
+            .await
+            .map_err(|error| format!("The remote object is not readable Parquet: {error}"))?,
+    );
+    validate_remote_overview_bounds(&initial_metadata, policy)?;
+    let mut retention = retain_remote_offset_indexes(
+        &counted,
+        Arc::clone(&initial_metadata),
+        policy,
+        optional_pool_remaining,
+    )
+    .await;
+
+    let path = PathBuf::from(&provenance.source_path);
+    let stamp = FileStamp {
+        bytes: file_size,
+        modified_nanos: 0,
+    };
+    let mut subject = ParquetSubject {
+        path,
+        stamp,
+        object_witness: None,
+        metadata: Arc::clone(&retention.metadata),
+        structure: Arc::new(ParquetStructureArena::default()),
+        retained_bytes: 0,
+        metadata_source_read_bytes: 0,
+        offset_index_retained_bytes: 0,
+        live_reads_invalid: Arc::new(AtomicBool::new(false)),
+    };
+    let mut structure =
+        capture_structure_arena_from_random_access(&subject, &counted, policy).await?;
+    let mut required_bytes =
+        measure_subject_retained_bytes(footer_bytes, &subject.path, &structure)?;
+    enforce_limit(
+        "Parquet subject retained bytes",
+        required_bytes,
+        policy.subject_retained_bytes,
+    )?;
+    let mut retained_bytes = checked_total(required_bytes, retention.retained_bytes)?;
+    if retained_bytes > policy.subject_retained_bytes && retention.retained_bytes > 0 {
+        retention = OffsetIndexRetention::not_retained(
+            Arc::clone(&initial_metadata),
+            retention.declared_bytes,
+            0,
+            format!(
+                "Offset Index contents were not retained because the complete required structure needs {required_bytes} of this Open policy's {}-byte per-subject retention.",
+                policy.subject_retained_bytes
+            ),
+        );
+        subject.metadata = Arc::clone(&retention.metadata);
+        structure = capture_structure_arena_from_random_access(&subject, &counted, policy).await?;
+        required_bytes = measure_subject_retained_bytes(footer_bytes, &subject.path, &structure)?;
+        enforce_limit(
+            "Parquet subject retained bytes",
+            required_bytes,
+            policy.subject_retained_bytes,
+        )?;
+        retained_bytes = required_bytes;
+    }
+    subject.structure = Arc::new(structure);
+    subject.retained_bytes = retained_bytes;
+    subject.metadata_source_read_bytes = counted.source_bytes()?;
+    subject.offset_index_retained_bytes = retention.retained_bytes;
+
+    let mut overview = build_overview(
+        &subject.path,
+        subject.stamp,
+        footer_bytes,
+        &subject.metadata,
+        session_number,
+    );
+    overview.source_name = provenance.source_name;
+    overview.source_path = provenance.source_path;
+    overview.source_revision = provenance.source_revision;
+    overview.modified_at = provenance.modified_at;
+    overview.warnings[0] = "Remote Open retained the complete admitted Overview, Schema, Row Group, Column Chunk, and physical Page structure through revision-guarded byte ranges. Later Preview, Page Detail, Stored payload, Open Latest, and Query remain live reads through the Session's bound source."
+        .to_owned();
+    if let Some(warning) = retention.warning {
+        overview.warnings.push(warning);
+    }
+    Ok((subject, overview))
+}
+
+struct CountingRandomAccess<'a, Reader: ?Sized> {
+    reader: &'a Reader,
+    source_bytes: AtomicU64,
+}
+
+impl<'a, Reader: ?Sized> CountingRandomAccess<'a, Reader> {
+    fn new(reader: &'a Reader) -> Self {
+        Self {
+            reader,
+            source_bytes: AtomicU64::new(0),
+        }
+    }
+
+    fn source_bytes(&self) -> CommandResult<u64> {
+        let bytes = self.source_bytes.load(Ordering::Acquire);
+        (bytes != u64::MAX)
+            .then_some(bytes)
+            .ok_or_else(|| "Parquet metadata source-read accounting overflowed".to_owned())
+    }
+}
+
+impl<Reader> ParquetRandomAccess for CountingRandomAccess<'_, Reader>
+where
+    Reader: ParquetRandomAccess + ?Sized,
+{
+    fn len(&self) -> u64 {
+        self.reader.len()
+    }
+
+    fn read_range(&self, range: std::ops::Range<u64>) -> ParquetRangeFuture<'_> {
+        Box::pin(async move {
+            let bytes = self.reader.read_range(range).await?;
+            let length = u64::try_from(bytes.len())
+                .map_err(|_| "Parquet source range length is not addressable".to_owned())?;
+            self.source_bytes
+                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                    current.checked_add(length)
+                })
+                .map_err(|_| "Parquet metadata source-read accounting overflowed".to_owned())?;
+            Ok(bytes)
+        })
+    }
+}
+
+async fn remote_footer_size<Reader>(
+    reader: &Reader,
+    policy: &ParquetOpenBudget,
+) -> CommandResult<u64>
+where
+    Reader: ParquetRandomAccess + ?Sized,
+{
+    let file_size = reader.len();
+    if file_size < 8 {
+        return Err("The remote object is too short to contain a Parquet footer".to_owned());
+    }
+    let tail = read_random_access_range(reader, file_size - 8..file_size).await?;
+    if tail.len() != 8 || &tail[4..] != b"PAR1" {
+        return Err("The remote object does not end with a valid Parquet footer".to_owned());
+    }
+    let metadata_bytes = u32::from_le_bytes(
+        tail[..4]
+            .try_into()
+            .expect("the exact eight-byte footer contains four length bytes"),
+    );
+    let footer_bytes = u64::from(metadata_bytes)
+        .checked_add(8)
+        .ok_or_else(|| "Remote Parquet footer length overflowed".to_owned())?;
+    if footer_bytes > file_size {
+        return Err("The remote Parquet footer is larger than its object".to_owned());
+    }
+    enforce_limit("Parquet footer bytes", footer_bytes, policy.footer_bytes)?;
+    Ok(footer_bytes)
+}
+
+async fn retain_remote_offset_indexes<Reader>(
+    reader: &Reader,
+    initial_metadata: Arc<ParquetMetaData>,
+    policy: &ParquetOpenBudget,
+    optional_pool_remaining: u64,
+) -> OffsetIndexRetention
+where
+    Reader: ParquetRandomAccess + ?Sized,
+{
+    let declared_bytes = match declared_offset_index_bytes(&initial_metadata) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return OffsetIndexRetention::absent(initial_metadata, None),
+        Err(warning) => return OffsetIndexRetention::absent(initial_metadata, Some(warning)),
+    };
+    if declared_bytes > policy.offset_index_bytes_per_subject {
+        return OffsetIndexRetention::not_retained(
+            initial_metadata,
+            declared_bytes,
+            0,
+            format!(
+                "Offset Index contents were not retained because the footer declares {declared_bytes} bytes, above this Open policy's {}-byte per-subject limit.",
+                policy.offset_index_bytes_per_subject
+            ),
+        );
+    }
+    if declared_bytes > optional_pool_remaining {
+        return OffsetIndexRetention::not_retained(
+            initial_metadata,
+            declared_bytes,
+            0,
+            format!(
+                "Offset Index contents were not retained because the footer declares {declared_bytes} bytes and this Session's {}-byte Offset Index pool has {optional_pool_remaining} bytes left.",
+                policy.offset_index_bytes_per_session
+            ),
+        );
+    }
+
+    let metadata = ParquetMetaDataReader::new()
+        .with_column_index_policy(PageIndexPolicy::Skip)
+        .with_offset_index_policy(PageIndexPolicy::Optional)
+        .load_and_finish(ChunkedMetadataFetch { reader }, reader.len())
+        .await;
+    match metadata {
+        Ok(metadata) => OffsetIndexRetention {
+            metadata: Arc::new(metadata),
+            warning: None,
+            retained_bytes: declared_bytes,
+            source_bytes: 0,
+            declared_bytes,
+        },
+        Err(error) => OffsetIndexRetention::not_retained(
+            initial_metadata,
+            declared_bytes,
+            0,
+            format!(
+                "Offset Index contents could not be retained; Page row ranges will use header evidence where possible: {error}"
+            ),
+        ),
+    }
+}
+
+pub(crate) async fn read_random_access_range<Reader>(
+    reader: &Reader,
+    range: std::ops::Range<u64>,
+) -> CommandResult<Bytes>
+where
+    Reader: ParquetRandomAccess + ?Sized,
+{
+    if range.end <= range.start || range.end > reader.len() {
+        return Err("Parquet metadata requested an invalid source range".to_owned());
+    }
+    let length = range.end - range.start;
+    let capacity = usize::try_from(length)
+        .map_err(|_| "Parquet metadata range is not addressable".to_owned())?;
+    let mut bytes = BytesMut::with_capacity(capacity);
+    let mut start = range.start;
+    while start < range.end {
+        let end = start
+            .saturating_add(REMOTE_METADATA_RANGE_BYTES)
+            .min(range.end);
+        let chunk = reader.read_range(start..end).await?;
+        let expected = usize::try_from(end - start)
+            .map_err(|_| "Parquet metadata chunk is not addressable".to_owned())?;
+        if chunk.len() != expected {
+            return Err("Parquet metadata source returned a short byte range".to_owned());
+        }
+        bytes.extend_from_slice(&chunk);
+        start = end;
+    }
+    Ok(bytes.freeze())
+}
+
+fn validate_remote_overview_bounds(
+    metadata: &ParquetMetaData,
+    policy: &ParquetOpenBudget,
+) -> CommandResult<()> {
+    let schema_fields = count_schema_fields(metadata.file_metadata().schema());
+    enforce_limit("Parquet schema fields", schema_fields, policy.schema_fields)?;
+    let row_groups = u64::try_from(metadata.num_row_groups())
+        .map_err(|_| "Parquet Row Group count does not fit the capture counter".to_owned())?;
+    enforce_limit("Parquet Row Groups", row_groups, policy.row_groups)?;
+    let mut column_chunks = 0_u64;
+    for row_group in metadata.row_groups() {
+        column_chunks = column_chunks
+            .checked_add(u64::try_from(row_group.num_columns()).map_err(|_| {
+                "Parquet Column Chunk count does not fit the capture counter".to_owned()
+            })?)
+            .ok_or_else(|| "Parquet Column Chunk count overflowed".to_owned())?;
+        enforce_limit("Parquet Column Chunks", column_chunks, policy.column_chunks)?;
+    }
+    Ok(())
+}
+
+fn validate_remote_provenance(provenance: &RemoteParquetOverviewProvenance) -> CommandResult<()> {
+    let bounded = [
+        (&provenance.source_name, 1_024_usize),
+        (&provenance.source_path, 8_192_usize),
+        (&provenance.source_revision, 1_024_usize),
+        (&provenance.modified_at, 128_usize),
+    ];
+    if bounded.iter().any(|(value, limit)| {
+        value.is_empty()
+            || value.len() > *limit
+            || value.trim() != *value
+            || value
+                .chars()
+                .any(|character| character <= '\u{001f}' || character == '\u{007f}')
+    }) || DateTime::parse_from_rfc3339(&provenance.modified_at).is_err()
+    {
+        return Err("Remote Parquet provenance is invalid or exceeds its bound".to_owned());
+    }
+    Ok(())
+}
+
 /// Reject later reads if the opened Parquet file's path stamp changed.
 pub fn ensure_unchanged(current: &ParquetSubject) -> CommandResult<()> {
-    if current.live_reads_invalid.load(Ordering::Acquire) {
-        return Err(live_read_invalid_message());
-    }
+    current.ensure_live_reads_available()?;
     let metadata = match current.path.metadata() {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -437,7 +908,7 @@ fn load_parquet_subject_with_evidence(
     let mut subject = ParquetSubject {
         path,
         stamp,
-        object_witness: opened_witness,
+        object_witness: Some(opened_witness),
         metadata: Arc::clone(&retention.metadata),
         structure: Arc::new(ParquetStructureArena::default()),
         retained_bytes: 0,
@@ -702,6 +1173,64 @@ fn capture_structure_arena(
     ))
 }
 
+async fn capture_structure_arena_from_random_access<Reader>(
+    subject: &ParquetSubject,
+    reader: &Reader,
+    policy: &ParquetOpenBudget,
+) -> CommandResult<ParquetStructureArena>
+where
+    Reader: ParquetRandomAccess + ?Sized,
+{
+    let schema_fields = count_schema_fields(subject.metadata.file_metadata().schema());
+    enforce_limit("Parquet schema fields", schema_fields, policy.schema_fields)?;
+
+    let row_group_count = u64::try_from(subject.metadata.num_row_groups())
+        .map_err(|_| "Parquet Row Group count does not fit the capture counter".to_string())?;
+    enforce_limit("Parquet Row Groups", row_group_count, policy.row_groups)?;
+
+    let mut column_chunk_count = 0_u64;
+    let mut row_groups = Vec::with_capacity(subject.metadata.num_row_groups());
+    let mut column_chunks = Vec::with_capacity(subject.metadata.num_row_groups());
+    for (row_group_ordinal, row_group) in subject.metadata.row_groups().iter().enumerate() {
+        row_groups.push(row_group_summary(row_group_ordinal, row_group));
+        column_chunk_count = column_chunk_count
+            .checked_add(u64::try_from(row_group.num_columns()).map_err(|_| {
+                "Parquet Column Chunk count does not fit the capture counter".to_string()
+            })?)
+            .ok_or_else(|| "Parquet Column Chunk count overflowed".to_string())?;
+        enforce_limit(
+            "Parquet Column Chunks",
+            column_chunk_count,
+            policy.column_chunks,
+        )?;
+        column_chunks.push(
+            row_group
+                .columns()
+                .iter()
+                .enumerate()
+                .map(|(ordinal, column)| {
+                    let offset_index_loaded = column.offset_index_offset().is_some()
+                        && subject
+                            .metadata
+                            .offset_index()
+                            .and_then(|groups| groups.get(row_group_ordinal))
+                            .and_then(|columns| columns.get(ordinal))
+                            .is_some();
+                    column_chunk_summary(row_group_ordinal, ordinal, column, offset_index_loaded)
+                })
+                .collect(),
+        );
+    }
+
+    let captured =
+        inspection::capture_page_inventories_from_random_access(subject, reader, policy).await?;
+    Ok(ParquetStructureArena {
+        row_groups,
+        column_chunks,
+        page_inventories: captured.inventories,
+    })
+}
+
 fn count_schema_fields(field: &ParquetType) -> u64 {
     if !field.is_group() {
         return 0;
@@ -726,7 +1255,8 @@ fn measure_subject_retained_bytes(
         .and_then(|bytes| {
             bytes.checked_add(
                 u64::try_from(
-                    std::mem::size_of::<OpenedFileWitness>() + std::mem::size_of::<AtomicBool>(),
+                    std::mem::size_of::<Option<OpenedFileWitness>>()
+                        + std::mem::size_of::<AtomicBool>(),
                 )
                 .unwrap_or(u64::MAX),
             )
@@ -2053,6 +2583,358 @@ mod tests {
         assert!(
             page_error.contains("Could not decode Parquet Page header"),
             "Open should preserve the capture failure: {page_error}"
+        );
+    }
+
+    #[test]
+    fn random_access_overview_matches_the_local_footer_projection() {
+        struct MemoryReader(bytes::Bytes);
+
+        impl ParquetRandomAccess for MemoryReader {
+            fn len(&self) -> u64 {
+                self.0.len() as u64
+            }
+
+            fn read_range(&self, range: std::ops::Range<u64>) -> ParquetRangeFuture<'_> {
+                Box::pin(async move {
+                    let start = usize::try_from(range.start)
+                        .map_err(|_| "range start is not addressable".to_owned())?;
+                    let end = usize::try_from(range.end)
+                        .map_err(|_| "range end is not addressable".to_owned())?;
+                    self.0
+                        .get(start..end)
+                        .map(bytes::Bytes::copy_from_slice)
+                        .ok_or_else(|| "range is outside the fixture".to_owned())
+                })
+            }
+        }
+
+        let path = parquet_fixture();
+        let bytes =
+            std::fs::read(&path).expect("read local Parquet fixture once for the leaf test");
+        let reader = MemoryReader(bytes.into());
+        let policy = OpenBudgetPolicy::default();
+        let (_, local) = inspect_parquet_file_with_policy(&path, 70, &policy.parquet)
+            .expect("local fixture overview");
+        let remote = futures::executor::block_on(inspect_parquet_overview_from_random_access(
+            &reader,
+            RemoteParquetOverviewProvenance {
+                source_name: "prisena-demo.parquet".to_owned(),
+                source_path: "s3://warehouse/tables/prisena-demo.parquet".to_owned(),
+                source_revision: "remote-revision.fixture".to_owned(),
+                modified_at: "2015-10-21T07:28:00.000Z".to_owned(),
+            },
+            71,
+            &policy.parquet,
+        ))
+        .expect("remote random-access footer should project an Overview");
+
+        assert_eq!(remote.file_size, local.file_size);
+        assert_eq!(remote.footer_bytes, local.footer_bytes);
+        assert_eq!(remote.row_count, local.row_count);
+        assert_eq!(remote.row_group_count, local.row_group_count);
+        assert_eq!(remote.leaf_column_count, local.leaf_column_count);
+        assert_eq!(remote.compressed_bytes, local.compressed_bytes);
+        assert_eq!(remote.uncompressed_bytes, local.uncompressed_bytes);
+        assert_eq!(remote.codec_summary, local.codec_summary);
+        assert_eq!(remote.has_column_index, local.has_column_index);
+        assert_eq!(remote.has_offset_index, local.has_offset_index);
+        assert_eq!(remote.has_bloom_filter, local.has_bloom_filter);
+        assert_eq!(
+            serde_json::to_value(&remote.schema).expect("serialize remote schema"),
+            serde_json::to_value(&local.schema).expect("serialize local schema")
+        );
+        assert_eq!(remote.source_revision, "remote-revision.fixture");
+        assert_eq!(remote.modified_at, "2015-10-21T07:28:00.000Z");
+    }
+
+    #[test]
+    fn random_access_open_retains_the_complete_local_structure_projection() {
+        struct MemoryReader(bytes::Bytes);
+
+        impl ParquetRandomAccess for MemoryReader {
+            fn len(&self) -> u64 {
+                self.0.len() as u64
+            }
+
+            fn read_range(&self, range: std::ops::Range<u64>) -> ParquetRangeFuture<'_> {
+                Box::pin(async move {
+                    let start = usize::try_from(range.start)
+                        .map_err(|_| "range start is not addressable".to_owned())?;
+                    let end = usize::try_from(range.end)
+                        .map_err(|_| "range end is not addressable".to_owned())?;
+                    self.0
+                        .get(start..end)
+                        .map(bytes::Bytes::copy_from_slice)
+                        .ok_or_else(|| "range is outside the fixture".to_owned())
+                })
+            }
+        }
+
+        let path = parquet_fixture();
+        let bytes = std::fs::read(&path).expect("read the checked-in Parquet fixture");
+        let reader = MemoryReader(bytes.into());
+        let policy = OpenBudgetPolicy::default();
+        let (local, _) = inspect_parquet_file_with_policy(&path, 72, &policy.parquet)
+            .expect("local fixture should open");
+        let (remote, overview) =
+            futures::executor::block_on(inspect_parquet_file_from_random_access(
+                &reader,
+                RemoteParquetOverviewProvenance {
+                    source_name: "prisena-demo.parquet".to_owned(),
+                    source_path: "s3://warehouse/tables/prisena-demo.parquet".to_owned(),
+                    source_revision: "remote-revision.complete-fixture".to_owned(),
+                    modified_at: "2015-10-21T07:28:00.000Z".to_owned(),
+                },
+                73,
+                &policy.parquet,
+            ))
+            .expect("random-access fixture should retain a complete structure arena");
+
+        assert_eq!(remote.structure_counts(), local.structure_counts());
+        assert_eq!(
+            serde_json::to_value(get_row_groups(&remote, 0, 500)).unwrap(),
+            serde_json::to_value(get_row_groups(&local, 0, 500)).unwrap()
+        );
+        for row_group in 0..local.structure_counts().row_groups {
+            assert_eq!(
+                serde_json::to_value(get_column_chunks(&remote, row_group, 0, 500)).unwrap(),
+                serde_json::to_value(get_column_chunks(&local, row_group, 0, 500)).unwrap()
+            );
+            let columns = local.structure.column_chunks[row_group].len();
+            for column in 0..columns {
+                assert_eq!(
+                    serde_json::to_value(
+                        get_parquet_pages(&remote, row_group, column, 0, 500).unwrap()
+                    )
+                    .unwrap(),
+                    serde_json::to_value(
+                        get_parquet_pages(&local, row_group, column, 0, 500).unwrap()
+                    )
+                    .unwrap()
+                );
+            }
+        }
+        assert_eq!(overview.source_revision, "remote-revision.complete-fixture");
+        assert!(remote.retained_bytes() > overview.footer_bytes);
+        assert!(remote.metadata_source_read_bytes() >= overview.footer_bytes);
+        assert!(
+            overview
+                .warnings
+                .iter()
+                .all(|warning| !warning.contains("does not publish"))
+        );
+    }
+
+    #[test]
+    fn random_access_open_scans_one_hundred_thousand_pages_in_bounded_blocks() {
+        const PAGE_COUNT: usize = 100_000;
+
+        struct CountingMemoryReader {
+            bytes: bytes::Bytes,
+            reads: AtomicU64,
+        }
+
+        impl ParquetRandomAccess for CountingMemoryReader {
+            fn len(&self) -> u64 {
+                self.bytes.len() as u64
+            }
+
+            fn read_range(&self, range: std::ops::Range<u64>) -> ParquetRangeFuture<'_> {
+                Box::pin(async move {
+                    self.reads.fetch_add(1, Ordering::AcqRel);
+                    let start = usize::try_from(range.start)
+                        .map_err(|_| "range start is not addressable".to_owned())?;
+                    let end = usize::try_from(range.end)
+                        .map_err(|_| "range end is not addressable".to_owned())?;
+                    self.bytes
+                        .get(start..end)
+                        .map(bytes::Bytes::copy_from_slice)
+                        .ok_or_else(|| "range is outside the fixture".to_owned())
+                })
+            }
+        }
+
+        let scratch = ScratchParquet(unique_scratch_path("one-hundred-thousand-pages"));
+        let schema = Arc::new(Schema::new(vec![Field::new(
+            "value",
+            DataType::Int32,
+            false,
+        )]));
+        let values = Int32Array::from_iter_values(0..i32::try_from(PAGE_COUNT).unwrap());
+        let batch = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(values)])
+            .expect("many-Page fixture batch should be valid");
+        let properties = WriterProperties::builder()
+            .set_writer_version(WriterVersion::PARQUET_2_0)
+            .set_compression(Compression::UNCOMPRESSED)
+            .set_dictionary_enabled(false)
+            .set_data_page_row_count_limit(1)
+            .set_write_batch_size(1)
+            .set_max_row_group_row_count(Some(PAGE_COUNT))
+            .build();
+        let file = File::create(&scratch.0).expect("many-Page fixture should be created");
+        let mut writer = ArrowWriter::try_new(file, schema, Some(properties))
+            .expect("many-Page fixture writer should open");
+        writer
+            .write(&batch)
+            .expect("many-Page fixture batch should write");
+        writer.close().expect("many-Page fixture should close");
+
+        let reader = CountingMemoryReader {
+            bytes: std::fs::read(&scratch.0)
+                .expect("read the generated many-Page fixture")
+                .into(),
+            reads: AtomicU64::new(0),
+        };
+        let policy = OpenBudgetPolicy::default();
+        let (subject, _) = futures::executor::block_on(inspect_parquet_file_from_random_access(
+            &reader,
+            RemoteParquetOverviewProvenance {
+                source_name: "many-pages.parquet".to_owned(),
+                source_path: "s3://warehouse/tables/many-pages.parquet".to_owned(),
+                source_revision: "remote-revision.many-pages".to_owned(),
+                modified_at: "2015-10-21T07:28:00.000Z".to_owned(),
+            },
+            74,
+            &policy.parquet,
+        ))
+        .expect("the measured many-Page random-access fixture should open");
+
+        assert_eq!(subject.structure_counts().pages, PAGE_COUNT);
+        assert!(
+            reader.reads.load(Ordering::Acquire) <= 256,
+            "format-native scanning must decode many Page headers per source range; observed {} reads",
+            reader.reads.load(Ordering::Acquire)
+        );
+    }
+
+    #[test]
+    fn random_access_preview_matches_the_local_live_read_projection() {
+        #[derive(Clone)]
+        struct MemoryReader(bytes::Bytes);
+
+        impl ParquetRandomAccess for MemoryReader {
+            fn len(&self) -> u64 {
+                self.0.len() as u64
+            }
+
+            fn read_range(&self, range: std::ops::Range<u64>) -> ParquetRangeFuture<'_> {
+                Box::pin(async move {
+                    let start = usize::try_from(range.start)
+                        .map_err(|_| "range start is not addressable".to_owned())?;
+                    let end = usize::try_from(range.end)
+                        .map_err(|_| "range end is not addressable".to_owned())?;
+                    self.0
+                        .get(start..end)
+                        .map(bytes::Bytes::copy_from_slice)
+                        .ok_or_else(|| "range is outside the fixture".to_owned())
+                })
+            }
+        }
+
+        let path = parquet_fixture();
+        let reader = MemoryReader(
+            std::fs::read(&path)
+                .expect("read the checked-in fixture")
+                .into(),
+        );
+        let policy = OpenBudgetPolicy::default();
+        let (local, _) = inspect_parquet_file_with_policy(&path, 74, &policy.parquet)
+            .expect("local fixture should open");
+        let (remote, _) = futures::executor::block_on(inspect_parquet_file_from_random_access(
+            &reader,
+            RemoteParquetOverviewProvenance {
+                source_name: "prisena-demo.parquet".to_owned(),
+                source_path: "s3://warehouse/tables/prisena-demo.parquet".to_owned(),
+                source_revision: "remote-revision.preview-fixture".to_owned(),
+                modified_at: "2015-10-21T07:28:00.000Z".to_owned(),
+            },
+            75,
+            &policy.parquet,
+        ))
+        .expect("random-access fixture should open");
+
+        let local_preview =
+            preview_parquet_data(&local, ParquetPreviewScope::File, 3, 7).expect("local preview");
+        let remote_preview = futures::executor::block_on(preview_parquet_data_from_random_access(
+            &remote,
+            Arc::new(reader),
+            ParquetPreviewScope::File,
+            3,
+            7,
+        ))
+        .expect("random-access preview");
+        assert_eq!(
+            serde_json::to_value(remote_preview).unwrap(),
+            serde_json::to_value(local_preview).unwrap()
+        );
+    }
+
+    #[test]
+    fn random_access_page_detail_matches_the_local_live_read_projection() {
+        #[derive(Clone)]
+        struct MemoryReader(bytes::Bytes);
+
+        impl ParquetRandomAccess for MemoryReader {
+            fn len(&self) -> u64 {
+                self.0.len() as u64
+            }
+
+            fn read_range(&self, range: std::ops::Range<u64>) -> ParquetRangeFuture<'_> {
+                Box::pin(async move {
+                    let start = usize::try_from(range.start)
+                        .map_err(|_| "range start is not addressable".to_owned())?;
+                    let end = usize::try_from(range.end)
+                        .map_err(|_| "range end is not addressable".to_owned())?;
+                    self.0
+                        .get(start..end)
+                        .map(bytes::Bytes::copy_from_slice)
+                        .ok_or_else(|| "range is outside the fixture".to_owned())
+                })
+            }
+        }
+
+        let path = parquet_fixture();
+        let reader = MemoryReader(
+            std::fs::read(&path)
+                .expect("read the checked-in fixture")
+                .into(),
+        );
+        let policy = OpenBudgetPolicy::default();
+        let (local, _) = inspect_parquet_file_with_policy(&path, 76, &policy.parquet)
+            .expect("local fixture should open");
+        let (remote, _) = futures::executor::block_on(inspect_parquet_file_from_random_access(
+            &reader,
+            RemoteParquetOverviewProvenance {
+                source_name: "prisena-demo.parquet".to_owned(),
+                source_path: "s3://warehouse/tables/prisena-demo.parquet".to_owned(),
+                source_revision: "remote-revision.detail-fixture".to_owned(),
+                modified_at: "2015-10-21T07:28:00.000Z".to_owned(),
+            },
+            77,
+            &policy.parquet,
+        ))
+        .expect("random-access fixture should open");
+        let page_window = serde_json::to_value(
+            get_parquet_pages(&remote, 0, 0, 0, 500).expect("retained Page inventory"),
+        )
+        .expect("serialize Page inventory");
+        let page = page_window["items"]
+            .as_array()
+            .and_then(|pages| pages.iter().find(|page| page["previewAvailable"] == true))
+            .and_then(|page| page["ordinal"].as_u64())
+            .and_then(|ordinal| usize::try_from(ordinal).ok())
+            .expect("fixture should have a readable data Page");
+
+        let local_detail =
+            inspect_parquet_page_detail(&local, 0, 0, page).expect("local Page Detail");
+        let remote_detail = futures::executor::block_on(
+            inspect_parquet_page_detail_from_random_access(&remote, Arc::new(reader), 0, 0, page),
+        )
+        .expect("random-access Page Detail");
+        assert_eq!(
+            serde_json::to_value(remote_detail).unwrap(),
+            serde_json::to_value(local_detail).unwrap()
         );
     }
 }

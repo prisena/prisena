@@ -1,0 +1,15 @@
+[package]
+name = "prisena-remote-paimon-spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+anyhow = "1"
+bytes = "1"
+datafusion = "54.1.0"
+opendal = { package = "opendal-core", version = "=0.58.1", features = ["services-memory"] }
+paimon = { path = "/Users/qiwei.huang/Source/paimon-rust/crates/paimon", default-features = false, features = ["storage-memory"] }
+paimon-datafusion = { path = "/Users/qiwei.huang/Source/paimon-rust/crates/integrations/datafusion" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+

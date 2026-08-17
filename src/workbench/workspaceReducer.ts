@@ -54,6 +54,7 @@ import {
   finishWorkspaceRootRemoval,
   startWorkspaceRootRemoval,
   startWorkspaceEntryLoad,
+  synchronizeNativeWorkspaceRoot,
 } from "./workspaceRootReducer";
 
 const INITIAL_PANE_ID = "pane-1";
@@ -79,6 +80,7 @@ export function createInspectorWorkspaceState(
     layout: { kind: "pane", paneId: INITIAL_PANE_ID },
     activePaneId: INITIAL_PANE_ID,
     opening: false,
+    openAttempt: null,
     runningSessionId: null,
     error: null,
     errorCategory: null,
@@ -126,13 +128,77 @@ export function inspectorWorkspaceReducer(
   switch (action.type) {
     case "workspace/open-started":
       if (state.opening || state.runningSessionId !== null) return state;
-      return { ...state, opening: true, error: null, errorCategory: null };
+      return {
+        ...state,
+        opening: true,
+        openAttempt: action.openRequestId
+          ? {
+              openRequestId: action.openRequestId,
+              snapshot: null,
+              cancelRequest: "idle",
+            }
+          : null,
+        error: null,
+        errorCategory: null,
+      };
+    case "workspace/open-progress": {
+      const attempt = state.openAttempt;
+      if (
+        !state.opening
+        || !attempt
+        || attempt.openRequestId !== action.openRequestId
+        || action.snapshot.openRequestId !== action.openRequestId
+      ) return state;
+      return {
+        ...state,
+        openAttempt: {
+          ...attempt,
+          snapshot: action.snapshot,
+          cancelRequest: action.snapshot.progress.cancelRequested
+              || action.snapshot.status === "canceling"
+            ? "accepted"
+            : attempt.cancelRequest,
+        },
+      };
+    }
+    case "workspace/open-cancel-requested": {
+      const attempt = state.openAttempt;
+      if (
+        !state.opening
+        || !attempt?.snapshot
+        || attempt.openRequestId !== action.openRequestId
+        || attempt.cancelRequest === "requesting"
+        || attempt.cancelRequest === "accepted"
+        || attempt.snapshot.status !== "running"
+      ) return state;
+      return {
+        ...state,
+        openAttempt: { ...attempt, cancelRequest: "requesting" },
+      };
+    }
+    case "workspace/open-cancel-result": {
+      const attempt = state.openAttempt;
+      if (
+        !state.opening
+        || !attempt
+        || attempt.openRequestId !== action.openRequestId
+        || attempt.cancelRequest !== "requesting"
+      ) return state;
+      return {
+        ...state,
+        openAttempt: {
+          ...attempt,
+          cancelRequest: action.accepted ? "accepted" : "rejected",
+        },
+      };
+    }
     case "workspace/open-cancelled":
-      return { ...state, opening: false };
+      return { ...state, opening: false, openAttempt: null };
     case "workspace/open-failed":
       return {
         ...state,
         opening: false,
+        openAttempt: null,
         error: action.error,
         errorCategory: "sourceOpen",
       };
@@ -172,6 +238,8 @@ export function inspectorWorkspaceReducer(
       ));
     case "workspace-root/added":
       return addWorkspaceRoot(state, action.root);
+    case "workspace-root/native-synchronized":
+      return synchronizeNativeWorkspaceRoot(state, action.root);
     case "workspace-root/removal-started":
       return startWorkspaceRootRemoval(state, action.rootId, action.requestId);
     case "workspace-root/removal-succeeded":
@@ -969,6 +1037,7 @@ function openSession(
     sessions: { ...state.sessions, [sessionId]: session },
     tabs: { ...state.tabs, [page.id]: page },
     opening: false,
+    openAttempt: null,
     error: null,
     errorCategory: null,
   };

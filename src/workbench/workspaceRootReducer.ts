@@ -1,4 +1,9 @@
-import type { PaneId, WorkspaceEntry, WorkspaceRoot } from "../types";
+import type {
+  PaneId,
+  WorkspaceEntry,
+  WorkspaceEntryKind,
+  WorkspaceRoot,
+} from "../types";
 import { findWorkspaceActivationSession } from "./workspaceSelectors";
 import {
   createEmptyWorkspaceEntryCollection,
@@ -35,8 +40,43 @@ export function addWorkspaceRoot(
           collections: {},
         },
     opening: false,
+    openAttempt: null,
     error: null,
     errorCategory: null,
+  };
+}
+
+/**
+ * Reconciles the renderer projection with the invoking native Window's
+ * authoritative Root binding. An application-wide Connection change can
+ * invalidate a mounted Root without closing this Window's retained Tabs or
+ * Sessions, and late listing completions must immediately lose their owner.
+ */
+export function synchronizeNativeWorkspaceRoot(
+  state: InspectorWorkspaceState,
+  root: WorkspaceRoot | null,
+): InspectorWorkspaceState {
+  const current = state.workspaceRoot;
+  if (root === null) {
+    return current === null ? state : { ...state, workspaceRoot: null };
+  }
+  if (current?.root.rootId === root.rootId) {
+    if (current.root.kind === root.kind
+      && current.root.displayName === root.displayName
+      && current.root.displayPath === root.displayPath) return state;
+    return {
+      ...state,
+      workspaceRoot: { ...current, root: { ...root } },
+    };
+  }
+  return {
+    ...state,
+    workspaceRoot: {
+      root: { ...root },
+      removalRequestId: null,
+      generation: null,
+      collections: {},
+    },
   };
 }
 
@@ -174,6 +214,13 @@ export function finishWorkspaceEntryLoad(
   if (!replacesRootTree && action.cursor === undefined) {
     collections = removeLoadedDescendants(collections, previous.items);
   }
+  if (action.parentEntryId !== undefined && action.page.parentKind !== undefined) {
+    collections = updateWorkspaceEntryKind(
+      collections,
+      action.parentEntryId,
+      action.page.parentKind,
+    );
+  }
 
   const existingItems = action.cursor === undefined ? [] : previous.items;
   const uniqueItems = appendUniqueWorkspaceEntries(existingItems, action.page.items);
@@ -207,6 +254,27 @@ export function finishWorkspaceEntryLoad(
     generation: action.page.generation,
     collections,
   });
+}
+
+function updateWorkspaceEntryKind(
+  collections: Readonly<Record<string, WorkspaceEntryCollectionState>>,
+  entryId: string,
+  kind: WorkspaceEntryKind,
+): Record<string, WorkspaceEntryCollectionState> {
+  let changed = false;
+  const updated = Object.fromEntries(
+    Object.entries(collections).map(([key, collection]) => {
+      let collectionChanged = false;
+      const items = collection.items.map((entry) => {
+        if (entry.entryId !== entryId || entry.kind === kind) return entry;
+        changed = true;
+        collectionChanged = true;
+        return { ...entry, kind };
+      });
+      return [key, collectionChanged ? { ...collection, items } : collection];
+    }),
+  );
+  return changed ? updated : { ...collections };
 }
 
 export function failWorkspaceEntryLoad(

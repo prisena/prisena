@@ -1,6 +1,6 @@
 # ADR-0022: Adopt the Paimon crates under a bounded dependency policy
 
-- **Status:** Accepted
+- **Status:** Accepted; amended 2026-08-17 for the remote Paimon injection pin
 - **Date:** 2026-08-06
 - **Relates to:** ADR-0003 (published DataFusion release), ADR-0021 (Paimon
   table directory as one Inspection Target)
@@ -33,9 +33,13 @@ and possibly obtained from an untrusted party.
 
 ## Decision
 
-1. **Adopt** `paimon = "0.3"` and `paimon-datafusion = "0.3"`, following the
-   repository's existing style of a caret requirement in the manifest with
-   `Cargo.lock` fixing the exact resolved graph.
+1. **Adopt** `paimon` and `paimon-datafusion` together. The local-only slice
+   originally used the published `0.3` crates. Remote Paimon now pins both to
+   community revision `403a2b2e9bfc4ea66cd7e633619f1460efd18bc8`, which is
+   versioned `0.4.0` and contains the public caller-owned
+   `FileIOBuilder::with_fs_operator` and catalog-free
+   `Table::from_resolved_schema` interfaces. The revision is immutable and
+   must return to a published release when those interfaces ship there.
 2. **DataFusion stays at 54.1.0.** ADR-0003 is unchanged and no engine upgrade
    is required for this slice.
 3. **MSRV rises from 1.88 to 1.91** when the dependency lands. The edition stays
@@ -44,8 +48,9 @@ and possibly obtained from an untrusted party.
    unattainable while `paimon-datafusion` is in the graph, because its own
    `paimon` dependency uses default features and Cargo unifies them, and cloud
    storage backends are wanted in a later milestone. The consequence is recorded
-   honestly: the absence of remote storage backends is a policy commitment
-   enforced by code review, not a fact verifiable from the manifest.
+   honestly. Prisena enables no Paimon `storage-s3` feature and constructs no
+   built-in Paimon cloud backend; remote bytes enter only through the caller-
+   owned Operator implemented by `prisena-core::remote_access`.
 5. **Network surface: accepted as linked but dormant.** `reqwest` is an
    unconditional dependency that no feature combination removes; removing it
    would require a fork. On a local filesystem path it is unreachable: the HTTP
@@ -55,7 +60,8 @@ and possibly obtained from an untrusted party.
    manifest paths contain no network references; and the crate performs no
    telemetry, version check, or other network call at initialization.
    Prisena therefore constrains itself to construct no REST catalog, no REST
-   environment, and no cloud-backed `FileIO`. Note that Tauri capabilities and
+   environment, and no Paimon-owned cloud `FileIO`. The one remote FileIO wraps
+   Prisena's already-contained, revision-guarding, read-only Operator. Note that Tauri capabilities and
    the CSP govern the WebView and do not constrain Rust-side sockets, so this is
    a code-discipline constraint verified by review, not a sandbox guarantee.
 6. **Dynamic library loading: accepted.** `libloading` is unconditional and not
@@ -71,10 +77,12 @@ and possibly obtained from an untrusted party.
    `_EXTERNAL_PATH` is opened verbatim, `..` segments are never rejected, the
    local operator is rooted at the filesystem root, and manifest Avro decoding
    is unbounded in both decompressed size and preallocated entry count.
-   Implementation may proceed, but no release claims Paimon support until the
-   containment gate designed on the map's containment ticket exists. This is a
-   release blocker, and it is the condition that keeps ADR-0021's subtree
-   authorization principle true rather than aspirational.
+   Local containment is enforced by the validated Open walk. Remote containment
+   additionally roots the injected Operator at one table prefix, freezes every
+   positive Object Revision and negative absence observation, and rejects
+   unknown paths and every mutation method. Release acceptance still requires
+   the recorded native/adversarial/artifact gates; implementation alone does
+   not make the product production-ready.
 8. **File an upstream issue** with apache/paimon-rust for the unconfined
    manifest paths and unbounded manifest decoding. This affects every embedder,
    not only Prisena. No issue has been filed under this record.

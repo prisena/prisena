@@ -157,6 +157,7 @@ export const mockOverview: ParquetFileOverview = {
   sourceName: "yellow_tripdata_2025-01.parquet",
   sourcePath: "/Users/you/Data/yellow_tripdata_2025-01.parquet",
   sourceRevision: "rev · 8f2a:35c1",
+  sourceAccess: { kind: "local" },
   fileSize: 9_842_319_221,
   parquetVersion: "2.6",
   createdBy: "parquet-rs 57.0.0",
@@ -1304,6 +1305,7 @@ export const mockQueryResult: QueryResult = {
     targetKind: "parquetFile",
     sourceName: mockOverview.sourceName,
     sourceRevision: mockOverview.sourceRevision,
+    sourceAccess: { kind: "local" },
   },
   planEvidence: mockPlanEvidence,
   columns: [

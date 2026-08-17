@@ -18,6 +18,10 @@ use tokio::sync::{Mutex, RwLock};
 
 const TABLE_NAME: &str = "data";
 
+pub mod application_settings;
+pub mod connection_registry;
+pub mod remote_access;
+mod remote_parquet_query;
 pub mod workspace_root;
 
 /// Compatibility namespaces expose only shell-facing evidence types. The
@@ -55,7 +59,7 @@ use prisena_model::{
 };
 use prisena_paimon::{
     PaimonManifestEntryPage, PaimonManifestPage, PaimonOverview, PaimonRetainedValueWindow,
-    PaimonSession, open_paimon_table_with_policy,
+    PaimonSession, open_paimon_table_with_policy, open_remote_paimon_table_with_policy,
 };
 use prisena_parquet::{
     ColumnChunkPage, ParquetDataPreview, ParquetOverview, ParquetPageDetail, ParquetPagePage,
@@ -64,8 +68,19 @@ use prisena_parquet::{
 };
 use prisena_query::{ArrowBatchSummary, PlanEvidence, ResultColumn};
 
+use connection_registry::{
+    AccessLease, ConnectionAuthorityError, ConnectionAvailability, SessionAccessIntent,
+};
+use remote_access::{
+    BoundS3Object, BoundS3ParquetReader, PaimonTableClosure, RemoteAccessErrorCode,
+    RemoteParquetOverviewErrorCode, RemoteReadBudgetPolicy, RemoteReadCancellation,
+    RemoteReadProgress, RemoteReadProgressHandle, RemoteReadPurpose, RemoteReadSummary,
+    RemoteSourceAccessProjection, S3ConnectionClient, S3ObjectScope,
+};
+
 use workspace_root::{
-    PickLocalWorkspaceRootResponse, WorkspaceActivationMode, WorkspaceEntryActivation,
+    LocalWorkspaceRoot, PickLocalWorkspaceRootResponse, PreparedLocalWorkspaceRoot,
+    PreparedMountedWorkspaceRoot, WorkspaceActivationMode, WorkspaceEntryActivation,
     WorkspaceEntryPage,
 };
 
@@ -76,22 +91,46 @@ pub struct Workbench {
     open_attempt: Mutex<Option<OpenAttemptRecord>>,
     open_budget_policy: RwLock<OpenBudgetPolicy>,
     workspace_roots: RwLock<workspace_root::WorkspaceRootRegistry>,
-    run_gate: Mutex<()>,
+    process_runtime: ProcessWorkbenchRuntime,
     session_sequence: AtomicU64,
     open_attempt_sequence: AtomicU64,
     run_sequence: AtomicU64,
+}
+
+/// Process-wide admission shared by every native Window Workbench.
+///
+/// Window-local Roots, Sessions, Open attempts, and identity registries never
+/// enter this owner. The sole current process-wide invariant is one complete
+/// query Run at a time; future application-wide admission may deepen this
+/// concrete module without exposing a generic runtime interface.
+#[derive(Clone, Default)]
+pub struct ProcessWorkbenchRuntime {
+    run_gate: Arc<Mutex<()>>,
+}
+
+impl ProcessWorkbenchRuntime {
+    /// Creates one empty Window-owned Workbench sharing only process-wide Run
+    /// admission with its siblings.
+    pub fn new_window_workbench(&self) -> Workbench {
+        Workbench::with_process_runtime(self.clone(), OpenBudgetPolicy::default())
+            .expect("the repository's default Open budget policy must be valid")
+    }
 }
 
 #[derive(Clone)]
 struct OpenAttempt {
     request_id: String,
     runtime: CaptureRuntime,
+    remote_cancellation: RemoteReadCancellation,
+    remote_progress: Arc<std::sync::Mutex<Option<RemoteReadProgressHandle>>>,
     policy: OpenBudgetPolicy,
 }
 
 struct OpenAttemptRecord {
     request_id: String,
     runtime: CaptureRuntime,
+    remote_cancellation: RemoteReadCancellation,
+    remote_progress: Arc<std::sync::Mutex<Option<RemoteReadProgressHandle>>>,
     publication_claimed: bool,
     terminal: Option<OpenAttemptTerminal>,
 }
@@ -120,6 +159,8 @@ pub struct OpenAttemptSnapshot {
     status: OpenAttemptStatus,
     progress: CaptureProgress,
     #[serde(skip_serializing_if = "Option::is_none")]
+    remote_read_progress: Option<RemoteReadProgress>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     failure: Option<String>,
 }
 
@@ -139,6 +180,12 @@ impl OpenAttemptRecord {
             open_request_id: self.request_id.clone(),
             status,
             progress,
+            remote_read_progress: self
+                .remote_progress
+                .lock()
+                .expect("Open remote progress lock poisoned")
+                .as_ref()
+                .map(RemoteReadProgressHandle::snapshot),
             failure,
         }
     }
@@ -146,13 +193,23 @@ impl OpenAttemptRecord {
 
 impl Default for Workbench {
     fn default() -> Self {
-        Self::with_open_budget_policy(OpenBudgetPolicy::default())
-            .expect("the repository's default Open budget policy must be valid")
+        Self::with_process_runtime(
+            ProcessWorkbenchRuntime::default(),
+            OpenBudgetPolicy::default(),
+        )
+        .expect("the repository's default Open budget policy must be valid")
     }
 }
 
 impl Workbench {
     pub fn with_open_budget_policy(policy: OpenBudgetPolicy) -> CommandResult<Self> {
+        Self::with_process_runtime(ProcessWorkbenchRuntime::default(), policy)
+    }
+
+    fn with_process_runtime(
+        process_runtime: ProcessWorkbenchRuntime,
+        policy: OpenBudgetPolicy,
+    ) -> CommandResult<Self> {
         policy.validate()?;
         Ok(Self {
             sessions: RwLock::new(BTreeMap::new()),
@@ -161,7 +218,7 @@ impl Workbench {
             open_attempt: Mutex::new(None),
             open_budget_policy: RwLock::new(policy),
             workspace_roots: RwLock::new(workspace_root::WorkspaceRootRegistry::default()),
-            run_gate: Mutex::new(()),
+            process_runtime,
             session_sequence: AtomicU64::new(0),
             open_attempt_sequence: AtomicU64::new(0),
             run_sequence: AtomicU64::new(0),
@@ -211,6 +268,8 @@ async fn begin_open_attempt(
     policy.validate()?;
     let runtime = CaptureRuntime::new(policy.policy_version.clone(), capture_limits(&policy))
         .map_err(|error| error.to_string())?;
+    let remote_cancellation = RemoteReadCancellation::default();
+    let remote_progress = Arc::new(std::sync::Mutex::new(None));
     let mut current = state.open_attempt.lock().await;
     if let Some(existing) = current.as_ref() {
         if existing.terminal.is_none() {
@@ -228,12 +287,16 @@ async fn begin_open_attempt(
     *current = Some(OpenAttemptRecord {
         request_id: open_request_id.clone(),
         runtime: runtime.clone(),
+        remote_cancellation: remote_cancellation.clone(),
+        remote_progress: Arc::clone(&remote_progress),
         publication_claimed: false,
         terminal: None,
     });
     Ok(OpenAttempt {
         request_id: open_request_id,
         runtime,
+        remote_cancellation,
+        remote_progress,
         policy,
     })
 }
@@ -268,7 +331,9 @@ pub async fn cancel_open_attempt(
     if attempt.terminal.is_some() || attempt.publication_claimed {
         return Ok(false);
     }
-    Ok(attempt.runtime.request_cancel())
+    let first = attempt.runtime.request_cancel();
+    attempt.remote_cancellation.cancel();
+    Ok(first)
 }
 
 async fn settle_open_result<T>(
@@ -296,6 +361,7 @@ async fn settle_open_result<T>(
                 if record.runtime.progress().cancel_requested {
                     true
                 } else {
+                    record.remote_cancellation.cancel();
                     record.terminal = Some(OpenAttemptTerminal::Failed(truncate_chars(
                         failure.clone(),
                         2_048,
@@ -337,16 +403,97 @@ pub async fn open_local_workspace_root(
     state: &Workbench,
     path: PathBuf,
 ) -> CommandResult<PickLocalWorkspaceRootResponse> {
-    let prepared =
-        tokio::task::spawn_blocking(move || workspace_root::prepare_local_workspace_root(path))
-            .await
-            .map_err(|error| format!("Workspace Root picker worker failed: {error}"))??;
-
-    let (path, display_name) = prepared;
-    let root =
-        workspace_root::register_local_workspace_root(&state.workspace_roots, path, display_name)
-            .await?;
+    let prepared = prepare_local_workspace_root(path).await?;
+    let root = open_prepared_local_workspace_root(state, &prepared).await?;
     Ok(PickLocalWorkspaceRootResponse::selected(root))
+}
+
+/// Validates and canonicalizes picker output without binding it to a Window.
+/// The returned value is native-only and exposes no path string.
+pub async fn prepare_local_workspace_root(
+    path: PathBuf,
+) -> CommandResult<PreparedLocalWorkspaceRoot> {
+    tokio::task::spawn_blocking(move || workspace_root::prepare_local_workspace_root(path))
+        .await
+        .map_err(|error| format!("Workspace Root picker worker failed: {error}"))?
+}
+
+/// Binds an already validated local path, preserving the legacy core behavior
+/// that replaces this Workbench's current Root. Native multi-Window routing
+/// uses the stricter blank-only entry point below.
+pub async fn open_prepared_local_workspace_root(
+    state: &Workbench,
+    prepared: &PreparedLocalWorkspaceRoot,
+) -> CommandResult<LocalWorkspaceRoot> {
+    workspace_root::register_local_workspace_root(&state.workspace_roots, prepared).await
+}
+
+/// Atomically binds a prepared path only when the Window has neither a Root
+/// nor any published Session. Session publication and close share the same
+/// admission gate, so a concurrent Open cannot make this decision stale.
+pub async fn bind_prepared_local_workspace_root_if_blank(
+    state: &Workbench,
+    prepared: &PreparedLocalWorkspaceRoot,
+) -> CommandResult<Option<LocalWorkspaceRoot>> {
+    let _admission = state.session_admission_gate.lock().await;
+    if !state.sessions.read().await.is_empty()
+        || workspace_root::has_open_workspace_root(&state.workspace_roots).await
+    {
+        return Ok(None);
+    }
+    workspace_root::register_local_workspace_root(&state.workspace_roots, prepared)
+        .await
+        .map(Some)
+}
+
+/// Builds one native-only object-store Root binding from an exact capability
+/// and the safe registry projection that selected it. This performs no remote
+/// request; listing remains lazy in the Explorer.
+pub fn prepare_mounted_workspace_root(
+    mounted_root: connection_registry::MountedRootProjection,
+    lease: AccessLease,
+) -> CommandResult<PreparedMountedWorkspaceRoot> {
+    let client = S3ConnectionClient::from_lease(lease, RemoteReadBudgetPolicy::default())
+        .map_err(|error| error.to_string())?;
+    workspace_root::prepare_mounted_workspace_root(mounted_root, client.mounted_scope())
+}
+
+/// Atomically binds a prepared Mounted Root only to a truly blank Window.
+/// The Session admission gate is shared with publication just like the local
+/// Root path, so an in-flight Open cannot make the blank decision stale.
+pub async fn bind_prepared_mounted_workspace_root_if_blank(
+    state: &Workbench,
+    prepared: &PreparedMountedWorkspaceRoot,
+) -> CommandResult<Option<LocalWorkspaceRoot>> {
+    let _admission = state.session_admission_gate.lock().await;
+    if !state.sessions.read().await.is_empty()
+        || workspace_root::has_open_workspace_root(&state.workspace_roots).await
+    {
+        return Ok(None);
+    }
+    workspace_root::register_mounted_workspace_root(&state.workspace_roots, prepared)
+        .await
+        .map(Some)
+}
+
+/// Performs the one bucket/prefix-scoped operation used by Mounted Root Check.
+/// The prepared capability was derived from registry state and exposes no
+/// object-store configuration to the shell.
+pub async fn check_prepared_mounted_workspace_root(
+    prepared: &PreparedMountedWorkspaceRoot,
+) -> Result<remote_access::RemoteReadSummary, remote_access::RemoteAccessError> {
+    prepared.check_bucket().await
+}
+
+/// Admits a Window-bound Check completion only while the same Mounted Root
+/// generation remains current in that caller's Workbench.
+pub async fn mounted_workspace_root_generation_matches(
+    state: &Workbench,
+    mount_id: &str,
+    generation: u64,
+) -> bool {
+    workspace_root::mounted_root_generation_matches(&state.workspace_roots, mount_id, generation)
+        .await
 }
 
 pub async fn list_workspace_entries(
@@ -392,14 +539,83 @@ pub async fn activate_workspace_entry_with_request(
     .await
 }
 
+/// Activates either a local or remote Workspace entry while preserving the
+/// structured failure contract for remote operations. Local failures remain
+/// strings on the wire for compatibility with the existing local-only shell.
+pub async fn activate_workspace_entry_with_typed_error(
+    state: &Workbench,
+    root_id: String,
+    entry_id: String,
+    mode: WorkspaceActivationMode,
+    open_request_id: Option<String>,
+) -> Result<WorkspaceEntryActivation, SessionCommandError> {
+    workspace_root::activate_workspace_entry_inner_with_typed_error(
+        state,
+        &root_id,
+        &entry_id,
+        mode,
+        open_request_id,
+    )
+    .await
+}
+
 pub async fn remove_workspace_root(state: &Workbench, root_id: String) -> CommandResult<bool> {
     Ok(workspace_root::remove_workspace_root_inner(&state.workspace_roots, &root_id).await)
+}
+
+/// Closes only the caller Window's current discovery path. Existing Sessions
+/// and their retained evidence remain owned by that same Workbench.
+pub async fn close_workspace_path(state: &Workbench) -> bool {
+    workspace_root::close_workspace_path_inner(&state.workspace_roots).await
+}
+
+/// Native Window coordination uses this fact before deciding whether a picked
+/// path may bind the caller or needs a new Window. It exposes no identity.
+pub async fn is_blank_window_workbench(state: &Workbench) -> bool {
+    let _admission = state.session_admission_gate.lock().await;
+    state.sessions.read().await.is_empty()
+        && !workspace_root::has_open_workspace_root(&state.workspace_roots).await
+}
+
+pub async fn current_workspace_root(state: &Workbench) -> Option<LocalWorkspaceRoot> {
+    workspace_root::current_workspace_root(&state.workspace_roots).await
 }
 
 #[derive(Clone)]
 pub(crate) struct ParquetSession {
     subject: ParquetSubject,
     overview: FileOverview,
+    source: ParquetSessionSource,
+}
+
+#[derive(Clone)]
+enum ParquetSessionSource {
+    Local,
+    Remote {
+        scope: S3ObjectScope,
+        relative_key: String,
+        object: BoundS3Object,
+        cancellation: RemoteReadCancellation,
+        live_read_failure: Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>,
+    },
+}
+
+#[derive(Clone)]
+struct PaimonInspectionSession {
+    format: Arc<PaimonSession>,
+    source: PaimonSessionSource,
+}
+
+#[derive(Clone)]
+enum PaimonSessionSource {
+    Local,
+    Remote {
+        table_relative_prefix: String,
+        closure: PaimonTableClosure,
+        cancellation: RemoteReadCancellation,
+        live_read_failure: Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>,
+        open_summary: Box<RemoteReadSummary>,
+    },
 }
 
 /// The seam between formats sits here, not at structure (ADR-0026). Everything
@@ -407,24 +623,55 @@ pub(crate) struct ParquetSession {
 /// envelope, containment — is shared; everything below it stays format-native.
 #[derive(Clone)]
 enum InspectionSession {
-    Parquet(ParquetSession),
-    Paimon(Arc<PaimonSession>),
+    Parquet(Box<ParquetSession>),
+    Paimon(Arc<PaimonInspectionSession>),
 }
 
 impl InspectionSession {
     fn overview(&self) -> FileOverview {
         match self {
             Self::Parquet(session) => session.overview.clone(),
-            Self::Paimon(session) => {
-                FileOverview::PaimonTable(Box::new(session.overview().clone()))
-            }
+            Self::Paimon(session) => FileOverview::PaimonTable {
+                overview: Box::new(session.format.overview().clone()),
+                source_access: match &session.source {
+                    PaimonSessionSource::Local => SourceAccess::Local,
+                    PaimonSessionSource::Remote { closure, .. } => SourceAccess::Remote {
+                        access: closure
+                            .source_access_projection(
+                                session.format.overview().source_revision.clone(),
+                            )
+                            .expect("a published remote Paimon Session retains its source object"),
+                    },
+                },
+                remote_read_summary: match &session.source {
+                    PaimonSessionSource::Local => None,
+                    PaimonSessionSource::Remote { open_summary, .. } => {
+                        Some(open_summary.as_ref().clone())
+                    }
+                },
+            },
         }
     }
 
     fn session_id(&self) -> &str {
         match self {
             Self::Parquet(session) => session.overview.session_id(),
-            Self::Paimon(session) => &session.overview().session_id,
+            Self::Paimon(session) => &session.format.overview().session_id,
+        }
+    }
+
+    fn cancel_remote_reads(&self) {
+        match self {
+            Self::Parquet(session) => {
+                if let ParquetSessionSource::Remote { cancellation, .. } = &session.source {
+                    cancellation.cancel();
+                }
+            }
+            Self::Paimon(session) => {
+                if let PaimonSessionSource::Remote { cancellation, .. } = &session.source {
+                    cancellation.cancel();
+                }
+            }
         }
     }
 
@@ -439,7 +686,7 @@ impl InspectionSession {
                 "This session is a single Parquet file, so it has no addressable file references"
                     .to_string(),
             ),
-            (Self::Paimon(session), Some(reference)) => session.parquet_subject(reference),
+            (Self::Paimon(session), Some(reference)) => session.format.parquet_subject(reference),
             (Self::Paimon(_), None) => Err(
                 "This session is a Paimon table, so Parquet structure needs the data file to read"
                     .to_string(),
@@ -476,32 +723,67 @@ impl OpenFileResponse {
 /// consumer has to decide which fields are meaningful for the target in front of
 /// it (ADR-0026).
 #[derive(Clone, Serialize)]
-#[serde(tag = "targetKind", rename_all = "camelCase")]
+#[serde(
+    tag = "targetKind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum FileOverview {
-    ParquetFile(Box<ParquetOverview>),
-    PaimonTable(Box<PaimonOverview>),
+    ParquetFile {
+        #[serde(flatten)]
+        overview: Box<ParquetOverview>,
+        source_access: SourceAccess,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        remote_read_summary: Option<RemoteReadSummary>,
+    },
+    PaimonTable {
+        #[serde(flatten)]
+        overview: Box<PaimonOverview>,
+        source_access: SourceAccess,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        remote_read_summary: Option<RemoteReadSummary>,
+    },
+}
+
+/// Safe local/remote provenance common to Session and immutable Run evidence.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SourceAccess {
+    Local,
+    Remote {
+        #[serde(flatten)]
+        access: RemoteSourceAccessProjection,
+    },
 }
 
 impl FileOverview {
     pub fn session_id(&self) -> &str {
         match self {
-            Self::ParquetFile(overview) => &overview.session_id,
-            Self::PaimonTable(overview) => &overview.session_id,
+            Self::ParquetFile { overview, .. } => &overview.session_id,
+            Self::PaimonTable { overview, .. } => &overview.session_id,
         }
     }
 
     /// The canonical path this Session opened.
     pub fn source_path(&self) -> &str {
         match self {
-            Self::ParquetFile(overview) => &overview.source_path,
-            Self::PaimonTable(overview) => &overview.source_path,
+            Self::ParquetFile { overview, .. } => &overview.source_path,
+            Self::PaimonTable { overview, .. } => &overview.source_path,
         }
     }
 
     pub fn source_revision(&self) -> &str {
         match self {
-            Self::ParquetFile(overview) => &overview.source_revision,
-            Self::PaimonTable(overview) => &overview.source_revision,
+            Self::ParquetFile { overview, .. } => &overview.source_revision,
+            Self::PaimonTable { overview, .. } => &overview.source_revision,
+        }
+    }
+
+    pub fn source_access(&self) -> &SourceAccess {
+        match self {
+            Self::ParquetFile { source_access, .. } | Self::PaimonTable { source_access, .. } => {
+                source_access
+            }
         }
     }
 }
@@ -520,6 +802,7 @@ pub enum RunTargetBinding {
     ParquetFile {
         source_name: String,
         source_revision: String,
+        source_access: SourceAccess,
     },
     #[serde(rename_all = "camelCase")]
     PaimonTable {
@@ -528,6 +811,7 @@ pub enum RunTargetBinding {
         branch: String,
         snapshot_id: i64,
         schema_id: i64,
+        source_access: SourceAccess,
     },
 }
 
@@ -545,12 +829,137 @@ pub struct QueryResult {
     total_rows: u64,
     total_batches: usize,
     batches: Vec<ArrowBatchSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    remote_read_summary: Option<RemoteReadSummary>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RunStatus {
     Completed,
+}
+
+/// Existing Parquet evidence plus optional bounded transport evidence for the
+/// exact Live Source Read that produced it. The flattened shape preserves the
+/// established shell contract; local reads omit the remote-only projection.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParquetLiveReadResult<T> {
+    #[serde(flatten)]
+    evidence: T,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    remote_read_summary: Option<RemoteReadSummary>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RemoteSessionOperation {
+    Open,
+    Preview,
+    PageDetail,
+    Query,
+    SeparateTarget,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RemoteAvailabilityEffect {
+    None,
+    FileReferenceUnavailable,
+    QueryUnavailable,
+    SessionLiveReadsUnavailable,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RemoteNextAction {
+    RetrySameRevision,
+    OpenLatestRevision,
+    ReopenFromCurrentRoot,
+    None,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RemoteOperationErrorCode {
+    InvalidScope,
+    CredentialUnavailable,
+    CredentialExpired,
+    Revoked,
+    PermissionDenied,
+    EndpointUnavailable,
+    Timeout,
+    Throttled,
+    RemoteRequestBudgetExceeded,
+    RemoteByteBudgetExceeded,
+    RemoteObjectBudgetExceeded,
+    RevisionGuardUnavailable,
+    RevisionGuardUnsupported,
+    ObjectChanged,
+    ObjectMissing,
+    ObjectVersionUnavailable,
+    SnapshotExpired,
+    QueryInputUnavailable,
+    NotInValidatedClosure,
+    RangeUnsupported,
+    ReadOnlyViolation,
+    TransportPolicyRejected,
+    ProtocolViolation,
+    Canceled,
+    FormatFailure,
+    AdmissionFailed,
+    QueryFailed,
+}
+
+/// Bounded, serializable terminal state for a remote-capable Session command.
+/// `scope` is an opaque Session or File Reference already known to the caller.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteOperationErrorEnvelope {
+    code: RemoteOperationErrorCode,
+    operation: RemoteSessionOperation,
+    scope: String,
+    availability_effect: RemoteAvailabilityEffect,
+    next_action: RemoteNextAction,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    remote_read_summary: Option<RemoteReadSummary>,
+    safe_message: &'static str,
+}
+
+/// Local errors retain the existing string contract. Remote Session failures
+/// cross the shell seam only through the bounded structured envelope.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum SessionCommandError {
+    Local(String),
+    Remote(Box<RemoteOperationErrorEnvelope>),
+}
+
+impl std::fmt::Display for SessionCommandError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Local(message) => formatter.write_str(message),
+            Self::Remote(error) => formatter.write_str(error.safe_message),
+        }
+    }
+}
+
+impl std::error::Error for SessionCommandError {}
+
+impl<T> ParquetLiveReadResult<T> {
+    fn local(evidence: T) -> Self {
+        Self {
+            evidence,
+            remote_read_summary: None,
+        }
+    }
+
+    fn remote(evidence: T, remote_read_summary: RemoteReadSummary) -> Self {
+        Self {
+            evidence,
+            remote_read_summary: Some(remote_read_summary),
+        }
+    }
 }
 
 /// Open one already-authorized local Parquet file as a new Inspection Session.
@@ -570,10 +979,139 @@ pub async fn open_parquet_file_with_request(
     let result = async {
         let (current, audit) =
             stage_parquet_session(path, session_number, &attempt.policy, &attempt.runtime).await?;
-        publish_open(state, &attempt, InspectionSession::Parquet(current), audit).await
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Parquet(Box::new(current)),
+            audit,
+        )
+        .await
     }
     .await;
 
+    settle_open_result(state, &attempt, result).await
+}
+
+/// Open one native-authorized S3 object through the existing Parquet Session
+/// seam. The caller must obtain `lease` from `ConnectionAuthority`; this
+/// function is not a shell command and accepts no credential or endpoint.
+pub async fn open_remote_parquet_file(
+    state: &Workbench,
+    lease: AccessLease,
+    relative_key: String,
+) -> CommandResult<FileOverview> {
+    let open_request_id = next_internal_open_request_id(state);
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let client = S3ConnectionClient::from_lease(lease, RemoteReadBudgetPolicy::default())
+            .map_err(|error| error.to_string())?;
+        stage_and_publish_remote_parquet(
+            state,
+            &attempt,
+            client.mounted_scope(),
+            relative_key,
+            session_number,
+        )
+        .await
+    }
+    .await;
+
+    settle_open_result(state, &attempt, result).await
+}
+
+async fn stage_and_publish_remote_parquet(
+    state: &Workbench,
+    attempt: &OpenAttempt,
+    scope: S3ObjectScope,
+    relative_key: String,
+    session_number: u64,
+) -> CommandResult<FileOverview> {
+    let (current, audit) = stage_remote_parquet_session(
+        scope,
+        relative_key,
+        session_number,
+        &attempt.policy,
+        &attempt.runtime,
+        attempt.remote_cancellation.clone(),
+        &attempt.remote_progress,
+    )
+    .await?;
+    publish_open(
+        state,
+        attempt,
+        InspectionSession::Parquet(Box::new(current)),
+        audit,
+    )
+    .await
+}
+
+#[cfg(test)]
+async fn stage_and_publish_remote_paimon(
+    state: &Workbench,
+    attempt: &OpenAttempt,
+    scope: S3ObjectScope,
+    table_relative_prefix: String,
+    session_number: u64,
+) -> CommandResult<FileOverview> {
+    let (current, audit) = stage_remote_paimon_session_with_typed_error(RemotePaimonStageRequest {
+        scope,
+        table_relative_prefix,
+        session_number,
+        policy: &attempt.policy,
+        runtime: &attempt.runtime,
+        cancellation: attempt.remote_cancellation.clone(),
+        remote_progress: &attempt.remote_progress,
+        error_scope: "pending-open".to_owned(),
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    publish_open(
+        state,
+        attempt,
+        InspectionSession::Paimon(Arc::new(current)),
+        audit,
+    )
+    .await
+}
+
+/// Test-only capability seam for exercising a prepared transport/runtime while
+/// preserving the production Open Attempt, capture, and publication path.
+#[cfg(test)]
+pub(crate) async fn open_remote_parquet_file_with_scope(
+    state: &Workbench,
+    scope: S3ObjectScope,
+    relative_key: String,
+) -> CommandResult<FileOverview> {
+    let open_request_id = next_internal_open_request_id(state);
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result =
+        stage_and_publish_remote_parquet(state, &attempt, scope, relative_key, session_number)
+            .await;
+    settle_open_result(state, &attempt, result).await
+}
+
+#[cfg(test)]
+pub(crate) async fn open_remote_paimon_table_with_scope(
+    state: &Workbench,
+    scope: S3ObjectScope,
+    table_relative_prefix: String,
+) -> CommandResult<FileOverview> {
+    let open_request_id = next_internal_open_request_id(state);
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = stage_and_publish_remote_paimon(
+        state,
+        &attempt,
+        scope,
+        table_relative_prefix,
+        session_number,
+    )
+    .await;
     settle_open_result(state, &attempt, result).await
 }
 
@@ -604,7 +1142,10 @@ pub async fn open_paimon_table_directory_with_request(
         publish_open(
             state,
             &attempt,
-            InspectionSession::Paimon(Arc::new(session)),
+            InspectionSession::Paimon(Arc::new(PaimonInspectionSession {
+                format: Arc::new(session),
+                source: PaimonSessionSource::Local,
+            })),
             audit,
         )
         .await
@@ -636,16 +1177,39 @@ pub async fn open_latest_revision_with_request(
     let result = async {
         let (opened, audit) = match source {
             InspectionSession::Parquet(session) => {
-                let path = session.subject.path().to_path_buf();
-                let (reloaded, audit) =
-                    stage_parquet_session(path, session_number, &attempt.policy, &attempt.runtime)
-                        .await?;
-                (InspectionSession::Parquet(reloaded), audit)
+                let (reloaded, audit) = match session.source {
+                    ParquetSessionSource::Local => {
+                        let path = session.subject.path().to_path_buf();
+                        stage_parquet_session(
+                            path,
+                            session_number,
+                            &attempt.policy,
+                            &attempt.runtime,
+                        )
+                        .await?
+                    }
+                    ParquetSessionSource::Remote {
+                        scope: _,
+                        relative_key: _,
+                        ..
+                    } => {
+                        return Err(
+                            "Remote Open Latest requires a fresh Session-bound Access Lease"
+                                .to_owned(),
+                        );
+                    }
+                };
+                (InspectionSession::Parquet(Box::new(reloaded)), audit)
             }
             InspectionSession::Paimon(session) => {
                 // Re-resolving the latest snapshot walks and pins again, so the new
                 // Session's evidence and its Revision label describe the same commit.
-                let table_dir = session.table_dir().to_path_buf();
+                let PaimonSessionSource::Local = session.source else {
+                    return Err(
+                        "Remote Open Latest requires a fresh Session-bound Access Lease".to_owned(),
+                    );
+                };
+                let table_dir = session.format.table_dir().to_path_buf();
                 let (opened, audit) = stage_paimon_session(
                     table_dir,
                     session_number,
@@ -653,7 +1217,13 @@ pub async fn open_latest_revision_with_request(
                     &attempt.runtime,
                 )
                 .await?;
-                (InspectionSession::Paimon(Arc::new(opened)), audit)
+                (
+                    InspectionSession::Paimon(Arc::new(PaimonInspectionSession {
+                        format: Arc::new(opened),
+                        source: PaimonSessionSource::Local,
+                    })),
+                    audit,
+                )
             }
         };
         publish_open(state, &attempt, opened, audit).await
@@ -663,13 +1233,276 @@ pub async fn open_latest_revision_with_request(
     settle_open_result(state, &attempt, result).await
 }
 
+/// Returns an opaque native-only intent when the source Session requires a
+/// fresh Connection credential Generation for Open Latest. Local Sessions do
+/// not cross the Connection Authority boundary.
+pub async fn remote_session_access_intent(
+    state: &Workbench,
+    session_id: &str,
+) -> CommandResult<Option<SessionAccessIntent>> {
+    let source = inspection_session(state, session_id).await?;
+    Ok(match source {
+        InspectionSession::Parquet(session) => match session.source {
+            ParquetSessionSource::Remote { scope, .. } => Some(scope.session_reacquire_intent()),
+            ParquetSessionSource::Local => None,
+        },
+        InspectionSession::Paimon(session) => match &session.source {
+            PaimonSessionSource::Remote { closure, .. } => {
+                Some(closure.scope().session_reacquire_intent())
+            }
+            PaimonSessionSource::Local => None,
+        },
+    })
+}
+
+/// Reopens one remote Parquet Session's exact source through a newly
+/// reacquired credential Generation. The fresh lease must still project the
+/// retained Session's Connection Revision and Mounted Root binding; mutable
+/// current Mount state is never consulted or adopted.
+pub async fn open_latest_remote_revision(
+    state: &Workbench,
+    session_id: &str,
+    fresh_lease: AccessLease,
+) -> CommandResult<FileOverview> {
+    open_latest_remote_revision_with_typed_error(state, session_id, fresh_lease, None)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+pub async fn open_latest_remote_revision_with_request(
+    state: &Workbench,
+    session_id: &str,
+    fresh_lease: AccessLease,
+    open_request_id: String,
+) -> CommandResult<FileOverview> {
+    open_latest_remote_revision_with_typed_error(
+        state,
+        session_id,
+        fresh_lease,
+        Some(open_request_id),
+    )
+    .await
+    .map_err(|error| error.to_string())
+}
+
+/// Reopens one remote Parquet source while retaining the bounded remote error
+/// envelope across credential reacquisition, guarded reads, and publication.
+pub async fn open_latest_remote_revision_with_typed_error(
+    state: &Workbench,
+    session_id: &str,
+    fresh_lease: AccessLease,
+    open_request_id: Option<String>,
+) -> Result<FileOverview, SessionCommandError> {
+    let operation = RemoteSessionOperation::Open;
+    let error_scope = session_id.to_owned();
+    let source = inspection_session(state, session_id).await.map_err(|_| {
+        remote_operation_error(
+            operation,
+            error_scope.clone(),
+            RemoteOperationErrorCode::InvalidScope,
+            None,
+        )
+    })?;
+    enum RemoteLatestSource {
+        Parquet {
+            scope: S3ObjectScope,
+            relative_key: String,
+        },
+        Paimon {
+            scope: S3ObjectScope,
+            table_relative_prefix: String,
+        },
+    }
+    let retained = match source {
+        InspectionSession::Parquet(session) => match session.source {
+            ParquetSessionSource::Remote {
+                scope,
+                relative_key,
+                ..
+            } => RemoteLatestSource::Parquet {
+                scope,
+                relative_key,
+            },
+            ParquetSessionSource::Local => {
+                return Err(remote_operation_error(
+                    operation,
+                    error_scope,
+                    RemoteOperationErrorCode::InvalidScope,
+                    None,
+                ));
+            }
+        },
+        InspectionSession::Paimon(session) => match &session.source {
+            PaimonSessionSource::Remote {
+                table_relative_prefix,
+                closure,
+                ..
+            } => RemoteLatestSource::Paimon {
+                scope: closure.scope(),
+                table_relative_prefix: table_relative_prefix.clone(),
+            },
+            PaimonSessionSource::Local => {
+                return Err(remote_operation_error(
+                    operation,
+                    error_scope,
+                    RemoteOperationErrorCode::InvalidScope,
+                    None,
+                ));
+            }
+        },
+    };
+
+    let client = S3ConnectionClient::from_lease(fresh_lease, RemoteReadBudgetPolicy::default())
+        .map_err(|error| {
+            remote_operation_error_from_access(operation, error_scope.clone(), error.code(), None)
+        })?;
+    let fresh_scope = client.mounted_scope();
+    let retained_scope = match &retained {
+        RemoteLatestSource::Parquet { scope, .. } | RemoteLatestSource::Paimon { scope, .. } => {
+            scope
+        }
+    };
+    if !retained_scope.same_binding(&fresh_scope) {
+        return Err(remote_operation_error(
+            operation,
+            error_scope,
+            RemoteOperationErrorCode::InvalidScope,
+            None,
+        ));
+    }
+
+    let policy = state.open_budget_policy().await;
+    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let attempt = begin_open_attempt(state, request_id, policy)
+        .await
+        .map_err(|_| {
+            remote_operation_error(
+                operation,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                None,
+            )
+        })?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let (opened, audit) = match retained {
+            RemoteLatestSource::Parquet { relative_key, .. } => {
+                let (opened, audit) =
+                    stage_remote_parquet_session_with_typed_error(RemoteParquetStageRequest {
+                        scope: fresh_scope,
+                        relative_key,
+                        session_number,
+                        policy: &attempt.policy,
+                        runtime: &attempt.runtime,
+                        cancellation: attempt.remote_cancellation.clone(),
+                        remote_progress: &attempt.remote_progress,
+                        error_scope: error_scope.clone(),
+                    })
+                    .await?;
+                (InspectionSession::Parquet(Box::new(opened)), audit)
+            }
+            RemoteLatestSource::Paimon {
+                table_relative_prefix,
+                ..
+            } => {
+                let (opened, audit) =
+                    stage_remote_paimon_session_with_typed_error(RemotePaimonStageRequest {
+                        scope: fresh_scope,
+                        table_relative_prefix,
+                        session_number,
+                        policy: &attempt.policy,
+                        runtime: &attempt.runtime,
+                        cancellation: attempt.remote_cancellation.clone(),
+                        remote_progress: &attempt.remote_progress,
+                        error_scope: error_scope.clone(),
+                    })
+                    .await?;
+                (InspectionSession::Paimon(Arc::new(opened)), audit)
+            }
+        };
+        publish_open(state, &attempt, opened, audit)
+            .await
+            .map_err(|_| {
+                remote_operation_error(
+                    operation,
+                    error_scope.clone(),
+                    RemoteOperationErrorCode::AdmissionFailed,
+                    None,
+                )
+            })
+    }
+    .await;
+
+    match result {
+        Ok(overview) => settle_open_result(state, &attempt, Ok(overview))
+            .await
+            .map_err(|_| {
+                remote_operation_error(
+                    operation,
+                    error_scope,
+                    RemoteOperationErrorCode::AdmissionFailed,
+                    None,
+                )
+            }),
+        Err(error) => {
+            let _ =
+                settle_open_result::<FileOverview>(state, &attempt, Err(error.to_string())).await;
+            Err(error)
+        }
+    }
+}
+
+/// Converts native Connection-Authority reacquisition failures into the same
+/// bounded Open envelope used by the guarded transport. The authority error is
+/// consumed here and no settings, Keychain, or OS detail reaches the WebView.
+pub fn remote_open_reacquisition_error(
+    session_id: String,
+    error: ConnectionAuthorityError,
+) -> SessionCommandError {
+    let code = match error {
+        ConnectionAuthorityError::CredentialResolutionUnavailable { availability } => {
+            match availability {
+                ConnectionAvailability::Expired => RemoteOperationErrorCode::CredentialExpired,
+                ConnectionAvailability::Revoked => RemoteOperationErrorCode::Revoked,
+                ConnectionAvailability::Unchecked
+                | ConnectionAvailability::Ready
+                | ConnectionAvailability::Missing
+                | ConnectionAvailability::Locked
+                | ConnectionAvailability::Unavailable
+                | ConnectionAvailability::Misconfigured => {
+                    RemoteOperationErrorCode::CredentialUnavailable
+                }
+            }
+        }
+        ConnectionAuthorityError::InvalidSessionAccessIntent
+        | ConnectionAuthorityError::UnknownConnection
+        | ConnectionAuthorityError::UnknownMountedRoot
+        | ConnectionAuthorityError::StaleConnectionRevision { .. } => {
+            RemoteOperationErrorCode::Revoked
+        }
+        ConnectionAuthorityError::NativeCredentialPresentation { .. }
+        | ConnectionAuthorityError::NativeCredentialStore { .. }
+        | ConnectionAuthorityError::NativeCredentialCompensationFailed { .. } => {
+            RemoteOperationErrorCode::CredentialUnavailable
+        }
+        ConnectionAuthorityError::StaleDocumentRevision { .. }
+        | ConnectionAuthorityError::IdentityGeneration(_)
+        | ConnectionAuthorityError::PortableSettings(_)
+        | ConnectionAuthorityError::Settings(_) => RemoteOperationErrorCode::AdmissionFailed,
+    };
+    remote_operation_error(RemoteSessionOperation::Open, session_id, code, None)
+}
+
 pub async fn close_inspection_session(state: &Workbench, session_id: &str) -> bool {
     let _admission = state.session_admission_gate.lock().await;
     let mut sessions = state.sessions.write().await;
     let mut accounts = state.session_accounts.write().await;
-    let removed = sessions.remove(session_id).is_some();
+    let removed = sessions.remove(session_id);
+    if let Some(session) = &removed {
+        session.cancel_remote_reads();
+    }
     accounts.remove(session_id);
-    removed
+    removed.is_some()
 }
 
 pub async fn get_row_groups(
@@ -723,16 +1556,93 @@ pub async fn get_parquet_page_detail(
     row_group: usize,
     column: usize,
     page: usize,
-) -> CommandResult<ParquetPageDetail> {
-    let live = live_parquet_read(state, &session_id, file_reference.as_deref()).await?;
+) -> CommandResult<ParquetLiveReadResult<ParquetPageDetail>> {
+    get_parquet_page_detail_with_typed_error(
+        state,
+        session_id,
+        file_reference,
+        row_group,
+        column,
+        page,
+    )
+    .await
+    .map_err(|error| error.to_string())
+}
+
+pub async fn get_parquet_page_detail_with_typed_error(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    row_group: usize,
+    column: usize,
+    page: usize,
+) -> Result<ParquetLiveReadResult<ParquetPageDetail>, SessionCommandError> {
+    let operation = RemoteSessionOperation::PageDetail;
+    let scope = opaque_operation_scope(&session_id, file_reference.as_deref());
+    let live = live_parquet_read_with_typed_error(
+        state,
+        &session_id,
+        file_reference.as_deref(),
+        operation,
+        &scope,
+    )
+    .await?;
+    if let Some(source) = &live.remote {
+        let reader = Arc::new(source.reader().map_err(|code| {
+            live.apply_remote_failure(code);
+            remote_operation_error_from_access(operation, scope.clone(), code, None)
+        })?);
+        let outcome = prisena_parquet::inspect_parquet_page_detail_from_random_access(
+            &live.subject,
+            reader.clone(),
+            row_group,
+            column,
+            page,
+        )
+        .await;
+        if let Some(code) = reader.last_error_code() {
+            live.apply_remote_failure(code);
+            return Err(remote_operation_error_from_access(
+                operation,
+                scope,
+                code,
+                Some(reader.failed_summary()),
+            ));
+        }
+        let detail = outcome.map_err(|_| {
+            remote_operation_error(
+                operation,
+                scope.clone(),
+                RemoteOperationErrorCode::FormatFailure,
+                Some(reader.failed_summary()),
+            )
+        })?;
+        if let Err(error) = reader.validate_current_revision().await {
+            live.apply_remote_failure(error.code());
+            return Err(remote_operation_error_from_access(
+                operation,
+                scope,
+                error.code(),
+                Some(reader.failed_summary()),
+            ));
+        }
+        return Ok(ParquetLiveReadResult::remote(
+            detail,
+            reader.successful_summary(),
+        ));
+    }
     let subject = live.subject.clone();
     let outcome = tokio::task::spawn_blocking(move || {
         prisena_parquet::inspect_parquet_page_detail(&subject, row_group, column, page)
     })
     .await
-    .map_err(|error| format!("Parquet Page detail worker failed: {error}"))?;
-    live.validate()?;
+    .map_err(|error| {
+        SessionCommandError::Local(format!("Parquet Page detail worker failed: {error}"))
+    })?;
+    live.validate().map_err(SessionCommandError::Local)?;
     outcome
+        .map(ParquetLiveReadResult::local)
+        .map_err(SessionCommandError::Local)
 }
 
 pub async fn preview_parquet_data(
@@ -742,21 +1652,91 @@ pub async fn preview_parquet_data(
     scope: ParquetPreviewScope,
     offset: usize,
     limit: usize,
-) -> CommandResult<ParquetDataPreview> {
-    let live = live_parquet_read(state, &session_id, file_reference.as_deref()).await?;
+) -> CommandResult<ParquetLiveReadResult<ParquetDataPreview>> {
+    preview_parquet_data_with_typed_error(state, session_id, file_reference, scope, offset, limit)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+pub async fn preview_parquet_data_with_typed_error(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    preview_scope: ParquetPreviewScope,
+    offset: usize,
+    limit: usize,
+) -> Result<ParquetLiveReadResult<ParquetDataPreview>, SessionCommandError> {
+    let operation = RemoteSessionOperation::Preview;
+    let scope = opaque_operation_scope(&session_id, file_reference.as_deref());
+    let live = live_parquet_read_with_typed_error(
+        state,
+        &session_id,
+        file_reference.as_deref(),
+        operation,
+        &scope,
+    )
+    .await?;
+    if let Some(source) = &live.remote {
+        let reader = Arc::new(source.reader().map_err(|code| {
+            live.apply_remote_failure(code);
+            remote_operation_error_from_access(operation, scope.clone(), code, None)
+        })?);
+        let outcome = prisena_parquet::preview_parquet_data_from_random_access(
+            &live.subject,
+            reader.clone(),
+            preview_scope,
+            offset,
+            limit,
+        )
+        .await;
+        if let Some(code) = reader.last_error_code() {
+            live.apply_remote_failure(code);
+            return Err(remote_operation_error_from_access(
+                operation,
+                scope,
+                code,
+                Some(reader.failed_summary()),
+            ));
+        }
+        let preview = outcome.map_err(|_| {
+            remote_operation_error(
+                operation,
+                scope.clone(),
+                RemoteOperationErrorCode::FormatFailure,
+                Some(reader.failed_summary()),
+            )
+        })?;
+        if let Err(error) = reader.validate_current_revision().await {
+            live.apply_remote_failure(error.code());
+            return Err(remote_operation_error_from_access(
+                operation,
+                scope,
+                error.code(),
+                Some(reader.failed_summary()),
+            ));
+        }
+        return Ok(ParquetLiveReadResult::remote(
+            preview,
+            reader.successful_summary(),
+        ));
+    }
     let subject = live.subject.clone();
     let through_reference = file_reference.is_some();
     let outcome = tokio::task::spawn_blocking(move || {
         if through_reference {
-            prisena_parquet::preview_referenced_parquet_data(&subject, scope, offset, limit)
+            prisena_parquet::preview_referenced_parquet_data(&subject, preview_scope, offset, limit)
         } else {
-            prisena_parquet::preview_parquet_data(&subject, scope, offset, limit)
+            prisena_parquet::preview_parquet_data(&subject, preview_scope, offset, limit)
         }
     })
     .await
-    .map_err(|error| format!("Parquet data preview worker failed: {error}"))?;
-    live.validate()?;
+    .map_err(|error| {
+        SessionCommandError::Local(format!("Parquet data preview worker failed: {error}"))
+    })?;
+    live.validate().map_err(SessionCommandError::Local)?;
     outcome
+        .map(ParquetLiveReadResult::local)
+        .map_err(SessionCommandError::Local)
 }
 
 /// Open one of a Paimon table's data files as its own standalone Parquet Target.
@@ -782,26 +1762,62 @@ pub async fn open_paimon_data_file_as_target_with_request(
     open_request_id: String,
 ) -> CommandResult<FileOverview> {
     let live = live_parquet_read(state, &session_id, Some(&file_reference)).await?;
-    let path = live.subject.path().to_path_buf();
     let policy = state.open_budget_policy().await;
     let attempt = begin_open_attempt(state, open_request_id, policy).await?;
     let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
     let result = async {
-        let staged =
-            stage_parquet_session(path, session_number, &attempt.policy, &attempt.runtime).await;
+        let remote_child = matches!(
+            &live.remote,
+            Some(RemoteParquetLiveSource::Paimon { .. })
+        );
+        let staged = match &live.remote {
+            Some(RemoteParquetLiveSource::Paimon {
+                closure,
+                relative_path,
+                mount_relative_key,
+                ..
+            }) => {
+                stage_remote_paimon_child_as_parquet(
+                    closure.clone(),
+                    relative_path.clone(),
+                    mount_relative_key.clone(),
+                    session_number,
+                    &attempt.policy,
+                    &attempt.runtime,
+                    attempt.remote_cancellation.clone(),
+                    &attempt.remote_progress,
+                )
+                .await
+            }
+            _ => {
+                stage_parquet_session(
+                    live.subject.path().to_path_buf(),
+                    session_number,
+                    &attempt.policy,
+                    &attempt.runtime,
+                )
+                .await
+            }
+        };
         let post_validation = live.validate();
         post_validation?;
         let (opened, audit) = staged?;
-        if !live.subject.same_revision(&opened.subject) {
+        if !remote_child && !live.subject.same_revision(&opened.subject) {
             if let Some((session, reference)) = &live.paimon {
-                session.invalidate_child_live(reference)?;
+                session.format.invalidate_child_live(reference)?;
             }
             return Err(
                 "The Paimon child changed while it was being opened as an independent target; Open published no Session"
                     .to_string(),
             );
         }
-        publish_open(state, &attempt, InspectionSession::Parquet(opened), audit).await
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Parquet(Box::new(opened)),
+            audit,
+        )
+        .await
     }
     .await;
 
@@ -847,8 +1863,61 @@ pub async fn preview_paimon_file_rows(
     file_reference: String,
     offset: usize,
     limit: usize,
-) -> CommandResult<ParquetDataPreview> {
+) -> CommandResult<ParquetLiveReadResult<ParquetDataPreview>> {
     let live = live_parquet_read(state, &session_id, Some(&file_reference)).await?;
+    if let Some(source) = &live.remote {
+        let reader = Arc::new(source.reader().map_err(|code| {
+            live.apply_remote_failure(code);
+            remote_operation_error_from_access(
+                RemoteSessionOperation::Preview,
+                file_reference.clone(),
+                code,
+                None,
+            )
+            .to_string()
+        })?);
+        let outcome = prisena_parquet::preview_referenced_parquet_data_from_random_access(
+            &live.subject,
+            reader.clone(),
+            ParquetPreviewScope::File,
+            offset,
+            limit,
+        )
+        .await;
+        if let Some(code) = reader.last_error_code() {
+            live.apply_remote_failure(code);
+            return Err(remote_operation_error_from_access(
+                RemoteSessionOperation::Preview,
+                file_reference,
+                code,
+                Some(reader.failed_summary()),
+            )
+            .to_string());
+        }
+        let preview = outcome.map_err(|_| {
+            remote_operation_error(
+                RemoteSessionOperation::Preview,
+                file_reference.clone(),
+                RemoteOperationErrorCode::FormatFailure,
+                Some(reader.failed_summary()),
+            )
+            .to_string()
+        })?;
+        if let Err(error) = reader.validate_current_revision().await {
+            live.apply_remote_failure(error.code());
+            return Err(remote_operation_error_from_access(
+                RemoteSessionOperation::Preview,
+                file_reference,
+                error.code(),
+                Some(reader.failed_summary()),
+            )
+            .to_string());
+        }
+        return Ok(ParquetLiveReadResult::remote(
+            preview,
+            reader.successful_summary(),
+        ));
+    }
     let subject = live.subject.clone();
     let outcome = tokio::task::spawn_blocking(move || {
         prisena_parquet::preview_referenced_parquet_data(
@@ -861,7 +1930,7 @@ pub async fn preview_paimon_file_rows(
     .await
     .map_err(|error| format!("Paimon file row preview worker failed: {error}"))?;
     live.validate()?;
-    outcome
+    outcome.map(ParquetLiveReadResult::local)
 }
 
 pub async fn run_query(
@@ -870,68 +1939,236 @@ pub async fn run_query(
     sql: String,
     preview_rows: usize,
 ) -> CommandResult<QueryResult> {
+    run_query_with_typed_error(state, session_id, sql, preview_rows)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+pub async fn run_query_with_typed_error(
+    state: &Workbench,
+    session_id: &str,
+    sql: String,
+    preview_rows: usize,
+) -> Result<QueryResult, SessionCommandError> {
     let sql = sql.trim().to_string();
     if sql.is_empty() {
-        return Err("SQL is empty".to_string());
+        return Err(SessionCommandError::Local("SQL is empty".to_string()));
     }
 
     // The first prototype intentionally allows one complete run at a time.
-    let _run_guard = state.run_gate.lock().await;
-    let session = inspection_session(state, session_id).await?;
+    let _run_guard = state.process_runtime.run_gate.lock().await;
+    let session = inspection_session(state, session_id)
+        .await
+        .map_err(SessionCommandError::Local)?;
+    let operation_kind = RemoteSessionOperation::Query;
+    let operation_scope = session_id.to_owned();
     let run_number = state.run_sequence.fetch_add(1, Ordering::Relaxed) + 1;
     let run_id = make_scoped_id("run", run_number);
     let started = Instant::now();
 
     let context = SessionContext::new();
+    let mut remote_query_guard = None;
+    let mut remote_paimon_query_guard = None;
     // Taken where the target is registered, so the Run records the Revision it
     // actually read rather than whatever the Session says later.
     let target_binding = match session.overview() {
-        FileOverview::ParquetFile(overview) => RunTargetBinding::ParquetFile {
+        FileOverview::ParquetFile {
+            overview,
+            source_access,
+            ..
+        } => RunTargetBinding::ParquetFile {
             source_name: overview.source_name.clone(),
             source_revision: overview.source_revision.clone(),
+            source_access,
         },
-        FileOverview::PaimonTable(overview) => RunTargetBinding::PaimonTable {
+        FileOverview::PaimonTable {
+            overview,
+            source_access,
+            ..
+        } => RunTargetBinding::PaimonTable {
             source_name: overview.source_name.clone(),
             source_revision: overview.source_revision.clone(),
             branch: overview.branch.clone(),
             // A table with no bound snapshot is never queryable, so this holds
             // by the time a Run can exist.
-            snapshot_id: overview
-                .snapshot_id
-                .ok_or_else(|| "This table has no bound snapshot to run against".to_string())?,
+            snapshot_id: overview.snapshot_id.ok_or_else(|| {
+                SessionCommandError::Local(
+                    "This table has no bound snapshot to run against".to_string(),
+                )
+            })?,
             schema_id: overview.schema_id,
+            source_access,
         },
     };
     match &session {
-        InspectionSession::Parquet(parquet) => {
-            ensure_unchanged(&parquet.subject)?;
-            let path = parquet
-                .subject
-                .path()
-                .to_str()
-                .ok_or_else(|| "The selected file path is not valid UTF-8".to_string())?;
-            context
-                .register_parquet(TABLE_NAME, path, ParquetReadOptions::default())
-                .await
-                .map_err(|error| {
-                    format!("Could not register selected Parquet file as `{TABLE_NAME}`: {error}")
+        InspectionSession::Parquet(parquet) => match &parquet.source {
+            ParquetSessionSource::Local => {
+                ensure_unchanged(&parquet.subject).map_err(SessionCommandError::Local)?;
+                let path = parquet.subject.path().to_str().ok_or_else(|| {
+                    SessionCommandError::Local(
+                        "The selected file path is not valid UTF-8".to_string(),
+                    )
                 })?;
-        }
+                context
+                    .register_parquet(TABLE_NAME, path, ParquetReadOptions::default())
+                    .await
+                    .map_err(|error| {
+                        SessionCommandError::Local(format!(
+                            "Could not register selected Parquet file as `{TABLE_NAME}`: {error}"
+                        ))
+                    })?;
+            }
+            ParquetSessionSource::Remote {
+                object,
+                cancellation,
+                live_read_failure,
+                ..
+            } => {
+                if parquet.subject.ensure_live_reads_available().is_err() {
+                    let code = live_read_failure
+                        .lock()
+                        .expect("remote Live Read failure lock poisoned")
+                        .unwrap_or(RemoteAccessErrorCode::RevisionGuardUnavailable);
+                    return Err(remote_operation_error_from_access(
+                        operation_kind,
+                        operation_scope.clone(),
+                        code,
+                        None,
+                    ));
+                }
+                let operation = object
+                    .begin_read_with_cancellation(RemoteReadPurpose::Query, cancellation.clone());
+                let provider = remote_parquet_query::table_provider(
+                    parquet.subject.clone(),
+                    object.clone(),
+                    operation.clone(),
+                )
+                .map_err(|_| {
+                    remote_operation_error(
+                        operation_kind,
+                        operation_scope.clone(),
+                        RemoteOperationErrorCode::QueryFailed,
+                        Some(operation.failed_summary()),
+                    )
+                })?;
+                context.register_table(TABLE_NAME, provider).map_err(|_| {
+                    remote_operation_error(
+                        operation_kind,
+                        operation_scope.clone(),
+                        RemoteOperationErrorCode::QueryFailed,
+                        Some(operation.failed_summary()),
+                    )
+                })?;
+                remote_query_guard =
+                    Some((operation, object.clone(), Arc::clone(live_read_failure)));
+            }
+        },
         InspectionSession::Paimon(paimon) => {
-            paimon.ensure_snapshot_present()?;
-            paimon.ensure_live_sources_unchanged()?;
-            // Registration accepts only a table this Session already pinned. An
-            // unpinned provider re-resolves the latest snapshot on every scan,
-            // which would make the Revision label a lie (ADR-0027).
-            let pinned = paimon.queryable()?;
+            let pinned = match &paimon.source {
+                PaimonSessionSource::Local => {
+                    paimon
+                        .format
+                        .ensure_snapshot_present()
+                        .map_err(SessionCommandError::Local)?;
+                    paimon
+                        .format
+                        .ensure_live_sources_unchanged()
+                        .map_err(SessionCommandError::Local)?;
+                    paimon
+                        .format
+                        .queryable()
+                        .map_err(SessionCommandError::Local)?
+                        .clone()
+                }
+                PaimonSessionSource::Remote {
+                    closure,
+                    cancellation,
+                    live_read_failure,
+                    ..
+                } => {
+                    if let Some(code) = *live_read_failure
+                        .lock()
+                        .expect("remote Paimon Query failure lock poisoned")
+                    {
+                        return Err(remote_operation_error_from_access(
+                            operation_kind,
+                            operation_scope.clone(),
+                            code,
+                            None,
+                        ));
+                    }
+                    let (operator, operation) = closure
+                        .operator_with_operation(
+                            RemoteReadPurpose::Query,
+                            Some(cancellation.clone()),
+                        )
+                        .map_err(|error| {
+                            remote_operation_error_from_access(
+                                operation_kind,
+                                operation_scope.clone(),
+                                error.code(),
+                                None,
+                            )
+                        })?;
+                    closure
+                        .validate_all_with_operation(&operation)
+                        .await
+                        .map_err(|error| {
+                            apply_remote_paimon_live_read_failure(
+                                &paimon.format,
+                                live_read_failure,
+                                error.code(),
+                            );
+                            remote_operation_error_from_access(
+                                operation_kind,
+                                operation_scope.clone(),
+                                error.code(),
+                                Some(operation.failed_summary()),
+                            )
+                        })?;
+                    let table = paimon
+                        .format
+                        .remote_queryable_with_operator(operator)
+                        .await
+                        .map_err(|_| {
+                            if let Some(code) = operation.last_error_code() {
+                                apply_remote_paimon_live_read_failure(
+                                    &paimon.format,
+                                    live_read_failure,
+                                    code,
+                                );
+                                remote_operation_error_from_access(
+                                    operation_kind,
+                                    operation_scope.clone(),
+                                    code,
+                                    Some(operation.failed_summary()),
+                                )
+                            } else {
+                                remote_operation_error(
+                                    operation_kind,
+                                    operation_scope.clone(),
+                                    RemoteOperationErrorCode::QueryFailed,
+                                    Some(operation.failed_summary()),
+                                )
+                            }
+                        })?;
+                    remote_paimon_query_guard =
+                        Some((closure.clone(), operation, Arc::clone(live_read_failure)));
+                    table
+                }
+            };
             let provider = paimon_datafusion::PaimonTableProvider::try_new(pinned.clone())
                 .map_err(|error| {
-                    format!("Could not register this Paimon table as `{TABLE_NAME}`: {error}")
+                    SessionCommandError::Local(format!(
+                        "Could not register this Paimon table as `{TABLE_NAME}`: {error}"
+                    ))
                 })?;
             context
                 .register_table(TABLE_NAME, Arc::new(provider))
                 .map_err(|error| {
-                    format!("Could not register this Paimon table as `{TABLE_NAME}`: {error}")
+                    SessionCommandError::Local(format!(
+                        "Could not register this Paimon table as `{TABLE_NAME}`: {error}"
+                    ))
                 })?;
         }
     }
@@ -946,21 +2183,144 @@ pub async fn run_query(
     let dataframe = context
         .sql_with_options(&sql, sql_options)
         .await
-        .map_err(|error| format!("SQL planning failed: {error}"))?;
+        .map_err(|error| {
+            if let Some((operation, _, _)) = &remote_query_guard {
+                remote_operation_error(
+                    operation_kind,
+                    operation_scope.clone(),
+                    RemoteOperationErrorCode::QueryFailed,
+                    Some(operation.failed_summary()),
+                )
+            } else if let Some((_, operation, _)) = &remote_paimon_query_guard {
+                remote_operation_error(
+                    operation_kind,
+                    operation_scope.clone(),
+                    RemoteOperationErrorCode::QueryFailed,
+                    Some(operation.failed_summary()),
+                )
+            } else {
+                SessionCommandError::Local(format!("SQL planning failed: {error}"))
+            }
+        })?;
 
     let output =
-        prisena_query::execute_datafusion_run(&context, dataframe, &run_id, preview_rows).await?;
+        match prisena_query::execute_datafusion_run(&context, dataframe, &run_id, preview_rows)
+            .await
+        {
+            Ok(output) => output,
+            Err(error) => {
+                if let (InspectionSession::Parquet(parquet), Some((operation, _, failure))) =
+                    (&session, &remote_query_guard)
+                {
+                    if let Some(code) = operation.last_error_code() {
+                        apply_remote_live_read_failure(&parquet.subject, failure, code);
+                        return Err(remote_operation_error_from_access(
+                            operation_kind,
+                            operation_scope.clone(),
+                            code,
+                            Some(operation.failed_summary()),
+                        ));
+                    }
+                    return Err(remote_operation_error(
+                        operation_kind,
+                        operation_scope.clone(),
+                        RemoteOperationErrorCode::QueryFailed,
+                        Some(operation.failed_summary()),
+                    ));
+                }
+                if let (InspectionSession::Paimon(paimon), Some((_, operation, failure))) =
+                    (&session, &remote_paimon_query_guard)
+                {
+                    if let Some(code) = operation.last_error_code() {
+                        apply_remote_paimon_live_read_failure(&paimon.format, failure, code);
+                        return Err(remote_operation_error_from_access(
+                            operation_kind,
+                            operation_scope.clone(),
+                            code,
+                            Some(operation.failed_summary()),
+                        ));
+                    }
+                    return Err(remote_operation_error(
+                        operation_kind,
+                        operation_scope.clone(),
+                        RemoteOperationErrorCode::QueryFailed,
+                        Some(operation.failed_summary()),
+                    ));
+                }
+                return Err(SessionCommandError::Local(error));
+            }
+        };
 
     // Discard a completed Run if a path changed while the engine was reading
     // it. FileStamp is still a path observation, not descriptor-bound identity.
     match &session {
-        InspectionSession::Parquet(parquet) => ensure_unchanged(&parquet.subject)?,
-        InspectionSession::Paimon(paimon) => {
-            paimon.ensure_snapshot_present()?;
-            paimon.ensure_live_sources_unchanged()?;
-        }
+        InspectionSession::Parquet(parquet) => match &parquet.source {
+            ParquetSessionSource::Local => {
+                ensure_unchanged(&parquet.subject).map_err(SessionCommandError::Local)?
+            }
+            ParquetSessionSource::Remote { .. } => {
+                let (operation, object, failure) =
+                    remote_query_guard.as_ref().ok_or_else(|| {
+                        remote_operation_error(
+                            operation_kind,
+                            operation_scope.clone(),
+                            RemoteOperationErrorCode::AdmissionFailed,
+                            None,
+                        )
+                    })?;
+                if let Err(error) = operation.validate_current_revision(object).await {
+                    apply_remote_live_read_failure(&parquet.subject, failure, error.code());
+                    return Err(remote_operation_error_from_access(
+                        operation_kind,
+                        operation_scope.clone(),
+                        error.code(),
+                        Some(operation.failed_summary()),
+                    ));
+                }
+            }
+        },
+        InspectionSession::Paimon(paimon) => match &paimon.source {
+            PaimonSessionSource::Local => {
+                paimon
+                    .format
+                    .ensure_snapshot_present()
+                    .map_err(SessionCommandError::Local)?;
+                paimon
+                    .format
+                    .ensure_live_sources_unchanged()
+                    .map_err(SessionCommandError::Local)?;
+            }
+            PaimonSessionSource::Remote { .. } => {
+                let (closure, operation, failure) =
+                    remote_paimon_query_guard.as_ref().ok_or_else(|| {
+                        remote_operation_error(
+                            operation_kind,
+                            operation_scope.clone(),
+                            RemoteOperationErrorCode::AdmissionFailed,
+                            None,
+                        )
+                    })?;
+                if let Err(error) = closure.validate_all_with_operation(operation).await {
+                    apply_remote_paimon_live_read_failure(&paimon.format, failure, error.code());
+                    return Err(remote_operation_error_from_access(
+                        operation_kind,
+                        operation_scope.clone(),
+                        error.code(),
+                        Some(operation.failed_summary()),
+                    ));
+                }
+            }
+        },
     }
 
+    let remote_read_summary = remote_query_guard
+        .as_ref()
+        .map(|(operation, _, _)| operation.successful_summary())
+        .or_else(|| {
+            remote_paimon_query_guard
+                .as_ref()
+                .map(|(_, operation, _)| operation.successful_summary())
+        });
     Ok(QueryResult {
         run_id,
         status: RunStatus::Completed,
@@ -973,6 +2333,7 @@ pub async fn run_query(
         total_rows: output.total_rows,
         total_batches: output.total_batches,
         batches: output.batches,
+        remote_read_summary,
     })
 }
 
@@ -1094,7 +2455,7 @@ async fn inspection_session(
 
 async fn paimon_session(state: &Workbench, session_id: &str) -> CommandResult<Arc<PaimonSession>> {
     match inspection_session(state, session_id).await? {
-        InspectionSession::Paimon(session) => Ok(session),
+        InspectionSession::Paimon(session) => Ok(Arc::clone(&session.format)),
         InspectionSession::Parquet(_) => Err(format!(
             "Inspection session `{session_id}` is not a Paimon table"
         )),
@@ -1113,15 +2474,287 @@ async fn parquet_subject(
 
 struct LiveParquetRead {
     subject: ParquetSubject,
-    paimon: Option<(Arc<PaimonSession>, String)>,
+    paimon: Option<(Arc<PaimonInspectionSession>, String)>,
+    remote: Option<RemoteParquetLiveSource>,
+    remote_failure: Option<Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>>,
+}
+
+enum RemoteParquetLiveSource {
+    Standalone {
+        object: BoundS3Object,
+        cancellation: RemoteReadCancellation,
+    },
+    Paimon {
+        closure: PaimonTableClosure,
+        relative_path: String,
+        mount_relative_key: String,
+        cancellation: RemoteReadCancellation,
+    },
+}
+
+impl RemoteParquetLiveSource {
+    fn reader(&self) -> Result<BoundS3ParquetReader, RemoteAccessErrorCode> {
+        match self {
+            Self::Standalone {
+                object,
+                cancellation,
+            } => Ok(object.parquet_reader_with_cancellation(
+                RemoteReadPurpose::LiveRead,
+                cancellation.clone(),
+            )),
+            Self::Paimon {
+                closure,
+                relative_path,
+                cancellation,
+                ..
+            } => closure
+                .parquet_reader_with_cancellation(
+                    relative_path,
+                    RemoteReadPurpose::LiveRead,
+                    Some(cancellation.clone()),
+                )
+                .map_err(|error| error.code()),
+        }
+    }
 }
 
 impl LiveParquetRead {
     fn validate(&self) -> CommandResult<()> {
+        if self.remote.is_some() {
+            return self.subject.ensure_live_reads_available();
+        }
         match &self.paimon {
-            Some((session, reference)) => session.ensure_child_live(reference),
+            Some((session, reference)) => session.format.ensure_child_live(reference),
             None => ensure_unchanged(&self.subject),
         }
+    }
+
+    fn apply_remote_failure(&self, code: RemoteAccessErrorCode) {
+        let Some(failure) = &self.remote_failure else {
+            return;
+        };
+        apply_remote_live_read_failure(&self.subject, failure, code);
+        if let Some((paimon, _)) = &self.paimon {
+            apply_remote_paimon_live_read_failure(&paimon.format, failure, code);
+        }
+    }
+}
+
+fn remote_failure_disables_live_reads(code: RemoteAccessErrorCode) -> bool {
+    matches!(
+        code,
+        RemoteAccessErrorCode::Revoked
+            | RemoteAccessErrorCode::ObjectChanged
+            | RemoteAccessErrorCode::ObjectNotFound
+            | RemoteAccessErrorCode::RevisionGuardUnavailable
+    )
+}
+
+fn opaque_operation_scope(session_id: &str, file_reference: Option<&str>) -> String {
+    file_reference.unwrap_or(session_id).to_owned()
+}
+
+fn remote_operation_error_from_access(
+    operation: RemoteSessionOperation,
+    scope: String,
+    code: RemoteAccessErrorCode,
+    remote_read_summary: Option<RemoteReadSummary>,
+) -> SessionCommandError {
+    let code = match code {
+        RemoteAccessErrorCode::InvalidPolicy => RemoteOperationErrorCode::AdmissionFailed,
+        RemoteAccessErrorCode::InvalidObjectKey | RemoteAccessErrorCode::InvalidRange => {
+            RemoteOperationErrorCode::InvalidScope
+        }
+        RemoteAccessErrorCode::RangeTooLarge
+        | RemoteAccessErrorCode::SourceByteLimit
+        | RemoteAccessErrorCode::WireByteLimit => {
+            RemoteOperationErrorCode::RemoteByteBudgetExceeded
+        }
+        RemoteAccessErrorCode::OperationExpired => RemoteOperationErrorCode::Timeout,
+        RemoteAccessErrorCode::Canceled => RemoteOperationErrorCode::Canceled,
+        RemoteAccessErrorCode::LogicalRequestLimit
+        | RemoteAccessErrorCode::AttemptLimit
+        | RemoteAccessErrorCode::ConcurrencyLimit => {
+            RemoteOperationErrorCode::RemoteRequestBudgetExceeded
+        }
+        RemoteAccessErrorCode::UniqueObjectLimit => {
+            RemoteOperationErrorCode::RemoteObjectBudgetExceeded
+        }
+        RemoteAccessErrorCode::CredentialExpired => RemoteOperationErrorCode::CredentialExpired,
+        RemoteAccessErrorCode::Revoked => RemoteOperationErrorCode::Revoked,
+        RemoteAccessErrorCode::RevisionGuardUnavailable => {
+            RemoteOperationErrorCode::RevisionGuardUnavailable
+        }
+        RemoteAccessErrorCode::RevisionGuardUnsupported => {
+            RemoteOperationErrorCode::RevisionGuardUnsupported
+        }
+        RemoteAccessErrorCode::ObjectChanged => RemoteOperationErrorCode::ObjectChanged,
+        RemoteAccessErrorCode::ObjectNotFound => RemoteOperationErrorCode::ObjectMissing,
+        RemoteAccessErrorCode::ObjectVersionUnavailable => {
+            RemoteOperationErrorCode::ObjectVersionUnavailable
+        }
+        RemoteAccessErrorCode::PermissionDenied => RemoteOperationErrorCode::PermissionDenied,
+        RemoteAccessErrorCode::AuthenticationFailed => {
+            RemoteOperationErrorCode::CredentialUnavailable
+        }
+        RemoteAccessErrorCode::RangeUnsupported => RemoteOperationErrorCode::RangeUnsupported,
+        RemoteAccessErrorCode::RedirectRejected => {
+            RemoteOperationErrorCode::TransportPolicyRejected
+        }
+        RemoteAccessErrorCode::EndpointUnavailable => RemoteOperationErrorCode::EndpointUnavailable,
+        RemoteAccessErrorCode::ProtocolViolation => RemoteOperationErrorCode::ProtocolViolation,
+    };
+    remote_operation_error(operation, scope, code, remote_read_summary)
+}
+
+fn remote_operation_error(
+    operation: RemoteSessionOperation,
+    scope: String,
+    code: RemoteOperationErrorCode,
+    remote_read_summary: Option<RemoteReadSummary>,
+) -> SessionCommandError {
+    let availability_effect = match code {
+        RemoteOperationErrorCode::Revoked
+        | RemoteOperationErrorCode::RevisionGuardUnavailable
+        | RemoteOperationErrorCode::RevisionGuardUnsupported
+        | RemoteOperationErrorCode::ObjectChanged
+        | RemoteOperationErrorCode::ObjectMissing
+        | RemoteOperationErrorCode::ObjectVersionUnavailable => {
+            RemoteAvailabilityEffect::SessionLiveReadsUnavailable
+        }
+        RemoteOperationErrorCode::QueryInputUnavailable
+        | RemoteOperationErrorCode::SnapshotExpired => RemoteAvailabilityEffect::QueryUnavailable,
+        _ => RemoteAvailabilityEffect::None,
+    };
+    let next_action = match code {
+        RemoteOperationErrorCode::Revoked => RemoteNextAction::ReopenFromCurrentRoot,
+        RemoteOperationErrorCode::RevisionGuardUnavailable
+        | RemoteOperationErrorCode::ObjectChanged
+        | RemoteOperationErrorCode::ObjectMissing
+        | RemoteOperationErrorCode::ObjectVersionUnavailable
+        | RemoteOperationErrorCode::SnapshotExpired => RemoteNextAction::OpenLatestRevision,
+        RemoteOperationErrorCode::CredentialUnavailable
+        | RemoteOperationErrorCode::CredentialExpired
+        | RemoteOperationErrorCode::PermissionDenied
+        | RemoteOperationErrorCode::EndpointUnavailable
+        | RemoteOperationErrorCode::Timeout
+        | RemoteOperationErrorCode::Throttled
+        | RemoteOperationErrorCode::RemoteRequestBudgetExceeded
+        | RemoteOperationErrorCode::RemoteByteBudgetExceeded
+        | RemoteOperationErrorCode::RemoteObjectBudgetExceeded
+        | RemoteOperationErrorCode::QueryInputUnavailable
+        | RemoteOperationErrorCode::QueryFailed => RemoteNextAction::RetrySameRevision,
+        _ => RemoteNextAction::None,
+    };
+    let safe_message = match code {
+        RemoteOperationErrorCode::CredentialUnavailable => {
+            "The Session credential is unavailable. Retry this Revision after restoring its credential source."
+        }
+        RemoteOperationErrorCode::CredentialExpired => {
+            "The Session credential expired before this operation could complete."
+        }
+        RemoteOperationErrorCode::Revoked => {
+            "This Session's Connection Revision was revoked. Retained evidence remains available; reopen from the current Root for new access."
+        }
+        RemoteOperationErrorCode::PermissionDenied => {
+            "The remote service denied this operation for the Session's existing Revision."
+        }
+        RemoteOperationErrorCode::EndpointUnavailable => {
+            "The remote endpoint is unavailable. Retained evidence remains available."
+        }
+        RemoteOperationErrorCode::Timeout => {
+            "The bounded remote operation reached its deadline before completion."
+        }
+        RemoteOperationErrorCode::Throttled => {
+            "The remote service remained throttled after the bounded retry policy."
+        }
+        RemoteOperationErrorCode::RemoteRequestBudgetExceeded
+        | RemoteOperationErrorCode::RemoteByteBudgetExceeded
+        | RemoteOperationErrorCode::RemoteObjectBudgetExceeded => {
+            "The remote operation exceeded its frozen work budget and published no new evidence."
+        }
+        RemoteOperationErrorCode::RevisionGuardUnavailable
+        | RemoteOperationErrorCode::RevisionGuardUnsupported => {
+            "The remote object can no longer be read with the Session's required Revision guard."
+        }
+        RemoteOperationErrorCode::ObjectChanged
+        | RemoteOperationErrorCode::ObjectMissing
+        | RemoteOperationErrorCode::ObjectVersionUnavailable => {
+            "The Session's bound object Revision is no longer available. Retained evidence remains available."
+        }
+        RemoteOperationErrorCode::SnapshotExpired
+        | RemoteOperationErrorCode::QueryInputUnavailable => {
+            "The Session's bound query input is no longer available. Retained structure remains available."
+        }
+        RemoteOperationErrorCode::RangeUnsupported => {
+            "The remote service did not honor the required bounded range read."
+        }
+        RemoteOperationErrorCode::TransportPolicyRejected => {
+            "The remote response violated the Connection's transport policy."
+        }
+        RemoteOperationErrorCode::ProtocolViolation => {
+            "The remote response did not satisfy the guarded read protocol."
+        }
+        RemoteOperationErrorCode::ReadOnlyViolation => {
+            "The requested operation is outside Prisena's read-only remote boundary."
+        }
+        RemoteOperationErrorCode::Canceled => {
+            "The remote operation was canceled and published no new evidence."
+        }
+        RemoteOperationErrorCode::FormatFailure => {
+            "The guarded bytes did not produce valid evidence for this format operation."
+        }
+        RemoteOperationErrorCode::AdmissionFailed => {
+            "The remote operation failed native admission and published no new evidence."
+        }
+        RemoteOperationErrorCode::QueryFailed => {
+            "The remote query failed and published no successful Run."
+        }
+        RemoteOperationErrorCode::InvalidScope
+        | RemoteOperationErrorCode::NotInValidatedClosure => {
+            "The requested subject is not authorized by this Session."
+        }
+    };
+    SessionCommandError::Remote(Box::new(RemoteOperationErrorEnvelope {
+        code,
+        operation,
+        scope,
+        availability_effect,
+        next_action,
+        remote_read_summary,
+        safe_message,
+    }))
+}
+
+fn apply_remote_live_read_failure(
+    subject: &ParquetSubject,
+    retained_failure: &Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>,
+    code: RemoteAccessErrorCode,
+) {
+    if remote_failure_disables_live_reads(code) {
+        let mut retained = retained_failure
+            .lock()
+            .expect("remote Live Read failure lock poisoned");
+        if retained.is_none() {
+            *retained = Some(code);
+        }
+        subject.invalidate_live_reads();
+    }
+}
+
+fn apply_remote_paimon_live_read_failure(
+    session: &PaimonSession,
+    retained_failure: &Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>,
+    code: RemoteAccessErrorCode,
+) {
+    if remote_failure_disables_live_reads(code) {
+        let mut retained = retained_failure
+            .lock()
+            .expect("remote Paimon Live Read failure lock poisoned");
+        if retained.is_none() {
+            *retained = Some(code);
+        }
+        session.invalidate_remote_live_reads();
     }
 }
 
@@ -1130,16 +2763,125 @@ async fn live_parquet_read(
     session_id: &str,
     file_reference: Option<&str>,
 ) -> CommandResult<LiveParquetRead> {
-    let session = inspection_session(state, session_id).await?;
-    let subject = session.parquet_subject(file_reference)?;
+    live_parquet_read_with_typed_error(
+        state,
+        session_id,
+        file_reference,
+        RemoteSessionOperation::Preview,
+        &opaque_operation_scope(session_id, file_reference),
+    )
+    .await
+    .map_err(|error| error.to_string())
+}
+
+async fn live_parquet_read_with_typed_error(
+    state: &Workbench,
+    session_id: &str,
+    file_reference: Option<&str>,
+    operation: RemoteSessionOperation,
+    scope: &str,
+) -> Result<LiveParquetRead, SessionCommandError> {
+    let session = inspection_session(state, session_id)
+        .await
+        .map_err(SessionCommandError::Local)?;
+    let is_remote = matches!(
+        &session,
+        InspectionSession::Parquet(session)
+            if matches!(&session.source, ParquetSessionSource::Remote { .. })
+    ) || matches!(
+        &session,
+        InspectionSession::Paimon(session)
+            if matches!(&session.source, PaimonSessionSource::Remote { .. })
+    );
+    let subject = session.parquet_subject(file_reference).map_err(|message| {
+        if is_remote {
+            remote_operation_error(
+                operation,
+                scope.to_owned(),
+                RemoteOperationErrorCode::InvalidScope,
+                None,
+            )
+        } else {
+            SessionCommandError::Local(message)
+        }
+    })?;
     let paimon = match (&session, file_reference) {
         (InspectionSession::Paimon(session), Some(reference)) => {
             Some((Arc::clone(session), reference.to_string()))
         }
         _ => None,
     };
-    let live = LiveParquetRead { subject, paimon };
-    live.validate()?;
+    let (remote, remote_failure) = match (&session, file_reference) {
+        (InspectionSession::Parquet(session), None) => match &session.source {
+            ParquetSessionSource::Remote {
+                object,
+                cancellation,
+                live_read_failure,
+                ..
+            } => (
+                Some(RemoteParquetLiveSource::Standalone {
+                    object: object.clone(),
+                    cancellation: cancellation.clone(),
+                }),
+                Some(Arc::clone(live_read_failure)),
+            ),
+            ParquetSessionSource::Local => (None, None),
+        },
+        (InspectionSession::Paimon(session), Some(reference)) => match &session.source {
+            PaimonSessionSource::Remote {
+                table_relative_prefix,
+                closure,
+                cancellation,
+                live_read_failure,
+                ..
+            } => {
+                let relative_path = session.format.remote_file_path(reference).map_err(|_| {
+                    remote_operation_error(
+                        operation,
+                        scope.to_owned(),
+                        RemoteOperationErrorCode::NotInValidatedClosure,
+                        None,
+                    )
+                })?;
+                (
+                    Some(RemoteParquetLiveSource::Paimon {
+                        closure: closure.clone(),
+                        mount_relative_key: if table_relative_prefix.is_empty() {
+                            relative_path.clone()
+                        } else {
+                            format!("{table_relative_prefix}/{relative_path}")
+                        },
+                        relative_path,
+                        cancellation: cancellation.clone(),
+                    }),
+                    Some(Arc::clone(live_read_failure)),
+                )
+            }
+            PaimonSessionSource::Local => (None, None),
+        },
+        _ => (None, None),
+    };
+    let live = LiveParquetRead {
+        subject,
+        paimon,
+        remote,
+        remote_failure,
+    };
+    if let Err(message) = live.validate() {
+        if let Some(retained_failure) = &live.remote_failure {
+            let code = retained_failure
+                .lock()
+                .expect("remote Live Read failure lock poisoned")
+                .unwrap_or(RemoteAccessErrorCode::RevisionGuardUnavailable);
+            return Err(remote_operation_error_from_access(
+                operation,
+                scope.to_owned(),
+                code,
+                None,
+            ));
+        }
+        return Err(SessionCommandError::Local(message));
+    }
     Ok(live)
 }
 
@@ -1151,7 +2893,12 @@ fn load_parquet(
     let (subject, overview) = inspect_parquet_file_with_policy(&path, session_number, policy)?;
     Ok(ParquetSession {
         subject,
-        overview: FileOverview::ParquetFile(Box::new(overview)),
+        overview: FileOverview::ParquetFile {
+            overview: Box::new(overview),
+            source_access: SourceAccess::Local,
+            remote_read_summary: None,
+        },
+        source: ParquetSessionSource::Local,
     })
 }
 
@@ -1210,6 +2957,331 @@ async fn stage_parquet_session(
     Ok((current, audit))
 }
 
+async fn stage_remote_parquet_session(
+    scope: S3ObjectScope,
+    relative_key: String,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+    cancellation: RemoteReadCancellation,
+    remote_progress: &Arc<std::sync::Mutex<Option<RemoteReadProgressHandle>>>,
+) -> CommandResult<(ParquetSession, RetainedAudit)> {
+    stage_remote_parquet_session_with_typed_error(RemoteParquetStageRequest {
+        scope,
+        relative_key,
+        session_number,
+        policy,
+        runtime,
+        cancellation,
+        remote_progress,
+        error_scope: "pending-open".to_owned(),
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+struct RemoteParquetStageRequest<'a> {
+    scope: S3ObjectScope,
+    relative_key: String,
+    session_number: u64,
+    policy: &'a OpenBudgetPolicy,
+    runtime: &'a CaptureRuntime,
+    cancellation: RemoteReadCancellation,
+    remote_progress: &'a Arc<std::sync::Mutex<Option<RemoteReadProgressHandle>>>,
+    error_scope: String,
+}
+
+async fn stage_remote_parquet_session_with_typed_error(
+    request: RemoteParquetStageRequest<'_>,
+) -> Result<(ParquetSession, RetainedAudit), SessionCommandError> {
+    let RemoteParquetStageRequest {
+        scope,
+        relative_key,
+        session_number,
+        policy,
+        runtime,
+        cancellation,
+        remote_progress,
+        error_scope,
+    } = request;
+    let operation_kind = RemoteSessionOperation::Open;
+    policy.validate().map_err(|_| {
+        remote_operation_error(
+            operation_kind,
+            error_scope.clone(),
+            RemoteOperationErrorCode::AdmissionFailed,
+            None,
+        )
+    })?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::BindingRevision,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                None,
+            )
+        })?;
+    let subject_permit = runtime.open_subject().await.map_err(|_| {
+        remote_operation_error(
+            operation_kind,
+            error_scope.clone(),
+            RemoteOperationErrorCode::AdmissionFailed,
+            None,
+        )
+    })?;
+    let operation = scope.begin_open_read(cancellation.clone(), runtime.clone());
+    *remote_progress
+        .lock()
+        .expect("Open remote progress lock poisoned") = Some(operation.progress_handle());
+    let object = operation.observe(&relative_key).await.map_err(|error| {
+        remote_operation_error_from_access(
+            operation_kind,
+            error_scope.clone(),
+            error.code(),
+            Some(operation.failed_summary()),
+        )
+    })?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingMetadata,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(operation.failed_summary()),
+            )
+        })?;
+    let (subject, overview) = operation
+        .inspect_parquet(&object, session_number, &policy.parquet)
+        .await
+        .map_err(|error| match error.code() {
+            RemoteParquetOverviewErrorCode::Remote(code) => remote_operation_error_from_access(
+                operation_kind,
+                error_scope.clone(),
+                code,
+                Some(operation.failed_summary()),
+            ),
+            RemoteParquetOverviewErrorCode::InvalidObjectBinding => remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::InvalidScope,
+                Some(operation.failed_summary()),
+            ),
+            RemoteParquetOverviewErrorCode::InvalidOperationPurpose => remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(operation.failed_summary()),
+            ),
+            RemoteParquetOverviewErrorCode::InvalidParquet => remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::FormatFailure,
+                Some(operation.failed_summary()),
+            ),
+        })?;
+    drop(subject_permit);
+
+    runtime
+        .charge_metadata_source_read(subject.metadata_source_read_bytes())
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(operation.failed_summary()),
+            )
+        })?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::FinalValidation,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(operation.failed_summary()),
+            )
+        })?;
+
+    let source_access = SourceAccess::Remote {
+        access: scope
+            .source_access_projection(&object, overview.source_revision.clone())
+            .map_err(|error| {
+                remote_operation_error_from_access(
+                    operation_kind,
+                    error_scope.clone(),
+                    error.code(),
+                    Some(operation.failed_summary()),
+                )
+            })?,
+    };
+    let remote_read_summary = operation.successful_summary();
+    let retained = subject.retained_bytes();
+    let audit = RetainedAudit {
+        retained_bytes: retained,
+        witnessed_subjects: 1,
+        provider_paths: 1,
+        opaque_handles: 1,
+    };
+    let reservation = runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(retained)
+                .witnessed_subjects(1)
+                .provider_paths(1)
+                .opaque_handles(1),
+        )
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(operation.failed_summary()),
+            )
+        })?;
+    reservation.commit().map_err(|_| {
+        remote_operation_error(
+            operation_kind,
+            error_scope,
+            RemoteOperationErrorCode::AdmissionFailed,
+            Some(operation.failed_summary()),
+        )
+    })?;
+    Ok((
+        ParquetSession {
+            subject,
+            overview: FileOverview::ParquetFile {
+                overview: Box::new(overview),
+                source_access,
+                remote_read_summary: Some(remote_read_summary),
+            },
+            source: ParquetSessionSource::Remote {
+                scope,
+                relative_key,
+                object,
+                cancellation,
+                live_read_failure: Arc::new(std::sync::Mutex::new(None)),
+            },
+        },
+        audit,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn stage_remote_paimon_child_as_parquet(
+    closure: PaimonTableClosure,
+    table_relative_path: String,
+    mount_relative_key: String,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+    cancellation: RemoteReadCancellation,
+    remote_progress: &Arc<std::sync::Mutex<Option<RemoteReadProgressHandle>>>,
+) -> CommandResult<(ParquetSession, RetainedAudit)> {
+    policy.validate()?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::BindingRevision,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let subject_permit = runtime
+        .open_subject()
+        .await
+        .map_err(|error| error.to_string())?;
+    let object = closure
+        .bound_object(&table_relative_path)
+        .map_err(|error| error.to_string())?;
+    let scope = closure.scope();
+    let operation = scope.begin_open_read(cancellation.clone(), runtime.clone());
+    *remote_progress
+        .lock()
+        .expect("Paimon child Open progress lock poisoned") = Some(operation.progress_handle());
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingMetadata,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let (subject, overview) = operation
+        .inspect_parquet(&object, session_number, &policy.parquet)
+        .await
+        .map_err(|error| {
+            format!(
+                "Could not capture the remote Paimon child: {:?}",
+                error.code()
+            )
+        })?;
+    drop(subject_permit);
+    runtime
+        .charge_metadata_source_read(subject.metadata_source_read_bytes())
+        .map_err(|error| error.to_string())?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::FinalValidation,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|error| error.to_string())?;
+    let source_access = SourceAccess::Remote {
+        access: scope
+            .source_access_projection(&object, overview.source_revision.clone())
+            .map_err(|error| error.to_string())?,
+    };
+    let remote_read_summary = operation.successful_summary();
+    let retained = subject.retained_bytes();
+    let audit = RetainedAudit {
+        retained_bytes: retained,
+        witnessed_subjects: 1,
+        provider_paths: 1,
+        opaque_handles: 1,
+    };
+    let reservation = runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(retained)
+                .witnessed_subjects(1)
+                .provider_paths(1)
+                .opaque_handles(1),
+        )
+        .map_err(|error| error.to_string())?;
+    reservation.commit().map_err(|error| error.to_string())?;
+    Ok((
+        ParquetSession {
+            subject,
+            overview: FileOverview::ParquetFile {
+                overview: Box::new(overview),
+                source_access,
+                remote_read_summary: Some(remote_read_summary),
+            },
+            source: ParquetSessionSource::Remote {
+                scope,
+                relative_key: mount_relative_key,
+                object,
+                cancellation,
+                live_read_failure: Arc::new(std::sync::Mutex::new(None)),
+            },
+        },
+        audit,
+    ))
+}
+
 async fn stage_paimon_session(
     table_dir: PathBuf,
     session_number: u64,
@@ -1265,6 +3337,218 @@ async fn stage_paimon_session(
         .map_err(|error| error.to_string())?;
     reservation.commit().map_err(|error| error.to_string())?;
     Ok((session, audit))
+}
+
+struct RemotePaimonStageRequest<'a> {
+    scope: S3ObjectScope,
+    table_relative_prefix: String,
+    session_number: u64,
+    policy: &'a OpenBudgetPolicy,
+    runtime: &'a CaptureRuntime,
+    cancellation: RemoteReadCancellation,
+    remote_progress: &'a Arc<std::sync::Mutex<Option<RemoteReadProgressHandle>>>,
+    error_scope: String,
+}
+
+async fn stage_remote_paimon_session_with_typed_error(
+    request: RemotePaimonStageRequest<'_>,
+) -> Result<(PaimonInspectionSession, RetainedAudit), SessionCommandError> {
+    let RemotePaimonStageRequest {
+        scope,
+        table_relative_prefix,
+        session_number,
+        policy,
+        runtime,
+        cancellation,
+        remote_progress,
+        error_scope,
+    } = request;
+    let operation_kind = RemoteSessionOperation::Open;
+    policy.validate().map_err(|_| {
+        remote_operation_error(
+            operation_kind,
+            error_scope.clone(),
+            RemoteOperationErrorCode::AdmissionFailed,
+            None,
+        )
+    })?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::BindingRevision,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                None,
+            )
+        })?;
+    let subject_permit = runtime.open_subject().await.map_err(|_| {
+        remote_operation_error(
+            operation_kind,
+            error_scope.clone(),
+            RemoteOperationErrorCode::AdmissionFailed,
+            None,
+        )
+    })?;
+    let capture = scope
+        .begin_paimon_table_capture(
+            &table_relative_prefix,
+            cancellation.clone(),
+            runtime.clone(),
+        )
+        .map_err(|error| {
+            remote_operation_error_from_access(
+                operation_kind,
+                error_scope.clone(),
+                error.code(),
+                None,
+            )
+        })?;
+    *remote_progress
+        .lock()
+        .expect("Open remote Paimon progress lock poisoned") = Some(capture.progress_handle());
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingMetadata,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(capture.failed_summary()),
+            )
+        })?;
+    let session = open_remote_paimon_table_with_policy(
+        capture.operator(),
+        capture.source_name().to_owned(),
+        capture.source_path().to_owned(),
+        session_number,
+        policy,
+    )
+    .await
+    .map_err(|_| {
+        if let Some(code) = capture.last_error_code() {
+            remote_operation_error_from_access(
+                operation_kind,
+                error_scope.clone(),
+                code,
+                Some(capture.failed_summary()),
+            )
+        } else {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::FormatFailure,
+                Some(capture.failed_summary()),
+            )
+        }
+    })?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingChildren,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(capture.failed_summary()),
+            )
+        })?;
+    let closure = capture.clone().freeze().await.map_err(|error| {
+        remote_operation_error_from_access(
+            operation_kind,
+            error_scope.clone(),
+            error.code(),
+            Some(capture.failed_summary()),
+        )
+    })?;
+    let open_summary = capture.successful_summary();
+    drop(subject_permit);
+    runtime
+        .charge_metadata_source_read(session.metadata_source_read_bytes())
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(open_summary.clone()),
+            )
+        })?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::FinalValidation,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(open_summary.clone()),
+            )
+        })?;
+    let opaque_handles = closure.object_count().map_err(|error| {
+        remote_operation_error_from_access(
+            operation_kind,
+            error_scope.clone(),
+            error.code(),
+            Some(open_summary.clone()),
+        )
+    })?;
+    let audit = RetainedAudit {
+        retained_bytes: session.retained_bytes(),
+        witnessed_subjects: session.witnessed_subjects(),
+        provider_paths: session.provider_paths(),
+        opaque_handles,
+    };
+    let reservation = runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(audit.retained_bytes)
+                .witnessed_subjects(audit.witnessed_subjects)
+                .provider_paths(audit.provider_paths)
+                .opaque_handles(audit.opaque_handles),
+        )
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(open_summary.clone()),
+            )
+        })?;
+    reservation.commit().map_err(|_| {
+        remote_operation_error(
+            operation_kind,
+            error_scope,
+            RemoteOperationErrorCode::AdmissionFailed,
+            Some(open_summary.clone()),
+        )
+    })?;
+    Ok((
+        PaimonInspectionSession {
+            format: Arc::new(session),
+            source: PaimonSessionSource::Remote {
+                table_relative_prefix,
+                closure,
+                cancellation,
+                live_read_failure: Arc::new(std::sync::Mutex::new(None)),
+                open_summary: Box::new(open_summary),
+            },
+        },
+        audit,
+    ))
 }
 
 fn capture_limits(policy: &OpenBudgetPolicy) -> CaptureLimits {
@@ -1706,9 +3990,11 @@ mod tests {
     /// The serialized payload is the contract the frontend consumes, so the
     /// evidence assertions run through it rather than through private fields.
     fn overview_json(session: &PaimonSession) -> Value {
-        serde_json::to_value(FileOverview::PaimonTable(Box::new(
-            session.overview().clone(),
-        )))
+        serde_json::to_value(FileOverview::PaimonTable {
+            overview: Box::new(session.overview().clone()),
+            source_access: SourceAccess::Local,
+            remote_read_summary: None,
+        })
         .expect("Paimon overview should serialize")
     }
 

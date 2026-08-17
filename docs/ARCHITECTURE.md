@@ -67,14 +67,37 @@
   successful Open publishes a complete admitted Structure Snapshot, Parquet
   and Paimon structure paging performs zero later source I/O, one foreground
   Open Attempt owns progress/cancellation/drain, and a versioned policy admits
-  the Session plus Retained Account atomically. The current gate passes 478
-  frontend tests across 49 files with 2,828 `expect()` calls, 95 locked Rust
-  workspace tests (including five Tauri IPC tests), the production build,
+  the Session plus Retained Account atomically. The current gate passes the
+  complete frontend and locked Rust workspace suites, the production build,
   rustfmt, and workspace all-target Clippy with warnings denied. Their ADR
   status sections retain the larger representation, cancellation, parallelism,
   settings, and diagnostic acceptance work; native WKWebView
   source-mutation/Open-lifecycle acceptance also remains pending.
-- **Last updated:** 2026-08-14
+- **Implemented next, not release-accepted:** ADR-0053 through ADR-0056 and
+  [`S3_REMOTE_READING.md`](S3_REMOTE_READING.md) define application-wide
+  Connection/settings authority, per-native-Window Workbenches, one concrete
+  guarded S3 module, local/remote format adapters, and unchanged Session/query
+  composition. The Tauri-composed settings/authority foundation owns bounded
+  owner-only descriptor-relative fixed-child access, lifetime locking, explicit
+  startup classification, and strict typed V1 Connection, Mount, and tombstone
+  parsing/retention with field, identity, reference, and collection-limit
+  validation. One cleanup-reconciliation mutation now exercises optimistic
+  concurrency and atomic current-mirror commit. Explicit recovery keeps the
+  backup's revision and quarantines an unreadable primary. Typed
+  Connection/Mount/cleanup mutations use that same boundary. Connection
+  Authority also implements the exact anonymous,
+  environment-only, and named shared-static-profile Source boundary, fresh
+  zeroizing Generations per Check/lease, revision-bound non-serializable
+  leases, and process-local revocation/late-completion admission. The owner-
+  Window AppKit handoff, device-local Keychain operations, safe Connection and
+  discovery commands, caller-derived Window directory, guarded transport, and
+  complete remote Parquet Session path, and the contained remote Paimon
+  append-only vertical slice are composed. Remote Paimon uses a caller-owned
+  Operator, frozen positive/negative object closure, retained Manifest and
+  Parquet-child structure, and fresh-budget Query. Native UX/signing
+  acceptance, broader provider/adversarial Paimon coverage, and delivered-artifact
+  acceptance remain open.
+- **Last updated:** 2026-08-17
 
 This document defines the current runtime architecture and labels deferred
 interfaces separately. The
@@ -85,6 +108,66 @@ compilation and startup previously passed, and
 real native file selection plus the pre-ADR-0018 GUI workflow received manual
 acceptance on 2026-08-04. The current Tab lifecycle remains a distinct native
 manual acceptance boundary.
+
+## Accepted Connection and remote architecture — implementation in progress
+
+The final target ownership is specified in
+[`S3_REMOTE_READING.md`](S3_REMOTE_READING.md) and recorded by ADR-0053 through
+ADR-0056. It adds no universal storage or plugin interface:
+
+```text
+AppRuntime
+├── application_settings + ConnectionAuthority       application-wide
+├── remote_access                                    one guarded S3 client path
+├── WindowDirectory
+│   └── WindowWorkbench                              zero/one Root per Window
+│       └── existing Inspection Session interface
+│           ├── local | remote Parquet random read
+│           └── local | contained remote Paimon storage
+└── process query gate
+```
+
+Connections and Mounted Root Specifications are application-wide. Runtime
+Roots, Tabs, Sessions, Activity/draft/task/discovery state, and focus are
+Window-owned. The invoking native Window establishes IPC ownership; the WebView
+does not submit an authoritative Window ID. Selecting Connections replaces only
+the Primary Sidebar Activity and creates no Editor Tab.
+
+The Tauri-composed `connection_registry` owner mints native identities, exposes
+safe sorted projections, admits document/Connection revisions, and performs
+non-secret Connection/Mount mutations over `application_settings`. Its native
+AppKit/Keychain adapter stages, reads, updates, and cleans exact device-local
+static bindings without sending credentials through the WebView. Anonymous,
+environment-only, exact named shared-static-profile, and Keychain-static
+resolution run only their declared provider components. Non-serializable
+Access Leases bind the exact Connection Revision and credential generation to
+a registry-derived target; process-local gates reject revoked requests and
+late completions. The caller-derived Window directory now owns an isolated
+Workbench per native Window and enforces zero/one path ownership.
+
+`prisena-core::remote_access` now implements the sole S3 signer, transport,
+revision guard, retry scheduler, request ledger, concurrency admission,
+transfer-buffer boundary, and bounded process-local range cache.
+`prisena-parquet` owns the asynchronous random-read interface used to capture a
+complete remote structure arena and perform guarded live reads. Core publishes
+that ordinary Session shape through a Mounted Root and registers a private
+guarded reader factory for DataFusion without exposing raw `AmazonS3`.
+Successful operations retain safe source/read summaries; remote-capable shell
+failures use one bounded typed envelope. Open Latest reacquires a fresh
+credential Generation through the source Session's exact retained Connection
+Revision and Mount binding. Connections Activity, Bucket Discovery/manual
+Mount, Root listing/activation, Preview/Page Detail/Query, and Silo integration
+are composed. The Paimon storage seam and remaining acceptance gates remain
+pending. `prisena-query` remains
+storage-agnostic, and
+`src-tauri` remains a safe command/native-platform adapter. Secrets stay in the
+AppKit/Security.framework boundary and opaque native leases.
+
+Remote Open consumes ADR-0050 through ADR-0052: it must capture and atomically
+publish the complete retained Structure Snapshot, while Preview, Page Detail,
+query, and separate-target Open remain guarded Live Source Reads. The current
+local implementation remains authoritative until every deterministic, Silo,
+native macOS, and shipping-exclusion gate passes.
 
 ## Workbench presentation contract — implemented and natively accepted
 
@@ -629,7 +712,7 @@ Parquet footer loader. `prisena-core` is the composition: the `Workbench`
 Session kernel, Workspace discovery, and `FileOverview` as the union across
 formats. It selectively re-exports shell-facing evidence types, so a shell can
 depend on the kernel alone. No crate in this set depends on Tauri. `src-tauri` is one
-consumer of that kernel — it owns the twenty-one registered commands, the native
+consumer of that kernel — it owns the thirty-two registered commands, the native
 pickers that obtain the user's authorization for a path, and the application
 lifecycle, and holds no inspection behaviour of its own. Choosing a path is the
 shell's job because only the shell can obtain that authorization; validating it
@@ -646,14 +729,14 @@ to the implementation.
 
 | Module | Interface | Implementation responsibility |
 | --- | --- | --- |
-| Workspace state | Workspace bindings/actions in `src/types.ts`, `workspaceActions.ts`, and reducer modules under `src/workbench/` | Own the one open Root's generation, bounded lazy entry pages, stale discovery completions, File/Run Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, global query serialization state, and categorized errors |
+| Workspace state | Workspace bindings/actions in `src/types.ts`, `workspaceActions.ts`, and reducer modules under `src/workbench/` | Own one native Window's zero/one Root generation, bounded lazy entry pages, stale discovery completions, File/Run Tab and Session projections, recursive Split Tree, Pane-local Tab order/activation, query-request state, and categorized errors |
 | Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, and `projectWorkbenchLayout(state, viewport, availableViewIds)` under `src/workbenchLayout/` | Own ADR-0045's six fixed Tool Views, including contextual Physical entries. Own placement/order, region/View visibility and collapse/active state, generic availability filtering/effective-active projection, requested/effective dimensions, responsive suppression, explicit empty-region projection, Panel position/alignment with remembered cross-axis size, and ADR-0046's transient maximize/occlusion and restore state; own no active-Tab policy, Workspace, Editor subroute, Session, Run, evidence, or native state |
 | Workbench Tab state | Discriminated `InspectionTabBinding` plus reducer Tab state under `src/workbench/` | Bind a File Tab to one Session and mutable File-or-Query Route plus one replaceable route-local Preview slot, or bind a Run Tab to one immutable `QueryResult` snapshot and mutable Run Route. A Page remains its ordinary Route through Introspect; Stored payload is its one direct typed child |
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest successful Run, async request guards, and native lifetime until its final File/Run Tab closes; own no durable presentation Route |
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |
 | Native Workspace Root registry | Four discovery commands backed by `crates/prisena-core/src/workspace_root.rs` | Own the one authorized local-directory Root, opaque references, generation-scoped lazy listings, and bounded discovery caches; activating a table candidate also opens and pins it as a Paimon Session (ADR-0021's amendment), so this module is a second entry point into Session creation, not only discovery |
 | Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze one versioned policy, bound reservations/source readers/blocking work, expose constant-size progress, make cancellation wait for drain, and seal an independently remeasured Retained Account without learning format routes |
-| Native Session registry | The `Workbench` kernel in `crates/prisena-core/src/lib.rs` | Own the one non-queued foreground Open Attempt, process admission, atomic cancellation/publication claim, Session registry/account insertion, lookup, target-kind dispatch, and final close |
+| Native Session registry | The Window-owned `Workbench` plus concrete `ProcessWorkbenchRuntime` in `crates/prisena-core/src/lib.rs` | Own one non-queued foreground Open Attempt per Window, Window-local atomic cancellation/publication, Session/account insertion, lookup, target-kind dispatch, and final close; share only the process-wide query Run gate |
 | Native Parquet inspection | The `prisena-parquet` module interface, reached after `prisena-core` resolves a Session and optional File Reference | Capture one immutable footer/Schema/Row Group/Column Chunk/physical-Page arena at Open, project every structure page without source I/O, and keep Preview/Page Detail/query as separately validated live source reads |
 | Native Paimon table inspection | The `prisena-paimon` module interface, reached after `prisena-core` resolves a Paimon Session or opens an authorized table directory | Select one exact Snapshot then its exact referenced Schema, retain the closed Manifest graph and complete native entries, resolve the active ADD set, capture each unique active Parquet child at Open, and mint identity-scoped File References. Structure projection performs no later source read; Query remains live and validated. `activate_workspace_entry` runs this same open on a discovered table directory |
 | Native Execution Run | `execute_datafusion_run` behind `run_query` | Own logical and physical planning, the exact executed plan instance, complete drain, result capture, native Plan Artifacts, and derived Plan Projections |
@@ -812,15 +895,16 @@ bind successful execution snapshots, and depth remains in-Tab Route state. The
 implemented local slice keeps those modules deliberately narrow:
 
 - the native folder picker is the only interface that introduces a Root path;
-- `workspace_root.rs` retains canonical authorized directory paths and returns
-  opaque process-local Root, Entry, and single-use Cursor references;
+- `workspace_root.rs` retains one canonical authorized directory path per
+  Window Workbench and returns opaque Window-owned, process-local Root, Entry,
+  and single-use Cursor references;
 - directory scans run on blocking workers, reject symlink Roots and skip
   symlink or special entries, retain directories, regular `.parquet` or `.pq`
   candidates, and directories a Paimon-table probe classifies as table
   candidates (ADR-0021's amendment), and return bounded lazy pages;
 - listing the Root without a Cursor starts a new generation, atomically
   invalidating its prior listings, Entry references, and Cursors;
-- the reducer owns the one open Root's generation, cached collection bindings,
+- each Window's reducer owns its zero/one open Root's generation, cached collection bindings,
   request IDs, and stale-completion rejection, while Explorer expansion remains
   component-local presentation state;
 - ordinary candidate activation resolves the candidate's current canonical path
@@ -843,9 +927,11 @@ Their collapsed/open/query/highlight state is presentation state; the reducer
 remains the sole authority for Tabs, Routes, Run snapshots, Pane membership,
 and final-reference Session cleanup.
 
-This slice adds no arbitrary-path command, filesystem watcher, Workspace
-persistence, directory-backed dataset, or production remote, object-store,
-lakehouse, database, or second-format Root adapter. Discovery does not define
+This slice adds no arbitrary-path/object-key command, filesystem watcher,
+Workspace persistence, directory-backed dataset, production-accepted remote
+Paimon, lakehouse, database, or second-format Root adapter. The implemented
+S3-compatible Parquet Root remains behind the remote acceptance gates.
+Discovery does not define
 dataset membership, partition discovery, schema reconciliation, or multi-file
 query registration. Browser Mock Roots remain visual-development data and are
 not native filesystem evidence.
@@ -878,14 +964,15 @@ The root Cargo workspace selects the published crates.io DataFusion `54.1.0`
 release with Cargo's compatible `54.x` requirement. Kernel crates inherit that
 single policy where they use engine-native types or providers.
 The committed application `Cargo.lock` is at the repository workspace root and
-currently resolves exactly DataFusion `54.1.0` and Arrow/Parquet `58.4.0`, all
-from the crates.io registry. Builds and tests require no sibling DataFusion
-source checkout. ADR-0039 supersedes ADR-0003 only for the manifest and
+currently resolves exactly DataFusion `54.1.0` and Arrow/Parquet `58.4.0` from
+crates.io. Builds and tests require no sibling DataFusion source checkout.
+Paimon is the explicit exception below. ADR-0039 supersedes ADR-0003 only for the manifest and
 lockfile locations; its published-release policy remains current.
 
 [ADR-0022](decisions/0022-adopt-the-paimon-crates-under-a-bounded-dependency-policy.md)
-adopts `paimon` and `paimon-datafusion` at `0.3` with their default features
-kept. `paimon-datafusion` requires DataFusion `^54`, so DataFusion stays at
+pins `paimon` and `paimon-datafusion` together to immutable community revision
+`403a2b2e9bfc4ea66cd7e633619f1460efd18bc8` (version `0.4.0`) with their default
+features kept. `paimon-datafusion` requires DataFusion `^54`, so DataFusion stays at
 the pinned `54.1.0` and this adoption needed no engine upgrade. The minimum
 supported Rust version rises from 1.88 to 1.91. Trimming to a narrower
 feature set is unattainable: `paimon-datafusion` restores the default
@@ -928,19 +1015,21 @@ and is being replaced rather than extended as a second state model.
 
 ### Current File/Run Tab Session Workspace
 
-The Rust `Workbench` uses:
+Each native Window's Rust `Workbench` uses:
 
 - an in-memory map from opaque process-local Session ID to `InspectionSession`,
   a target-kind-discriminated enum whose two variants hold a `ParquetSession`
   or an `Arc<PaimonSession>`;
-- a matching Retained Account map plus a process admission gate, so a Session
+- a matching Retained Account map plus a Window-local admission gate, so a Session
   and its independently remeasured account publish or disappear together;
 - one non-queued foreground Open Attempt with constant-size progress,
   cancellation/drain state, and a frozen versioned Open Budget;
 - a bounded `WorkspaceRootRegistry` containing canonical authorized local
   directories, generation-scoped entry/listing caches, and opaque cursors;
-- one `Mutex<()>` that serializes query execution across Sessions;
-- atomic Session and Run sequences used to create process-local identifiers.
+- one cloned `ProcessWorkbenchRuntime` handle whose `Mutex<()>` serializes
+  query execution across Sessions in every Window;
+- atomic Session and Run sequences used to create Window-owned process-local
+  identifiers.
 
 A `ParquetSession` contains one canonical path, its opening file stamp, the full
 parsed `ParquetMetaData`, precomputed overview, normalized Row Groups and Column
@@ -1113,8 +1202,10 @@ stage, two distinct Artifact IDs, shared Map/Raw mode, independent
 artifact-local selections, and the adjustable split position. It stores no
 duplicate Plan evidence and is discarded when the view closes.
 
-All Root, discovery, Session, layout, and Run state disappears when the process
-exits.
+Closing a native Window releases only that Window's Root, discovery, Session,
+layout, and Run state. All such runtime state disappears when the process
+exits; application-wide Connection/Mount settings have a separate durable
+owner.
 
 ## Workspace discovery and activation sequence
 
@@ -1122,6 +1213,7 @@ exits.
 sequenceDiagram
   actor U as User
   participant W as WebView
+  participant O as Bound owner WebView
   participant N as Rust backend
   participant F as Filesystem
 
@@ -1130,23 +1222,33 @@ sequenceDiagram
   N->>U: Native folder dialog
   U-->>N: Selected directory or cancel
   N->>F: reject symlink + canonicalize regular directory
-  N->>N: retain path behind opaque rootId
-  N-->>W: LocalWorkspaceRoot display data + rootId
-  W->>N: list_workspace_entries(rootId, no parent/cursor, 100)
+  alt path already owned
+    N->>N: focus existing owner Window
+    N-->>W: focusedExisting
+  else caller Window is blank
+    N->>N: bind path behind opaque rootId
+    N-->>W: boundCaller + LocalWorkspaceRoot
+  else caller Window is occupied
+    N->>N: create Window and bind path
+    N-->>W: openedWindow + native Window identity
+  end
+  O->>N: get_window_workspace_root()
+  N-->>O: LocalWorkspaceRoot display data + rootId
+  O->>N: list_workspace_entries(rootId, no parent/cursor, 100)
   N->>N: start a new Root generation
   N->>F: bounded blocking directory scan
-  N-->>W: opaque Entry page + generation + optional cursor
-  U->>W: Activate Parquet candidate
-  W->>N: activate_workspace_entry(rootId, entryId, focusOrOpen)
+  N-->>O: opaque Entry page + generation + optional cursor
+  U->>O: Activate Parquet candidate
+  O->>N: activate_workspace_entry(rootId, entryId, focusOrOpen)
   N->>F: revalidate Root, regular file, canonical path, and stamp
   alt exact path + stamp already has an open Session
-    N-->>W: existing Session IDs + Source Revision
-    W->>W: focus stable matching File Tab
+    N-->>O: existing Session IDs + Source Revision
+    O->>O: focus stable matching File Tab
   else no matching open Session
     N->>F: read footer
     N->>N: create Inspection Session
-    N-->>W: opened FileOverview
-    W->>W: add File Tab to captured target Pane
+    N-->>O: opened FileOverview
+    O->>O: add File Tab to captured target Pane
   end
 ```
 
@@ -1311,10 +1413,16 @@ successful Latest Run.
 
 ## Native command interface
 
-All successful response structs serialize field names as camelCase. Commands
-return a string error on failure. The registered surface contains twenty-one
-commands: the prior eighteen plus bounded Open-attempt progress, Open-attempt
-cancellation, and Paimon Retained Value projection. `open_latest_revision` and
+All successful response structs serialize field names as camelCase. Existing
+local failures remain strings; remote-capable Session, Bucket Discovery, and
+Mounted Root Check failures use bounded typed envelopes. The registered surface
+contains thirty-two commands, including safe Connection registry/authority,
+Bucket Discovery/Root Check, and native-Window lifecycle/Root commands. Each
+Workspace, Session, structure, preview, and query command resolves the invoking
+WebviewWindow's Workbench;
+the renderer cannot select another Window by sending a Window ID. Only the
+query Run gate is shared process-wide.
+`open_latest_revision` and
 `run_query` dispatch on the existing Session's target kind rather than
 assuming Parquet; `close_inspection_session` needs no dispatch, since closing
 is the same map removal regardless of kind and releasing a Paimon Session's
@@ -1326,10 +1434,13 @@ minted by a Paimon Session's validated walk, and any other value is rejected.
 
 | Command | Input | Output | Ordering and failure behavior |
 | --- | --- | --- | --- |
-| `pick_local_workspace_root` | None | `{ canceled, root? }`, where Root contains `kind`, opaque `rootId`, `displayName`, and `displayPath` | Opens the native folder picker; validates and canonicalizes a regular non-symlink directory; reselecting the same canonical directory returns its existing Root; any other directory replaces it, and the superseded Root's references stop resolving |
+| `pick_local_workspace_root` | None | Tagged `canceled`, `boundCaller { root }`, `focusedExisting { windowId }`, or `openedWindow { windowId, root }`; Root contains `kind`, opaque `rootId`, `displayName`, and `displayPath` | Opens the native folder picker and validates/canonicalizes a regular non-symlink directory. It focuses the existing owner of the same canonical path, binds a truly blank caller, or creates a new native Window for an occupied caller; it never appends a second path to one Window |
+| `open_mounted_root` | Committed opaque `mountId` plus `focusOrOpen | newWindow` disposition | Tagged `boundCaller`, `focusedExisting`, or `openedWindow` with a safe Root projection | Resolves endpoint, bucket, prefix, region, and credential only from native registry state; binds no second path to a Window and accepts no renderer object key or target Window |
+| `get_window_workspace_root` | None | The invoking Window's Root or `null` | Hydrates a newly created WebView from native Window-owned discovery state; no payload can select another Window |
 | `list_workspace_entries` | `rootId`, optional opaque `parentEntryId`, optional opaque `cursor`, optional `limit` | `{ rootId, parentEntryId?, generation, items, nextCursor?, truncated }` | A root-level request without Cursor starts a new generation; a directory is scanned lazily once per generation; Cursors are single-use and generation/parent scoped; limit defaults to 100 and clamps to 500 |
 | `activate_workspace_entry` | `rootId`, opaque `entryId`, `mode: focusOrOpen | fresh`, correlation-only `openRequestId` | `{ kind: existing, sessionIds, sourceRevision }` or `{ kind: opened, overview }` | Revalidates the authorized Root and entry; an actual Open enters the one foreground Open gate and publishes only after complete capture/final validation/admission. `focusOrOpen` may return an exact existing Session without starting an attempt |
 | `remove_workspace_root` | `rootId` | `boolean` | Removes only the Root and its discovery caches; does not close Sessions created from its entries |
+| `close_workspace_path` | None | `boolean` | Preferred one-path lifecycle command; releases only the invoking Window's Root/discovery state and preserves its existing Sessions, Tabs, and evidence |
 | `pick_parquet` | correlation-only `openRequestId` | `{ canceled, overview }` | Picker dismissal creates no attempt; selection captures and admits a complete Parquet Structure Snapshot as a new Session |
 | `pick_paimon_table` | correlation-only `openRequestId` | `{ canceled, overview }` | Picker dismissal creates no attempt; selection captures and admits the exact Snapshot/Schema/Manifest/active-child closure as a new Session |
 | `open_latest_revision` | `sessionId`, correlation-only `openRequestId` | `FileOverview` | Dispatches on target kind and performs a fresh complete Open; it leaves the source Session unchanged |
@@ -1347,6 +1458,14 @@ minted by a Paimon Session's validated walk, and any other value is rejected.
 | `preview_paimon_file_rows` | `sessionId`, required opaque `fileReference`, `offset`, `limit` | Tagged `rows` or `unavailable` evidence, `rows` labelled `physicalFileRows` | Requires an existing unchanged Session and a `fileReference` minted by this Session's validated walk; reuses the Parquet inline-preview implementation and its limits, only relabelling the semantics |
 | `open_paimon_data_file_as_target` | `sessionId`, required opaque `fileReference`, correlation-only `openRequestId` | `FileOverview` | Resolves an Open-minted active-file identity, then performs a fresh standalone Parquet Open with independent admission |
 | `run_query` | `sessionId`, `sql`, `previewRows` | `QueryResult` including `PlanEvidence` | Requires an existing unchanged Session; rejects empty or non-read-only SQL; dispatches on target kind to register either the Session's Parquet path or its already-pinned Paimon table as `data`; serializes execution; clamps retained rows and Plan evidence collections |
+| `new_workbench_window` | None | `{ windowId }` | Creates one empty native Window with a fresh Window-local Workbench and no Root, Session, or Tab state |
+| `close_workbench_window` | None | `boolean` | Releases only the invoking Window's Workbench and Root ownership, then closes that native Window; application-wide Connections and Mount records are unchanged |
+| `get_connection_registry` | None | Tagged settings availability; `ready` carries only the safe Connection/Mount projection and tombstone counts | Reads the startup-owned registry without resolving a Credential Source or performing network I/O; future, recoverable, damaged, second-process, and unavailable settings remain explicit |
+| `apply_connection_mutation` | One discriminated non-secret Connection/Mount mutation with expected document and, where needed, Connection Revision | Safe applied/canceled outcome with native identities | Unknown fields are rejected. Keychain-static intent opens an owner-Window native sheet, then lets `ConnectionAuthority` own staging, atomic settings commit, compensation, and deferred cleanup; no secret is an IPC field or result |
+| `check_connection` | Exact Connection ID/Revision plus bounded correlation request ID | `{ requestId, outcome: { availability, proof: localConstructionOnly } }` | Constructs one fresh Credential Generation from only the selected explicit source; it makes no network request and is not authentication proof |
+| `discover_buckets` | Exact Connection ID/Revision, task/request identity, bounded optional filters/page size, optional opaque cursor | Safe capability/page plus opaque next cursor | Performs optional account-level signed discovery. Service continuation stays native and owner-Window/task bound; permission failure never disables manual Mount |
+| `check_mounted_root` | Exact Mount/Connection Revision, task/request identity, optional Root generation | Typed `listObjectsV2` proof | Performs one bucket/prefix-scoped list and admits completion only while the same Window Root generation remains current; it is not a general authentication proof |
+| `revoke_previous_connection_revisions` | Connection ID, current Revision, and bounded correlation request ID | Bounded revoked-Revision and affected-active-lease counts | Advances only process-local prior-Revision gates; it performs no settings or remote mutation |
 
 The interface is process-local and has no version negotiation. Any payload
 change must update Rust serialization, `src/api.ts` normalization,
@@ -1854,11 +1973,13 @@ not include credentials or unrelated machine state.
 ## Security and capability model
 
 The current trust model is one trusted local user. Tauri grants the default core
-capability, main-window-only start-dragging, and the open dialog used for both
-files and folders. A Root path may enter native state only through
+capability, title-bar start-dragging, and the open dialog only to the exact
+`main` label and native-minted `prisena-window-*` labels, not arbitrary
+Windows. A Root path may enter native state only through
 `pick_local_workspace_root`; the WebView receives
-display strings but can invoke enumeration or activation only with opaque Root,
-Entry, and Cursor references. When scanning a directory or activating a
+display strings but can invoke enumeration or activation only with opaque
+Root, Entry, Cursor, and Session references owned by its invoking Window.
+When scanning a directory or activating a
 candidate, native code revalidates that it remains canonical, non-symlinked,
 and beneath the authorized Root. `open_latest_revision` similarly accepts an
 opaque Session ID and may reuse only the canonical path already retained for

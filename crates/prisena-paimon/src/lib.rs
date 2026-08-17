@@ -24,6 +24,10 @@
 //! resolves inside the root, and is read without complaint. The gate below is
 //! what refuses it.
 
+mod remote;
+
+pub use remote::open_remote_paimon_table_with_policy;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -555,6 +559,7 @@ pub struct PaimonSession {
     /// `Some` only when a snapshot exists and the walk found nothing to reject.
     /// A table that failed containment never gets a pinned handle at all.
     pinned: Option<Table>,
+    remote_descriptor: Option<remote::RemotePaimonDescriptor>,
     query_block: Option<String>,
     retained_bytes: u64,
     metadata_source_read_bytes: u64,
@@ -570,6 +575,44 @@ impl PaimonSession {
 
     pub fn table_dir(&self) -> &Path {
         &self.table_dir
+    }
+
+    pub fn is_remote(&self) -> bool {
+        self.remote_descriptor.is_some()
+    }
+
+    pub fn remote_file_path(&self, file_reference: &str) -> CommandResult<String> {
+        if self.remote_descriptor.is_none() {
+            return Err("This Paimon Session is not remote".to_owned());
+        }
+        let walked = self.walk.data_files.get(file_reference).ok_or_else(|| {
+            "That file reference was not produced by this session's validated walk".to_string()
+        })?;
+        let path = walked
+            .path
+            .to_str()
+            .ok_or_else(|| "The retained remote Paimon path is not valid UTF-8".to_owned())?;
+        remote::validate_relative_path(path)?;
+        Ok(path.to_owned())
+    }
+
+    pub async fn remote_queryable_with_operator(
+        &self,
+        operator: opendal::Operator,
+    ) -> CommandResult<Table> {
+        let descriptor = self
+            .remote_descriptor
+            .as_ref()
+            .ok_or_else(|| "This Paimon Session is not remote".to_owned())?;
+        if let Some(reason) = &self.query_block {
+            return Err(reason.clone());
+        }
+        if self.all_live_reads_invalid.load(Ordering::Acquire)
+            || self.query_live_reads_invalid.load(Ordering::Acquire)
+        {
+            return Err(query_live_read_invalid_message());
+        }
+        remote::queryable_with_operator(descriptor, operator).await
     }
 
     pub fn retained_bytes(&self) -> u64 {
@@ -596,7 +639,7 @@ impl PaimonSession {
     }
 
     pub fn opaque_handles(&self) -> u64 {
-        u64::from(self.pinned.is_some())
+        u64::from(self.pinned.is_some() || self.remote_descriptor.is_some())
     }
 
     pub fn retained_value_window(
@@ -631,6 +674,12 @@ impl PaimonSession {
     /// Open-time arena remains available after expiration. A newer committed
     /// snapshot also does not invalidate this Session (ADR-0028/ADR-0050).
     pub fn ensure_snapshot_present(&self) -> CommandResult<()> {
+        if self.remote_descriptor.is_some() {
+            return Err(
+                "Remote Paimon live validation must be performed by its retained native object closure"
+                    .to_owned(),
+            );
+        }
         if self.all_live_reads_invalid.load(Ordering::Acquire) {
             return Err(snapshot_live_read_invalid_message(self.snapshot_id));
         }
@@ -668,6 +717,12 @@ impl PaimonSession {
     /// Best-effort live-read pre/post witness validation. Structure routes do
     /// not call this; only operations that will touch source bytes do.
     pub fn ensure_live_sources_unchanged(&self) -> CommandResult<()> {
+        if self.remote_descriptor.is_some() {
+            return Err(
+                "Remote Paimon live validation must be performed by its retained native object closure"
+                    .to_owned(),
+            );
+        }
         if self.all_live_reads_invalid.load(Ordering::Acquire) {
             return Err(snapshot_live_read_invalid_message(self.snapshot_id));
         }
@@ -710,6 +765,12 @@ impl PaimonSession {
     /// Validate one child Live Source Read without touching retained structure.
     /// Confirmed child drift also closes whole-table Query for this Session.
     pub fn ensure_child_live(&self, file_reference: &str) -> CommandResult<()> {
+        if self.remote_descriptor.is_some() {
+            return Err(
+                "Remote Paimon child validation must be performed by its retained native object closure"
+                    .to_owned(),
+            );
+        }
         self.ensure_snapshot_present()?;
         let walked = self.walk.data_files.get(file_reference).ok_or_else(|| {
             "That file reference was not produced by this session's validated walk".to_string()
@@ -762,6 +823,12 @@ impl PaimonSession {
         }
     }
 
+    pub fn invalidate_remote_live_reads(&self) {
+        if self.remote_descriptor.is_some() {
+            self.invalidate_all_live_reads();
+        }
+    }
+
     /// The pinned table, or the reason query is unavailable.
     pub fn queryable(&self) -> Result<&Table, String> {
         if let Some(reason) = &self.query_block {
@@ -772,6 +839,11 @@ impl PaimonSession {
         }
         if self.query_live_reads_invalid.load(Ordering::Acquire) {
             return Err(query_live_read_invalid_message());
+        }
+        if self.remote_descriptor.is_some() {
+            return Err(
+                "Remote Paimon Query requires a fresh native object-closure operator".to_owned(),
+            );
         }
         self.pinned.as_ref().ok_or_else(|| {
             "This table has no snapshot yet, so there is nothing to query.".to_string()
@@ -1083,6 +1155,7 @@ pub async fn open_paimon_table_with_policy(
         overview,
         walk,
         pinned,
+        remote_descriptor: None,
         query_block,
         retained_bytes,
         metadata_source_read_bytes,

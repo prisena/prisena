@@ -7,6 +7,8 @@
 - **Supersedes in part:** ADR-0034's rule that an empty Tool region is not
   rendered, its three-View closed set, its Activity Bar reveal surface, and its
   current-chain-only active-Tab Outline projection
+- **Amended by:** ADR-0055's accepted-next Connections peer Activity and
+  effective Primary Sidebar projection; Connections is not a movable Tool View
 - **Preserves:** ADR-0034's presentation-only Tool Dock Layout and separation
   from the Editor Split Tree; ADR-0032's bounded Code-OSS reuse; typed Routes,
   immutable Run evidence, native ownership, evidence limits, i18n,

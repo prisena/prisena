@@ -14,11 +14,13 @@ a security guarantee.
 ## Trust model
 
 The current application is designed for one trusted local macOS user inspecting
-local Parquet files. The implemented Workspace may retain up to eight
-user-authorized local-directory discovery Roots and several revision-bound local
-Inspection Sessions in one process; it adds no directory-backed dataset, remote
-source, authentication, authorization, multi-user isolation, server, telemetry,
-or update channel.
+local Parquet files. Each native Window may retain zero or one user-authorized
+local-directory discovery Root and several revision-bound local Inspection
+Sessions. A native directory derives the caller from the trusted
+WebviewWindow label and isolates Root, Session, opaque-ID, and Open-attempt
+state between Windows; only query execution is serialized process-wide. The
+application still adds no directory-backed dataset, remote data plane,
+multi-user isolation, server, telemetry, or update channel.
 
 The native process is trusted to:
 
@@ -27,6 +29,8 @@ The native process is trusted to:
 - open directories selected through the native folder picker, retain their
   canonical paths behind opaque process-local Root references, and enumerate
   bounded lazy pages of directories and regular `.parquet` or `.pq` candidates;
+- focus the existing owner of a canonical Root, bind a truly blank caller, or
+  create a new owned Window, never appending a second path to one Window;
 - activate a discovered candidate through opaque Root and Entry references,
   revalidating its canonical location and file stamp before focusing an exact
   open Revision or creating a fresh Inspection Session;
@@ -39,17 +43,128 @@ The native process is trusted to:
   and cell limits on selected collections.
 
 The WebView receives display paths as local inspection context, but it cannot
-submit an arbitrary filesystem path to a native read command. Enumeration and
-activation accept only opaque Root, Entry, and Cursor references retained by the
-native process. The WebView is also not trusted with complete Arrow buffers. Its
-Tauri capability grants the default core permissions, the open dialog, and the
-main-window-only `core:window:allow-start-dragging` command used by the fused
-WebView title bar. No other window mutation permission is granted.
+submit an arbitrary filesystem path to a native read command or select another
+Window's Workbench. Enumeration and activation accept only opaque Root, Entry,
+Cursor, and Session references retained by the invoking Window's native owner.
+The WebView is also not trusted with complete Arrow buffers. The Tauri
+capability is scoped to the exact `main` label and native-minted
+`prisena-window-*` labels; it grants default core permissions, the open dialog,
+and `core:window:allow-start-dragging` for the fused title bar. It does not use
+the unrestricted `*` Window pattern or grant another window-mutation command.
 
 An opened Paimon table directory's own metadata — snapshot JSON, manifest
 lists, manifests, manifest entries, and index manifests — is untrusted input,
 exactly like a Parquet footer. It names other files, and the dependency
 follows those names.
+
+## Accepted remote trust extension — implemented, not release-accepted
+
+ADR-0053 through ADR-0056 and
+[`docs/S3_REMOTE_READING.md`](docs/S3_REMOTE_READING.md) define the security
+contract for the Connection-based S3-compatible slice. Settings, credential,
+Window ownership, guarded transport, remote Root, complete remote Parquet
+Session, and the guarded remote Paimon append-only vertical slice are
+implemented. Remote Paimon freezes a positive/negative object closure and uses
+fresh purpose budgets for Preview and Query. Broader provider/adversarial, native, and
+release gates are not complete. The supported application claim remains
+local-only until those gates pass.
+
+A Tauri-composed `prisena-core::application_settings` owner opens an owner-only
+application-config directory descriptor, accesses fixed children relative to
+that descriptor, creates an owner-only lifetime lock, rejects lock/mirror
+symlinks and non-regular mirrors, enforces the 8 MiB bound before parsing,
+exposes second-process contention, and strictly classifies typed V1 mirrors as
+ready, recovery-required, unsupported-version, or damaged. It retains validated
+non-secret Connection, Mount, and tombstone records in the native snapshot;
+checks exact discriminators, field grammars, identities, cross-record
+references, and the 256/32/1,024/256 limits; and runs no cleanup or remote
+operation. One internal cleanup-reconciliation transition now uses exact
+document-revision concurrency and an atomic backup-then-primary mirror commit;
+an indeterminate post-commit failure freezes that settings owner. Explicit
+backup recovery preserves the same revision, verifies the classified primary
+identity, and quarantines its unreadable bytes before replacement. Typed
+Connection/Mount/cleanup mutations are validated as whole candidate documents
+before the same commit boundary. `ConnectionAuthority` owns native identities,
+revision gates, safe projections, and non-serializable leases. The macOS shell
+composes an owner-Window secure AppKit Sheet and exact device-local Keychain
+stage/read/update/delete operations. Separately, the native
+`remote_access` path performs revision-guarded HEAD/range requests, retains
+complete Parquet and Paimon structure arenas, serves guarded live reads and
+private DataFusion readers, and shares only validated revision-keyed cache
+blocks. Paimon's injected Operator admits no write/delete/rename/create-dir or
+unknown post-Open object operation.
+The deterministic unit and loopback suites cover its current adversary
+contract. Remote Open Latest
+reacquires a fresh Generation only through the retained Session's exact
+still-live Connection Revision and Mount binding. The Connections Activity,
+bounded Bucket Discovery/manual Mount, remote Root, safe summaries, and typed
+remote Session failures are composed through Tauri. The broader remote Paimon
+fixture/adversarial matrix, signed native, and signed/notarized delivery gates
+are not complete.
+
+The accepted design keeps all network and credential authority in the native
+process:
+
+- The WebView receives only sanitized Connection/Mount/status/evidence
+  projections. It cannot receive or submit a Credential Secret, provider,
+  signed request, raw object URL/key, service continuation token, Version ID,
+  ETag, native capability, byte offset, or range.
+- Static credentials enter through an owner-Window AppKit secure Sheet and are
+  stored as one non-synchronizing, device-local, when-unlocked Keychain item.
+  The native settings document stores only an opaque Binding identity and
+  non-secret Source/configuration. Environment-only, one named Shared Static
+  Profile, and anonymous are explicit non-fallback Sources; no default AWS
+  provider chain, SSO, credential process, ECS, or IMDS path is admitted.
+- During development bring-up, environment-only and the named standard shared
+  static profile are the actionable default Sources because the unsigned build
+  cannot write the Data Protection Keychain. Environment values and standard
+  `~/.aws/credentials` / `~/.aws/config` files remain plaintext user-managed
+  inputs; Prisena never copies them into settings, never follows ambient profile
+  or path overrides, and never silently falls back between Sources. This is an
+  explicit interim tradeoff, not a claim that those Sources provide secure
+  storage.
+- Every native remote operation requires an opaque Access Lease bound to one
+  exact Connection Revision, independently resolved Credential Generation,
+  target scope, transport policy, and revocation gate. Connection edit never
+  rebinds an existing Session. Prior-Revision revocation and deletion reject
+  new work and late results without erasing retained evidence.
+- HTTPS with system trust is the default. Cleartext HTTP is permitted only when
+  explicitly selected by that Connection Revision and remains continuously
+  warned. The choice does not permit invalid certificates, HTTPS-to-HTTP
+  redirect downgrade, or cross-origin signed redirect replay.
+- A remote object is readable only through a Version-ID-qualified or
+  ETag-conditioned Object Revision. The weaker tier also validates size,
+  Last-Modified, range, and response identity and fails closed when a condition
+  is missing, ignored, or inconsistent. ETag is an opaque entity tag, not a
+  digest. A malicious/nonconforming service that ignores conditions or reuses
+  ETag, size, and time remains a documented residual risk.
+- Remote Paimon receives only a same-Connection-Revision, same-bucket,
+  canonical-prefix-contained read capability. Every queryable object must be
+  in the complete Validated Object Closure at an exact Object Revision.
+  Absolute/external/cross-bucket/parent/sibling references and
+  `_EXTERNAL_PATH` fail closed; incomplete closure disables whole-table query.
+  This is capability confinement, not a hostile-process or network sandbox.
+- Parquet data and query paths use guarded ranges. Ignored Range or a returned
+  full object is an error, not permission to stage it. Small Paimon metadata may
+  be completely read only for a declared purpose under the exact #137 budgets.
+  One retry/cache/request ledger applies to inspection, Paimon, DataFusion,
+  Root Check, and Bucket Discovery.
+- Successful remote Open must consume ADR-0050 through ADR-0052's complete
+  Structure Snapshot and atomic Session Publication Point. Later structure
+  navigation performs no network I/O. Preview, Page Detail, query, and
+  separate-target Open remain Live Source Reads and can become unavailable
+  without invalidating retained evidence.
+- The native settings document uses strict limits, optimistic concurrency,
+  owner-only files, a lifetime OS lock, atomic committed mirrors, explicit
+  recovery, and non-authorizing cleanup/deletion tombstones. Corrupt,
+  unsupported, second-process, or commit-indeterminate state never silently
+  resets or widens authority.
+
+The compatibility claim is limited to operations Prisena uses and tests; it is
+not complete S3 support. Deterministic HTTP adversaries remain authoritative.
+The digest-pinned Silo service is external development/CI infrastructure only,
+and final artifacts must pass the clean-job exclusion audit in #139. Browser
+Mock evidence never proves this trust boundary.
 
 ## Existing controls
 
@@ -74,7 +189,7 @@ interactions, so future cross-stack changes must rerun the manual smoke gate.
   entries that resolve outside the selected Root. Activation revalidates the
   Root, candidate type, canonical containment, and current file stamp before
   opening or returning exact path-and-stamp Session matches.
-- Workspace enumeration is count-bounded: at most eight Roots; 100 entries by
+- Workspace enumeration is count-bounded per Window-owned Root: 100 entries by
   default and 500 per page; 10,000 raw entries inspected and 5,000 retained per
   directory; 256 cached directories, 20,000 cached entries, and 1,024 active
   Cursors per Root. Root refresh invalidates old Entry and Cursor references.
@@ -112,8 +227,9 @@ interactions, so future cross-stack changes must rerun the manual smoke gate.
   It adds no native command, persistence, filesystem access, network access, or
   cross-Run retention.
 - The application has no deliberate network or shell/process interface.
-- Workspace Roots, listings, and Explorer state are process-local. There is no
-  filesystem watcher or persistence interface.
+- Workspace Roots, listings, and Explorer state are Window-owned and
+  process-local. There is no filesystem watcher or Workspace persistence
+  interface.
 - Generated and secret-bearing paths are excluded from Git.
 - Opening a Paimon table directory validates every name the pinned snapshot's
   closed manifest set can cause to be opened — its manifest-list, manifest,
@@ -140,22 +256,43 @@ interactions, so future cross-stack changes must rerun the manual smoke gate.
   exceeding either bound disables query and marks the structure
   validated-through-N without refusing the open.
 - Prisena constrains its own calls into the Paimon dependency: it constructs
-  no REST catalog, no REST environment, and no cloud-backed `FileIO`
-  (`rest_env` is always `None`), and it calls no vector-search, hybrid-search,
+  no REST catalog, no REST environment, and no Paimon-owned cloud `FileIO`
+  (`rest_env` is always `None`). Remote Paimon receives only the caller-owned
+  contained Operator from `remote_access`. Prisena calls no vector-search, hybrid-search,
   full-text, or index-build builder, and registers no user-defined table
   function through the dependency's SQL context. `reqwest` and `libloading`
   are linked by the dependency and unreachable on this path; neither can be
   removed by feature selection.
-- The registered Paimon table provider implements `insert_into`. The existing
-  read-only statement policy — DataFusion `SQLOptions` rejecting DDL, DML, and
-  non-query statements — is the only thing between a query and that write
-  path; a future relaxation of that policy would touch this guarantee.
+- The registered Paimon table provider implements `insert_into`. DataFusion
+  `SQLOptions` rejects DDL, DML, and non-query statements for every Session;
+  remote Paimon additionally rejects mutation at the injected Operator. Local
+  Paimon still relies on the statement policy, so relaxing it touches the
+  product's read-only guarantee.
 
 These controls reduce accidental capability. They do not make the application
 a sandbox for hostile files or hostile SQL.
 
 ## Known limitations
 
+- Connection-based S3 remote Parquet access, the remote Paimon append-only
+  vertical slice, Object Revision guards, native
+  multi-Window one-path ownership, and Keychain credential handoff are
+  implemented with deterministic coverage; the pinned Silo compatible subset
+  also passes, including real remote Paimon Open and Query before and after
+  restart; deterministic PK/DV/schema-evolution/ORC Query also passes. Signed
+  native interaction, broader provider/adversarial coverage,
+  signing/notarization, and final artifact acceptance still block a supported
+  remote data-plane claim.
+- Even after implementation, the ETag-conditioned Object Revision tier will be
+  observational rather than cryptographic or provider-versioned. A hostile or
+  nonconforming compatible service may defeat it by ignoring conditions or
+  reusing all observed identity fields.
+- Remote containment will confine only the capabilities Prisena issues. It will
+  not sandbox the server, network, TLS trust store, dependency code, DataFusion,
+  or the native process.
+- Explicit cleartext HTTP will expose object names, credentials/signatures, and
+  data to network observers and modifiers. Continuous UI warnings reduce
+  accidental use but do not make cleartext safe.
 - Tauri Content Security Policy is currently disabled with `csp: null`.
 - The app is not packaged, code-signed, notarized, sandbox-entitled, or updated
   through a trusted channel.
@@ -226,8 +363,12 @@ a sandbox for hostile files or hostile SQL.
   evidence.
 - Dependency installation and the first Rust build may access package
   registries even though the running application has no intended network path.
-- The provisional application identifier is not tied to a verified domain or
-  signing identity. It must be reviewed before distribution.
+- The selected application identifier is `app.prisena.desktop`, and the future
+  Connection credential service is
+  `app.prisena.connection-credential.v1`. Control of `prisena.app` and a signing
+  identity are not yet verified, so distribution and real persistent Keychain
+  items remain blocked. A later identity change requires explicit settings,
+  Keychain, signing, and application-container migration.
 
 ## Safe use
 
@@ -271,5 +412,17 @@ for:
   and the first slice it gates is now implemented end to end, but the symlink
   and denial-of-service limitations recorded above still apply to it;
 - `.app` bundling, entitlements, signing, notarization, and update integrity;
+- if Connection/remote access is present: the complete deterministic protocol,
+  credential, Object Revision, range, retry/cache/budget, Paimon closure,
+  Session/query, and secret-sentinel matrix from #139;
+- signed native macOS acceptance for owner-Window AppKit Sheet, Keychain lock/
+  replacement/cleanup, several native Windows, revocation, remote unavailability,
+  and WKWebView secret/network absence;
+- the exact digest-pinned Silo integration lane for only its assigned compatible
+  subset, with hermetic cleanup and no silent skip/fallback;
+- a separate clean macOS build and exact `.app`/archive inventory, signature,
+  sentinel, dependency, resource, sidecar, and delivered-hash audit proving no
+  Silo/client/image, test harness/binary, credential, fixture, data, or log is
+  shipped;
 - a private vulnerability-reporting channel;
 - privacy and telemetry policy, even if the policy remains “no telemetry.”

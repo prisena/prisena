@@ -15,6 +15,7 @@ import {
   sqlEditorConfigurationIdentity,
 } from "../src/components/sql-editor/SessionCodeMirrorEditor";
 import { sqlDocumentCompletions } from "../src/components/sql-editor/sqlCompletionModel";
+import viteConfig from "../vite.config";
 
 describe("SQL editor", () => {
   test("tokenizes SQL for presentation without changing the submitted draft", () => {
@@ -140,5 +141,13 @@ describe("SQL editor", () => {
     expect(reprojected).toBe(first);
     expect(sqlEditorConfigurationIdentity("SQL query", ["trip_id"]))
       .not.toBe(first);
+  });
+
+  test("keeps CodeMirror extension owners singleton across linked worktree resolution", () => {
+    expect(viteConfig.resolve?.dedupe).toEqual([
+      "@codemirror/language",
+      "@codemirror/state",
+      "@codemirror/view",
+    ]);
   });
 });

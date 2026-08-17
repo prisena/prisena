@@ -34,7 +34,7 @@ the exact geometry and acceptance gate.
 | Area | Current state |
 | --- | --- |
 | Platform | macOS development build |
-| Sources | User-authorized local-directory Workspace Roots discover `.parquet` / `.pq` candidates and Paimon table-directory candidates; every opened target is still an independent revision-bound Inspection Session. A Paimon table may be opened through the explicit picker or by activating its Explorer candidate |
+| Sources | User-authorized local-directory Workspace Roots discover `.parquet` / `.pq` candidates and Paimon table-directory candidates. The unaccepted remote slice also binds one committed S3-compatible bucket/prefix Mount to a native Window, discovers guarded remote Parquet candidates, and recognizes snapshot-backed Paimon directories on demand; every opened target remains an independent revision-bound Inspection Session |
 | Workspace | ADR-0045 uses six fixed Tool projections—Explorer, one shared active-Tab Outline, File-only Evidence and Preview, contextual Physical entries after Introspect, and Run-only Run Result. ADR-0046 lets the Bottom Panel use the current viewport and maximize across every normal Alignment without persisting layout |
 | Open lifecycle | One non-queued foreground Open Attempt captures, finally validates, admits, and atomically publishes a complete Structure Snapshot plus Retained Account; progress/cancellation are bounded, and a versioned replaceable policy supplies future-settings defaults |
 | Parquet inspection | Open retains Footer, nested Schema, every Row Group and Column Chunk, and the complete admitted physical Page inventory; those paged structure routes perform no later source I/O. Bounded logical Preview, explicit-click-only Page Detail, and the direct `Page > Stored payload` depth remain live reads |
@@ -44,10 +44,64 @@ the exact geometry and acceptance gate.
 | Results | Fully drained execution with authoritative totals and up to 500 retained rows; the Run Result Tool View projects only the active Run Tab's immutable snapshot, while File Tabs never fall back to Latest Run output |
 | Arrow | Total output batch count and up to 64 batch summaries |
 | Persistence | In-memory Roots, Tabs, Sessions, and open Run snapshots only; no persisted Workspace, layout, Revision, or Run history |
+| Implemented, not release-accepted remote slice | Named Connections, non-secret persisted Mounts, Keychain-backed native credentials, optional bounded Bucket Discovery plus manual Mount, and zero/one path per native Window are wired through the Connections Activity and Tauri commands. One guarded `object_store` S3 data plane opens remote Parquet and remote Paimon through the ordinary Root/Session seam. Remote Paimon freezes a table-rooted read-only object closure, retains Manifest and Parquet-child structure, and performs guarded Preview/Query/Open Latest without Paimon `storage-s3`. Deterministic PK/DV/schema-evolution/ORC tests and the digest-pinned append-only Silo gate pass. Broader provider/adversarial coverage, signed native macOS/WKWebView acceptance, distribution signing/notarization, and the final delivered-artifact audit remain blocked, so the supported product claim stays local-only. See [Connection-based S3-compatible remote reading](docs/S3_REMOTE_READING.md) |
 | Distribution | `tauri build` produces a local `.app` carrying system-selected Default/Dark icon appearances plus an `icns` fallback; it is neither signed nor notarized |
 
 See [Product Map](docs/PRODUCT_MAP.md) for the complete current/deferred
 capability map and [Architecture](docs/ARCHITECTURE.md) for runtime contracts.
+
+The implemented remote Parquet slice deliberately covers only the S3
+operations Prisena uses and tests. It is not a full-S3 claim. Secrets remain
+native and outside the settings document/WebView; cleartext HTTP is explicit
+and visibly warned; Silo is digest-pinned CI/development infrastructure and
+must not enter the application or release package. Until the remaining native
+and signed-delivery gates pass, this code is development evidence rather than a
+shipped remote capability.
+
+### Remote credential quick start
+
+Until signed native Keychain delivery is available, use one of the two explicit
+portable static sources. Prisena never copies either source into its application
+settings document and never falls through to another AWS provider.
+
+**Environment fields** read only `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`, and optional `AWS_SESSION_TOKEN` from the Prisena
+process. Launch the app from the same shell that defines them:
+
+```bash
+export AWS_ACCESS_KEY_ID='<access-key-id>'
+export AWS_SECRET_ACCESS_KEY='<secret-access-key>'
+export AWS_SESSION_TOKEN='<optional-session-token>'
+./target/debug/bundle/macos/Prisena.app/Contents/MacOS/prisena
+```
+
+Then select `Environment key fields only` in the Connection form. Each
+Connection Check and newly acquired access lease resolves a fresh Generation;
+an existing lease does not silently adopt a later environment change.
+
+**Named shared static profile** reads one exact profile from the standard files
+`~/.aws/credentials` and `~/.aws/config`:
+
+```ini
+# ~/.aws/credentials
+[prisena]
+aws_access_key_id = <access-key-id>
+aws_secret_access_key = <secret-access-key>
+aws_session_token = <optional-session-token>
+```
+
+```ini
+# ~/.aws/config
+[profile prisena]
+region = us-east-1
+```
+
+Select `Named shared static profile` and enter `prisena` as the profile name.
+Prisena deliberately ignores `AWS_PROFILE`, `AWS_SHARED_CREDENTIALS_FILE`, and
+`AWS_CONFIG_FILE`; it reads only the exact selected profile from the two
+standard paths, with a 1 MiB bound per file. These files are plaintext managed
+by the user, so keep the `.aws` directory owner-only and each file mode `0600`.
+They are a bring-up source, not equivalent to Keychain-backed delivery.
 
 ### Locked VS Code 2026 Workbench direction
 
@@ -609,7 +663,9 @@ Rust formatting, the Rust test suite, and Clippy with warnings denied. It covers
 ownership, bounded discovery and activation, Open Latest behavior, Tab
 movement, close lifecycle, native command contracts, existing evidence limits,
 and the Paimon Session's pinned-snapshot binding and containment gate.
-There are no automated browser accessibility tests or CI workflow yet. Native
+There are no automated browser end-to-end or accessibility tests. A dedicated
+CI workflow runs only the digest-pinned external Silo remote lane; it does not
+replace the ordinary local checks or native acceptance. Native
 file selection and the WebView bridge remain a manual smoke gate; the
 pre-ADR-0018 workflow received manual acceptance on 2026-08-04, while the
 File/Run Tab lifecycle and the Paimon slice still need their own native
@@ -688,17 +744,23 @@ exists.
   time-of-check/time-of-use race if another process mutates an authorized path
   during enumeration or activation. Descriptor-relative no-follow opening is a
   release blocker before treating Root containment as a production guarantee.
-- Directory-backed datasets and remote, lakehouse, database, or object-store
-  source adapters are not implemented.
-- Paimon support in this slice is filesystem-path only: no catalogs of any
-  kind, no remote or object storage, and no writes to an opened table. Branch
-  and tag selection, historical snapshots, and snapshot-history browsing are
-  not implemented; the Session always binds the latest `main`-branch snapshot.
+- Directory-backed datasets, lakehouse catalogs, database
+  sources, and object-store adapters other than the bounded S3-compatible
+  remote Parquet/Paimon slice are not implemented. That remote slice is not a
+  release-supported capability until its remaining gates pass.
+- Paimon uses no catalog and permits no write to an opened table. Local paths
+  use the validated filesystem walk; remote tables use one contained injected
+  Operator and never Paimon's `storage-s3`. Branch and tag selection,
+  historical snapshots, and snapshot-history browsing are not implemented;
+  the Session always binds the latest `main`-branch snapshot. The remote
+  deterministic PK/DV/schema-evolution/ORC matrix passes; broader provider and
+  native acceptance remain release gates.
 - The browser preview opens an illustrative Paimon table rather than a real
   one, because it has no filesystem. Every payload it returns carries the same
   `browserMock` evidence origin the Parquet preview uses.
-- The Workspace Explorer detects a Paimon table directory by the presence of
-  `schema/schema-N` only. A table whose schema directory is missing or
+- The Workspace Explorer detects a local Paimon table directory by the presence
+  of `schema/schema-N`; a remote directory is promoted on demand after a
+  guarded `schema/schema-0` probe. A table whose schema directory is missing or
   unreadable browses as an ordinary directory and stays openable through the
   picker.
 - Drill-in and inline preview are not implemented for ORC- and Avro-backed

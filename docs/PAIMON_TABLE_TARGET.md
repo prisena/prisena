@@ -35,15 +35,17 @@ limits and open to revision under measurement.
 
 ## 1. Scope
 
-Open a local Apache Paimon table directory, chosen through an explicit native
-directory picker, as one revision-bound Inspection Target. Bind it to the latest
+Open a local or contained S3-compatible Apache Paimon table directory as one
+revision-bound Inspection Target. Local tables enter through the native picker
+or Explorer; remote tables enter only through a committed Mounted Root and
+on-demand guarded recognition. Bind the Target to the latest
 `main`-branch snapshot. Present Paimon-native structure down into its Parquet
 data files, reusing the existing Parquet structure routes. Register it read-only
 as the fixed table `data` and query it with snapshot-correct semantics.
 
 ### In scope
 
-- Filesystem paths only, one table directory per Session.
+- One local filesystem path or one table-rooted remote object closure per Session.
 - Append-only and primary-key tables, deletion vectors, and schema evolution,
   all queryable when the current amendment's complete provider closure is
   available, without a separate format-support staged gate.
@@ -53,7 +55,13 @@ as the fixed table `data` and query it with snapshot-correct semantics.
 
 ### Not in scope
 
-- Catalogs of any kind, remote or object storage, and writes of any kind.
+- Catalogs of any kind and writes of any kind.
+- Remote storage other than the contained S3-compatible adapter is not in
+  scope. The adapter does not enable Paimon `storage-s3`; it injects Prisena's
+  table-rooted, revision-guarding, read-only Operator. The automated remote
+  Silo acceptance evidence currently covers the append-only Parquet-backed
+  fixture; the deterministic PK/DV/schema-evolution/ORC matrix also passes,
+  while broader provider/native coverage remains a release gate.
 - Drill-in and inline preview for ORC- and Avro-backed data files.
 - Branch and tag selection, historical snapshots, snapshot-history browsing.
 - Explorer auto-detection of table directories. *Implemented after this
@@ -75,21 +83,27 @@ including system columns. Evidence about the file, not the table's rows.
 
 ## 3. Dependencies
 
-Add `paimon = "0.3"` and `paimon-datafusion = "0.3"` with default features.
+Pin `paimon` and `paimon-datafusion` together to immutable community revision
+`403a2b2e9bfc4ea66cd7e633619f1460efd18bc8` (version `0.4.0`) with default features.
 Keep DataFusion at `54.1.0`; no engine upgrade is required. Raise the minimum
 Rust version from 1.88 to 1.91. `Cargo.lock` fixes the resolved graph as usual.
 
 Two self-imposed call constraints follow from the security review and must be
-enforced by review and by test:
+enforced by review and by test on this implemented local path:
 
-- Construct no REST catalog, no REST environment, and no cloud-backed `FileIO`.
-  `Table::new` always receives `rest_env: None`.
+- Construct no REST catalog, no REST environment, and no Paimon-owned cloud
+  FileIO. Local tables use filesystem FileIO; remote tables wrap only the
+  caller-owned Operator from `remote_access`. Every Table keeps `rest_env: None`.
 - Call no vector-search, hybrid-search, full-text, or index-build builder, and
   register no user-defined table functions through the crate's SQL context.
 
 `reqwest` and `libloading` are linked and unreachable on this path. Neither can
 be removed by feature selection; `paimon-datafusion` restores default features
 through Cargo's feature unification regardless of what the application declares.
+
+The remote implementation does not relax these constraints by selecting the
+dependency's cloud FileIO. Its caller-supplied FileIO freezes one contained
+positive/negative object closure and refuses every unknown path and mutation.
 
 ## 4. Target identity and Session lifecycle
 

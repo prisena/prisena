@@ -8,7 +8,8 @@
 - **Supersedes:** nothing
 - **Amended by:** ADR-0050's complete retained closure, artifact drift, and
   post-publication no-reread rules; ADR-0052's complete retained-value budget,
-  bounded retained-value windows, and whole-Open overflow behaviour
+  bounded retained-value windows, and whole-Open overflow behaviour; ADR-0054's
+  revision-bound remote provenance and Validated Object Closure
 - **Scope:** Where Paimon structure evidence comes from, how its provenance is
   labelled, and what happens when a file cannot be parsed. The route hierarchy
   that displays this evidence, and the Session lifetime that caches it, are

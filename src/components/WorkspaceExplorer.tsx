@@ -172,7 +172,7 @@ export function WorkspaceExplorer({
             id="workspace-open-folder-button"
             type="button"
             aria-label={t("explorer.openFolder")}
-            title={root ? t("explorer.replaceFolderHelp") : t("explorer.openFolder")}
+            title={root ? t("explorer.openAnotherFolderHelp") : t("explorer.openFolder")}
             disabled={opening}
             onClick={() => void onAddRoot()}
           >
@@ -281,7 +281,9 @@ function WorkspaceRootSection({
             <small>{root.displayPath}</small>
           </span>
         </button>
-        <span className="workspace-explorer-root__kind">{t("explorer.local")}</span>
+        <span className="workspace-explorer-root__kind">
+          {t(root.kind === "objectStore" ? "explorer.remote" : "explorer.local")}
+        </span>
         <div className="workspace-explorer-root__actions">
           <button
             type="button"
@@ -463,7 +465,9 @@ function ExplorerEntryList({
  * still runs through the opaque entryId, exactly as ADR-0014 requires.
  */
 function entryFullPath(rootDisplayPath: string, entry: WorkspaceEntryBinding): string {
-  return `${rootDisplayPath}/${entry.relativeDisplayPath}`;
+  return entry.relativeDisplayPath
+    ? `${rootDisplayPath}/${entry.relativeDisplayPath}`
+    : rootDisplayPath;
 }
 
 /**

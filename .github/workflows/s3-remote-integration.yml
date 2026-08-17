@@ -1,0 +1,61 @@
+name: S3 remote integration
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/s3-remote-integration.yml"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "crates/prisena-capture/**"
+      - "crates/prisena-core/**"
+      - "crates/prisena-model/**"
+      - "crates/prisena-parquet/**"
+      - "crates/prisena-query/**"
+      - "scripts/ci/run-silo-integration.sh"
+      - "test-data/prisena-demo.parquet"
+      - "tests/silo/**"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/s3-remote-integration.yml"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "crates/prisena-capture/**"
+      - "crates/prisena-core/**"
+      - "crates/prisena-model/**"
+      - "crates/prisena-parquet/**"
+      - "crates/prisena-query/**"
+      - "scripts/ci/run-silo-integration.sh"
+      - "test-data/prisena-demo.parquet"
+      - "tests/silo/**"
+
+permissions:
+  attestations: read
+  contents: read
+
+concurrency:
+  group: s3-remote-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  silo:
+    name: Pinned Silo black-box gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the exact source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Select the minimum supported Rust toolchain
+        run: |
+          rustup toolchain install 1.91.0 --profile minimal
+          rustup override set 1.91.0
+          rustc --version
+          cargo --version
+
+      - name: Run the external S3-compatible integration gate
+        run: scripts/ci/run-silo-integration.sh

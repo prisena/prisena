@@ -65,6 +65,8 @@ import { SessionRoute } from "./workbench/SessionRoute";
 import { ErrorBanner } from "./workbench/ErrorBanner";
 import { WorkspaceDivider } from "./workbench/WorkspaceDivider";
 import { ActivityBar } from "./workbench/ActivityBar";
+import type { WorkbenchActivity } from "./workbench/ActivityBar";
+import { ConnectionsSidebar } from "./ConnectionsSidebar";
 import { StatusBar } from "./workbench/StatusBar";
 import { CommandCenter } from "./workbench/CommandCenter";
 import { SharedTabOutline } from "./workbench/SharedTabOutline";
@@ -79,6 +81,7 @@ import {
 } from "./workbench/FileDataToolPresentation";
 import { WorkbenchDockHost } from "./workbench/WorkbenchDockHost";
 import { WorkbenchLoadingState } from "./workbench/WorkbenchLoadingState";
+import { OpenAttemptProgress } from "./workbench/OpenAttemptProgress";
 import { WorkspaceWelcome } from "./workbench/WorkspaceWelcome";
 import { WorkbenchLayoutControls } from "./workbench/WorkbenchLayoutControls";
 import { PlanInspectorProjectionProvider } from "./plan/PlanInspectorProjectionContext";
@@ -109,6 +112,7 @@ export function InspectorWorkbench({
   layout,
   activePaneId,
   opening,
+  openAttempt,
   runningSessionId,
   error,
   errorCategory,
@@ -126,6 +130,7 @@ export function InspectorWorkbench({
       panes={panes}
       activePaneId={activePaneId}
       opening={opening}
+      openAttempt={openAttempt}
       runningSessionId={runningSessionId}
       scrollMemory={scrollMemory}
       actions={workspaceActions}
@@ -134,6 +139,7 @@ export function InspectorWorkbench({
         <InspectorWorkbenchLayout
           workspaceRoot={workspaceRoot}
           layout={layout}
+          openAttempt={openAttempt}
           error={error}
           errorCategory={errorCategory}
           browserPreview={browserPreview}
@@ -146,12 +152,13 @@ export function InspectorWorkbench({
 function InspectorWorkbenchLayout({
   workspaceRoot,
   layout,
+  openAttempt,
   error,
   errorCategory,
   browserPreview,
 }: Pick<
   WorkbenchProps,
-  "workspaceRoot" | "layout" | "error" | "browserPreview"
+  "workspaceRoot" | "layout" | "openAttempt" | "error" | "browserPreview"
 > & Pick<WorkbenchProps, "errorCategory">) {
   const { t } = useI18n();
   const {
@@ -166,6 +173,7 @@ function InspectorWorkbenchLayout({
     WorkspaceEntryDragPayload | null
   >(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [activeActivity, setActiveActivity] = useState<WorkbenchActivity>("explorer");
   const workbenchRef = useRef<HTMLDivElement>(null);
   const startsOnWelcome = workspaceRoot === null
     && [...paneMap.values()].every((pane) => pane.tabs.length === 0);
@@ -182,6 +190,7 @@ function InspectorWorkbenchLayout({
   );
   const activePane = paneMap.get(activePaneId) ?? paneMap.values().next().value
     ?? null;
+  const showOpenAttemptBar = Boolean(openAttempt && activePane?.activeSession);
   const activeSession = activePane?.activeSession ?? null;
   const activeTabTools = useMemo(
     () => projectActiveTabTools(activeSession),
@@ -226,6 +235,12 @@ function InspectorWorkbenchLayout({
     [dockProjection],
   );
   const explorerVisible = activeDockViews.has("workspaceExplorer");
+  const selectActivity = useCallback((activity: WorkbenchActivity) => {
+    setActiveActivity(activity);
+    if (activity === "explorer" && !explorerVisible) {
+      applyDockTransition({ type: "view.reveal", view: "workspaceExplorer" });
+    }
+  }, [applyDockTransition, explorerVisible]);
   const toggleExplorer = useCallback(() => {
     const regionId = findWorkbenchViewRegion(dockLayout, "workspaceExplorer");
     if (!regionId) return;
@@ -364,10 +379,25 @@ function InspectorWorkbenchLayout({
           onTransition={applyDockTransition}
           activity={(
             <ActivityBar
-              explorerActive={explorerVisible}
+              activeActivity={activeActivity}
+              explorerVisible={explorerVisible}
+              onSelectActivity={selectActivity}
               onToggleExplorer={toggleExplorer}
             />
           )}
+          primaryActivity={{
+            active: activeActivity === "connections",
+            label: t("connections.ariaLabel"),
+            content: (
+              <ConnectionsSidebar
+                canBindRootHere={workspaceRoot === null
+                  && [...paneMap.values()].every((pane) => pane.tabs.length === 0)
+                  && !opening}
+                opening={opening}
+                onOpenMountedRoot={workspaceActions.openMountedRoot}
+              />
+            ),
+          }}
           renderView={(view) => {
             if (view === "workspaceExplorer") {
               return (
@@ -408,7 +438,7 @@ function InspectorWorkbenchLayout({
                 type="button"
                 aria-label={t("explorer.openFolder")}
                 title={workspaceRoot
-                  ? t("explorer.replaceFolderHelp")
+                  ? t("explorer.openAnotherFolderHelp")
                   : t("explorer.openFolder")}
                 disabled={sourceOpenBlocked}
                 onClick={() => void workspaceActions.pickWorkspaceRoot()}
@@ -440,7 +470,14 @@ function InspectorWorkbenchLayout({
                   draggingWorkspaceEntry && paneCount === 1,
                 );
                 return (
-                  <div className="workspace-split-host">
+                  <div className={`workspace-split-host${showOpenAttemptBar ? " has-open-attempt" : ""}`}>
+                    {openAttempt && showOpenAttemptBar ? (
+                      <OpenAttemptProgress
+                        attempt={openAttempt}
+                        variant="bar"
+                        onCancel={() => void workspaceActions.cancelOpenAttempt()}
+                      />
+                    ) : null}
                     <SplitNodeView node={layout} />
                     {canOpenWorkspaceEntryToNewColumn && (
                       <div className="new-column-drop-layer" aria-hidden="true">
@@ -542,6 +579,7 @@ const WorkspacePane = memo(function WorkspacePane() {
     paneIndex,
     active,
     opening,
+    openAttempt,
     runningSessionId,
   } = useWorkbenchPane();
   const workspaceActions = useWorkbenchActions();
@@ -649,11 +687,19 @@ const WorkspacePane = memo(function WorkspacePane() {
         </div>
       )}
           {opening && active && !session ? (
-        <WorkbenchLoadingState
-          className="is-opening-local"
-          title={t("workspace.openingTitle")}
-          message={t("workspace.openingMessage")}
-        />
+        openAttempt ? (
+          <OpenAttemptProgress
+            attempt={openAttempt}
+            variant="card"
+            onCancel={() => void workspaceActions.cancelOpenAttempt()}
+          />
+        ) : (
+          <WorkbenchLoadingState
+            className="is-opening-local"
+            title={t("workspace.openingTitle")}
+            message={t("workspace.openingMessage")}
+          />
+        )
       ) : session ? (
         <div
           className={`inspection-session-surface ${inspectionLevelClass(session.route)}`}

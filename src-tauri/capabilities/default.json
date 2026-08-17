@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Prototype main-window capability",
-  "windows": ["main"],
+  "description": "Owned Prisena Workbench Window capability",
+  "windows": ["main", "prisena-window-*"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

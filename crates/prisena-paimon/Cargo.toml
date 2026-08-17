@@ -16,8 +16,9 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 datafusion = { workspace = true }
 # ADR-0022 adopts these under a bounded dependency policy. Default features are
 # kept on purpose: paimon-datafusion restores them through feature unification.
-paimon = "0.3"
+paimon = { workspace = true }
 paimon-datafusion = { workspace = true }
+opendal = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "sync"] }

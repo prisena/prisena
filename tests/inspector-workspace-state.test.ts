@@ -13,6 +13,7 @@ import type {
   ColumnChunkPage,
   FileOverview,
   InspectionRoute,
+  OpenAttemptSnapshot,
   QueryResult,
   WorkspaceEntryPage,
   WorkspaceRoot,
@@ -63,6 +64,33 @@ const firstColumnPage: ColumnChunkPage = {
   items: firstChunks,
 };
 
+function openAttemptSnapshot(openRequestId: string): OpenAttemptSnapshot {
+  return {
+    openRequestId,
+    status: "running",
+    progress: {
+      phase: "capturingChildren",
+      completedUnits: 3,
+      totalUnits: 8,
+      cancelRequested: false,
+      deadlineExceeded: false,
+      sealed: false,
+      elapsedMillis: 500,
+      retainedBytes: 4096,
+      reservedRetainedBytes: 8192,
+      workingBytes: 1024,
+      accountedHighWaterBytes: 9216,
+      metadataSourceReadBytes: 2048,
+      witnessedSubjects: 2,
+      providerPaths: 3,
+      opaqueHandles: 1,
+      inFlightBlockingTasks: 2,
+      openSubjects: 1,
+      outstandingReservations: 1,
+    },
+  };
+}
+
 describe("Inspector Workspace state", () => {
   test("admits only the first source activation while opening is in flight", () => {
     const idle = createInspectorWorkspaceState();
@@ -75,6 +103,53 @@ describe("Inspector Workspace state", () => {
     expect(inspectorWorkspaceReducer(opening, {
       type: "workspace/open-started",
     })).toBe(opening);
+  });
+
+  test("admits Open Attempt progress and cancellation only for the current request", () => {
+    const initial = createInspectorWorkspaceState();
+    const opening = inspectorWorkspaceReducer(initial, {
+      type: "workspace/open-started",
+      openRequestId: "open-current",
+    });
+    const progress = openAttemptSnapshot("open-current");
+
+    expect(opening.openAttempt).toEqual({
+      openRequestId: "open-current",
+      snapshot: null,
+      cancelRequest: "idle",
+    });
+    expect(inspectorWorkspaceReducer(opening, {
+      type: "workspace/open-progress",
+      openRequestId: "open-stale",
+      snapshot: { ...progress, openRequestId: "open-stale" },
+    })).toBe(opening);
+
+    const observed = inspectorWorkspaceReducer(opening, {
+      type: "workspace/open-progress",
+      openRequestId: "open-current",
+      snapshot: progress,
+    });
+    const requesting = inspectorWorkspaceReducer(observed, {
+      type: "workspace/open-cancel-requested",
+      openRequestId: "open-current",
+    });
+    const accepted = inspectorWorkspaceReducer(requesting, {
+      type: "workspace/open-cancel-result",
+      openRequestId: "open-current",
+      accepted: true,
+    });
+
+    expect(observed.openAttempt?.snapshot).toEqual(progress);
+    expect(requesting.openAttempt?.cancelRequest).toBe("requesting");
+    expect(accepted.openAttempt?.cancelRequest).toBe("accepted");
+    expect(inspectorWorkspaceReducer(accepted, {
+      type: "workspace/open-cancel-result",
+      openRequestId: "open-stale",
+      accepted: false,
+    })).toBe(accepted);
+    expect(inspectorWorkspaceReducer(accepted, {
+      type: "workspace/open-cancelled",
+    }).openAttempt).toBeNull();
   });
 
   test("addresses Stored payload as a structural child of its physical Page", () => {
@@ -2704,6 +2779,28 @@ describe("Inspector Workspace state", () => {
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
   });
 
+  test("native Root reconciliation unbinds stale discovery without closing open Tabs", () => {
+    const state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z")),
+      { type: "workspace-root/added", root: workspaceRoot },
+      entryLoadStarted("request-late"),
+    );
+
+    const synchronized = reduce(state, {
+      type: "workspace-root/native-synchronized",
+      root: null,
+    });
+
+    expect(projectWorkspaceRootBinding(synchronized)).toBeNull();
+    expect(getSessionState(synchronized, "session-a")).not.toBeNull();
+    expect(getPaneState(synchronized, "pane-1")?.tabIds).toEqual(["session-a"]);
+    expect(inspectorWorkspaceReducer(synchronized, entryLoadSucceeded(
+      "request-late",
+      workspacePage(1, []),
+    ))).toBe(synchronized);
+  });
+
   test("restores a Workspace Root after matching removal failure", () => {
     let state = reduce(
       createInspectorWorkspaceState(),
@@ -2792,6 +2889,34 @@ describe("Inspector Workspace state", () => {
     expect(Object.keys(
       state.workspaceRoot?.collections ?? {},
     )).toEqual(["@root"]);
+  });
+
+  test("a child listing can refine its remote parent into a Paimon target", () => {
+    const directory = {
+      entryId: "remote-table",
+      kind: "directory" as const,
+      name: "orders",
+      relativeDisplayPath: "orders",
+    };
+    const state = reduce(
+      createInspectorWorkspaceState(),
+      { type: "workspace-root/added", root: { ...workspaceRoot, kind: "objectStore" } },
+      entryLoadStarted("root"),
+      entryLoadSucceeded("root", workspacePage(1, [directory])),
+      entryLoadStarted("child", directory.entryId),
+      entryLoadSucceeded(
+        "child",
+        {
+          ...workspacePage(1, [], directory.entryId),
+          parentKind: "paimonTableCandidate",
+        },
+        directory.entryId,
+      ),
+    );
+
+    expect(
+      projectWorkspaceRootBinding(state)?.entries.items[0]?.kind,
+    ).toBe("paimonTableCandidate");
   });
 
   test("focusOrOpen prefers the requested Pane then stable Split and Tab order", () => {

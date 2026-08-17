@@ -30,6 +30,14 @@ values, and unique active Parquet children; confirmed drift is latched in
 native live state; and core publishes the Session and Retained Account only
 after one Open Attempt wins the cancellation/publication claim.
 
+The maintained frontend now polls the existing coalesced Open Attempt command
+at a fixed 250 ms interval, rejects stale request identities before and after
+each asynchronous boundary, and exposes accepted cancellation without a
+WebView dialog. Presentation shows only exact native phases and counters; it
+derives no completion percentage or ETA and keeps an already-open Editor Tab
+mounted beneath a compact status row. Signed native WKWebView acceptance of
+that interaction remains a separate gate.
+
 Several Interface-shape and throughput parts below remain the accepted target,
 not claims about the current Rust spelling. Core currently owns transaction-
 local candidates rather than exported `Staged*` types. Preview, Page Detail,

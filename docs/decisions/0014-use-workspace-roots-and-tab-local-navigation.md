@@ -4,6 +4,8 @@
 - **Date:** 2026-08-03
 - **Decision owners:** Repository owner and prototype maintainers
 - **Supersedes in part:** ADR-0013's single global Context Navigator
+- **Amended by:** ADR-0055's zero-or-one Root per native Window and Connections
+  Activity; Root discovery remains separate from Tabs and Sessions
 - **Preserves:** Pane-local mixed Tabs, recursive splitting, revision-bound
   Inspection Sessions, independent Query Contexts, format-native structure,
   immutable Run Target Bindings, typed Source Reveal, and explicit Comparison

@@ -1,0 +1,8 @@
+# Test infrastructure only. This image, its bundled clients, and these pins
+# must never become Tauri resources, sidecars, or release inputs.
+release_tag = "RELEASE.2026-08-06T00-00-00Z"
+source_commit = "3be10fcc1a44f6620ded0bd303461f9d688cca23"
+image_repository = "docker.io/pgsty/silo"
+image_index_digest = "sha256:29a498b24669cae1fed11c1a2fb2b3d73c68829a0a9c0b14e71b386671d38fac"
+linux_amd64_digest = "sha256:da1284931914c3de5fc8e8ad0c43b88e4eb930d20064b36867daba4dfd546a00"
+linux_arm64_digest = "sha256:2c00469c7b3b9537115727c059873869ec6d82b15fcabf8c75ff9961ae89161f"

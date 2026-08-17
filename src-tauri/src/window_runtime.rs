@@ -1,0 +1,350 @@
+//! Native Window to Workbench and one-path ownership directory.
+//!
+//! Tauri injects the invoking Window, so command payloads never select a
+//! Workbench or cross a Window boundary with a renderer-supplied identifier.
+
+use prisena_core::workspace_root::{
+    LocalWorkspaceRoot, LocalWorkspaceRootIdentity, MountedWorkspaceRootIdentity,
+    PreparedLocalWorkspaceRoot, PreparedMountedWorkspaceRoot,
+};
+use prisena_core::{CommandResult, ProcessWorkbenchRuntime, Workbench};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use tauri::ipc::{CommandArg, CommandItem, InvokeError};
+use tauri::{
+    AppHandle, LogicalPosition, Manager, Runtime, TitleBarStyle, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
+
+pub(crate) fn build_workbench_window<R: Runtime>(
+    app: &AppHandle<R>,
+    label: &str,
+) -> tauri::Result<WebviewWindow<R>> {
+    WebviewWindowBuilder::new(app, label, WebviewUrl::default())
+        .title("Prisena — Prototype")
+        .inner_size(1440.0, 920.0)
+        .min_inner_size(1080.0, 700.0)
+        .decorations(true)
+        .title_bar_style(TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(LogicalPosition::new(14.0, 17.0))
+        .build()
+}
+
+#[derive(Clone)]
+pub(crate) struct NativeWindowDirectory {
+    process_runtime: ProcessWorkbenchRuntime,
+    workbenches: Arc<Mutex<BTreeMap<String, Arc<Workbench>>>>,
+    root_owners: Arc<tokio::sync::Mutex<RootOwners>>,
+    next_window_sequence: Arc<AtomicU64>,
+}
+
+#[derive(Default)]
+struct RootOwners {
+    by_identity: BTreeMap<WorkspaceRootIdentity, String>,
+    by_window: BTreeMap<String, WorkspaceRootIdentity>,
+}
+
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+enum WorkspaceRootIdentity {
+    Local(LocalWorkspaceRootIdentity),
+    Mounted(MountedWorkspaceRootIdentity),
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum OpenRootDisposition {
+    FocusOrOpen,
+    NewWindow,
+}
+
+pub(crate) enum OpenRootOutcome {
+    BoundCaller {
+        root: LocalWorkspaceRoot,
+    },
+    FocusedExisting {
+        window_id: String,
+    },
+    OpenedWindow {
+        window_id: String,
+        root: LocalWorkspaceRoot,
+    },
+}
+
+/// Command extractor that derives one Workbench from the invoking native
+/// WebView. It is impossible to construct from a payload field.
+pub(crate) struct CallerWorkbench(Arc<Workbench>);
+
+impl CallerWorkbench {
+    pub(crate) fn inner(&self) -> &Workbench {
+        &self.0
+    }
+}
+
+impl<'de, R: Runtime> CommandArg<'de, R> for CallerWorkbench {
+    fn from_command(command: CommandItem<'de, R>) -> Result<Self, InvokeError> {
+        let directory = command
+            .message
+            .state_ref()
+            .try_get::<NativeWindowDirectory>()
+            .ok_or_else(|| InvokeError::from("native Window directory is unavailable"))?;
+        let owner_label = command.message.webview().window().label().to_owned();
+        Ok(Self(directory.workbench_for_label(&owner_label)))
+    }
+}
+
+impl Default for NativeWindowDirectory {
+    fn default() -> Self {
+        Self {
+            process_runtime: ProcessWorkbenchRuntime::default(),
+            workbenches: Arc::new(Mutex::new(BTreeMap::new())),
+            root_owners: Arc::new(tokio::sync::Mutex::new(RootOwners::default())),
+            next_window_sequence: Arc::new(AtomicU64::new(0)),
+        }
+    }
+}
+
+impl NativeWindowDirectory {
+    pub(crate) fn workbench_for<R: Runtime>(
+        &self,
+        owner_window: &WebviewWindow<R>,
+    ) -> Arc<Workbench> {
+        self.workbench_for_label(owner_window.label())
+    }
+
+    pub(crate) fn workbench_for_label(&self, owner_window_label: &str) -> Arc<Workbench> {
+        let mut workbenches = self.lock_workbenches();
+        Arc::clone(
+            workbenches
+                .entry(owner_window_label.to_owned())
+                .or_insert_with(|| Arc::new(self.process_runtime.new_window_workbench())),
+        )
+    }
+
+    /// Releases only one Window's Roots, Sessions, attempts, and registries.
+    /// Application-wide Connection settings live under a separate owner.
+    pub(crate) async fn close_window(&self, owner_window_label: &str) -> bool {
+        self.release_root_ownership(owner_window_label).await;
+        self.lock_workbenches().remove(owner_window_label).is_some()
+    }
+
+    pub(crate) fn next_native_window_label(&self) -> String {
+        let sequence = self
+            .next_window_sequence
+            .fetch_add(1, Ordering::Relaxed)
+            .saturating_add(1);
+        format!("prisena-window-{sequence}")
+    }
+
+    /// Focuses an existing path owner, binds a truly blank caller, or creates
+    /// a new native Window. The canonical identity and owner map never cross
+    /// IPC, and one identity decision is serialized through this method.
+    pub(crate) async fn open_local_root<R: Runtime>(
+        &self,
+        caller: &WebviewWindow<R>,
+        prepared: &PreparedLocalWorkspaceRoot,
+    ) -> CommandResult<OpenRootOutcome> {
+        let identity = WorkspaceRootIdentity::Local(prepared.identity());
+        let caller_label = caller.label().to_owned();
+        let mut owners = self.root_owners.lock().await;
+
+        if let Some(owner_label) = owners.by_identity.get(&identity).cloned() {
+            if owner_label == caller_label {
+                let workbench = self.workbench_for(caller);
+                let root = prisena_core::current_workspace_root(&workbench)
+                    .await
+                    .ok_or_else(|| "The caller Window lost its local Root binding".to_owned())?;
+                return Ok(OpenRootOutcome::BoundCaller { root });
+            }
+            if let Some(owner_window) = caller.app_handle().get_webview_window(&owner_label) {
+                owner_window
+                    .set_focus()
+                    .map_err(|_| "Could not focus the Window that owns this path".to_owned())?;
+                return Ok(OpenRootOutcome::FocusedExisting {
+                    window_id: owner_label,
+                });
+            }
+
+            // A missing native Window cannot retain authority. Remove the
+            // stale directory entry before making the fresh decision.
+            owners.by_identity.remove(&identity);
+            owners.by_window.remove(&owner_label);
+            self.lock_workbenches().remove(&owner_label);
+        }
+
+        let caller_workbench = self.workbench_for(caller);
+        if let Some(root) =
+            prisena_core::bind_prepared_local_workspace_root_if_blank(&caller_workbench, prepared)
+                .await?
+        {
+            owners
+                .by_identity
+                .insert(identity.clone(), caller_label.clone());
+            owners.by_window.insert(caller_label, identity);
+            return Ok(OpenRootOutcome::BoundCaller { root });
+        }
+
+        let window_id = self.next_native_window_label();
+        let workbench = self.workbench_for_label(&window_id);
+        let root = prisena_core::bind_prepared_local_workspace_root_if_blank(&workbench, prepared)
+            .await?
+            .ok_or_else(|| "A newly created Window was not empty".to_owned())?;
+        let new_window = build_workbench_window(caller.app_handle(), &window_id);
+        if new_window.is_err() {
+            self.lock_workbenches().remove(&window_id);
+            return Err("Could not create a Window for the selected path".to_owned());
+        }
+        owners
+            .by_identity
+            .insert(identity.clone(), window_id.clone());
+        owners.by_window.insert(window_id.clone(), identity);
+        Ok(OpenRootOutcome::OpenedWindow { window_id, root })
+    }
+
+    /// Applies the same one-path ownership rule to one committed Mounted Root.
+    /// `newWindow` skips blank-caller binding, but an already owned Mount still
+    /// focuses its sole owner rather than creating duplicate authority.
+    pub(crate) async fn open_mounted_root<R: Runtime>(
+        &self,
+        caller: &WebviewWindow<R>,
+        prepared: &PreparedMountedWorkspaceRoot,
+        disposition: OpenRootDisposition,
+    ) -> CommandResult<OpenRootOutcome> {
+        let identity = WorkspaceRootIdentity::Mounted(prepared.identity());
+        let caller_label = caller.label().to_owned();
+        let mut owners = self.root_owners.lock().await;
+
+        if let Some(owner_label) = owners.by_identity.get(&identity).cloned() {
+            if owner_label == caller_label {
+                let workbench = self.workbench_for(caller);
+                let root = prisena_core::current_workspace_root(&workbench)
+                    .await
+                    .ok_or_else(|| "The caller Window lost its Mounted Root binding".to_owned())?;
+                return Ok(OpenRootOutcome::BoundCaller { root });
+            }
+            if let Some(owner_window) = caller.app_handle().get_webview_window(&owner_label) {
+                owner_window.set_focus().map_err(|_| {
+                    "Could not focus the Window that owns this Mounted Root".to_owned()
+                })?;
+                return Ok(OpenRootOutcome::FocusedExisting {
+                    window_id: owner_label,
+                });
+            }
+            owners.by_identity.remove(&identity);
+            owners.by_window.remove(&owner_label);
+            self.lock_workbenches().remove(&owner_label);
+        }
+
+        if matches!(disposition, OpenRootDisposition::FocusOrOpen) {
+            let caller_workbench = self.workbench_for(caller);
+            if let Some(root) = prisena_core::bind_prepared_mounted_workspace_root_if_blank(
+                &caller_workbench,
+                prepared,
+            )
+            .await?
+            {
+                owners
+                    .by_identity
+                    .insert(identity.clone(), caller_label.clone());
+                owners.by_window.insert(caller_label, identity);
+                return Ok(OpenRootOutcome::BoundCaller { root });
+            }
+        }
+
+        let window_id = self.next_native_window_label();
+        let workbench = self.workbench_for_label(&window_id);
+        let root =
+            prisena_core::bind_prepared_mounted_workspace_root_if_blank(&workbench, prepared)
+                .await?
+                .ok_or_else(|| "A newly created Window was not empty".to_owned())?;
+        let new_window = build_workbench_window(caller.app_handle(), &window_id);
+        if new_window.is_err() {
+            self.lock_workbenches().remove(&window_id);
+            return Err("Could not create a Window for the Mounted Root".to_owned());
+        }
+        owners
+            .by_identity
+            .insert(identity.clone(), window_id.clone());
+        owners.by_window.insert(window_id.clone(), identity);
+        Ok(OpenRootOutcome::OpenedWindow { window_id, root })
+    }
+
+    pub(crate) async fn close_workspace_path(&self, owner_window_label: &str) -> bool {
+        let workbench = self.workbench_for_label(owner_window_label);
+        let mut owners = self.root_owners.lock().await;
+        if let Some(identity) = owners.by_window.remove(owner_window_label) {
+            owners.by_identity.remove(&identity);
+        }
+        prisena_core::close_workspace_path(&workbench).await
+    }
+
+    pub(crate) async fn remove_workspace_root(
+        &self,
+        owner_window_label: &str,
+        root_id: String,
+    ) -> CommandResult<bool> {
+        let workbench = self.workbench_for_label(owner_window_label);
+        let mut owners = self.root_owners.lock().await;
+        let removed = prisena_core::remove_workspace_root(&workbench, root_id).await?;
+        if removed && let Some(identity) = owners.by_window.remove(owner_window_label) {
+            owners.by_identity.remove(&identity);
+        }
+        Ok(removed)
+    }
+
+    pub(crate) async fn release_root_ownership(&self, owner_window_label: &str) {
+        let mut owners = self.root_owners.lock().await;
+        if let Some(identity) = owners.by_window.remove(owner_window_label) {
+            owners.by_identity.remove(&identity);
+        }
+    }
+
+    /// Unbinds every Window whose runtime Root came from one of the changed or
+    /// forgotten application-wide Mount specifications. Existing Sessions and
+    /// retained evidence remain in those Window Workbenches.
+    pub(crate) async fn invalidate_mounted_roots(&self, mount_ids: &[String]) -> usize {
+        if mount_ids.is_empty() {
+            return 0;
+        }
+        let owner_labels = {
+            let mut owners = self.root_owners.lock().await;
+            let identities = owners
+                .by_identity
+                .keys()
+                .filter(|identity| {
+                    matches!(
+                        identity,
+                        WorkspaceRootIdentity::Mounted(mounted)
+                            if mount_ids.iter().any(|mount_id| mounted.matches_mount_id(mount_id))
+                    )
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            let mut labels = Vec::with_capacity(identities.len());
+            for identity in identities {
+                if let Some(label) = owners.by_identity.remove(&identity) {
+                    owners.by_window.remove(&label);
+                    labels.push(label);
+                }
+            }
+            labels
+        };
+        for label in &owner_labels {
+            let workbench = self.workbench_for_label(label);
+            prisena_core::close_workspace_path(&workbench).await;
+        }
+        owner_labels.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn window_count(&self) -> usize {
+        self.lock_workbenches().len()
+    }
+
+    fn lock_workbenches(&self) -> MutexGuard<'_, BTreeMap<String, Arc<Workbench>>> {
+        self.workbenches
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
