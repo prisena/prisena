@@ -290,9 +290,20 @@ function SessionRouteView({
   let routeContent: ReactNode;
   if (page.page === "overview") {
     routeContent = (
+      // No separate row of entry cards: the Row groups and Leaf columns metrics
+      // already carry those counts, so they carry the way in too.
       <div className="file-overview-page">
-        <StructureEntrypoints overview={overview} onNavigate={onNavigate} />
-        <OverviewPanel overview={overview} />
+        <OverviewPanel
+          overview={overview}
+          onOpenSchema={() => onNavigate({
+            root: "file",
+            file: parquetRoute({ page: "schema" }),
+          })}
+          onOpenRowGroups={() => onNavigate({
+            root: "file",
+            file: parquetRoute({ page: "row-groups" }),
+          })}
+        />
       </div>
     );
   } else if (page.page === "schema") {
@@ -492,9 +503,21 @@ function PaimonRouteView({
 
   if (page.page === "overview") {
     return atTableLevel(
+      // Same merge as the Parquet overview. Schema and Query keep their Outline
+      // and Breadcrumb routes: no metric here names either of them, and giving
+      // one a destination it does not describe would be worse than no shortcut.
       <div className="file-overview-page">
-        <PaimonEntrypoints overview={overview} onNavigate={onNavigate} />
-        <PaimonOverviewPanel overview={overview} />
+        <PaimonOverviewPanel
+          overview={overview}
+          onOpenSnapshot={() => onNavigate({
+            root: "file",
+            file: paimonRoute({ page: "snapshot" }),
+          })}
+          onOpenManifests={() => onNavigate({
+            root: "file",
+            file: paimonRoute({ page: "manifests" }),
+          })}
+        />
       </div>,
     );
   }
@@ -925,94 +948,6 @@ function StoredPayloadRoute({
   );
 }
 
-function PaimonEntrypoints({
-  overview,
-  onNavigate,
-}: {
-  overview: Extract<
-    NonNullable<PaimonInspectorData["overview"]>,
-    { targetKind: "paimonTable" }
-  >;
-  onNavigate(route: InspectionRoute): void;
-}) {
-  const { formats, t } = useI18n();
-  const destinations: Array<{
-    key: string;
-    route: InspectionRoute;
-    icon: WorkbenchIconName;
-    tone: string;
-    label: string;
-    detail: string;
-  }> = [
-    {
-      key: "snapshot",
-      route: { root: "file", file: paimonRoute({ page: "snapshot" }) },
-      icon: "snapshot",
-      tone: "snapshot",
-      label: t("paimon.snapshotTitle"),
-      detail: overview.snapshotId === undefined
-        ? t("paimon.noSnapshot")
-        : `#${formats.number(overview.snapshotId)}`,
-    },
-    {
-      key: "schema",
-      route: { root: "file", file: paimonRoute({ page: "schema" }) },
-      icon: "schema",
-      tone: "schema",
-      label: t("paimon.schemaTitle"),
-      detail: t("file.schemaSummary", {
-        count: formats.number(overview.fields.length),
-      }),
-    },
-    {
-      key: "manifests",
-      route: { root: "file", file: paimonRoute({ page: "manifests" }) },
-      icon: "manifest",
-      tone: "manifest",
-      label: t("paimon.manifestsTitle"),
-      detail: formats.number(overview.manifestCount),
-    },
-    {
-      key: "query",
-      route: { root: "query" },
-      icon: "query",
-      tone: "query",
-      label: t("nav.query"),
-      detail: t(overview.query.status === "enabled"
-        ? "paimon.queryReady"
-        : "paimon.queryDisabled"),
-    },
-  ];
-  return (
-    <section
-      className="structure-entrypoints"
-      aria-labelledby="structure-entrypoints-title"
-    >
-      <div>
-        <span className="eyebrow">{t("paimon.nativeStructure")}</span>
-        <h2 id="structure-entrypoints-title">{t("file.browseStructure")}</h2>
-      </div>
-      <div className="structure-entrypoints__grid">
-        {destinations.map((item) => (
-          <button
-            type="button"
-            className={`is-${item.tone}`}
-            key={item.key}
-            onClick={() => onNavigate(item.route)}
-          >
-            <span className="structure-entrypoints__icon">
-              <WorkbenchIcon name={item.icon} />
-            </span>
-            <strong>{item.label}</strong>
-            <small>{item.detail}</small>
-            <WorkbenchIcon name="chevron" />
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 /** The column paths a target's query surface exposes, for SQL completion. */
 function queryCompletionFields(data: InspectionSessionBinding["data"]): string[] {
   if (data.targetKind === "parquetFile") {
@@ -1074,63 +1009,6 @@ function ParquetRoutePage({
       </div>
       <div className="parquet-route-page__content">{children}</div>
     </div>
-  );
-}
-
-function StructureEntrypoints({
-  overview,
-  onNavigate,
-}: {
-  overview: ParquetFileOverview;
-  onNavigate(route: InspectionRoute): void;
-}) {
-  const { formats, t } = useI18n();
-  return (
-    <section
-      className="structure-entrypoints"
-      aria-labelledby="structure-entrypoints-title"
-    >
-      <div>
-        <span className="eyebrow">{t("file.nativeStructure")}</span>
-        <h2 id="structure-entrypoints-title">{t("file.browseStructure")}</h2>
-      </div>
-      <div className="structure-entrypoints__grid">
-        <button
-          type="button"
-          className="is-schema"
-          onClick={() => onNavigate({
-            root: "file",
-            file: parquetRoute({ page: "schema" }),
-          })}
-        >
-          <span className="structure-entrypoints__icon">
-            <WorkbenchIcon name="schema" />
-          </span>
-          <strong>{t("nav.schema")}</strong>
-          <small>{t("file.schemaSummary", {
-            count: formats.number(overview.leafColumnCount),
-          })}</small>
-          <WorkbenchIcon name="chevron" />
-        </button>
-        <button
-          type="button"
-          className="is-row-groups"
-          onClick={() => onNavigate({
-            root: "file",
-            file: parquetRoute({ page: "row-groups" }),
-          })}
-        >
-          <span className="structure-entrypoints__icon">
-            <WorkbenchIcon name="rowGroup" />
-          </span>
-          <strong>{t("nav.rowGroups")}</strong>
-          <small>{t("file.rowGroupSummary", {
-            count: formats.number(overview.rowGroupCount),
-          })}</small>
-          <WorkbenchIcon name="chevron" />
-        </button>
-      </div>
-    </section>
   );
 }
 

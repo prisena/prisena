@@ -24,18 +24,31 @@ describe("Paimon overview presentation", () => {
     expect(markup).toContain("is-manifest");
   });
 
-  test("places exact table options beside the other overview fact cards", () => {
+  test("places exact table options beside the other overview facts", () => {
     const markup = renderOverview();
-    const detailsStart = markup.indexOf("paimon-overview-details");
-    const optionsStart = markup.indexOf(">Table options<");
+    const ledgerStart = markup.indexOf("structure-ledger");
+    const optionsStart = markup.indexOf(">Table options</strong>");
 
-    expect(detailsStart).toBeGreaterThanOrEqual(0);
-    expect(optionsStart).toBeGreaterThan(detailsStart);
-    expect(markup.match(/overview-detail-card is-/g)).toHaveLength(4);
+    expect(ledgerStart).toBeGreaterThanOrEqual(0);
+    expect(optionsStart).toBeGreaterThan(ledgerStart);
+    // Binding, Table shape, Validated walk, Table options — the same four
+    // groupings the cards carried, now as row groups in one aligned ledger.
+    expect(markup.match(/structure-ledger__group is-/g)).toHaveLength(4);
     expect(markup).not.toContain("panel__collapse-title\">Table options");
-    expect(markup).toContain(">bucket</dt><dd><code>4</code>");
-    expect(markup).toContain(">file.format</dt><dd><code>parquet</code>");
-    expect(markup).toContain(">merge-engine</dt><dd><code>deduplicate</code>");
+    expect(markup).toContain(
+      '<th scope="row" class="structure-ledger__term">bucket</th><td class="structure-ledger__value"><code>4</code></td>',
+    );
+    expect(markup).toContain(">file.format</th><td class=\"structure-ledger__value\"><code>parquet</code>");
+    expect(markup).toContain(">merge-engine</th><td class=\"structure-ledger__value\"><code>deduplicate</code>");
+  });
+
+  test("marks only the numbers that are shares of a declared whole", () => {
+    const markup = renderOverview();
+
+    // Validated bytes counts the metadata the walk decoded; the table's
+    // declared size is a different total. Scaling one against the other would
+    // invent a coverage figure, so the overview marks nothing at all.
+    expect(markup).not.toContain("structure-ledger__mark");
   });
 
   test("keeps Snapshot metrics on the same icon-backed contract", () => {
@@ -55,6 +68,85 @@ describe("Paimon overview presentation", () => {
     expect(markup).toContain(">3</strong>");
     expect(markup).toContain("7 data files declared");
     expect(markup).not.toContain("Across 7 manifests");
+  });
+
+  test("makes a structural count its own way in, and leaves a plain reading alone", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <OverviewPanel
+          overview={mockOverview}
+          onOpenSchema={() => undefined}
+          onOpenRowGroups={() => undefined}
+        />
+      </I18nProvider>,
+    );
+
+    // Row groups and Leaf columns name a route; Rows and File size do not.
+    expect(markup.match(/kpi overview-metric is-[a-z-]+ is-actionable/g)).toHaveLength(2);
+    expect(markup).toContain('aria-label="Browse 320 native Row Groups"');
+    expect(markup).toContain('aria-label="Browse 12 physical leaf columns"');
+    expect(markup).not.toContain('aria-label="Browse 128,420,916');
+
+    // The metric element stays the strip's direct child so the separator rules
+    // keyed on `.kpi-strip > .kpi` and `:nth-child` keep matching, and the
+    // control is an overlay rather than the cell itself.
+    expect(markup.match(/<div class="kpi overview-metric is-[a-z-]+( is-actionable)?" role="listitem">/g))
+      .toHaveLength(4);
+    expect(markup).toContain('<button type="button" class="overview-metric__open"');
+    expect(markup).not.toContain('<button type="button" role="listitem"');
+  });
+
+  test("leaves every metric inert when the route offers nowhere to go", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <OverviewPanel overview={mockOverview} />
+      </I18nProvider>,
+    );
+
+    expect(markup).not.toContain("is-actionable");
+    expect(markup).not.toContain("<button");
+    expect(markup.match(/overview-metric is-/g)).toHaveLength(4);
+  });
+
+  test("opens every format on the same identity band", () => {
+    const paimon = renderOverview();
+    const parquet = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <OverviewPanel overview={mockOverview} />
+      </I18nProvider>,
+    );
+
+    for (const markup of [paimon, parquet]) {
+      expect(markup).toContain('class="eyebrow">SOURCE REVISION<');
+      expect(markup).toContain("source-heading__status");
+    }
+
+    // Same band, different target: the emblem names the format so a table and a
+    // file are not mistaken for each other at the top of the route.
+    expect(paimon).toContain('class="source-heading is-paimonTable"');
+    expect(paimon).toContain("workbench-icon--paimon");
+    expect(paimon).toContain(">trips_by_vendor</h1>");
+    expect(parquet).toContain('class="source-heading is-parquetFile"');
+    expect(parquet).toContain("codicon-file-binary");
+  });
+
+  test("refuses to call metadata ready when the walk was not clean", () => {
+    const rejected = {
+      ...mockPaimonOverview,
+      containment: {
+        ...mockPaimonOverview.containment,
+        status: "rejected" as const,
+      },
+    };
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <PaimonOverviewPanel overview={rejected} />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain("Metadata incomplete");
+    expect(markup).not.toContain("Metadata ready");
+    expect(markup).toContain("tag--warning");
   });
 
   test("shares the metric module with the Parquet overview", () => {

@@ -3,6 +3,8 @@ import {
   OverviewDetailCard,
   type OverviewDetailTone,
 } from "../primitives/OverviewDetailCard";
+import { StructureLedger } from "../primitives/StructureLedger";
+import type { EvidenceGroup } from "../primitives/structureEvidence";
 import {
   WorkbenchIcon,
   type WorkbenchIconName,
@@ -20,7 +22,8 @@ export function ParquetDetailSurface({
   kicker,
   title,
   semanticLabel,
-  cardCount,
+  ledgerLabel,
+  groups,
   cards,
   details,
   actions,
@@ -32,8 +35,15 @@ export function ParquetDetailSurface({
   kicker: string;
   title: string;
   semanticLabel: string;
-  cardCount: 1 | 2 | 3 | 4;
-  cards: ReactNode;
+  /** Accessible name for the ledger. */
+  ledgerLabel: string;
+  groups: readonly EvidenceGroup[];
+  /**
+   * Evidence that is not term/value at all — the Page Detail's stored-payload
+   * hex viewer is the one case. It keeps its own card below the ledger rather
+   * than being forced into rows it does not have.
+   */
+  cards?: ReactNode;
   details?: ReactNode;
   actions?: ReactNode;
   evidence?: ReactNode;
@@ -61,12 +71,8 @@ export function ParquetDetailSurface({
           {semanticLabel}
         </span>
       </header>
-      <div
-        className="overview-details parquet-detail-cards"
-        data-card-count={cardCount}
-      >
-        {cards}
-      </div>
+      <StructureLedger label={ledgerLabel} groups={groups} />
+      {cards && <div className="parquet-detail-extra">{cards}</div>}
       {details}
       {actions}
       {evidence}

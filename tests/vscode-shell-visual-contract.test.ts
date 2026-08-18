@@ -153,7 +153,6 @@ describe("VS Code-shaped Shell visual contract", () => {
 
   test("flattens only named editor sections and keeps evidence islands explicit", () => {
     expect(styles).toContain(".panel--editor-section { background: transparent; border: 0;");
-    expect(styles).toContain(".structure-entrypoints { min-width: 0;");
     expect(styles).toContain("border-bottom: 1px solid var(--border-editor)");
     expect(styles).toContain(".run-sql-evidence {");
     expect(styles).toContain("background: var(--surface-code)");
@@ -190,10 +189,12 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(
       /@container tool-view-header \(max-width: 320px\) \{[\s\S]*?\.workbench-tool-view__actions > \.file-data-tool-metadata-toggle\.is-restore > span \{ display: none; \}/,
     );
+    // The structural way in lives on the metric that already carries the count,
+    // so there is no separate row of entry cards to style.
+    expect(styles).not.toContain("structure-entrypoints");
     expect(styles).toMatch(
-      /\.structure-entrypoints__grid > button \{[^}]*min-height: 52px[^}]*border: 1px solid var\(--border-strong\)[^}]*border-radius: var\(--radius-inner\)/,
+      /\.overview-metric__open \{[^}]*position: absolute[^}]*inset: 0/,
     );
-    expect(styles).toContain(".structure-entrypoints__icon > .workbench-icon");
   });
 
   test("keeps Page Detail inline while decoded entries use a conditional peer Tool", () => {
@@ -447,14 +448,19 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).not.toContain("-webkit-line-clamp");
   });
 
-  test("uses one responsive card grammar for every Parquet structure level", () => {
+  test("uses one ledger grammar for every Parquet structure level", () => {
     expect(styles).toContain(".overview-detail-card.is-row-group");
     expect(styles).toContain(".overview-detail-card.is-page");
     expect(styles).toMatch(
       /\.parquet-detail-header \{[^}]*grid-template-columns: 28px minmax\(0, 1fr\) auto/,
     );
+    // Every level's evidence lands in one aligned grid rather than a per-level
+    // card count, so the responsive rules that fanned cards out are gone.
+    expect(styles).not.toContain("parquet-detail-cards");
+    expect(styles).toContain(".structure-ledger tbody.is-row-group");
+    expect(styles).toContain(".structure-ledger tbody.is-page");
     expect(styles).toMatch(
-      /\.parquet-detail-cards\[data-card-count="4"\] \{[^}]*repeat\(4, minmax\(0, 1fr\)\)/,
+      /\.structure-ledger thead th:nth-child\(1\) \{ width: 196px; \}/,
     );
     expect(styles).toMatch(
       /\.storage-type-pair\.is-scrollable \{[^}]*overflow-x: auto[^}]*scrollbar-width: thin/,

@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type {
   ColumnChunk,
@@ -24,7 +23,10 @@ import {
   CompressionRatioIndicator,
   SortingDirectionLabel,
 } from "../StorageEvidenceSemantics";
-import { DefinitionRows } from "../primitives/DefinitionRows";
+import type {
+  EvidenceGroup,
+  EvidenceRow,
+} from "../primitives/structureEvidence";
 import { Tag } from "../primitives/Tag";
 import {
   VirtualTable,
@@ -95,109 +97,128 @@ export function ColumnChunkDetails({
       icon="columnChunk"
       tone="column"
       semanticLabel={t("surface.metadata")}
-      cardCount={4}
       kicker={t("inspector.rowGroupColumnKicker", {
         rowGroup: chunk.rowGroup,
         column: chunk.ordinal,
       })}
       title={chunk.path}
-      cards={(
-        <>
-          <ParquetDetailCard
-            icon="columnChunk"
-            tone="column"
-            title={t("inspector.identityEncoding")}
-            subtitle={t("inspector.nativeColumnChunk")}
-          >
-            <DefinitionRows
-              rows={[
-                [t("inspector.physical"), <StorageTypeTag value={chunk.physicalType} layer="physical" />],
-                [t("inspector.logical"), <StorageTypeTag value={chunk.logicalType} layer="logical" />],
-                [t("inspector.codec"), <StorageCodecTag codec={chunk.codec} />],
-                [
-                  t("inspector.encodings"),
-                  chunk.encodings.length
-                    ? (
-                        <span className="storage-encoding-list">
-                          {chunk.encodings.map((encoding) => (
-                            <StorageEncodingTag key={encoding} encoding={encoding} />
-                          ))}
-                        </span>
-                      )
-                    : t("inspector.notReported"),
-                ],
-              ]}
-            />
-          </ParquetDetailCard>
-          <ParquetDetailCard
-            icon="results"
-            tone="data"
-            title={t("inspector.statistics")}
-            subtitle={t("inspector.footerStatistics")}
-          >
-            <DefinitionRows
-              rows={[
-                [t("inspector.values"), formats.number(chunk.values)],
-                [
-                  t("inspector.nulls"),
-                  chunk.nullCount === null
-                    ? t("inspector.notReported")
-                    : formats.number(chunk.nullCount),
-                ],
-                [t("inspector.minimum"), <ReportedEvidence value={chunk.min} />],
-                [t("inspector.maximum"), <ReportedEvidence value={chunk.max} />],
-              ]}
-            />
-          </ParquetDetailCard>
-          <ParquetDetailCard
-            icon="dataFile"
-            tone="file"
-            title={t("inspector.physicalLayout")}
-            subtitle={t("overview.distinctByteSemantics")}
-          >
-            <DefinitionRows
-              rows={[
-                [t("inspector.compressed"), formats.bytes(chunk.compressedBytes)],
-                [t("inspector.uncompressed"), formats.bytes(chunk.uncompressedBytes)],
-                [
-                  t("inspector.compression"),
-                  <CompressionRatioIndicator
-                    ratio={compressionRatio(
-                      chunk.uncompressedBytes,
-                      chunk.compressedBytes,
-                    )}
-                    value={formats.ratio(chunk.uncompressedBytes, chunk.compressedBytes)}
-                  />,
-                ],
-                [t("inspector.dataOffset"), formats.bytes(chunk.dataOffset)],
-              ]}
-            />
-          </ParquetDetailCard>
-          <ParquetDetailCard
-            icon="schema"
-            tone="schema"
-            title={t("inspector.auxiliaryStructures")}
-            subtitle={t("overview.availabilityNotLoadState")}
-          >
-            <DefinitionRows
-              rows={[
-                [
-                  t("overview.columnIndex"),
-                  <AvailabilityState value={chunk.columnIndex} />,
-                ],
-                [
-                  t("overview.offsetIndex"),
-                  <AvailabilityState value={chunk.offsetIndex} />,
-                ],
-                [
-                  t("overview.bloomFilter"),
-                  <AvailabilityState value={chunk.bloomFilter} />,
-                ],
-              ]}
-            />
-          </ParquetDetailCard>
-        </>
-      )}
+      ledgerLabel={t("inspector.columnChunkLedgerLabel", { path: chunk.path })}
+      groups={[
+        {
+          id: "chunk-identity",
+          icon: "columnChunk",
+          tone: "column",
+          title: t("inspector.identityEncoding"),
+          subtitle: t("inspector.nativeColumnChunk"),
+          rows: [
+            {
+              term: t("inspector.physical"),
+              value: {
+                kind: "rendered",
+                label: chunk.physicalType,
+                content: <StorageTypeTag value={chunk.physicalType} layer="physical" />,
+              },
+            },
+            {
+              term: t("inspector.logical"),
+              rank: "lead",
+              value: {
+                kind: "rendered",
+                label: chunk.logicalType,
+                content: <StorageTypeTag value={chunk.logicalType} layer="logical" />,
+              },
+            },
+            {
+              term: t("inspector.codec"),
+              value: {
+                kind: "rendered",
+                label: chunk.codec,
+                content: <StorageCodecTag codec={chunk.codec} />,
+              },
+            },
+            {
+              term: t("inspector.encodings"),
+              value: chunk.encodings.length
+                ? {
+                    kind: "rendered",
+                    label: chunk.encodings.join(", "),
+                    content: (
+                      <span className="storage-encoding-list">
+                        {chunk.encodings.map((encoding) => (
+                          <StorageEncodingTag key={encoding} encoding={encoding} />
+                        ))}
+                      </span>
+                    ),
+                  }
+                : { kind: "missing", label: t("inspector.notReported") },
+            },
+          ],
+        },
+        {
+          id: "chunk-statistics",
+          icon: "results",
+          tone: "data",
+          title: t("inspector.statistics"),
+          subtitle: t("inspector.footerStatistics"),
+          rows: [
+            {
+              term: t("inspector.values"),
+              rank: "lead",
+              value: { kind: "count", value: chunk.values },
+            },
+            {
+              term: t("inspector.nulls"),
+              value: chunk.nullCount === null
+                ? { kind: "missing", label: t("inspector.notReported") }
+                : { kind: "count", value: chunk.nullCount, of: chunk.values },
+            },
+            {
+              term: t("inspector.minimum"),
+              value: {
+                kind: "rendered",
+                label: chunk.min,
+                content: <ReportedEvidence value={chunk.min} />,
+              },
+            },
+            {
+              term: t("inspector.maximum"),
+              value: {
+                kind: "rendered",
+                label: chunk.max,
+                content: <ReportedEvidence value={chunk.max} />,
+              },
+            },
+          ],
+        },
+        byteLayoutGroup({
+          id: "chunk-layout",
+          title: t("inspector.physicalLayout"),
+          subtitle: t("overview.distinctByteSemantics"),
+          compressed: chunk.compressedBytes,
+          uncompressed: chunk.uncompressedBytes,
+          t,
+          formats,
+          trailing: [
+            {
+              term: t("inspector.dataOffset"),
+              rank: "trace",
+              value: { kind: "bytes", value: chunk.dataOffset },
+            },
+          ],
+        }),
+        {
+          id: "chunk-auxiliary",
+          icon: "schema",
+          tone: "schema",
+          title: t("inspector.auxiliaryStructures"),
+          subtitle: t("overview.availabilityNotLoadState"),
+          rows: [
+            availabilityRow(t("overview.columnIndex"), chunk.columnIndex, t),
+            availabilityRow(t("overview.offsetIndex"), chunk.offsetIndex, t),
+            availabilityRow(t("overview.bloomFilter"), chunk.bloomFilter, t),
+          ],
+        },
+      ]}
       evidence={(
         <EvidencePath
           items={[
@@ -229,70 +250,71 @@ export function RowGroupDetails({
       icon="rowGroup"
       tone="row-group"
       semanticLabel={t("surface.metadata")}
-      cardCount={3}
       kicker={t("inspector.parquetStructure")}
       title={t("inspector.rowGroup", { rowGroup: group.ordinal })}
-      cards={(
-        <>
-          <ParquetDetailCard
-            icon="rowGroup"
-            tone="row-group"
-            title={t("inspector.structure")}
-            subtitle={t("inspector.nativeRowGroup")}
-          >
-            <DefinitionRows
-              rows={[
-                [t("inspector.rows"), formats.number(group.rows)],
-                [t("inspector.columns"), formats.number(group.columns)],
-                [
-                  t("inspector.sorting"),
-                  group.sortKey
-                    ? <SortingDirectionLabel value={group.sortKey} />
-                    : t("inspector.notReported"),
-                ],
-              ]}
-            />
-          </ParquetDetailCard>
-          <ParquetDetailCard
-            icon="dataFile"
-            tone="file"
-            title={t("inspector.physicalLayout")}
-            subtitle={t("overview.distinctByteSemantics")}
-          >
-            <DefinitionRows
-              rows={[
-                [t("inspector.compressed"), formats.bytes(group.compressedBytes)],
-                [t("inspector.uncompressed"), formats.bytes(group.uncompressedBytes)],
-                [
-                  t("inspector.compression"),
-                  <CompressionRatioIndicator
-                    ratio={compressionRatio(
-                      group.uncompressedBytes,
-                      group.compressedBytes,
-                    )}
-                    value={formats.ratio(group.uncompressedBytes, group.compressedBytes)}
-                  />,
-                ],
-                [t("inspector.totalByteSize"), formats.bytes(group.totalByteSize)],
-                [t("inspector.fileOffset"), formats.bytes(group.offset)],
-              ]}
-            />
-          </ParquetDetailCard>
-          <ParquetDetailCard
-            icon="schema"
-            tone="schema"
-            title={t("inspector.auxiliaryStructures")}
-            subtitle={t("inspector.rowGroupCoverage")}
-          >
-            <DefinitionRows
-              rows={[
-                [t("inspector.indexCoverage"), formatCoverage(group.indexCoverage)],
-                [t("inspector.bloomCoverage"), formatCoverage(group.bloomCoverage)],
-              ]}
-            />
-          </ParquetDetailCard>
-        </>
-      )}
+      ledgerLabel={t("inspector.rowGroupLedgerLabel", { rowGroup: group.ordinal })}
+      groups={[
+        {
+          id: "group-structure",
+          icon: "rowGroup",
+          tone: "row-group",
+          title: t("inspector.structure"),
+          subtitle: t("inspector.nativeRowGroup"),
+          rows: [
+            { term: t("inspector.rows"), rank: "lead", value: { kind: "count", value: group.rows } },
+            { term: t("inspector.columns"), value: { kind: "count", value: group.columns } },
+            {
+              term: t("inspector.sorting"),
+              value: group.sortKey
+                ? {
+                    kind: "rendered",
+                    label: group.sortKey,
+                    content: <SortingDirectionLabel value={group.sortKey} />,
+                  }
+                : { kind: "missing", label: t("inspector.notReported") },
+            },
+          ],
+        },
+        byteLayoutGroup({
+          id: "group-layout",
+          title: t("inspector.physicalLayout"),
+          subtitle: t("overview.distinctByteSemantics"),
+          compressed: group.compressedBytes,
+          uncompressed: group.uncompressedBytes,
+          t,
+          formats,
+          trailing: [
+            {
+              term: t("inspector.totalByteSize"),
+              rank: "trace",
+              value: { kind: "bytes", value: group.totalByteSize },
+            },
+            {
+              term: t("inspector.fileOffset"),
+              rank: "trace",
+              value: { kind: "bytes", value: group.offset },
+            },
+          ],
+        }),
+        {
+          id: "group-auxiliary",
+          icon: "schema",
+          tone: "schema",
+          title: t("inspector.auxiliaryStructures"),
+          subtitle: t("inspector.rowGroupCoverage"),
+          rows: [
+            {
+              term: t("inspector.indexCoverage"),
+              rank: "lead",
+              value: { kind: "coverage", value: group.indexCoverage },
+            },
+            {
+              term: t("inspector.bloomCoverage"),
+              value: { kind: "coverage", value: group.bloomCoverage },
+            },
+          ],
+        },
+      ]}
       actions={showColumnsAction
         ? (
             <div className="detail-inspector__actions">
@@ -397,7 +419,6 @@ function ParquetPageOverview({
       icon="page"
       tone="page"
       semanticLabel={t("surface.metadata")}
-      cardCount={4}
       kicker={t("pages.pageKicker", {
         rowGroup: page.rowGroup,
         column: page.column,
@@ -406,115 +427,137 @@ function ParquetPageOverview({
         ordinal: page.ordinal,
         kind: pageKind,
       })}
-      cards={(
-        <>
-          <ParquetDetailCard
-            icon="page"
-            tone="page"
-            title={t("pages.identity")}
-            subtitle={t("pages.physicalOrdinalNote")}
-          >
-            <DefinitionRows
-              rows={[
-                [t("pages.columnPath"), <EvidenceCode value={columnPath ?? t("pages.columnOrdinal", { column: page.column })} />],
-                [t("pages.physicalOrdinal"), formats.number(page.ordinal)],
-                [
-                  t("pages.dataPageOrdinal"),
-                  page.dataPageOrdinal === undefined
-                    ? t("pages.notApplicable")
-                    : formats.number(page.dataPageOrdinal),
-                ],
-                [t("pages.kind"), <ParquetPageKindBadge kind={page.kind} />],
-                [
-                  t("pages.encoding"),
-                  page.encoding
-                    ? <StorageEncodingTag encoding={page.encoding} />
-                    : t("inspector.notReported"),
-                ],
-              ]}
-            />
-          </ParquetDetailCard>
-          <ParquetDetailCard
-            icon="dataFile"
-            tone="file"
-            title={t("pages.physicalLayout")}
-            subtitle={t("pages.pageHeaderEvidence")}
-          >
-            <DefinitionRows
-              rows={[
-                [t("pages.fileOffset"), formats.bytes(page.offset)],
-                [t("pages.headerBytes"), formats.bytes(page.headerBytes)],
-                [t("pages.compressedBytes"), formats.bytes(page.compressedBytes)],
-                [t("pages.uncompressedBytes"), formats.bytes(page.uncompressedBytes)],
-                [
-                  t("overview.compressionRatio"),
-                  <CompressionRatioIndicator
-                    ratio={compressionRatio(
-                      page.uncompressedBytes,
-                      page.compressedBytes,
-                    )}
-                    value={formats.ratio(
-                      page.uncompressedBytes,
-                      page.compressedBytes,
-                    )}
-                  />,
-                ],
-              ]}
-            />
-          </ParquetDetailCard>
-          <ParquetDetailCard
-            icon="results"
-            tone="data"
-            title={t("pages.rowEvidence")}
-            subtitle={t("pages.rowEvidenceNote")}
-          >
-            <DefinitionRows
-              rows={[
-                [
-                  t("pages.values"),
-                  page.numValues === undefined
-                    ? t("inspector.notReported")
-                    : formats.number(page.numValues),
-                ],
-                [
-                  t("pages.rows"),
-                  page.numRows === undefined
-                    ? t("inspector.notReported")
-                    : formats.number(page.numRows),
-                ],
-                [
-                  t("pages.nulls"),
-                  page.numNulls === undefined
-                    ? t("inspector.notReported")
-                    : formats.number(page.numNulls),
-                ],
-                [t("pages.logicalRowRange"), rowRange],
-                [t("pages.rowRangeSource"), parquetRowRangeSourceLabel(page.rowRangeSource, t)],
-              ]}
-            />
-          </ParquetDetailCard>
-          <ParquetDetailCard
-            icon="preview"
-            tone="data"
-            title={t("pages.inlinePreview")}
-            subtitle={t("preview.pageEvidenceSubtitle")}
-          >
-            <DefinitionRows
-              rows={[
-                [
-                  t("pages.previewAvailability"),
-                  page.previewAvailable
-                    ? t("pages.previewAvailable")
-                    : t("pages.previewUnavailable"),
-                ],
-                ...(page.previewUnavailableReason
-                  ? [[t("pages.previewUnavailableReason"), page.previewUnavailableReason] as [string, ReactNode]]
-                  : []),
-              ]}
-            />
-          </ParquetDetailCard>
-        </>
-      )}
+      ledgerLabel={t("pages.pageLedgerLabel", { ordinal: page.ordinal })}
+      groups={[
+        {
+          id: "page-identity",
+          icon: "page",
+          tone: "page",
+          title: t("pages.identity"),
+          subtitle: t("pages.physicalOrdinalNote"),
+          rows: [
+            {
+              term: t("pages.columnPath"),
+              rank: "lead",
+              value: {
+                kind: "rendered",
+                label: columnPath ?? t("pages.columnOrdinal", { column: page.column }),
+                content: (
+                  <EvidenceCode
+                    value={columnPath ?? t("pages.columnOrdinal", { column: page.column })}
+                  />
+                ),
+              },
+            },
+            { term: t("pages.physicalOrdinal"), value: { kind: "count", value: page.ordinal } },
+            {
+              term: t("pages.dataPageOrdinal"),
+              value: page.dataPageOrdinal === undefined
+                ? { kind: "missing", label: t("pages.notApplicable") }
+                : { kind: "count", value: page.dataPageOrdinal },
+            },
+            {
+              term: t("pages.kind"),
+              value: {
+                kind: "rendered",
+                label: pageKind,
+                content: <ParquetPageKindBadge kind={page.kind} />,
+              },
+            },
+            {
+              term: t("pages.encoding"),
+              value: page.encoding
+                ? {
+                    kind: "rendered",
+                    label: page.encoding,
+                    content: <StorageEncodingTag encoding={page.encoding} />,
+                  }
+                : { kind: "missing", label: t("inspector.notReported") },
+            },
+          ],
+        },
+        byteLayoutGroup({
+          id: "page-layout",
+          title: t("pages.physicalLayout"),
+          subtitle: t("pages.pageHeaderEvidence"),
+          compressed: page.compressedBytes,
+          uncompressed: page.uncompressedBytes,
+          t,
+          formats,
+          compressedTerm: t("pages.compressedBytes"),
+          uncompressedTerm: t("pages.uncompressedBytes"),
+          ratioTerm: t("overview.compressionRatio"),
+          leading: [
+            { term: t("pages.headerBytes"), value: { kind: "bytes", value: page.headerBytes } },
+          ],
+          trailing: [
+            {
+              term: t("pages.fileOffset"),
+              rank: "trace",
+              value: { kind: "bytes", value: page.offset },
+            },
+          ],
+        }),
+        {
+          id: "page-rows",
+          icon: "results",
+          tone: "data",
+          title: t("pages.rowEvidence"),
+          subtitle: t("pages.rowEvidenceNote"),
+          rows: [
+            {
+              term: t("pages.values"),
+              rank: "lead",
+              value: page.numValues === undefined
+                ? { kind: "missing", label: t("inspector.notReported") }
+                : { kind: "count", value: page.numValues },
+            },
+            {
+              term: t("pages.rows"),
+              value: page.numRows === undefined
+                ? { kind: "missing", label: t("inspector.notReported") }
+                : { kind: "count", value: page.numRows },
+            },
+            {
+              term: t("pages.nulls"),
+              value: page.numNulls === undefined
+                ? { kind: "missing", label: t("inspector.notReported") }
+                : { kind: "count", value: page.numNulls, of: page.numValues },
+            },
+            { term: t("pages.logicalRowRange"), value: { kind: "text", value: rowRange } },
+            {
+              term: t("pages.rowRangeSource"),
+              rank: "trace",
+              value: { kind: "text", value: parquetRowRangeSourceLabel(page.rowRangeSource, t) },
+            },
+          ],
+        },
+        {
+          id: "page-preview",
+          icon: "preview",
+          tone: "data",
+          title: t("pages.inlinePreview"),
+          subtitle: t("preview.pageEvidenceSubtitle"),
+          rows: [
+            {
+              term: t("pages.previewAvailability"),
+              rank: "lead",
+              value: {
+                kind: "text",
+                value: page.previewAvailable
+                  ? t("pages.previewAvailable")
+                  : t("pages.previewUnavailable"),
+              },
+            },
+            ...(page.previewUnavailableReason
+              ? [{
+                  term: t("pages.previewUnavailableReason"),
+                  value: { kind: "text" as const, value: page.previewUnavailableReason },
+                }]
+              : []),
+          ],
+        },
+      ]}
       evidence={(
         <EvidencePath
           items={[
@@ -933,7 +976,6 @@ function ParquetPageDetailEvidenceForIdentity({
       icon="pageData"
       tone="page"
       semanticLabel={t("surface.metadata")}
-      cardCount={4}
       kicker={t("pages.detailKicker", {
         rowGroup: detail.rowGroup,
         column: detail.column,
@@ -942,74 +984,121 @@ function ParquetPageDetailEvidenceForIdentity({
         ordinal: detail.page,
         kind: parquetPageKindLabel(header.kind, t),
       })}
+      ledgerLabel={t("pages.detailLedgerLabel", { ordinal: detail.page })}
+      groups={[
+        {
+          id: "detail-identity",
+          icon: "pageData",
+          tone: "page",
+          title: t("pages.detailIdentity"),
+          subtitle: t("pages.detailIdentityNote"),
+          rows: [
+            {
+              term: t("pages.kind"),
+              value: {
+                kind: "rendered",
+                label: parquetPageKindLabel(header.kind, t),
+                content: <ParquetPageKindBadge kind={header.kind} />,
+              },
+            },
+            {
+              term: t("pages.columnPath"),
+              rank: "lead",
+              value: {
+                kind: "rendered",
+                label: detail.columnPath,
+                content: <EvidenceCode value={detail.columnPath} />,
+              },
+            },
+            {
+              term: t("inspector.physical"),
+              value: {
+                kind: "rendered",
+                label: detail.physicalType,
+                content: <StorageTypeTag value={detail.physicalType} layer="physical" />,
+              },
+            },
+            {
+              term: t("pages.detailMaxRepetitionLevel"),
+              rank: "trace",
+              value: { kind: "count", value: detail.maxRepetitionLevel },
+            },
+            {
+              term: t("pages.detailMaxDefinitionLevel"),
+              rank: "trace",
+              value: { kind: "count", value: detail.maxDefinitionLevel },
+            },
+          ],
+        },
+        {
+          id: "detail-header",
+          icon: "page",
+          tone: "page",
+          title: t("pages.detailHeader"),
+          subtitle: t("pages.detailHeaderNote"),
+          rows: pageHeaderRows(detail, formats, t),
+        },
+        {
+          id: "detail-storage",
+          icon: "dataFile",
+          tone: "file",
+          title: t("pages.detailStorage"),
+          subtitle: t("pages.detailStorageNote"),
+          rows: [
+            {
+              term: t("inspector.codec"),
+              rank: "lead",
+              value: {
+                kind: "rendered",
+                label: storage.codec,
+                content: <StorageCodecTag codec={storage.codec} />,
+              },
+            },
+            {
+              term: t("pages.detailCompressionApplied"),
+              value: {
+                kind: "text",
+                value: t(storage.compressionApplied ? "pages.detailYes" : "pages.detailNo"),
+              },
+            },
+            {
+              term: t("overview.compressionRatio"),
+              value: {
+                kind: "rendered",
+                label: ratioValue,
+                content: <CompressionRatioIndicator ratio={detailRatio} value={ratioValue} />,
+              },
+            },
+            {
+              term: t("pages.detailSampledBytes"),
+              value: { kind: "bytes", value: storage.sampledBytes },
+            },
+            {
+              term: t("pages.detailSampleStatus"),
+              rank: "trace",
+              value: {
+                kind: "text",
+                value: t(storage.sampleTruncated
+                  ? "pages.detailSampleTruncated"
+                  : "pages.detailSampleComplete"),
+              },
+            },
+          ],
+        },
+      ]}
       cards={(
-        <>
-          <ParquetDetailCard
-            icon="pageData"
-            tone="page"
-            title={t("pages.detailIdentity")}
-            subtitle={t("pages.detailIdentityNote")}
-          >
-            <DefinitionRows
-              rows={[
-                [t("pages.kind"), <ParquetPageKindBadge kind={header.kind} />],
-                [t("pages.columnPath"), <EvidenceCode value={detail.columnPath} />],
-                [t("inspector.physical"), <StorageTypeTag value={detail.physicalType} layer="physical" />],
-                [t("pages.detailMaxRepetitionLevel"), formats.number(detail.maxRepetitionLevel)],
-                [t("pages.detailMaxDefinitionLevel"), formats.number(detail.maxDefinitionLevel)],
-              ]}
-            />
-          </ParquetDetailCard>
-          <ParquetDetailCard
-            icon="page"
-            tone="page"
-            title={t("pages.detailHeader")}
-            subtitle={t("pages.detailHeaderNote")}
-          >
-            <DefinitionRows
-              rows={pageHeaderRows(detail, formats.number, formats.bytes, t)}
-            />
-          </ParquetDetailCard>
-          <ParquetDetailCard
-            icon="dataFile"
-            tone="file"
-            title={t("pages.detailStorage")}
-            subtitle={t("pages.detailStorageNote")}
-          >
-            <DefinitionRows
-              rows={[
-                [t("inspector.codec"), <StorageCodecTag codec={storage.codec} />],
-                [
-                  t("pages.detailCompressionApplied"),
-                  t(storage.compressionApplied ? "pages.detailYes" : "pages.detailNo"),
-                ],
-                [
-                  t("overview.compressionRatio"),
-                  <CompressionRatioIndicator ratio={detailRatio} value={ratioValue} />,
-                ],
-                [t("pages.detailSampledBytes"), formats.bytes(storage.sampledBytes)],
-                [
-                  t("pages.detailSampleStatus"),
-                  t(storage.sampleTruncated
-                    ? "pages.detailSampleTruncated"
-                    : "pages.detailSampleComplete"),
-                ],
-              ]}
-            />
-          </ParquetDetailCard>
-          <ParquetDetailCard
-            icon="pageData"
-            tone="data"
-            title={t("pages.detailOnDiskPayload")}
-            subtitle={t("pages.detailOnDiskPayloadNote")}
-          >
-            <PagePayloadHexEvidence
-              detail={detail}
-              inspectButtonId={byteTriggerId}
-              onInspect={onInspectStoredBytes}
-            />
-          </ParquetDetailCard>
-        </>
+        <ParquetDetailCard
+          icon="pageData"
+          tone="data"
+          title={t("pages.detailOnDiskPayload")}
+          subtitle={t("pages.detailOnDiskPayloadNote")}
+        >
+          <PagePayloadHexEvidence
+            detail={detail}
+            inspectButtonId={byteTriggerId}
+            onInspect={onInspectStoredBytes}
+          />
+        </ParquetDetailCard>
       )}
       details={(
         <div className="parquet-page-detail__tables">
@@ -1098,37 +1187,59 @@ function ParquetPageDetailEvidenceForIdentity({
   );
 }
 
+/**
+ * Only the header fields this page actually reported. An absent encoding or CRC
+ * is omitted rather than shown as empty, because the header not carrying a field
+ * is different evidence from the field being blank.
+ */
 function pageHeaderRows(
   detail: ParquetPageDetail,
-  formatNumber: (value: number) => string,
-  formatBytes: (value: number) => string,
+  formats: ReturnType<typeof useI18n>["formats"],
   t: ReturnType<typeof useI18n>["t"],
-): Array<[string, ReactNode]> {
+): EvidenceRow[] {
   const header = detail.header;
+  const encoding = (term: string, value: string | undefined): EvidenceRow[] =>
+    value === undefined
+      ? []
+      : [{
+          term,
+          value: {
+            kind: "rendered",
+            label: value,
+            content: <StorageEncodingTag encoding={value} />,
+          },
+        }];
+  const count = (term: string, value: number | undefined): EvidenceRow[] =>
+    value === undefined ? [] : [{ term, value: { kind: "count", value } }];
+
   return [
-    [t("pages.fileOffset"), <EvidenceCode value={formatBytes(header.fileOffset)} />],
-    [t("pages.headerBytes"), formatBytes(header.headerBytes)],
-    ...(header.valueEncoding
-      ? [[t("pages.detailValueEncoding"), <StorageEncodingTag encoding={header.valueEncoding} />] as [string, ReactNode]]
-      : []),
-    ...(header.repetitionLevelEncoding
-      ? [[t("pages.detailRepetitionEncoding"), <StorageEncodingTag encoding={header.repetitionLevelEncoding} />] as [string, ReactNode]]
-      : []),
-    ...(header.definitionLevelEncoding
-      ? [[t("pages.detailDefinitionEncoding"), <StorageEncodingTag encoding={header.definitionLevelEncoding} />] as [string, ReactNode]]
-      : []),
-    ...(header.numValues === undefined
-      ? []
-      : [[t("pages.values"), formatNumber(header.numValues)] as [string, ReactNode]]),
-    ...(header.numRows === undefined
-      ? []
-      : [[t("pages.rows"), formatNumber(header.numRows)] as [string, ReactNode]]),
-    ...(header.numNulls === undefined
-      ? []
-      : [[t("pages.nulls"), formatNumber(header.numNulls)] as [string, ReactNode]]),
+    {
+      term: t("pages.fileOffset"),
+      rank: "lead",
+      value: {
+        kind: "rendered",
+        label: formats.bytes(header.fileOffset),
+        content: <EvidenceCode value={formats.bytes(header.fileOffset)} />,
+      },
+    },
+    { term: t("pages.headerBytes"), value: { kind: "bytes", value: header.headerBytes } },
+    ...encoding(t("pages.detailValueEncoding"), header.valueEncoding),
+    ...encoding(t("pages.detailRepetitionEncoding"), header.repetitionLevelEncoding),
+    ...encoding(t("pages.detailDefinitionEncoding"), header.definitionLevelEncoding),
+    ...count(t("pages.values"), header.numValues),
+    ...count(t("pages.rows"), header.numRows),
+    ...count(t("pages.nulls"), header.numNulls),
     ...(header.crc === undefined
       ? []
-      : [[t("pages.detailCrc"), <EvidenceCode value={formatNumber(header.crc)} />] as [string, ReactNode]]),
+      : [{
+          term: t("pages.detailCrc"),
+          rank: "trace" as const,
+          value: {
+            kind: "rendered" as const,
+            label: formats.number(header.crc),
+            content: <EvidenceCode value={formats.number(header.crc)} />,
+          },
+        }]),
   ];
 }
 
@@ -1308,50 +1419,51 @@ function DocumentDetails({ data }: { data: ParquetInspectorData }) {
       icon="parquet"
       tone="file"
       semanticLabel={t("surface.metadata")}
-      cardCount={overview ? 2 : 1}
       kicker={t("inspector.inspectionAnchor")}
       title={overview?.sourceName ?? t("inspector.nothingSelected")}
+      ledgerLabel={t("overview.ledgerLabel", {
+        source: overview?.sourceName ?? t("inspector.nothingSelected"),
+      })}
+      groups={overview
+        ? [
+            {
+              id: "document-identity",
+              icon: "parquet",
+              tone: "file",
+              title: t("inspector.targetIdentity"),
+              subtitle: t("inspector.revisionScope"),
+              rows: [
+                {
+                  term: t("inspector.revision"),
+                  rank: "lead",
+                  value: {
+                    kind: "rendered",
+                    label: overview.sourceRevision,
+                    content: <EvidenceCode value={overview.sourceRevision} />,
+                  },
+                },
+                { term: t("inspector.binding"), value: { kind: "text", value: t("overview.verified") } },
+                { term: t("overview.parquetVersion"), value: { kind: "text", value: overview.parquetVersion } },
+                { term: t("overview.createdBy"), rank: "trace", value: { kind: "code", value: overview.createdBy } },
+              ],
+            },
+            {
+              id: "document-structure",
+              icon: "rowGroup",
+              tone: "row-group",
+              title: t("inspector.structure"),
+              subtitle: t("inspector.parquetFooterEvidence"),
+              rows: [
+                { term: t("inspector.rows"), rank: "lead", value: { kind: "count", value: overview.rowCount } },
+                { term: t("overview.rowGroups"), value: { kind: "count", value: overview.rowGroupCount } },
+                { term: t("overview.leafColumns"), value: { kind: "count", value: overview.leafColumnCount } },
+                { term: t("inspector.footer"), rank: "trace", value: { kind: "bytes", value: overview.footerBytes } },
+              ],
+            },
+          ]
+        : []}
       cards={overview
-        ? (
-            <>
-              <ParquetDetailCard
-                icon="parquet"
-                tone="file"
-                title={t("inspector.targetIdentity")}
-                subtitle={t("inspector.revisionScope")}
-              >
-                <DefinitionRows
-                  rows={[
-                    [
-                      t("inspector.revision"),
-                      <EvidenceCode value={overview.sourceRevision} />,
-                    ],
-                    [t("inspector.binding"), t("overview.verified")],
-                    [t("overview.parquetVersion"), overview.parquetVersion],
-                    [t("overview.createdBy"), overview.createdBy],
-                  ]}
-                />
-              </ParquetDetailCard>
-              <ParquetDetailCard
-                icon="rowGroup"
-                tone="row-group"
-                title={t("inspector.structure")}
-                subtitle={t("inspector.parquetFooterEvidence")}
-              >
-                <DefinitionRows
-                  rows={[
-                    [t("inspector.rows"), formats.number(overview.rowCount)],
-                    [t("overview.rowGroups"), formats.number(overview.rowGroupCount)],
-                    [
-                      t("overview.leafColumns"),
-                      formats.number(overview.leafColumnCount),
-                    ],
-                    [t("inspector.footer"), formats.bytes(overview.footerBytes)],
-                  ]}
-                />
-              </ParquetDetailCard>
-            </>
-          )
+        ? undefined
         : <p className="muted inspector-empty">{t("inspector.emptyMessage")}</p>}
       evidence={overview
         ? (
@@ -1383,13 +1495,102 @@ function ReportedEvidence({ value }: { value: string }) {
     : <>{t("inspector.notReported")}</>;
 }
 
+const availabilityKey: Record<ColumnChunk["columnIndex"], MessageKey> = {
+  Loaded: "availability.loaded",
+  NotLoaded: "availability.notLoaded",
+  NotPresent: "availability.notPresent",
+};
+
+/**
+ * The compressed / uncompressed / ratio triple every Parquet level repeats.
+ *
+ * Declaring it once is what keeps the marks honest: the uncompressed total is
+ * the whole, compressed is its part, and the ratio is neither — it is already a
+ * compressed scalar, so a bar against an invented ceiling would encode the
+ * ceiling rather than the evidence.
+ */
+function byteLayoutGroup({
+  id,
+  title,
+  subtitle,
+  compressed,
+  uncompressed,
+  t,
+  formats,
+  compressedTerm,
+  uncompressedTerm,
+  ratioTerm,
+  leading = [],
+  trailing = [],
+}: {
+  id: string;
+  title: string;
+  subtitle: string;
+  compressed: number;
+  uncompressed: number;
+  t: ReturnType<typeof useI18n>["t"];
+  formats: ReturnType<typeof useI18n>["formats"];
+  /** Levels name the same three readings differently; the shape is identical. */
+  compressedTerm?: string;
+  uncompressedTerm?: string;
+  ratioTerm?: string;
+  leading?: EvidenceRow[];
+  trailing?: EvidenceRow[];
+}): EvidenceGroup {
+  const ratioValue = formats.ratio(uncompressed, compressed);
+  return {
+    id,
+    icon: "dataFile",
+    tone: "file",
+    title,
+    subtitle,
+    rows: [
+      ...leading,
+      {
+        term: compressedTerm ?? t("inspector.compressed"),
+        rank: "lead",
+        value: { kind: "bytes", value: compressed, of: uncompressed },
+      },
+      {
+        term: uncompressedTerm ?? t("inspector.uncompressed"),
+        value: { kind: "bytes", value: uncompressed, of: uncompressed },
+      },
+      {
+        term: ratioTerm ?? t("inspector.compression"),
+        value: {
+          kind: "rendered",
+          label: ratioValue,
+          content: (
+            <CompressionRatioIndicator
+              ratio={compressionRatio(uncompressed, compressed)}
+              value={ratioValue}
+            />
+          ),
+        },
+      },
+      ...trailing,
+    ],
+  };
+}
+
+function availabilityRow(
+  term: string,
+  state: ColumnChunk["columnIndex"],
+  t: ReturnType<typeof useI18n>["t"],
+): EvidenceRow {
+  return {
+    term,
+    value: {
+      kind: "rendered",
+      label: t(availabilityKey[state]),
+      content: <AvailabilityState value={state} />,
+    },
+  };
+}
+
 function AvailabilityState({ value }: { value: ColumnChunk["columnIndex"] }) {
   const { t } = useI18n();
-  const key: Record<ColumnChunk["columnIndex"], MessageKey> = {
-    Loaded: "availability.loaded",
-    NotLoaded: "availability.notLoaded",
-    NotPresent: "availability.notPresent",
-  };
+  const key = availabilityKey;
   return (
     <span className={`availability availability--${value.toLowerCase()}`}>
       <i aria-hidden="true" />
