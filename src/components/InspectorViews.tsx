@@ -29,10 +29,11 @@ import { Panel } from "./Panel";
 import { Pager } from "./Pager";
 import { compressionRatio } from "./parquet/parquetModel";
 import { PlanPane } from "./plan/PlanPane";
-import { DefinitionRows } from "./primitives/DefinitionRows";
 import { DrillLink } from "./primitives/DrillLink";
 import { FolderGlyph } from "./primitives/FolderGlyph";
-import { OverviewDetailCard } from "./primitives/OverviewDetailCard";
+import { StructureLedger } from "./primitives/StructureLedger";
+import { TargetHeader } from "./primitives/TargetHeader";
+import type { EvidenceRow } from "./primitives/structureEvidence";
 import { OverviewMetricStrip } from "./primitives/OverviewMetrics";
 import { DataActionButton } from "./primitives/DataActionButton";
 import { Spinner } from "./primitives/Spinner";
@@ -97,46 +98,44 @@ export function AppChrome({
   );
 }
 
-export function SourceHero({
-  overview,
+/**
+ * The state before any target exists. Split from the header it used to share a
+ * component with: one is a picker for nothing-open-yet, the other is the
+ * identity of something already open, and only the second is format-agnostic.
+ */
+export function EmptySource({
   onOpen,
   busy,
 }: {
-  overview: FileOverview | null;
   onOpen(): void;
   busy: boolean;
 }) {
   const { t } = useI18n();
-  if (!overview) {
-    return (
-      <div className="empty-source">
-        <div className="empty-source__icon"><FileGlyph /></div>
-        <h2>{t("source.emptyTitle")}</h2>
-        <p>{t("source.emptyDescription")}</p>
-        <button className="primary-button" onClick={onOpen} disabled={busy}>
-          {busy ? <Spinner /> : <FolderGlyph />} {t("source.chooseParquet")}
-        </button>
-      </div>
-    );
-  }
-
   return (
-    <div className="source-heading">
-      <div className="file-emblem"><FileGlyph /></div>
-      <div className="source-heading__copy">
-        <div className="eyebrow">{t("source.revision")}</div>
-        <h1>{overview.sourceName}</h1>
-        <div className="source-path" title={overview.sourcePath}>{overview.sourcePath}</div>
-      </div>
-      <div className="source-heading__status">
-        <Tag tone="positive">{t("source.metadataReady")}</Tag>
-        <span>{overview.sourceRevision}</span>
-      </div>
+    <div className="empty-source">
+      <div className="empty-source__icon"><FileGlyph /></div>
+      <h2>{t("source.emptyTitle")}</h2>
+      <p>{t("source.emptyDescription")}</p>
+      <button className="primary-button" onClick={onOpen} disabled={busy}>
+        {busy ? <Spinner /> : <FolderGlyph />} {t("source.chooseParquet")}
+      </button>
     </div>
   );
 }
 
-export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
+export function OverviewPanel({
+  overview,
+  onOpenSchema,
+  onOpenRowGroups,
+}: {
+  overview: ParquetFileOverview;
+  /**
+   * Where the two structural readings lead. Callbacks rather than routes, so
+   * this module keeps knowing nothing about routing.
+   */
+  onOpenSchema?(): void;
+  onOpenRowGroups?(): void;
+}) {
   const { formats, t } = useI18n();
   const compression = compressionRatio(
     overview.uncompressedBytes,
@@ -151,7 +150,7 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
   });
   return (
     <div className="overview-panel">
-      <SourceHero overview={overview} onOpen={() => undefined} busy={false} />
+      <TargetHeader overview={overview} />
       <OverviewMetricStrip
         metrics={[
           {
@@ -169,6 +168,12 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
             label: t("overview.rowGroups"),
             value: formats.number(overview.rowGroupCount),
             detail: t("overview.footerMetadata"),
+            action: onOpenRowGroups && {
+              label: t("overview.openRowGroups", {
+                count: formats.number(overview.rowGroupCount),
+              }),
+              onActivate: onOpenRowGroups,
+            },
           },
           {
             id: "leaf-columns",
@@ -177,6 +182,12 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
             label: t("overview.leafColumns"),
             value: formats.number(overview.leafColumnCount),
             detail: t("overview.physicalLeaves"),
+            action: onOpenSchema && {
+              label: t("overview.openSchema", {
+                count: formats.number(overview.leafColumnCount),
+              }),
+              onActivate: onOpenSchema,
+            },
           },
           {
             id: "file-size",
@@ -197,64 +208,103 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
           },
         ]}
       />
-      <div className="overview-details">
-        <OverviewDetailCard
-          icon="parquet"
-          tone="file"
-          title={t("overview.format")}
-          subtitle={t("overview.observedFromFooter")}
-        >
-          <DefinitionRows
-            rows={[
-              [t("overview.parquetVersion"), overview.parquetVersion],
-              [t("overview.createdBy"), overview.createdBy],
-              [t("overview.footer"), overview.footerBytes ? formats.bytes(overview.footerBytes) : t("overview.available")],
-              [t("overview.observed"), overview.modifiedAt],
-            ]}
-          />
-        </OverviewDetailCard>
-        <OverviewDetailCard
-          icon="columnChunk"
-          tone="column"
-          title={t("overview.encodingIndexes")}
-          subtitle={t("overview.availabilityNotLoadState")}
-        >
-          <DefinitionRows
-            rows={[
-              [
-                t("overview.codec"),
-                overview.codecSummary.length
-                  ? <StorageCodecEncodingSummary values={overview.codecSummary} />
-                  : t("overview.fromChunks"),
-              ],
-              [t("overview.columnIndex"), overview.hasColumnIndex ? t("overview.present") : t("overview.notPresent")],
-              [t("overview.offsetIndex"), overview.hasOffsetIndex ? t("overview.present") : t("overview.notPresent")],
-              [t("overview.bloomFilter"), overview.hasBloomFilter ? t("overview.present") : t("overview.notPresent")],
-            ]}
-          />
-        </OverviewDetailCard>
-        <OverviewDetailCard
-          icon="dataFile"
-          tone="data"
-          title={t("overview.storage")}
-          subtitle={t("overview.distinctByteSemantics")}
-        >
-          <DefinitionRows
-            rows={[
-              [t("overview.compressed"), formats.bytes(overview.compressedBytes)],
-              [t("overview.uncompressed"), formats.bytes(overview.uncompressedBytes)],
-              [
-                t("overview.compressionRatio"),
-                <CompressionRatioIndicator
-                  ratio={compression}
-                  value={formats.ratio(overview.uncompressedBytes, overview.compressedBytes)}
-                />,
-              ],
-              [t("overview.revisionBinding"), t("overview.verified")],
-            ]}
-          />
-        </OverviewDetailCard>
-      </div>
+      <StructureLedger
+        label={t("overview.ledgerLabel", { source: overview.sourceName })}
+        groups={[
+          {
+            id: "overview-format",
+            icon: "parquet",
+            tone: "file",
+            title: t("overview.format"),
+            subtitle: t("overview.observedFromFooter"),
+            rows: [
+              {
+                term: t("overview.parquetVersion"),
+                rank: "lead",
+                value: { kind: "text", value: overview.parquetVersion },
+              },
+              { term: t("overview.createdBy"), value: { kind: "code", value: overview.createdBy } },
+              {
+                term: t("overview.footer"),
+                value: overview.footerBytes
+                  ? { kind: "bytes", value: overview.footerBytes }
+                  : { kind: "text", value: t("overview.available") },
+              },
+              {
+                term: t("overview.observed"),
+                rank: "trace",
+                value: { kind: "text", value: overview.modifiedAt },
+              },
+            ],
+          },
+          {
+            id: "overview-indexes",
+            icon: "columnChunk",
+            tone: "column",
+            title: t("overview.encodingIndexes"),
+            subtitle: t("overview.availabilityNotLoadState"),
+            rows: [
+              {
+                term: t("overview.codec"),
+                rank: "lead",
+                value: overview.codecSummary.length
+                  ? {
+                      kind: "rendered",
+                      label: overview.codecSummary.join(", "),
+                      content: <StorageCodecEncodingSummary values={overview.codecSummary} />,
+                    }
+                  : { kind: "text", value: t("overview.fromChunks") },
+              },
+              // Presence of an index is not good or bad news, so it stays plain
+              // text rather than borrowing success or warning semantics.
+              presenceRow(t("overview.columnIndex"), overview.hasColumnIndex, t),
+              presenceRow(t("overview.offsetIndex"), overview.hasOffsetIndex, t),
+              presenceRow(t("overview.bloomFilter"), overview.hasBloomFilter, t),
+            ],
+          },
+          {
+            id: "overview-storage",
+            icon: "dataFile",
+            tone: "data",
+            title: t("overview.storage"),
+            subtitle: t("overview.distinctByteSemantics"),
+            rows: [
+              {
+                term: t("overview.compressed"),
+                rank: "lead",
+                value: {
+                  kind: "bytes",
+                  value: overview.compressedBytes,
+                  of: overview.uncompressedBytes,
+                },
+              },
+              {
+                term: t("overview.uncompressed"),
+                value: {
+                  kind: "bytes",
+                  value: overview.uncompressedBytes,
+                  of: overview.uncompressedBytes,
+                },
+              },
+              {
+                term: t("overview.compressionRatio"),
+                value: {
+                  kind: "rendered",
+                  label: compressionValue,
+                  content: (
+                    <CompressionRatioIndicator ratio={compression} value={compressionValue} />
+                  ),
+                },
+              },
+              {
+                term: t("overview.revisionBinding"),
+                rank: "trace",
+                value: { kind: "text", value: t("overview.verified") },
+              },
+            ],
+          },
+        ]}
+      />
       {overview.warnings.length > 0 && (
         <div className="notice-row">
           <WarningGlyph />
@@ -266,6 +316,20 @@ export function OverviewPanel({ overview }: { overview: ParquetFileOverview }) {
       )}
     </div>
   );
+}
+
+function presenceRow(
+  term: string,
+  present: boolean,
+  t: ReturnType<typeof useI18n>["t"],
+): EvidenceRow {
+  return {
+    term,
+    value: {
+      kind: "text",
+      value: present ? t("overview.present") : t("overview.notPresent"),
+    },
+  };
 }
 
 interface FlatSchemaField {
@@ -850,7 +914,7 @@ export function SectionView({
     return null;
   }
   const overview = data.overview;
-  if (!overview) return <SourceHero overview={null} onOpen={() => void actions.pickFile()} busy={ui.busy === "opening"} />;
+  if (!overview) return <EmptySource onOpen={() => void actions.pickFile()} busy={ui.busy === "opening"} />;
   switch (section) {
     case "overview": return <OverviewPanel overview={overview} />;
     case "schema": return <SchemaTree schema={overview.schema} />;

@@ -187,8 +187,8 @@ describe("ParquetDetailInspector", () => {
     expect(markup).toContain("Native Row Group metadata");
     expect(markup).toContain("parquet-detail-surface is-tone-row-group");
     expect(markup).toContain("parquet-detail-header is-tone-row-group");
-    expect(markup).toContain('data-card-count="3"');
-    expect(markup).toContain("is-row-group parquet-detail-card");
+    expect(markup.match(/structure-ledger__group is-/g)).toHaveLength(3);
+    expect(markup).toContain("structure-ledger__group is-row-group");
     expect(markup).toContain("codicon-table");
     expect(markup).toContain("Total byte size");
     expect(markup).toContain("Index coverage");
@@ -238,11 +238,11 @@ describe("ParquetDetailInspector", () => {
     expect(markup).toContain("Native Column Chunk metadata");
     expect(markup).toContain("parquet-detail-surface is-tone-column");
     expect(markup).toContain("parquet-detail-header is-tone-column");
-    expect(markup).toContain('data-card-count="4"');
-    expect(markup).toContain("is-column parquet-detail-card");
-    expect(markup).toContain("is-data parquet-detail-card");
-    expect(markup).toContain("is-file parquet-detail-card");
-    expect(markup).toContain("is-schema parquet-detail-card");
+    expect(markup.match(/structure-ledger__group is-/g)).toHaveLength(4);
+    expect(markup).toContain("structure-ledger__group is-column");
+    expect(markup).toContain("structure-ledger__group is-data");
+    expect(markup).toContain("structure-ledger__group is-file");
+    expect(markup).toContain("structure-ledger__group is-schema");
     expect(markup).toContain("Statistics");
     expect(markup).toContain("Minimum");
     expect(markup).toContain("Maximum");
@@ -287,8 +287,8 @@ describe("ParquetDetailInspector", () => {
     expect(markup).not.toContain("Open Physical entries to load bounded Page detail.");
     expect(markup).toContain("parquet-detail-surface is-tone-page is-page");
     expect(markup).toContain("parquet-detail-header is-tone-page");
-    expect(markup).toContain('data-card-count="4"');
-    expect(markup).toContain("is-page parquet-detail-card");
+    expect(markup.match(/structure-ledger__group is-/g)).toHaveLength(4);
+    expect(markup).toContain("structure-ledger__group is-page");
     expect(markup).toContain("Physical ordinal");
     expect(markup).toContain("Data Page ordinal");
     expect(markup).toContain("parquet-page-kind-badge is-dataPageV1");

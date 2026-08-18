@@ -218,7 +218,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain('class="workbench-loading-state is-opening-local"');
     expect(markup).not.toContain("Preparing local access…");
     expect(markup).toContain('class="inspection-session-surface');
-    expect(markup).toContain("PARQUET NATIVE STRUCTURE");
+    expect(markup).toContain("Observed from footer");
     const openFolderButton = markup.match(
       /<button id="workspace-open-folder-button"[\s\S]*?<\/button>/,
     )?.[0] ?? "";
@@ -330,7 +330,7 @@ describe("Inspector Workbench shell", () => {
     );
 
     expect(markup).not.toContain('class="workbench-loading-state is-structure"');
-    expect(markup).toContain("PARQUET NATIVE STRUCTURE");
+    expect(markup).toContain("Observed from footer");
   });
 
   test("renders the Shell rails around an active Session", () => {
@@ -361,11 +361,13 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("Running query…");
     expect(markup).toContain(">guarded<");
     expect(markup).toContain("Browser mock");
-    expect(markup).toContain('class="structure-entrypoints__icon"');
+    expect(markup).toContain('aria-label="Browse 320 native Row Groups"');
+    expect(markup).toContain('aria-label="Browse 12 physical leaf columns"');
+    expect(markup).not.toContain("structure-entrypoints");
     expect(markup).toContain("codicon-symbol-structure");
     expect(markup).toContain("codicon-table");
     expect(markup.match(/class="kpi__icon"/g)).toHaveLength(4);
-    expect(markup.match(/class="overview-detail-card is-/g)).toHaveLength(3);
+    expect(markup.match(/structure-ledger__group is-/g)).toHaveLength(3);
   });
 
   test("gives a Paimon table row its own activation and disclosure controls", () => {
@@ -2049,7 +2051,7 @@ describe("Snapshot and Schema pages", () => {
 });
 
 describe("Paimon session outline", () => {
-  test("offers Query beside Paimon's native structure destinations", () => {
+  test("keeps every destination reachable without a redundant entry row", () => {
     const markup = renderWorkbench(
       [pane("pane-1", paimonSession(
         "session-paimon",
@@ -2057,15 +2059,22 @@ describe("Paimon session outline", () => {
       ))],
       { kind: "pane", paneId: "pane-1" },
     );
-    const entrypoints = markup.match(
-      /<section class="structure-entrypoints"[\s\S]*?<\/section>/,
+    const outline = markup.match(
+      /<nav[^>]*class="inspection-session-outline[\s\S]*?<\/nav>/,
     )?.[0];
 
-    expect(entrypoints).toBeDefined();
-    expect(entrypoints).toContain("PAIMON TABLE STRUCTURE");
-    expect(entrypoints).toContain(">Query</strong>");
-    expect(entrypoints).toContain("Read the bound snapshot as data");
-    expect(entrypoints).toContain("is-query");
+    // The entry cards restated counts the metrics already carry, so the metrics
+    // that name a route carry the way in and the row is gone.
+    expect(markup).not.toContain("structure-entrypoints");
+    expect(markup).toContain('aria-label="Browse snapshot 4"');
+    expect(markup).toContain('aria-label="Browse 1 manifests"');
+
+    // Query has no metric that names it, so it must still be reachable —
+    // losing a destination is not a simplification. The native levels under
+    // File are covered by the next test, which opens the tree.
+    expect(outline).toBeDefined();
+    expect(outline).toContain(">Query</button>");
+    expect(outline).toContain(">File</button>");
   });
 
   test("carries the native levels and Query, which every File Tab has", () => {

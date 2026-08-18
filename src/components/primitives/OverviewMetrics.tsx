@@ -21,6 +21,16 @@ export interface OverviewMetricDescriptor {
   value: string;
   detail: string;
   detailContent?: ReactElement;
+  /**
+   * Makes the reading its own way in, for the metrics that already name a route.
+   * A separate row of entry cards restating `320 native Row Groups` beside a
+   * `Row groups 320` metric prints the same number twice and asks the reader to
+   * notice they are the same thing.
+   *
+   * `label` is the accessible name, and must name the destination — the visible
+   * text says what the number is, not where it goes.
+   */
+  action?: { label: string; onActivate(): void };
 }
 
 /**
@@ -56,9 +66,10 @@ function OverviewMetric({
   value,
   detail,
   detailContent,
+  action,
 }: OverviewMetricDescriptor) {
-  return (
-    <div className={`kpi overview-metric is-${tone}`} role="listitem">
+  const body = (
+    <>
       <span className="kpi__icon" aria-hidden="true">
         <WorkbenchIcon name={icon} />
       </span>
@@ -72,6 +83,35 @@ function OverviewMetric({
           </>
         ) : detail}
       </small>
+    </>
+  );
+
+  // The metric element stays the strip's direct child whether or not it is
+  // actionable. Wrapping it broke every `.kpi-strip > .kpi` and `:nth-child`
+  // separator rule — `display: contents` fixes layout but not selector
+  // matching — and a `button` element also brought its own font metrics, which
+  // made the actionable cells taller than their neighbours.
+  //
+  // So the control is an overlay: a real button covering the cell, carrying the
+  // accessible name and the only visible affordance.
+  return (
+    <div
+      className={`kpi overview-metric is-${tone}${action ? " is-actionable" : ""}`}
+      role="listitem"
+    >
+      {body}
+      {action && (
+        <button
+          type="button"
+          className="overview-metric__open"
+          aria-label={action.label}
+          onClick={action.onActivate}
+        >
+          <span className="overview-metric__chevron" aria-hidden="true">
+            <WorkbenchIcon name="chevron" />
+          </span>
+        </button>
+      )}
     </div>
   );
 }
