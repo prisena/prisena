@@ -61,18 +61,45 @@
   required-size matrix and native acceptance remain pending.
   ADR-0050 through ADR-0052's product-critical complete Open-time Structure
   Snapshot, immutable Parquet/Paimon arenas, Open Attempt lifecycle, and
-  versioned Session/process admission are implemented. Their gate passes 478 frontend
-  tests across 49 files with 2,828 `expect()` calls, 103 locked Rust workspace
-  tests, the production build, rustfmt, and workspace all-target Clippy with
+  versioned Session/process admission are implemented. Their gate passes the
+  complete frontend and locked Rust workspace suites, the production build,
+  rustfmt, and workspace all-target Clippy with
   warnings denied. Their ADR status sections retain the larger representation,
   cancellation, parallelism, settings, and diagnostic acceptance work. Native
   WKWebView source-mutation/Open-lifecycle acceptance remains pending.
-- **Last updated:** 2026-08-15
+- **Implemented next, not release-accepted:** ADR-0053 through ADR-0056 and
+  [`S3_REMOTE_READING.md`](S3_REMOTE_READING.md) specify named Connections,
+  native Keychain capabilities, one path per native Window, guarded direct
+  read-only S3 adapters, complete Parquet/Paimon Session parity, and the
+  Silo/native/shipping gates. The Tauri-composed settings/authority foundation
+  now covers owner-only descriptor-relative fixed-child access, lifetime
+  locking, explicit startup classification, and strict typed V1 Connection,
+  Mount, and tombstone parsing/retention with field, identity, reference, and
+  collection-limit validation. One cleanup-reconciliation mutation now
+  exercises optimistic concurrency and atomic current-mirror commit. Explicit
+  recovery keeps the backup's revision and quarantines an unreadable primary.
+  Typed Connection/Mount/cleanup mutations use that same boundary. An owner-
+  Window AppKit prototype, exact device-local Keychain operations, and safe
+  Connection commands are composed. The trusted native Window directory
+  now isolates Root/Session/Open state, enforces zero/one path per Window, and
+  shares only query Run admission. Connections, bounded Bucket Discovery,
+  manual Mount, and one remote Root per native Window are composed. The native
+  guarded S3 path passes the current Rust workspace gate plus the
+  pinned Silo lane for complete remote Parquet Sessions, revision-keyed caching,
+  guarded live reads, private DataFusion Query, safe summaries, typed errors,
+  and fresh-lease Open Latest. Remote Paimon now passes its append-only
+  table-rooted closure, retained structure, nested Preview, Query,
+  replacement-failure, Workspace recognition, and pinned-Silo restart gates.
+  Broader provider/adversarial coverage, the remaining signed native gates, and
+  signed/notarized artifact acceptance keep the supported product claim
+  local-only.
+- **Last updated:** 2026-08-17
 - **Scope:** macOS, bounded local-directory discovery, local Parquet files, a
   local Apache Paimon table directory opened through the picker or discovered
   and activated from the Explorer, in-memory revision-bound Inspection
   Sessions, physical Page inspection with bounded inline data preview, and a
-  recursive directional main-window Split Tree
+  recursive directional main-window Split Tree, plus the implemented but not
+  release-accepted S3-compatible remote Parquet/Paimon vertical slices
 
 This document is the canonical product and information-architecture map. It
 distinguishes implemented behavior from candidate and explicitly deferred work.
@@ -251,6 +278,108 @@ questions without switching between command-line tools:
 The current product optimizes for local inspection, evidence fidelity, dense
 tables, and fast navigation. It does not try to be a SQL IDE, data catalog,
 general-purpose database client, or observability platform.
+
+## Accepted Connection and remote-reading slice — foundation in progress
+
+[The implementation specification](S3_REMOTE_READING.md) assembles the
+resolved [#127 map](https://github.com/prisena/prisena/issues/127) and
+coordinates it with ADR-0050 through ADR-0052 rather than replacing their
+Open-time Structure Snapshot and Live Source Read contract.
+
+The accepted product direction is:
+
+- application-wide named Connections and Mounted Root Specifications, with up
+  to 256 current Connections in one native settings document;
+- static secrets only through an owner-Window AppKit secure Sheet and macOS
+  Keychain; explicit environment-only, named static profile, and anonymous
+  Sources have no fallback;
+- Connections as an Activity Bar peer with inline management; Explorer shows
+  zero or one local or remote path for each native Window, and several paths
+  use several Windows;
+- optional bounded Bucket Discovery plus manual bucket/prefix Mount in every
+  discovery state;
+- direct native library-backed S3 ranges guarded by an exact Object Revision,
+  with finite retry/cache/request/byte/deadline policy and no full-object
+  staging fallback;
+- complete contained Paimon object closure and injected read-only FileIO, or no
+  remote Paimon capability; and
+- the existing Session/route/Preview/Introspect/query behavior, with remote
+  provenance and failures kept explicit.
+
+The supported product claim is still local-only, while the following remote
+Parquet and Paimon development slices are implemented. Their native foundation
+includes settings startup/recovery/atomic mutation plus a non-secret
+`ConnectionAuthority` tracer that mints identities, gates revisions, projects
+restored configuration as unchecked, resolves only anonymous,
+environment-only, and an exact named shared static profile into fresh
+zeroizing Generations, and issues revision-bound non-serializable Access
+Leases with process-local revocation/late-completion admission. The Tauri shell
+now composes an owner-Window AppKit static-credential sheet, exact device-local
+Keychain staging/read/delete, durable cleanup tombstones, and safe registry,
+mutation, Check, and revocation commands. A native Window directory now owns
+isolated Root/Session/Open state per trusted WebviewWindow label, enforces one
+path per Window, focuses an existing path owner or creates a new Window, and
+shares only the process-wide query Run gate. Connections is an Activity peer
+with inline management, bounded Bucket Discovery, manual Mount, and remote Root
+binding. The guarded transport contains the locked S3 data plane, revision
+conditions, bounded ranges, redirect/proxy isolation, retries, revocation, and
+aggregate admission. Remote Parquet publishes the ordinary complete Session
+shape and supports retained structure, guarded Preview/Page Detail/Query, safe
+provenance/read summaries, typed failures, and exact-Revision Open Latest.
+Remote Paimon uses the same Root/Session seam with an injected read-only
+Operator, frozen positive/negative object closure, retained Manifest and
+Parquet-child structure, guarded Query, and typed failure/Open Latest.
+Deterministic loopback and pinned Silo gates pass. The 2026-08-17 focused
+1280×720 Browser Mock recheck also keeps Connections as a peer Activity,
+preserves inline drafts and existing Editor Tabs across Activity switches,
+uses no Web dialog, passes roving Activity keyboard navigation, fits without
+root overflow, and reports no console warning/error. A freshly rebuilt debug
+macOS bundle with identifier `app.prisena.desktop` separately passes the same
+focused native Activity/inline-form/draft-preservation/Up-Down-focus smoke with
+no Web dialog. File > New Window also creates a second real blank native Window;
+the Window menu exposes both, their Activity/draft state stays independent, and
+closing the blank Window restores the first. The owner manually confirmed the
+complete focused checklist on 2026-08-17: two local fixture paths remain
+one-per-Window, and selecting the path already owned by another Window focuses
+that Window without copying or replacement. That narrow current-bundle check
+is not the remote-Mount owner matrix, signed Keychain Sheet,
+progress/cancellation, or distribution acceptance. Remote Paimon,
+remaining adversaries, the full signed native UX matrix, and signed/notarized
+artifact acceptance remain incomplete.
+
+The following real Silo-backed native smoke found and repaired a production-
+only Query white screen, then owner review found the initial state-only repair
+still lacked syntax highlighting and completion. The worktree-linked Vite graph
+loaded distinct CodeMirror state/view/language identities. Explicit
+deduplication of those three singleton extension owners now has a configuration
+regression test; removing view or language deterministically returns both
+presentation probes to zero. The production Browser loop keeps Query mounted,
+renders 58 highlighted tokens, offers eight automatic `SEL` candidates, and
+reports no new chunk error. The owner subsequently confirmed syntax colors and
+completion hints in the freshly rebuilt native bundle.
+
+The owner also confirmed one successful five-row immutable remote Run. With the
+exact Silo endpoint stopped, retained structure and the prior Run stayed
+readable while new Query, Open Latest, and Path Check operations failed safely
+without publishing or rewriting evidence. Restart recovery remains covered by
+the pinned automated Silo lane; the final visual run did not recreate the
+already-cleaned test Connection only to duplicate that case.
+
+The real Data Protection Keychain gate is now explicit rather than silent. The
+current linker ad-hoc debug bundle has no valid signing identity,
+TeamIdentifier, or entitlements, so `SecItemAdd` returns
+`MissingEntitlement`, creates no item, and commits no Connection. This Mac has
+zero valid code-signing identities; Prisena therefore does not weaken to the
+legacy Keychain. The native command maps the condition to a stable safe code,
+and the Connections Activity preserves and focuses an inline error after
+refreshing the unchanged registry. Actual static save remains a signed-native
+acceptance item.
+
+The implementation may describe only tested used operations, never “100% S3
+compatible.” Browser Mock remains presentation evidence. The digest-pinned Silo
+service is external CI/development infrastructure, and a clean macOS artifact
+audit must prove that no server/client/image, fixture, test binary, credential,
+or harness enters the delivered `.app` or release archive.
 
 ## Users and jobs
 
@@ -801,8 +930,8 @@ Status above has not separately covered this slice:
   per-Session/process admission. Policy replacement applies to future Opens and
   is the native seam for a later settings panel.
 
-Catalogs, remote or object storage, writes, branch and tag selection,
-historical snapshots, snapshot-history browsing, ORC/Avro drill-in,
+Paimon catalogs, writes, branch and tag
+selection, historical snapshots, snapshot-history browsing, ORC/Avro drill-in,
 table-index binary content, and a partition- or bucket-oriented Structure View
 remain out of scope for this slice; see Explicitly deferred below. Explorer
 auto-detection of table directories was in this list originally and shipped
@@ -834,8 +963,8 @@ The repository intentionally does not implement these capabilities yet:
 - directory-backed datasets assembled from loose files. ADR-0021 separately
   decides that a self-describing table directory, currently Apache Paimon only,
   is one Inspection Target rather than such a dataset;
-- Paimon catalogs of any kind, remote- or object-store-backed Paimon tables,
-  and writes to an opened Paimon table;
+- Paimon catalogs of any kind and writes to an opened Paimon table; remote
+  storage outside the contained S3-compatible adapter is also deferred;
 - Paimon branch and tag selection, historical snapshot browsing, and time
   travel; the bound Revision is always the latest `main`-branch snapshot;
 - Paimon table-index and data-file-index binary content, and a partition- or
@@ -843,7 +972,8 @@ The repository intentionally does not implement these capabilities yet:
 - drill-in and inline preview for ORC- and Avro-backed Paimon data files. This
   is a deliberate cut for this slice, not an unsupported format: an ORC-backed
   table queries normally;
-- remote files, remote sessions, or remote metrics ingestion;
+- general remote-file or remote-metrics ingestion outside the implemented,
+  non-release-accepted S3-compatible Parquet/Paimon Connection/Session slice;
 - detached native editor windows, persisted Workspace layout, persisted Tabs,
   or reopening a prior process's Sessions;
 - semantic cross-Session Comparison, linked navigation, synchronized scrolling,

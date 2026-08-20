@@ -14,6 +14,7 @@
     "build": "tsc -b && vite build",
     "icon": "bun run scripts/generate-app-icon.ts",
     "test:frontend": "bun test tests",
+    "test:silo": "scripts/ci/run-silo-integration.sh",
     "preview": "vite preview",
     "tauri": "tauri"
   },

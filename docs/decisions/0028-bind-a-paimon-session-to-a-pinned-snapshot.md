@@ -8,7 +8,9 @@
 - **Supersedes:** nothing
 - **Amended by:** ADR-0050's snapshot-first exact-Schema selection, complete
   retained structure, and separation of expiration from structure navigation;
-  ADR-0052's complete-or-fail Paimon budget and process admission policy
+  ADR-0052's complete-or-fail Paimon budget and process admission policy;
+  ADR-0054/ADR-0056's remote Object Revisions, Validated Object Closure, and
+  same-Connection-Revision Open Latest semantics
 - **Scope:** Revision identity, what opening reads, what later validation checks,
   what Open Latest Revision re-resolves, and close semantics for a Paimon target.
 

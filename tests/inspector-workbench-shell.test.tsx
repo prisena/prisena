@@ -23,6 +23,7 @@ import type {
   InspectorData,
   InspectorUiState,
   InspectorWorkspaceActions,
+  OpenAttemptSnapshot,
   PaimonInspectorActions,
   PaimonInspectorData,
   PaimonManifestEntry,
@@ -72,6 +73,8 @@ const workspaceActions: InspectorWorkspaceActions = {
   async loadWorkspaceEntries() {},
   async activateWorkspaceEntry() {},
   async removeWorkspaceRoot() { return true; },
+  async openMountedRoot() {},
+  async cancelOpenAttempt() {},
   activatePane() {},
   activateTab() {},
   async closeTab() {},
@@ -93,12 +96,12 @@ describe("Inspector Workbench shell", () => {
     };
     const markup = renderWorkbench([pane], { kind: "pane", paneId: pane.id });
 
-    expect(markup).toContain("Explore local table structure");
+    expect(markup).toContain("Explore table structure");
     expect(markup).toContain(
-      "Open a Parquet file or Paimon table directly, or add a folder for bounded discovery.",
+      "Open a Parquet file or Paimon table directly, or add a local or mounted S3 path for bounded discovery.",
     );
     expect(markup).toContain("Open local target");
-    expect(markup).toContain("Open workspace folder");
+    expect(markup).toContain("Open workspace");
     expect(markup).toContain(">Open File…<");
     expect(markup).toContain(">Open Folder…<");
     expect(markup).toContain('class="workspace-welcome__commands"');
@@ -107,14 +110,15 @@ describe("Inspector Workbench shell", () => {
     );
     expect(markup).toContain('class="workspace-welcome-command__primary"');
     expect(markup).toContain(
-      'class="workspace-welcome-command workspace-welcome-command--folder"',
+      'class="open-source-menu workspace-welcome-command workspace-welcome-command--workspace"',
     );
     expect(markup).toContain('class="workspace-welcome-command__menu"');
-    expect(markup.match(/workspace-welcome-command--(?:target|folder)/g) ?? [])
+    expect(markup.match(/workspace-welcome-command--(?:target|workspace)/g) ?? [])
       .toHaveLength(2);
     expect(markup).not.toContain('workspace-welcome__action-card');
     expect(markup).not.toContain('open-source-split-button__separator');
     expect(markup).toContain('aria-label="Open File… options"');
+    expect(markup).toContain('aria-label="Open workspace options"');
     expect(markup).toContain('aria-haspopup="menu"');
     expect(markup).not.toContain('aria-label="Open local source"');
     expect(markup).toContain('data-tauri-drag-region="deep"');
@@ -130,7 +134,8 @@ describe("Inspector Workbench shell", () => {
     expect(markup.match(/role="tabpanel"/g) ?? []).toHaveLength(0);
     expect(markup).not.toContain('class="inspection-session-surface');
     expect(markup).toContain('aria-label="Activity Bar"');
-    expect(markup).toContain('aria-label="Toggle the Explorer sidebar"');
+    expect(markup).toContain('aria-label="Explorer"');
+    expect(markup).toContain('aria-label="Connections"');
     expect(markup).not.toContain('class="activity-bar__item is-command"');
     expect(markup).not.toContain('aria-label="Reveal Outline"');
     expect(markup).not.toContain('aria-label="Reveal Evidence"');
@@ -161,16 +166,16 @@ describe("Inspector Workbench shell", () => {
       /<div class="open-source-menu workspace-welcome-command workspace-welcome-command--target is-disabled"[\s\S]*?<\/div>/,
     )?.[0] ?? "";
     const folder = markup.match(
-      /<button class="workspace-welcome-command workspace-welcome-command--folder is-disabled"[\s\S]*?<\/button>/,
+      /<div class="open-source-menu workspace-welcome-command workspace-welcome-command--workspace is-disabled"[\s\S]*?<\/div>/,
     )?.[0] ?? "";
 
     expect(target).toContain('aria-busy="true"');
     expect(target.match(/ disabled=""/g) ?? []).toHaveLength(2);
     expect(folder).toContain('aria-busy="true"');
-    expect(folder).toContain("disabled");
+    expect(folder.match(/ disabled=""/g) ?? []).toHaveLength(2);
   });
 
-  test("shows one central busy status while local access is opening", () => {
+  test("shows one central busy status while source access is opening", () => {
     const pane: WorkspacePaneBinding = {
       id: "pane-1",
       tabs: [],
@@ -191,13 +196,63 @@ describe("Inspector Workbench shell", () => {
     expect(markup.match(/role="status"/g) ?? []).toHaveLength(1);
     expect(markup).toContain('aria-busy="true"');
     expect(markup).toContain('<span class="spinner" aria-hidden="true"></span>');
-    expect(markup).toContain("Preparing local access…");
+    expect(markup).toContain("Preparing source access…");
     expect(markup).toContain(
-      "Waiting for selection, then preparing the chosen target or discovery folder.",
+      "Waiting for selection, then preparing the chosen target or discovery root.",
     );
     expect(markup).not.toContain('class="workspace-empty-column"');
     expect(markup).not.toContain("Explore local table structure");
     expect(markup).not.toContain('class="empty-table"');
+  });
+
+  test("shows exact native Open progress without inventing a percentage or ETA", () => {
+    const pane: WorkspacePaneBinding = {
+      id: "pane-1",
+      tabs: [],
+      activeTabId: null,
+      activeSession: null,
+    };
+    const markup = renderWorkbench(
+      [pane],
+      { kind: "pane", paneId: pane.id },
+      pane.id,
+      null,
+      null,
+      false,
+      true,
+      trackedOpenAttempt(),
+    );
+
+    expect(markup).toContain("Capturing child structure");
+    expect(markup).toContain("3 / 8");
+    expect(markup).toContain("2 / 8,192");
+    expect(markup).toContain("64.0 KiB / 512 MiB");
+    expect(markup).toContain("Cancel Open");
+    expect(markup).not.toContain("%");
+    expect(markup).not.toContain("ETA");
+  });
+
+  test("keeps the active Editor mounted under a non-modal Open status bar", () => {
+    const current = session("session-existing-with-progress", {
+      root: "file",
+      file: parquetRoute({ page: "overview" }),
+    });
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      null,
+      false,
+      true,
+      trackedOpenAttempt(),
+    );
+
+    expect(markup).toContain('class="open-attempt-bar"');
+    expect(markup).toContain('class="inspection-session-surface');
+    expect(markup).toContain('class="structure-ledger"');
+    expect(markup).not.toContain('role="dialog"');
+    expect(markup).not.toContain('aria-modal="true"');
   });
 
   test("keeps an existing Editor mounted while another local item is opening", () => {
@@ -389,7 +444,8 @@ describe("Inspector Workbench shell", () => {
         error: null,
         items: [{
           entryId: "opaque-table",
-          kind: "paimonTableCandidate",
+          structuralKind: "directory",
+          recognition: { status: "candidate", targetKind: "paimon" },
           name: "pk_mor",
           relativeDisplayPath: "pk_mor",
           children: null,
@@ -411,6 +467,9 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('class="workspace-explorer-entry is-table"');
     expect(markup).toContain("pk_mor");
     expect(markup).toContain(">Paimon</span>");
+    expect(markup).toContain(
+      '<span class="workspace-explorer-entry__name">pk_mor</span><span class="workspace-explorer-table__badge">Paimon</span>',
+    );
     expect(markup).not.toContain("opaque-table");
   });
 
@@ -432,7 +491,8 @@ describe("Inspector Workbench shell", () => {
         error: null,
         items: [{
           entryId: "opaque-entry",
-          kind: "parquetCandidate",
+          structuralKind: "file",
+          recognition: { status: "candidate", targetKind: "parquet" },
           name: "events.parquet",
           relativeDisplayPath: "events.parquet",
           children: null,
@@ -449,6 +509,11 @@ describe("Inspector Workbench shell", () => {
 
     expect(markup).toContain('class="workspace-explorer');
     expect(markup).toContain("/Users/test/Data");
+    expect(markup).toContain(
+      "Open another folder in a new Window, or focus it if already open",
+    );
+    expect(markup).toContain('aria-label="Open from Connection"');
+    expect(markup).toContain('id="workspace-open-connection-button"');
     expect(markup).toContain("events.parquet");
     expect(markup).not.toContain("opaque-entry");
     expect(markup).not.toContain('data-workspace-tab=');
@@ -466,7 +531,7 @@ describe("Inspector Workbench shell", () => {
     const markup = renderWorkbench([pane], { kind: "pane", paneId: pane.id });
 
     expect(markup.match(/data-workspace-tab=/g)).toHaveLength(2);
-    expect(markup.match(/role="tablist"/g)).toHaveLength(2);
+    expect(markup.match(/role="tablist"/g)).toHaveLength(3);
     expect(markup.match(/role="tabpanel"/g)).toHaveLength(3);
     expect(markup).toContain('aria-label="File and Run tabs in workspace column 1"');
     expect(markup).toContain('aria-label="More Editor actions"');
@@ -540,7 +605,7 @@ describe("Inspector Workbench shell", () => {
     };
     const markup = renderWorkbench(panes, layout, "pane-2");
 
-    expect(markup.match(/role="tablist"/g)).toHaveLength(3);
+    expect(markup.match(/role="tablist"/g)).toHaveLength(4);
     expect(markup.match(/data-workspace-tab=/g)).toHaveLength(2);
     // Two Editor tabpanels plus the active Run Result Tool. File-only
     // Evidence and Preview are not mounted for an active Run Tab.
@@ -1392,7 +1457,8 @@ describe("Inspector Workbench shell", () => {
         error: null,
         items: [{
           entryId: "opaque-entry",
-          kind: "parquetCandidate",
+          structuralKind: "file",
+          recognition: { status: "candidate", targetKind: "parquet" },
           name: "events.parquet",
           relativeDisplayPath: "events.parquet",
           children: null,
@@ -1497,20 +1563,82 @@ describe("a Run's evidence projection", () => {
 
     expect(markup).not.toContain("What this Run read");
   });
+
+  test("keeps remote provenance and the cleartext warning on the immutable Run projection", () => {
+    const current = session("session-remote-run", { root: "run", page: "summary" }, {
+      ...mockQueryResult,
+      targetBinding: {
+        targetKind: "parquetFile",
+        sourceName: "remote.parquet",
+        sourceRevision: "remote-revision-7",
+        sourceAccess: {
+          kind: "remote",
+          connectionId: "connection.analytics",
+          connectionName: "Analytics remote",
+          connectionRevision: "revision.analytics.7",
+          transport: "httpCleartext",
+          guardStrength: "versionQualified",
+          revisionFingerprint: "version·0a1b2c3d4e5f",
+          httpWarning: true,
+          targetRevisionId: "target.remote.7",
+        },
+      },
+      remoteReadSummary: {
+        policyVersion: 1,
+        operation: "query",
+        outcome: "succeeded",
+        logicalRequests: 7,
+        httpAttempts: 8,
+        retries: 1,
+        throttlingRetries: 0,
+        admittedSourceBytes: 4096,
+        wireBodyBytes: 8192,
+        coalescingOverreadBytes: 0,
+        discardedLateBodyBytes: 0,
+        listPages: 0,
+        listItems: 0,
+        uniqueObjects: 1,
+        cacheHitRequests: 2,
+        cacheHitBytes: 2048,
+        cacheMissRequests: 5,
+        cacheJoins: 0,
+        cacheInsertions: 5,
+        cacheEvictions: 0,
+        cacheBypasses: 0,
+        byteLimited: false,
+        warnings: [],
+        omittedWarningCount: 0,
+      },
+    });
+    const markup = renderWorkbench(
+      [pane("pane-remote-run", current)],
+      { kind: "pane", paneId: "pane-remote-run" },
+    );
+
+    expect(markup).toContain('data-run-http-warning="true"');
+    expect(markup).toContain("HTTP cleartext");
+    expect(markup).toContain("Analytics remote");
+    expect(markup).toContain("revision.analytics.7");
+    expect(markup).toContain("Version-qualified");
+    expect(markup).toContain("Remote requests");
+    expect(markup).toContain("7 / 8");
+  });
 });
 
 describe("Explorer indentation and open-path highlighting", () => {
   function twoEntryRoot(): WorkspaceRootBinding {
     const fileEntry: WorkspaceEntryBinding = {
       entryId: "opaque-file",
-      kind: "parquetCandidate",
+      structuralKind: "file",
+      recognition: { status: "candidate", targetKind: "parquet" },
       name: mockOverview.sourceName,
       relativeDisplayPath: "yellow_tripdata_2025-01.parquet",
       children: null,
     };
     const tableEntry: WorkspaceEntryBinding = {
       entryId: "opaque-table",
-      kind: "paimonTableCandidate",
+      structuralKind: "directory",
+      recognition: { status: "candidate", targetKind: "paimon" },
       name: "pk_mor",
       relativeDisplayPath: "warehouse/fx.db/pk_mor",
       children: null,
@@ -1557,11 +1685,13 @@ describe("Explorer indentation and open-path highlighting", () => {
       null,
       root,
     );
-    const fileRow = markup.match(/<li class="workspace-explorer-file" style="[^"]*"/)?.[0];
+    const fileRow = markup.match(
+      /<div class="workspace-explorer-file workspace-explorer-tree__row"[^>]*style="[^"]*"/,
+    )?.[0];
 
     // Depth 1, not depth 0 — a child row flush with its Root's own row gives
     // no visual evidence of the hierarchy at all.
-    expect(fileRow).toContain('style="--explorer-indent:14px"');
+    expect(fileRow).toContain("--explorer-indent:14px");
   });
 
   test("keeps discovered file rows free of hover actions", () => {
@@ -1573,12 +1703,44 @@ describe("Explorer indentation and open-path highlighting", () => {
       twoEntryRoot(),
     );
     const fileRow = markup.match(
-      /<li class="workspace-explorer-file"[\s\S]*?<\/li>/,
+      /<div class="workspace-explorer-file workspace-explorer-tree__row"[\s\S]*?<\/div>/,
     )?.[0] ?? "";
     expect(fileRow).not.toContain("workspace-explorer-file__actions");
     expect(fileRow).not.toContain(`aria-label="Open ${mockOverview.sourceName}`);
     expect(fileRow).toContain('aria-keyshortcuts="Alt+Enter Shift+Enter"');
     expect(fileRow).toContain("Press Alt+Enter for a fresh tab or Shift+Enter for a fresh tab to the side.");
+  });
+
+  test("mounts only an overscanned window of a large discovered page", () => {
+    const root: WorkspaceRootBinding = {
+      ...twoEntryRoot(),
+      entries: {
+        status: "loaded",
+        truncated: false,
+        error: null,
+        items: Array.from({ length: 100 }, (_, index) => ({
+          entryId: `opaque-${index}`,
+          structuralKind: "file" as const,
+          recognition: { status: "checking" as const },
+          name: `entry-${index}.parquet`,
+          relativeDisplayPath: `entry-${index}.parquet`,
+          children: null,
+        })),
+      },
+    };
+    const markup = renderWorkbench(
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      root,
+    );
+
+    expect(markup).toContain('class="workspace-explorer-tree__spacer" style="height:2800px;width:max(100%');
+    expect(markup.match(/workspace-explorer-file workspace-explorer-tree__row/g)?.length).toBeLessThan(20);
+    expect(markup).toContain("entry-0.parquet");
+    expect(markup).not.toContain("entry-99.parquet");
+    expect(markup).not.toContain("opaque-0");
   });
 
   test("keeps discovered sources visually stable while one activation is opening", () => {
@@ -1672,6 +1834,11 @@ function renderWorkbench(
   workspaceRoot: WorkspaceRootBinding | null = null,
   browserPreview = false,
   opening = false,
+  openAttempt: {
+    openRequestId: string;
+    snapshot: OpenAttemptSnapshot | null;
+    cancelRequest: "idle" | "requesting" | "accepted" | "rejected";
+  } | null = null,
 ) {
   return renderToStaticMarkup(
     <I18nProvider locale="en">
@@ -1682,6 +1849,7 @@ function renderWorkbench(
           layout={layout}
           activePaneId={activePaneId}
           opening={opening}
+          openAttempt={openAttempt}
           runningSessionId={runningSessionId}
           error={null}
           errorCategory={null}
@@ -1691,6 +1859,53 @@ function renderWorkbench(
       </ThemeProvider>
     </I18nProvider>,
   );
+}
+
+function trackedOpenAttempt() {
+  return {
+    openRequestId: "open-native-progress",
+    cancelRequest: "idle" as const,
+    snapshot: {
+      openRequestId: "open-native-progress",
+      status: "running" as const,
+      progress: {
+        phase: "capturingChildren" as const,
+        completedUnits: 3,
+        totalUnits: 8,
+        cancelRequested: false,
+        deadlineExceeded: false,
+        sealed: false,
+        elapsedMillis: 750,
+        retainedBytes: 65536,
+        reservedRetainedBytes: 524288,
+        workingBytes: 32768,
+        accountedHighWaterBytes: 131072,
+        metadataSourceReadBytes: 49152,
+        witnessedSubjects: 2,
+        providerPaths: 4,
+        opaqueHandles: 3,
+        inFlightBlockingTasks: 2,
+        openSubjects: 1,
+        outstandingReservations: 1,
+      },
+      remoteReadProgress: {
+        policyVersion: 1,
+        operation: "parquetOpen" as const,
+        logicalRequests: { completed: 2, limit: 8192 },
+        httpAttempts: { completed: 2, limit: 16384 },
+        admittedSourceBytes: { completed: 65536, limit: 536870912 },
+        wireBodyBytes: { completed: 49152, limit: 536870912 },
+        objectsObserved: { completed: 1, limit: 100000 },
+        listPages: { completed: 0, limit: 64 },
+        listItems: { completed: 0, limit: 100000 },
+        retries: 0,
+        cacheHitRequests: 1,
+        cacheHitBytes: 4096,
+        elapsedMillis: 700,
+        deadlineMillis: 60000,
+      },
+    },
+  };
 }
 
 function pane(id: string, current: InspectionSessionBinding): WorkspacePaneBinding {

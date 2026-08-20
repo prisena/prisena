@@ -1,5 +1,6 @@
-import { useCallback, useRef, type RefObject } from "react";
-import { createOpenRequestId, inspectorApi } from "../api";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
+import { createOpenRequestId, inspectorApi, isTauri } from "../api";
+import { connectConnectionRegistryChanges } from "../connectionRegistryEvents";
 import { errorMessage } from "../shared/errors";
 import type {
   FileOverview,
@@ -12,6 +13,10 @@ import {
   routeForLatestRevision,
 } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
+import {
+  monitorOpenAttempt,
+  waitForOpenAttemptPoll,
+} from "./openAttemptMonitor";
 import {
   findTabPaneId,
   findWorkspaceActivationSession,
@@ -35,6 +40,120 @@ export function useWorkspaceSources({
   const workspaceRootRemovalSequenceRef = useRef(0);
   const sessionCloseSequenceRef = useRef(0);
   const workspaceEntryRequestSequenceRef = useRef(0);
+  const nativeRootSyncSequenceRef = useRef(0);
+  const openAttemptMonitorSequenceRef = useRef(0);
+  const pendingOpenCancellationRef = useRef<{
+    openRequestId: string;
+    outcome: Promise<boolean>;
+  } | null>(null);
+
+  useEffect(() => () => {
+    openAttemptMonitorSequenceRef.current += 1;
+  }, []);
+
+  const recognizeWorkspaceEntries = useCallback(async (
+    rootId: string,
+    generation: number,
+  ) => {
+    try {
+      let remaining = 1;
+      while (remaining > 0) {
+        const current = workspaceRef.current.workspaceRoot;
+        if (
+          !current
+          || current.root.rootId !== rootId
+          || (current.generation !== null && current.generation !== generation)
+        ) return;
+        const batch = await inspectorApi.recognizeWorkspaceEntries(rootId, generation);
+        dispatch({ type: "workspace-entry/recognition-succeeded", batch });
+        remaining = batch.remaining;
+        if (batch.items.length === 0 && remaining > 0) return;
+      }
+    } catch (error) {
+      const current = workspaceRef.current.workspaceRoot;
+      if (current?.root.rootId !== rootId || current.generation !== generation) return;
+      dispatch({
+        type: "workspace/set-error",
+        error: errorMessage(error),
+        category: "workspaceDiscovery",
+      });
+    }
+  }, [dispatch, workspaceRef]);
+
+  const startTrackedOpen = useCallback(() => {
+    const openRequestId = createOpenRequestId();
+    if (!dispatch({ type: "workspace/open-started", openRequestId })) return null;
+    pendingOpenCancellationRef.current = null;
+    const sequence = ++openAttemptMonitorSequenceRef.current;
+    if (isTauri()) {
+      void monitorOpenAttempt(openRequestId, {
+        isCurrent: () => {
+          const state = workspaceRef.current;
+          return openAttemptMonitorSequenceRef.current === sequence
+            && state.opening
+            && state.openAttempt?.openRequestId === openRequestId;
+        },
+        wait: waitForOpenAttemptPoll,
+        read: (currentOpenRequestId) => (
+          inspectorApi.getOpenAttempt(currentOpenRequestId)
+        ),
+        publish: (snapshot) => {
+          dispatch({
+            type: "workspace/open-progress",
+            openRequestId,
+            snapshot,
+          });
+        },
+      });
+    }
+    return openRequestId;
+  }, [dispatch, workspaceRef]);
+
+  const finishTrackedOpenFailure = useCallback(async (
+    openRequestId: string,
+    error: unknown,
+  ) => {
+    const pendingCancellation = pendingOpenCancellationRef.current;
+    const cancellationAccepted = pendingCancellation?.openRequestId === openRequestId
+      ? await pendingCancellation.outcome
+      : false;
+    const attempt = workspaceRef.current.openAttempt;
+    const cancellationWon = attempt?.openRequestId === openRequestId
+      && (
+        cancellationAccepted
+        || attempt.cancelRequest === "accepted"
+        || attempt.snapshot?.status === "canceling"
+        || attempt.snapshot?.status === "canceled"
+        || attempt.snapshot?.progress.cancelRequested === true
+      );
+    dispatch(cancellationWon
+      ? { type: "workspace/open-cancelled" }
+      : { type: "workspace/open-failed", error: errorMessage(error) });
+    if (pendingOpenCancellationRef.current?.openRequestId === openRequestId) {
+      pendingOpenCancellationRef.current = null;
+    }
+  }, [dispatch, workspaceRef]);
+
+  const cancelCurrentOpenAttempt = useCallback(async () => {
+    const attempt = workspaceRef.current.openAttempt;
+    if (!attempt?.snapshot) return;
+    const openRequestId = attempt.openRequestId;
+    if (!dispatch({
+      type: "workspace/open-cancel-requested",
+      openRequestId,
+    })) return;
+    const outcome = inspectorApi.cancelOpenAttempt(openRequestId).then(
+      (accepted) => accepted,
+      () => false,
+    );
+    pendingOpenCancellationRef.current = { openRequestId, outcome };
+    const accepted = await outcome;
+    dispatch({
+      type: "workspace/open-cancel-result",
+      openRequestId,
+      accepted,
+    });
+  }, [dispatch, workspaceRef]);
 
   const loadWorkspaceEntries = useCallback(async (
     rootId: string,
@@ -43,13 +162,13 @@ export function useWorkspaceSources({
   ) => {
     workspaceEntryRequestSequenceRef.current += 1;
     const requestId = `workspace-entry-${workspaceEntryRequestSequenceRef.current}`;
-    dispatch({
+    if (!dispatch({
       type: "workspace-entry/load-started",
       rootId,
       parentEntryId,
       cursor,
       requestId,
-    });
+    })) return;
     try {
       const page = await inspectorApi.listWorkspaceEntries(
         rootId,
@@ -64,6 +183,7 @@ export function useWorkspaceSources({
         requestId,
         page,
       });
+      void recognizeWorkspaceEntries(rootId, page.generation);
     } catch (error) {
       dispatch({
         type: "workspace-entry/load-failed",
@@ -73,13 +193,14 @@ export function useWorkspaceSources({
         error: errorMessage(error),
       });
     }
-  }, [dispatch]);
+  }, [dispatch, recognizeWorkspaceEntries]);
 
   const pickWorkspaceRoot = useCallback(async () => {
+    nativeRootSyncSequenceRef.current += 1;
     if (!dispatch({ type: "workspace/open-started" })) return;
     try {
       const picked = await inspectorApi.pickWorkspaceRoot();
-      if (picked.canceled || !picked.root) {
+      if (picked.kind !== "boundCaller") {
         dispatch({ type: "workspace/open-cancelled" });
         return;
       }
@@ -90,7 +211,77 @@ export function useWorkspaceSources({
     }
   }, [dispatch, loadWorkspaceEntries]);
 
+  const openMountedRoot = useCallback(async (
+    mountId: string,
+    disposition: "focusOrOpen" | "newWindow",
+  ) => {
+    nativeRootSyncSequenceRef.current += 1;
+    if (!dispatch({ type: "workspace/open-started" })) return;
+    try {
+      const opened = await inspectorApi.openMountedRoot(mountId, disposition);
+      if (opened.kind !== "boundCaller") {
+        dispatch({ type: "workspace/open-cancelled" });
+        return;
+      }
+      dispatch({ type: "workspace-root/added", root: opened.root });
+      void loadWorkspaceEntries(opened.root.rootId);
+    } catch (error) {
+      dispatch({ type: "workspace/open-failed", error: errorMessage(error) });
+    }
+  }, [dispatch, loadWorkspaceEntries]);
+
+  const synchronizeWindowWorkspaceRoot = useCallback(async () => {
+    nativeRootSyncSequenceRef.current += 1;
+    const sequence = nativeRootSyncSequenceRef.current;
+    try {
+      const root = await inspectorApi.getWindowWorkspaceRoot();
+      if (nativeRootSyncSequenceRef.current !== sequence) return;
+      const previousRootId = workspaceRef.current.workspaceRoot?.root.rootId ?? null;
+      const changed = dispatch({
+        type: "workspace-root/native-synchronized",
+        root,
+      });
+      if (changed && root && root.rootId !== previousRootId) {
+        void loadWorkspaceEntries(root.rootId);
+      }
+    } catch (error) {
+      if (nativeRootSyncSequenceRef.current !== sequence) return;
+      dispatch({
+        type: "workspace/set-error",
+        error: errorMessage(error),
+        category: "workspaceDiscovery",
+      });
+    }
+  }, [dispatch, loadWorkspaceEntries, workspaceRef]);
+
+  useEffect(() => {
+    let admitted = true;
+    let disconnect: (() => void) | null = null;
+    void synchronizeWindowWorkspaceRoot();
+    if (isTauri()) {
+      void connectConnectionRegistryChanges(() => {
+        if (admitted) void synchronizeWindowWorkspaceRoot();
+      }).then((registeredDisconnect) => {
+        if (admitted) disconnect = registeredDisconnect;
+        else registeredDisconnect();
+      }).catch((error) => {
+        if (!admitted) return;
+        dispatch({
+          type: "workspace/set-error",
+          error: errorMessage(error),
+          category: "workspaceDiscovery",
+        });
+      });
+    }
+    return () => {
+      admitted = false;
+      nativeRootSyncSequenceRef.current += 1;
+      disconnect?.();
+    };
+  }, [dispatch, synchronizeWindowWorkspaceRoot]);
+
   const removeWorkspaceRoot = useCallback(async (rootId: string) => {
+    nativeRootSyncSequenceRef.current += 1;
     workspaceRootRemovalSequenceRef.current += 1;
     const requestId = `workspace-root-removal-${workspaceRootRemovalSequenceRef.current}`;
     if (!dispatch({
@@ -134,8 +325,8 @@ export function useWorkspaceSources({
       Boolean(options.openToSide),
     );
     const requestedMode = options.openToSide ? "fresh" : options.mode;
-    if (!dispatch({ type: "workspace/open-started" })) return;
-    const openRequestId = createOpenRequestId();
+    const openRequestId = startTrackedOpen();
+    if (!openRequestId) return;
     try {
       let activation = await inspectorApi.activateWorkspaceEntry(
         rootId,
@@ -189,11 +380,13 @@ export function useWorkspaceSources({
       });
       void initializeSession(activation.overview.sessionId, route);
     } catch (error) {
-      dispatch({ type: "workspace/open-failed", error: errorMessage(error) });
+      await finishTrackedOpenFailure(openRequestId, error);
     }
   }, [
     dispatch,
+    finishTrackedOpenFailure,
     initializeSession,
+    startTrackedOpen,
     workspaceRef,
   ]);
 
@@ -202,8 +395,8 @@ export function useWorkspaceSources({
       workspaceRef.current,
       workspaceRef.current.activePaneId,
     );
-    if (!dispatch({ type: "workspace/open-started" })) return;
-    const openRequestId = createOpenRequestId();
+    const openRequestId = startTrackedOpen();
+    if (!openRequestId) return;
     try {
       const picked = await inspectorApi.pickParquet(openRequestId);
       if (picked.canceled || !picked.file) {
@@ -222,17 +415,17 @@ export function useWorkspaceSources({
       });
       void initializeSession(picked.file.sessionId, route);
     } catch (error) {
-      dispatch({ type: "workspace/open-failed", error: errorMessage(error) });
+      await finishTrackedOpenFailure(openRequestId, error);
     }
-  }, [dispatch, initializeSession, workspaceRef]);
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
 
   const openPaimonTable = useCallback(async () => {
     const targetPaneId = fixedPaneId(
       workspaceRef.current,
       workspaceRef.current.activePaneId,
     );
-    if (!dispatch({ type: "workspace/open-started" })) return;
-    const openRequestId = createOpenRequestId();
+    const openRequestId = startTrackedOpen();
+    if (!openRequestId) return;
     try {
       const picked = await inspectorApi.pickPaimonTable(openRequestId);
       if (picked.canceled || !picked.file) {
@@ -251,9 +444,9 @@ export function useWorkspaceSources({
       });
       void initializeSession(picked.file.sessionId, route);
     } catch (error) {
-      dispatch({ type: "workspace/open-failed", error: errorMessage(error) });
+      await finishTrackedOpenFailure(openRequestId, error);
     }
-  }, [dispatch, initializeSession, workspaceRef]);
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
 
   /**
    * Open a table's data file as its own standalone Parquet Target. The two
@@ -267,8 +460,8 @@ export function useWorkspaceSources({
       workspaceRef.current,
       workspaceRef.current.activePaneId,
     );
-    if (!dispatch({ type: "workspace/open-started" })) return;
-    const openRequestId = createOpenRequestId();
+    const openRequestId = startTrackedOpen();
+    if (!openRequestId) return;
     try {
       const overview = await inspectorApi.openPaimonDataFileAsTarget(
         sessionId,
@@ -290,9 +483,9 @@ export function useWorkspaceSources({
       });
       void initializeSession(overview.sessionId, route);
     } catch (error) {
-      dispatch({ type: "workspace/open-failed", error: errorMessage(error) });
+      await finishTrackedOpenFailure(openRequestId, error);
     }
-  }, [dispatch, initializeSession, workspaceRef]);
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
 
   const openLatestRevision = useCallback(async (
     sourceTabId: string,
@@ -311,8 +504,8 @@ export function useWorkspaceSources({
     const fixedPlacement = placement === "other-column"
       ? { kind: "other-column" as const, originPaneId }
       : { kind: "pane" as const, paneId: originPaneId };
-    if (!dispatch({ type: "workspace/open-started" })) return;
-    const openRequestId = createOpenRequestId();
+    const openRequestId = startTrackedOpen();
+    if (!openRequestId) return;
     try {
       const overview = await inspectorApi.openLatestRevision(
         sourceSessionId,
@@ -332,11 +525,13 @@ export function useWorkspaceSources({
       });
       void initializeSession(overview.sessionId, route);
     } catch (error) {
-      dispatch({ type: "workspace/open-failed", error: errorMessage(error) });
+      await finishTrackedOpenFailure(openRequestId, error);
     }
   }, [
     dispatch,
+    finishTrackedOpenFailure,
     initializeSession,
+    startTrackedOpen,
     workspaceRef,
   ]);
 
@@ -387,6 +582,8 @@ export function useWorkspaceSources({
   return {
     loadWorkspaceEntries,
     pickWorkspaceRoot,
+    openMountedRoot,
+    cancelCurrentOpenAttempt,
     removeWorkspaceRoot,
     activateWorkspaceEntry,
     openFile,

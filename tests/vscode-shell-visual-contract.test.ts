@@ -104,7 +104,7 @@ describe("VS Code-shaped Shell visual contract", () => {
       /\.workspace-welcome-command \{[^}]*min-height: 76px[^}]*border: 1px solid var\(--border-subtle\)/,
     );
     expect(styles).toMatch(
-      /\.workspace-welcome-command--target \{[^}]*grid-template-columns: minmax\(0, 1fr\) 35px/,
+      /\.workspace-welcome-command--target,\s*\.workspace-welcome-command--workspace \{[^}]*grid-template-columns: minmax\(0, 1fr\) 35px/,
     );
     expect(styles).toContain(".workspace-welcome-command__primary");
     expect(styles).toContain(".workspace-welcome-command__menu");
@@ -114,10 +114,25 @@ describe("VS Code-shaped Shell visual contract", () => {
 
   test("keeps Explorer hierarchy free of rasterized background guide lines", () => {
     expect(styles).toMatch(
-      /\.workspace-explorer-entry \{[^}]*padding: 0 7px 0 calc\(8px \+ var\(--explorer-indent, 0px\)\)/,
+      /\.workspace-explorer-entry \{[^}]*height: 100%[^}]*min-height: 0[^}]*padding: 0 7px 0 calc\(8px \+ var\(--explorer-indent, 0px\)\)/,
     );
     expect(styles).not.toMatch(
       /\.workspace-explorer-entry \{[^}]*background-image:/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer-tree \{[^}]*overflow-x: auto;[^}]*overflow-y: auto;/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer-table \{[^}]*height: 100%[^}]*grid-template-columns: calc\(24px \+ var\(--explorer-indent, 0px\)\)[^}]*align-items: stretch[^}]*\}[\s\S]*\.workspace-explorer-table__disclosure \{[^}]*height: 100%[^}]*margin-left: calc\(6px \+ var\(--explorer-indent, 0px\)\)[^}]*\}[\s\S]*\.workspace-explorer-table__disclosure > \.workbench-icon \{[^}]*font-size: 14px[^}]*\}[\s\S]*\.workspace-explorer-entry\.is-table \{[^}]*grid-template-columns: 16px minmax\(0, 1fr\)[^}]*\}[\s\S]*\.workspace-explorer-entry\.is-table > \.workbench-icon \{[^}]*font-size: 16px/,
+    );
+  });
+
+  test("keeps unavailable Paimon file structure status in one aligned capability row", () => {
+    expect(styles).toMatch(
+      /\.paimon-data-file__structure \{[^}]*grid-template-columns: 196px minmax\(0, 1fr\)[^}]*border-left: 2px solid var\(--semantic-data\)/,
+    );
+    expect(styles).toMatch(
+      /\.drill-in-state\.is-unavailable \{[^}]*grid-template-columns: auto minmax\(0, 1fr\)/,
     );
   });
 

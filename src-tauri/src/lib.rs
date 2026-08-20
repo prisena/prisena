@@ -3,10 +3,25 @@
 //! Every inspection, evidence, and execution behaviour lives in
 //! [`prisena_core`]. This crate owns only what needs the desktop shell: the
 //! native pickers that obtain the user's authorization for a path, the
-//! twenty-one explicitly registered commands that expose the kernel to the
+//! explicitly registered commands that expose the kernel to the
 //! WebView, and the application lifecycle.
 
-use std::path::PathBuf;
+#[cfg(target_os = "macos")]
+mod connection_runtime;
+#[cfg(target_os = "macos")]
+mod macos_credential_sheet;
+#[cfg(target_os = "macos")]
+mod macos_keychain;
+mod window_runtime;
+
+#[cfg(target_os = "macos")]
+use connection_runtime::ApplicationRegistryState;
+#[cfg(target_os = "macos")]
+use prisena_core::application_settings::PORTABLE_SETTINGS_MAX_BYTES;
+
+use std::fs::File;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 
 use prisena_core::paimon_table::{
     PaimonManifestEntryPage, PaimonManifestPage, PaimonRetainedValueWindow,
@@ -16,18 +31,24 @@ use prisena_core::parquet_inspection::{
     RowGroupPage,
 };
 use prisena_core::workspace_root::{
-    PickLocalWorkspaceRootResponse, WorkspaceActivationMode, WorkspaceEntryActivation,
-    WorkspaceEntryPage,
+    LocalWorkspaceRoot, WorkspaceActivationMode, WorkspaceEntryActivation, WorkspaceEntryPage,
+    WorkspaceEntryRecognitionBatch,
 };
 use prisena_core::{
-    CommandResult, FileOverview, OpenAttemptSnapshot, OpenFileResponse, QueryResult, Workbench,
+    CommandResult, FileOverview, OpenAttemptSnapshot, OpenFileResponse, ParquetLiveReadResult,
+    QueryResult, SessionCommandError,
 };
 use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Emitter, Runtime, State};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
+use window_runtime::{
+    CallerWorkbench, NativeWindowDirectory, OpenRootDisposition, OpenRootOutcome,
+    build_workbench_window,
+};
 
 const OPEN_FILE_MENU_ID: &str = "prisena.file.open";
 const OPEN_FOLDER_MENU_ID: &str = "prisena.file.open-folder";
+const NEW_WINDOW_MENU_ID: &str = "prisena.file.new-window";
 const OPEN_FILE_EVENT: &str = "prisena://native-menu/open-file";
 const OPEN_FOLDER_EVENT: &str = "prisena://native-menu/open-folder";
 
@@ -98,8 +119,22 @@ fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         true,
         Some(open_folder_spec.accelerator),
     )?;
+    let new_window = MenuItem::with_id(
+        app,
+        NEW_WINDOW_MENU_ID,
+        "New Window",
+        true,
+        Some("CmdOrCtrl+Shift+N"),
+    )?;
+    let window_separator = PredefinedMenuItem::separator(app)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    file_menu.prepend_items(&[&open_file, &open_folder, &separator])?;
+    file_menu.prepend_items(&[
+        &new_window,
+        &window_separator,
+        &open_file,
+        &open_folder,
+        &separator,
+    ])?;
     Ok(menu)
 }
 
@@ -127,11 +162,194 @@ where
         .map_err(|_| non_local_path_error.to_string())
 }
 
+#[cfg(target_os = "macos")]
+#[derive(serde::Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum PortableSettingsExportResponse {
+    Canceled,
+    Exported { document_revision: u64 },
+}
+
+#[cfg(target_os = "macos")]
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RegistryReplacementResponse {
+    changed: bool,
+    registry: prisena_core::connection_registry::ConnectionRegistrySnapshot,
+}
+
+#[cfg(target_os = "macos")]
+fn read_portable_settings_file(path: &Path) -> Result<Vec<u8>, String> {
+    use rustix::fs::{FileType, Mode, OFlags};
+
+    let descriptor = rustix::fs::open(
+        path,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|_| "portableSettingsReadFailed".to_owned())?;
+    let metadata =
+        rustix::fs::fstat(&descriptor).map_err(|_| "portableSettingsReadFailed".to_owned())?;
+    if !FileType::from_raw_mode(metadata.st_mode).is_file() {
+        return Err("portableSettingsNotRegularFile".to_owned());
+    }
+    let size =
+        u64::try_from(metadata.st_size).map_err(|_| "portableSettingsReadFailed".to_owned())?;
+    if size > PORTABLE_SETTINGS_MAX_BYTES {
+        return Err("portableSettingsTooLarge".to_owned());
+    }
+    let mut file = File::from(descriptor);
+    let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
+    Read::by_ref(&mut file)
+        .take(PORTABLE_SETTINGS_MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "portableSettingsReadFailed".to_owned())?;
+    if bytes.len() as u64 > PORTABLE_SETTINGS_MAX_BYTES {
+        return Err("portableSettingsTooLarge".to_owned());
+    }
+    Ok(bytes)
+}
+
+#[cfg(target_os = "macos")]
+fn write_portable_settings_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use rustix::fs::{Mode, OFlags};
+
+    if bytes.len() as u64 > PORTABLE_SETTINGS_MAX_BYTES {
+        return Err("portableSettingsTooLarge".to_owned());
+    }
+    let descriptor = rustix::fs::open(
+        path,
+        OFlags::WRONLY | OFlags::CREATE | OFlags::TRUNC | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::RUSR | Mode::WUSR,
+    )
+    .map_err(|_| "portableSettingsWriteFailed".to_owned())?;
+    rustix::fs::fchmod(&descriptor, Mode::RUSR | Mode::WUSR)
+        .map_err(|_| "portableSettingsWriteFailed".to_owned())?;
+    let mut file = File::from(descriptor);
+    file.write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .map_err(|_| "portableSettingsWriteFailed".to_owned())
+}
+
+#[cfg(target_os = "macos")]
+async fn finalize_registry_replacement<R: Runtime>(
+    owner_window: &WebviewWindow<R>,
+    registry_state: &ApplicationRegistryState,
+    mut replacement: connection_runtime::RegistryReplacement,
+) -> RegistryReplacementResponse {
+    if replacement.changed {
+        for connection_id in &replacement.removed_connection_ids {
+            registry_state
+                .invalidate_connection_bucket_cursors(connection_id)
+                .await;
+        }
+        owner_window
+            .state::<NativeWindowDirectory>()
+            .invalidate_mounted_roots(&replacement.removed_mount_ids)
+            .await;
+        if let Ok(Some(reconciled)) = registry_state.reconcile_credential_cleanup().await {
+            replacement.registry = reconciled;
+        }
+        connection_runtime::emit_connection_registry_changed(
+            owner_window,
+            replacement.registry.document_revision,
+        );
+    }
+    RegistryReplacementResponse {
+        changed: replacement.changed,
+        registry: replacement.registry,
+    }
+}
+
+#[cfg(target_os = "macos")]
 #[tauri::command]
-async fn pick_local_workspace_root(
-    app: AppHandle,
-    state: State<'_, Workbench>,
-) -> CommandResult<PickLocalWorkspaceRootResponse> {
+async fn export_connection_settings<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    registry_state: State<'_, ApplicationRegistryState>,
+) -> CommandResult<PortableSettingsExportResponse> {
+    let app = owner_window.app_handle().clone();
+    let picked = pick_path(
+        move || {
+            app.dialog()
+                .file()
+                .set_title("Export Connection settings")
+                .set_file_name("prisena-connections.json")
+                .add_filter("Prisena Connection settings", &["json"])
+                .blocking_save_file()
+        },
+        "Connection settings export picker worker",
+        "The selected export target is not a local filesystem path",
+    )
+    .await?;
+    let Some(path) = picked else {
+        return Ok(PortableSettingsExportResponse::Canceled);
+    };
+    let exported = registry_state.export_portable_settings().await?;
+    tokio::task::spawn_blocking(move || write_portable_settings_file(&path, &exported.bytes))
+        .await
+        .map_err(|_| "portableSettingsWriteFailed".to_owned())??;
+    Ok(PortableSettingsExportResponse::Exported {
+        document_revision: exported.document_revision,
+    })
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn import_connection_settings<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    registry_state: State<'_, ApplicationRegistryState>,
+    expected_document_revision: u64,
+) -> CommandResult<Option<RegistryReplacementResponse>> {
+    let app = owner_window.app_handle().clone();
+    let picked = pick_path(
+        move || {
+            app.dialog()
+                .file()
+                .set_title("Import Connection settings")
+                .add_filter("Prisena Connection settings", &["json"])
+                .blocking_pick_file()
+        },
+        "Connection settings import picker worker",
+        "The selected import source is not a local filesystem path",
+    )
+    .await?;
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let bytes = tokio::task::spawn_blocking(move || read_portable_settings_file(&path))
+        .await
+        .map_err(|_| "portableSettingsReadFailed".to_owned())??;
+    let replacement = registry_state
+        .import_portable_settings(expected_document_revision, &bytes)
+        .await?;
+    Ok(Some(
+        finalize_registry_replacement(&owner_window, &registry_state, replacement).await,
+    ))
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn reset_application_settings<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    registry_state: State<'_, ApplicationRegistryState>,
+    expected_document_revision: u64,
+) -> CommandResult<RegistryReplacementResponse> {
+    let replacement = registry_state
+        .reset_settings(expected_document_revision)
+        .await?;
+    Ok(finalize_registry_replacement(&owner_window, &registry_state, replacement).await)
+}
+
+#[tauri::command]
+async fn pick_local_workspace_root<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+) -> CommandResult<PickWorkspacePathResponse> {
+    let app = owner_window.app_handle().clone();
     let picked = pick_path(
         move || {
             app.dialog()
@@ -145,62 +363,153 @@ async fn pick_local_workspace_root(
     .await?;
 
     let Some(path) = picked else {
-        return Ok(PickLocalWorkspaceRootResponse::canceled());
+        return Ok(PickWorkspacePathResponse::Canceled);
     };
-    prisena_core::open_local_workspace_root(state.inner(), path).await
+    let prepared = prisena_core::prepare_local_workspace_root(path).await?;
+    Ok(
+        match state.open_local_root(&owner_window, &prepared).await? {
+            OpenRootOutcome::BoundCaller { root } => {
+                PickWorkspacePathResponse::BoundCaller { root }
+            }
+            OpenRootOutcome::FocusedExisting { window_id } => {
+                PickWorkspacePathResponse::FocusedExisting { window_id }
+            }
+            OpenRootOutcome::OpenedWindow { window_id, root } => {
+                PickWorkspacePathResponse::OpenedWindow { window_id, root }
+            }
+        },
+    )
+}
+
+/// Opens one committed Mounted Root without accepting endpoint, bucket,
+/// prefix, credential, object key, or target Window from the renderer.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn open_mounted_root<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    windows: State<'_, NativeWindowDirectory>,
+    registry: State<'_, ApplicationRegistryState>,
+    mount_id: String,
+    disposition: OpenRootDisposition,
+) -> CommandResult<PickWorkspacePathResponse> {
+    let prepared = registry.prepare_mounted_workspace_root(&mount_id).await?;
+    Ok(
+        match windows
+            .open_mounted_root(&owner_window, &prepared, disposition)
+            .await?
+        {
+            OpenRootOutcome::BoundCaller { root } => {
+                PickWorkspacePathResponse::BoundCaller { root }
+            }
+            OpenRootOutcome::FocusedExisting { window_id } => {
+                PickWorkspacePathResponse::FocusedExisting { window_id }
+            }
+            OpenRootOutcome::OpenedWindow { window_id, root } => {
+                PickWorkspacePathResponse::OpenedWindow { window_id, root }
+            }
+        },
+    )
+}
+
+#[derive(serde::Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum PickWorkspacePathResponse {
+    Canceled,
+    BoundCaller {
+        root: LocalWorkspaceRoot,
+    },
+    FocusedExisting {
+        window_id: String,
+    },
+    OpenedWindow {
+        window_id: String,
+        root: LocalWorkspaceRoot,
+    },
 }
 
 #[tauri::command]
-async fn list_workspace_entries(
-    state: State<'_, Workbench>,
+async fn get_window_workspace_root<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+) -> CommandResult<Option<LocalWorkspaceRoot>> {
+    let workbench = state.workbench_for(&owner_window);
+    Ok(prisena_core::current_workspace_root(&workbench).await)
+}
+
+#[tauri::command]
+async fn list_workspace_entries<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     root_id: String,
     parent_entry_id: Option<String>,
     cursor: Option<String>,
     limit: Option<usize>,
 ) -> CommandResult<WorkspaceEntryPage> {
-    prisena_core::list_workspace_entries(state.inner(), root_id, parent_entry_id, cursor, limit)
-        .await
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::list_workspace_entries(&workbench, root_id, parent_entry_id, cursor, limit).await
 }
 
 #[tauri::command]
-async fn activate_workspace_entry(
-    state: State<'_, Workbench>,
+async fn recognize_workspace_entries<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    root_id: String,
+    generation: u64,
+    limit: Option<usize>,
+) -> CommandResult<WorkspaceEntryRecognitionBatch> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::recognize_workspace_entries(&workbench, root_id, generation, limit).await
+}
+
+#[tauri::command]
+async fn activate_workspace_entry<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     root_id: String,
     entry_id: String,
     mode: WorkspaceActivationMode,
     open_request_id: Option<String>,
-) -> CommandResult<WorkspaceEntryActivation> {
-    match open_request_id {
-        Some(open_request_id) => {
-            prisena_core::activate_workspace_entry_with_request(
-                state.inner(),
-                root_id,
-                entry_id,
-                mode,
-                open_request_id,
-            )
-            .await
-        }
-        None => {
-            prisena_core::activate_workspace_entry(state.inner(), root_id, entry_id, mode).await
-        }
-    }
+) -> Result<WorkspaceEntryActivation, SessionCommandError> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::activate_workspace_entry_with_typed_error(
+        &workbench,
+        root_id,
+        entry_id,
+        mode,
+        open_request_id,
+    )
+    .await
 }
 
 #[tauri::command]
-async fn remove_workspace_root(
-    state: State<'_, Workbench>,
+async fn remove_workspace_root<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     root_id: String,
 ) -> CommandResult<bool> {
-    prisena_core::remove_workspace_root(state.inner(), root_id).await
+    state
+        .remove_workspace_root(owner_window.label(), root_id)
+        .await
+}
+
+/// Preferred one-path command: the invoking Window, not a renderer-supplied
+/// Root identity, selects the discovery state to release.
+#[tauri::command]
+async fn close_workspace_path<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+) -> CommandResult<bool> {
+    Ok(state.close_workspace_path(owner_window.label()).await)
 }
 
 #[tauri::command]
-async fn pick_parquet(
-    app: AppHandle,
-    state: State<'_, Workbench>,
+async fn pick_parquet<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     open_request_id: Option<String>,
 ) -> CommandResult<OpenFileResponse> {
+    let app = owner_window.app_handle().clone();
+    let workbench = state.workbench_for(&owner_window);
     let picked = pick_path(
         move || {
             app.dialog()
@@ -219,10 +528,9 @@ async fn pick_parquet(
     };
     let overview = match open_request_id {
         Some(open_request_id) => {
-            prisena_core::open_parquet_file_with_request(state.inner(), path, open_request_id)
-                .await?
+            prisena_core::open_parquet_file_with_request(&workbench, path, open_request_id).await?
         }
-        None => prisena_core::open_parquet_file(state.inner(), path).await?,
+        None => prisena_core::open_parquet_file(&workbench, path).await?,
     };
     Ok(OpenFileResponse::opened(overview))
 }
@@ -231,11 +539,13 @@ async fn pick_parquet(
 /// table candidate the Explorer's own discovery already classified (ADR-0021's
 /// amendment).
 #[tauri::command]
-async fn pick_paimon_table(
-    app: AppHandle,
-    state: State<'_, Workbench>,
+async fn pick_paimon_table<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     open_request_id: Option<String>,
 ) -> CommandResult<OpenFileResponse> {
+    let app = owner_window.app_handle().clone();
+    let workbench = state.workbench_for(&owner_window);
     let picked = pick_path(
         move || {
             app.dialog()
@@ -254,82 +564,122 @@ async fn pick_paimon_table(
     let overview = match open_request_id {
         Some(open_request_id) => {
             prisena_core::open_paimon_table_directory_with_request(
-                state.inner(),
+                &workbench,
                 path,
                 open_request_id,
             )
             .await?
         }
-        None => prisena_core::open_paimon_table_directory(state.inner(), path).await?,
+        None => prisena_core::open_paimon_table_directory(&workbench, path).await?,
     };
     Ok(OpenFileResponse::opened(overview))
 }
 
 #[tauri::command]
-async fn open_latest_revision(
-    state: State<'_, Workbench>,
+async fn open_latest_revision<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    registry: State<'_, connection_runtime::ApplicationRegistryState>,
     session_id: String,
     open_request_id: Option<String>,
-) -> CommandResult<FileOverview> {
-    match open_request_id {
-        Some(open_request_id) => {
-            prisena_core::open_latest_revision_with_request(
-                state.inner(),
-                &session_id,
-                open_request_id,
-            )
+) -> Result<FileOverview, SessionCommandError> {
+    let workbench = state.workbench_for(&owner_window);
+    if let Some(intent) = prisena_core::remote_session_access_intent(&workbench, &session_id)
+        .await
+        .map_err(SessionCommandError::Local)?
+    {
+        let fresh_lease = registry
+            .reacquire_session_access(intent)
             .await
-        }
-        None => prisena_core::open_latest_revision(state.inner(), &session_id).await,
+            .map_err(|error| {
+                prisena_core::remote_open_reacquisition_error(session_id.clone(), error)
+            })?;
+        return prisena_core::open_latest_remote_revision_with_typed_error(
+            &workbench,
+            &session_id,
+            fresh_lease,
+            open_request_id,
+        )
+        .await;
+    }
+    match open_request_id {
+        Some(open_request_id) => prisena_core::open_latest_revision_with_request(
+            &workbench,
+            &session_id,
+            open_request_id,
+        )
+        .await
+        .map_err(SessionCommandError::Local),
+        None => prisena_core::open_latest_revision(&workbench, &session_id)
+            .await
+            .map_err(SessionCommandError::Local),
     }
 }
 
 #[tauri::command]
-async fn get_open_attempt(
-    state: State<'_, Workbench>,
+async fn get_open_attempt<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     open_request_id: String,
 ) -> CommandResult<OpenAttemptSnapshot> {
-    prisena_core::get_open_attempt(state.inner(), open_request_id).await
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_open_attempt(&workbench, open_request_id).await
 }
 
 #[tauri::command]
-async fn cancel_open_attempt(
-    state: State<'_, Workbench>,
+async fn cancel_open_attempt<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     open_request_id: String,
 ) -> CommandResult<bool> {
-    prisena_core::cancel_open_attempt(state.inner(), open_request_id).await
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::cancel_open_attempt(&workbench, open_request_id).await
 }
 
 #[tauri::command]
-async fn close_inspection_session(
-    state: State<'_, Workbench>,
+async fn close_inspection_session<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    registry: State<'_, ApplicationRegistryState>,
     session_id: String,
 ) -> CommandResult<bool> {
-    Ok(prisena_core::close_inspection_session(state.inner(), &session_id).await)
+    let workbench = state.workbench_for(&owner_window);
+    let closed = prisena_core::close_inspection_session(&workbench, &session_id).await;
+    if closed && let Ok(Some(snapshot)) = registry.reconcile_credential_cleanup().await {
+        connection_runtime::emit_connection_registry_changed(
+            &owner_window,
+            snapshot.document_revision,
+        );
+    }
+    Ok(closed)
 }
 
 #[tauri::command]
-async fn get_row_groups(
-    state: State<'_, Workbench>,
+async fn get_row_groups<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     session_id: String,
     file_reference: Option<String>,
     offset: usize,
     limit: usize,
 ) -> CommandResult<RowGroupPage> {
-    prisena_core::get_row_groups(state.inner(), session_id, file_reference, offset, limit).await
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_row_groups(&workbench, session_id, file_reference, offset, limit).await
 }
 
 #[tauri::command]
-async fn get_column_chunks(
-    state: State<'_, Workbench>,
+async fn get_column_chunks<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     session_id: String,
     file_reference: Option<String>,
     row_group: usize,
     offset: usize,
     limit: usize,
 ) -> CommandResult<ColumnChunkPage> {
+    let workbench = state.workbench_for(&owner_window);
     prisena_core::get_column_chunks(
-        state.inner(),
+        &workbench,
         session_id,
         file_reference,
         row_group,
@@ -341,7 +691,7 @@ async fn get_column_chunks(
 
 #[tauri::command]
 async fn get_parquet_pages(
-    state: State<'_, Workbench>,
+    caller: CallerWorkbench,
     session_id: String,
     file_reference: Option<String>,
     row_group: usize,
@@ -350,7 +700,7 @@ async fn get_parquet_pages(
     limit: usize,
 ) -> CommandResult<ParquetPagePage> {
     prisena_core::get_parquet_pages(
-        state.inner(),
+        caller.inner(),
         session_id,
         file_reference,
         row_group,
@@ -362,16 +712,18 @@ async fn get_parquet_pages(
 }
 
 #[tauri::command]
-async fn get_parquet_page_detail(
-    state: State<'_, Workbench>,
+async fn get_parquet_page_detail<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     session_id: String,
     file_reference: Option<String>,
     row_group: usize,
     column: usize,
     page: usize,
-) -> CommandResult<ParquetPageDetail> {
-    prisena_core::get_parquet_page_detail(
-        state.inner(),
+) -> Result<ParquetLiveReadResult<ParquetPageDetail>, SessionCommandError> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_parquet_page_detail_with_typed_error(
+        &workbench,
         session_id,
         file_reference,
         row_group,
@@ -382,16 +734,18 @@ async fn get_parquet_page_detail(
 }
 
 #[tauri::command]
-async fn preview_parquet_data(
-    state: State<'_, Workbench>,
+async fn preview_parquet_data<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     session_id: String,
     file_reference: Option<String>,
     scope: ParquetPreviewScope,
     offset: usize,
     limit: usize,
-) -> CommandResult<ParquetDataPreview> {
-    prisena_core::preview_parquet_data(
-        state.inner(),
+) -> Result<ParquetLiveReadResult<ParquetDataPreview>, SessionCommandError> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::preview_parquet_data_with_typed_error(
+        &workbench,
         session_id,
         file_reference,
         scope,
@@ -405,16 +759,18 @@ async fn preview_parquet_data(
 /// Target. Only a File Reference the validated walk minted can name the file,
 /// so this cannot become a way to open an arbitrary path (ADR-0025).
 #[tauri::command]
-async fn open_paimon_data_file_as_target(
-    state: State<'_, Workbench>,
+async fn open_paimon_data_file_as_target<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     session_id: String,
     file_reference: String,
     open_request_id: Option<String>,
 ) -> CommandResult<FileOverview> {
+    let workbench = state.workbench_for(&owner_window);
     match open_request_id {
         Some(open_request_id) => {
             prisena_core::open_paimon_data_file_as_target_with_request(
-                state.inner(),
+                &workbench,
                 session_id,
                 file_reference,
                 open_request_id,
@@ -422,44 +778,49 @@ async fn open_paimon_data_file_as_target(
             .await
         }
         None => {
-            prisena_core::open_paimon_data_file_as_target(state.inner(), session_id, file_reference)
+            prisena_core::open_paimon_data_file_as_target(&workbench, session_id, file_reference)
                 .await
         }
     }
 }
 
 #[tauri::command]
-async fn get_paimon_manifests(
-    state: State<'_, Workbench>,
+async fn get_paimon_manifests<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     session_id: String,
     offset: usize,
     limit: usize,
 ) -> CommandResult<PaimonManifestPage> {
-    prisena_core::get_paimon_manifests(state.inner(), session_id, offset, limit).await
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_paimon_manifests(&workbench, session_id, offset, limit).await
 }
 
 #[tauri::command]
-async fn get_paimon_manifest_entries(
-    state: State<'_, Workbench>,
+async fn get_paimon_manifest_entries<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     session_id: String,
     manifest: String,
     offset: usize,
     limit: usize,
 ) -> CommandResult<PaimonManifestEntryPage> {
-    prisena_core::get_paimon_manifest_entries(state.inner(), session_id, manifest, offset, limit)
-        .await
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_paimon_manifest_entries(&workbench, session_id, manifest, offset, limit).await
 }
 
 #[tauri::command]
-async fn get_paimon_retained_value(
-    state: State<'_, Workbench>,
+async fn get_paimon_retained_value<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     session_id: String,
     retained_value_reference: String,
     offset: usize,
     limit: usize,
 ) -> CommandResult<PaimonRetainedValueWindow> {
+    let workbench = state.workbench_for(&owner_window);
     prisena_core::get_paimon_retained_value(
-        state.inner(),
+        &workbench,
         session_id,
         retained_value_reference,
         offset,
@@ -470,43 +831,141 @@ async fn get_paimon_retained_value(
 
 /// Physical File Rows for one data file, addressed by File Reference.
 #[tauri::command]
-async fn preview_paimon_file_rows(
-    state: State<'_, Workbench>,
+async fn preview_paimon_file_rows<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     session_id: String,
     file_reference: String,
     offset: usize,
     limit: usize,
-) -> CommandResult<ParquetDataPreview> {
-    prisena_core::preview_paimon_file_rows(state.inner(), session_id, file_reference, offset, limit)
+) -> CommandResult<ParquetLiveReadResult<ParquetDataPreview>> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::preview_paimon_file_rows(&workbench, session_id, file_reference, offset, limit)
         .await
 }
 
 #[tauri::command]
-async fn run_query(
-    state: State<'_, Workbench>,
+async fn run_query<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
     session_id: String,
     sql: String,
     preview_rows: usize,
-) -> CommandResult<QueryResult> {
-    prisena_core::run_query(state.inner(), &session_id, sql, preview_rows).await
+) -> Result<QueryResult, SessionCommandError> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::run_query_with_typed_error(&workbench, &session_id, sql, preview_rows).await
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NewWorkbenchWindowResponse {
+    window_id: String,
+}
+
+/// Creates one blank native Window. The renderer supplies neither its identity
+/// nor a Root; the first owner-scoped command lazily resolves the same empty
+/// Workbench from the native Window label.
+#[tauri::command]
+fn new_workbench_window<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, NativeWindowDirectory>,
+) -> CommandResult<NewWorkbenchWindowResponse> {
+    create_workbench_window(&app, state.inner())
+}
+
+fn create_workbench_window<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &NativeWindowDirectory,
+) -> CommandResult<NewWorkbenchWindowResponse> {
+    let label = state.next_native_window_label();
+    let window = build_workbench_window(app, &label)
+        .map_err(|_| "Could not create a new Prisena Window".to_owned())?;
+    state.workbench_for(&window);
+    Ok(NewWorkbenchWindowResponse { window_id: label })
+}
+
+/// Releases and closes only the invoking native Window. Connection settings
+/// and Mounted Root Specifications are owned elsewhere and remain intact.
+#[tauri::command]
+async fn close_workbench_window<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    registry: State<'_, connection_runtime::ApplicationRegistryState>,
+) -> CommandResult<bool> {
+    registry
+        .invalidate_window_bucket_cursors(owner_window.label())
+        .await;
+    let removed = state.close_window(owner_window.label()).await;
+    if removed && let Ok(Some(snapshot)) = registry.reconcile_credential_cleanup().await {
+        connection_runtime::emit_connection_registry_changed(
+            &owner_window,
+            snapshot.document_revision,
+        );
+    }
+    owner_window
+        .close()
+        .map_err(|_| "Could not close the Prisena Window".to_owned())?;
+    Ok(removed)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    #[cfg(target_os = "macos")]
+    let native_credential_store = macos_keychain::native_credential_store();
+    #[cfg(target_os = "macos")]
+    let setup_credential_store = native_credential_store.clone();
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(Workbench::default())
+        .manage(NativeWindowDirectory::default())
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                let directory = window.state::<NativeWindowDirectory>().inner().clone();
+                #[cfg(target_os = "macos")]
+                let registry = window
+                    .state::<connection_runtime::ApplicationRegistryState>()
+                    .inner()
+                    .clone();
+                let label = window.label().to_owned();
+                let app_handle = window.app_handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    #[cfg(target_os = "macos")]
+                    registry.invalidate_window_bucket_cursors(&label).await;
+                    directory.close_window(&label).await;
+                    #[cfg(target_os = "macos")]
+                    if let Ok(Some(snapshot)) = registry.reconcile_credential_cleanup().await {
+                        connection_runtime::emit_connection_registry_changed_from_app(
+                            &app_handle,
+                            snapshot.document_revision,
+                        );
+                    }
+                });
+            }
+        });
+    #[cfg(target_os = "macos")]
+    let builder = builder.manage(native_credential_store).setup(move |app| {
+        connection_runtime::install_application_registry(app, setup_credential_store.clone());
+        Ok(())
+    });
+    builder
         .menu(application_menu)
         .on_menu_event(|app, event| {
+            if event.id().as_ref() == NEW_WINDOW_MENU_ID {
+                let _ = create_workbench_window(app, app.state::<NativeWindowDirectory>().inner());
+                return;
+            }
             if let Some(event_name) = native_file_menu_event(event.id().as_ref()) {
                 let _ = app.emit(event_name, ());
             }
         })
         .invoke_handler(tauri::generate_handler![
             pick_local_workspace_root,
+            open_mounted_root,
+            get_window_workspace_root,
             list_workspace_entries,
+            recognize_workspace_entries,
             activate_workspace_entry,
             remove_workspace_root,
+            close_workspace_path,
             pick_parquet,
             pick_paimon_table,
             open_latest_revision,
@@ -523,7 +982,20 @@ pub fn run() {
             get_paimon_retained_value,
             preview_paimon_file_rows,
             open_paimon_data_file_as_target,
-            run_query
+            run_query,
+            new_workbench_window,
+            close_workbench_window,
+            connection_runtime::get_connection_registry,
+            connection_runtime::recover_connection_registry,
+            export_connection_settings,
+            import_connection_settings,
+            reset_application_settings,
+            connection_runtime::apply_connection_mutation,
+            connection_runtime::check_connection,
+            connection_runtime::discover_buckets,
+            connection_runtime::resolve_aws_bucket_region,
+            connection_runtime::check_mounted_root,
+            connection_runtime::revoke_previous_connection_revisions
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Prisena prototype");
@@ -536,7 +1008,55 @@ mod tests {
     use serde_json::json;
     use std::fs;
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn portable_file_exchange_is_bounded_owner_only_and_no_follow() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let directory = tempfile::tempdir().expect("create portable exchange directory");
+        let portable = directory.path().join("connections.json");
+        let bytes = br#"{"format":"prisena.portable-connection-settings"}"#;
+        write_portable_settings_file(&portable, bytes).expect("write one portable document");
+        assert_eq!(
+            read_portable_settings_file(&portable).expect("read one portable document"),
+            bytes,
+        );
+        assert_eq!(
+            std::fs::metadata(&portable)
+                .expect("read export mode")
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600,
+        );
+
+        let oversized = directory.path().join("oversized.json");
+        File::create(&oversized)
+            .and_then(|file| file.set_len(PORTABLE_SETTINGS_MAX_BYTES + 1))
+            .expect("create sparse oversized import");
+        assert_eq!(
+            read_portable_settings_file(&oversized),
+            Err("portableSettingsTooLarge".to_owned()),
+        );
+
+        let link = directory.path().join("connections-link.json");
+        symlink(&portable, &link).expect("create selected symlink bait");
+        assert_eq!(
+            read_portable_settings_file(&link),
+            Err("portableSettingsReadFailed".to_owned()),
+        );
+        assert_eq!(
+            write_portable_settings_file(&link, b"replacement"),
+            Err("portableSettingsWriteFailed".to_owned()),
+        );
+        assert_eq!(
+            read_portable_settings_file(&portable).expect("symlink write did not alter target"),
+            bytes,
+        );
+    }
     use tauri::ipc::{CallbackFn, InvokeBody};
     use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
     use tauri::webview::InvokeRequest;
@@ -599,6 +1119,281 @@ mod tests {
             .expect("registered response should carry a Root")
     }
 
+    #[tokio::test]
+    async fn native_window_directory_isolates_roots_sessions_and_close_lifecycle() {
+        let directory = NativeWindowDirectory::default();
+        let first_window = directory.workbench_for_label("window-a");
+        let second_window = directory.workbench_for_label("window-b");
+        assert!(!Arc::ptr_eq(&first_window, &second_window));
+
+        let first_root_directory = TestDirectory::new("window-a-root");
+        let second_root_directory = TestDirectory::new("window-b-root");
+        let first_root = add_test_root(&first_window, &first_root_directory.path).await;
+        let second_root = add_test_root(&second_window, &second_root_directory.path).await;
+        assert_ne!(first_root.root_id, second_root.root_id);
+
+        let cross_window_root = prisena_core::list_workspace_entries(
+            &second_window,
+            first_root.root_id,
+            None,
+            None,
+            Some(1),
+        )
+        .await
+        .expect_err("a Root reference must not resolve in another Window");
+        assert!(cross_window_root.contains("not open"));
+
+        let first_session = open_demo_session(&first_window).await;
+        let cross_window_session = match prisena_core::get_row_groups(
+            &second_window,
+            first_session.session_id().to_owned(),
+            None,
+            0,
+            1,
+        )
+        .await
+        {
+            Ok(_) => panic!("a Session reference must not resolve in another Window"),
+            Err(error) => error,
+        };
+        assert!(cross_window_session.contains("is not open"));
+
+        assert!(prisena_core::close_workspace_path(&first_window).await);
+        let retained_session = prisena_core::get_row_groups(
+            &first_window,
+            first_session.session_id().to_owned(),
+            None,
+            0,
+            1,
+        )
+        .await
+        .expect("Close Path must preserve existing Sessions and evidence");
+        let retained_session =
+            serde_json::to_value(retained_session).expect("row-group page must serialize");
+        assert_eq!(retained_session["total"], 12);
+
+        assert!(directory.close_window("window-a").await);
+        let reopened_first_window = directory.workbench_for_label("window-a");
+        assert!(!Arc::ptr_eq(&first_window, &reopened_first_window));
+        let closed_session = match prisena_core::get_row_groups(
+            &reopened_first_window,
+            first_session.session_id().to_owned(),
+            None,
+            0,
+            1,
+        )
+        .await
+        {
+            Ok(_) => panic!("closing a Window must release its Workbench"),
+            Err(error) => error,
+        };
+        assert!(closed_session.contains("is not open"));
+
+        let retained_second_root = prisena_core::list_workspace_entries(
+            &second_window,
+            second_root.root_id,
+            None,
+            None,
+            Some(1),
+        )
+        .await
+        .expect("closing another Window must not release this Root");
+        let retained_second_root =
+            serde_json::to_value(retained_second_root).expect("Root page must serialize");
+        assert_eq!(retained_second_root["items"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn new_window_command_mints_identity_and_creates_one_empty_native_window() {
+        let app = mock_builder()
+            .manage(NativeWindowDirectory::default())
+            .invoke_handler(tauri::generate_handler![new_workbench_window])
+            .build(mock_context(noop_assets()))
+            .expect("mock Tauri app should build");
+        let main_window = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+            .build()
+            .expect("main mock Window should build");
+        let request = InvokeRequest {
+            cmd: "new_workbench_window".to_owned(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().expect("test URL should parse"),
+            body: InvokeBody::Json(json!({})),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_owned(),
+        };
+
+        let response = get_ipc_response(&main_window, request)
+            .expect("new Window command should succeed")
+            .deserialize::<serde_json::Value>()
+            .expect("new Window response should deserialize");
+        let window_id = response["windowId"]
+            .as_str()
+            .expect("native Window identity should be safe and serializable");
+        assert!(window_id.starts_with("prisena-window-"));
+        assert!(app.get_webview_window(window_id).is_some());
+        assert_eq!(app.state::<NativeWindowDirectory>().window_count(), 1);
+    }
+
+    #[tokio::test]
+    async fn window_root_commands_project_and_close_only_the_invoking_windows_path() {
+        let directory = NativeWindowDirectory::default();
+        let workbench = directory.workbench_for_label("window-a");
+        let root_directory = TestDirectory::new("window-root-command");
+        let root = add_test_root(&workbench, &root_directory.path).await;
+        let app = mock_builder()
+            .manage(directory)
+            .invoke_handler(tauri::generate_handler![
+                get_window_workspace_root,
+                close_workspace_path
+            ])
+            .build(mock_context(noop_assets()))
+            .expect("mock Tauri app should build");
+        let owner_window = WebviewWindowBuilder::new(&app, "window-a", WebviewUrl::default())
+            .build()
+            .expect("owner mock Window should build");
+        let request = |cmd: &str| InvokeRequest {
+            cmd: cmd.to_owned(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().expect("test URL should parse"),
+            body: InvokeBody::Json(json!({})),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_owned(),
+        };
+
+        let projected = get_ipc_response(&owner_window, request("get_window_workspace_root"))
+            .expect("the invoking Window should project its Root")
+            .deserialize::<serde_json::Value>()
+            .expect("Root response should deserialize");
+        assert_eq!(projected["rootId"], root.root_id);
+
+        let closed = get_ipc_response(&owner_window, request("close_workspace_path"))
+            .expect("the invoking Window should close its own path")
+            .deserialize::<bool>()
+            .expect("close response should deserialize");
+        assert!(closed);
+        let after_close = get_ipc_response(&owner_window, request("get_window_workspace_root"))
+            .expect("the Window should remain usable after Close Path")
+            .deserialize::<serde_json::Value>()
+            .expect("empty Root response should deserialize");
+        assert!(after_close.is_null());
+    }
+
+    #[tokio::test]
+    async fn tauri_facade_derives_session_owner_from_the_invoking_window() {
+        let directory = NativeWindowDirectory::default();
+        let first_workbench = directory.workbench_for_label("window-a");
+        let first_session = open_demo_session(&first_workbench).await;
+        let first_session_id = first_session.session_id().to_owned();
+
+        let app = mock_builder()
+            .manage(directory)
+            .invoke_handler(tauri::generate_handler![get_row_groups])
+            .build(mock_context(noop_assets()))
+            .expect("mock Tauri app should build");
+        let first_window = WebviewWindowBuilder::new(&app, "window-a", WebviewUrl::default())
+            .build()
+            .expect("first mock Window should build");
+        let second_window = WebviewWindowBuilder::new(&app, "window-b", WebviewUrl::default())
+            .build()
+            .expect("second mock Window should build");
+        let request = || InvokeRequest {
+            cmd: "get_row_groups".to_owned(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().expect("test URL should parse"),
+            body: InvokeBody::Json(json!({
+                "sessionId": first_session_id,
+                "offset": 0,
+                "limit": 1
+            })),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_owned(),
+        };
+
+        let owned = get_ipc_response(&first_window, request())
+            .expect("the owner Window should resolve its Session")
+            .deserialize::<serde_json::Value>()
+            .expect("row-group response should deserialize");
+        assert_eq!(owned["total"], 12);
+
+        let rejected = get_ipc_response(&second_window, request())
+            .expect_err("another Window must not resolve the opaque Session ID");
+        assert!(rejected.to_string().contains("is not open"));
+    }
+
+    #[tokio::test]
+    async fn local_path_focuses_its_owner_and_occupied_callers_open_a_new_window() {
+        let directory = NativeWindowDirectory::default();
+        let app = mock_builder()
+            .manage(directory.clone())
+            .build(mock_context(noop_assets()))
+            .expect("mock Tauri app should build");
+        let first_window = WebviewWindowBuilder::new(&app, "window-a", WebviewUrl::default())
+            .build()
+            .expect("first mock Window should build");
+        let occupied_window = WebviewWindowBuilder::new(&app, "window-b", WebviewUrl::default())
+            .build()
+            .expect("second mock Window should build");
+
+        let first_path = TestDirectory::new("owned-path");
+        let first_prepared = prisena_core::prepare_local_workspace_root(first_path.path.clone())
+            .await
+            .expect("picked local path should validate");
+        let first = directory
+            .open_local_root(&first_window, &first_prepared)
+            .await
+            .expect("blank caller should bind the selected path");
+        let OpenRootOutcome::BoundCaller { root: first_root } = first else {
+            panic!("the first blank caller must own the path")
+        };
+
+        let duplicate = directory
+            .open_local_root(&occupied_window, &first_prepared)
+            .await
+            .expect("a duplicate pick should focus its existing owner");
+        let OpenRootOutcome::FocusedExisting { window_id } = duplicate else {
+            panic!("the duplicate path must not bind a second Window")
+        };
+        assert_eq!(window_id, "window-a");
+        assert!(
+            prisena_core::current_workspace_root(&directory.workbench_for(&occupied_window))
+                .await
+                .is_none()
+        );
+
+        let occupied_workbench = directory.workbench_for(&occupied_window);
+        open_demo_session(&occupied_workbench).await;
+        let second_path = TestDirectory::new("new-window-path");
+        let second_prepared = prisena_core::prepare_local_workspace_root(second_path.path.clone())
+            .await
+            .expect("second picked path should validate");
+        let opened = directory
+            .open_local_root(&occupied_window, &second_prepared)
+            .await
+            .expect("an occupied caller should create a new Window");
+        let OpenRootOutcome::OpenedWindow {
+            window_id: new_window_id,
+            root: new_root,
+        } = opened
+        else {
+            panic!("an occupied Window must never append a second path")
+        };
+        assert_ne!(new_root.root_id, first_root.root_id);
+        assert!(app.get_webview_window(&new_window_id).is_some());
+        assert!(
+            prisena_core::current_workspace_root(&directory.workbench_for_label(&new_window_id),)
+                .await
+                .is_some()
+        );
+        assert!(
+            prisena_core::current_workspace_root(&occupied_workbench)
+                .await
+                .is_none()
+        );
+    }
+
     struct TestDirectory {
         path: PathBuf,
     }
@@ -657,14 +1452,16 @@ mod tests {
 
     #[tokio::test]
     async fn tauri_ipc_commands_route_camel_case_payloads_to_independent_sessions() {
-        let state = Workbench::default();
+        let directory = NativeWindowDirectory::default();
+        let state = directory.workbench_for_label("main");
         let first = open_demo_session(&state).await;
         let second = open_demo_session(&state).await;
         let first_session_id = first.session_id().to_string();
         let second_session_id = second.session_id().to_string();
 
         let app = mock_builder()
-            .manage(state)
+            .manage(directory)
+            .manage(connection_runtime::unavailable_application_registry_for_test())
             .invoke_handler(tauri::generate_handler![
                 open_latest_revision,
                 get_open_attempt,
@@ -941,12 +1738,13 @@ mod tests {
 
     #[tokio::test]
     async fn paimon_commands_round_trip_camel_case_payloads_over_ipc() {
-        let state = Workbench::default();
+        let directory = NativeWindowDirectory::default();
+        let state = directory.workbench_for_label("main");
         let overview = open_paimon_session(&state, "pk_dv").await;
         let session_id = overview.session_id().to_string();
 
         let app = mock_builder()
-            .manage(state)
+            .manage(directory)
             .invoke_handler(tauri::generate_handler![
                 get_paimon_manifests,
                 get_paimon_manifest_entries,
@@ -1103,7 +1901,8 @@ mod tests {
 
     #[tokio::test]
     async fn tauri_facades_accept_camel_case_refs_and_activation_mode() {
-        let state = Workbench::default();
+        let window_directory = NativeWindowDirectory::default();
+        let state = window_directory.workbench_for_label("main");
         let directory = TestDirectory::new("ipc");
         let fixture = workspace_fixture("prisena-demo.parquet");
         fs::copy(&fixture, directory.path.join("ipc.parquet"))
@@ -1112,9 +1911,10 @@ mod tests {
         let root_id = root.root_id;
 
         let app = mock_builder()
-            .manage(state)
+            .manage(window_directory)
             .invoke_handler(tauri::generate_handler![
                 list_workspace_entries,
+                recognize_workspace_entries,
                 activate_workspace_entry,
                 remove_workspace_root
             ])
@@ -1144,13 +1944,30 @@ mod tests {
         .deserialize::<serde_json::Value>()
         .expect("list response should deserialize");
         assert_eq!(page["rootId"], root_id);
-        assert_eq!(page["items"][0]["kind"], "parquetCandidate");
+        assert_eq!(page["items"][0]["structuralKind"], "file");
+        assert_eq!(page["items"][0]["recognition"]["status"], "checking");
         assert!(page["items"][0].get("entryId").is_some());
         assert!(page["items"][0].get("entry_id").is_none());
         let entry_id = page["items"][0]["entryId"]
             .as_str()
             .expect("entryId should be a string")
             .to_string();
+
+        let recognized = get_ipc_response(
+            &webview,
+            request(
+                "recognize_workspace_entries",
+                json!({ "rootId": root_id, "generation": page["generation"], "limit": 16 }),
+            ),
+        )
+        .expect("recognition command should accept opaque Root and generation")
+        .deserialize::<serde_json::Value>()
+        .expect("recognition response should deserialize");
+        assert_eq!(recognized["items"][0]["recognition"]["status"], "candidate");
+        assert_eq!(
+            recognized["items"][0]["recognition"]["targetKind"],
+            "parquet"
+        );
 
         let opened = get_ipc_response(
             &webview,

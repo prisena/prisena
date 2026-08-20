@@ -128,6 +128,8 @@ export function App() {
   const {
     loadWorkspaceEntries,
     pickWorkspaceRoot,
+    openMountedRoot,
+    cancelCurrentOpenAttempt,
     removeWorkspaceRoot,
     activateWorkspaceEntry,
     openFile,
@@ -409,6 +411,8 @@ export function App() {
     loadWorkspaceEntries,
     activateWorkspaceEntry,
     removeWorkspaceRoot,
+    openMountedRoot,
+    cancelOpenAttempt: cancelCurrentOpenAttempt,
     activatePane(paneId) {
       dispatch({ type: "pane/activate", paneId });
     },
@@ -444,12 +448,14 @@ export function App() {
     },
   }), [
     activateWorkspaceEntry,
+    cancelCurrentOpenAttempt,
     closeTab,
     loadWorkspaceEntries,
     navigate,
     openFile,
     openPaimonTable,
     openLatestRevision,
+    openMountedRoot,
     pickWorkspaceRoot,
     removeWorkspaceRoot,
   ]);
@@ -463,6 +469,7 @@ export function App() {
         layout={workspace.layout}
         activePaneId={workspace.activePaneId}
         opening={workspace.opening}
+        openAttempt={workspace.openAttempt}
         runningSessionId={workspace.runningSessionId}
         error={workspace.error}
         errorCategory={workspace.errorCategory}

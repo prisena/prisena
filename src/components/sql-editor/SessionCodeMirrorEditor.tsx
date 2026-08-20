@@ -99,11 +99,12 @@ export function SessionCodeMirrorEditor({
     callbacks.set(documentId, (next) => onChangeRef.current(next));
     const wasReleased = releasedDocuments.delete(documentId);
     const retained = wasReleased ? undefined : documents.get(documentId);
+    const extensions = editorExtensions(documentId, ariaLabel, completionFields);
     const initial = retained?.doc.toString() === value
       ? retained
       : EditorState.create({
           doc: value,
-          extensions: editorExtensions(documentId, ariaLabel, completionFields),
+          extensions,
         });
     const view = new EditorView({ state: initial, parent: host });
     viewRef.current = view;

@@ -7,9 +7,20 @@ interface WindowConfig {
   trafficLightPosition?: { x?: number; y?: number };
 }
 
+interface TauriConfig {
+  identifier?: string;
+  app?: { windows?: WindowConfig[] };
+  bundle?: {
+    targets?: string[];
+    resources?: Record<string, string>;
+    icon?: string[];
+    externalBin?: string[];
+  };
+}
+
 const config = await Bun.file(
   new URL("../src-tauri/tauri.conf.json", import.meta.url),
-).json() as { app?: { windows?: WindowConfig[] } };
+).json() as TauriConfig;
 const capability = await Bun.file(
   new URL("../src-tauri/capabilities/default.json", import.meta.url),
 ).json() as { windows?: string[]; permissions?: string[] };
@@ -27,11 +38,38 @@ describe("macOS window chrome", () => {
     expect(mainWindow?.trafficLightPosition).toEqual({ x: 14, y: 17 });
   });
 
-  test("authorizes the full app bar to start native dragging", () => {
+  test("authorizes every owned native Window without widening to arbitrary labels", () => {
     expect(inspectorViews).toContain('data-tauri-drag-region="deep"');
-    expect(capability.windows).toEqual(["main"]);
+    expect(capability.windows).toEqual(["main", "prisena-window-*"]);
+    expect(capability.windows).not.toContain("*");
     expect(capability.permissions).toContain(
       "core:window:allow-start-dragging",
     );
+  });
+
+  test("keeps the macOS delivery on an exact application resource allowlist", () => {
+    expect(config.identifier).toBe("app.prisena.desktop");
+    expect(config.bundle?.targets).toEqual(["app"]);
+    expect(config.bundle?.resources).toEqual({
+      "icons/Assets.car": "Assets.car",
+    });
+    expect(config.bundle?.icon).toEqual(["icons/AppIcon.icns"]);
+    expect(config.bundle?.externalBin ?? []).toEqual([]);
+
+    const serializedInputs = JSON.stringify({
+      resources: config.bundle?.resources,
+      icon: config.bundle?.icon,
+      externalBin: config.bundle?.externalBin ?? [],
+    });
+    for (const forbidden of [
+      "tests/",
+      "test-data/",
+      "scripts/",
+      "silo",
+      "mcli",
+      "docker",
+    ]) {
+      expect(serializedInputs.toLowerCase()).not.toContain(forbidden);
+    }
   });
 });

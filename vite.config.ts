@@ -3,6 +3,13 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    dedupe: [
+      "@codemirror/language",
+      "@codemirror/state",
+      "@codemirror/view",
+    ],
+  },
   clearScreen: false,
   server: {
     host: "0.0.0.0",

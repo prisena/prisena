@@ -29,6 +29,9 @@ export function TargetHeader({
   status?: { label: string; tone: "positive" | "warning" };
 }) {
   const { t } = useI18n();
+  const remoteAccess = overview.sourceAccess?.kind === "remote"
+    ? overview.sourceAccess
+    : null;
   const readiness = status ?? {
     label: t("source.metadataReady"),
     tone: "positive" as const,
@@ -48,6 +51,13 @@ export function TargetHeader({
       </div>
       <div className="source-heading__status">
         <Tag tone={readiness.tone}>{readiness.label}</Tag>
+        {remoteAccess && (
+          <Tag tone={remoteAccess.httpWarning ? "warning" : "accent"}>
+            {remoteAccess.httpWarning
+              ? t("source.httpCleartext")
+              : t("source.remoteGuarded")}
+          </Tag>
+        )}
         <span>{overview.sourceRevision}</span>
       </div>
     </div>

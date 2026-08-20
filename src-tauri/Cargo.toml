@@ -18,11 +18,25 @@ tauri-build = { version = "2", features = [] }
 # crate owns only the Tauri command facade, the native pickers, and the app
 # lifecycle.
 prisena-core = { path = "../crates/prisena-core" }
+getrandom = "0.3.4"
+rustix = { version = "1.1.4", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tokio = { version = "1", features = ["rt"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
+core-foundation = "0.10.1"
+core-foundation-sys = "0.8.7"
+objc2 = "0.6.4"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSResponder", "NSSecureTextField", "NSTextField", "NSView", "NSWindow", "block2"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSGeometry", "NSObject", "NSString", "objc2-core-foundation"] }
+objc2-local-authentication = { version = "=0.3.2", default-features = false, features = ["std", "LAContext"] }
+security-framework-sys = { version = "2.17.0", features = ["OSX_10_15"] }
+
 [dev-dependencies]
 serde_json = "1"
 tauri = { version = "2", features = ["test"] }
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread"] }

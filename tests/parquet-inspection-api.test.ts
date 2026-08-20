@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { inspectorApi } from "../src/api";
+import { inspectorApi, RemoteSessionCommandError } from "../src/api";
 import {
   makeMockParquetPageDetail,
   makeMockParquetPreview,
   mockOverview,
+  mockPaimonOverview,
   mockRowGroups,
 } from "../src/mockData";
 import type {
@@ -14,6 +15,299 @@ import type {
 const sessionId = mockOverview.sessionId;
 
 describe("Parquet inspection browser adapter", () => {
+  test("normalizes guarded remote Paimon Open evidence", async () => {
+    const opened = await withNativeResponse({
+      canceled: false,
+      file: {
+        ...mockPaimonOverview,
+        sourcePath: "s3://warehouse/tables/orders",
+        sourceAccess: {
+          kind: "remote",
+          connectionId: "connection.paimon",
+          connectionName: "Paimon objects",
+          connectionRevision: "revision.paimon.1",
+          transport: "httpsSystemTrust",
+          guardStrength: "versionQualified",
+          revisionFingerprint: "version·0a1b2c3d4e5f",
+          httpWarning: false,
+          targetRevisionId: "remote-paimon-revision",
+        },
+        remoteReadSummary: nativeRemoteReadSummary("paimonOpen"),
+      },
+    }, () => inspectorApi.pickPaimonTable("open.remote-paimon"));
+
+    expect(opened.file).toMatchObject({
+      targetKind: "paimonTable",
+      sourcePath: "s3://warehouse/tables/orders",
+      sourceAccess: {
+        kind: "remote",
+        connectionId: "connection.paimon",
+      },
+      remoteReadSummary: {
+        operation: "paimonOpen",
+        outcome: "succeeded",
+      },
+    });
+  });
+
+  test("normalizes bounded remote counters beside Open capture progress", async () => {
+    const snapshot = await withNativeResponse({
+      openRequestId: "open.remote-progress",
+      status: "running",
+      progress: {
+        phase: "capturingMetadata",
+        completedUnits: 1,
+        cancelRequested: false,
+        deadlineExceeded: false,
+        sealed: false,
+        elapsedMillis: 375,
+        retainedBytes: 0,
+        reservedRetainedBytes: 0,
+        workingBytes: 4096,
+        accountedHighWaterBytes: 4096,
+        metadataSourceReadBytes: 2048,
+        witnessedSubjects: 1,
+        providerPaths: 1,
+        opaqueHandles: 0,
+        inFlightBlockingTasks: 0,
+        openSubjects: 1,
+        outstandingReservations: 1,
+      },
+      remoteReadProgress: {
+        policyVersion: 1,
+        operation: "parquetOpen",
+        logicalRequests: { completed: 3, limit: 8192 },
+        httpAttempts: { completed: 4, limit: 12288 },
+        admittedSourceBytes: { completed: 2048, limit: 512 * 1024 * 1024 },
+        wireBodyBytes: { completed: 1536, limit: 768 * 1024 * 1024 },
+        objectsObserved: { completed: 1, limit: 2048 },
+        listPages: { completed: 0, limit: 64 },
+        listItems: { completed: 0, limit: 32768 },
+        retries: 1,
+        cacheHitRequests: 1,
+        cacheHitBytes: 512,
+        elapsedMillis: 320,
+        deadlineMillis: 60000,
+      },
+    }, () => inspectorApi.getOpenAttempt("open.remote-progress"));
+
+    expect(snapshot.remoteReadProgress).toEqual({
+      policyVersion: 1,
+      operation: "parquetOpen",
+      logicalRequests: { completed: 3, limit: 8192 },
+      httpAttempts: { completed: 4, limit: 12288 },
+      admittedSourceBytes: { completed: 2048, limit: 512 * 1024 * 1024 },
+      wireBodyBytes: { completed: 1536, limit: 768 * 1024 * 1024 },
+      objectsObserved: { completed: 1, limit: 2048 },
+      listPages: { completed: 0, limit: 64 },
+      listItems: { completed: 0, limit: 32768 },
+      retries: 1,
+      cacheHitRequests: 1,
+      cacheHitBytes: 512,
+      elapsedMillis: 320,
+      deadlineMillis: 60000,
+    });
+  });
+
+  test("normalizes safe remote source and bounded read evidence", async () => {
+    const opened = await withNativeResponse({
+      canceled: false,
+      file: {
+        ...mockOverview,
+        sourceAccess: {
+          kind: "remote",
+          connectionId: "connection.silo",
+          connectionName: "Silo integration",
+          connectionRevision: "revision.silo.7",
+          transport: "httpCleartext",
+          guardStrength: "etagConditioned",
+          revisionFingerprint: "etag·0a1b2c3d4e5f",
+          httpWarning: false,
+          targetRevisionId: "object-revision-opaque",
+        },
+        remoteReadSummary: nativeRemoteReadSummary("parquetOpen"),
+        endpoint: "http://127.0.0.1:8333",
+        accessKeyId: "must-not-project",
+        secretAccessKey: "must-not-project",
+      },
+    }, () => inspectorApi.pickParquet("open.remote-safe-evidence"));
+
+    expect(opened.canceled).toBe(false);
+    expect(opened.file?.sourceAccess).toEqual({
+      kind: "remote",
+      connectionId: "connection.silo",
+      connectionName: "Silo integration",
+      connectionRevision: "revision.silo.7",
+      transport: "httpCleartext",
+      guardStrength: "etagConditioned",
+      revisionFingerprint: "etag·0a1b2c3d4e5f",
+      httpWarning: true,
+      targetRevisionId: "object-revision-opaque",
+    });
+    expect(opened.file?.remoteReadSummary).toMatchObject({
+      operation: "parquetOpen",
+      outcome: "succeeded",
+      logicalRequests: 7,
+      httpAttempts: 8,
+      retries: 1,
+      throttlingRetries: 1,
+      admittedSourceBytes: 4096,
+      wireBodyBytes: 2048,
+      coalescingOverreadBytes: 512,
+      discardedLateBodyBytes: 0,
+      listPages: 2,
+      listItems: 9,
+    });
+    expect(opened.file).not.toHaveProperty("endpoint");
+    expect(opened.file).not.toHaveProperty("accessKeyId");
+    expect(opened.file).not.toHaveProperty("secretAccessKey");
+  });
+
+  test("rejects unbounded or guard-mismatched Revision fingerprints", async () => {
+    for (const revisionFingerprint of [
+      "etag·0a1b2c3d4e5f00",
+      "version·0a1b2c3d4e5f",
+      "etag·RAW-REVISION",
+    ]) {
+      await expect(withNativeResponse({
+        canceled: false,
+        file: {
+          ...mockOverview,
+          sourceAccess: {
+            kind: "remote",
+            connectionId: "connection.silo",
+            connectionName: "Silo integration",
+            connectionRevision: "revision.silo.7",
+            transport: "httpCleartext",
+            guardStrength: "etagConditioned",
+            revisionFingerprint,
+            targetRevisionId: "object-revision-opaque",
+          },
+        },
+      }, () => inspectorApi.pickParquet(`open.invalid-fingerprint.${revisionFingerprint}`)))
+        .rejects.toThrow("invalid revision fingerprint");
+    }
+  });
+
+  test("retains the exact remote summary with Preview and Page Detail evidence", async () => {
+    const remoteReadSummary = nativeRemoteReadSummary("liveRead");
+    const preview = await withNativeResponse({
+      ...nativeRowsPreview({ kind: "file" }, 0, 3),
+      remoteReadSummary,
+    }, () => inspectorApi.previewParquetData(sessionId, { kind: "file" }, 0, 3));
+    const detail = await withNativeResponse({
+      ...makeMockParquetPageDetail(0, 6, 1),
+      evidenceOrigin: "native",
+      remoteReadSummary,
+    }, () => inspectorApi.getParquetPageDetail(sessionId, 0, 6, 1));
+
+    expect(preview.remoteReadSummary).toMatchObject({
+      operation: "liveRead",
+      logicalRequests: 7,
+      httpAttempts: 8,
+    });
+    expect(detail.remoteReadSummary).toEqual(preview.remoteReadSummary);
+  });
+
+  test("preserves a bounded typed remote failure without exposing transport detail", async () => {
+    const safeMessage = "This Session's Connection Revision was revoked.";
+    let failure: unknown;
+    try {
+      await withNativeRejection({
+        code: "revoked",
+        operation: "preview",
+        scope: sessionId,
+        availabilityEffect: "sessionLiveReadsUnavailable",
+        nextAction: "reopenFromCurrentRoot",
+        remoteReadSummary: {
+          ...nativeRemoteReadSummary("liveRead"),
+          outcome: "failed",
+          limitingAxis: "rangeBytes",
+        },
+        safeMessage,
+      }, () => inspectorApi.previewParquetData(sessionId, { kind: "file" }, 0, 3));
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toBeInstanceOf(RemoteSessionCommandError);
+    const typed = failure as RemoteSessionCommandError;
+    expect(typed.message).toBe(safeMessage);
+    expect(typed.envelope).toMatchObject({
+      code: "revoked",
+      operation: "preview",
+      availabilityEffect: "sessionLiveReadsUnavailable",
+      nextAction: "reopenFromCurrentRoot",
+      remoteReadSummary: {
+        outcome: "failed",
+        logicalRequests: 7,
+        httpAttempts: 8,
+        limitingAxis: "rangeBytes",
+      },
+    });
+    expect(JSON.stringify(typed.envelope)).not.toContain("endpoint");
+    expect(JSON.stringify(typed.envelope)).not.toContain("secret");
+
+    await expect(withNativeRejection({
+      ...typed.envelope,
+      operation: "query",
+      nextAction: "reopenFromCurrentRoot",
+    }, () => inspectorApi.runQuery(sessionId, "SELECT * FROM data")))
+      .rejects.toMatchObject({
+        name: "RemoteSessionCommandError",
+        message: safeMessage,
+        envelope: { operation: "query", code: "revoked" },
+      });
+  });
+
+  test("preserves the typed remote Open failure from Workspace activation", async () => {
+    await expect(withNativeRejection({
+      code: "formatFailure",
+      operation: "open",
+      scope: "entry-opaque-7",
+      availabilityEffect: "none",
+      nextAction: "none",
+      remoteReadSummary: {
+        ...nativeRemoteReadSummary("parquetOpen"),
+        outcome: "failed",
+      },
+      safeMessage: "The remote object is not a supported Parquet file.",
+    }, () => inspectorApi.activateWorkspaceEntry(
+      "root-opaque-4",
+      "entry-opaque-7",
+      "fresh",
+      "open.request-9",
+    ))).rejects.toMatchObject({
+      name: "RemoteSessionCommandError",
+      message: "The remote object is not a supported Parquet file.",
+      envelope: {
+        code: "formatFailure",
+        operation: "open",
+        scope: "entry-opaque-7",
+        remoteReadSummary: { outcome: "failed" },
+      },
+    });
+
+    await expect(withNativeRejection({
+      code: "credentialUnavailable",
+      operation: "open",
+      scope: sessionId,
+      availabilityEffect: "none",
+      nextAction: "retrySameRevision",
+      safeMessage: "The Session credential is unavailable.",
+    }, () => inspectorApi.openLatestRevision(
+      sessionId,
+      "open.latest-request-3",
+    ))).rejects.toMatchObject({
+      name: "RemoteSessionCommandError",
+      envelope: {
+        code: "credentialUnavailable",
+        operation: "open",
+        nextAction: "retrySameRevision",
+      },
+    });
+  });
+
   test("keeps physical Page identity distinct from Data Page identity", async () => {
     const window = await inspectorApi.getParquetPages(
       sessionId,
@@ -577,6 +871,37 @@ function nativeRowsPreview(
   return { ...preview, evidenceOrigin: "native" };
 }
 
+function nativeRemoteReadSummary(
+  operation: "parquetOpen" | "paimonOpen" | "liveRead" | "query",
+) {
+  return {
+    policyVersion: 1,
+    operation,
+    outcome: "succeeded",
+    logicalRequests: 7,
+    httpAttempts: 8,
+    retries: 1,
+    throttlingRetries: 1,
+    admittedSourceBytes: 4096,
+    wireBodyBytes: 2048,
+    coalescingOverreadBytes: 512,
+    discardedLateBodyBytes: 0,
+    listPages: 2,
+    listItems: 9,
+    uniqueObjects: 1,
+    cacheHitRequests: 3,
+    cacheHitBytes: 1024,
+    cacheMissRequests: 4,
+    cacheJoins: 0,
+    cacheInsertions: 2,
+    cacheEvictions: 0,
+    cacheBypasses: 0,
+    byteLimited: false,
+    warnings: ["bounded warning"],
+    omittedWarningCount: 0,
+  };
+}
+
 async function withNativeResponse<T>(
   response: unknown,
   operation: () => Promise<T>,
@@ -587,6 +912,29 @@ async function withNativeResponse<T>(
     value: {
       __TAURI_INTERNALS__: {
         invoke: async () => response,
+      },
+    },
+  });
+  try {
+    return await operation();
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+}
+
+async function withNativeRejection<T>(
+  response: unknown,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      __TAURI_INTERNALS__: {
+        invoke: async () => {
+          throw response;
+        },
       },
     },
   });

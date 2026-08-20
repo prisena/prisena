@@ -46,7 +46,11 @@
   and focused 1280×720 Browser Mock interaction pass. The complete
   required-size light/dark four-Alignment and native WKWebView/macOS matrices
   remain pending.
-- **Last updated:** 2026-08-12
+  The owner separately accepted the focused Connections Activity and one-path-
+  per-native-Window smoke in the current debug bundle on 2026-08-17; that does
+  not close the remaining Tool, signed credential, remote-Mount, or release
+  matrices.
+- **Last updated:** 2026-08-17
 - **Target:** local macOS prototype with bounded user-authorized local-directory
   discovery, File/Run Tab-managed revision-bound Inspection Sessions, physical
   Page inspection, one bounded replaceable current-data Preview per File Tab,
@@ -1215,3 +1219,65 @@ Center-only top/bottom maximize gate.
 - [ ] Maximize and Restore from all four normal Alignments. Verify actual macOS
   window resize and fullscreen transitions, peer occlusion, focus retention,
   requested-state restoration, WebView console, and Tauri terminal.
+
+## 2026-08-17 Connections Activity and one-path native Window smoke
+
+This focused record covers the owner-confirmed interaction in the exact freshly
+rebuilt debug macOS bundle at
+`target/debug/bundle/macos/Prisena.app`, whose bundle identifier is
+`app.prisena.desktop`. It does not promote the remote slice to a supported
+product claim.
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Peer Activity and inline configuration | Passed — owner-confirmed 2026-08-17 | Explorer and Connections are peer Activity tabs; New Connection is inline with no Web dialog; Up/Down uses roving focus |
+| Per-Window presentation state | Passed — owner-confirmed 2026-08-17 | An unsaved non-secret Connection draft survives Activity switches in its owner Window and does not appear in the other Window |
+| Real native Window lifecycle | Passed — owner-confirmed 2026-08-17 | File > New Window creates a separate blank macOS Window; the Window menu exposes both; closing the blank Window restores the first |
+| One path per Window | Passed — owner-confirmed 2026-08-17 | `append_only` and `schema_evo` remain in separate native Windows; neither Explorer contains both paths |
+| Existing-owner focus | Passed — owner-confirmed 2026-08-17 | Selecting `schema_evo` again from the `append_only` Window focuses its existing owner without adding a Window, duplicating the path, or replacing `append_only` |
+| Signed/static credential path | Not exercised | No Connection was saved and no Keychain/AppKit static-secret handoff ran |
+| Remote Mount and remote Session path | Not exercised | The paths were local read-only fixtures; S3 access remains under its separate deterministic/Silo/native gates |
+| Distribution acceptance | Pending | The debug bundle passes the pre-sign allowlist/dependency/dynamic-library/test-marker audit and then fails the required distribution-signature check |
+
+### 2026-08-17 remote Query rendering repair
+
+The first real Silo-backed remote Parquet interaction reached Overview but
+white-screened immediately on Query. Web Inspector captured CodeMirror's
+`Unrecognized extension value` error and identified duplicate
+`@codemirror/state` module identities from the linked worktree and main
+checkout. The minimal production Browser loop reproduced the same empty
+`#root` without S3, proving that transport and remote Session evidence were not
+causal. Explicit Vite singleton deduplication repaired both paths.
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Configuration regression | Passed — 2026-08-17 | Removing `resolve.dedupe` makes the focused SQL-editor test fail; restoring `@codemirror/state` makes it pass |
+| Production Browser loop | Passed — 2026-08-17 | File → Query retains a non-empty root and exactly one `SQL query` textbox; the new dynamic chunk reports zero errors |
+| Native remote Query route | Passed — 2026-08-17 | Rebuilt debug bundle reopened the exact Silo Mount and remote Parquet Session; Query shows the CodeMirror editor and Run action with Web Inspector reporting zero errors |
+| Remote Run | Passed — owner-confirmed 2026-08-17 | The real Silo-backed Query produced one immutable Run with five retained result rows without replacing its File Tab |
+| Endpoint-stop behavior | Passed — owner-confirmed 2026-08-17 | Retained structure and the prior Run stayed readable; new Query, Open Latest, and Path Check failed explicitly without a white screen, successful Run, or evidence rewrite |
+
+The first white-screen repair deduplicated only CodeMirror state. Owner review
+then found that the editor mounted but had no syntax highlighting or automatic
+completion. Separate production probes proved view alone insufficient,
+language restored 58 highlighted tokens, and view plus language were both
+required for eight automatic `SEL` candidates; autocomplete did not need a
+dedupe entry. The final Vite singleton contract is exactly state, view, and
+language. Its regression test, complete 512-test/3,003-assertion frontend suite,
+production build, and Browser loop pass with zero new chunk errors. The owner
+then confirmed visible syntax colors and completion hints in the rebuilt native
+bundle. Restart recovery remains covered by the pinned automated Silo lane; the
+final visual run found the test registry already clean and did not recreate
+durable test settings solely to repeat that case.
+
+### 2026-08-17 real Keychain failure visibility
+
+An explicit ignored add/read/delete test against the production Data Protection
+Keychain adapter fails at `SecItemAdd` with `MissingEntitlement` before any item
+or settings commit. The current debug bundle is linker ad-hoc signed, has no
+TeamIdentifier or entitlement, and this Mac reports zero valid code-signing
+identities. That is the expected release gate, not permission to weaken the
+Keychain mode. The mutation error now has a stable safe code, survives registry
+refresh, and appears as a focused inline alert explaining that no Connection or
+credential was saved. Pure workflow and Tauri mapping regressions pass; actual
+save remains pending a valid Apple signing identity and signed-bundle rerun.

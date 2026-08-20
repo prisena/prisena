@@ -2,6 +2,10 @@
 
 - **Status:** Accepted
 - **Date:** 2026-08-05
+- **Superseded in part by:** ADR-0053 for non-secret Connection metadata,
+  Mounted Root Specifications, and cleanup/revocation state only; Workspace,
+  Root, Session, Tab, Run, evidence, layout, and theme persistence remain
+  deferred
 
 ## Context
 

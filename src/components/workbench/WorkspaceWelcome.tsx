@@ -10,7 +10,7 @@ import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 /**
  * The empty-Editor welcome Module.
  *
- * Its interface exposes only the three product commands. Command grouping,
+ * Its interface exposes only the supported product commands. Command grouping,
  * local-target menu semantics, busy admission, and accessible labels stay
  * behind this seam instead of being rebuilt by the Workspace caller.
  */
@@ -19,11 +19,13 @@ export function WorkspaceWelcome({
   onOpenFile,
   onOpenPaimonTable,
   onOpenWorkspaceRoot,
+  onOpenConnection,
 }: {
   busy: boolean;
   onOpenFile(): void;
   onOpenPaimonTable(): void;
   onOpenWorkspaceRoot(): void;
+  onOpenConnection(): void;
 }) {
   const { t } = useI18n();
   return (
@@ -51,33 +53,107 @@ export function WorkspaceWelcome({
             onOpenPaimonTable={onOpenPaimonTable}
           />
 
-          <button
-            className={`workspace-welcome-command workspace-welcome-command--folder${busy ? " is-disabled" : ""}`}
-            type="button"
-            aria-busy={busy}
-            disabled={busy}
-            onClick={onOpenWorkspaceRoot}
-          >
-            <span className="workspace-welcome-command__icon" aria-hidden="true">
-              <WorkbenchIcon name="folderOpen" />
-            </span>
-            <span className="workspace-welcome-command__copy">
-              <strong>{t("workspace.welcomeFolderTitle")}</strong>
-              <small>{t("workspace.welcomeFolderHelp")}</small>
-            </span>
-            <span className="workspace-welcome-command__action-label">
-              {t("workspace.openFolder")}
-            </span>
-            <span className="workspace-welcome-command__trailing" aria-hidden="true">
-              <WorkbenchIcon name="chevron" />
-            </span>
-          </button>
+          <OpenWorkspaceMenu
+            busy={busy}
+            onOpenFolder={onOpenWorkspaceRoot}
+            onOpenConnection={onOpenConnection}
+          />
         </div>
       </section>
 
       <p className="workspace-welcome__footnote">
         {t("workspace.welcomeFootnote")}
       </p>
+    </div>
+  );
+}
+
+/**
+ * One Workspace command with two concrete adapters. The primary segment keeps
+ * the native folder picker one click away; the trailing menu opens the same
+ * Connection Quick Pick used by Explorer instead of introducing a second
+ * Connection-management surface.
+ */
+function OpenWorkspaceMenu({
+  busy,
+  onOpenFolder,
+  onOpenConnection,
+}: {
+  busy: boolean;
+  onOpenFolder(): void;
+  onOpenConnection(): void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div
+      className={`open-source-menu workspace-welcome-command workspace-welcome-command--workspace${busy ? " is-disabled" : ""}`}
+      role="group"
+      aria-label={t("workspace.welcomeFolderTitle")}
+      aria-busy={busy}
+    >
+      <button
+        type="button"
+        className="workspace-welcome-command__primary"
+        disabled={busy}
+        onClick={onOpenFolder}
+      >
+        <span className="workspace-welcome-command__icon" aria-hidden="true">
+          <WorkbenchIcon name="folderOpen" />
+        </span>
+        <span className="workspace-welcome-command__copy">
+          <strong>{t("workspace.welcomeFolderTitle")}</strong>
+          <small>{t("workspace.welcomeFolderHelp")}</small>
+        </span>
+        <span className="workspace-welcome-command__action-label">
+          {t("workspace.openFolder")}
+        </span>
+      </button>
+      <DropdownMenu
+        label={t("app.openWorkspaceMenu")}
+        contentClassName="open-source-popover"
+        trigger={(
+          <button
+            type="button"
+            className="workspace-welcome-command__menu"
+            aria-label={t("app.openWorkspaceMenu")}
+            disabled={busy}
+          >
+            <MenuChevronGlyph />
+          </button>
+        )}
+      >
+        <DropdownMenuLabel className="open-source-popover__heading">
+          <strong>{t("workspace.welcomeFolderTitle")}</strong>
+          <span>{t("workspace.openWorkspaceHint")}</span>
+        </DropdownMenuLabel>
+        <DropdownMenuItem disabled={busy} onSelect={onOpenFolder}>
+          <span className="open-source-popover__format-icon" aria-hidden="true">
+            <WorkbenchIcon name="folderOpen" />
+          </span>
+          <span className="open-source-popover__copy">
+            <strong>{t("workspace.localFolder")}</strong>
+            <small>{t("workspace.localFolderHelp")}</small>
+          </span>
+          <span className="open-source-popover__state is-available">
+            {t("app.availableNow")}
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={busy}
+          onSelect={() => window.setTimeout(onOpenConnection, 0)}
+        >
+          <span className="open-source-popover__format-icon" aria-hidden="true">
+            <WorkbenchIcon name="connections" />
+          </span>
+          <span className="open-source-popover__copy">
+            <strong>{t("explorer.openFromConnection")}</strong>
+            <small>{t("explorer.openFromConnectionHelp")}</small>
+          </span>
+          <span className="open-source-popover__state is-available">
+            {t("app.availableNow")}
+          </span>
+        </DropdownMenuItem>
+      </DropdownMenu>
     </div>
   );
 }

@@ -3,18 +3,493 @@ import { inspectorApi } from "../src/api";
 import { mockOverview } from "../src/mockData";
 
 describe("Workspace discovery browser adapter", () => {
+  test("accepts an explicit empty relative path only for a mounted-root Paimon target", async () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        __TAURI_INTERNALS__: {
+          invoke: async () => ({
+            rootId: "root.table",
+            generation: 1,
+            items: [{
+              entryId: "entry.table-root",
+              structuralKind: "directory",
+              recognition: { status: "candidate", targetKind: "paimon" },
+              name: "orders",
+              relativeDisplayPath: "",
+            }],
+            truncated: false,
+          }),
+        },
+      },
+    });
+
+    try {
+      const page = await inspectorApi.listWorkspaceEntries("root.table");
+      expect(page.items[0]).toMatchObject({
+        structuralKind: "directory",
+        recognition: { status: "candidate", targetKind: "paimon" },
+        relativeDisplayPath: "",
+      });
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  });
+
+  test("keeps a native child page bound to its opaque parent identity", async () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        __TAURI_INTERNALS__: {
+          invoke: async () => ({
+            rootId: "root.remote",
+            parentEntryId: "entry.table",
+            generation: 4,
+            items: [],
+            truncated: false,
+          }),
+        },
+      },
+    });
+
+    try {
+      await expect(
+        inspectorApi.listWorkspaceEntries("root.remote", "entry.table"),
+      ).resolves.toMatchObject({
+        rootId: "root.remote",
+        parentEntryId: "entry.table",
+        generation: 4,
+      });
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  });
+
+  test("keeps AWS bucket-region resolution exact-revision and path-free over IPC", async () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    let invoked: { command: string; args: Record<string, unknown> } | null = null;
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        __TAURI_INTERNALS__: {
+          invoke: async (command: string, args: Record<string, unknown>) => {
+            invoked = { command, args };
+            return {
+              requestId: "request.region.1",
+              taskId: "task.mount.1",
+              connectionRevision: "revision.aws.1",
+              bucket: "warehouse",
+              region: "us-west-2",
+              status: "resolved",
+              proof: "awsHeadBucketRegionHeader",
+              remoteReadSummary: {
+                policyVersion: 1,
+                operation: "bucketRegionResolution",
+                outcome: "succeeded",
+                logicalRequests: 1,
+                httpAttempts: 1,
+                retries: 0,
+                throttlingRetries: 0,
+                admittedSourceBytes: 0,
+                wireBodyBytes: 0,
+                coalescingOverreadBytes: 0,
+                discardedLateBodyBytes: 0,
+                listPages: 0,
+                listItems: 0,
+                uniqueObjects: 0,
+                cacheHitRequests: 0,
+                cacheHitBytes: 0,
+                cacheMissRequests: 0,
+                cacheJoins: 0,
+                cacheInsertions: 0,
+                cacheEvictions: 0,
+                cacheBypasses: 0,
+                byteLimited: false,
+                warnings: [],
+                omittedWarningCount: 0,
+              },
+            };
+          },
+        },
+      },
+    });
+
+    try {
+      await expect(inspectorApi.resolveAwsBucketRegion({
+        connectionId: "connection.aws",
+        connectionRevision: "revision.aws.1",
+        bucket: "warehouse",
+        requestId: "request.region.1",
+        taskId: "task.mount.1",
+      })).resolves.toMatchObject({
+        region: "us-west-2",
+        proof: "awsHeadBucketRegionHeader",
+        status: "resolved",
+        remoteReadSummary: {
+          operation: "bucketRegionResolution",
+          admittedSourceBytes: 0,
+        },
+      });
+      expect(invoked).toEqual({
+        command: "resolve_aws_bucket_region",
+        args: {
+          connectionId: "connection.aws",
+          connectionRevision: "revision.aws.1",
+          bucket: "warehouse",
+          requestId: "request.region.1",
+          taskId: "task.mount.1",
+        },
+      });
+      expect(JSON.stringify(invoked)).not.toContain("endpoint");
+      expect(JSON.stringify(invoked)).not.toContain("credential");
+      expect(JSON.stringify(invoked)).not.toContain("path");
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  });
+
+  test("requests explicit native recovery and normalizes the recovered registry", async () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    let invoked: { command: string; args: Record<string, unknown> } | null = null;
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        __TAURI_INTERNALS__: {
+          invoke: async (command: string, args: Record<string, unknown>) => {
+            invoked = { command, args };
+            return {
+              status: "ready",
+              registry: {
+                documentRevision: 7,
+                connections: [],
+                mountedRoots: [],
+                connectionDeletionTombstoneCount: 0,
+                credentialCleanupTombstoneCount: 0,
+              },
+            };
+          },
+        },
+      },
+    });
+
+    try {
+      await expect(inspectorApi.recoverConnectionRegistry()).resolves.toEqual({
+        status: "ready",
+        registry: {
+          documentRevision: 7,
+          connections: [],
+          mountedRoots: [],
+          connectionDeletionTombstoneCount: 0,
+          credentialCleanupTombstoneCount: 0,
+        },
+      });
+      expect(invoked).toEqual({
+        command: "recover_connection_registry",
+        args: {},
+      });
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  });
+
+  test("keeps portable file paths native while normalizing import, export, and reset", async () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const invocations: Array<{ command: string; args: Record<string, unknown> }> = [];
+    const registry = {
+      documentRevision: 9,
+      connections: [],
+      mountedRoots: [],
+      connectionDeletionTombstoneCount: 1,
+      credentialCleanupTombstoneCount: 0,
+    };
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        __TAURI_INTERNALS__: {
+          invoke: async (command: string, args: Record<string, unknown>) => {
+            invocations.push({ command, args });
+            if (command === "export_connection_settings") {
+              return { kind: "exported", documentRevision: 8 };
+            }
+            return { changed: true, registry };
+          },
+        },
+      },
+    });
+
+    try {
+      await expect(inspectorApi.exportConnectionSettings()).resolves.toEqual({
+        kind: "exported",
+        documentRevision: 8,
+      });
+      await expect(inspectorApi.importConnectionSettings(8)).resolves.toEqual({
+        changed: true,
+        registry,
+      });
+      await expect(inspectorApi.resetApplicationSettings(8)).resolves.toEqual({
+        changed: true,
+        registry,
+      });
+      expect(invocations).toEqual([
+        { command: "export_connection_settings", args: {} },
+        {
+          command: "import_connection_settings",
+          args: { expectedDocumentRevision: 8 },
+        },
+        {
+          command: "reset_application_settings",
+          args: { expectedDocumentRevision: 8 },
+        },
+      ]);
+      expect(JSON.stringify(invocations)).not.toContain("path");
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  });
+
+  test("manages a non-secret Connection registry through revision-bound mutations", async () => {
+    const before = await inspectorApi.getConnectionRegistry();
+    expect(before.status).toBe("ready");
+    if (before.status !== "ready") {
+      throw new Error("Mock Connection registry should be ready");
+    }
+
+    const suffix = before.registry.documentRevision.toString(36);
+    const created = await inspectorApi.applyConnectionMutation({
+      kind: "createConnection",
+      expectedDocumentRevision: before.registry.documentRevision,
+      displayName: `Contract ${suffix}`,
+      presentationOrder: 90,
+      endpoint: {
+        kind: "custom",
+        baseUrl: "http://127.0.0.1:8333",
+        signingRegion: "us-east-1",
+        defaultBucketRegion: "us-east-1",
+      },
+      addressing: "pathStyle",
+      transport: "httpCleartext",
+      credentialSource: { kind: "anonymous" },
+    });
+    expect(created.kind).toBe("applied");
+    if (created.kind !== "applied" || created.target.kind !== "connection") {
+      throw new Error("Mock Connection creation should commit");
+    }
+    expect(created.changed).toBe(true);
+
+    const snapshot = await inspectorApi.getConnectionRegistry();
+    expect(snapshot.status).toBe("ready");
+    if (snapshot.status !== "ready") {
+      throw new Error("Mock Connection registry should remain ready");
+    }
+    const connection = snapshot.registry.connections.find(
+      (candidate) => candidate.connectionId === created.target.connectionId,
+    );
+    expect(connection).toEqual({
+      connectionId: created.target.connectionId,
+      displayName: `Contract ${suffix}`,
+      presentationOrder: 90,
+      connectionRevision: created.target.connectionRevision,
+      endpoint: {
+        kind: "custom",
+        baseUrl: "http://127.0.0.1:8333",
+        signingRegion: "us-east-1",
+        defaultBucketRegion: "us-east-1",
+      },
+      addressing: "pathStyle",
+      transport: "httpCleartext",
+      credentialBindingId: created.target.credentialBindingId,
+      credentialSource: { kind: "anonymous" },
+      availability: "unchecked",
+    });
+
+    await expect(inspectorApi.checkConnection({
+      connectionId: connection!.connectionId,
+      connectionRevision: connection!.connectionRevision,
+      requestId: `request.contract.${suffix}`,
+    })).resolves.toMatchObject({
+      requestId: `request.contract.${suffix}`,
+      outcome: {
+        availability: "ready",
+        proof: "localConstructionOnly",
+      },
+    });
+
+    const mounted = await inspectorApi.applyConnectionMutation({
+      kind: "createMountedRoot",
+      expectedDocumentRevision: snapshot.registry.documentRevision,
+      connectionId: connection!.connectionId,
+      displayName: "Warehouse",
+      bucket: "warehouse",
+      prefix: "tables/orders",
+      regionBinding: { kind: "connectionDefault" },
+    });
+    expect(mounted.kind).toBe("applied");
+    if (mounted.kind !== "applied" || mounted.target.kind !== "mountedRoot") {
+      throw new Error("Mock Mounted Root creation should commit");
+    }
+    const afterMount = await inspectorApi.getConnectionRegistry();
+    expect(afterMount.status === "ready"
+      ? afterMount.registry.mountedRoots.find(
+        (candidate) => candidate.mountId === mounted.target.mountId,
+      )
+      : null).toEqual({
+        mountId: mounted.target.mountId,
+        connectionId: connection!.connectionId,
+        displayName: "Warehouse",
+        bucket: "warehouse",
+        prefix: "tables/orders",
+        regionBinding: { kind: "connectionDefault" },
+      });
+
+    await expect(inspectorApi.revokePreviousConnectionRevisions({
+      connectionId: connection!.connectionId,
+      currentConnectionRevision: connection!.connectionRevision,
+      requestId: `request.revoke.${suffix}`,
+    })).resolves.toMatchObject({
+      requestId: `request.revoke.${suffix}`,
+      outcome: {
+        revokedRevisionCount: 0,
+        affectedActiveLeaseCount: 0,
+      },
+    });
+  });
+
+  test("projects a Mounted Root and opens its recognized remote Parquet entry", async () => {
+    const opened = await inspectorApi.openMountedRoot(
+      "mount.mock.warehouse",
+      "focusOrOpen",
+    );
+    expect(opened.kind).toBe("boundCaller");
+    if (opened.kind !== "boundCaller") {
+      throw new Error("Mock Mounted Root should bind the caller");
+    }
+    expect(opened.root).toEqual({
+      kind: "objectStore",
+      rootId: "mock-object-store-root-mount.mock.warehouse",
+      displayName: "mount.mock.warehouse",
+      displayPath: "s3://mock/mount.mock.warehouse",
+    });
+    const page = await inspectorApi.listWorkspaceEntries(opened.root.rootId);
+    expect(page.items).toEqual([expect.objectContaining({
+      structuralKind: "file",
+      recognition: { status: "checking" },
+      name: "remote_orders.parquet",
+    })]);
+    const recognition = await inspectorApi.recognizeWorkspaceEntries(
+      opened.root.rootId,
+      page.generation,
+    );
+    const candidate = recognition.items.find(
+      (entry) => entry.recognition.status === "candidate"
+        && entry.recognition.targetKind === "parquet",
+    );
+    expect(candidate?.name).toBe("remote_orders.parquet");
+    if (!candidate) throw new Error("Mock remote Parquet candidate is required");
+    const activation = await inspectorApi.activateWorkspaceEntry(
+      opened.root.rootId,
+      candidate.entryId,
+      "focusOrOpen",
+    );
+    expect(activation.kind).toBe("opened");
+    await expect(inspectorApi.checkMountedRoot({
+      mountId: "mount.mock.warehouse",
+      connectionRevision: "revision.mock.1",
+      requestId: "request.mock.mount-check.1",
+      taskId: "task.mock.mount-check.1",
+      rootGeneration: page.generation,
+    })).resolves.toMatchObject({
+      mountId: "mount.mock.warehouse",
+      connectionRevision: "revision.mock.1",
+      requestId: "request.mock.mount-check.1",
+      taskId: "task.mock.mount-check.1",
+      rootGeneration: page.generation,
+      status: "available",
+      proof: "headBucket",
+      remoteReadSummary: {
+        operation: "mountedRootCheck",
+        outcome: "succeeded",
+        logicalRequests: 1,
+        httpAttempts: 1,
+        admittedSourceBytes: 0,
+      },
+    });
+    expect(await inspectorApi.removeWorkspaceRoot(opened.root.rootId)).toBe(true);
+  });
+
+  test("keeps Bucket Discovery pagination opaque and task-bound", async () => {
+    const first = await inspectorApi.discoverBuckets({
+      connectionId: "connection.mock",
+      connectionRevision: "revision.mock.1",
+      requestId: "request.mock.1",
+      taskId: "task.mock.1",
+      pageSize: 2,
+    });
+    expect(first.capability).toBe("available");
+    expect(first.page.paging).toBe("boundedSnapshot");
+    expect(first.page.buckets).toHaveLength(2);
+    expect(first.remoteReadSummary).toMatchObject({
+      operation: "bucketDiscovery",
+      outcome: "succeeded",
+      logicalRequests: 1,
+    });
+    expect(first.nextCursor).toBeTruthy();
+    if (!first.nextCursor) throw new Error("Mock continuation is required");
+
+    const second = await inspectorApi.discoverBuckets({
+      connectionId: "connection.mock",
+      connectionRevision: "revision.mock.1",
+      requestId: "request.mock.2",
+      taskId: "task.mock.1",
+      pageSize: 2,
+      cursor: first.nextCursor,
+    });
+    expect(second.page.buckets).toHaveLength(2);
+    expect(second.page.hasMore).toBe(false);
+    expect(second.nextCursor).toBeUndefined();
+
+    await expect(inspectorApi.discoverBuckets({
+      connectionId: "connection.mock",
+      connectionRevision: "revision.mock.1",
+      requestId: "request.mock.3",
+      taskId: "task.mock.1",
+      pageSize: 2,
+      cursor: first.nextCursor,
+    })).rejects.toThrow("invalid or stale");
+  });
+
   test("provides lazy opaque discovery and exact-revision activation semantics", async () => {
     const picked = await inspectorApi.pickWorkspaceRoot();
-    expect(picked.canceled).toBe(false);
-    expect(picked.root?.kind).toBe("localDirectory");
-    if (!picked.root) throw new Error("Mock Workspace Root is required");
+    expect(picked.kind).toBe("boundCaller");
+    if (picked.kind !== "boundCaller") {
+      throw new Error("Mock Workspace Root is required");
+    }
+    expect(picked.root.kind).toBe("localDirectory");
 
     const firstRootPage = await inspectorApi.listWorkspaceEntries(
       picked.root.rootId,
     );
-    const directory = firstRootPage.items.find((entry) => entry.kind === "directory");
-    const primary = firstRootPage.items.find(
-      (entry) => entry.kind === "parquetCandidate",
+    expect(firstRootPage.items.every(
+      (entry) => entry.recognition.status === "checking",
+    )).toBe(true);
+    expect(firstRootPage.nextCursor).toBeTruthy();
+    const rootRecognition = await inspectorApi.recognizeWorkspaceEntries(
+      picked.root.rootId,
+      firstRootPage.generation,
+    );
+    const directory = rootRecognition.items.find(
+      (entry) => entry.structuralKind === "directory"
+        && entry.recognition.status !== "candidate",
+    );
+    const primary = rootRecognition.items.find(
+      (entry) => entry.recognition.status === "candidate"
+        && entry.recognition.targetKind === "parquet",
     );
     expect(directory?.entryId).not.toBe(directory?.relativeDisplayPath);
     expect(primary?.name).toBe(mockOverview.sourceName);
@@ -28,6 +503,13 @@ describe("Workspace discovery browser adapter", () => {
     expect(childPage.items.every(
       (entry) => entry.parentEntryId === directory.entryId,
     )).toBe(true);
+    expect(childPage.items.every(
+      (entry) => entry.recognition.status === "checking",
+    )).toBe(true);
+    const childRecognition = await inspectorApi.recognizeWorkspaceEntries(
+      picked.root.rootId,
+      childPage.generation,
+    );
 
     const refreshedRootPage = await inspectorApi.listWorkspaceEntries(
       picked.root.rootId,
@@ -46,8 +528,10 @@ describe("Workspace discovery browser adapter", () => {
     expect(existingPrimary.sessionIds).toContain(mockOverview.sessionId);
     expect(existingPrimary.sourceRevision).toBe(mockOverview.sourceRevision);
 
-    const childCandidate = childPage.items.find(
-      (entry) => entry.kind === "parquetCandidate",
+    const childCandidate = childRecognition.items.find(
+      (entry) => entry.parentEntryId === directory.entryId
+        && entry.recognition.status === "candidate"
+        && entry.recognition.targetKind === "parquet",
     );
     if (!childCandidate) throw new Error("Mock child candidate is required");
     const firstOpen = await inspectorApi.activateWorkspaceEntry(

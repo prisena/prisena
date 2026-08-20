@@ -28,6 +28,11 @@ interface WorkbenchDockHostProps {
   state: WorkbenchLayoutState;
   projection: WorkbenchLayoutProjection;
   activity: ReactNode;
+  primaryActivity?: {
+    active: boolean;
+    label: string;
+    content: ReactNode;
+  };
   editor: ReactNode;
   renderView(view: WorkbenchViewId): ReactNode;
   renderPanelLeadingAccessory?(view: WorkbenchViewId): ReactNode;
@@ -123,6 +128,7 @@ export function WorkbenchDockHost({
   state,
   projection,
   activity,
+  primaryActivity,
   editor,
   renderView,
   renderPanelLeadingAccessory,
@@ -138,6 +144,14 @@ export function WorkbenchDockHost({
   const panel = projection.regions.bottomPanel;
   const position = projection.panelPosition;
   const panelIsColumn = position !== "bottom";
+  const primaryActivityVisible = Boolean(
+    primaryActivity?.active && !projection.panelMaximized,
+  );
+  const primaryToolVisible = primary.visible && !primaryActivity?.active;
+  const primaryColumnVisible = primaryActivityVisible || primaryToolVisible;
+  const primarySize = primary.effectiveSize > 0
+    ? primary.effectiveSize
+    : state.regions.primarySidebar.requestedSize;
   const panelSize = panel.visible ? `${panel.effectiveSize}px` : "0px";
   const panelTrack = panel.visible && !projection.panelMaximized ? "6px" : "0px";
   const panelStateBounds = workbenchRegionSizeBounds(state, "bottomPanel");
@@ -231,8 +245,8 @@ export function WorkbenchDockHost({
     <main
       className={`workspace-shell is-panel-${position} is-panel-align-${projection.panelAlignment} ${projection.panelMaximized ? "is-panel-maximized" : ""} ${draggedView ? "is-dragging-tool-view" : ""} ${panelDragTarget ? "is-moving-panel" : ""}`}
       style={{
-        "--dock-primary-size": `${primary.visible ? primary.effectiveSize : 0}px`,
-        "--dock-primary-track": primary.visible ? "6px" : "0px",
+        "--dock-primary-size": `${primaryColumnVisible ? primarySize : 0}px`,
+        "--dock-primary-track": primaryColumnVisible ? "6px" : "0px",
         "--dock-secondary-size": `${secondary.visible ? secondary.effectiveSize : 0}px`,
         "--dock-secondary-track": secondary.visible ? "6px" : "0px",
         // The Panel occupies a Shell column or a Shell row, never both.
@@ -243,7 +257,17 @@ export function WorkbenchDockHost({
       } as React.CSSProperties}
     >
       {activity}
-      {primary.visible && (
+      {primaryActivity && (
+        <section
+          className="workbench-activity-sidebar is-primarySidebar"
+          aria-label={primaryActivity.label}
+          data-workbench-primary-activity="connections"
+          hidden={!primaryActivityVisible}
+        >
+          {primaryActivity.content}
+        </section>
+      )}
+      {primaryToolVisible && (
         <DockRegion
           region="primarySidebar"
           projection={projection}
@@ -268,12 +292,12 @@ export function WorkbenchDockHost({
           )}
         />
       )}
-      {primary.visible && (
+      {primaryColumnVisible && (
         <DockResizeHandle
           region="primarySidebar"
           panelPosition={position}
           bounds={workbenchRegionSizeBounds(state, "primarySidebar")}
-          value={primary.effectiveSize}
+          value={primarySize}
           onTransition={dispatchTransition}
         />
       )}

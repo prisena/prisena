@@ -12,13 +12,25 @@ import type {
   QueryResult,
   RowGroup,
   WorkspaceEntryPage,
+  WorkspaceEntryRecognitionBatch,
   WorkspaceRoot,
   WorkspaceSplitDirection,
 } from "../types";
 import type { InspectionSessionSeed, SessionOpenPlacement } from "./workspaceState";
 
 export type InspectorWorkspaceAction =
-  | { type: "workspace/open-started" }
+  | { type: "workspace/open-started"; openRequestId?: string }
+  | {
+      type: "workspace/open-progress";
+      openRequestId: string;
+      snapshot: import("../types").OpenAttemptSnapshot;
+    }
+  | { type: "workspace/open-cancel-requested"; openRequestId: string }
+  | {
+      type: "workspace/open-cancel-result";
+      openRequestId: string;
+      accepted: boolean;
+    }
   | { type: "workspace/open-cancelled" }
   | { type: "workspace/open-failed"; error: string }
   | {
@@ -54,6 +66,10 @@ export type InspectorWorkspaceAction =
       copyFromSessionId?: string;
     }
   | { type: "workspace-root/added"; root: WorkspaceRoot }
+  | {
+      type: "workspace-root/native-synchronized";
+      root: WorkspaceRoot | null;
+    }
   | {
       type: "workspace-root/removal-started";
       rootId: string;
@@ -91,6 +107,10 @@ export type InspectorWorkspaceAction =
       parentEntryId?: string;
       requestId: string;
       error: string;
+    }
+  | {
+      type: "workspace-entry/recognition-succeeded";
+      batch: WorkspaceEntryRecognitionBatch;
     }
   | {
       type: "workspace-entry/focus-existing";

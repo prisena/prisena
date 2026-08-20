@@ -7,7 +7,8 @@
   route hierarchy)
 - **Supersedes:** nothing
 - **Amended by:** ADR-0051's shared capture-lifecycle Module and format-native
-  immutable snapshot Interfaces; the format seam remains at the Session
+  immutable snapshot Interfaces; ADR-0056's local/remote production adapters
+  behind the unchanged Session seam
 - **Scope:** Where the second-format seam sits across the native and frontend
   contracts, and how the existing Parquet contracts change. Query registration
   and Session lifetime are decided separately.

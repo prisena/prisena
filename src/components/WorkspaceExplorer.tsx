@@ -1,6 +1,8 @@
 import {
   useEffect,
   useId,
+  useMemo,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -8,6 +10,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { useI18n } from "../i18n";
+import { useObservedSize } from "../shared/useObservedSize";
 import type {
   PaneId,
   WorkspaceEntryBinding,
@@ -172,7 +175,7 @@ export function WorkspaceExplorer({
             id="workspace-open-folder-button"
             type="button"
             aria-label={t("explorer.openFolder")}
-            title={root ? t("explorer.replaceFolderHelp") : t("explorer.openFolder")}
+            title={root ? t("explorer.openAnotherFolderHelp") : t("explorer.openFolder")}
             disabled={opening}
             onClick={() => void onAddRoot()}
           >
@@ -281,7 +284,9 @@ function WorkspaceRootSection({
             <small>{root.displayPath}</small>
           </span>
         </button>
-        <span className="workspace-explorer-root__kind">{t("explorer.local")}</span>
+        <span className="workspace-explorer-root__kind">
+          {t(root.kind === "objectStore" ? "explorer.remote" : "explorer.local")}
+        </span>
         <div className="workspace-explorer-root__actions">
           <button
             type="button"
@@ -305,10 +310,11 @@ function WorkspaceRootSection({
       </header>
       {expanded && (
         <div className="workspace-explorer-root__contents">
-          <ExplorerEntryList
+          <VirtualizedExplorerTree
             rootId={root.rootId}
             rootDisplayPath={root.displayPath}
             entries={root.entries.items}
+            rootCollection={root.entries}
             expandedDirectories={expandedDirectories}
             opening={opening || root.removing}
             openSourcePaths={openSourcePaths}
@@ -323,25 +329,42 @@ function WorkspaceRootSection({
             onEntryDragStart={onEntryDragStart}
             onEntryDragEnd={onEntryDragEnd}
           />
-          <ExplorerCollectionState
-            state={root.entries.status}
-            error={root.entries.error}
-            empty={root.entries.items.length === 0}
-            truncated={root.entries.truncated}
-            nextCursor={root.entries.nextCursor}
-            onRetry={() => void onLoadEntries(root.rootId)}
-            onLoadMore={(cursor) => void onLoadEntries(root.rootId, undefined, cursor)}
-          />
         </div>
       )}
     </section>
   );
 }
 
-function ExplorerEntryList({
+const EXPLORER_ENTRY_ROW_HEIGHT = 28;
+const EXPLORER_STATE_ROW_HEIGHT = 34;
+const EXPLORER_ERROR_ROW_HEIGHT = 52;
+const EXPLORER_OVERSCAN_PX = 224;
+
+type ExplorerCollection = WorkspaceRootBinding["entries"];
+
+type FlatExplorerRow =
+  | {
+      kind: "entry";
+      key: string;
+      entry: WorkspaceEntryBinding;
+      depth: number;
+      height: number;
+    }
+  | {
+      kind: "loading" | "empty" | "loadMore" | "truncated" | "error";
+      key: string;
+      depth: number;
+      height: number;
+      parentEntryId?: string;
+      cursor?: string;
+      error?: string | null;
+    };
+
+function VirtualizedExplorerTree({
   rootId,
   rootDisplayPath,
   entries,
+  rootCollection,
   expandedDirectories,
   opening,
   openSourcePaths,
@@ -356,6 +379,7 @@ function ExplorerEntryList({
   rootId: string;
   rootDisplayPath: string;
   entries: WorkspaceEntryBinding[];
+  rootCollection: ExplorerCollection;
   expandedDirectories: ReadonlySet<string>;
   opening: boolean;
   openSourcePaths: ReadonlySet<string>;
@@ -367,93 +391,455 @@ function ExplorerEntryList({
   onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
   onEntryDragEnd(): void;
 }) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const { height: viewportHeight } = useObservedSize(viewportRef);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [activeRowKey, setActiveRowKey] = useState<string | null>(null);
+  const rows = useMemo(
+    () => flattenExplorerRows({
+      rootId,
+      entries,
+      rootCollection,
+      expandedDirectories,
+      depth,
+    }),
+    [depth, entries, expandedDirectories, rootCollection, rootId],
+  );
+  const geometry = useMemo(() => explorerRowGeometry(rows), [rows]);
+  const activeIndex = activeRowKey === null
+    ? -1
+    : rows.findIndex((row) => row.key === activeRowKey);
+  const start = lowerBoundExplorerOffset(
+    geometry.offsets,
+    Math.max(0, scrollTop - EXPLORER_OVERSCAN_PX),
+  );
+  const end = Math.min(
+    rows.length,
+    lowerBoundExplorerOffset(
+      geometry.offsets,
+      scrollTop + viewportHeight + EXPLORER_OVERSCAN_PX,
+    ) + 1,
+  );
+  const visibleIndexes = useMemo(() => {
+    const indexes = Array.from(
+      { length: Math.max(0, end - start) },
+      (_, index) => start + index,
+    );
+    // Preserve the roving-focus owner even when pointer scrolling carries it
+    // outside the overscan window. At most one extra DOM row stays mounted.
+    if (activeIndex >= 0 && (activeIndex < start || activeIndex >= end)) {
+      indexes.push(activeIndex);
+      indexes.sort((left, right) => left - right);
+    }
+    return indexes;
+  }, [activeIndex, end, start]);
+
+  useEffect(() => {
+    if (rows.length === 0) {
+      setActiveRowKey(null);
+      return;
+    }
+    if (activeIndex >= 0 && isFocusableExplorerRow(rows[activeIndex])) return;
+    setActiveRowKey(rows.find(isFocusableExplorerRow)?.key ?? null);
+  }, [activeIndex, rows]);
+
+  const moveFocus = (requestedIndex: number, direction: -1 | 1) => {
+    const nextIndex = findFocusableExplorerRow(rows, requestedIndex, direction);
+    if (nextIndex < 0) return;
+    const row = rows[nextIndex];
+    setActiveRowKey(row.key);
+    const viewport = viewportRef.current;
+    if (viewport) {
+      const top = geometry.offsets[nextIndex];
+      const bottom = top + row.height;
+      if (top < viewport.scrollTop) viewport.scrollTop = top;
+      else if (bottom > viewport.scrollTop + viewport.clientHeight) {
+        viewport.scrollTop = Math.max(0, bottom - viewport.clientHeight);
+      }
+    }
+    window.requestAnimationFrame(() => {
+      viewportRef.current
+        ?.querySelector<HTMLElement>(`[data-explorer-row-index="${nextIndex}"]`)
+        ?.focus({ preventScroll: true });
+    });
+  };
+
+  const handleTreeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (activeIndex < 0) return;
+    let requestedIndex: number | null = null;
+    let direction: -1 | 1 = 1;
+    if (event.key === "ArrowDown") requestedIndex = activeIndex + 1;
+    else if (event.key === "ArrowUp") {
+      requestedIndex = activeIndex - 1;
+      direction = -1;
+    } else if (event.key === "Home") requestedIndex = 0;
+    else if (event.key === "End") {
+      requestedIndex = rows.length - 1;
+      direction = -1;
+    } else if (event.key === "ArrowRight") {
+      const activeRow = rows[activeIndex];
+      if (activeRow.kind !== "entry" || activeRow.entry.structuralKind !== "directory") return;
+      const expanded = expandedDirectories.has(directoryKey(rootId, activeRow.entry.entryId));
+      event.preventDefault();
+      if (!expanded) onToggleDirectory(activeRow.entry);
+      else moveFocus(activeIndex + 1, 1);
+      return;
+    } else if (event.key === "ArrowLeft") {
+      const activeRow = rows[activeIndex];
+      if (activeRow.kind !== "entry") return;
+      const expanded = activeRow.entry.structuralKind === "directory"
+        && expandedDirectories.has(directoryKey(rootId, activeRow.entry.entryId));
+      event.preventDefault();
+      if (expanded) {
+        onToggleDirectory(activeRow.entry);
+        return;
+      }
+      const parentIndex = findParentExplorerRow(rows, activeIndex, activeRow.depth);
+      if (parentIndex >= 0) moveFocus(parentIndex, -1);
+      return;
+    }
+    if (requestedIndex === null) return;
+    event.preventDefault();
+    moveFocus(requestedIndex, direction);
+  };
+
   return (
-    <ul className="workspace-explorer-entries">
-      {entries.map((entry) => {
-        const expanded = expandedDirectories.has(directoryKey(rootId, entry.entryId));
-        const style = explorerDepthStyle(depth);
-        if (entry.kind === "directory" || entry.kind === "paimonTableCandidate") {
-          const children = entry.children;
-          const table = entry.kind === "paimonTableCandidate";
-          return (
-            <li key={entry.entryId} style={style}>
-              {table ? (
-                <ExplorerTableEntry
-                  rootId={rootId}
-                  entry={entry}
-                  expanded={expanded}
-                  opening={opening}
-                  isOpen={openSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
-                  isActive={activeSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
-                  onToggleDirectory={onToggleDirectory}
-                  onActivate={onActivate}
-                  onEntryDragStart={onEntryDragStart}
-                  onEntryDragEnd={onEntryDragEnd}
-                />
-              ) : (
-                <button
-                  type="button"
-                  className="workspace-explorer-entry is-directory"
-                  aria-expanded={expanded}
-                  title={entry.relativeDisplayPath}
-                  onClick={() => onToggleDirectory(entry)}
-                >
-                  <ExplorerIcon name={expanded ? "chevronDown" : "chevronRight"} />
-                  <ExplorerIcon name="folder" />
-                  <span>{entry.name}</span>
-                </button>
-              )}
-              {expanded && children && (
-                <>
-                  <ExplorerEntryList
+    <div
+      className="workspace-explorer-tree"
+      ref={viewportRef}
+      role="tree"
+      aria-label="Workspace entries"
+      onKeyDown={handleTreeKeyDown}
+      onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+    >
+      <div
+        className="workspace-explorer-tree__spacer"
+        style={{
+          height: geometry.totalHeight,
+          width: `max(100%, ${geometry.contentWidth}px)`,
+        }}
+      >
+        {visibleIndexes.map((index) => {
+          const row = rows[index];
+          const positionedStyle = {
+            height: row.height,
+            transform: `translateY(${geometry.offsets[index]}px)`,
+            ...explorerDepthStyle(row.depth),
+          } satisfies CSSProperties;
+          if (row.kind !== "entry") {
+            return (
+              <ExplorerVirtualStateRow
+                key={row.key}
+                row={row}
+                rootId={rootId}
+                active={activeRowKey === row.key}
+                rowIndex={index}
+                style={positionedStyle}
+                onFocus={() => setActiveRowKey(row.key)}
+                onLoadEntries={onLoadEntries}
+              />
+            );
+          }
+
+          const { entry } = row;
+          const expanded = expandedDirectories.has(directoryKey(rootId, entry.entryId));
+          if (entry.structuralKind === "directory") {
+            const table = entry.recognition.status === "candidate"
+              && entry.recognition.targetKind === "paimon";
+            return (
+              <div
+                className="workspace-explorer-tree__row"
+                key={row.key}
+                role="treeitem"
+                aria-level={row.depth + 1}
+                aria-expanded={expanded}
+                style={positionedStyle}
+              >
+                {table ? (
+                  <ExplorerTableEntry
                     rootId={rootId}
-                    rootDisplayPath={rootDisplayPath}
-                    entries={children.items}
-                    expandedDirectories={expandedDirectories}
+                    entry={entry}
+                    expanded={expanded}
                     opening={opening}
-                    openSourcePaths={openSourcePaths}
-                    activeSourcePaths={activeSourcePaths}
-                    depth={depth + 1}
+                    isOpen={openSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
+                    isActive={activeSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
                     onToggleDirectory={onToggleDirectory}
-                    onLoadEntries={onLoadEntries}
                     onActivate={onActivate}
                     onEntryDragStart={onEntryDragStart}
                     onEntryDragEnd={onEntryDragEnd}
+                    rowIndex={index}
+                    tabIndex={activeRowKey === row.key ? 0 : -1}
+                    onFocus={() => setActiveRowKey(row.key)}
                   />
-                  <ExplorerCollectionState
-                    state={children.status}
-                    error={children.error}
-                    empty={children.items.length === 0}
-                    truncated={children.truncated}
-                    nextCursor={children.nextCursor}
-                    depth={depth + 1}
-                    onRetry={() => void onLoadEntries(rootId, entry.entryId)}
-                    onLoadMore={(cursor) => (
-                      void onLoadEntries(rootId, entry.entryId, cursor)
-                    )}
-                  />
-                </>
-              )}
-            </li>
-          );
-        }
+                ) : (
+                  <button
+                    type="button"
+                    className="workspace-explorer-entry is-directory"
+                    aria-expanded={expanded}
+                    title={entry.relativeDisplayPath}
+                    data-explorer-row-index={index}
+                    tabIndex={activeRowKey === row.key ? 0 : -1}
+                    onFocus={() => setActiveRowKey(row.key)}
+                    onClick={() => onToggleDirectory(entry)}
+                  >
+                    <ExplorerIcon name={expanded ? "chevronDown" : "chevronRight"} />
+                    <ExplorerIcon name="folder" />
+                    <span>{entry.name}</span>
+                    <EntryRecognitionStatus entry={entry} />
+                  </button>
+                )}
+              </div>
+            );
+          }
 
-        return (
-          <ExplorerFileEntry
-            key={entry.entryId}
-            rootId={rootId}
-            entry={entry}
-            opening={opening}
-            style={style}
-            isOpen={openSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
-            isActive={activeSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
-            onActivate={onActivate}
-            onEntryDragStart={onEntryDragStart}
-            onEntryDragEnd={onEntryDragEnd}
-          />
-        );
-      })}
-    </ul>
+          return (
+            <ExplorerFileEntry
+              key={row.key}
+              rootId={rootId}
+              entry={entry}
+              opening={opening}
+              style={positionedStyle}
+              isOpen={openSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
+              isActive={activeSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
+              onActivate={onActivate}
+              onEntryDragStart={onEntryDragStart}
+              onEntryDragEnd={onEntryDragEnd}
+              rowIndex={index}
+              depth={row.depth}
+              tabIndex={activeRowKey === row.key ? 0 : -1}
+              onFocus={() => setActiveRowKey(row.key)}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function flattenExplorerRows({
+  rootId,
+  entries,
+  rootCollection,
+  expandedDirectories,
+  depth,
+}: {
+  rootId: string;
+  entries: WorkspaceEntryBinding[];
+  rootCollection: ExplorerCollection;
+  expandedDirectories: ReadonlySet<string>;
+  depth: number;
+}): FlatExplorerRow[] {
+  const rows: FlatExplorerRow[] = [];
+
+  const appendEntries = (items: WorkspaceEntryBinding[], itemDepth: number) => {
+    for (const entry of items) {
+      rows.push({
+        kind: "entry",
+        key: `entry:${entry.entryId}`,
+        entry,
+        depth: itemDepth,
+        height: EXPLORER_ENTRY_ROW_HEIGHT,
+      });
+      if (
+        entry.structuralKind === "directory"
+        && expandedDirectories.has(directoryKey(rootId, entry.entryId))
+        && entry.children
+      ) {
+        appendEntries(entry.children.items, itemDepth + 1);
+        appendCollection(entry.children, itemDepth + 1, entry.entryId);
+      }
+    }
+  };
+
+  const appendCollection = (
+    collection: ExplorerCollection,
+    itemDepth: number,
+    parentEntryId?: string,
+  ) => {
+    const collectionKey = parentEntryId ?? "root";
+    if (collection.status === "loading") {
+      rows.push({
+        kind: "loading",
+        key: `collection:${collectionKey}:loading`,
+        depth: itemDepth,
+        height: EXPLORER_STATE_ROW_HEIGHT,
+        parentEntryId,
+      });
+    } else if (collection.status === "error") {
+      rows.push({
+        kind: "error",
+        key: `collection:${collectionKey}:error`,
+        depth: itemDepth,
+        height: EXPLORER_ERROR_ROW_HEIGHT,
+        parentEntryId,
+        error: collection.error,
+      });
+    } else if (collection.status === "loaded" && collection.items.length === 0) {
+      rows.push({
+        kind: "empty",
+        key: `collection:${collectionKey}:empty`,
+        depth: itemDepth,
+        height: EXPLORER_STATE_ROW_HEIGHT,
+        parentEntryId,
+      });
+    }
+    if (collection.nextCursor) {
+      rows.push({
+        kind: "loadMore",
+        key: `collection:${collectionKey}:loadMore`,
+        depth: itemDepth,
+        height: EXPLORER_STATE_ROW_HEIGHT,
+        parentEntryId,
+        cursor: collection.nextCursor,
+      });
+    }
+    if (collection.truncated) {
+      rows.push({
+        kind: "truncated",
+        key: `collection:${collectionKey}:truncated`,
+        depth: itemDepth,
+        height: EXPLORER_STATE_ROW_HEIGHT,
+        parentEntryId,
+      });
+    }
+  };
+
+  appendEntries(entries, depth);
+  appendCollection(rootCollection, depth);
+  return rows;
+}
+
+function explorerRowGeometry(rows: FlatExplorerRow[]) {
+  const offsets: number[] = [];
+  let totalHeight = 0;
+  let contentWidth = 0;
+  for (const row of rows) {
+    offsets.push(totalHeight);
+    totalHeight += row.height;
+    contentWidth = Math.max(contentWidth, estimateExplorerRowWidth(row));
+  }
+  return { offsets, totalHeight, contentWidth: Math.max(280, contentWidth) };
+}
+
+function estimateExplorerRowWidth(row: FlatExplorerRow) {
+  const indentation = row.depth * 14;
+  if (row.kind !== "entry") {
+    const messageLength = row.kind === "error" ? (row.error?.length ?? 32) : 24;
+    return indentation + 72 + messageLength * 7;
+  }
+  const labelWidth = Array.from(row.entry.name).length * 7.5;
+  const trailingWidth = row.entry.recognition.status === "candidate"
+    && row.entry.recognition.targetKind === "paimon"
+    ? 82
+    : row.entry.recognition.status === "checking"
+        || row.entry.recognition.status === "unavailable"
+      ? 24
+      : 0;
+  return Math.ceil(indentation + 74 + labelWidth + trailingWidth);
+}
+
+function lowerBoundExplorerOffset(offsets: number[], target: number) {
+  let low = 0;
+  let high = offsets.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (offsets[middle] < target) low = middle + 1;
+    else high = middle;
+  }
+  return Math.max(0, low - 1);
+}
+
+function isFocusableExplorerRow(row: FlatExplorerRow) {
+  return row.kind === "entry" || row.kind === "loadMore" || row.kind === "error";
+}
+
+function findFocusableExplorerRow(
+  rows: FlatExplorerRow[],
+  requestedIndex: number,
+  direction: -1 | 1,
+): number {
+  for (
+    let index = Math.max(0, Math.min(rows.length - 1, requestedIndex));
+    index >= 0 && index < rows.length;
+    index += direction
+  ) {
+    if (isFocusableExplorerRow(rows[index])) return index;
+  }
+  return -1;
+}
+
+function findParentExplorerRow(rows: FlatExplorerRow[], index: number, depth: number) {
+  for (let candidate = index - 1; candidate >= 0; candidate -= 1) {
+    const row = rows[candidate];
+    if (row.kind === "entry" && row.depth < depth) return candidate;
+  }
+  return -1;
+}
+
+function ExplorerVirtualStateRow({
+  row,
+  rootId,
+  active,
+  rowIndex,
+  style,
+  onFocus,
+  onLoadEntries,
+}: {
+  row: Exclude<FlatExplorerRow, { kind: "entry" }>;
+  rootId: string;
+  active: boolean;
+  rowIndex: number;
+  style: CSSProperties;
+  onFocus(): void;
+  onLoadEntries(rootId: string, parentEntryId?: string, cursor?: string): Promise<void>;
+}) {
+  const { t } = useI18n();
+  const common = {
+    className: "workspace-explorer-tree__row workspace-explorer-tree__state-row",
+    role: "treeitem",
+    "aria-level": row.depth + 1,
+    style,
+  } as const;
+  if (row.kind === "loading") {
+    return <div {...common}><p className="workspace-explorer__state" role="status">{t("explorer.loading")}</p></div>;
+  }
+  if (row.kind === "empty") {
+    return <div {...common}><p className="workspace-explorer__state">{t("explorer.noEntries")}</p></div>;
+  }
+  if (row.kind === "truncated") {
+    return <div {...common}><p className="workspace-explorer__state is-warning" role="note">{t("explorer.listingCapped")}</p></div>;
+  }
+  if (row.kind === "loadMore") {
+    return (
+      <div {...common}>
+        <button
+          type="button"
+          className="workspace-explorer__load-more"
+          data-explorer-row-index={rowIndex}
+          tabIndex={active ? 0 : -1}
+          onFocus={onFocus}
+          onClick={() => void onLoadEntries(rootId, row.parentEntryId, row.cursor)}
+        >
+          {t("explorer.loadMore")}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div {...common}>
+      <div className="workspace-explorer__state is-error" role="alert">
+        <span title={row.error ?? undefined}>{row.error ?? t("explorer.loadFailed")}</span>
+        <button
+          type="button"
+          data-explorer-row-index={rowIndex}
+          tabIndex={active ? 0 : -1}
+          onFocus={onFocus}
+          onClick={() => void onLoadEntries(rootId, row.parentEntryId)}
+        >
+          {t("explorer.retryFromStart")}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -463,7 +849,9 @@ function ExplorerEntryList({
  * still runs through the opaque entryId, exactly as ADR-0014 requires.
  */
 function entryFullPath(rootDisplayPath: string, entry: WorkspaceEntryBinding): string {
-  return `${rootDisplayPath}/${entry.relativeDisplayPath}`;
+  return entry.relativeDisplayPath
+    ? `${rootDisplayPath}/${entry.relativeDisplayPath}`
+    : rootDisplayPath;
 }
 
 /**
@@ -482,6 +870,9 @@ function ExplorerTableEntry({
   onActivate,
   onEntryDragStart,
   onEntryDragEnd,
+  rowIndex,
+  tabIndex,
+  onFocus,
 }: {
   rootId: string;
   entry: WorkspaceEntryBinding;
@@ -495,6 +886,9 @@ function ExplorerTableEntry({
   onActivate(entryId: string, mode: EntryOpenMode, openToSide?: boolean): void;
   onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
   onEntryDragEnd(): void;
+  rowIndex?: number;
+  tabIndex?: number;
+  onFocus?(): void;
 }) {
   const { t } = useI18n();
   const shortcutHelpId = useId();
@@ -516,6 +910,7 @@ function ExplorerTableEntry({
         aria-expanded={expanded}
         aria-label={t("explorer.discloseTable", { name: entry.name })}
         onClick={() => onToggleDirectory(entry)}
+        tabIndex={-1}
       >
         <ExplorerIcon name={expanded ? "chevronDown" : "chevronRight"} />
       </button>
@@ -536,10 +931,16 @@ function ExplorerTableEntry({
           onEntryDragStart(payload);
         }}
         onDragEnd={onEntryDragEnd}
+        data-explorer-row-index={rowIndex}
+        tabIndex={tabIndex}
+        onFocus={onFocus}
       >
         <WorkbenchIcon name="paimon" />
         <span className="workspace-explorer-entry__label">
           <span className="workspace-explorer-entry__name">{entry.name}</span>
+          <span className="workspace-explorer-table__badge">
+            {t("explorer.tableBadge")}
+          </span>
           {isOpen && !isActive && (
             <i
               className="workspace-explorer-entry__open-dot"
@@ -547,9 +948,6 @@ function ExplorerTableEntry({
               title={t("explorer.openElsewhere")}
             />
           )}
-        </span>
-        <span className="workspace-explorer-table__badge">
-          {t("explorer.tableBadge")}
         </span>
       </button>
       <span className="visually-hidden" id={shortcutHelpId}>
@@ -569,6 +967,10 @@ function ExplorerFileEntry({
   onActivate,
   onEntryDragStart,
   onEntryDragEnd,
+  rowIndex,
+  depth,
+  tabIndex,
+  onFocus,
 }: {
   rootId: string;
   entry: WorkspaceEntryBinding;
@@ -581,8 +983,14 @@ function ExplorerFileEntry({
   onActivate(entryId: string, mode: EntryOpenMode, openToSide?: boolean): void;
   onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
   onEntryDragEnd(): void;
+  rowIndex?: number;
+  depth?: number;
+  tabIndex?: number;
+  onFocus?(): void;
 }) {
   const { t } = useI18n();
+  const openable = entry.recognition.status === "candidate"
+    && entry.recognition.targetKind === "parquet";
   const shortcutHelpId = useId();
   const handleShortcut = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== "Enter") return;
@@ -596,24 +1004,33 @@ function ExplorerFileEntry({
   };
 
   return (
-    <li className="workspace-explorer-file" style={style}>
+    <div
+      className="workspace-explorer-file workspace-explorer-tree__row"
+      role="treeitem"
+      aria-level={depth === undefined ? undefined : depth + 1}
+      style={style}
+    >
       <button
         type="button"
         className={`workspace-explorer-entry is-file${isActive ? " is-active-source" : ""}`}
-        draggable={!opening}
+        draggable={!opening && openable}
         disabled={opening}
+        aria-disabled={!openable || undefined}
         aria-keyshortcuts="Alt+Enter Shift+Enter"
         aria-describedby={shortcutHelpId}
         aria-current={isActive ? "true" : undefined}
         title={`${entry.relativeDisplayPath}\n${t("explorer.openOrFocusHelp")}`}
-        onClick={() => onActivate(entry.entryId, "focusOrOpen")}
-        onKeyDown={handleShortcut}
+        onClick={() => openable && onActivate(entry.entryId, "focusOrOpen")}
+        onKeyDown={openable ? handleShortcut : undefined}
         onDragStart={(event) => {
           const payload = { rootId, entryId: entry.entryId };
           beginWorkspaceEntryDrag(event, payload);
           onEntryDragStart(payload);
         }}
         onDragEnd={onEntryDragEnd}
+        data-explorer-row-index={rowIndex}
+        tabIndex={tabIndex}
+        onFocus={onFocus}
       >
         <span className="workspace-explorer-entry__spacer" aria-hidden="true" />
         <WorkbenchIcon name="parquet" />
@@ -627,69 +1044,38 @@ function ExplorerFileEntry({
             />
           )}
         </span>
+        <EntryRecognitionStatus entry={entry} />
       </button>
       <span className="visually-hidden" id={shortcutHelpId}>
         {t("explorer.keyboardHelp")}
       </span>
-    </li>
+    </div>
   );
 }
 
-function ExplorerCollectionState({
-  state,
-  error,
-  empty,
-  truncated,
-  nextCursor,
-  depth = 0,
-  onRetry,
-  onLoadMore,
-}: {
-  state: "idle" | "loading" | "loaded" | "error";
-  error: string | null;
-  empty: boolean;
-  truncated: boolean;
-  nextCursor?: string | null;
-  depth?: number;
-  onRetry(): void;
-  onLoadMore(cursor: string): void;
-}) {
+function EntryRecognitionStatus({ entry }: { entry: WorkspaceEntryBinding }) {
   const { t } = useI18n();
-  const style = explorerDepthStyle(depth);
-  if (state === "idle") return null;
-  if (state === "loading") {
-    return <p className="workspace-explorer__state" style={style} role="status">{t("explorer.loading")}</p>;
-  }
-  if (state === "error") {
+  if (entry.recognition.status === "checking") {
     return (
-      <div className="workspace-explorer__state is-error" style={style} role="alert">
-        <span title={error ?? undefined}>{error ?? t("explorer.loadFailed")}</span>
-        <button type="button" onClick={onRetry}>{t("explorer.retryFromStart")}</button>
-      </div>
+      <span
+        className="workspace-explorer-entry__recognition is-checking"
+        title={t("explorer.recognitionChecking")}
+        aria-label={t("explorer.recognitionChecking")}
+      >
+        <span className="spinner" aria-hidden="true" />
+      </span>
     );
   }
-  return (
-    <>
-      {empty && (
-        <p className="workspace-explorer__state" style={style}>{t("explorer.noParquet")}</p>
-      )}
-      {nextCursor && (
-        <button
-          type="button"
-          className="workspace-explorer__load-more"
-          style={style}
-          onClick={() => onLoadMore(nextCursor)}
-        >
-          {t("explorer.loadMore")}
-        </button>
-      )}
-      {truncated && (
-        <p className="workspace-explorer__state is-warning" style={style} role="note">
-          {t("explorer.listingCapped")}
-        </p>
-      )}
-    </>
-  );
+  if (entry.recognition.status === "unavailable") {
+    return (
+      <span
+        className="workspace-explorer-entry__recognition is-unavailable"
+        title={`${t("explorer.recognitionUnavailable")} (${entry.recognition.code})`}
+        aria-label={t("explorer.recognitionUnavailable")}
+      >!</span>
+    );
+  }
+  return null;
 }
 
 type ExplorerIconName =

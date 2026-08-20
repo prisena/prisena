@@ -1,19 +1,135 @@
 # Prisena Inspection Workbench
 
-Prisena is an environment for examining data-storage structure and query evidence. This glossary names the concepts used to discuss its evolving multi-Session Workspace.
+Prisena is an environment for examining data-storage structure and query evidence. This glossary names the concepts used to discuss its evolving multi-Window, multi-Session Workspace.
 
 ## Language
 
 **Workspace**:
-The active environment containing typed Workspace Roots, open File and Run Tabs, and their presentation arrangement.
-_Avoid_: Session, project, canvas
+The active environment of one Prisena Window, containing zero or one bound Workspace Root, open File and Run Tabs, Inspection Sessions, and their presentation arrangement. Application-wide Connections and Mounted Root Specifications are visible to it but are not owned by it.
+_Avoid_: application registry, Session, project, canvas
+
+**Prisena Window**:
+One native application window and its Window-owned Workspace, Activity selection, Root binding, Tabs, Sessions, configuration draft/task state, discovery generation, and focus memory. It owns zero or one local or remote path; several paths use several native Windows rather than a multi-root Explorer.
+_Avoid_: Pane, WebView route, Connection, application registry
+
+**Application Registry**:
+The native application-wide owner of current Connections, Mounted Root Specifications, durable settings state, revocation/cleanup obligations, and the directory of Prisena Windows. It routes safe changes to Windows but owns no Window's Tabs, Routes, presentation draft, or retained Session evidence.
+_Avoid_: Workspace, Connection list component, persisted Window state
 
 **Workspace Root**:
 A typed discovery scope from which the Workspace Explorer may enumerate or resolve Inspection Targets. It owns no Tab, Inspection Session, Query Context, Target Revision, Run, route, or evidence, and browsing a Root does not make it one logical dataset.
 _Avoid_: Inspection Session, dataset, source Revision
 
+**Workspace Entry**:
+One opaque, process-local immediate child retained by a Workspace Root's live discovery generation. Its structural kind determines whether it can disclose children, while its separate Entry Recognition determines whether it is a candidate Inspection Target; neither property is Session evidence.
+_Avoid_: file path, object key, Inspection Target, Structure Node
+
+**Directory Page**:
+One bounded append-only slice of a Workspace Root directory's immediate structural children in a live listing epoch. It may carry an opaque Discovery Cursor, but it does not wait for Entry Recognition and is neither a complete directory snapshot nor retained Session structure.
+_Avoid_: directory snapshot, target page, Structure page
+
+**Discovery Cursor**:
+A native-only continuation for one exact Workspace Root generation, directory listing epoch, parent Entry, and page policy. Successful continuation consumes it; retryable failure may re-arm it, and it never exposes a filesystem iterator or object-store continuation token.
+_Avoid_: page number, object key marker, Structure Cursor
+
+**Entry Recognition**:
+The process-local discovery hint that refines one Workspace Entry from `checking` to a format `candidate`, `notTarget`, or typed `unavailable` outcome. It never proves that Open will succeed, never becomes Session evidence, and is discarded with its Root generation or directory listing epoch.
+_Avoid_: Open Attempt, Structure Availability, Live Read Availability, file validation
+
+**Connection**:
+A named, reusable access context for one remote service. It binds that service's location and security policy to a Credential Binding, but owns no mounted discovery scope, Inspection Target, Inspection Session, Target Revision, or evidence.
+_Avoid_: Workspace Root, dataset, source, credential, Inspection Session
+
+**Connection Revision**:
+The immutable identity of the exact access-affecting Connection configuration used for one access decision. Changing endpoint, security policy, or Credential Binding creates a new Revision; renaming does not, and an existing Inspection Session never silently adopts it.
+_Avoid_: Target Revision, mutable connection settings, credential version
+
+**Transport Security Policy**:
+The explicit access-affecting choice on one Connection Revision between HTTPS with system trust and cleartext HTTP. Cleartext HTTP is a supported policy for any endpoint rather than a test-only exception, but remains visibly marked; it neither permits invalid-certificate bypass nor authorizes scheme-downgrade or cross-origin signed redirects.
+_Avoid_: test mode, certificate exception, remembered warning acknowledgment
+
+**Bucket Discovery**:
+An explicit, optional Connection capability that asks an S3-compatible service for bounded pages of bucket candidates. Its results, service continuation state, and capability status are process-local and bound to one Connection Revision; lacking permission or protocol support never prevents a manually specified bucket and prefix from becoming a Mounted Root Specification.
+_Avoid_: Connection validation, persisted bucket inventory, mandatory mount prerequisite
+
+**Object-store Workspace Root**:
+A Workspace Root mounted at one bucket and optional prefix through a Connection. It is a discovery scope rather than the Connection itself or a directory-backed dataset.
+_Avoid_: Connection, bucket dataset, Inspection Target
+
+**Mounted Root Specification**:
+The durable, non-secret bucket, optional prefix, and bucket-region binding from which one Object-store Workspace Root can be recreated in a later process. Restoration performs no remote access, mints fresh process-local references, and leaves the Root unchecked until an explicit operation needs access. It is not the process-local Root or one of that Root's opaque references.
+_Avoid_: Workspace Root, Root ID, recent source, dataset
+
+**Mount ID**:
+The durable opaque identity of one Mounted Root Specification across application launches. Editing its bucket, prefix, or bucket-region binding preserves the Mount ID but replaces every process-local Root ID, generation, Entry, Cursor, and discovery cache derived from the old specification.
+_Avoid_: Root ID, bucket, prefix, bucket region, Inspection Target
+
+**Application Settings Document**:
+The single versioned durable record for Prisena's non-secret application configuration. Mutations become visible only after a durable serialized commit, and startup preserves rather than silently replaces an unreadable or unsupported document. It owns no runtime Root, Entry, Cursor, Inspection Session, Target Revision, Tab, or evidence identity.
+_Avoid_: Workspace snapshot, localStorage, Connection database
+
+**Settings Document Revision**:
+The monotonic optimistic-concurrency token of one durably committed Application Settings Document. A stale mutation is rejected rather than merged implicitly; this token is neither the document's schema version nor a Connection Revision.
+_Avoid_: schema version, Connection Revision, Root generation
+
+**Connection Revocation**:
+The native decision that forbids every new remote I/O attempt and Credential Generation refresh through selected Connection Revisions. Explicit prior-Revision revocation preserves the current Revision and is process-local because old Revisions and their Sessions are never restored; Connection deletion durably revokes every Revision through its tombstone and removes discovery Roots. Neither form closes an existing Inspection Session nor discards evidence already retained by one; an already-sent request cannot be retracted, but its late result is not admitted.
+_Avoid_: Session close, Connection edit, credential expiry
+
+**Connection Deletion Tombstone**:
+A durable, non-secret transitional record containing only a deleted Connection ID, keeping that identity revoked until every associated Credential Cleanup Tombstone is gone and reconciliation durably removes it. It recreates no Workspace Root and authorizes no access.
+_Avoid_: deleted Connection, recoverable Connection, credential secret
+
+**Credential Cleanup Tombstone**:
+A durable, non-secret V1 obligation identifying one owning Connection ID and one superseded Keychain-static Binding ID to remove after its final Access Lease ends. It grants no access and may refer only to a current Connection or that Connection's Deletion Tombstone.
+_Avoid_: Credential Binding, Connection Revision, retained credential, authorization grant
+
+**Credential Source**:
+The one explicitly selected origin from which a Connection obtains authorization for a remote service: a Keychain-held static secret, environment-only AWS key fields, one named Shared Static Profile, or anonymous access. The environment source reads only the access-key identifier, secret key, and optional session token variables. A Shared Static Profile reads only static key and optional token fields for its exact name from the standard AWS shared files, with no environment-selected file location. No Source silently falls back to SSO, role assumption, an external credential process, web identity, ECS, IMDS, or another Source. Secret material is not Connection metadata.
+_Avoid_: Connection, Credential Binding, access context
+
+**Credential Binding**:
+The opaque, uniformly identified association from one Connection to its explicitly selected Credential Source, including anonymous access, exposing its identity and availability without exposing secret material. For a static source, the Application Settings Document retains only the Binding identity and source kind while the native layer resolves the complete credential envelope from a non-synchronizing, device-local, when-unlocked macOS Data Protection Keychain item in the application's default access group. Re-entering or replacing static authorization always stages a fresh Binding and Connection Revision rather than mutating a committed Binding in place.
+_Avoid_: credential, secret, access key
+
+**Credential Generation**:
+One process-local resolution of authorization material from a Credential Binding, with its observed availability and optional expiry. Each Connection Check or newly acquired Access Lease resolves a fresh Generation; the first supported Sources do not watch or automatically refresh, so an existing lease never adopts later environment or profile-file changes. A future refreshable Source may use one bounded single-flight refresh to replace its Generation without changing the Binding or Connection Revision; failure may retain an unexpired Generation but never falls back to another Source, and revocation discards a late refresh result. A Generation is never persisted or exposed to the WebView.
+_Avoid_: Connection Revision, Credential Binding, persisted credential version
+
+**Credential Availability**:
+The sanitized process-local observation of whether a Credential Binding can currently be used: unchecked, ready, missing, locked, expired, unavailable, misconfigured, or revoked. It is neither persisted nor evidence that a remote service accepted the credential, and it exposes no secret, access-key identifier, provider path, or raw native error.
+_Avoid_: Connection Check, remote authentication result, persisted status
+
+**Credential Secret**:
+The complete authorization material obtained from a Credential Source, such as an access-key identifier, secret key, optional session token, and optional declared expiry. A static Credential Secret is stored only as one Keychain secret value and may remain in best-effort zeroizing native memory for the bounded lifetime of its Access Lease; it never enters the Application Settings Document, WebView, IPC payloads, logs, errors, filenames, or searchable Keychain attributes. A known expiry forbids later requests after that instant; an absent expiry remains unknown rather than being inferred from token contents or a remote authorization failure.
+_Avoid_: Credential Binding, Connection metadata, persisted settings field
+
+**Access Lease**:
+A non-serializable, process-local capability that binds one native access scope to an exact Connection Revision, resolved target location, Credential Binding, independent Credential Generation, and revocation gate. Acquisition is noninteractive; a Keychain-backed lease may continue after the device locks because it already owns its Generation, while a new lease must read the Keychain again and can report locked. Separate leases never share a secret cache, and closing the final owner erases their owned secret buffers on a best-effort basis.
+_Avoid_: Connection Revision, persisted authorization grant, shared credential cache, Inspection Session
+
+**Remote Read Budget Policy**:
+The versioned finite resource envelope frozen by one remote operation, covering its requests, attempts, admitted source bytes, received HTTP body bytes, concurrency, deadline, listing, and cache participation. It limits work without granting source authority, changing a Target Revision, or claiming to bound total process memory.
+_Avoid_: Connection security policy, Target Revision, process RSS guarantee, telemetry configuration
+
+**Remote Read Summary**:
+The bounded evidence derived from one remote operation's exact request ledger: completed request and retry counts, admitted source and received HTTP body bytes, cache use, list progress, limiting outcome, and policy version. It is neither process-wide telemetry nor a request log and contains no URL, header, continuation token, credential, or raw provider error.
+_Avoid_: access log, performance trace, monitoring dashboard, credential diagnostic
+
+**Connection Check**:
+An explicit, process-local check of one exact Connection Revision's configuration, Credential Source resolution, signer construction, and transport construction. It makes no claim that the remote service accepted the credential and never substitutes Bucket Discovery for a generic authentication probe.
+_Avoid_: remote credential validation, Bucket Discovery, persisted health
+
+**Mounted Root Check**:
+An explicit, process-local check against the exact bucket named by one Mounted Root Specification, using a bucket-scoped operation and reporting only what that operation proves. It is separate from Connection Check and Bucket Discovery.
+_Avoid_: Connection Check, ListBuckets, account-wide validation
+
+**Connections Activity**:
+The application-registry management projection selected from one Prisena Window's Activity Bar. It replaces that Window's Primary Sidebar view with inline Connection, Check, Bucket Discovery, and Mount routes; it is neither an Editor Tab nor a Workspace Root and does not change the active Target Tab.
+_Avoid_: Connections Editor, modal settings page, Workspace Explorer node
+
 **Workspace Explorer**:
-The Workspace-level projection of Workspace Roots and their discoverable targets. It dispatches open or focus actions but is neither the list of open Tabs nor a lifecycle or evidence owner.
+The Window-level projection of its zero or one bound Workspace Root and discoverable targets. It dispatches open or focus actions but is neither the list of open Tabs, the Connection registry, nor a lifecycle or evidence owner.
 _Avoid_: Open Tabs, Session registry, dataset browser
 
 **Split Tree**:
@@ -21,7 +137,7 @@ The recursive Workspace layout whose leaves are Panes and whose branches express
 _Avoid_: Comparison tree, source hierarchy
 
 **Pane**:
-A Split Tree leaf that owns one local Workbench Tab Group, focus, and layout position inside the main application window but no Inspection Session, Query Context, Revision, Route, Run, or evidence.
+A Split Tree leaf that owns one local Workbench Tab Group, focus, and layout position inside its Prisena Window but no Inspection Session, Query Context, Revision, Route, Run, or evidence.
 _Avoid_: Inspection Session, Query Context, comparison participant, detached window
 
 **Workbench Tab Group**:
@@ -69,7 +185,7 @@ The stable Pane-local work item for one successful Execution Run. It retains tha
 _Avoid_: Latest Run pointer, Query editor Tab, route Tab
 
 **Inspection Session**:
-One independently opened Inspection Target bound once to one Target Revision. It owns retained inspection evidence, one SQL draft, and the Latest successful Run pointer but no durable presentation Route. Its File Tab and any retained Run Tabs may reference it until the final Tab closes.
+One independently opened Inspection Target bound once to one Target Revision. A remote Session also owns the immutable access lease for the exact Connection Revision and resolved target location captured at Open, without consulting its discovery Mount again; a later Connection edit does not rebind it, while explicit revocation of that Revision or deletion of the Connection forbids later remote I/O without discarding retained evidence. It owns retained inspection evidence, one SQL draft, and the Latest successful Run pointer but no durable presentation Route. Its File Tab and any retained Run Tabs may reference it until the final Tab closes.
 _Avoid_: Inspection Document, Execution Run, shared source session
 
 **Open-time Structure Snapshot**:
@@ -145,12 +261,20 @@ One opaque, process-local, Session- and Revision-scoped reference to a complete 
 _Avoid_: File Reference, source offset, lazy source value, payload cache key
 
 **Target Revision**:
-The scheme-qualified identity of the exact target state that was observed, with its scope and guarantees kept explicit.
+The scheme-qualified identity of the exact target state that was observed, with its scope and guarantees kept explicit. A remote Target Revision includes its Connection Revision and the Object Revisions needed to distinguish the bytes and table state admitted into that Session.
 _Avoid_: Content digest, source version
 
 **Revision Witness**:
 A format-native observation used to test whether source required by evidence still belongs to one Target Revision. It supports validated attribution but is neither a content digest, byte snapshot, lock, nor promise that every mutation is detectable.
 _Avoid_: content identity, immutable bytes, filesystem snapshot
+
+**Object Revision**:
+The exact native read identity of one remote object within a Connection Revision, bucket, and normalized key: a non-null provider Version ID when available, otherwise an explicitly weaker ETag-conditioned observation with size and last-modified evidence. It is neither a content digest nor the Target Revision that may compose several objects.
+_Avoid_: checksum, content hash, Target Revision, latest object
+
+**Validated Object Closure**:
+The complete Target-Revision-bound set of positive Object Revisions and negative absence observations admitted while one remote Paimon table opens under one Connection Revision, bucket, and table prefix. Only present members may participate in whole-table query or receive a File Reference; a path observed absent remains absent for that Session even if a later object appears there.
+_Avoid_: bucket listing, folder sandbox, discovery Mount, latest table state
 
 **File-or-Query Route**:
 One File Tab's current presentation path through either its Session's format-native File structure or its SQL Query editor. The Route changes inside the File Tab and is not evidence identity or browser history.

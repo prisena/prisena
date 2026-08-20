@@ -11,6 +11,7 @@ import {
   mockPaimonManifests,
   mockPaimonOverview,
   mockQueryResult,
+  mockRemoteWorkspaceEntries,
   mockRowGroups,
   mockWorkspaceEntriesByParent,
   mockWorkspaceOverviewByEntry,
@@ -54,15 +55,39 @@ import type {
   ParquetPreviewSemantics,
   RunMetric,
   QueryResult,
+  RemoteReadOperation,
+  RemoteReadLimitingAxis,
+  RemoteReadProgress,
+  RemoteReadSummary,
+  RemoteAvailabilityEffect,
+  RemoteNextAction,
+  RemoteOperationErrorCode,
+  RemoteOperationErrorEnvelope,
+  RemoteSessionOperation,
   ResultColumn,
   RunTargetBinding,
   RowGroup,
   SchemaField,
+  SourceAccess,
   WorkspaceActivation,
+  WorkspaceCandidateKind,
   WorkspaceEntry,
   WorkspaceEntryPage,
+  WorkspaceEntryRecognition,
+  WorkspaceEntryRecognitionBatch,
+  WorkspaceStructuralKind,
   WorkspaceRoot,
 } from "./types";
+
+export class RemoteSessionCommandError extends Error {
+  readonly envelope: RemoteOperationErrorEnvelope;
+
+  constructor(envelope: RemoteOperationErrorEnvelope) {
+    super(envelope.safeMessage);
+    this.name = "RemoteSessionCommandError";
+    this.envelope = envelope;
+  }
+}
 
 declare global {
   interface Window {
@@ -83,15 +108,319 @@ export interface PickResult {
   file: FileOverview | null;
 }
 
-export interface WorkspaceRootPickResult {
-  canceled: boolean;
-  root: WorkspaceRoot | null;
+export type WorkspaceRootPickResult =
+  | { kind: "canceled" }
+  | { kind: "boundCaller"; root: WorkspaceRoot }
+  | { kind: "focusedExisting"; windowId: string }
+  | { kind: "openedWindow"; windowId: string };
+
+export type OpenRootDisposition = "focusOrOpen" | "newWindow";
+export type MountedRootOpenResult = Exclude<WorkspaceRootPickResult, { kind: "canceled" }>;
+
+export interface BucketCandidate {
+  name: string;
+  region?: string;
+}
+
+export type BucketPagingSemantics = "serviceContinuation" | "boundedSnapshot";
+
+export interface BucketDiscoveryRequest {
+  connectionId: string;
+  connectionRevision: string;
+  requestId: string;
+  taskId: string;
+  namePrefix?: string;
+  regionFilter?: string;
+  pageSize: number;
+  cursor?: string;
+}
+
+export interface BucketDiscoveryResponse {
+  requestId: string;
+  taskId: string;
+  capability: "available";
+  page: {
+    connectionRevision: string;
+    buckets: BucketCandidate[];
+    paging: BucketPagingSemantics;
+    hasMore: boolean;
+  };
+  remoteReadSummary: RemoteReadSummary;
+  nextCursor?: string;
+}
+
+export interface AwsBucketRegionResolutionRequest {
+  connectionId: string;
+  connectionRevision: string;
+  bucket: string;
+  requestId: string;
+  taskId: string;
+}
+
+export interface AwsBucketRegionResolutionResponse
+  extends AwsBucketRegionResolutionRequest {
+  status: "resolved";
+  proof: "awsHeadBucketRegionHeader";
+  region: string;
+  remoteReadSummary: RemoteReadSummary;
+}
+
+export interface MountedRootCheckRequest {
+  mountId: string;
+  connectionRevision: string;
+  requestId: string;
+  taskId: string;
+  rootGeneration?: number;
+}
+
+export interface MountedRootCheckResponse extends MountedRootCheckRequest {
+  status: "available";
+  proof: "headBucket";
+  remoteReadSummary: RemoteReadSummary;
+}
+
+export type ConnectionEndpoint =
+  | { kind: "awsRegional"; region: string }
+  | {
+      kind: "custom";
+      baseUrl: string;
+      signingRegion: string;
+      defaultBucketRegion: string;
+    };
+
+export type ConnectionAddressing = "pathStyle" | "virtualHostedStyle";
+export type ConnectionTransport = "httpsSystemTrust" | "httpCleartext";
+export type ConnectionAvailability =
+  | "unchecked"
+  | "ready"
+  | "missing"
+  | "locked"
+  | "expired"
+  | "unavailable"
+  | "misconfigured"
+  | "revoked";
+export type CredentialSource =
+  | { kind: "keychainStatic" }
+  | { kind: "environmentOnly" }
+  | { kind: "sharedStaticProfile"; profileName: string }
+  | { kind: "anonymous" };
+export type MountedRootRegionBinding =
+  | { kind: "fixed"; region: string }
+  | { kind: "connectionDefault" };
+
+export interface ConnectionProjection {
+  connectionId: string;
+  displayName: string;
+  presentationOrder: number;
+  connectionRevision: string;
+  endpoint: ConnectionEndpoint;
+  addressing: ConnectionAddressing;
+  transport: ConnectionTransport;
+  credentialBindingId: string;
+  credentialSource: CredentialSource;
+  availability: ConnectionAvailability;
+}
+
+export interface MountedRootProjection {
+  mountId: string;
+  connectionId: string;
+  displayName: string;
+  bucket: string;
+  prefix: string;
+  regionBinding: MountedRootRegionBinding;
+}
+
+export interface ConnectionRegistrySnapshot {
+  documentRevision: number;
+  connections: ConnectionProjection[];
+  mountedRoots: MountedRootProjection[];
+  connectionDeletionTombstoneCount: number;
+  credentialCleanupTombstoneCount: number;
+}
+
+export type ConnectionRegistryRuntime =
+  | { status: "ready"; registry: ConnectionRegistrySnapshot }
+  | { status: "secondProcessLock" }
+  | { status: "unsupportedVersion"; schemaVersion: number }
+  | { status: "recoveryRequired"; documentRevision: number }
+  | { status: "damaged" }
+  | { status: "unavailable" };
+
+export type PortableSettingsExportResult =
+  | { kind: "canceled" }
+  | { kind: "exported"; documentRevision: number };
+
+export interface RegistryReplacementResult {
+  changed: boolean;
+  registry: ConnectionRegistrySnapshot;
+}
+
+export type CredentialChange =
+  | { kind: "keepCurrent" }
+  | { kind: "replace"; source: CredentialSource };
+
+export type ConnectionMutation =
+  | {
+      kind: "createConnection";
+      expectedDocumentRevision: number;
+      displayName: string;
+      presentationOrder: number;
+      endpoint: ConnectionEndpoint;
+      addressing: ConnectionAddressing;
+      transport: ConnectionTransport;
+      credentialSource: CredentialSource;
+    }
+  | {
+      kind: "updateConnectionPresentation";
+      expectedDocumentRevision: number;
+      connectionId: string;
+      displayName: string;
+      presentationOrder: number;
+    }
+  | {
+      kind: "replaceConnectionAccess";
+      expectedDocumentRevision: number;
+      connectionId: string;
+      expectedConnectionRevision: string;
+      endpoint: ConnectionEndpoint;
+      addressing: ConnectionAddressing;
+      transport: ConnectionTransport;
+      credential: CredentialChange;
+    }
+  | {
+      kind: "deleteConnection";
+      expectedDocumentRevision: number;
+      connectionId: string;
+      expectedConnectionRevision: string;
+    }
+  | {
+      kind: "createMountedRoot";
+      expectedDocumentRevision: number;
+      connectionId: string;
+      displayName: string;
+      bucket: string;
+      prefix: string;
+      regionBinding: MountedRootRegionBinding;
+    }
+  | {
+      kind: "updateMountedRoot";
+      expectedDocumentRevision: number;
+      mountId: string;
+      displayName: string;
+      bucket: string;
+      prefix: string;
+      regionBinding: MountedRootRegionBinding;
+    }
+  | {
+      kind: "forgetMountedRoot";
+      expectedDocumentRevision: number;
+      mountId: string;
+    };
+
+export type ConnectionMutationTarget =
+  | {
+      kind: "connection";
+      connectionId: string;
+      connectionRevision: string;
+      credentialBindingId: string;
+    }
+  | { kind: "mountedRoot"; mountId: string; connectionId: string }
+  | { kind: "deletedConnection"; connectionId: string }
+  | { kind: "forgottenMountedRoot"; mountId: string };
+
+export type ConnectionMutationOutcome =
+  | {
+      kind: "applied";
+      documentRevision: number;
+      changed: boolean;
+      target: ConnectionMutationTarget;
+    }
+  | { kind: "nativeStaticCredentialHandoffRequired" }
+  | { kind: "nativeStaticCredentialCanceled" };
+
+export interface ConnectionCheckRequest {
+  connectionId: string;
+  connectionRevision: string;
+  requestId: string;
+}
+
+export interface ConnectionCheckResponse {
+  requestId: string;
+  outcome: {
+    availability: ConnectionAvailability;
+    proof: "localConstructionOnly";
+  };
+}
+
+export interface ConnectionRevocationRequest {
+  connectionId: string;
+  currentConnectionRevision: string;
+  requestId: string;
+}
+
+export interface ConnectionRevocationResponse {
+  requestId: string;
+  outcome: {
+    revokedRevisionCount: number;
+    affectedActiveLeaseCount: number;
+  };
 }
 
 let browserSessionSequence = 0;
 let browserRunSequence = 0;
 let browserWorkspaceGeneration = 0;
+let browserWorkspaceCursorSequence = 0;
 let openRequestSequence = 0;
+let browserBucketCursorSequence = 0;
+let browserConnectionSequence = 0;
+let browserMountSequence = 0;
+const browserBucketCursors = new Map<string, {
+  request: Omit<BucketDiscoveryRequest, "requestId" | "cursor">;
+  buckets: BucketCandidate[];
+  offset: number;
+}>();
+const browserWorkspaceCursors = new Map<string, {
+  rootId: string;
+  parentEntryId?: string;
+  generation: number;
+  items: WorkspaceEntry[];
+}>();
+const browserWorkspacePublishedEntries = new Map<string, Set<string>>();
+
+let browserConnectionRegistry: ConnectionRegistrySnapshot = {
+  documentRevision: 1,
+  connections: [
+    {
+      connectionId: "connection.mock",
+      displayName: "Local S3-compatible",
+      presentationOrder: 0,
+      connectionRevision: "revision.mock.1",
+      endpoint: {
+        kind: "custom",
+        baseUrl: "http://127.0.0.1:8333",
+        signingRegion: "us-east-1",
+        defaultBucketRegion: "us-east-1",
+      },
+      addressing: "pathStyle",
+      transport: "httpCleartext",
+      credentialBindingId: "binding.mock.1",
+      credentialSource: { kind: "anonymous" },
+      availability: "unchecked",
+    },
+  ],
+  mountedRoots: [
+    {
+      mountId: "mount.mock.warehouse",
+      connectionId: "connection.mock",
+      displayName: "Warehouse",
+      bucket: "warehouse",
+      prefix: "tables/orders",
+      regionBinding: { kind: "connectionDefault" },
+    },
+  ],
+  connectionDeletionTombstoneCount: 0,
+  credentialCleanupTombstoneCount: 0,
+};
 
 /** Correlation only; it grants no path, Session, or File Reference authority. */
 export function createOpenRequestId(): string {
@@ -105,12 +434,18 @@ interface BrowserSessionRecord {
 }
 
 const primaryMockEntryId = mockWorkspaceRootEntries.find(
-  (entry) => entry.kind === "parquetCandidate"
+  (entry) => entry.recognition.status === "candidate"
+    && entry.recognition.targetKind === "parquet"
 )?.entryId ?? null;
 const browserSessions = new Map<string, BrowserSessionRecord>([
   [mockOverview.sessionId, { entryId: primaryMockEntryId, overview: mockOverview }],
 ]);
 const browserWorkspaceRoots = new Set<string>();
+const browserMountedWorkspaceRoots = new Map<string, WorkspaceRoot>();
+
+function asCheckingWorkspaceEntry(entry: WorkspaceEntry): WorkspaceEntry {
+  return { ...entry, recognition: { status: "checking" } };
+}
 
 function freshMockOverview<T extends FileOverview>(
   template: T,
@@ -163,6 +498,217 @@ const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 
 const array = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+function normalizeSourceAccess(value: unknown): SourceAccess {
+  const raw = record(value);
+  if (raw.kind === undefined || raw.kind === "local") return { kind: "local" };
+  if (raw.kind !== "remote") {
+    throw new Error("Inspection source returned an unsupported access kind");
+  }
+  const transport = raw.transport;
+  if (transport !== "httpsSystemTrust" && transport !== "httpCleartext") {
+    throw new Error("Remote source returned an unsupported transport policy");
+  }
+  const guardStrength = raw.guardStrength;
+  if (guardStrength !== "versionQualified" && guardStrength !== "etagConditioned") {
+    throw new Error("Remote source returned an unsupported revision guard");
+  }
+  const revisionFingerprint = requiredText(
+    raw.revisionFingerprint,
+    "revisionFingerprint",
+  );
+  const expectedFingerprintPrefix = guardStrength === "versionQualified"
+    ? "version·"
+    : "etag·";
+  if (
+    !revisionFingerprint.startsWith(expectedFingerprintPrefix)
+    || revisionFingerprint.length !== expectedFingerprintPrefix.length + 12
+    || !/^[0-9a-f]{12}$/.test(revisionFingerprint.slice(expectedFingerprintPrefix.length))
+  ) {
+    throw new Error("Remote source returned an invalid revision fingerprint");
+  }
+  return {
+    kind: "remote",
+    connectionId: requiredText(raw.connectionId, "connectionId"),
+    connectionName: requiredText(raw.connectionName, "connectionName"),
+    connectionRevision: requiredText(raw.connectionRevision, "connectionRevision"),
+    transport,
+    guardStrength,
+    revisionFingerprint,
+    httpWarning: transport === "httpCleartext",
+    targetRevisionId: requiredText(raw.targetRevisionId, "targetRevisionId"),
+  };
+}
+
+function normalizeRemoteReadSummary(
+  value: unknown,
+  expectedOutcome: "succeeded" | "failed" = "succeeded",
+): RemoteReadSummary | undefined {
+  if (value === undefined || value === null) return undefined;
+  const raw = record(value);
+  const operation = raw.operation;
+  if (
+    operation !== "parquetOpen"
+    && operation !== "paimonOpen"
+    && operation !== "liveRead"
+    && operation !== "query"
+    && operation !== "mountedRootCheck"
+    && operation !== "bucketDiscovery"
+    && operation !== "bucketRegionResolution"
+  ) {
+    throw new Error("Remote read summary returned an unsupported operation");
+  }
+  if (raw.outcome !== expectedOutcome) {
+    throw new Error("Remote read summary returned an inconsistent terminal outcome");
+  }
+  const limitingAxis = raw.limitingAxis;
+  if (
+    limitingAxis !== undefined
+    && limitingAxis !== "operationDeadline"
+    && limitingAxis !== "logicalRequests"
+    && limitingAxis !== "httpAttempts"
+    && limitingAxis !== "admittedSourceBytes"
+    && limitingAxis !== "wireBodyBytes"
+    && limitingAxis !== "uniqueObjects"
+    && limitingAxis !== "listPages"
+    && limitingAxis !== "listItems"
+    && limitingAxis !== "concurrency"
+    && limitingAxis !== "rangeBytes"
+  ) {
+    throw new Error("Remote read summary returned an unsupported limiting axis");
+  }
+  const counter = (candidate: unknown) => Math.max(0, Math.floor(number(candidate)));
+  return {
+    policyVersion: counter(raw.policyVersion),
+    operation: operation as RemoteReadOperation,
+    outcome: expectedOutcome,
+    logicalRequests: counter(raw.logicalRequests),
+    httpAttempts: counter(raw.httpAttempts),
+    retries: counter(raw.retries),
+    throttlingRetries: counter(raw.throttlingRetries),
+    admittedSourceBytes: counter(raw.admittedSourceBytes),
+    wireBodyBytes: counter(raw.wireBodyBytes),
+    coalescingOverreadBytes: counter(raw.coalescingOverreadBytes),
+    discardedLateBodyBytes: counter(raw.discardedLateBodyBytes),
+    listPages: counter(raw.listPages),
+    listItems: counter(raw.listItems),
+    uniqueObjects: counter(raw.uniqueObjects),
+    cacheHitRequests: counter(raw.cacheHitRequests),
+    cacheHitBytes: counter(raw.cacheHitBytes),
+    cacheMissRequests: counter(raw.cacheMissRequests),
+    cacheJoins: counter(raw.cacheJoins),
+    cacheInsertions: counter(raw.cacheInsertions),
+    cacheEvictions: counter(raw.cacheEvictions),
+    cacheBypasses: counter(raw.cacheBypasses),
+    ...(limitingAxis === undefined
+      ? {}
+      : { limitingAxis: limitingAxis as RemoteReadLimitingAxis }),
+    byteLimited: raw.byteLimited === true,
+    warnings: array(raw.warnings).slice(0, 16).map((warning) => text(warning)).filter(Boolean),
+    omittedWarningCount: counter(raw.omittedWarningCount),
+  };
+}
+
+const REMOTE_SESSION_OPERATIONS = [
+  "open",
+  "preview",
+  "pageDetail",
+  "query",
+  "separateTarget",
+] as const satisfies readonly RemoteSessionOperation[];
+const REMOTE_AVAILABILITY_EFFECTS = [
+  "none",
+  "fileReferenceUnavailable",
+  "queryUnavailable",
+  "sessionLiveReadsUnavailable",
+] as const satisfies readonly RemoteAvailabilityEffect[];
+const REMOTE_NEXT_ACTIONS = [
+  "retrySameRevision",
+  "openLatestRevision",
+  "reopenFromCurrentRoot",
+  "none",
+] as const satisfies readonly RemoteNextAction[];
+const REMOTE_OPERATION_ERROR_CODES = [
+  "invalidScope",
+  "credentialUnavailable",
+  "credentialExpired",
+  "revoked",
+  "permissionDenied",
+  "endpointUnavailable",
+  "timeout",
+  "throttled",
+  "remoteRequestBudgetExceeded",
+  "remoteByteBudgetExceeded",
+  "remoteObjectBudgetExceeded",
+  "revisionGuardUnavailable",
+  "revisionGuardUnsupported",
+  "objectChanged",
+  "objectMissing",
+  "objectVersionUnavailable",
+  "snapshotExpired",
+  "queryInputUnavailable",
+  "notInValidatedClosure",
+  "rangeUnsupported",
+  "readOnlyViolation",
+  "transportPolicyRejected",
+  "protocolViolation",
+  "canceled",
+  "formatFailure",
+  "admissionFailed",
+  "queryFailed",
+] as const satisfies readonly RemoteOperationErrorCode[];
+
+function normalizeRemoteOperationError(
+  value: unknown,
+): RemoteOperationErrorEnvelope | null {
+  const raw = record(value);
+  if (!("code" in raw) || !("operation" in raw) || !("safeMessage" in raw)) {
+    return null;
+  }
+  const safeMessage = requiredText(raw.safeMessage, "remote safeMessage");
+  const scope = requiredText(raw.scope, "remote scope");
+  if (
+    [...safeMessage].length > 512
+    || /[\r\n]/.test(safeMessage)
+    || [...scope].length > 256
+  ) {
+    throw new Error("Native remote operation returned an invalid error envelope");
+  }
+  return {
+    code: requiredEnum(raw.code, REMOTE_OPERATION_ERROR_CODES, "remote error code"),
+    operation: requiredEnum(
+      raw.operation,
+      REMOTE_SESSION_OPERATIONS,
+      "remote operation",
+    ),
+    scope,
+    availabilityEffect: requiredEnum(
+      raw.availabilityEffect,
+      REMOTE_AVAILABILITY_EFFECTS,
+      "remote availability effect",
+    ),
+    nextAction: requiredEnum(
+      raw.nextAction,
+      REMOTE_NEXT_ACTIONS,
+      "remote next action",
+    ),
+    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary, "failed"),
+    safeMessage,
+  };
+}
+
+async function invokeRemoteSessionCommand<T>(
+  command: string,
+  args: Record<string, unknown>,
+): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (error) {
+    const envelope = normalizeRemoteOperationError(error);
+    if (envelope) throw new RemoteSessionCommandError(envelope);
+    throw error;
+  }
+}
 
 function normalizeSchemaField(value: unknown, prefix = "field"): SchemaField {
   const raw = record(value);
@@ -230,6 +776,8 @@ function normalizeParquetOverview(
     hasBloomFilter: raw.hasBloomFilter === true,
     schema: arrowSchema.map((field, index) => normalizeSchemaField(field, `root.${index}`)),
     warnings: array(raw.warnings).map((item) => text(item)).filter(Boolean),
+    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
+    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
   };
 }
 
@@ -322,6 +870,8 @@ function normalizePaimonOverview(
     containment: normalizeContainment(raw.containment),
     query: normalizeQueryAvailability(raw.query),
     warnings: stringList(raw.warnings),
+    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
+    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
   };
 }
 
@@ -442,11 +992,11 @@ function optionalText(value: unknown): string | undefined {
 
 function normalizeWorkspaceRoot(value: unknown): WorkspaceRoot {
   const raw = record(value);
-  if (raw.kind !== "localDirectory") {
+  if (raw.kind !== "localDirectory" && raw.kind !== "objectStore") {
     throw new Error("Workspace root returned an unsupported kind");
   }
   return {
-    kind: "localDirectory",
+    kind: raw.kind,
     rootId: requiredText(raw.rootId, "rootId"),
     displayName: requiredText(raw.displayName, "displayName"),
     displayPath: requiredText(raw.displayPath, "displayPath"),
@@ -455,24 +1005,54 @@ function normalizeWorkspaceRoot(value: unknown): WorkspaceRoot {
 
 function normalizeWorkspaceEntry(value: unknown): WorkspaceEntry {
   const raw = record(value);
-  const kind = raw.kind;
-  if (
-    kind !== "directory"
-    && kind !== "paimonTableCandidate"
-    && kind !== "parquetCandidate"
-  ) {
-    throw new Error("Workspace entry returned an unsupported kind");
-  }
+  const structuralKind = normalizeWorkspaceStructuralKind(raw.structuralKind);
+  const recognition = normalizeWorkspaceEntryRecognition(raw.recognition);
+  const relativeDisplayPath = raw.relativeDisplayPath === ""
+    ? ""
+    : requiredText(raw.relativeDisplayPath, "relativeDisplayPath");
   return {
     entryId: requiredText(raw.entryId, "entryId"),
     parentEntryId: optionalText(raw.parentEntryId),
-    kind,
+    structuralKind,
+    recognition,
     name: requiredText(raw.name, "name"),
-    relativeDisplayPath: requiredText(
-      raw.relativeDisplayPath,
-      "relativeDisplayPath",
-    ),
+    relativeDisplayPath,
   };
+}
+
+function normalizeWorkspaceStructuralKind(value: unknown): WorkspaceStructuralKind {
+  if (value !== "directory" && value !== "file") {
+    throw new Error("Workspace entry returned an unsupported structural kind");
+  }
+  return value;
+}
+
+function normalizeWorkspaceCandidateKind(value: unknown): WorkspaceCandidateKind {
+  if (value !== "parquet" && value !== "paimon") {
+    throw new Error("Workspace entry returned an unsupported target kind");
+  }
+  return value;
+}
+
+function normalizeWorkspaceEntryRecognition(value: unknown): WorkspaceEntryRecognition {
+  const raw = record(value);
+  if (raw.status === "checking" || raw.status === "notTarget") {
+    return { status: raw.status };
+  }
+  if (raw.status === "candidate") {
+    return {
+      status: "candidate",
+      targetKind: normalizeWorkspaceCandidateKind(raw.targetKind),
+    };
+  }
+  if (raw.status === "unavailable") {
+    return {
+      status: "unavailable",
+      code: requiredText(raw.code, "recognition.code"),
+      retryable: raw.retryable === true,
+    };
+  }
+  throw new Error("Workspace entry returned an unsupported recognition status");
 }
 
 function normalizeWorkspaceEntryPage(
@@ -500,6 +1080,27 @@ function normalizeWorkspaceEntryPage(
     items,
     nextCursor: optionalText(raw.nextCursor),
     truncated: raw.truncated === true,
+  };
+}
+
+function normalizeWorkspaceEntryRecognitionBatch(
+  value: unknown,
+  expectedRootId: string,
+  expectedGeneration: number,
+): WorkspaceEntryRecognitionBatch {
+  const raw = record(value);
+  const rootId = requiredText(raw.rootId, "rootId");
+  if (rootId !== expectedRootId || raw.generation !== expectedGeneration) {
+    throw new Error("Workspace recognition batch is stale or belongs to another Root");
+  }
+  if (!Number.isSafeInteger(raw.remaining) || number(raw.remaining, -1) < 0) {
+    throw new Error("Workspace recognition batch returned an invalid remaining count");
+  }
+  return {
+    rootId,
+    generation: expectedGeneration,
+    items: array(raw.items).map(normalizeWorkspaceEntry),
+    remaining: raw.remaining as number,
   };
 }
 
@@ -548,6 +1149,49 @@ function requiredOpenAttemptBoolean(value: unknown, field: string): boolean {
     throw new Error(`Open attempt returned an invalid ${field}`);
   }
   return value;
+}
+
+function normalizeRemoteReadProgress(value: unknown): RemoteReadProgress | undefined {
+  if (value === undefined || value === null) return undefined;
+  const raw = record(value);
+  const operation = raw.operation;
+  if (
+    operation !== "parquetOpen"
+    && operation !== "paimonOpen"
+    && operation !== "liveRead"
+    && operation !== "query"
+    && operation !== "mountedRootCheck"
+    && operation !== "bucketDiscovery"
+    && operation !== "bucketRegionResolution"
+  ) {
+    throw new Error("Open attempt returned an invalid remote operation");
+  }
+  const progressCounter = (candidate: unknown, field: string) => {
+    const counter = record(candidate);
+    return {
+      completed: requiredNonNegativeInteger(counter.completed, `${field}.completed`),
+      limit: optionalNonNegativeInteger(counter.limit, `${field}.limit`),
+    };
+  };
+  return {
+    policyVersion: requiredNonNegativeInteger(raw.policyVersion, "remote policyVersion"),
+    operation,
+    logicalRequests: progressCounter(raw.logicalRequests, "logicalRequests"),
+    httpAttempts: progressCounter(raw.httpAttempts, "httpAttempts"),
+    admittedSourceBytes: progressCounter(raw.admittedSourceBytes, "admittedSourceBytes"),
+    wireBodyBytes: progressCounter(raw.wireBodyBytes, "wireBodyBytes"),
+    objectsObserved: progressCounter(raw.objectsObserved, "objectsObserved"),
+    listPages: progressCounter(raw.listPages, "listPages"),
+    listItems: progressCounter(raw.listItems, "listItems"),
+    retries: requiredNonNegativeInteger(raw.retries, "remote retries"),
+    cacheHitRequests: requiredNonNegativeInteger(
+      raw.cacheHitRequests,
+      "remote cacheHitRequests",
+    ),
+    cacheHitBytes: requiredNonNegativeInteger(raw.cacheHitBytes, "remote cacheHitBytes"),
+    elapsedMillis: requiredNonNegativeInteger(raw.elapsedMillis, "remote elapsedMillis"),
+    deadlineMillis: requiredNonNegativeInteger(raw.deadlineMillis, "remote deadlineMillis"),
+  };
 }
 
 function normalizeOpenAttempt(
@@ -642,6 +1286,7 @@ function normalizeOpenAttempt(
         "outstandingReservations",
       ),
     },
+    remoteReadProgress: normalizeRemoteReadProgress(raw.remoteReadProgress),
     failure: optionalText(raw.failure),
   };
 }
@@ -1351,6 +1996,7 @@ function normalizeParquetPageDetail(
     layout: { sections },
     decodedEntries,
     warnings: rawWarnings.map((warning) => requiredText(warning, "Page Detail warning")),
+    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
   };
 }
 
@@ -1378,6 +2024,7 @@ function normalizeParquetPreview(
       code: requiredText(raw.code, "preview code"),
       message: requiredText(raw.message, "preview message"),
       warnings,
+      remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
     };
   }
   if (raw.kind !== "rows") {
@@ -1563,6 +2210,7 @@ function normalizeParquetPreview(
     byteLimited: raw.byteLimited === true,
     rowRangeSource,
     warnings,
+    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
   };
 }
 
@@ -1592,10 +2240,16 @@ function normalizeRunTargetBinding(value: unknown): RunTargetBinding | null {
       branch: text(raw.branch),
       snapshotId: number(raw.snapshotId),
       schemaId: number(raw.schemaId),
+      sourceAccess: normalizeSourceAccess(raw.sourceAccess),
     };
   }
   if (raw.targetKind !== "parquetFile") return null;
-  return { targetKind: "parquetFile", sourceName, sourceRevision };
+  return {
+    targetKind: "parquetFile",
+    sourceName,
+    sourceRevision,
+    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
+  };
 }
 
 function normalizeResultColumn(value: unknown): ResultColumn {
@@ -2284,6 +2938,575 @@ function normalizeQuery(value: unknown, sql: string): QueryResult {
     totalRows: number(raw.totalRows, rows.length),
     totalBatches: number(raw.totalBatches, batches.length),
     batches,
+    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
+  };
+}
+
+function normalizeBucketDiscoveryResponse(
+  value: unknown,
+  expected: BucketDiscoveryRequest,
+): BucketDiscoveryResponse {
+  const raw = record(value);
+  const page = record(raw.page);
+  if (
+    raw.requestId !== expected.requestId
+    || raw.taskId !== expected.taskId
+    || raw.capability !== "available"
+    || page.connectionRevision !== expected.connectionRevision
+    || (page.paging !== "serviceContinuation" && page.paging !== "boundedSnapshot")
+    || typeof page.hasMore !== "boolean"
+    || !Array.isArray(page.buckets)
+  ) {
+    throw new Error("Native Bucket Discovery returned an invalid response");
+  }
+  const buckets = page.buckets.map((value): BucketCandidate => {
+    const bucket = record(value);
+    if (
+      typeof bucket.name !== "string"
+      || bucket.name.length === 0
+      || (bucket.region !== undefined && typeof bucket.region !== "string")
+    ) {
+      throw new Error("Native Bucket Discovery returned an invalid candidate");
+    }
+    return {
+      name: bucket.name,
+      ...(typeof bucket.region === "string" ? { region: bucket.region } : {}),
+    };
+  });
+  const nextCursor = raw.nextCursor;
+  if (nextCursor !== undefined && (typeof nextCursor !== "string" || nextCursor.length === 0)) {
+    throw new Error("Native Bucket Discovery returned an invalid cursor");
+  }
+  if (page.hasMore !== (nextCursor !== undefined)) {
+    throw new Error("Native Bucket Discovery returned inconsistent pagination");
+  }
+  const remoteReadSummary = normalizeRemoteReadSummary(raw.remoteReadSummary);
+  if (remoteReadSummary?.operation !== "bucketDiscovery") {
+    throw new Error("Native Bucket Discovery returned an invalid read summary");
+  }
+  return {
+    requestId: expected.requestId,
+    taskId: expected.taskId,
+    capability: "available",
+    page: {
+      connectionRevision: expected.connectionRevision,
+      buckets,
+      paging: page.paging,
+      hasMore: page.hasMore,
+    },
+    remoteReadSummary,
+    ...(typeof nextCursor === "string" ? { nextCursor } : {}),
+  };
+}
+
+function validateBucketDiscoveryRequest(request: BucketDiscoveryRequest): void {
+  if (
+    !Number.isInteger(request.pageSize)
+    || request.pageSize < 1
+    || request.pageSize > 500
+    || request.connectionId.length === 0
+    || request.connectionRevision.length === 0
+    || request.requestId.length === 0
+    || request.taskId.length === 0
+  ) {
+    throw new Error("Bucket Discovery request is invalid");
+  }
+}
+
+function normalizeAwsBucketRegionResolutionResponse(
+  value: unknown,
+  expected: AwsBucketRegionResolutionRequest,
+): AwsBucketRegionResolutionResponse {
+  const raw = record(value);
+  const region = raw.region;
+  if (
+    raw.requestId !== expected.requestId
+    || raw.taskId !== expected.taskId
+    || raw.connectionRevision !== expected.connectionRevision
+    || raw.bucket !== expected.bucket
+    || raw.status !== "resolved"
+    || raw.proof !== "awsHeadBucketRegionHeader"
+    || typeof region !== "string"
+    || region.length === 0
+    || region.length > 128
+    || !/^[A-Za-z0-9._-]+$/.test(region)
+  ) {
+    throw new Error("Native AWS bucket-region resolution returned an invalid response");
+  }
+  const remoteReadSummary = normalizeRemoteReadSummary(raw.remoteReadSummary);
+  if (
+    remoteReadSummary?.operation !== "bucketRegionResolution"
+    || remoteReadSummary.admittedSourceBytes !== 0
+  ) {
+    throw new Error("Native AWS bucket-region resolution returned an invalid read summary");
+  }
+  return {
+    ...expected,
+    status: "resolved",
+    proof: "awsHeadBucketRegionHeader",
+    region,
+    remoteReadSummary,
+  };
+}
+
+function validateAwsBucketRegionResolutionRequest(
+  request: AwsBucketRegionResolutionRequest,
+): void {
+  if (
+    request.connectionId.length === 0
+    || request.connectionRevision.length === 0
+    || request.bucket.length === 0
+    || request.bucket.length > 255
+    || request.bucket.trim() !== request.bucket
+    || request.requestId.length === 0
+    || request.taskId.length === 0
+  ) {
+    throw new Error("AWS bucket-region resolution request is invalid");
+  }
+}
+
+function normalizeMountedRootCheckResponse(
+  value: unknown,
+  expected: MountedRootCheckRequest,
+): MountedRootCheckResponse {
+  const raw = record(value);
+  if (
+    raw.requestId !== expected.requestId
+    || raw.taskId !== expected.taskId
+    || raw.mountId !== expected.mountId
+    || raw.connectionRevision !== expected.connectionRevision
+    || raw.rootGeneration !== expected.rootGeneration
+    || raw.status !== "available"
+    || raw.proof !== "headBucket"
+  ) {
+    throw new Error("Native Mounted Root Check returned an invalid response");
+  }
+  const remoteReadSummary = normalizeRemoteReadSummary(raw.remoteReadSummary);
+  if (remoteReadSummary?.operation !== "mountedRootCheck") {
+    throw new Error("Native Mounted Root Check returned an invalid response");
+  }
+  return {
+    ...expected,
+    status: "available",
+    proof: "headBucket",
+    remoteReadSummary,
+  };
+}
+
+function normalizeConnectionEndpoint(value: unknown): ConnectionEndpoint {
+  const raw = record(value);
+  if (raw.kind === "awsRegional") {
+    return { kind: "awsRegional", region: requiredText(raw.region, "region") };
+  }
+  if (raw.kind === "custom") {
+    return {
+      kind: "custom",
+      baseUrl: requiredText(raw.baseUrl, "baseUrl"),
+      signingRegion: requiredText(raw.signingRegion, "signingRegion"),
+      defaultBucketRegion: requiredText(
+        raw.defaultBucketRegion,
+        "defaultBucketRegion",
+      ),
+    };
+  }
+  throw new Error("Native Connection endpoint is invalid");
+}
+
+function normalizeCredentialSource(value: unknown): CredentialSource {
+  const raw = record(value);
+  switch (raw.kind) {
+    case "keychainStatic":
+    case "environmentOnly":
+    case "anonymous":
+      return { kind: raw.kind };
+    case "sharedStaticProfile":
+      return {
+        kind: "sharedStaticProfile",
+        profileName: requiredText(raw.profileName, "profileName"),
+      };
+    default:
+      throw new Error("Native Credential Source is invalid");
+  }
+}
+
+function normalizeRegionBinding(value: unknown): MountedRootRegionBinding {
+  const raw = record(value);
+  if (raw.kind === "connectionDefault") return { kind: "connectionDefault" };
+  if (raw.kind === "fixed") {
+    return { kind: "fixed", region: requiredText(raw.region, "region") };
+  }
+  throw new Error("Native Mounted Root region binding is invalid");
+}
+
+function normalizeConnectionAvailability(value: unknown): ConnectionAvailability {
+  switch (value) {
+    case "unchecked":
+    case "ready":
+    case "missing":
+    case "locked":
+    case "expired":
+    case "unavailable":
+    case "misconfigured":
+    case "revoked":
+      return value;
+    default:
+      throw new Error("Native Connection availability is invalid");
+  }
+}
+
+function requiredUnsignedInteger(value: unknown, label: string): number {
+  if (!Number.isSafeInteger(value) || (value as number) < 0) {
+    throw new Error(`Native ${label} is invalid`);
+  }
+  return value as number;
+}
+
+function normalizeConnectionProjection(value: unknown): ConnectionProjection {
+  const raw = record(value);
+  const addressing = raw.addressing;
+  const transport = raw.transport;
+  if (addressing !== "pathStyle" && addressing !== "virtualHostedStyle") {
+    throw new Error("Native Connection addressing is invalid");
+  }
+  if (transport !== "httpsSystemTrust" && transport !== "httpCleartext") {
+    throw new Error("Native Connection transport is invalid");
+  }
+  return {
+    connectionId: requiredText(raw.connectionId, "connectionId"),
+    displayName: requiredText(raw.displayName, "displayName"),
+    presentationOrder: requiredUnsignedInteger(
+      raw.presentationOrder,
+      "presentationOrder",
+    ),
+    connectionRevision: requiredText(
+      raw.connectionRevision,
+      "connectionRevision",
+    ),
+    endpoint: normalizeConnectionEndpoint(raw.endpoint),
+    addressing,
+    transport,
+    credentialBindingId: requiredText(
+      raw.credentialBindingId,
+      "credentialBindingId",
+    ),
+    credentialSource: normalizeCredentialSource(raw.credentialSource),
+    availability: normalizeConnectionAvailability(raw.availability),
+  };
+}
+
+function normalizeMountedRootProjection(value: unknown): MountedRootProjection {
+  const raw = record(value);
+  if (typeof raw.prefix !== "string") {
+    throw new Error("Native Mounted Root prefix is invalid");
+  }
+  return {
+    mountId: requiredText(raw.mountId, "mountId"),
+    connectionId: requiredText(raw.connectionId, "connectionId"),
+    displayName: requiredText(raw.displayName, "displayName"),
+    bucket: requiredText(raw.bucket, "bucket"),
+    prefix: raw.prefix,
+    regionBinding: normalizeRegionBinding(raw.regionBinding),
+  };
+}
+
+function normalizeConnectionRegistry(value: unknown): ConnectionRegistrySnapshot {
+  const raw = record(value);
+  if (!Array.isArray(raw.connections) || !Array.isArray(raw.mountedRoots)) {
+    throw new Error("Native Connection registry is invalid");
+  }
+  return {
+    documentRevision: requiredUnsignedInteger(
+      raw.documentRevision,
+      "documentRevision",
+    ),
+    connections: raw.connections.map(normalizeConnectionProjection),
+    mountedRoots: raw.mountedRoots.map(normalizeMountedRootProjection),
+    connectionDeletionTombstoneCount: requiredUnsignedInteger(
+      raw.connectionDeletionTombstoneCount,
+      "connectionDeletionTombstoneCount",
+    ),
+    credentialCleanupTombstoneCount: requiredUnsignedInteger(
+      raw.credentialCleanupTombstoneCount,
+      "credentialCleanupTombstoneCount",
+    ),
+  };
+}
+
+function normalizeConnectionRegistryRuntime(value: unknown): ConnectionRegistryRuntime {
+  const raw = record(value);
+  switch (raw.status) {
+    case "ready":
+      return { status: "ready", registry: normalizeConnectionRegistry(raw.registry) };
+    case "secondProcessLock":
+    case "damaged":
+    case "unavailable":
+      return { status: raw.status };
+    case "unsupportedVersion":
+      return {
+        status: "unsupportedVersion",
+        schemaVersion: requiredUnsignedInteger(raw.schemaVersion, "schemaVersion"),
+      };
+    case "recoveryRequired":
+      return {
+        status: "recoveryRequired",
+        documentRevision: requiredUnsignedInteger(
+          raw.documentRevision,
+          "documentRevision",
+        ),
+      };
+    default:
+      throw new Error("Native Connection registry status is invalid");
+  }
+}
+
+function normalizePortableSettingsExportResult(
+  value: unknown,
+): PortableSettingsExportResult {
+  const raw = record(value);
+  if (raw.kind === "canceled") return { kind: "canceled" };
+  if (raw.kind === "exported") {
+    return {
+      kind: "exported",
+      documentRevision: requiredUnsignedInteger(
+        raw.documentRevision,
+        "documentRevision",
+      ),
+    };
+  }
+  throw new Error("Native portable settings export result is invalid");
+}
+
+function normalizeRegistryReplacementResult(
+  value: unknown,
+): RegistryReplacementResult {
+  const raw = record(value);
+  if (typeof raw.changed !== "boolean") {
+    throw new Error("Native settings replacement result is invalid");
+  }
+  return {
+    changed: raw.changed,
+    registry: normalizeConnectionRegistry(raw.registry),
+  };
+}
+
+function normalizeConnectionMutationTarget(value: unknown): ConnectionMutationTarget {
+  const raw = record(value);
+  switch (raw.kind) {
+    case "connection":
+      return {
+        kind: "connection",
+        connectionId: requiredText(raw.connectionId, "connectionId"),
+        connectionRevision: requiredText(
+          raw.connectionRevision,
+          "connectionRevision",
+        ),
+        credentialBindingId: requiredText(
+          raw.credentialBindingId,
+          "credentialBindingId",
+        ),
+      };
+    case "mountedRoot":
+      return {
+        kind: "mountedRoot",
+        mountId: requiredText(raw.mountId, "mountId"),
+        connectionId: requiredText(raw.connectionId, "connectionId"),
+      };
+    case "deletedConnection":
+      return {
+        kind: "deletedConnection",
+        connectionId: requiredText(raw.connectionId, "connectionId"),
+      };
+    case "forgottenMountedRoot":
+      return {
+        kind: "forgottenMountedRoot",
+        mountId: requiredText(raw.mountId, "mountId"),
+      };
+    default:
+      throw new Error("Native Connection mutation target is invalid");
+  }
+}
+
+function normalizeConnectionMutationOutcome(value: unknown): ConnectionMutationOutcome {
+  const raw = record(value);
+  if (raw.kind === "nativeStaticCredentialHandoffRequired") {
+    return { kind: "nativeStaticCredentialHandoffRequired" };
+  }
+  if (raw.kind === "nativeStaticCredentialCanceled") {
+    return { kind: "nativeStaticCredentialCanceled" };
+  }
+  if (raw.kind !== "applied" || typeof raw.changed !== "boolean") {
+    throw new Error("Native Connection mutation outcome is invalid");
+  }
+  return {
+    kind: "applied",
+    documentRevision: requiredUnsignedInteger(
+      raw.documentRevision,
+      "documentRevision",
+    ),
+    changed: raw.changed,
+    target: normalizeConnectionMutationTarget(raw.target),
+  };
+}
+
+function cloneBrowserConnectionRegistry(): ConnectionRegistrySnapshot {
+  return JSON.parse(JSON.stringify(browserConnectionRegistry)) as ConnectionRegistrySnapshot;
+}
+
+function browserConnectionMutation(
+  mutation: ConnectionMutation,
+): ConnectionMutationOutcome {
+  if (mutation.expectedDocumentRevision !== browserConnectionRegistry.documentRevision) {
+    throw new Error("Settings Document Revision is stale");
+  }
+  const staticHandoff = mutation.kind === "createConnection"
+    ? mutation.credentialSource.kind === "keychainStatic"
+    : mutation.kind === "replaceConnectionAccess"
+      && mutation.credential.kind === "replace"
+      && mutation.credential.source.kind === "keychainStatic";
+  if (staticHandoff) return { kind: "nativeStaticCredentialHandoffRequired" };
+
+  const next = cloneBrowserConnectionRegistry();
+  let target: ConnectionMutationTarget;
+  switch (mutation.kind) {
+    case "createConnection": {
+      browserConnectionSequence += 1;
+      const connectionId = `connection.browser.${browserConnectionSequence}`;
+      const connectionRevision = `revision.browser.${browserConnectionSequence}.1`;
+      const credentialBindingId = `binding.browser.${browserConnectionSequence}.1`;
+      next.connections.push({
+        connectionId,
+        displayName: mutation.displayName,
+        presentationOrder: mutation.presentationOrder,
+        connectionRevision,
+        endpoint: mutation.endpoint,
+        addressing: mutation.addressing,
+        transport: mutation.transport,
+        credentialBindingId,
+        credentialSource: mutation.credentialSource,
+        availability: "unchecked",
+      });
+      target = {
+        kind: "connection",
+        connectionId,
+        connectionRevision,
+        credentialBindingId,
+      };
+      break;
+    }
+    case "updateConnectionPresentation": {
+      const connection = next.connections.find(
+        (candidate) => candidate.connectionId === mutation.connectionId,
+      );
+      if (!connection) throw new Error("Connection is unknown");
+      connection.displayName = mutation.displayName;
+      connection.presentationOrder = mutation.presentationOrder;
+      target = {
+        kind: "connection",
+        connectionId: connection.connectionId,
+        connectionRevision: connection.connectionRevision,
+        credentialBindingId: connection.credentialBindingId,
+      };
+      break;
+    }
+    case "replaceConnectionAccess": {
+      const connection = next.connections.find(
+        (candidate) => candidate.connectionId === mutation.connectionId,
+      );
+      if (!connection) throw new Error("Connection is unknown");
+      if (connection.connectionRevision !== mutation.expectedConnectionRevision) {
+        throw new Error("Connection Revision is stale");
+      }
+      browserConnectionSequence += 1;
+      connection.connectionRevision = `revision.browser.access.${browserConnectionSequence}`;
+      connection.endpoint = mutation.endpoint;
+      connection.addressing = mutation.addressing;
+      connection.transport = mutation.transport;
+      connection.availability = "unchecked";
+      if (mutation.credential.kind === "replace") {
+        connection.credentialSource = mutation.credential.source;
+        connection.credentialBindingId = `binding.browser.access.${browserConnectionSequence}`;
+      }
+      target = {
+        kind: "connection",
+        connectionId: connection.connectionId,
+        connectionRevision: connection.connectionRevision,
+        credentialBindingId: connection.credentialBindingId,
+      };
+      break;
+    }
+    case "deleteConnection": {
+      const connection = next.connections.find(
+        (candidate) => candidate.connectionId === mutation.connectionId,
+      );
+      if (!connection) throw new Error("Connection is unknown");
+      if (connection.connectionRevision !== mutation.expectedConnectionRevision) {
+        throw new Error("Connection Revision is stale");
+      }
+      next.connections = next.connections.filter(
+        (candidate) => candidate.connectionId !== mutation.connectionId,
+      );
+      next.mountedRoots = next.mountedRoots.filter(
+        (candidate) => candidate.connectionId !== mutation.connectionId,
+      );
+      next.connectionDeletionTombstoneCount += 1;
+      target = { kind: "deletedConnection", connectionId: mutation.connectionId };
+      break;
+    }
+    case "createMountedRoot": {
+      if (!next.connections.some(
+        (candidate) => candidate.connectionId === mutation.connectionId,
+      )) {
+        throw new Error("Mounted Root Connection is unknown");
+      }
+      browserMountSequence += 1;
+      const mountId = `mount.browser.${browserMountSequence}`;
+      next.mountedRoots.push({
+        mountId,
+        connectionId: mutation.connectionId,
+        displayName: mutation.displayName,
+        bucket: mutation.bucket,
+        prefix: mutation.prefix,
+        regionBinding: mutation.regionBinding,
+      });
+      target = { kind: "mountedRoot", mountId, connectionId: mutation.connectionId };
+      break;
+    }
+    case "updateMountedRoot": {
+      const mountedRoot = next.mountedRoots.find(
+        (candidate) => candidate.mountId === mutation.mountId,
+      );
+      if (!mountedRoot) throw new Error("Mounted Root is unknown");
+      mountedRoot.displayName = mutation.displayName;
+      mountedRoot.bucket = mutation.bucket;
+      mountedRoot.prefix = mutation.prefix;
+      mountedRoot.regionBinding = mutation.regionBinding;
+      target = {
+        kind: "mountedRoot",
+        mountId: mountedRoot.mountId,
+        connectionId: mountedRoot.connectionId,
+      };
+      break;
+    }
+    case "forgetMountedRoot": {
+      if (!next.mountedRoots.some(
+        (candidate) => candidate.mountId === mutation.mountId,
+      )) {
+        throw new Error("Mounted Root is unknown");
+      }
+      next.mountedRoots = next.mountedRoots.filter(
+        (candidate) => candidate.mountId !== mutation.mountId,
+      );
+      target = { kind: "forgottenMountedRoot", mountId: mutation.mountId };
+      break;
+    }
+  }
+  next.documentRevision += 1;
+  browserConnectionRegistry = next;
+  return {
+    kind: "applied",
+    documentRevision: next.documentRevision,
+    changed: true,
+    target,
   };
 }
 
@@ -2291,19 +3514,481 @@ export const inspectorApi = {
   async pickWorkspaceRoot(): Promise<WorkspaceRootPickResult> {
     if (!isTauri()) {
       browserWorkspaceRoots.add(mockWorkspaceRoot.rootId);
-      return mockDelay({ canceled: false, root: { ...mockWorkspaceRoot } }, 220);
+      return mockDelay({ kind: "boundCaller", root: { ...mockWorkspaceRoot } }, 220);
     }
     const raw = await invoke<unknown>("pick_local_workspace_root");
     const envelope = record(raw);
-    if (envelope.canceled !== true && envelope.root == null) {
-      throw new Error("Native Workspace Root picker returned an invalid response");
+    if (envelope.kind === "canceled") return { kind: "canceled" };
+    if (envelope.kind === "boundCaller" && envelope.root != null) {
+      return { kind: "boundCaller", root: normalizeWorkspaceRoot(envelope.root) };
+    }
+    if (envelope.kind === "focusedExisting") {
+      return { kind: "focusedExisting", windowId: text(envelope.windowId) };
+    }
+    if (envelope.kind === "openedWindow") {
+      return { kind: "openedWindow", windowId: text(envelope.windowId) };
+    }
+    throw new Error("Native Workspace Root picker returned an invalid response");
+  },
+
+  async getWindowWorkspaceRoot(): Promise<WorkspaceRoot | null> {
+    if (!isTauri()) return null;
+    const raw = await invoke<unknown>("get_window_workspace_root");
+    return raw == null ? null : normalizeWorkspaceRoot(raw);
+  },
+
+  async getConnectionRegistry(): Promise<ConnectionRegistryRuntime> {
+    if (!isTauri()) {
+      return mockDelay({
+        status: "ready",
+        registry: cloneBrowserConnectionRegistry(),
+      }, 120);
+    }
+    return normalizeConnectionRegistryRuntime(
+      await invoke<unknown>("get_connection_registry"),
+    );
+  },
+
+  async recoverConnectionRegistry(): Promise<ConnectionRegistryRuntime> {
+    if (!isTauri()) {
+      return mockDelay({
+        status: "ready",
+        registry: cloneBrowserConnectionRegistry(),
+      }, 120);
+    }
+    return normalizeConnectionRegistryRuntime(
+      await invoke<unknown>("recover_connection_registry"),
+    );
+  },
+
+  async exportConnectionSettings(): Promise<PortableSettingsExportResult> {
+    if (!isTauri()) {
+      return mockDelay({
+        kind: "exported",
+        documentRevision: browserConnectionRegistry.documentRevision,
+      }, 120);
+    }
+    return normalizePortableSettingsExportResult(
+      await invoke<unknown>("export_connection_settings"),
+    );
+  },
+
+  async importConnectionSettings(
+    expectedDocumentRevision: number,
+  ): Promise<RegistryReplacementResult | null> {
+    if (!Number.isSafeInteger(expectedDocumentRevision) || expectedDocumentRevision < 0) {
+      throw new Error("Settings Document Revision is invalid");
+    }
+    if (!isTauri()) return mockDelay(null, 120);
+    const raw = await invoke<unknown>("import_connection_settings", {
+      expectedDocumentRevision,
+    });
+    return raw === null ? null : normalizeRegistryReplacementResult(raw);
+  },
+
+  async resetApplicationSettings(
+    expectedDocumentRevision: number,
+  ): Promise<RegistryReplacementResult> {
+    if (!Number.isSafeInteger(expectedDocumentRevision) || expectedDocumentRevision < 0) {
+      throw new Error("Settings Document Revision is invalid");
+    }
+    if (!isTauri()) {
+      const changed = browserConnectionRegistry.connections.length > 0
+        || browserConnectionRegistry.mountedRoots.length > 0;
+      if (changed) {
+        const current = browserConnectionRegistry;
+        browserConnectionRegistry = {
+          documentRevision: current.documentRevision + 1,
+          connections: [],
+          mountedRoots: [],
+          connectionDeletionTombstoneCount:
+            current.connectionDeletionTombstoneCount + current.connections.length,
+          credentialCleanupTombstoneCount:
+            current.credentialCleanupTombstoneCount + current.connections.filter(
+              (connection) => connection.credentialSource.kind === "keychainStatic",
+            ).length,
+        };
+      }
+      return mockDelay({
+        changed,
+        registry: cloneBrowserConnectionRegistry(),
+      }, 180);
+    }
+    return normalizeRegistryReplacementResult(
+      await invoke<unknown>("reset_application_settings", {
+        expectedDocumentRevision,
+      }),
+    );
+  },
+
+  async applyConnectionMutation(
+    mutation: ConnectionMutation,
+  ): Promise<ConnectionMutationOutcome> {
+    if (!Number.isSafeInteger(mutation.expectedDocumentRevision)
+      || mutation.expectedDocumentRevision < 0) {
+      throw new Error("Settings Document Revision is invalid");
+    }
+    if (!isTauri()) return mockDelay(browserConnectionMutation(mutation), 180);
+    return normalizeConnectionMutationOutcome(
+      await invoke<unknown>("apply_connection_mutation", { mutation }),
+    );
+  },
+
+  async checkConnection(
+    request: ConnectionCheckRequest,
+  ): Promise<ConnectionCheckResponse> {
+    if (!request.connectionId || !request.connectionRevision || !request.requestId) {
+      throw new Error("Connection Check request is invalid");
+    }
+    if (!isTauri()) {
+      const connection = browserConnectionRegistry.connections.find(
+        (candidate) => candidate.connectionId === request.connectionId,
+      );
+      if (!connection || connection.connectionRevision !== request.connectionRevision) {
+        throw new Error("Connection Revision is stale");
+      }
+      return mockDelay({
+        requestId: request.requestId,
+        outcome: {
+          availability: "ready",
+          proof: "localConstructionOnly",
+        },
+      }, 160);
+    }
+    const raw = record(await invoke<unknown>("check_connection", {
+      connectionId: request.connectionId,
+      connectionRevision: request.connectionRevision,
+      requestId: request.requestId,
+    }));
+    const outcome = record(raw.outcome);
+    if (raw.requestId !== request.requestId
+      || outcome.proof !== "localConstructionOnly") {
+      throw new Error("Native Connection Check returned an invalid response");
     }
     return {
-      canceled: envelope.canceled === true,
-      root: envelope.canceled === true || envelope.root == null
-        ? null
-        : normalizeWorkspaceRoot(envelope.root),
+      requestId: request.requestId,
+      outcome: {
+        availability: normalizeConnectionAvailability(outcome.availability),
+        proof: "localConstructionOnly",
+      },
     };
+  },
+
+  async revokePreviousConnectionRevisions(
+    request: ConnectionRevocationRequest,
+  ): Promise<ConnectionRevocationResponse> {
+    if (!request.connectionId
+      || !request.currentConnectionRevision
+      || !request.requestId) {
+      throw new Error("Connection Revocation request is invalid");
+    }
+    if (!isTauri()) {
+      const connection = browserConnectionRegistry.connections.find(
+        (candidate) => candidate.connectionId === request.connectionId,
+      );
+      if (!connection
+        || connection.connectionRevision !== request.currentConnectionRevision) {
+        throw new Error("Connection Revision is stale");
+      }
+      return mockDelay({
+        requestId: request.requestId,
+        outcome: {
+          revokedRevisionCount: 0,
+          affectedActiveLeaseCount: 0,
+        },
+      }, 120);
+    }
+    const raw = record(await invoke<unknown>(
+      "revoke_previous_connection_revisions",
+      {
+        connectionId: request.connectionId,
+        currentConnectionRevision: request.currentConnectionRevision,
+        requestId: request.requestId,
+      },
+    ));
+    const outcome = record(raw.outcome);
+    if (raw.requestId !== request.requestId) {
+      throw new Error("Native Connection Revocation returned an invalid response");
+    }
+    return {
+      requestId: request.requestId,
+      outcome: {
+        revokedRevisionCount: requiredUnsignedInteger(
+          outcome.revokedRevisionCount,
+          "revokedRevisionCount",
+        ),
+        affectedActiveLeaseCount: requiredUnsignedInteger(
+          outcome.affectedActiveLeaseCount,
+          "affectedActiveLeaseCount",
+        ),
+      },
+    };
+  },
+
+  async openMountedRoot(
+    mountId: string,
+    disposition: OpenRootDisposition = "focusOrOpen",
+  ): Promise<MountedRootOpenResult> {
+    if (mountId.length === 0) {
+      throw new Error("Mounted Root identity is required");
+    }
+    if (!isTauri()) {
+      const root: WorkspaceRoot = {
+        kind: "objectStore",
+        rootId: `mock-object-store-root-${mountId}`,
+        displayName: mountId,
+        displayPath: `s3://mock/${mountId}`,
+      };
+      browserWorkspaceRoots.add(root.rootId);
+      browserMountedWorkspaceRoots.set(root.rootId, root);
+      return mockDelay({ kind: "boundCaller", root }, 220);
+    }
+    const envelope = record(await invoke<unknown>("open_mounted_root", {
+      mountId,
+      disposition,
+    }));
+    if (envelope.kind === "boundCaller" && envelope.root != null) {
+      return { kind: "boundCaller", root: normalizeWorkspaceRoot(envelope.root) };
+    }
+    if (envelope.kind === "focusedExisting") {
+      return { kind: "focusedExisting", windowId: requiredText(envelope.windowId, "windowId") };
+    }
+    if (envelope.kind === "openedWindow") {
+      return { kind: "openedWindow", windowId: requiredText(envelope.windowId, "windowId") };
+    }
+    throw new Error("Native Mounted Root open returned an invalid response");
+  },
+
+  async discoverBuckets(
+    request: BucketDiscoveryRequest,
+  ): Promise<BucketDiscoveryResponse> {
+    validateBucketDiscoveryRequest(request);
+    if (!isTauri()) {
+      const signature = {
+        connectionId: request.connectionId,
+        connectionRevision: request.connectionRevision,
+        taskId: request.taskId,
+        namePrefix: request.namePrefix,
+        regionFilter: request.regionFilter,
+        pageSize: request.pageSize,
+      };
+      let buckets: BucketCandidate[];
+      let offset: number;
+      if (request.cursor) {
+        const retained = browserBucketCursors.get(request.cursor);
+        browserBucketCursors.delete(request.cursor);
+        if (
+          !retained
+          || JSON.stringify(retained.request) !== JSON.stringify(signature)
+        ) {
+          throw new Error("Mock Bucket Discovery cursor is invalid or stale");
+        }
+        buckets = retained.buckets;
+        offset = retained.offset;
+      } else {
+        buckets = [
+          { name: "analytics-prod", region: "us-east-1" },
+          { name: "archive-cold", region: "us-west-2" },
+          { name: "events-raw", region: "us-east-1" },
+          { name: "warehouse", region: "eu-west-1" },
+        ].filter((bucket) => (
+          request.namePrefix === undefined
+          || bucket.name.startsWith(request.namePrefix)
+        ));
+        offset = 0;
+      }
+      const end = Math.min(offset + request.pageSize, buckets.length);
+      const hasMore = end < buckets.length;
+      let nextCursor: string | undefined;
+      if (hasMore) {
+        browserBucketCursorSequence += 1;
+        nextCursor = `mock-bucket-cursor-${browserBucketCursorSequence}`;
+        browserBucketCursors.set(nextCursor, {
+          request: signature,
+          buckets,
+          offset: end,
+        });
+      }
+      return mockDelay({
+        requestId: request.requestId,
+        taskId: request.taskId,
+        capability: "available",
+        page: {
+          connectionRevision: request.connectionRevision,
+          buckets: buckets.slice(offset, end),
+          paging: "boundedSnapshot",
+          hasMore,
+        },
+        remoteReadSummary: {
+          policyVersion: 1,
+          operation: "bucketDiscovery",
+          outcome: "succeeded",
+          logicalRequests: 1,
+          httpAttempts: 1,
+          retries: 0,
+          throttlingRetries: 0,
+          admittedSourceBytes: 0,
+          wireBodyBytes: 0,
+          coalescingOverreadBytes: 0,
+          discardedLateBodyBytes: 0,
+          listPages: 1,
+          listItems: buckets.length,
+          uniqueObjects: 0,
+          cacheHitRequests: 0,
+          cacheHitBytes: 0,
+          cacheMissRequests: 0,
+          cacheJoins: 0,
+          cacheInsertions: 0,
+          cacheEvictions: 0,
+          cacheBypasses: 0,
+          byteLimited: false,
+          warnings: [],
+          omittedWarningCount: 0,
+        },
+        ...(nextCursor ? { nextCursor } : {}),
+      }, 220);
+    }
+    return normalizeBucketDiscoveryResponse(
+      await invoke<unknown>("discover_buckets", {
+        connectionId: request.connectionId,
+        connectionRevision: request.connectionRevision,
+        requestId: request.requestId,
+        taskId: request.taskId,
+        namePrefix: request.namePrefix ?? null,
+        regionFilter: request.regionFilter ?? null,
+        pageSize: request.pageSize,
+        cursor: request.cursor ?? null,
+      }),
+      request,
+    );
+  },
+
+  async resolveAwsBucketRegion(
+    request: AwsBucketRegionResolutionRequest,
+  ): Promise<AwsBucketRegionResolutionResponse> {
+    validateAwsBucketRegionResolutionRequest(request);
+    if (!isTauri()) {
+      const connection = browserConnectionRegistry.connections.find(
+        (candidate) => candidate.connectionId === request.connectionId,
+      );
+      if (
+        !connection
+        || connection.connectionRevision !== request.connectionRevision
+      ) {
+        throw new Error("Connection Revision is stale");
+      }
+      if (connection.endpoint.kind !== "awsRegional") {
+        throw new Error(
+          "AWS bucket-region resolution is available only for AWS Regional Connections",
+        );
+      }
+      const knownRegions: Record<string, string> = {
+        "analytics-prod": "us-east-1",
+        "archive-cold": "us-west-2",
+        "events-raw": "us-east-1",
+        warehouse: "eu-west-1",
+      };
+      return mockDelay({
+        ...request,
+        status: "resolved",
+        proof: "awsHeadBucketRegionHeader",
+        region: knownRegions[request.bucket] ?? connection.endpoint.region,
+        remoteReadSummary: {
+          policyVersion: 1,
+          operation: "bucketRegionResolution",
+          outcome: "succeeded",
+          logicalRequests: 1,
+          httpAttempts: 1,
+          retries: 0,
+          throttlingRetries: 0,
+          admittedSourceBytes: 0,
+          wireBodyBytes: 0,
+          coalescingOverreadBytes: 0,
+          discardedLateBodyBytes: 0,
+          listPages: 0,
+          listItems: 0,
+          uniqueObjects: 0,
+          cacheHitRequests: 0,
+          cacheHitBytes: 0,
+          cacheMissRequests: 0,
+          cacheJoins: 0,
+          cacheInsertions: 0,
+          cacheEvictions: 0,
+          cacheBypasses: 0,
+          byteLimited: false,
+          warnings: [],
+          omittedWarningCount: 0,
+        },
+      }, 220);
+    }
+    return normalizeAwsBucketRegionResolutionResponse(
+      await invoke<unknown>("resolve_aws_bucket_region", {
+        connectionId: request.connectionId,
+        connectionRevision: request.connectionRevision,
+        bucket: request.bucket,
+        requestId: request.requestId,
+        taskId: request.taskId,
+      }),
+      request,
+    );
+  },
+
+  async checkMountedRoot(
+    request: MountedRootCheckRequest,
+  ): Promise<MountedRootCheckResponse> {
+    if (
+      request.mountId.length === 0
+      || request.connectionRevision.length === 0
+      || request.requestId.length === 0
+      || request.taskId.length === 0
+      || (request.rootGeneration !== undefined
+        && (!Number.isInteger(request.rootGeneration) || request.rootGeneration < 0))
+    ) {
+      throw new Error("Mounted Root Check request is invalid");
+    }
+    if (!isTauri()) {
+      return mockDelay({
+        ...request,
+        status: "available",
+        proof: "headBucket",
+        remoteReadSummary: {
+          policyVersion: 1,
+          operation: "mountedRootCheck",
+          outcome: "succeeded",
+          logicalRequests: 1,
+          httpAttempts: 1,
+          retries: 0,
+          throttlingRetries: 0,
+          admittedSourceBytes: 0,
+          wireBodyBytes: 0,
+          coalescingOverreadBytes: 0,
+          discardedLateBodyBytes: 0,
+          listPages: 0,
+          listItems: 0,
+          uniqueObjects: 0,
+          cacheHitRequests: 0,
+          cacheHitBytes: 0,
+          cacheMissRequests: 0,
+          cacheJoins: 0,
+          cacheInsertions: 0,
+          cacheEvictions: 0,
+          cacheBypasses: 0,
+          byteLimited: false,
+          warnings: [],
+          omittedWarningCount: 0,
+        },
+      }, 220);
+    }
+    return normalizeMountedRootCheckResponse(
+      await invoke<unknown>("check_mounted_root", {
+        mountId: request.mountId,
+        connectionRevision: request.connectionRevision,
+        requestId: request.requestId,
+        taskId: request.taskId,
+        rootGeneration: request.rootGeneration ?? null,
+      }),
+      request,
+    );
   },
 
   async listWorkspaceEntries(
@@ -2312,25 +3997,65 @@ export const inspectorApi = {
     cursor?: string,
   ): Promise<WorkspaceEntryPage> {
     if (!isTauri()) {
-      if (
-        rootId !== mockWorkspaceRoot.rootId
-        || !browserWorkspaceRoots.has(rootId)
-      ) {
+      if (!browserWorkspaceRoots.has(rootId)) {
         throw new Error("Mock Workspace Root is not open");
       }
       if (cursor !== undefined) {
-        throw new Error("Mock Workspace entry cursor is no longer valid");
+        const continuation = browserWorkspaceCursors.get(cursor);
+        if (
+          !continuation
+          || continuation.rootId !== rootId
+          || continuation.parentEntryId !== parentEntryId
+        ) {
+          throw new Error("Mock Workspace entry cursor is no longer valid");
+        }
+        browserWorkspaceCursors.delete(cursor);
+        const published = browserWorkspacePublishedEntries.get(rootId) ?? new Set<string>();
+        continuation.items.forEach((entry) => published.add(entry.entryId));
+        browserWorkspacePublishedEntries.set(rootId, published);
+        return mockDelay({
+          rootId,
+          parentEntryId,
+          generation: continuation.generation,
+          items: continuation.items.map(asCheckingWorkspaceEntry),
+          truncated: false,
+        }, 180);
       }
-      if (parentEntryId === undefined) browserWorkspaceGeneration += 1;
+      if (parentEntryId === undefined) {
+        browserWorkspaceGeneration += 1;
+        browserWorkspacePublishedEntries.set(rootId, new Set());
+        for (const [key, continuation] of browserWorkspaceCursors) {
+          if (continuation.rootId === rootId) browserWorkspaceCursors.delete(key);
+        }
+      }
       const generation = Math.max(1, browserWorkspaceGeneration);
-      const sourceItems = parentEntryId === undefined
-        ? mockWorkspaceRootEntries
-        : mockWorkspaceEntriesByParent[parentEntryId] ?? [];
+      const sourceItems = browserMountedWorkspaceRoots.has(rootId)
+        ? mockRemoteWorkspaceEntries
+        : parentEntryId === undefined
+          ? mockWorkspaceRootEntries
+          : mockWorkspaceEntriesByParent[parentEntryId] ?? [];
+      const pageItems = sourceItems.slice(0, 3);
+      const remainingItems = sourceItems.slice(3);
+      const published = browserWorkspacePublishedEntries.get(rootId) ?? new Set<string>();
+      pageItems.forEach((entry) => published.add(entry.entryId));
+      browserWorkspacePublishedEntries.set(rootId, published);
+      let nextCursor: string | undefined;
+      if (remainingItems.length > 0) {
+        browserWorkspaceCursorSequence += 1;
+        nextCursor = `mock-workspace-cursor-${browserWorkspaceCursorSequence}`;
+        browserWorkspaceCursors.set(nextCursor, {
+          rootId,
+          parentEntryId,
+          generation,
+          items: remainingItems,
+        });
+      }
       return mockDelay({
         rootId,
         parentEntryId,
         generation,
-        items: sourceItems.map((entry) => ({ ...entry })),
+        items: pageItems.map(asCheckingWorkspaceEntry),
+        ...(nextCursor ? { nextCursor } : {}),
         truncated: false,
       }, 180);
     }
@@ -2346,6 +4071,37 @@ export const inspectorApi = {
     );
   },
 
+  async recognizeWorkspaceEntries(
+    rootId: string,
+    generation: number,
+  ): Promise<WorkspaceEntryRecognitionBatch> {
+    if (!Number.isSafeInteger(generation) || generation < 0) {
+      throw new Error("Workspace recognition generation is invalid");
+    }
+    if (!isTauri()) {
+      if (!browserWorkspaceRoots.has(rootId)) {
+        throw new Error("Mock Workspace Root is not open");
+      }
+      const templates = [
+        ...mockWorkspaceRootEntries,
+        ...mockRemoteWorkspaceEntries,
+        ...Object.values(mockWorkspaceEntriesByParent).flat(),
+      ];
+      const published = browserWorkspacePublishedEntries.get(rootId) ?? new Set<string>();
+      const items = templates.filter((entry) => published.has(entry.entryId));
+      return mockDelay({ rootId, generation, items, remaining: 0 }, 90);
+    }
+    return normalizeWorkspaceEntryRecognitionBatch(
+      await invoke<unknown>("recognize_workspace_entries", {
+        rootId,
+        generation,
+        limit: 16,
+      }),
+      rootId,
+      generation,
+    );
+  },
+
   async activateWorkspaceEntry(
     rootId: string,
     entryId: string,
@@ -2353,10 +4109,7 @@ export const inspectorApi = {
     openRequestId: string,
   ): Promise<WorkspaceActivation> {
     if (!isTauri()) {
-      if (
-        rootId !== mockWorkspaceRoot.rootId
-        || !browserWorkspaceRoots.has(rootId)
-      ) {
+      if (!browserWorkspaceRoots.has(rootId)) {
         throw new Error("Mock Workspace Root is not open");
       }
       const template = mockWorkspaceOverviewByEntry[entryId];
@@ -2382,7 +4135,7 @@ export const inspectorApi = {
       }, 260);
     }
     return normalizeWorkspaceActivation(
-      await invoke<unknown>("activate_workspace_entry", {
+      await invokeRemoteSessionCommand<unknown>("activate_workspace_entry", {
         rootId,
         entryId,
         mode,
@@ -2394,9 +4147,10 @@ export const inspectorApi = {
   async removeWorkspaceRoot(rootId: string): Promise<boolean> {
     if (!isTauri()) {
       const removed = browserWorkspaceRoots.delete(rootId);
+      browserMountedWorkspaceRoots.delete(rootId);
       return mockDelay(removed, 80);
     }
-    const raw = await invoke<unknown>("remove_workspace_root", { rootId });
+    const raw = await invoke<unknown>("close_workspace_path");
     if (typeof raw !== "boolean") {
       throw new Error("Native Workspace Root removal returned an invalid response");
     }
@@ -2662,7 +4416,7 @@ export const inspectorApi = {
       ), 340);
     }
     const overview = normalizeOverview(
-      await invoke<unknown>("open_latest_revision", {
+      await invokeRemoteSessionCommand<unknown>("open_latest_revision", {
         sessionId,
         openRequestId,
       }),
@@ -2871,7 +4625,7 @@ export const inspectorApi = {
       );
     }
     return normalizeParquetPageDetail(
-      await invoke<unknown>("get_parquet_page_detail", {
+      await invokeRemoteSessionCommand<unknown>("get_parquet_page_detail", {
         sessionId,
         fileReference,
         rowGroup,
@@ -2919,7 +4673,7 @@ export const inspectorApi = {
       return mockDelay(preview, 360);
     }
     return normalizeParquetPreview(
-      await invoke<unknown>("preview_parquet_data", {
+      await invokeRemoteSessionCommand<unknown>("preview_parquet_data", {
         sessionId,
         fileReference,
         scope,
@@ -2942,7 +4696,7 @@ export const inspectorApi = {
         sql,
       }, 880);
     }
-    const raw = await invoke<unknown>("run_query", {
+    const raw = await invokeRemoteSessionCommand<unknown>("run_query", {
       sessionId,
       sql,
       previewRows: 500,

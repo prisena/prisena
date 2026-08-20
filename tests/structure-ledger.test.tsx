@@ -144,11 +144,11 @@ describe("Paimon data file ledger", () => {
     expect(index).not.toContain(">0.0% of the declared total");
   });
 
-  test("draws the two wholes as scale rather than as readings", () => {
+  test("keeps the file's size and row count free of decorative scale lines", () => {
     const markup = renderDataFile();
 
-    expect(rowMarkup(markup, "Size")).toContain("structure-ledger__mark is-basis");
-    expect(rowMarkup(markup, "Rows")).toContain("structure-ledger__mark is-basis");
+    expect(rowMarkup(markup, "Size")).not.toContain("structure-ledger__mark");
+    expect(rowMarkup(markup, "Rows")).not.toContain("structure-ledger__mark");
   });
 
   test("keeps the thousands separators the definition list had", () => {
@@ -173,12 +173,28 @@ describe("Paimon data file ledger", () => {
     expect(markup).toContain("drill-in-state");
     expect(markup.indexOf("drill-in-state")).toBeGreaterThan(markup.indexOf("structure-ledger"));
   });
+
+  test("presents an unavailable file layout as one compact capability row", () => {
+    const markup = renderDataFile({
+      ...entry,
+      fileFormat: "orc",
+      drillIn: {
+        status: "notImplemented",
+        reason: "Opening this ORC file's structure is outside this slice.",
+      },
+    });
+
+    expect(markup).toContain('class="paimon-data-file__structure"');
+    expect(markup).toContain('class="drill-in-state is-unavailable"');
+    expect(markup).toContain("Not implemented in this slice");
+    expect(markup).toContain("Opening this ORC file&#x27;s structure is outside this slice.");
+  });
 });
 
-function renderDataFile() {
+function renderDataFile(subject = entry) {
   return renderToStaticMarkup(
     <I18nProvider>
-      <PaimonDataFilePanel entry={entry} actions={renderOnlyActions} />
+      <PaimonDataFilePanel entry={subject} actions={renderOnlyActions} />
     </I18nProvider>,
   );
 }

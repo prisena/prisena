@@ -15,6 +15,7 @@ import type {
   WorkspaceEntry,
   WorkspaceEntryLoadStatus,
   WorkspaceRoot,
+  WorkspaceOpenAttempt,
   WorkspaceSplitNode,
 } from "../types";
 
@@ -193,6 +194,7 @@ export interface InspectorWorkspaceState {
   layout: WorkspaceSplitNode;
   activePaneId: PaneId;
   opening: boolean;
+  openAttempt: WorkspaceOpenAttempt | null;
   runningSessionId: string | null;
   error: string | null;
   errorCategory: InspectorErrorCategory | null;

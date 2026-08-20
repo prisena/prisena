@@ -7,6 +7,7 @@ import {
 import type {
   InspectorWorkspaceActions,
   PaneId,
+  WorkspaceOpenAttempt,
   WorkspacePaneBinding,
 } from "../types";
 
@@ -21,6 +22,7 @@ interface WorkbenchLayoutProjection {
   paneCount: number;
   activePaneId: PaneId;
   opening: boolean;
+  openAttempt: WorkspaceOpenAttempt | null;
   runningSessionId: string | null;
   scrollMemory: WorkbenchScrollMemory;
 }
@@ -32,6 +34,7 @@ interface WorkbenchPaneProjection {
   otherPaneId: PaneId | null;
   paneCount: number;
   opening: boolean;
+  openAttempt: WorkspaceOpenAttempt | null;
   runningSessionId: string | null;
   scrollMemory: WorkbenchScrollMemory;
 }
@@ -48,6 +51,7 @@ export function WorkbenchProjectionProvider({
   panes,
   activePaneId,
   opening,
+  openAttempt,
   runningSessionId,
   scrollMemory,
   actions,
@@ -56,6 +60,7 @@ export function WorkbenchProjectionProvider({
   panes: readonly WorkspacePaneBinding[];
   activePaneId: PaneId;
   opening: boolean;
+  openAttempt: WorkspaceOpenAttempt | null;
   runningSessionId: string | null;
   scrollMemory: WorkbenchScrollMemory;
   actions: InspectorWorkspaceActions;
@@ -72,11 +77,13 @@ export function WorkbenchProjectionProvider({
     paneCount: panes.length,
     activePaneId,
     opening,
+    openAttempt,
     runningSessionId,
     scrollMemory,
   }), [
     activePaneId,
     opening,
+    openAttempt,
     paneIds,
     paneMap,
     panes.length,
@@ -112,11 +119,13 @@ export function WorkbenchPaneProjectionProvider({
     otherPaneId,
     paneCount: layout.paneCount,
     opening: layout.opening,
+    openAttempt: layout.openAttempt,
     runningSessionId: layout.runningSessionId,
     scrollMemory: layout.scrollMemory,
   }) : null, [
     layout.activePaneId,
     layout.opening,
+    layout.openAttempt,
     layout.paneCount,
     layout.runningSessionId,
     layout.scrollMemory,

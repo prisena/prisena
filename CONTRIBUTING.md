@@ -27,6 +27,10 @@ Required tools:
 - Rust 1.91 or newer and Cargo;
 - registry access on the first build, or a populated local dependency cache.
 
+Remote-access changes additionally require Docker and the GitHub CLI for the
+explicit digest-pinned Silo lane. Ordinary local development and tests never
+start that service.
+
 Install the locked frontend dependencies:
 
 ```bash
@@ -47,6 +51,7 @@ DataFusion checkout.
 | `bun run build` | TypeScript check and production frontend build | Compile-time verification, no native execution |
 | `bun run icon` | Compile the tracked Icon Composer document | Regenerates ignored macOS `Assets.car` and `AppIcon.icns` output under `src-tauri/icons/`; `tauri build` runs it for you and requires Xcode 26.4+ |
 | `bun run test:frontend` | Bun frontend model tests | Workspace/Session ownership plus pure Plan Map and Metric Profile identity, ordering, navigation, and window behavior |
+| `bun run test:silo` | Explicit external integration lane | Verifies and runs the exact digest-pinned Silo service; never part of ordinary tests or application resources |
 
 Never use the browser-only preview as proof that file selection, native IPC,
 Parquet parsing, or DataFusion execution works.
@@ -74,6 +79,8 @@ Parquet parsing, or DataFusion execution works.
 | Rust implementation | `cargo fmt`, `cargo test`, and Clippy commands below |
 | Tauri command or payload | Frontend build, all Rust checks, and native smoke workflow |
 | Tauri capability/security config | All automated checks, native smoke workflow, and Security review |
+| S3 transport, Connection, or remote Session | All Rust/frontend checks plus `bun run test:silo` |
+| Delivered macOS artifact | Clean `bun run tauri build`, signing/notarization, then `scripts/ci/audit-release-artifact.sh <exact .app>` |
 | Fixture or generator | Generate a disposable file, run its smoke query, and run Rust checks |
 | Dependency or lockfile | Locked install/build/tests; review manifest and lockfile together |
 
@@ -123,13 +130,14 @@ Artifact-local Phase Pair evidence semantics. Native coverage includes real
 Parquet metadata, read-only SQL rejection, command-state execution, terminal
 metrics, registered Tauri MockRuntime IPC command payloads, bounded Plan/Result
 serialization, and metadata paging. There is no browser end-to-end suite,
-automated browser accessibility check, frontend linter, frontend formatter, or
-CI workflow. Do not claim those quality gates have run. Use
+automated browser accessibility check, frontend linter, or frontend formatter.
+The one remote CI workflow is deliberately isolated to the pinned Silo lane;
+do not generalize it into a complete CI claim. Use
 [Local Prototype Acceptance](docs/LOCAL_PROTOTYPE_ACCEPTANCE.md) to distinguish
 automated checks from the required manual Tauri GUI smoke.
 
-The current repeatable gate passes with a frontend build, 176 frontend tests and
-1,073 assertions, Rust formatting, 27 Rust tests, and Clippy warnings denied.
+The current repeatable local gate passes with the frontend suite/build, Rust
+formatting/workspace tests, and Clippy warnings denied.
 Controlled Browser Mock checks cover the implemented Session interactions at
 both required sizes and themes without console warnings or errors. Native Tauri
 compilation and startup also pass, but real native file selection and the full
@@ -182,7 +190,7 @@ sound implemented.
 - Do not commit or push on behalf of the repository owner unless explicitly
   requested.
 
-If a pull-request workflow is added later, the description should cover:
+Pull-request descriptions should cover:
 
 - the user-visible or architectural change;
 - evidence and tests run;

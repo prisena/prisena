@@ -18,6 +18,28 @@ prisena-query = { path = "../prisena-query" }
 # Sessions meet execution, so the kernel keeps this one provider dependency.
 paimon-datafusion = { workspace = true }
 datafusion = { workspace = true }
+async-trait = "0.1"
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+getrandom = "0.3.4"
+http = "1"
+futures-util = "0.3"
+object_store = { workspace = true }
+opendal = { workspace = true }
+quick-xml = "=0.39.4"
+reqsign-aws-core = "=3.1.0"
+reqsign-core = "=3.3.0"
+reqwest = { version = "=0.12.28", default-features = false, features = ["http2", "rustls-tls-native-roots", "stream"] }
+rustix = { version = "1.1.4", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
+sha2 = "0.10.9"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+url = "2.5.8"
+zeroize = "1.9"
+
+[dev-dependencies]
+http-body = "1"
+paimon = { workspace = true }
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "net"] }

@@ -170,6 +170,67 @@ describe("Paimon overview presentation", () => {
     expect(markup).toContain('title="3.21×"');
     expect(markup).not.toContain('3.21× compressed');
   });
+
+  test("keeps a cleartext remote Session visibly bound to its safe Connection evidence", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <OverviewPanel overview={{
+          ...mockOverview,
+          sourceAccess: {
+            kind: "remote",
+            connectionId: "connection.silo",
+            connectionName: "Silo integration",
+            connectionRevision: "revision.silo.7",
+            transport: "httpCleartext",
+            guardStrength: "etagConditioned",
+            revisionFingerprint: "etag·0a1b2c3d4e5f",
+            httpWarning: true,
+            targetRevisionId: "object-revision-opaque",
+          },
+          remoteReadSummary: {
+            policyVersion: 1,
+            operation: "parquetOpen",
+            outcome: "succeeded",
+            logicalRequests: 7,
+            httpAttempts: 8,
+            retries: 1,
+            throttlingRetries: 0,
+            admittedSourceBytes: 4096,
+            wireBodyBytes: 2048,
+            coalescingOverreadBytes: 512,
+            discardedLateBodyBytes: 0,
+            listPages: 0,
+            listItems: 0,
+            uniqueObjects: 1,
+            cacheHitRequests: 3,
+            cacheHitBytes: 1024,
+            cacheMissRequests: 4,
+            cacheJoins: 0,
+            cacheInsertions: 2,
+            cacheEvictions: 0,
+            cacheBypasses: 0,
+            byteLimited: false,
+            warnings: [],
+            omittedWarningCount: 0,
+          },
+        }} />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain("HTTP cleartext");
+    expect(markup).toContain("Silo integration");
+    expect(markup).toContain("revision.silo.7");
+    expect(markup).toContain("ETag-conditioned");
+    expect(markup).toContain("opaque entity tag, not a content digest");
+    expect(markup).toContain("Revision fingerprint");
+    expect(markup).toContain("etag·0a1b2c3d4e5f");
+    expect(markup).toContain("7 / 8");
+    expect(markup).toContain("4.00 KiB / 2.00 KiB");
+    expect(markup).toContain('data-remote-http-warning="true"');
+    expect(markup).toContain("Cleartext HTTP is active");
+    expect(markup).not.toContain("object-revision-opaque");
+    expect(markup).not.toContain("127.0.0.1");
+  });
 });
 
 function renderOverview() {

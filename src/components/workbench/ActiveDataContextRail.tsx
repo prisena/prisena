@@ -195,6 +195,11 @@ export function ActiveRunResultContextRail({
 }) {
   const { formats, t } = useI18n();
   const { query } = context;
+  const targetBinding = query.targetBinding;
+  const remoteAccess = targetBinding?.sourceAccess?.kind === "remote"
+    ? targetBinding.sourceAccess
+    : null;
+  const remoteSummary = query.remoteReadSummary;
   return (
     <ContextRail
       ariaLabel={t("runResult.context")}
@@ -217,9 +222,56 @@ export function ActiveRunResultContextRail({
           label: t("run.duration"),
           value: formats.duration(query.durationMs),
         },
+        ...(targetBinding
+          ? [{
+              label: t("workspace.targetRevision"),
+              value: <code>{targetBinding.sourceRevision}</code>,
+            }]
+          : []),
+        ...(remoteAccess
+          ? [
+              {
+                label: t("overview.sourceAccess"),
+                value: remoteAccess.connectionName,
+              },
+              {
+                label: t("overview.connectionRevision"),
+                value: <code>{remoteAccess.connectionRevision}</code>,
+              },
+              {
+                label: t("overview.guardStrength"),
+                value: t(
+                  remoteAccess.guardStrength === "versionQualified"
+                    ? "overview.versionQualified"
+                    : "overview.etagConditioned",
+                ),
+              },
+            ]
+          : []),
+        ...(remoteSummary
+          ? [
+              {
+                label: t("overview.remoteRequests"),
+                value: `${formats.number(remoteSummary.logicalRequests)} / ${formats.number(remoteSummary.httpAttempts)}`,
+              },
+              {
+                label: t("overview.remoteBytes"),
+                value: `${formats.bytes(remoteSummary.admittedSourceBytes)} / ${formats.bytes(remoteSummary.wireBodyBytes)}`,
+              },
+            ]
+          : []),
       ]}
       sql={{ label: t("runResult.queryText"), text: query.sql }}
-      badge={<Tag tone="accent">{t("results.boundedPreview")}</Tag>}
+      badge={(
+        <div className="data-tool-view__context-badges">
+          {remoteAccess?.httpWarning && (
+            <span data-run-http-warning="true">
+              <Tag tone="warning">{t("source.httpCleartext")}</Tag>
+            </span>
+          )}
+          <Tag tone="accent">{t("results.boundedPreview")}</Tag>
+        </div>
+      )}
     />
   );
 }

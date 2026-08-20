@@ -65,6 +65,8 @@ import { SessionRoute } from "./workbench/SessionRoute";
 import { ErrorBanner } from "./workbench/ErrorBanner";
 import { WorkspaceDivider } from "./workbench/WorkspaceDivider";
 import { ActivityBar } from "./workbench/ActivityBar";
+import type { WorkbenchActivity } from "./workbench/ActivityBar";
+import { ConnectionsSidebar } from "./ConnectionsSidebar";
 import { StatusBar } from "./workbench/StatusBar";
 import { CommandCenter } from "./workbench/CommandCenter";
 import { SharedTabOutline } from "./workbench/SharedTabOutline";
@@ -79,6 +81,7 @@ import {
 } from "./workbench/FileDataToolPresentation";
 import { WorkbenchDockHost } from "./workbench/WorkbenchDockHost";
 import { WorkbenchLoadingState } from "./workbench/WorkbenchLoadingState";
+import { OpenAttemptProgress } from "./workbench/OpenAttemptProgress";
 import { WorkspaceWelcome } from "./workbench/WorkspaceWelcome";
 import { WorkbenchLayoutControls } from "./workbench/WorkbenchLayoutControls";
 import { PlanInspectorProjectionProvider } from "./plan/PlanInspectorProjectionContext";
@@ -96,10 +99,17 @@ interface WorkspaceEntryDragProjection {
 const WorkspaceEntryDragContext = createContext<
   WorkspaceEntryDragProjection | null
 >(null);
+const OpenConnectionQuickPickContext = createContext<(() => void) | null>(null);
 
 function useWorkspaceEntryDrag(): WorkspaceEntryDragProjection {
   const value = useContext(WorkspaceEntryDragContext);
   if (!value) throw new Error("Workspace entry drag projection is unavailable");
+  return value;
+}
+
+function useOpenConnectionQuickPick(): () => void {
+  const value = useContext(OpenConnectionQuickPickContext);
+  if (!value) throw new Error("Connection Quick Pick is unavailable");
   return value;
 }
 
@@ -109,6 +119,7 @@ export function InspectorWorkbench({
   layout,
   activePaneId,
   opening,
+  openAttempt,
   runningSessionId,
   error,
   errorCategory,
@@ -126,6 +137,7 @@ export function InspectorWorkbench({
       panes={panes}
       activePaneId={activePaneId}
       opening={opening}
+      openAttempt={openAttempt}
       runningSessionId={runningSessionId}
       scrollMemory={scrollMemory}
       actions={workspaceActions}
@@ -134,6 +146,7 @@ export function InspectorWorkbench({
         <InspectorWorkbenchLayout
           workspaceRoot={workspaceRoot}
           layout={layout}
+          openAttempt={openAttempt}
           error={error}
           errorCategory={errorCategory}
           browserPreview={browserPreview}
@@ -146,12 +159,13 @@ export function InspectorWorkbench({
 function InspectorWorkbenchLayout({
   workspaceRoot,
   layout,
+  openAttempt,
   error,
   errorCategory,
   browserPreview,
 }: Pick<
   WorkbenchProps,
-  "workspaceRoot" | "layout" | "error" | "browserPreview"
+  "workspaceRoot" | "layout" | "openAttempt" | "error" | "browserPreview"
 > & Pick<WorkbenchProps, "errorCategory">) {
   const { t } = useI18n();
   const {
@@ -166,6 +180,8 @@ function InspectorWorkbenchLayout({
     WorkspaceEntryDragPayload | null
   >(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [activeActivity, setActiveActivity] = useState<WorkbenchActivity>("explorer");
+  const [connectionPickerRequest, setConnectionPickerRequest] = useState(0);
   const workbenchRef = useRef<HTMLDivElement>(null);
   const startsOnWelcome = workspaceRoot === null
     && [...paneMap.values()].every((pane) => pane.tabs.length === 0);
@@ -182,6 +198,7 @@ function InspectorWorkbenchLayout({
   );
   const activePane = paneMap.get(activePaneId) ?? paneMap.values().next().value
     ?? null;
+  const showOpenAttemptBar = Boolean(openAttempt && activePane?.activeSession);
   const activeSession = activePane?.activeSession ?? null;
   const activeTabTools = useMemo(
     () => projectActiveTabTools(activeSession),
@@ -226,6 +243,15 @@ function InspectorWorkbenchLayout({
     [dockProjection],
   );
   const explorerVisible = activeDockViews.has("workspaceExplorer");
+  const selectActivity = useCallback((activity: WorkbenchActivity) => {
+    setActiveActivity(activity);
+    if (activity === "explorer" && !explorerVisible) {
+      applyDockTransition({ type: "view.reveal", view: "workspaceExplorer" });
+    }
+  }, [applyDockTransition, explorerVisible]);
+  const openFromConnection = useCallback(() => {
+    setConnectionPickerRequest((current) => current + 1);
+  }, []);
   const toggleExplorer = useCallback(() => {
     const regionId = findWorkbenchViewRegion(dockLayout, "workspaceExplorer");
     if (!regionId) return;
@@ -344,6 +370,7 @@ function InspectorWorkbenchLayout({
             layout={layout}
             explorerVisible={explorerVisible}
             sourceOpenBlocked={sourceOpenBlocked}
+            connectionPickerRequest={connectionPickerRequest}
             onToggleExplorer={toggleExplorer}
           />
         )}
@@ -357,17 +384,33 @@ function InspectorWorkbenchLayout({
           </>
         )}
       />
-      <WorkspaceEntryDragContext.Provider value={dragProjection}>
-        <WorkbenchDockHost
+      <OpenConnectionQuickPickContext.Provider value={openFromConnection}>
+        <WorkspaceEntryDragContext.Provider value={dragProjection}>
+          <WorkbenchDockHost
           state={dockLayout}
           projection={dockProjection}
           onTransition={applyDockTransition}
           activity={(
             <ActivityBar
-              explorerActive={explorerVisible}
+              activeActivity={activeActivity}
+              explorerVisible={explorerVisible}
+              onSelectActivity={selectActivity}
               onToggleExplorer={toggleExplorer}
             />
           )}
+          primaryActivity={{
+            active: activeActivity === "connections",
+            label: t("connections.ariaLabel"),
+            content: (
+              <ConnectionsSidebar
+                canBindRootHere={workspaceRoot === null
+                  && [...paneMap.values()].every((pane) => pane.tabs.length === 0)
+                  && !opening}
+                opening={opening}
+                onOpenMountedRoot={workspaceActions.openMountedRoot}
+              />
+            ),
+          }}
           renderView={(view) => {
             if (view === "workspaceExplorer") {
               return (
@@ -403,18 +446,30 @@ function InspectorWorkbenchLayout({
           }}
           renderViewActions={(view) => {
             return view === "workspaceExplorer" ? (
-              <button
-                id="workspace-open-folder-button"
-                type="button"
-                aria-label={t("explorer.openFolder")}
-                title={workspaceRoot
-                  ? t("explorer.replaceFolderHelp")
-                  : t("explorer.openFolder")}
-                disabled={sourceOpenBlocked}
-                onClick={() => void workspaceActions.pickWorkspaceRoot()}
-              >
-                <WorkbenchIcon name="root" />
-              </button>
+              <>
+                <button
+                  id="workspace-open-connection-button"
+                  type="button"
+                  aria-label={t("explorer.openFromConnection")}
+                  title={t("explorer.openFromConnectionHelp")}
+                  disabled={sourceOpenBlocked}
+                  onClick={openFromConnection}
+                >
+                  <WorkbenchIcon name="connections" />
+                </button>
+                <button
+                  id="workspace-open-folder-button"
+                  type="button"
+                  aria-label={t("explorer.openFolder")}
+                  title={workspaceRoot
+                    ? t("explorer.openAnotherFolderHelp")
+                    : t("explorer.openFolder")}
+                  disabled={sourceOpenBlocked}
+                  onClick={() => void workspaceActions.pickWorkspaceRoot()}
+                >
+                  <WorkbenchIcon name="root" />
+                </button>
+              </>
             ) : null;
           }}
           renderPanelLeadingAccessory={(view) => (
@@ -440,7 +495,14 @@ function InspectorWorkbenchLayout({
                   draggingWorkspaceEntry && paneCount === 1,
                 );
                 return (
-                  <div className="workspace-split-host">
+                  <div className={`workspace-split-host${showOpenAttemptBar ? " has-open-attempt" : ""}`}>
+                    {openAttempt && showOpenAttemptBar ? (
+                      <OpenAttemptProgress
+                        attempt={openAttempt}
+                        variant="bar"
+                        onCancel={() => void workspaceActions.cancelOpenAttempt()}
+                      />
+                    ) : null}
                     <SplitNodeView node={layout} />
                     {canOpenWorkspaceEntryToNewColumn && (
                       <div className="new-column-drop-layer" aria-hidden="true">
@@ -477,8 +539,9 @@ function InspectorWorkbenchLayout({
               }}
             </WorkspaceTabDnd>
           )}
-        />
-      </WorkspaceEntryDragContext.Provider>
+          />
+        </WorkspaceEntryDragContext.Provider>
+      </OpenConnectionQuickPickContext.Provider>
       <ErrorBanner
         error={ownedError}
         category={ownedErrorCategory}
@@ -542,9 +605,11 @@ const WorkspacePane = memo(function WorkspacePane() {
     paneIndex,
     active,
     opening,
+    openAttempt,
     runningSessionId,
   } = useWorkbenchPane();
   const workspaceActions = useWorkbenchActions();
+  const openFromConnection = useOpenConnectionQuickPick();
   const workspaceEntryDrag = useWorkspaceEntryDrag();
   const drag = useWorkspaceDrag();
   const session = pane.activeSession;
@@ -649,11 +714,19 @@ const WorkspacePane = memo(function WorkspacePane() {
         </div>
       )}
           {opening && active && !session ? (
-        <WorkbenchLoadingState
-          className="is-opening-local"
-          title={t("workspace.openingTitle")}
-          message={t("workspace.openingMessage")}
-        />
+        openAttempt ? (
+          <OpenAttemptProgress
+            attempt={openAttempt}
+            variant="card"
+            onCancel={() => void workspaceActions.cancelOpenAttempt()}
+          />
+        ) : (
+          <WorkbenchLoadingState
+            className="is-opening-local"
+            title={t("workspace.openingTitle")}
+            message={t("workspace.openingMessage")}
+          />
+        )
       ) : session ? (
         <div
           className={`inspection-session-surface ${inspectionLevelClass(session.route)}`}
@@ -671,6 +744,7 @@ const WorkspacePane = memo(function WorkspacePane() {
           onOpenFile={() => void workspaceActions.openFile()}
           onOpenPaimonTable={() => void workspaceActions.openPaimonTable()}
           onOpenWorkspaceRoot={() => void workspaceActions.pickWorkspaceRoot()}
+          onOpenConnection={openFromConnection}
         />
           )}
         </section>

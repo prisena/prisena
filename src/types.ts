@@ -35,6 +35,130 @@ export interface SchemaField {
  */
 export type TargetKind = "parquetFile" | "paimonTable";
 
+export type RemoteGuardStrength = "versionQualified" | "etagConditioned";
+
+export type SourceAccess =
+  | { kind: "local" }
+  | {
+      kind: "remote";
+      connectionId: string;
+      connectionName: string;
+      connectionRevision: string;
+      transport: "httpsSystemTrust" | "httpCleartext";
+      guardStrength: RemoteGuardStrength;
+      revisionFingerprint: string;
+      httpWarning: boolean;
+      targetRevisionId: string;
+    };
+
+export type RemoteReadOperation =
+  | "parquetOpen"
+  | "paimonOpen"
+  | "liveRead"
+  | "query"
+  | "mountedRootCheck"
+  | "bucketDiscovery"
+  | "bucketRegionResolution";
+
+export type RemoteReadLimitingAxis =
+  | "operationDeadline"
+  | "logicalRequests"
+  | "httpAttempts"
+  | "admittedSourceBytes"
+  | "wireBodyBytes"
+  | "uniqueObjects"
+  | "listPages"
+  | "listItems"
+  | "concurrency"
+  | "rangeBytes";
+
+/** Bounded operation evidence, never a request log or raw provider payload. */
+export interface RemoteReadSummary {
+  policyVersion: number;
+  operation: RemoteReadOperation;
+  outcome: "succeeded" | "failed";
+  logicalRequests: number;
+  httpAttempts: number;
+  retries: number;
+  throttlingRetries: number;
+  admittedSourceBytes: number;
+  wireBodyBytes: number;
+  coalescingOverreadBytes: number;
+  discardedLateBodyBytes: number;
+  listPages: number;
+  listItems: number;
+  uniqueObjects: number;
+  cacheHitRequests: number;
+  cacheHitBytes: number;
+  cacheMissRequests: number;
+  cacheJoins: number;
+  cacheInsertions: number;
+  cacheEvictions: number;
+  cacheBypasses: number;
+  limitingAxis?: RemoteReadLimitingAxis;
+  byteLimited: boolean;
+  warnings: string[];
+  omittedWarningCount: number;
+}
+
+export type RemoteSessionOperation =
+  | "open"
+  | "preview"
+  | "pageDetail"
+  | "query"
+  | "separateTarget";
+
+export type RemoteAvailabilityEffect =
+  | "none"
+  | "fileReferenceUnavailable"
+  | "queryUnavailable"
+  | "sessionLiveReadsUnavailable";
+
+export type RemoteNextAction =
+  | "retrySameRevision"
+  | "openLatestRevision"
+  | "reopenFromCurrentRoot"
+  | "none";
+
+export type RemoteOperationErrorCode =
+  | "invalidScope"
+  | "credentialUnavailable"
+  | "credentialExpired"
+  | "revoked"
+  | "permissionDenied"
+  | "endpointUnavailable"
+  | "timeout"
+  | "throttled"
+  | "remoteRequestBudgetExceeded"
+  | "remoteByteBudgetExceeded"
+  | "remoteObjectBudgetExceeded"
+  | "revisionGuardUnavailable"
+  | "revisionGuardUnsupported"
+  | "objectChanged"
+  | "objectMissing"
+  | "objectVersionUnavailable"
+  | "snapshotExpired"
+  | "queryInputUnavailable"
+  | "notInValidatedClosure"
+  | "rangeUnsupported"
+  | "readOnlyViolation"
+  | "transportPolicyRejected"
+  | "protocolViolation"
+  | "canceled"
+  | "formatFailure"
+  | "admissionFailed"
+  | "queryFailed";
+
+export interface RemoteOperationErrorEnvelope {
+  code: RemoteOperationErrorCode;
+  operation: RemoteSessionOperation;
+  scope: string;
+  availabilityEffect: RemoteAvailabilityEffect;
+  nextAction: RemoteNextAction;
+  remoteReadSummary?: RemoteReadSummary;
+  safeMessage: string;
+}
+
 /** What every Inspection Target can say about itself, whatever its kind. */
 export interface InspectionTargetIdentity {
   sessionId: string;
@@ -44,6 +168,9 @@ export interface InspectionTargetIdentity {
   fileSize: number;
   modifiedAt: string;
   warnings: string[];
+  /** Older browser fixtures may omit this; normalized native payloads never do. */
+  sourceAccess?: SourceAccess;
+  remoteReadSummary?: RemoteReadSummary;
 }
 
 export interface ParquetFileOverview extends InspectionTargetIdentity {
@@ -252,11 +379,48 @@ export interface OpenAttemptProgress {
   outstandingReservations: number;
 }
 
+export interface RemoteReadProgressCounter {
+  completed: number;
+  limit?: number;
+}
+
+/** Current bounded remote ledger state; never an event or per-object history. */
+export interface RemoteReadProgress {
+  policyVersion: number;
+  operation: RemoteReadOperation;
+  logicalRequests: RemoteReadProgressCounter;
+  httpAttempts: RemoteReadProgressCounter;
+  admittedSourceBytes: RemoteReadProgressCounter;
+  wireBodyBytes: RemoteReadProgressCounter;
+  objectsObserved: RemoteReadProgressCounter;
+  listPages: RemoteReadProgressCounter;
+  listItems: RemoteReadProgressCounter;
+  retries: number;
+  cacheHitRequests: number;
+  cacheHitBytes: number;
+  elapsedMillis: number;
+  deadlineMillis: number;
+}
+
 export interface OpenAttemptSnapshot {
   openRequestId: string;
   status: "running" | "canceling" | "succeeded" | "failed" | "canceled";
   progress: OpenAttemptProgress;
+  remoteReadProgress?: RemoteReadProgress;
   failure?: string;
+}
+
+export type OpenAttemptCancelRequest =
+  | "idle"
+  | "requesting"
+  | "accepted"
+  | "rejected";
+
+/** Renderer-owned projection of one correlation-bound native Open Attempt. */
+export interface WorkspaceOpenAttempt {
+  openRequestId: string;
+  snapshot: OpenAttemptSnapshot | null;
+  cancelRequest: OpenAttemptCancelRequest;
 }
 
 export interface PaimonManifestEntryPage {
@@ -443,6 +607,8 @@ export interface ParquetPageDetail {
   layout: { sections: ParquetPageLayoutSection[] };
   decodedEntries: ParquetPageDecodedEntries;
   warnings: string[];
+  /** Present only when this exact committed snapshot used the guarded remote reader. */
+  remoteReadSummary?: RemoteReadSummary;
 }
 
 export interface InspectionPageDetailState {
@@ -503,6 +669,8 @@ export interface ParquetRowsPreview {
   byteLimited: boolean;
   rowRangeSource?: ParquetPageRowRangeSource;
   warnings: string[];
+  /** Replaced together with this Preview slot; never accumulated as history. */
+  remoteReadSummary?: RemoteReadSummary;
 }
 
 export interface ParquetUnavailablePreview {
@@ -511,6 +679,7 @@ export interface ParquetUnavailablePreview {
   code: string;
   message: string;
   warnings: string[];
+  remoteReadSummary?: RemoteReadSummary;
 }
 
 export type ParquetDataPreview =
@@ -696,7 +865,12 @@ export interface PlanEvidence {
  * the Run names its own Target Revision rather than borrowing one (ADR-0027).
  */
 export type RunTargetBinding =
-  | { targetKind: "parquetFile"; sourceName: string; sourceRevision: string }
+  | {
+      targetKind: "parquetFile";
+      sourceName: string;
+      sourceRevision: string;
+      sourceAccess?: SourceAccess;
+    }
   | {
       targetKind: "paimonTable";
       sourceName: string;
@@ -704,6 +878,7 @@ export type RunTargetBinding =
       branch: string;
       snapshotId: number;
       schemaId: number;
+      sourceAccess?: SourceAccess;
     };
 
 export interface QueryResult {
@@ -718,6 +893,7 @@ export interface QueryResult {
   totalRows: number;
   totalBatches: number;
   batches: ArrowBatchSummary[];
+  remoteReadSummary?: RemoteReadSummary;
 }
 
 /**
@@ -839,7 +1015,7 @@ export interface InspectorUiState {
 
 export type PaneId = string;
 
-export type WorkspaceRootKind = "localDirectory";
+export type WorkspaceRootKind = "localDirectory" | "objectStore";
 
 /** A discovery boundary. It never owns an Inspection Session or evidence. */
 export interface WorkspaceRoot {
@@ -849,17 +1025,20 @@ export interface WorkspaceRoot {
   displayPath: string;
 }
 
-export type WorkspaceEntryKind =
-  | "directory"
-  /** A directory that is also one Inspection Target, and still expandable. */
-  | "paimonTableCandidate"
-  | "parquetCandidate";
+export type WorkspaceStructuralKind = "directory" | "file";
+export type WorkspaceCandidateKind = "parquet" | "paimon";
+export type WorkspaceEntryRecognition =
+  | { status: "checking" }
+  | { status: "candidate"; targetKind: WorkspaceCandidateKind }
+  | { status: "notTarget" }
+  | { status: "unavailable"; code: string; retryable: boolean };
 
 /** Opaque, read-only discovery reference returned by a Workspace Root. */
 export interface WorkspaceEntry {
   entryId: string;
   parentEntryId?: string;
-  kind: WorkspaceEntryKind;
+  structuralKind: WorkspaceStructuralKind;
+  recognition: WorkspaceEntryRecognition;
   name: string;
   relativeDisplayPath: string;
 }
@@ -871,6 +1050,13 @@ export interface WorkspaceEntryPage {
   items: WorkspaceEntry[];
   nextCursor?: string;
   truncated: boolean;
+}
+
+export interface WorkspaceEntryRecognitionBatch {
+  rootId: string;
+  generation: number;
+  items: WorkspaceEntry[];
+  remaining: number;
 }
 
 export type WorkspaceActivation =
@@ -1056,6 +1242,11 @@ export interface InspectorWorkspaceActions {
     options: WorkspaceEntryActivationOptions,
   ): Promise<void>;
   removeWorkspaceRoot(rootId: string): Promise<boolean>;
+  openMountedRoot(
+    mountId: string,
+    disposition: "focusOrOpen" | "newWindow",
+  ): Promise<void>;
+  cancelOpenAttempt(): Promise<void>;
   activatePane(paneId: PaneId): void;
   activateTab(paneId: PaneId, tabId: string): void;
   closeTab(tabId: string): Promise<void>;
@@ -1087,6 +1278,7 @@ export interface WorkbenchProps {
   layout: WorkspaceSplitNode;
   activePaneId: PaneId;
   opening: boolean;
+  openAttempt: WorkspaceOpenAttempt | null;
   runningSessionId: string | null;
   error: string | null;
   errorCategory: InspectorErrorCategory | null;

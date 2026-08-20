@@ -137,6 +137,10 @@ export function OverviewPanel({
   onOpenRowGroups?(): void;
 }) {
   const { formats, t } = useI18n();
+  const remoteAccess = overview.sourceAccess?.kind === "remote"
+    ? overview.sourceAccess
+    : null;
+  const remoteSummary = overview.remoteReadSummary;
   const compression = compressionRatio(
     overview.uncompressedBytes,
     overview.compressedBytes,
@@ -301,10 +305,68 @@ export function OverviewPanel({
                 rank: "trace",
                 value: { kind: "text", value: t("overview.verified") },
               },
+              {
+                term: t("overview.sourceAccess"),
+                value: {
+                  kind: "text",
+                  value: remoteAccess?.connectionName ?? t("overview.localSource"),
+                },
+              },
+              ...(remoteAccess
+                ? [
+                    {
+                      term: t("overview.connectionRevision"),
+                      value: { kind: "code" as const, value: remoteAccess.connectionRevision },
+                    },
+                    {
+                      term: t("overview.guardStrength"),
+                      value: {
+                        kind: "text" as const,
+                        value: t(
+                          remoteAccess.guardStrength === "versionQualified"
+                            ? "overview.versionQualified"
+                            : "overview.etagConditioned",
+                        ),
+                      },
+                    },
+                    {
+                      term: t("overview.revisionFingerprint"),
+                      rank: "trace" as const,
+                      value: { kind: "code" as const, value: remoteAccess.revisionFingerprint },
+                    },
+                  ]
+                : []),
+              ...(remoteSummary
+                ? [
+                    {
+                      term: t("overview.remoteRequests"),
+                      value: {
+                        kind: "text" as const,
+                        value: `${formats.number(remoteSummary.logicalRequests)} / ${formats.number(remoteSummary.httpAttempts)}`,
+                      },
+                    },
+                    {
+                      term: t("overview.remoteBytes"),
+                      value: {
+                        kind: "text" as const,
+                        value: `${formats.bytes(remoteSummary.admittedSourceBytes)} / ${formats.bytes(remoteSummary.wireBodyBytes)}`,
+                      },
+                    },
+                  ]
+                : []),
             ],
           },
         ]}
       />
+      {remoteAccess?.httpWarning && (
+        <div className="notice-row" data-remote-http-warning="true">
+          <WarningGlyph />
+          <div>
+            <strong>{t("overview.httpWarningTitle")}</strong>
+            <span>{t("overview.httpWarningDetail")}</span>
+          </div>
+        </div>
+      )}
       {overview.warnings.length > 0 && (
         <div className="notice-row">
           <WarningGlyph />
