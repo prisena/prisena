@@ -20,6 +20,22 @@ _Avoid_: Workspace, Connection list component, persisted Window state
 A typed discovery scope from which the Workspace Explorer may enumerate or resolve Inspection Targets. It owns no Tab, Inspection Session, Query Context, Target Revision, Run, route, or evidence, and browsing a Root does not make it one logical dataset.
 _Avoid_: Inspection Session, dataset, source Revision
 
+**Workspace Entry**:
+One opaque, process-local immediate child retained by a Workspace Root's live discovery generation. Its structural kind determines whether it can disclose children, while its separate Entry Recognition determines whether it is a candidate Inspection Target; neither property is Session evidence.
+_Avoid_: file path, object key, Inspection Target, Structure Node
+
+**Directory Page**:
+One bounded append-only slice of a Workspace Root directory's immediate structural children in a live listing epoch. It may carry an opaque Discovery Cursor, but it does not wait for Entry Recognition and is neither a complete directory snapshot nor retained Session structure.
+_Avoid_: directory snapshot, target page, Structure page
+
+**Discovery Cursor**:
+A native-only continuation for one exact Workspace Root generation, directory listing epoch, parent Entry, and page policy. Successful continuation consumes it; retryable failure may re-arm it, and it never exposes a filesystem iterator or object-store continuation token.
+_Avoid_: page number, object key marker, Structure Cursor
+
+**Entry Recognition**:
+The process-local discovery hint that refines one Workspace Entry from `checking` to a format `candidate`, `notTarget`, or typed `unavailable` outcome. It never proves that Open will succeed, never becomes Session evidence, and is discarded with its Root generation or directory listing epoch.
+_Avoid_: Open Attempt, Structure Availability, Live Read Availability, file validation
+
 **Connection**:
 A named, reusable access context for one remote service. It binds that service's location and security policy to a Credential Binding, but owns no mounted discovery scope, Inspection Target, Inspection Session, Target Revision, or evidence.
 _Avoid_: Workspace Root, dataset, source, credential, Inspection Session

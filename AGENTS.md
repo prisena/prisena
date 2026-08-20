@@ -70,8 +70,8 @@ Use a single-context layout with `CONTEXT.md` at the repository root and archite
 ## Product scope
 
 The current supported product claim is a local, multi-Session inspection
-prototype. Its 516 frontend tests across 53 files with 3,007 `expect()` calls,
-304 locked Rust workspace tests plus three explicit ignored external tests
+prototype. Its 539 frontend tests across 53 files with 3,013 `expect()` calls,
+308 locked Rust workspace tests plus three explicit ignored external tests
 (two Silo lanes and one real Keychain round trip), production
 build, workspace all-target Clippy with warnings denied, and ADR-0045/ADR-0046
 focused 1280×720
@@ -330,7 +330,7 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze one versioned Open Budget, bound reservations/source readers/blocking work, expose constant-size progress, make accepted cancellation wait for drain, and seal an independently remeasured Retained Account without learning format routes |
 | Native Parquet inspection | The `prisena-parquet` module interface, reached after `prisena-core` resolves a Session and optional File Reference | Capture one immutable footer/Schema/Row Group/Column Chunk/physical-Page arena at Open, project structure without source I/O, qualify Page-row evidence, and keep Preview and bounded Page Detail as explicitly validated live reads |
 | Native Paimon table inspection | The `prisena-paimon` module interface, reached through the matching `prisena-core` Session façade operations | Select one Snapshot and its exact referenced Schema, retain the closed Manifest graph and complete native entries, merge the active ADD set, capture each unique active Parquet child at Open, mint identity-scoped File References, and keep Physical File Rows/query as live reads |
-| Native command façade | Thirty-two explicitly registered commands in `src-tauri/src/lib.rs` | Derive Window-local Workbench ownership from the invoking WebviewWindow, expose the kernel and safe Connection lifecycle, and own native pickers/credential presentation; hold no inspection, evidence, execution, or S3 transport behaviour of their own |
+| Native command façade | Thirty-three explicitly registered commands in `src-tauri/src/lib.rs` | Derive Window-local Workbench ownership from the invoking WebviewWindow, expose the kernel and safe Connection lifecycle, and own native pickers/credential presentation; hold no inspection, evidence, execution, or S3 transport behaviour of their own |
 | Native Execution Run | `execute_datafusion_run` in `crates/prisena-query/src/lib.rs` | Own planning, the exact executed physical Plan, complete drain, bounded Plan evidence, results, and Arrow summaries |
 | Presentation | `src/components/` | Render typed state without inventing evidence |
 | Physical Page inspection presentation | The physical Page's inline Page Detail section, direct Stored payload Editor child, and contextual Physical entries Tool projection under `src/components/parquet/` and `src/components/workbench/` | Admit Page Detail only from an explicit Introspect command or Retry; keep structural evidence inline; project decoded positions in Physical entries and the retained sample as `Page > Stored payload` without adding evidence ownership or I/O |

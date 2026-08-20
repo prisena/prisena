@@ -176,6 +176,25 @@ export const mockOverview: ParquetFileOverview = {
   warnings: ["Bloom filters are not present in 12/12 leaf columns"],
 };
 
+export const mockRemoteOverview: ParquetFileOverview = {
+  ...mockOverview,
+  sessionId: "session_remote_01",
+  sourceName: "remote_orders.parquet",
+  sourcePath: "s3://mock/mount.mock.warehouse/remote_orders.parquet",
+  sourceRevision: "remote · version-mock-01",
+  sourceAccess: {
+    kind: "remote",
+    connectionId: "connection.mock",
+    connectionName: "Mock S3",
+    connectionRevision: "revision.mock.1",
+    transport: "httpsSystemTrust",
+    guardStrength: "versionQualified",
+    revisionFingerprint: "mock-revision-fingerprint",
+    httpWarning: false,
+    targetRevisionId: "version-mock-01",
+  },
+};
+
 /** Browser-only discovery fixture. IDs are intentionally unrelated to paths. */
 // ---------------------------------------------------------------------------
 // Paimon Table Format Target
@@ -440,27 +459,41 @@ const mockPaimonRelativePath = mockPaimonOverview.sourcePath.slice(
 export const mockWorkspaceRootEntries: WorkspaceEntry[] = [
   {
     entryId: "mock-entry-candidate-a19f",
-    kind: "parquetCandidate",
+    structuralKind: "file",
+    recognition: { status: "candidate", targetKind: "parquet" },
     name: mockOverview.sourceName,
     relativeDisplayPath: mockOverview.sourceName,
   },
   {
     entryId: "mock-entry-paimon-4d71",
-    kind: "paimonTableCandidate",
+    structuralKind: "directory",
+    recognition: { status: "candidate", targetKind: "paimon" },
     name: mockPaimonOverview.sourceName,
     relativeDisplayPath: mockPaimonRelativePath,
   },
   {
     entryId: "mock-entry-directory-18b2",
-    kind: "directory",
+    structuralKind: "directory",
+    recognition: { status: "notTarget" },
     name: "reference",
     relativeDisplayPath: "reference",
   },
   {
     entryId: "mock-entry-directory-83ea",
-    kind: "directory",
+    structuralKind: "directory",
+    recognition: { status: "notTarget" },
     name: "archive",
     relativeDisplayPath: "archive",
+  },
+];
+
+export const mockRemoteWorkspaceEntries: WorkspaceEntry[] = [
+  {
+    entryId: "mock-remote-entry-parquet-01",
+    structuralKind: "file",
+    recognition: { status: "candidate", targetKind: "parquet" },
+    name: mockRemoteOverview.sourceName,
+    relativeDisplayPath: mockRemoteOverview.sourceName,
   },
 ];
 
@@ -471,35 +504,40 @@ export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
     {
       entryId: "mock-entry-paimon-bucket-0",
       parentEntryId: "mock-entry-paimon-4d71",
-      kind: "directory",
+      structuralKind: "directory",
+      recognition: { status: "notTarget" },
       name: "bucket-0",
       relativeDisplayPath: `${mockPaimonRelativePath}/bucket-0`,
     },
     {
       entryId: "mock-entry-paimon-index",
       parentEntryId: "mock-entry-paimon-4d71",
-      kind: "directory",
+      structuralKind: "directory",
+      recognition: { status: "notTarget" },
       name: "index",
       relativeDisplayPath: `${mockPaimonRelativePath}/index`,
     },
     {
       entryId: "mock-entry-paimon-manifest",
       parentEntryId: "mock-entry-paimon-4d71",
-      kind: "directory",
+      structuralKind: "directory",
+      recognition: { status: "notTarget" },
       name: "manifest",
       relativeDisplayPath: `${mockPaimonRelativePath}/manifest`,
     },
     {
       entryId: "mock-entry-paimon-schema",
       parentEntryId: "mock-entry-paimon-4d71",
-      kind: "directory",
+      structuralKind: "directory",
+      recognition: { status: "notTarget" },
       name: "schema",
       relativeDisplayPath: `${mockPaimonRelativePath}/schema`,
     },
     {
       entryId: "mock-entry-paimon-snapshot",
       parentEntryId: "mock-entry-paimon-4d71",
-      kind: "directory",
+      structuralKind: "directory",
+      recognition: { status: "notTarget" },
       name: "snapshot",
       relativeDisplayPath: `${mockPaimonRelativePath}/snapshot`,
     },
@@ -511,7 +549,8 @@ export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
     .map((entry) => ({
       entryId: `mock-entry-paimon-data-${entry.ordinal}`,
       parentEntryId: "mock-entry-paimon-bucket-0",
-      kind: "parquetCandidate" as const,
+      structuralKind: "file" as const,
+      recognition: { status: "candidate" as const, targetKind: "parquet" as const },
       name: entry.fileName,
       relativeDisplayPath: `${mockPaimonRelativePath}/bucket-0/${entry.fileName}`,
     })),
@@ -520,7 +559,8 @@ export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
     {
       entryId: "mock-entry-candidate-b460",
       parentEntryId: "mock-entry-directory-18b2",
-      kind: "parquetCandidate",
+      structuralKind: "file",
+      recognition: { status: "candidate", targetKind: "parquet" },
       name: "taxi_zone_lookup.parquet",
       relativeDisplayPath: "reference/taxi_zone_lookup.parquet",
     },
@@ -529,7 +569,8 @@ export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
     {
       entryId: "mock-entry-directory-c048",
       parentEntryId: "mock-entry-directory-83ea",
-      kind: "directory",
+      structuralKind: "directory",
+      recognition: { status: "notTarget" },
       name: "2025",
       relativeDisplayPath: "archive/2025",
     },
@@ -538,7 +579,8 @@ export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
     {
       entryId: "mock-entry-candidate-fb31",
       parentEntryId: "mock-entry-directory-c048",
-      kind: "parquetCandidate",
+      structuralKind: "file",
+      recognition: { status: "candidate", targetKind: "parquet" },
       name: "green_tripdata_2025-12.parquet",
       relativeDisplayPath: "archive/2025/green_tripdata_2025-12.parquet",
     },
@@ -548,6 +590,7 @@ export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
 export const mockWorkspaceOverviewByEntry: Record<string, FileOverview> = {
   "mock-entry-candidate-a19f": mockOverview,
   "mock-entry-paimon-4d71": mockPaimonOverview,
+  "mock-remote-entry-parquet-01": mockRemoteOverview,
   // Opened from the Explorer, a data file is a standalone Parquet target with
   // no asserted relationship to the table it happens to sit inside.
   ...Object.fromEntries(

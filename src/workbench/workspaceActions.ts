@@ -12,6 +12,7 @@ import type {
   QueryResult,
   RowGroup,
   WorkspaceEntryPage,
+  WorkspaceEntryRecognitionBatch,
   WorkspaceRoot,
   WorkspaceSplitDirection,
 } from "../types";
@@ -106,6 +107,10 @@ export type InspectorWorkspaceAction =
       parentEntryId?: string;
       requestId: string;
       error: string;
+    }
+  | {
+      type: "workspace-entry/recognition-succeeded";
+      batch: WorkspaceEntryRecognitionBatch;
     }
   | {
       type: "workspace-entry/focus-existing";

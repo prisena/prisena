@@ -832,7 +832,7 @@ export function PaimonDataFilePanel({
         groups={dataFileEvidenceGroups(entry, t, formats)}
       />
 
-      <section>
+      <section className="paimon-data-file__structure">
         <SectionTitle
           title={t("paimon.dataFileStructure")}
           subtitle={t("paimon.dataFileStructureSubtitle")}
@@ -848,9 +848,8 @@ export function PaimonDataFilePanel({
  *
  * Only two relationships here are real shares: deleted rows against the file's
  * rows, and the embedded index against the file's bytes. A bucket ordinal, an
- * LSM level, and a key-bound width are numbers that belong to nothing, so they
- * stay unmarked. The two rows that *are* the wholes carry `of` themselves, which
- * is how the ledger knows to draw them as the scale rather than as readings.
+ * LSM level, a key-bound width, and the two standalone whole values belong to no
+ * visual comparison in their own rows, so they stay unmarked.
  */
 function dataFileEvidenceGroups(
   entry: PaimonManifestEntry,
@@ -875,11 +874,11 @@ function dataFileEvidenceGroups(
         { term: t("paimon.entryFormat"), value: { kind: "chips", values: [entry.fileFormat] } },
         {
           term: t("paimon.entrySize"),
-          value: { kind: "bytes", value: entry.fileSize, of: entry.fileSize },
+          value: { kind: "bytes", value: entry.fileSize },
         },
         {
           term: t("paimon.entryRows"),
-          value: { kind: "count", value: entry.rowCount, of: entry.rowCount },
+          value: { kind: "count", value: entry.rowCount },
         },
         {
           term: t("paimon.entryDeletes"),
@@ -969,7 +968,7 @@ function DrillInState({
   const { t } = useI18n();
   if (entry.drillIn.status === "available") {
     return (
-      <div className="drill-in-state">
+      <div className="drill-in-state is-available">
         <Tag tone="positive">{t("paimon.drillInAvailable")}</Tag>
         <p>{t("paimon.drillInAvailableDetail")}</p>
         <button
@@ -984,7 +983,7 @@ function DrillInState({
     );
   }
   return (
-    <div className="drill-in-state">
+    <div className="drill-in-state is-unavailable">
       <Tag tone="warning">
         {entry.drillIn.status === "rejected"
           ? t("paimon.drillInRejected")

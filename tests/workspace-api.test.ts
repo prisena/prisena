@@ -14,7 +14,8 @@ describe("Workspace discovery browser adapter", () => {
             generation: 1,
             items: [{
               entryId: "entry.table-root",
-              kind: "paimonTableCandidate",
+              structuralKind: "directory",
+              recognition: { status: "candidate", targetKind: "paimon" },
               name: "orders",
               relativeDisplayPath: "",
             }],
@@ -27,7 +28,8 @@ describe("Workspace discovery browser adapter", () => {
     try {
       const page = await inspectorApi.listWorkspaceEntries("root.table");
       expect(page.items[0]).toMatchObject({
-        kind: "paimonTableCandidate",
+        structuralKind: "directory",
+        recognition: { status: "candidate", targetKind: "paimon" },
         relativeDisplayPath: "",
       });
     } finally {
@@ -36,7 +38,7 @@ describe("Workspace discovery browser adapter", () => {
     }
   });
 
-  test("normalizes a native remote parent refinement without changing opaque identities", async () => {
+  test("keeps a native child page bound to its opaque parent identity", async () => {
     const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
     Object.defineProperty(globalThis, "window", {
       configurable: true,
@@ -45,7 +47,6 @@ describe("Workspace discovery browser adapter", () => {
           invoke: async () => ({
             rootId: "root.remote",
             parentEntryId: "entry.table",
-            parentKind: "paimonTableCandidate",
             generation: 4,
             items: [],
             truncated: false,
@@ -60,7 +61,6 @@ describe("Workspace discovery browser adapter", () => {
       ).resolves.toMatchObject({
         rootId: "root.remote",
         parentEntryId: "entry.table",
-        parentKind: "paimonTableCandidate",
         generation: 4,
       });
     } finally {
@@ -361,7 +361,7 @@ describe("Workspace discovery browser adapter", () => {
     });
   });
 
-  test("projects a Mounted Root as one object-store path", async () => {
+  test("projects a Mounted Root and opens its recognized remote Parquet entry", async () => {
     const opened = await inspectorApi.openMountedRoot(
       "mount.mock.warehouse",
       "focusOrOpen",
@@ -377,7 +377,27 @@ describe("Workspace discovery browser adapter", () => {
       displayPath: "s3://mock/mount.mock.warehouse",
     });
     const page = await inspectorApi.listWorkspaceEntries(opened.root.rootId);
-    expect(page.items).toEqual([]);
+    expect(page.items).toEqual([expect.objectContaining({
+      structuralKind: "file",
+      recognition: { status: "checking" },
+      name: "remote_orders.parquet",
+    })]);
+    const recognition = await inspectorApi.recognizeWorkspaceEntries(
+      opened.root.rootId,
+      page.generation,
+    );
+    const candidate = recognition.items.find(
+      (entry) => entry.recognition.status === "candidate"
+        && entry.recognition.targetKind === "parquet",
+    );
+    expect(candidate?.name).toBe("remote_orders.parquet");
+    if (!candidate) throw new Error("Mock remote Parquet candidate is required");
+    const activation = await inspectorApi.activateWorkspaceEntry(
+      opened.root.rootId,
+      candidate.entryId,
+      "focusOrOpen",
+    );
+    expect(activation.kind).toBe("opened");
     await expect(inspectorApi.checkMountedRoot({
       mountId: "mount.mock.warehouse",
       connectionRevision: "revision.mock.1",
@@ -455,9 +475,21 @@ describe("Workspace discovery browser adapter", () => {
     const firstRootPage = await inspectorApi.listWorkspaceEntries(
       picked.root.rootId,
     );
-    const directory = firstRootPage.items.find((entry) => entry.kind === "directory");
-    const primary = firstRootPage.items.find(
-      (entry) => entry.kind === "parquetCandidate",
+    expect(firstRootPage.items.every(
+      (entry) => entry.recognition.status === "checking",
+    )).toBe(true);
+    expect(firstRootPage.nextCursor).toBeTruthy();
+    const rootRecognition = await inspectorApi.recognizeWorkspaceEntries(
+      picked.root.rootId,
+      firstRootPage.generation,
+    );
+    const directory = rootRecognition.items.find(
+      (entry) => entry.structuralKind === "directory"
+        && entry.recognition.status !== "candidate",
+    );
+    const primary = rootRecognition.items.find(
+      (entry) => entry.recognition.status === "candidate"
+        && entry.recognition.targetKind === "parquet",
     );
     expect(directory?.entryId).not.toBe(directory?.relativeDisplayPath);
     expect(primary?.name).toBe(mockOverview.sourceName);
@@ -471,6 +503,13 @@ describe("Workspace discovery browser adapter", () => {
     expect(childPage.items.every(
       (entry) => entry.parentEntryId === directory.entryId,
     )).toBe(true);
+    expect(childPage.items.every(
+      (entry) => entry.recognition.status === "checking",
+    )).toBe(true);
+    const childRecognition = await inspectorApi.recognizeWorkspaceEntries(
+      picked.root.rootId,
+      childPage.generation,
+    );
 
     const refreshedRootPage = await inspectorApi.listWorkspaceEntries(
       picked.root.rootId,
@@ -489,8 +528,10 @@ describe("Workspace discovery browser adapter", () => {
     expect(existingPrimary.sessionIds).toContain(mockOverview.sessionId);
     expect(existingPrimary.sourceRevision).toBe(mockOverview.sourceRevision);
 
-    const childCandidate = childPage.items.find(
-      (entry) => entry.kind === "parquetCandidate",
+    const childCandidate = childRecognition.items.find(
+      (entry) => entry.parentEntryId === directory.entryId
+        && entry.recognition.status === "candidate"
+        && entry.recognition.targetKind === "parquet",
     );
     if (!childCandidate) throw new Error("Mock child candidate is required");
     const firstOpen = await inspectorApi.activateWorkspaceEntry(

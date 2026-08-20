@@ -554,10 +554,10 @@ function projectWorkspaceEntryCollection(
     items: collection.items.map((entry) => {
       const entryAncestry = new Set(ancestry);
       entryAncestry.add(entry.entryId);
-      // A table candidate is a directory too, so it has a child collection to
-      // project. Only a file has none.
+      // Structural containment is independent of target recognition. A
+      // checking directory remains expandable; a file never owns children.
       let children: WorkspaceEntryCollectionBinding | null = null;
-      if (entry.kind !== "parquetCandidate") {
+      if (entry.structuralKind === "directory") {
         children = ancestry.has(entry.entryId)
           ? {
               status: "error",

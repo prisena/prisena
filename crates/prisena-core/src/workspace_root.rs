@@ -1,9 +1,9 @@
 //! Process-local discovery for bounded local Workspace Roots.
 //!
 //! A Workspace Root is deliberately not an inspection session and is not a
-//! directory dataset. It exposes opaque references to lazily discovered local
-//! directories and Parquet candidates; activating a candidate is the only
-//! operation that can create an inspection session.
+//! directory dataset. It exposes opaque references to lazily discovered
+//! structural entries, recognizes targets independently in bounded batches,
+//! and permits only a recognized candidate to create an inspection session.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -47,6 +47,9 @@ struct WorkspaceRoot {
     generation: u64,
     entries: BTreeMap<String, WorkspaceEntryRecord>,
     listings: BTreeMap<Option<String>, DirectoryListing>,
+    listing_sequence: u64,
+    listing_epochs: BTreeMap<Option<String>, u64>,
+    active_listings: BTreeSet<Option<String>>,
     cursors: BTreeMap<String, CursorRecord>,
 }
 
@@ -66,6 +69,7 @@ struct WorkspaceEntryRecord {
     summary: WorkspaceEntry,
     source: WorkspaceEntrySource,
     generation: u64,
+    published: bool,
 }
 
 #[derive(Clone)]
@@ -84,14 +88,36 @@ struct DirectoryListing {
 enum CursorRecord {
     Cached {
         generation: u64,
+        listing_epoch: u64,
         parent_entry_id: Option<String>,
         offset: usize,
     },
     Remote {
         generation: u64,
+        listing_epoch: u64,
         parent_entry_id: Option<String>,
         continuation: RemoteDirectoryContinuation,
     },
+    Local {
+        generation: u64,
+        listing_epoch: u64,
+        parent_entry_id: Option<String>,
+        continuation: Box<LocalDirectoryContinuation>,
+    },
+    InFlight {
+        generation: u64,
+        listing_epoch: u64,
+        parent_entry_id: Option<String>,
+    },
+}
+
+struct LocalDirectoryContinuation {
+    root_path: PathBuf,
+    directory_path: PathBuf,
+    entries: fs::ReadDir,
+    pending: Option<fs::DirEntry>,
+    inspected: usize,
+    retained: usize,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -213,8 +239,6 @@ pub struct WorkspaceEntryPage {
     root_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     parent_entry_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    parent_kind: Option<WorkspaceEntryKind>,
     generation: u64,
     items: Vec<WorkspaceEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -228,9 +252,50 @@ struct WorkspaceEntry {
     entry_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     parent_entry_id: Option<String>,
+    structural_kind: WorkspaceStructuralKind,
+    recognition: WorkspaceEntryRecognition,
+    #[serde(skip)]
     kind: WorkspaceEntryKind,
     name: String,
     relative_display_path: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum WorkspaceStructuralKind {
+    Directory,
+    File,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum WorkspaceCandidateKind {
+    Parquet,
+    Paimon,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+enum WorkspaceEntryRecognition {
+    Checking,
+    Candidate {
+        #[serde(rename = "targetKind")]
+        target_kind: WorkspaceCandidateKind,
+    },
+    NotTarget,
+    Unavailable {
+        code: String,
+        retryable: bool,
+    },
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceEntryRecognitionBatch {
+    root_id: String,
+    generation: u64,
+    items: Vec<WorkspaceEntry>,
+    remaining: usize,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -317,6 +382,7 @@ struct ScannedDirectory {
 struct ScannedEntry {
     name: String,
     path: PathBuf,
+    structural_kind: WorkspaceStructuralKind,
     kind: WorkspaceEntryKind,
     relative_display_path: String,
 }
@@ -408,6 +474,9 @@ pub(super) async fn register_local_workspace_root(
             generation: 0,
             entries: BTreeMap::new(),
             listings: BTreeMap::new(),
+            listing_sequence: 0,
+            listing_epochs: BTreeMap::new(),
+            active_listings: BTreeSet::new(),
             cursors: BTreeMap::new(),
         },
     );
@@ -451,6 +520,9 @@ pub(super) async fn register_mounted_workspace_root(
             generation: 0,
             entries: BTreeMap::new(),
             listings: BTreeMap::new(),
+            listing_sequence: 0,
+            listing_epochs: BTreeMap::new(),
+            active_listings: BTreeSet::new(),
             cursors: BTreeMap::new(),
         },
     );
@@ -470,64 +542,230 @@ pub(super) async fn list_workspace_entries_inner(
         let mut registry = state.workspace_roots.write().await;
         let cursor_record = registry
             .roots
-            .get_mut(root_id)
+            .get(root_id)
             .ok_or_else(|| workspace_root_not_open(root_id))?
             .cursors
-            .remove(cursor_id)
+            .get(cursor_id)
             .ok_or_else(|| {
                 format!(
                     "Workspace cursor `{cursor_id}` is unknown or stale. Restart the directory listing."
                 )
             })?;
+        let (cursor_generation, cursor_listing_epoch, cursor_parent) = match cursor_record {
+            CursorRecord::Cached {
+                generation,
+                listing_epoch,
+                parent_entry_id,
+                ..
+            }
+            | CursorRecord::Remote {
+                generation,
+                listing_epoch,
+                parent_entry_id,
+                ..
+            }
+            | CursorRecord::Local {
+                generation,
+                listing_epoch,
+                parent_entry_id,
+                ..
+            } => (*generation, *listing_epoch, parent_entry_id.clone()),
+            CursorRecord::InFlight { .. } => {
+                return Err(format!(
+                    "Workspace cursor `{cursor_id}` is already in use. Wait for the current Load more request."
+                ));
+            }
+        };
+        validate_cursor_binding(
+            &registry,
+            root_id,
+            cursor_generation,
+            cursor_listing_epoch,
+            cursor_parent.as_deref(),
+            parent_entry_id,
+        )?;
+        let cursor_record = {
+            let root = registry
+                .roots
+                .get_mut(root_id)
+                .expect("cursor binding validation checked the root");
+            if root.active_listings.contains(&cursor_parent) {
+                return Err(
+                    "This Workspace directory is already being listed. Wait for it to finish."
+                        .to_owned(),
+                );
+            }
+            root.active_listings.insert(cursor_parent.clone());
+            let record = root
+                .cursors
+                .get_mut(cursor_id)
+                .expect("cursor binding validation checked the cursor");
+            std::mem::replace(
+                record,
+                CursorRecord::InFlight {
+                    generation: cursor_generation,
+                    listing_epoch: cursor_listing_epoch,
+                    parent_entry_id: cursor_parent,
+                },
+            )
+        };
         return match cursor_record {
             CursorRecord::Cached {
                 generation,
+                listing_epoch,
                 parent_entry_id: cursor_parent,
                 offset,
             } => {
-                validate_cursor_binding(
-                    &registry,
-                    root_id,
-                    generation,
-                    cursor_parent.as_deref(),
-                    parent_entry_id,
-                )?;
-                page_cached_listing(
+                let outcome = page_cached_listing(
                     &mut registry,
                     root_id,
-                    cursor_parent,
+                    cursor_parent.clone(),
                     offset,
                     effective_limit,
-                )
+                );
+                let root = registry
+                    .roots
+                    .get_mut(root_id)
+                    .expect("cursor binding validation checked the root");
+                finish_directory_listing(root, &cursor_parent, listing_epoch);
+                if outcome.is_ok() {
+                    root.cursors.remove(cursor_id);
+                } else {
+                    root.cursors.insert(
+                        cursor_id.to_owned(),
+                        CursorRecord::Cached {
+                            generation,
+                            listing_epoch,
+                            parent_entry_id: cursor_parent,
+                            offset,
+                        },
+                    );
+                }
+                outcome
             }
             CursorRecord::Remote {
                 generation,
+                listing_epoch,
                 parent_entry_id: cursor_parent,
                 continuation,
             } => {
-                validate_cursor_binding(
+                let retry_continuation = continuation.clone();
+                drop(registry);
+                let page = match continuation.next_page().await {
+                    Ok(page) => page,
+                    Err(error) => {
+                        if error.retryable() {
+                            let mut registry = state.workspace_roots.write().await;
+                            if validate_listing_epoch(
+                                &registry,
+                                root_id,
+                                generation,
+                                &cursor_parent,
+                                listing_epoch,
+                            )
+                            .is_ok()
+                                && validate_cursor_binding(
+                                    &registry,
+                                    root_id,
+                                    generation,
+                                    listing_epoch,
+                                    cursor_parent.as_deref(),
+                                    parent_entry_id,
+                                )
+                                .is_ok()
+                            {
+                                registry
+                                    .roots
+                                    .get_mut(root_id)
+                                    .expect("generation validation checked the root")
+                                    .cursors
+                                    .insert(
+                                        cursor_id.to_owned(),
+                                        CursorRecord::Remote {
+                                            generation,
+                                            listing_epoch,
+                                            parent_entry_id: cursor_parent.clone(),
+                                            continuation: retry_continuation,
+                                        },
+                                    );
+                                let root = registry
+                                    .roots
+                                    .get_mut(root_id)
+                                    .expect("listing epoch validation checked the root");
+                                finish_directory_listing(root, &cursor_parent, listing_epoch);
+                            }
+                        } else {
+                            let mut registry = state.workspace_roots.write().await;
+                            if let Some(root) = registry.roots.get_mut(root_id) {
+                                root.cursors.remove(cursor_id);
+                                finish_directory_listing(root, &cursor_parent, listing_epoch);
+                            }
+                        }
+                        return Err(remote_listing_error(error));
+                    }
+                };
+                let mut registry = state.workspace_roots.write().await;
+                validate_listing_epoch(
                     &registry,
                     root_id,
                     generation,
-                    cursor_parent.as_deref(),
-                    parent_entry_id,
+                    &cursor_parent,
+                    listing_epoch,
                 )?;
-                drop(registry);
-                let page = continuation
-                    .next_page()
-                    .await
-                    .map_err(remote_listing_error)?;
-                let mut registry = state.workspace_roots.write().await;
-                ensure_generation(&registry, root_id, generation)?;
-                store_remote_page(
+                let outcome = store_remote_page(
                     &mut registry,
                     root_id,
-                    cursor_parent,
+                    cursor_parent.clone(),
                     generation,
+                    listing_epoch,
                     page,
-                    false,
-                    false,
-                )
+                );
+                if let Some(root) = registry.roots.get_mut(root_id) {
+                    root.cursors.remove(cursor_id);
+                    finish_directory_listing(root, &cursor_parent, listing_epoch);
+                }
+                outcome
+            }
+            CursorRecord::Local {
+                generation,
+                listing_epoch,
+                parent_entry_id: cursor_parent,
+                continuation,
+            } => {
+                drop(registry);
+                let scanned = tokio::task::spawn_blocking(move || {
+                    scan_local_directory_page(*continuation, effective_limit)
+                })
+                .await
+                .map_err(|error| format!("Workspace directory worker failed: {error}"))?;
+                let mut registry = state.workspace_roots.write().await;
+                validate_listing_epoch(
+                    &registry,
+                    root_id,
+                    generation,
+                    &cursor_parent,
+                    listing_epoch,
+                )?;
+                let outcome = match scanned {
+                    Ok((page, next)) => store_local_page(
+                        &mut registry,
+                        root_id,
+                        cursor_parent.clone(),
+                        generation,
+                        listing_epoch,
+                        page,
+                        next,
+                    ),
+                    Err(error) => Err(error),
+                };
+                if let Some(root) = registry.roots.get_mut(root_id) {
+                    root.cursors.remove(cursor_id);
+                    finish_directory_listing(root, &cursor_parent, listing_epoch);
+                }
+                outcome
+            }
+            CursorRecord::InFlight { .. } => {
+                unreachable!("an in-flight Cursor was rejected before replacement")
             }
         };
     }
@@ -541,13 +779,14 @@ pub(super) async fn list_workspace_entries_inner(
             root_path: PathBuf,
             directory_path: PathBuf,
             generation: u64,
+            listing_epoch: u64,
             parent_id: Option<String>,
-            needs_scan: bool,
         },
         Remote {
             scope: S3ObjectScope,
             relative_prefix: String,
             generation: u64,
+            listing_epoch: u64,
             parent_id: Option<String>,
             root_candidate_name: Option<String>,
         },
@@ -575,25 +814,47 @@ pub(super) async fn list_workspace_entries_inner(
             // A table candidate is still a directory on disk, and its files are
             // exactly what a reader expands it to see. Only a file has nothing
             // beneath it.
-            if entry.summary.kind == WorkspaceEntryKind::ParquetCandidate {
+            if entry.summary.structural_kind == WorkspaceStructuralKind::File {
                 return Err(format!(
                     "Workspace entry `{parent_id}` is a file and cannot be listed"
                 ));
             }
             let parent_key = Some(parent_id.to_string());
-            match (source, entry.source.clone()) {
+            let entry_source = entry.source.clone();
+            if root.active_listings.contains(&parent_key) {
+                return Err(
+                    "This Workspace directory is already being listed. Wait for it to finish."
+                        .to_owned(),
+                );
+            }
+            match (source, entry_source) {
                 (
                     WorkspaceRootSource::Local { path: root_path },
                     WorkspaceEntrySource::Local {
                         path: directory_path,
                     },
-                ) => ListingPlan::Local {
-                    root_path,
-                    directory_path,
-                    generation: root.generation,
-                    parent_id: parent_key.clone(),
-                    needs_scan: !root.listings.contains_key(&parent_key),
-                },
+                ) => {
+                    if root
+                        .listings
+                        .get(&parent_key)
+                        .is_some_and(|listing| listing.complete)
+                    {
+                        ListingPlan::Cached {
+                            generation: root.generation,
+                            parent_id: parent_key,
+                        }
+                    } else {
+                        discard_directory_listing(root, &parent_key);
+                        let listing_epoch = begin_directory_listing(root, parent_key.clone())?;
+                        ListingPlan::Local {
+                            root_path,
+                            directory_path,
+                            generation: root.generation,
+                            listing_epoch,
+                            parent_id: parent_key,
+                        }
+                    }
+                }
                 (
                     WorkspaceRootSource::Remote { scope, .. },
                     WorkspaceEntrySource::Remote { relative_path },
@@ -609,10 +870,12 @@ pub(super) async fn list_workspace_entries_inner(
                         }
                     } else {
                         discard_directory_listing(root, &parent_key);
+                        let listing_epoch = begin_directory_listing(root, parent_key.clone())?;
                         ListingPlan::Remote {
                             scope,
                             relative_prefix: relative_path,
                             generation: root.generation,
+                            listing_epoch,
                             parent_id: parent_key,
                             root_candidate_name: None,
                         }
@@ -626,25 +889,35 @@ pub(super) async fn list_workspace_entries_inner(
                 }
             }
         } else {
+            if root.active_listings.contains(&None) {
+                return Err(
+                    "This Workspace directory is already being listed. Wait for it to finish."
+                        .to_owned(),
+                );
+            }
             root.generation = root.generation.checked_add(1).ok_or_else(|| {
                 "The Workspace Root generation counter is exhausted; remove and add the root again."
                     .to_string()
             })?;
             root.entries.clear();
             root.listings.clear();
+            root.listing_epochs.clear();
+            root.active_listings.clear();
             root.cursors.clear();
+            let listing_epoch = begin_directory_listing(root, None)?;
             match source {
                 WorkspaceRootSource::Local { path } => ListingPlan::Local {
                     root_path: path.clone(),
                     directory_path: path,
                     generation: root.generation,
+                    listing_epoch,
                     parent_id: None,
-                    needs_scan: true,
                 },
                 WorkspaceRootSource::Remote { scope, .. } => ListingPlan::Remote {
                     scope,
                     relative_prefix: String::new(),
                     generation: root.generation,
+                    listing_epoch,
                     parent_id: None,
                     root_candidate_name: Some(root.summary.display_name.clone()),
                 },
@@ -665,58 +938,54 @@ pub(super) async fn list_workspace_entries_inner(
             root_path,
             directory_path,
             generation,
+            listing_epoch,
             parent_id,
-            needs_scan,
         } => {
-            if needs_scan {
-                let scanned = tokio::task::spawn_blocking(move || {
-                    scan_directory(&root_path, &directory_path)
-                })
-                .await
-                .map_err(|error| format!("Workspace directory worker failed: {error}"))??;
-
-                let mut registry = state.workspace_roots.write().await;
-                ensure_generation(&registry, root_id, generation)?;
-                if !registry
-                    .roots
-                    .get(root_id)
-                    .expect("generation validation checked the root")
-                    .listings
-                    .contains_key(&parent_id)
-                {
-                    store_listing(
-                        &mut registry,
-                        root_id,
-                        parent_id.clone(),
-                        generation,
-                        scanned,
-                    )?;
-                }
-            }
-
+            let scanned = tokio::task::spawn_blocking(move || {
+                open_local_directory_page(root_path, directory_path, effective_limit)
+            })
+            .await
+            .map_err(|error| format!("Workspace directory worker failed: {error}"))?;
             let mut registry = state.workspace_roots.write().await;
-            ensure_generation(&registry, root_id, generation)?;
-            page_cached_listing(&mut registry, root_id, parent_id, 0, effective_limit)
+            validate_listing_epoch(&registry, root_id, generation, &parent_id, listing_epoch)?;
+            let outcome = match scanned {
+                Ok((page, next)) => store_local_page(
+                    &mut registry,
+                    root_id,
+                    parent_id.clone(),
+                    generation,
+                    listing_epoch,
+                    page,
+                    next,
+                ),
+                Err(error) => Err(error),
+            };
+            if let Some(root) = registry.roots.get_mut(root_id) {
+                finish_directory_listing(root, &parent_id, listing_epoch);
+            }
+            outcome
         }
         ListingPlan::Remote {
             scope,
             relative_prefix,
             generation,
+            listing_epoch,
             parent_id,
             root_candidate_name,
         } => {
-            let parent_is_paimon = if parent_id.is_some() {
-                scope
-                    .is_paimon_table(&relative_prefix)
-                    .await
-                    .unwrap_or(false)
-            } else {
-                false
-            };
-            let mut page = scope
+            let mut page = match scope
                 .list_directory(&relative_prefix, effective_limit)
                 .await
-                .map_err(remote_listing_error)?;
+            {
+                Ok(page) => page,
+                Err(error) => {
+                    let mut registry = state.workspace_roots.write().await;
+                    if let Some(root) = registry.roots.get_mut(root_id) {
+                        finish_directory_listing(root, &parent_id, listing_epoch);
+                    }
+                    return Err(remote_listing_error(error));
+                }
+            };
             let root_lists_paimon_shape = parent_id.is_none()
                 && ["manifest", "schema", "snapshot"].into_iter().all(|name| {
                     page.entries.iter().any(|entry| {
@@ -734,18 +1003,312 @@ pub(super) async fn list_workspace_entries_inner(
                 );
             }
             let mut registry = state.workspace_roots.write().await;
-            ensure_generation(&registry, root_id, generation)?;
-            store_remote_page(
+            validate_listing_epoch(&registry, root_id, generation, &parent_id, listing_epoch)?;
+            let outcome = store_remote_page(
                 &mut registry,
                 root_id,
-                parent_id,
+                parent_id.clone(),
                 generation,
+                listing_epoch,
                 page,
-                true,
-                parent_is_paimon,
-            )
+            );
+            if let Some(root) = registry.roots.get_mut(root_id) {
+                finish_directory_listing(root, &parent_id, listing_epoch);
+            }
+            outcome
         }
     }
+}
+
+const DEFAULT_RECOGNITION_BATCH_LIMIT: usize = 16;
+const MAX_RECOGNITION_BATCH_LIMIT: usize = 64;
+const MAX_RECOGNITION_CONCURRENCY: usize = 4;
+
+#[derive(Clone)]
+struct RecognitionPlan {
+    ordinal: usize,
+    entry_id: String,
+    structural_kind: WorkspaceStructuralKind,
+    source: RecognitionSource,
+}
+
+#[derive(Clone)]
+enum RecognitionSource {
+    Local {
+        path: PathBuf,
+    },
+    Remote {
+        scope: S3ObjectScope,
+        relative_path: String,
+    },
+}
+
+pub(super) async fn recognize_workspace_entries_inner(
+    state: &Workbench,
+    root_id: &str,
+    generation: u64,
+    requested_limit: usize,
+) -> CommandResult<WorkspaceEntryRecognitionBatch> {
+    let limit = if requested_limit == 0 {
+        DEFAULT_RECOGNITION_BATCH_LIMIT
+    } else {
+        requested_limit.min(MAX_RECOGNITION_BATCH_LIMIT)
+    };
+    let plans = {
+        let registry = state.workspace_roots.read().await;
+        let root = registry
+            .roots
+            .get(root_id)
+            .ok_or_else(|| workspace_root_not_open(root_id))?;
+        if root.generation != generation {
+            return Err(
+                "The Workspace recognition request belongs to an older root generation. Refresh the Root."
+                    .to_owned(),
+            );
+        }
+        let root_source = root.source.clone();
+        ordered_published_entry_ids(root, generation)
+            .into_iter()
+            .filter_map(|entry_id| root.entries.get(&entry_id))
+            .filter(|entry| entry.summary.recognition == WorkspaceEntryRecognition::Checking)
+            .take(limit)
+            .filter_map(|entry| {
+                let source = match (&root_source, &entry.source) {
+                    (WorkspaceRootSource::Local { .. }, WorkspaceEntrySource::Local { path }) => {
+                        RecognitionSource::Local { path: path.clone() }
+                    }
+                    (
+                        WorkspaceRootSource::Remote { scope, .. },
+                        WorkspaceEntrySource::Remote { relative_path },
+                    ) => RecognitionSource::Remote {
+                        scope: scope.clone(),
+                        relative_path: relative_path.clone(),
+                    },
+                    _ => return None,
+                };
+                Some(RecognitionPlan {
+                    ordinal: 0,
+                    entry_id: entry.summary.entry_id.clone(),
+                    structural_kind: entry.summary.structural_kind,
+                    source,
+                })
+            })
+            .enumerate()
+            .map(|(ordinal, mut plan)| {
+                plan.ordinal = ordinal;
+                plan
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let mut pending = plans.into_iter();
+    let mut running = tokio::task::JoinSet::new();
+    for _ in 0..MAX_RECOGNITION_CONCURRENCY {
+        let Some(plan) = pending.next() else { break };
+        running.spawn(recognize_workspace_entry(plan));
+    }
+    let mut outcomes = Vec::new();
+    while let Some(joined) = running.join_next().await {
+        let outcome =
+            joined.map_err(|error| format!("Workspace recognition worker failed: {error}"))?;
+        outcomes.push(outcome);
+        if let Some(plan) = pending.next() {
+            running.spawn(recognize_workspace_entry(plan));
+        }
+    }
+    outcomes.sort_by_key(|(ordinal, _, _)| *ordinal);
+
+    let mut registry = state.workspace_roots.write().await;
+    let root = registry
+        .roots
+        .get_mut(root_id)
+        .ok_or_else(|| workspace_root_not_open(root_id))?;
+    if root.generation != generation {
+        return Err(
+            "The Workspace Root changed while entry recognition was in flight. Discarding the stale batch."
+                .to_owned(),
+        );
+    }
+    let mut items = Vec::with_capacity(outcomes.len());
+    for (_, entry_id, recognition) in outcomes {
+        let Some(entry) = root.entries.get_mut(&entry_id) else {
+            continue;
+        };
+        if entry.generation != generation
+            || entry.summary.recognition != WorkspaceEntryRecognition::Checking
+        {
+            continue;
+        }
+        entry.summary.kind = match &recognition {
+            WorkspaceEntryRecognition::Candidate {
+                target_kind: WorkspaceCandidateKind::Paimon,
+            } => WorkspaceEntryKind::PaimonTableCandidate,
+            WorkspaceEntryRecognition::Candidate {
+                target_kind: WorkspaceCandidateKind::Parquet,
+            } => WorkspaceEntryKind::ParquetCandidate,
+            WorkspaceEntryRecognition::Checking
+            | WorkspaceEntryRecognition::NotTarget
+            | WorkspaceEntryRecognition::Unavailable { .. } => WorkspaceEntryKind::Directory,
+        };
+        entry.summary.recognition = recognition;
+        items.push(entry.summary.clone());
+    }
+    let remaining = root
+        .entries
+        .values()
+        .filter(|entry| {
+            entry.generation == generation
+                && entry.published
+                && entry.summary.recognition == WorkspaceEntryRecognition::Checking
+        })
+        .count();
+    Ok(WorkspaceEntryRecognitionBatch {
+        root_id: root_id.to_owned(),
+        generation,
+        items,
+        remaining,
+    })
+}
+
+fn ordered_published_entry_ids(root: &WorkspaceRoot, generation: u64) -> Vec<String> {
+    fn append_listing(
+        root: &WorkspaceRoot,
+        generation: u64,
+        parent_entry_id: Option<String>,
+        visited: &mut BTreeSet<String>,
+        ordered: &mut Vec<String>,
+    ) {
+        let Some(listing) = root.listings.get(&parent_entry_id) else {
+            return;
+        };
+        for entry_id in listing.entry_ids.clone() {
+            if !visited.insert(entry_id.clone()) {
+                continue;
+            }
+            let Some(entry) = root.entries.get(&entry_id) else {
+                continue;
+            };
+            if entry.generation != generation || !entry.published {
+                continue;
+            }
+            ordered.push(entry_id.clone());
+            append_listing(root, generation, Some(entry_id), visited, ordered);
+        }
+    }
+
+    let mut ordered = Vec::new();
+    append_listing(root, generation, None, &mut BTreeSet::new(), &mut ordered);
+    ordered
+}
+
+async fn recognize_workspace_entry(
+    plan: RecognitionPlan,
+) -> (usize, String, WorkspaceEntryRecognition) {
+    let recognition = match plan.source {
+        RecognitionSource::Local { path } => {
+            let structural_kind = plan.structural_kind;
+            match tokio::task::spawn_blocking(move || {
+                recognize_local_workspace_entry(&path, structural_kind)
+            })
+            .await
+            {
+                Ok(recognition) => recognition,
+                Err(_) => WorkspaceEntryRecognition::Unavailable {
+                    code: "workerFailed".to_owned(),
+                    retryable: true,
+                },
+            }
+        }
+        RecognitionSource::Remote {
+            scope,
+            relative_path,
+        } => {
+            let result = match plan.structural_kind {
+                WorkspaceStructuralKind::Directory => scope
+                    .is_paimon_table(&relative_path)
+                    .await
+                    .map(|candidate| candidate.then_some(WorkspaceCandidateKind::Paimon)),
+                WorkspaceStructuralKind::File => scope
+                    .is_parquet_file(&relative_path)
+                    .await
+                    .map(|candidate| candidate.then_some(WorkspaceCandidateKind::Parquet)),
+            };
+            match result {
+                Ok(Some(target_kind)) => WorkspaceEntryRecognition::Candidate { target_kind },
+                Ok(None) => WorkspaceEntryRecognition::NotTarget,
+                Err(error) => WorkspaceEntryRecognition::Unavailable {
+                    code: remote_recognition_error_code(error.code()).to_owned(),
+                    retryable: error.retryable(),
+                },
+            }
+        }
+    };
+    (plan.ordinal, plan.entry_id, recognition)
+}
+
+fn remote_recognition_error_code(
+    code: crate::remote_access::RemoteAccessErrorCode,
+) -> &'static str {
+    use crate::remote_access::RemoteAccessErrorCode;
+    match code {
+        RemoteAccessErrorCode::ObjectNotFound => "objectNotFound",
+        RemoteAccessErrorCode::PermissionDenied => "permissionDenied",
+        RemoteAccessErrorCode::AuthenticationFailed => "authenticationFailed",
+        RemoteAccessErrorCode::CredentialExpired => "credentialExpired",
+        RemoteAccessErrorCode::Revoked => "revoked",
+        RemoteAccessErrorCode::EndpointUnavailable => "endpointUnavailable",
+        RemoteAccessErrorCode::ObjectChanged => "objectChanged",
+        RemoteAccessErrorCode::Canceled => "canceled",
+        _ => "remoteProbeFailed",
+    }
+}
+
+fn recognize_local_workspace_entry(
+    path: &Path,
+    structural_kind: WorkspaceStructuralKind,
+) -> WorkspaceEntryRecognition {
+    match structural_kind {
+        WorkspaceStructuralKind::Directory => {
+            if prisena_paimon::is_paimon_table_directory(path) {
+                WorkspaceEntryRecognition::Candidate {
+                    target_kind: WorkspaceCandidateKind::Paimon,
+                }
+            } else {
+                WorkspaceEntryRecognition::NotTarget
+            }
+        }
+        WorkspaceStructuralKind::File => {
+            if !is_parquet_candidate(path) {
+                return WorkspaceEntryRecognition::NotTarget;
+            }
+            match parquet_magic_matches(path) {
+                Ok(true) => WorkspaceEntryRecognition::Candidate {
+                    target_kind: WorkspaceCandidateKind::Parquet,
+                },
+                Ok(false) => WorkspaceEntryRecognition::NotTarget,
+                Err(_) => WorkspaceEntryRecognition::Unavailable {
+                    code: "localReadFailed".to_owned(),
+                    retryable: true,
+                },
+            }
+        }
+    }
+}
+
+fn parquet_magic_matches(path: &Path) -> std::io::Result<bool> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let mut file = fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    if len < 8 {
+        return Ok(false);
+    }
+    let mut head = [0_u8; 4];
+    let mut tail = [0_u8; 4];
+    file.read_exact(&mut head)?;
+    file.seek(SeekFrom::End(-4))?;
+    file.read_exact(&mut tail)?;
+    Ok(&head == b"PAR1" && &tail == b"PAR1")
 }
 
 pub(super) async fn activate_workspace_entry_inner(
@@ -1362,77 +1925,145 @@ pub(super) async fn current_workspace_root(
         .map(|root| root.summary.clone())
 }
 
-fn scan_directory(root_path: &Path, directory_path: &Path) -> CommandResult<ScannedDirectory> {
-    let directory_path = validate_workspace_directory(root_path, directory_path)?;
-    let mut candidates = Vec::new();
-    let mut truncated = false;
+fn open_local_directory_page(
+    root_path: PathBuf,
+    directory_path: PathBuf,
+    limit: usize,
+) -> CommandResult<(ScannedDirectory, Option<LocalDirectoryContinuation>)> {
+    let directory_path = validate_workspace_directory(&root_path, &directory_path)?;
     let entries = fs::read_dir(&directory_path).map_err(|error| {
         format!(
             "Could not list Workspace directory `{}`: {error}",
             directory_path.display()
         )
     })?;
+    scan_local_directory_page(
+        LocalDirectoryContinuation {
+            root_path: root_path.to_path_buf(),
+            directory_path,
+            entries,
+            pending: None,
+            inspected: 0,
+            retained: 0,
+        },
+        limit,
+    )
+}
 
-    for (inspected, result) in entries.enumerate() {
-        if inspected >= MAX_DIRECTORY_SCAN_ENTRIES {
-            truncated = true;
-            break;
+fn scan_local_directory_page(
+    mut continuation: LocalDirectoryContinuation,
+    limit: usize,
+) -> CommandResult<(ScannedDirectory, Option<LocalDirectoryContinuation>)> {
+    validate_workspace_directory(&continuation.root_path, &continuation.directory_path)?;
+    let mut candidates = Vec::with_capacity(limit);
+    let mut truncated = false;
+
+    while candidates.len() < limit && continuation.retained < MAX_VISIBLE_ENTRIES_PER_DIRECTORY {
+        let Some(entry) = next_local_structural_entry(&mut continuation, &mut truncated)? else {
+            return Ok((
+                ScannedDirectory {
+                    entries: candidates,
+                    truncated,
+                },
+                None,
+            ));
+        };
+        let scanned = scanned_local_entry(&continuation.root_path, entry)?;
+        continuation.retained += 1;
+        candidates.push(scanned);
+    }
+
+    if continuation.retained >= MAX_VISIBLE_ENTRIES_PER_DIRECTORY
+        || continuation.inspected >= MAX_DIRECTORY_SCAN_ENTRIES
+    {
+        truncated = true;
+        return Ok((
+            ScannedDirectory {
+                entries: candidates,
+                truncated,
+            },
+            None,
+        ));
+    }
+
+    continuation.pending = next_local_structural_entry(&mut continuation, &mut truncated)?;
+    if continuation.pending.is_none() {
+        Ok((
+            ScannedDirectory {
+                entries: candidates,
+                truncated,
+            },
+            None,
+        ))
+    } else {
+        Ok((
+            ScannedDirectory {
+                entries: candidates,
+                truncated: false,
+            },
+            Some(continuation),
+        ))
+    }
+}
+
+fn next_local_structural_entry(
+    continuation: &mut LocalDirectoryContinuation,
+    truncated: &mut bool,
+) -> CommandResult<Option<fs::DirEntry>> {
+    if let Some(entry) = continuation.pending.take() {
+        return Ok(Some(entry));
+    }
+    loop {
+        if continuation.inspected >= MAX_DIRECTORY_SCAN_ENTRIES {
+            *truncated = true;
+            return Ok(None);
         }
+        let Some(result) = continuation.entries.next() else {
+            return Ok(None);
+        };
+        continuation.inspected += 1;
         let entry = match result {
             Ok(entry) => entry,
-            Err(_) => {
-                truncated = true;
-                continue;
-            }
+            Err(_) => continue,
         };
         let file_type = match entry.file_type() {
             Ok(file_type) => file_type,
-            Err(_) => {
-                truncated = true;
-                continue;
-            }
+            Err(_) => continue,
         };
-        if file_type.is_symlink() {
+        if file_type.is_symlink() || (!file_type.is_dir() && !file_type.is_file()) {
             continue;
         }
-        let kind = if file_type.is_dir() {
-            if prisena_paimon::is_paimon_table_directory(&entry.path()) {
-                WorkspaceEntryKind::PaimonTableCandidate
-            } else {
-                WorkspaceEntryKind::Directory
-            }
-        } else if file_type.is_file() && is_parquet_candidate(&entry.path()) {
-            WorkspaceEntryKind::ParquetCandidate
-        } else {
-            continue;
-        };
-        let path = entry.path();
-        let relative_display_path = path
-            .strip_prefix(root_path)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .into_owned();
-        candidates.push(ScannedEntry {
-            name: entry.file_name().to_string_lossy().into_owned(),
-            path,
-            kind,
-            relative_display_path,
-        });
+        return Ok(Some(entry));
     }
+}
 
-    candidates.sort_by(|left, right| {
-        left.name
-            .cmp(&right.name)
-            .then_with(|| entry_kind_order(left.kind).cmp(&entry_kind_order(right.kind)))
-            .then_with(|| left.relative_display_path.cmp(&right.relative_display_path))
-    });
-    if candidates.len() > MAX_VISIBLE_ENTRIES_PER_DIRECTORY {
-        candidates.truncate(MAX_VISIBLE_ENTRIES_PER_DIRECTORY);
-        truncated = true;
-    }
-    Ok(ScannedDirectory {
-        entries: candidates,
-        truncated,
+fn scanned_local_entry(root_path: &Path, entry: fs::DirEntry) -> CommandResult<ScannedEntry> {
+    let file_type = entry
+        .file_type()
+        .map_err(|error| format!("Could not inspect a Workspace directory entry: {error}"))?;
+    let (structural_kind, kind) = if file_type.is_dir() {
+        (
+            WorkspaceStructuralKind::Directory,
+            WorkspaceEntryKind::Directory,
+        )
+    } else {
+        (
+            WorkspaceStructuralKind::File,
+            WorkspaceEntryKind::ParquetCandidate,
+        )
+    };
+    let path = entry.path();
+    let relative_display_path = path
+        .strip_prefix(root_path)
+        .unwrap_or(&path)
+        .to_string_lossy()
+        .into_owned();
+    Ok(ScannedEntry {
+        name: entry.file_name().to_string_lossy().into_owned(),
+        path,
+        structural_kind,
+        kind,
+        relative_display_path,
     })
 }
 
@@ -1514,68 +2145,136 @@ fn validate_workspace_file(snapshot: &EntrySnapshot) -> CommandResult<ValidatedW
     })
 }
 
-fn store_listing(
+fn store_local_page(
     registry: &mut WorkspaceRootRegistry,
     root_id: &str,
     parent_entry_id: Option<String>,
     generation: u64,
+    listing_epoch: u64,
     mut scanned: ScannedDirectory,
-) -> CommandResult<()> {
-    let (cached_directories, cached_entries) = {
+    continuation: Option<LocalDirectoryContinuation>,
+) -> CommandResult<WorkspaceEntryPage> {
+    let (cached_directories, cached_entries, listing_entries, replace_listing) = {
         let root = registry
             .roots
             .get(root_id)
             .ok_or_else(|| workspace_root_not_open(root_id))?;
-        (root.listings.len(), root.entries.len())
+        (
+            root.listings.len(),
+            root.entries.len(),
+            root.listings
+                .get(&parent_entry_id)
+                .map_or(0, |listing| listing.entry_ids.len()),
+            !root.listings.contains_key(&parent_entry_id),
+        )
     };
-    if cached_directories >= MAX_CACHED_DIRECTORIES_PER_ROOT {
+    if replace_listing && cached_directories >= MAX_CACHED_DIRECTORIES_PER_ROOT {
         return Err(directory_cache_limit_error());
     }
+    if !replace_listing && listing_entries == 0 {
+        return Err(
+            "The local Workspace continuation no longer has a current directory listing".to_owned(),
+        );
+    }
     enforce_entry_cache_limit(&mut scanned, cached_entries);
+    let remaining_visible = MAX_VISIBLE_ENTRIES_PER_DIRECTORY.saturating_sub(listing_entries);
+    if scanned.entries.len() > remaining_visible {
+        scanned.entries.truncate(remaining_visible);
+        scanned.truncated = true;
+    }
 
     let ids = allocate_references(registry, "workspace-entry", scanned.entries.len())?;
-    let root = registry
-        .roots
-        .get_mut(root_id)
-        .ok_or_else(|| workspace_root_not_open(root_id))?;
-    if root.generation != generation {
-        return Err(
-            "The Workspace Root changed while its directory was being listed. Retry the listing."
-                .to_string(),
-        );
-    }
-
-    let mut entry_ids = Vec::with_capacity(scanned.entries.len());
-    for (scanned_entry, entry_id) in scanned.entries.into_iter().zip(ids) {
-        let summary = WorkspaceEntry {
-            entry_id: entry_id.clone(),
-            parent_entry_id: parent_entry_id.clone(),
-            kind: scanned_entry.kind,
-            name: scanned_entry.name,
-            relative_display_path: scanned_entry.relative_display_path,
-        };
-        root.entries.insert(
-            entry_id.clone(),
-            WorkspaceEntryRecord {
-                summary,
-                source: WorkspaceEntrySource::Local {
-                    path: scanned_entry.path,
+    let can_continue = continuation.is_some() && !scanned.truncated;
+    let items = {
+        let root = registry
+            .roots
+            .get_mut(root_id)
+            .ok_or_else(|| workspace_root_not_open(root_id))?;
+        if root.generation != generation
+            || root.listing_epochs.get(&parent_entry_id) != Some(&listing_epoch)
+        {
+            return Err(
+                "The Workspace directory was refreshed while its listing was in flight. Retry."
+                    .to_owned(),
+            );
+        }
+        let mut items = Vec::with_capacity(scanned.entries.len());
+        let mut entry_ids = Vec::with_capacity(scanned.entries.len());
+        for (scanned_entry, entry_id) in scanned.entries.into_iter().zip(ids) {
+            let summary = WorkspaceEntry {
+                entry_id: entry_id.clone(),
+                parent_entry_id: parent_entry_id.clone(),
+                structural_kind: scanned_entry.structural_kind,
+                recognition: WorkspaceEntryRecognition::Checking,
+                kind: scanned_entry.kind,
+                name: scanned_entry.name,
+                relative_display_path: scanned_entry.relative_display_path,
+            };
+            items.push(summary.clone());
+            root.entries.insert(
+                entry_id.clone(),
+                WorkspaceEntryRecord {
+                    summary,
+                    source: WorkspaceEntrySource::Local {
+                        path: scanned_entry.path,
+                    },
+                    generation,
+                    published: true,
                 },
+            );
+            entry_ids.push(entry_id);
+        }
+        let listing = root
+            .listings
+            .entry(parent_entry_id.clone())
+            .or_insert_with(|| DirectoryListing {
                 generation,
+                entry_ids: Vec::new(),
+                truncated: false,
+                complete: false,
+            });
+        if listing.generation != generation {
+            return Err("The local Workspace listing belongs to an older generation".to_owned());
+        }
+        listing.entry_ids.extend(entry_ids);
+        listing.truncated |= scanned.truncated;
+        listing.complete = listing.truncated || !can_continue;
+        items
+    };
+
+    let next_cursor = if can_continue {
+        let cursor_id = allocate_reference(registry, "workspace-cursor")?;
+        let root = registry
+            .roots
+            .get_mut(root_id)
+            .ok_or_else(|| workspace_root_not_open(root_id))?;
+        evict_idle_cursor_for_capacity(root)?;
+        root.cursors.insert(
+            cursor_id.clone(),
+            CursorRecord::Local {
+                generation,
+                listing_epoch,
+                parent_entry_id: parent_entry_id.clone(),
+                continuation: Box::new(continuation.expect("continuation was checked above")),
             },
         );
-        entry_ids.push(entry_id);
-    }
-    root.listings.insert(
+        Some(cursor_id)
+    } else {
+        None
+    };
+    let truncated = registry
+        .roots
+        .get(root_id)
+        .and_then(|root| root.listings.get(&parent_entry_id))
+        .is_some_and(|listing| listing.truncated);
+    Ok(WorkspaceEntryPage {
+        root_id: root_id.to_owned(),
         parent_entry_id,
-        DirectoryListing {
-            generation,
-            entry_ids,
-            truncated: scanned.truncated,
-            complete: true,
-        },
-    );
-    Ok(())
+        generation,
+        items,
+        next_cursor,
+        truncated,
+    })
 }
 
 fn store_remote_page(
@@ -1583,10 +2282,13 @@ fn store_remote_page(
     root_id: &str,
     parent_entry_id: Option<String>,
     generation: u64,
+    listing_epoch: u64,
     mut page: RemoteDirectoryPage,
-    replace_listing: bool,
-    parent_is_paimon: bool,
 ) -> CommandResult<WorkspaceEntryPage> {
+    let replace_listing = registry
+        .roots
+        .get(root_id)
+        .is_some_and(|root| !root.listings.contains_key(&parent_entry_id));
     {
         let root = registry
             .roots
@@ -1595,6 +2297,12 @@ fn store_remote_page(
         if root.generation != generation {
             return Err(
                 "The Workspace Root changed while its directory was being listed. Retry the listing."
+                    .to_owned(),
+            );
+        }
+        if root.listing_epochs.get(&parent_entry_id) != Some(&listing_epoch) {
+            return Err(
+                "The Workspace directory was refreshed while its listing was in flight. Retry."
                     .to_owned(),
             );
         }
@@ -1607,7 +2315,6 @@ fn store_remote_page(
             {
                 return Err(directory_cache_limit_error());
             }
-            discard_directory_listing(root, &parent_entry_id);
         } else if !root.listings.contains_key(&parent_entry_id) {
             return Err(
                 "The remote Workspace continuation no longer has a current directory listing"
@@ -1642,24 +2349,30 @@ fn store_remote_page(
         .roots
         .get_mut(root_id)
         .ok_or_else(|| workspace_root_not_open(root_id))?;
-    if parent_is_paimon
-        && let Some(parent_entry_id) = &parent_entry_id
-        && let Some(parent) = root.entries.get_mut(parent_entry_id)
-    {
-        parent.summary.kind = WorkspaceEntryKind::PaimonTableCandidate;
-    }
     let mut items = Vec::with_capacity(page.entries.len());
     let mut entry_ids = Vec::with_capacity(page.entries.len());
     for (remote, entry_id) in page.entries.into_iter().zip(ids) {
         let summary = WorkspaceEntry {
             entry_id: entry_id.clone(),
             parent_entry_id: parent_entry_id.clone(),
+            structural_kind: match remote.kind {
+                RemoteDirectoryEntryKind::Directory
+                | RemoteDirectoryEntryKind::PaimonTableCandidate => {
+                    WorkspaceStructuralKind::Directory
+                }
+                RemoteDirectoryEntryKind::File | RemoteDirectoryEntryKind::ParquetCandidate => {
+                    WorkspaceStructuralKind::File
+                }
+            },
+            recognition: WorkspaceEntryRecognition::Checking,
             kind: match remote.kind {
                 RemoteDirectoryEntryKind::Directory => WorkspaceEntryKind::Directory,
                 RemoteDirectoryEntryKind::PaimonTableCandidate => {
                     WorkspaceEntryKind::PaimonTableCandidate
                 }
-                RemoteDirectoryEntryKind::ParquetCandidate => WorkspaceEntryKind::ParquetCandidate,
+                RemoteDirectoryEntryKind::File | RemoteDirectoryEntryKind::ParquetCandidate => {
+                    WorkspaceEntryKind::ParquetCandidate
+                }
             },
             name: remote.name,
             relative_display_path: remote.relative_path.clone(),
@@ -1673,6 +2386,7 @@ fn store_remote_page(
                     relative_path: remote.relative_path,
                 },
                 generation,
+                published: true,
             },
         );
         entry_ids.push(entry_id);
@@ -1701,13 +2415,12 @@ fn store_remote_page(
                 .roots
                 .get_mut(root_id)
                 .expect("the remote Workspace Root remains present");
-            while root.cursors.len() >= MAX_ACTIVE_CURSORS_PER_ROOT {
-                root.cursors.pop_first();
-            }
+            evict_idle_cursor_for_capacity(root)?;
             root.cursors.insert(
                 cursor_id.clone(),
                 CursorRecord::Remote {
                     generation,
+                    listing_epoch,
                     parent_entry_id: parent_entry_id.clone(),
                     continuation,
                 },
@@ -1724,17 +2437,12 @@ fn store_remote_page(
         .get(root_id)
         .and_then(|root| root.listings.get(&parent_entry_id))
         .is_some_and(|listing| listing.truncated);
-    let parent_kind = parent_entry_id.as_ref().and_then(|parent_id| {
-        registry
-            .roots
-            .get(root_id)
-            .and_then(|root| root.entries.get(parent_id))
-            .map(|entry| entry.summary.kind)
-    });
+    if let Some(root) = registry.roots.get_mut(root_id) {
+        finish_directory_listing(root, &parent_entry_id, listing_epoch);
+    }
     Ok(WorkspaceEntryPage {
         root_id: root_id.to_owned(),
         parent_entry_id,
-        parent_kind,
         generation,
         items,
         next_cursor,
@@ -1749,7 +2457,7 @@ fn page_cached_listing(
     offset: usize,
     limit: usize,
 ) -> CommandResult<WorkspaceEntryPage> {
-    let (generation, items, next_offset, truncated, parent_kind) = {
+    let (generation, listing_epoch, items, next_offset, truncated) = {
         let root = registry
             .roots
             .get(root_id)
@@ -1772,15 +2480,22 @@ fn page_cached_listing(
             .collect::<Vec<_>>();
         (
             root.generation,
+            *root.listing_epochs.get(&parent_entry_id).ok_or_else(|| {
+                "The requested Workspace directory has no current listing epoch".to_owned()
+            })?,
             items,
             (end < listing.entry_ids.len()).then_some(end),
             listing.truncated,
-            parent_entry_id
-                .as_ref()
-                .and_then(|parent_id| root.entries.get(parent_id))
-                .map(|entry| entry.summary.kind),
         )
     };
+
+    if let Some(root) = registry.roots.get_mut(root_id) {
+        for item in &items {
+            if let Some(entry) = root.entries.get_mut(&item.entry_id) {
+                entry.published = true;
+            }
+        }
+    }
 
     let next_cursor = if let Some(next_offset) = next_offset {
         let cursor_id = allocate_reference(registry, "workspace-cursor")?;
@@ -1788,13 +2503,12 @@ fn page_cached_listing(
             .roots
             .get_mut(root_id)
             .ok_or_else(|| workspace_root_not_open(root_id))?;
-        while root.cursors.len() >= MAX_ACTIVE_CURSORS_PER_ROOT {
-            root.cursors.pop_first();
-        }
+        evict_idle_cursor_for_capacity(root)?;
         root.cursors.insert(
             cursor_id.clone(),
             CursorRecord::Cached {
                 generation,
+                listing_epoch,
                 parent_entry_id: parent_entry_id.clone(),
                 offset: next_offset,
             },
@@ -1807,7 +2521,6 @@ fn page_cached_listing(
     Ok(WorkspaceEntryPage {
         root_id: root_id.to_string(),
         parent_entry_id,
-        parent_kind,
         generation,
         items,
         next_cursor,
@@ -1819,6 +2532,7 @@ fn validate_cursor_binding(
     registry: &WorkspaceRootRegistry,
     root_id: &str,
     generation: u64,
+    listing_epoch: u64,
     cursor_parent: Option<&str>,
     requested_parent: Option<&str>,
 ) -> CommandResult<()> {
@@ -1835,7 +2549,79 @@ fn validate_cursor_binding(
                 .to_owned(),
         );
     }
+    let parent_key = cursor_parent.map(str::to_owned);
+    if root.listing_epochs.get(&parent_key) != Some(&listing_epoch) {
+        return Err(
+            "The Workspace cursor belongs to an older directory listing. Refresh the directory."
+                .to_owned(),
+        );
+    }
     Ok(())
+}
+
+fn evict_idle_cursor_for_capacity(root: &mut WorkspaceRoot) -> CommandResult<()> {
+    while root.cursors.len() >= MAX_ACTIVE_CURSORS_PER_ROOT {
+        let Some(idle) = root.cursors.iter().find_map(|(id, cursor)| {
+            (!matches!(cursor, CursorRecord::InFlight { .. })).then(|| id.clone())
+        }) else {
+            return Err(
+                "All Workspace cursor slots are currently in use. Wait for an active listing."
+                    .to_owned(),
+            );
+        };
+        root.cursors.remove(&idle);
+    }
+    Ok(())
+}
+
+fn begin_directory_listing(
+    root: &mut WorkspaceRoot,
+    parent_entry_id: Option<String>,
+) -> CommandResult<u64> {
+    if root.active_listings.contains(&parent_entry_id) {
+        return Err(
+            "This Workspace directory is already being listed. Wait for it to finish.".to_owned(),
+        );
+    }
+    root.listing_sequence = root.listing_sequence.checked_add(1).ok_or_else(|| {
+        "The Workspace directory listing counter is exhausted; remove and add the Root again."
+            .to_owned()
+    })?;
+    let epoch = root.listing_sequence;
+    root.listing_epochs.insert(parent_entry_id.clone(), epoch);
+    root.active_listings.insert(parent_entry_id);
+    Ok(epoch)
+}
+
+fn validate_listing_epoch(
+    registry: &WorkspaceRootRegistry,
+    root_id: &str,
+    generation: u64,
+    parent_entry_id: &Option<String>,
+    listing_epoch: u64,
+) -> CommandResult<()> {
+    ensure_generation(registry, root_id, generation)?;
+    let root = registry
+        .roots
+        .get(root_id)
+        .expect("generation validation checked the root");
+    if root.listing_epochs.get(parent_entry_id) != Some(&listing_epoch) {
+        return Err(
+            "The Workspace directory was refreshed while its listing was in flight. Retry."
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+fn finish_directory_listing(
+    root: &mut WorkspaceRoot,
+    parent_entry_id: &Option<String>,
+    listing_epoch: u64,
+) {
+    if root.listing_epochs.get(parent_entry_id) == Some(&listing_epoch) {
+        root.active_listings.remove(parent_entry_id);
+    }
 }
 
 fn discard_directory_listing(root: &mut WorkspaceRoot, parent_entry_id: &Option<String>) {
@@ -1852,15 +2638,41 @@ fn discard_directory_listing(root: &mut WorkspaceRoot, parent_entry_id: &Option<
         removed_parents.insert(child_parent);
         root.entries.remove(&entry_id);
     }
+    for removed_parent in &removed_parents {
+        root.listing_epochs.remove(removed_parent);
+        root.active_listings.remove(removed_parent);
+    }
+    let generation = root.generation;
+    let listing_epochs = root.listing_epochs.clone();
     root.cursors.retain(|_, cursor| match cursor {
         CursorRecord::Cached {
+            generation: cursor_generation,
+            listing_epoch,
             parent_entry_id: cursor_parent,
             ..
         }
         | CursorRecord::Remote {
+            generation: cursor_generation,
+            listing_epoch,
             parent_entry_id: cursor_parent,
             ..
-        } => !removed_parents.contains(cursor_parent),
+        }
+        | CursorRecord::Local {
+            generation: cursor_generation,
+            listing_epoch,
+            parent_entry_id: cursor_parent,
+            ..
+        }
+        | CursorRecord::InFlight {
+            generation: cursor_generation,
+            listing_epoch,
+            parent_entry_id: cursor_parent,
+            ..
+        } => {
+            *cursor_generation == generation
+                && listing_epochs.get(cursor_parent) == Some(listing_epoch)
+                && !removed_parents.contains(cursor_parent)
+        }
     });
 }
 
@@ -1905,18 +2717,34 @@ async fn entry_snapshot(
             return Err("The Workspace entry no longer belongs to its Root adapter".to_owned());
         }
     };
-    if entry.summary.kind == WorkspaceEntryKind::Directory
-        && matches!(&source, EntrySnapshotSource::Local { .. })
-    {
-        return Err(format!(
-            "Workspace entry `{entry_id}` is a plain directory. Only inspectable candidates can be activated."
-        ));
-    }
+    let kind = match entry.summary.recognition {
+        WorkspaceEntryRecognition::Candidate {
+            target_kind: WorkspaceCandidateKind::Paimon,
+        } => WorkspaceEntryKind::PaimonTableCandidate,
+        WorkspaceEntryRecognition::Candidate {
+            target_kind: WorkspaceCandidateKind::Parquet,
+        } => WorkspaceEntryKind::ParquetCandidate,
+        WorkspaceEntryRecognition::Checking => {
+            return Err(format!(
+                "Workspace entry `{entry_id}` is still being recognized. Try again when its status settles."
+            ));
+        }
+        WorkspaceEntryRecognition::NotTarget => {
+            return Err(format!(
+                "Workspace entry `{entry_id}` is not an inspectable target."
+            ));
+        }
+        WorkspaceEntryRecognition::Unavailable { .. } => {
+            return Err(format!(
+                "Workspace entry `{entry_id}` could not be recognized. Retry recognition first."
+            ));
+        }
+    };
     Ok(EntrySnapshot {
         root_id: root_id.to_string(),
         entry_id: entry_id.to_string(),
         generation: root.generation,
-        kind: entry.summary.kind,
+        kind,
         source,
     })
 }
@@ -2069,14 +2897,6 @@ fn workspace_root_not_open(root_id: &str) -> String {
     format!("Workspace Root `{root_id}` is not open")
 }
 
-fn entry_kind_order(kind: WorkspaceEntryKind) -> u8 {
-    match kind {
-        WorkspaceEntryKind::Directory => 0,
-        WorkspaceEntryKind::PaimonTableCandidate => 1,
-        WorkspaceEntryKind::ParquetCandidate => 2,
-    }
-}
-
 fn is_parquet_candidate(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
@@ -2134,6 +2954,16 @@ mod tests {
             .expect("root directory should list")
     }
 
+    async fn recognize_page(
+        state: &Workbench,
+        root_id: &str,
+        generation: u64,
+    ) -> WorkspaceEntryRecognitionBatch {
+        recognize_workspace_entries_inner(state, root_id, generation, 64)
+            .await
+            .expect("published Workspace entries should recognize")
+    }
+
     #[tokio::test]
     async fn registering_a_root_replaces_the_one_already_open() {
         let state = Workbench::default();
@@ -2161,7 +2991,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn directory_pages_are_sorted_bounded_and_cursor_scoped() {
+    async fn directory_pages_are_incremental_bounded_and_cursor_scoped() {
         let state = Workbench::default();
         let directory = TestDirectory::new("paging");
         for ordinal in (0..205).rev() {
@@ -2176,8 +3006,6 @@ mod tests {
             .await
             .expect("first page should list");
         assert_eq!(first.items.len(), DEFAULT_WORKSPACE_PAGE_LIMIT);
-        assert_eq!(first.items[0].name, "folder-a");
-        assert_eq!(first.items[1].name, "item-000.parquet");
         assert!(!first.truncated);
         let cursor = first.next_cursor.expect("first page should continue");
 
@@ -2185,9 +3013,18 @@ mod tests {
             list_workspace_entries_inner(&state, &root.root_id, None, Some(&cursor), Some(500))
                 .await
                 .expect("cursor page should list");
-        assert_eq!(second.items.len(), 106);
+        assert_eq!(second.items.len(), 107);
         assert!(second.next_cursor.is_none());
         assert_eq!(second.generation, first.generation);
+        let names = first
+            .items
+            .iter()
+            .chain(&second.items)
+            .map(|entry| entry.name.as_str())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(names.len(), 207);
+        assert!(names.contains("folder-a"));
+        assert!(names.contains("ignored.csv"));
 
         let error =
             list_workspace_entries_inner(&state, &root.root_id, None, Some(&cursor), Some(10))
@@ -2200,6 +3037,64 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn directory_page_publishes_structure_before_target_recognition() {
+        let state = Workbench::default();
+        let directory = TestDirectory::new("recognition-page");
+        let fixture =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-data/prisena-demo.parquet");
+        fs::copy(&fixture, directory.path.join("sample.parquet"))
+            .expect("Parquet fixture should copy");
+        File::create(directory.path.join("notes.txt")).expect("ordinary file should exist");
+        fs::create_dir(directory.path.join("folder")).expect("ordinary directory should exist");
+        let root = add_test_root(&state, &directory.path).await;
+
+        let page = list_root(&state, &root.root_id, 100).await;
+        let page_json = serde_json::to_value(&page).expect("serialize structural page");
+        assert_eq!(page_json["items"].as_array().unwrap().len(), 3);
+        for item in page_json["items"].as_array().unwrap() {
+            assert!(matches!(
+                item["structuralKind"].as_str(),
+                Some("directory" | "file")
+            ));
+            assert_eq!(item["recognition"]["status"], "checking");
+            assert!(item.get("kind").is_none());
+        }
+
+        let recognized =
+            recognize_workspace_entries_inner(&state, &root.root_id, page.generation, 16)
+                .await
+                .expect("one bounded recognition batch should complete");
+        assert_eq!(
+            recognized
+                .items
+                .iter()
+                .map(|item| item.entry_id.as_str())
+                .collect::<Vec<_>>(),
+            page.items
+                .iter()
+                .map(|item| item.entry_id.as_str())
+                .collect::<Vec<_>>(),
+            "recognition outcomes must preserve the published visual order"
+        );
+        let recognized = serde_json::to_value(recognized).expect("serialize recognition batch");
+        assert_eq!(recognized["items"].as_array().unwrap().len(), 3);
+        let statuses = recognized["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                (
+                    item["name"].as_str().unwrap().to_owned(),
+                    item["recognition"]["status"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(statuses["sample.parquet"], "candidate");
+        assert_eq!(statuses["notes.txt"], "notTarget");
+        assert_eq!(statuses["folder"], "notTarget");
+    }
+
     #[test]
     fn directory_and_entry_cache_caps_are_explicit_and_truncate_safely() {
         assert!(
@@ -2209,6 +3104,7 @@ mod tests {
         let candidate = |name: &str| ScannedEntry {
             name: name.to_string(),
             path: PathBuf::from(name),
+            structural_kind: WorkspaceStructuralKind::File,
             kind: WorkspaceEntryKind::ParquetCandidate,
             relative_display_path: name.to_string(),
         };
@@ -2272,7 +3168,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn listing_ignores_symlinks_and_unsupported_files_and_scopes_entries_to_roots() {
+    async fn listing_ignores_symlinks_and_recognizes_unsupported_files_without_hiding_them() {
         use std::os::unix::fs::symlink;
 
         let state = Workbench::default();
@@ -2304,8 +3200,8 @@ mod tests {
             page.items
                 .iter()
                 .map(|item| item.name.as_str())
-                .collect::<Vec<_>>(),
-            vec!["visible-dir", "visible.PQ"]
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from(["visible.PQ", "visible-dir", "ignored.txt"])
         );
         assert!(
             fs::symlink_metadata(first_directory.path.join("linked.parquet"))
@@ -2315,9 +3211,8 @@ mod tests {
         );
         let candidate = page
             .items
-            .iter()
-            .find(|item| item.kind == WorkspaceEntryKind::ParquetCandidate)
-            .expect("candidate should be listed");
+            .first()
+            .expect("an opaque entry should be listed");
 
         // Opening a different folder supersedes the first, and the references
         // it minted must not resolve against the Root that replaced it.
@@ -2344,6 +3239,7 @@ mod tests {
         let root = add_test_root(&state, &directory.path).await;
         let page = list_root(&state, &root.root_id, 100).await;
         let entry_id = page.items[0].entry_id.clone();
+        recognize_page(&state, &root.root_id, page.generation).await;
 
         let first = activate_workspace_entry_inner(
             &state,
@@ -2464,8 +3360,9 @@ mod tests {
 
         let root = add_test_root(&state, &directory.path).await;
         let page = list_root(&state, &root.root_id, 100).await;
+        let recognized = recognize_page(&state, &root.root_id, page.generation).await;
 
-        let table = page
+        let table = recognized
             .items
             .iter()
             .find(|item| item.name == "pk_mor")
@@ -2473,7 +3370,7 @@ mod tests {
         assert_eq!(table.kind, WorkspaceEntryKind::PaimonTableCandidate);
         // A directory that is not a table stays a plain directory: discovery
         // must not promote every folder it cannot rule out.
-        let plain = page
+        let plain = recognized
             .items
             .iter()
             .find(|item| item.name == "plain")
@@ -2529,6 +3426,7 @@ mod tests {
         let root = add_test_root(&state, &directory.path).await;
         let page = list_root(&state, &root.root_id, 100).await;
         let entry_id = page.items[0].entry_id.clone();
+        recognize_page(&state, &root.root_id, page.generation).await;
 
         let error = activate_workspace_entry_inner(
             &state,
@@ -2538,7 +3436,7 @@ mod tests {
         )
         .await
         .expect_err("a plain directory is not an inspection target");
-        assert!(error.contains("plain directory"), "{error}");
+        assert!(error.contains("not an inspectable target"), "{error}");
     }
 
     #[tokio::test]
@@ -2550,7 +3448,8 @@ mod tests {
             &directory.path.join("pk_mor"),
         );
         let root = add_test_root(&state, &directory.path).await;
-        let table = list_root(&state, &root.root_id, 100)
+        let page = list_root(&state, &root.root_id, 100).await;
+        let table = recognize_page(&state, &root.root_id, page.generation)
             .await
             .items
             .into_iter()
@@ -2594,8 +3493,9 @@ mod tests {
         )
         .await
         .expect("the bucket should list its data files");
+        let recognized_data = recognize_page(&state, &root.root_id, data_files.generation).await;
         assert!(
-            data_files
+            recognized_data
                 .items
                 .iter()
                 .any(|item| item.kind == WorkspaceEntryKind::ParquetCandidate),

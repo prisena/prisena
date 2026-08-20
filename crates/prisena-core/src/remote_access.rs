@@ -532,6 +532,7 @@ pub struct BucketDiscoveryContinuation {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RemoteDirectoryEntryKind {
     Directory,
+    File,
     PaimonTableCandidate,
     ParquetCandidate,
 }
@@ -551,6 +552,7 @@ pub struct RemoteDirectoryPage {
 
 /// Single-use service/local-snapshot continuation for one directory listing.
 /// Raw S3 continuation tokens remain redacted and native-only.
+#[derive(Clone)]
 pub struct RemoteDirectoryContinuation {
     task: Arc<RemoteDirectoryTask>,
     next: RemoteDirectoryNext,
@@ -617,6 +619,10 @@ impl RemoteAccessError {
 
     pub fn code(&self) -> RemoteAccessErrorCode {
         self.code
+    }
+
+    pub(crate) fn retryable(&self) -> bool {
+        self.code == RemoteAccessErrorCode::EndpointUnavailable
     }
 
     pub fn remote_read_summary(&self) -> Option<&RemoteReadSummary> {
@@ -1893,6 +1899,7 @@ struct MountedRootCheckTask {
     last_error: Mutex<Option<RemoteAccessErrorCode>>,
 }
 
+#[derive(Clone)]
 enum RemoteDirectoryNext {
     Service {
         token: String,
@@ -2311,7 +2318,8 @@ impl S3ObjectScope {
 
     /// Lists one contained directory through bounded ListObjectsV2 pages. Raw
     /// keys and service continuation tokens remain native-only; callers get
-    /// only validated immediate directory/Parquet candidates.
+    /// only validated immediate structural directories/files. Format
+    /// recognition is a separate bounded Workspace operation.
     pub async fn list_directory(
         &self,
         relative_prefix: &str,
@@ -2374,6 +2382,37 @@ impl S3ObjectScope {
             Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => Ok(false),
             Err(error) => Err(error),
         }
+    }
+
+    /// Performs the bounded discovery-only signature check for one listed
+    /// object. The exact Open still binds and validates its own immutable
+    /// revision; this result only controls whether Explorer offers activation.
+    pub(crate) async fn is_parquet_file(
+        &self,
+        relative_key: &str,
+    ) -> Result<bool, RemoteAccessError> {
+        if !relative_key.rsplit_once('.').is_some_and(|(_, extension)| {
+            extension.eq_ignore_ascii_case("parquet") || extension.eq_ignore_ascii_case("pq")
+        }) {
+            return Ok(false);
+        }
+        let operation = self.begin_read(RemoteReadPurpose::LiveRead);
+        let object = match operation.observe(relative_key).await {
+            Ok(object) => object,
+            Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        };
+        if object.len() < 8 {
+            return Ok(false);
+        }
+        let head = operation.read_range(&object, 0..4).await?;
+        let tail = operation
+            .read_range(&object, object.len().saturating_sub(4)..object.len())
+            .await?;
+        operation.validate_current_revision(&object).await?;
+        Ok(head.as_ref() == b"PAR1" && tail.as_ref() == b"PAR1")
     }
 
     /// Checks only the mounted bucket through one bounded HeadBucket logical
@@ -7104,8 +7143,9 @@ fn contained_directory_prefix(
 fn remote_directory_entry_order(kind: RemoteDirectoryEntryKind) -> u8 {
     match kind {
         RemoteDirectoryEntryKind::Directory => 0,
-        RemoteDirectoryEntryKind::PaimonTableCandidate => 1,
-        RemoteDirectoryEntryKind::ParquetCandidate => 2,
+        RemoteDirectoryEntryKind::File => 1,
+        RemoteDirectoryEntryKind::PaimonTableCandidate => 2,
+        RemoteDirectoryEntryKind::ParquetCandidate => 3,
     }
 }
 
@@ -7341,15 +7381,10 @@ fn object_key_to_remote_entry(
         return Ok(None);
     }
     validate_immediate_remote_name(remainder)?;
-    if !remainder.rsplit_once('.').is_some_and(|(_, extension)| {
-        extension.eq_ignore_ascii_case("parquet") || extension.eq_ignore_ascii_case("pq")
-    }) {
-        return Ok(None);
-    }
     Ok(Some(RemoteDirectoryEntry {
         relative_path: join_remote_relative_path(relative_prefix, remainder),
         name: remainder.to_owned(),
-        kind: RemoteDirectoryEntryKind::ParquetCandidate,
+        kind: RemoteDirectoryEntryKind::File,
     }))
 }
 
@@ -13006,11 +13041,25 @@ mod tests {
             .iter()
             .find(|entry| entry["name"] == "remote-table")
             .expect("remote table directory is visible");
-        assert_eq!(candidate["kind"], "directory");
+        assert_eq!(candidate["structuralKind"], "directory");
         let entry_id = candidate["entryId"]
             .as_str()
             .expect("candidate carries opaque entry identity")
             .to_owned();
+        let recognized = crate::recognize_workspace_entries(
+            &state,
+            root.root_id.clone(),
+            page["generation"].as_u64().expect("page generation"),
+            Some(16),
+        )
+        .await
+        .expect("recognize remote Paimon candidates");
+        let recognized = serde_json::to_value(recognized).expect("serialize recognition batch");
+        assert!(recognized["items"].as_array().is_some_and(|items| {
+            items.iter().any(|entry| {
+                entry["entryId"] == entry_id && entry["recognition"]["targetKind"] == "paimon"
+            })
+        }));
         let activated = crate::activate_workspace_entry_with_typed_error(
             &state,
             root.root_id,
@@ -13019,7 +13068,7 @@ mod tests {
             None,
         )
         .await
-        .expect("on-demand schema probe promotes and opens the Paimon table");
+        .expect("recognized Paimon table opens through the ordinary activation seam");
         let activated = serde_json::to_value(activated).expect("serialize activation");
         assert_eq!(activated["kind"], "opened");
         assert_eq!(activated["overview"]["targetKind"], "paimonTable");
@@ -13070,17 +13119,31 @@ mod tests {
             .and_then(|items| {
                 items
                     .iter()
-                    .find(|entry| entry["kind"] == "paimonTableCandidate")
+                    .find(|entry| entry["relativeDisplayPath"] == "")
             })
             .expect("mounted table root has one synthetic target");
         assert_eq!(target["relativeDisplayPath"], "");
+        let target_id = target["entryId"]
+            .as_str()
+            .expect("target entry id")
+            .to_owned();
+        let recognized = crate::recognize_workspace_entries(
+            &state,
+            root.root_id.clone(),
+            page["generation"].as_u64().expect("page generation"),
+            Some(16),
+        )
+        .await
+        .expect("recognize the mounted table root");
+        let recognized = serde_json::to_value(recognized).expect("serialize recognition batch");
+        assert_eq!(
+            recognized["items"][0]["recognition"]["targetKind"],
+            "paimon"
+        );
         let activated = crate::activate_workspace_entry_with_typed_error(
             &state,
             root.root_id,
-            target["entryId"]
-                .as_str()
-                .expect("target entry id")
-                .to_owned(),
+            target_id,
             crate::workspace_root::WorkspaceActivationMode::FocusOrOpen,
             None,
         )

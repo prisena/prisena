@@ -99,10 +99,17 @@ interface WorkspaceEntryDragProjection {
 const WorkspaceEntryDragContext = createContext<
   WorkspaceEntryDragProjection | null
 >(null);
+const OpenConnectionQuickPickContext = createContext<(() => void) | null>(null);
 
 function useWorkspaceEntryDrag(): WorkspaceEntryDragProjection {
   const value = useContext(WorkspaceEntryDragContext);
   if (!value) throw new Error("Workspace entry drag projection is unavailable");
+  return value;
+}
+
+function useOpenConnectionQuickPick(): () => void {
+  const value = useContext(OpenConnectionQuickPickContext);
+  if (!value) throw new Error("Connection Quick Pick is unavailable");
   return value;
 }
 
@@ -174,6 +181,7 @@ function InspectorWorkbenchLayout({
   >(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [activeActivity, setActiveActivity] = useState<WorkbenchActivity>("explorer");
+  const [connectionPickerRequest, setConnectionPickerRequest] = useState(0);
   const workbenchRef = useRef<HTMLDivElement>(null);
   const startsOnWelcome = workspaceRoot === null
     && [...paneMap.values()].every((pane) => pane.tabs.length === 0);
@@ -241,6 +249,9 @@ function InspectorWorkbenchLayout({
       applyDockTransition({ type: "view.reveal", view: "workspaceExplorer" });
     }
   }, [applyDockTransition, explorerVisible]);
+  const openFromConnection = useCallback(() => {
+    setConnectionPickerRequest((current) => current + 1);
+  }, []);
   const toggleExplorer = useCallback(() => {
     const regionId = findWorkbenchViewRegion(dockLayout, "workspaceExplorer");
     if (!regionId) return;
@@ -359,6 +370,7 @@ function InspectorWorkbenchLayout({
             layout={layout}
             explorerVisible={explorerVisible}
             sourceOpenBlocked={sourceOpenBlocked}
+            connectionPickerRequest={connectionPickerRequest}
             onToggleExplorer={toggleExplorer}
           />
         )}
@@ -372,8 +384,9 @@ function InspectorWorkbenchLayout({
           </>
         )}
       />
-      <WorkspaceEntryDragContext.Provider value={dragProjection}>
-        <WorkbenchDockHost
+      <OpenConnectionQuickPickContext.Provider value={openFromConnection}>
+        <WorkspaceEntryDragContext.Provider value={dragProjection}>
+          <WorkbenchDockHost
           state={dockLayout}
           projection={dockProjection}
           onTransition={applyDockTransition}
@@ -433,18 +446,30 @@ function InspectorWorkbenchLayout({
           }}
           renderViewActions={(view) => {
             return view === "workspaceExplorer" ? (
-              <button
-                id="workspace-open-folder-button"
-                type="button"
-                aria-label={t("explorer.openFolder")}
-                title={workspaceRoot
-                  ? t("explorer.openAnotherFolderHelp")
-                  : t("explorer.openFolder")}
-                disabled={sourceOpenBlocked}
-                onClick={() => void workspaceActions.pickWorkspaceRoot()}
-              >
-                <WorkbenchIcon name="root" />
-              </button>
+              <>
+                <button
+                  id="workspace-open-connection-button"
+                  type="button"
+                  aria-label={t("explorer.openFromConnection")}
+                  title={t("explorer.openFromConnectionHelp")}
+                  disabled={sourceOpenBlocked}
+                  onClick={openFromConnection}
+                >
+                  <WorkbenchIcon name="connections" />
+                </button>
+                <button
+                  id="workspace-open-folder-button"
+                  type="button"
+                  aria-label={t("explorer.openFolder")}
+                  title={workspaceRoot
+                    ? t("explorer.openAnotherFolderHelp")
+                    : t("explorer.openFolder")}
+                  disabled={sourceOpenBlocked}
+                  onClick={() => void workspaceActions.pickWorkspaceRoot()}
+                >
+                  <WorkbenchIcon name="root" />
+                </button>
+              </>
             ) : null;
           }}
           renderPanelLeadingAccessory={(view) => (
@@ -514,8 +539,9 @@ function InspectorWorkbenchLayout({
               }}
             </WorkspaceTabDnd>
           )}
-        />
-      </WorkspaceEntryDragContext.Provider>
+          />
+        </WorkspaceEntryDragContext.Provider>
+      </OpenConnectionQuickPickContext.Provider>
       <ErrorBanner
         error={ownedError}
         category={ownedErrorCategory}
@@ -583,6 +609,7 @@ const WorkspacePane = memo(function WorkspacePane() {
     runningSessionId,
   } = useWorkbenchPane();
   const workspaceActions = useWorkbenchActions();
+  const openFromConnection = useOpenConnectionQuickPick();
   const workspaceEntryDrag = useWorkspaceEntryDrag();
   const drag = useWorkspaceDrag();
   const session = pane.activeSession;
@@ -717,6 +744,7 @@ const WorkspacePane = memo(function WorkspacePane() {
           onOpenFile={() => void workspaceActions.openFile()}
           onOpenPaimonTable={() => void workspaceActions.openPaimonTable()}
           onOpenWorkspaceRoot={() => void workspaceActions.pickWorkspaceRoot()}
+          onOpenConnection={openFromConnection}
         />
           )}
         </section>

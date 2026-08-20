@@ -1,7 +1,7 @@
 import type {
   PaneId,
   WorkspaceEntry,
-  WorkspaceEntryKind,
+  WorkspaceEntryRecognitionBatch,
   WorkspaceRoot,
 } from "../types";
 import { findWorkspaceActivationSession } from "./workspaceSelectors";
@@ -13,9 +13,6 @@ import {
   type WorkspaceRootState,
 } from "./workspaceState";
 import type { InspectorWorkspaceAction } from "./workspaceActions";
-
-const MAX_WORKSPACE_ENTRIES_PER_PARENT = 500;
-const MAX_WORKSPACE_ENTRIES_PER_ROOT = 2_000;
 
 /**
  * Opening a folder replaces whichever Root is open, so the Explorer always
@@ -145,6 +142,7 @@ export function startWorkspaceEntryLoad(
   const key = workspaceCollectionKey(action.parentEntryId);
   const previous = root.collections[key]
     ?? createEmptyWorkspaceEntryCollection();
+  if (previous.status === "loading") return state;
   if (action.cursor !== undefined && previous.nextCursor !== action.cursor) {
     return state;
   }
@@ -214,36 +212,13 @@ export function finishWorkspaceEntryLoad(
   if (!replacesRootTree && action.cursor === undefined) {
     collections = removeLoadedDescendants(collections, previous.items);
   }
-  if (action.parentEntryId !== undefined && action.page.parentKind !== undefined) {
-    collections = updateWorkspaceEntryKind(
-      collections,
-      action.parentEntryId,
-      action.page.parentKind,
-    );
-  }
-
   const existingItems = action.cursor === undefined ? [] : previous.items;
-  const uniqueItems = appendUniqueWorkspaceEntries(existingItems, action.page.items);
-  const entriesOutsideCollection = Object.entries(collections).reduce(
-    (count, [collectionKey, collection]) => (
-      collectionKey === key ? count : count + collection.items.length
-    ),
-    0,
-  );
-  const availableForRoot = Math.max(
-    0,
-    MAX_WORKSPACE_ENTRIES_PER_ROOT - entriesOutsideCollection,
-  );
-  const retainedItems = uniqueItems.slice(
-    0,
-    Math.min(MAX_WORKSPACE_ENTRIES_PER_PARENT, availableForRoot),
-  );
-  const reachedFrontendBound = retainedItems.length < uniqueItems.length;
+  const retainedItems = appendUniqueWorkspaceEntries(existingItems, action.page.items);
   collections[key] = {
     status: "loaded",
     items: retainedItems,
-    nextCursor: reachedFrontendBound ? null : action.page.nextCursor ?? null,
-    truncated: action.page.truncated || reachedFrontendBound,
+    nextCursor: action.page.nextCursor ?? null,
+    truncated: action.page.truncated,
     error: null,
     requestId: null,
     requestedCursor: null,
@@ -256,25 +231,32 @@ export function finishWorkspaceEntryLoad(
   });
 }
 
-function updateWorkspaceEntryKind(
-  collections: Readonly<Record<string, WorkspaceEntryCollectionState>>,
-  entryId: string,
-  kind: WorkspaceEntryKind,
-): Record<string, WorkspaceEntryCollectionState> {
+export function applyWorkspaceEntryRecognition(
+  state: InspectorWorkspaceState,
+  batch: WorkspaceEntryRecognitionBatch,
+): InspectorWorkspaceState {
+  const root = rootMatching(state, batch.rootId);
+  if (!root || root.generation !== batch.generation || root.removalRequestId !== null) {
+    return state;
+  }
+  const updates = new Map(batch.items.map((entry) => [entry.entryId, entry]));
   let changed = false;
-  const updated = Object.fromEntries(
-    Object.entries(collections).map(([key, collection]) => {
+  const collections = Object.fromEntries(
+    Object.entries(root.collections).map(([key, collection]) => {
       let collectionChanged = false;
       const items = collection.items.map((entry) => {
-        if (entry.entryId !== entryId || entry.kind === kind) return entry;
+        const update = updates.get(entry.entryId);
+        if (!update || update.parentEntryId !== entry.parentEntryId) return entry;
         changed = true;
         collectionChanged = true;
-        return { ...entry, kind };
+        return { ...update };
       });
       return [key, collectionChanged ? { ...collection, items } : collection];
     }),
   );
-  return changed ? updated : { ...collections };
+  return changed
+    ? updateWorkspaceRoot(state, batch.rootId, { ...root, collections })
+    : state;
 }
 
 export function failWorkspaceEntryLoad(
@@ -366,7 +348,7 @@ function removeLoadedDescendants(
 ): Record<string, WorkspaceEntryCollectionState> {
   const next = { ...collections };
   const pending = entries
-    .filter((entry) => entry.kind === "directory")
+    .filter((entry) => entry.structuralKind === "directory")
     .map((entry) => entry.entryId);
   const visited = new Set<string>();
   while (pending.length > 0) {
@@ -377,7 +359,7 @@ function removeLoadedDescendants(
     const collection = next[key];
     if (collection) {
       pending.push(...collection.items
-        .filter((entry) => entry.kind === "directory")
+        .filter((entry) => entry.structuralKind === "directory")
         .map((entry) => entry.entryId));
       delete next[key];
     }

@@ -2623,7 +2623,7 @@ describe("Inspector Workspace state", () => {
     expect(projectedB?.data.rowGroups).toEqual([]);
   });
 
-  test("keeps only the latest Workspace entry request completion", () => {
+  test("keeps the admitted Workspace entry request completion", () => {
     let state = reduce(
       createInspectorWorkspaceState(),
       { type: "workspace-root/added", root: workspaceRoot },
@@ -2633,40 +2633,45 @@ describe("Inspector Workspace state", () => {
         "request-old",
         workspacePage(1, [{
           entryId: "stale-entry",
-          kind: "parquetCandidate",
+          structuralKind: "file",
+          recognition: { status: "candidate", targetKind: "parquet" },
           name: "stale.parquet",
           relativeDisplayPath: "stale.parquet",
         }]),
       ),
     );
 
-    expect(projectWorkspaceRootBinding(state)?.entries.status).toBe("loading");
-    expect(projectWorkspaceRootBinding(state)?.entries.items).toEqual([]);
+    expect(projectWorkspaceRootBinding(state)?.entries.status).toBe("loaded");
+    expect(projectWorkspaceRootBinding(state)?.entries.items[0]?.entryId)
+      .toBe("stale-entry");
 
     state = reduce(state, entryLoadSucceeded(
       "request-new",
       workspacePage(2, [{
         entryId: "current-entry",
-        kind: "parquetCandidate",
+        structuralKind: "file",
+        recognition: { status: "candidate", targetKind: "parquet" },
         name: "current.parquet",
         relativeDisplayPath: "current.parquet",
       }]),
     ));
     const entries = projectWorkspaceRootBinding(state)?.entries;
     expect(entries?.status).toBe("loaded");
-    expect(entries?.items.map((entry) => entry.entryId)).toEqual(["current-entry"]);
+    expect(entries?.items.map((entry) => entry.entryId)).toEqual(["stale-entry"]);
   });
 
   test("appends an opaque cursor page without duplicating entries", () => {
     const firstEntry = {
       entryId: "entry-a",
-      kind: "parquetCandidate" as const,
+      structuralKind: "file" as const,
+      recognition: { status: "candidate" as const, targetKind: "parquet" as const },
       name: "a.parquet",
       relativeDisplayPath: "a.parquet",
     };
     const secondEntry = {
       entryId: "entry-b",
-      kind: "parquetCandidate" as const,
+      structuralKind: "file" as const,
+      recognition: { status: "candidate" as const, targetKind: "parquet" as const },
       name: "b.parquet",
       relativeDisplayPath: "b.parquet",
     };
@@ -2695,6 +2700,36 @@ describe("Inspector Workspace state", () => {
     expect(entries?.nextCursor).toBeUndefined();
   });
 
+  test("rejects a duplicate Load more request while its cursor is in flight", () => {
+    const firstEntry = {
+      entryId: "entry-a",
+      structuralKind: "file" as const,
+      recognition: { status: "candidate" as const, targetKind: "parquet" as const },
+      name: "a.parquet",
+      relativeDisplayPath: "a.parquet",
+    };
+    const ready = reduce(
+      createInspectorWorkspaceState(),
+      { type: "workspace-root/added", root: workspaceRoot },
+      entryLoadStarted("page-1"),
+      entryLoadSucceeded("page-1", {
+        ...workspacePage(1, [firstEntry]),
+        nextCursor: "opaque-cursor",
+      }),
+    );
+    const loading = inspectorWorkspaceReducer(
+      ready,
+      entryLoadStarted("page-2", undefined, "opaque-cursor"),
+    );
+    const duplicate = inspectorWorkspaceReducer(
+      loading,
+      entryLoadStarted("page-3", undefined, "opaque-cursor"),
+    );
+
+    expect(duplicate).toBe(loading);
+    expect(projectWorkspaceRootBinding(duplicate)?.entries.status).toBe("loading");
+  });
+
   test("opening a folder replaces the Workspace Root without closing open Tabs", () => {
     const otherRoot: WorkspaceRoot = {
       kind: "localDirectory",
@@ -2709,7 +2744,8 @@ describe("Inspector Workspace state", () => {
       entryLoadStarted("request-a"),
       entryLoadSucceeded("request-a", workspacePage(1, [{
         entryId: "entry-a",
-        kind: "parquetCandidate",
+        structuralKind: "file",
+        recognition: { status: "candidate", targetKind: "parquet" },
         name: "a.parquet",
         relativeDisplayPath: "a.parquet",
       }])),
@@ -2735,7 +2771,8 @@ describe("Inspector Workspace state", () => {
       entryLoadStarted("request-a"),
       entryLoadSucceeded("request-a", workspacePage(1, [{
         entryId: "entry-a",
-        kind: "parquetCandidate",
+        structuralKind: "file",
+        recognition: { status: "candidate", targetKind: "parquet" },
         name: "a.parquet",
         relativeDisplayPath: "a.parquet",
       }])),
@@ -2834,7 +2871,8 @@ describe("Inspector Workspace state", () => {
   test("a root refresh atomically replaces previously loaded lazy children", () => {
     const directory = {
       entryId: "directory-a",
-      kind: "directory" as const,
+      structuralKind: "directory" as const,
+      recognition: { status: "notTarget" as const },
       name: "nested",
       relativeDisplayPath: "nested",
     };
@@ -2849,7 +2887,8 @@ describe("Inspector Workspace state", () => {
         workspacePage(1, [{
           entryId: "nested-file",
           parentEntryId: directory.entryId,
-          kind: "parquetCandidate",
+          structuralKind: "file",
+          recognition: { status: "candidate", targetKind: "parquet" },
           name: "nested.parquet",
           relativeDisplayPath: "nested/nested.parquet",
         }], directory.entryId),
@@ -2877,7 +2916,8 @@ describe("Inspector Workspace state", () => {
       state,
       entryLoadSucceeded("root-2", workspacePage(2, [{
         entryId: "replacement",
-        kind: "parquetCandidate",
+        structuralKind: "file",
+        recognition: { status: "candidate", targetKind: "parquet" },
         name: "replacement.parquet",
         relativeDisplayPath: "replacement.parquet",
       }])),
@@ -2894,7 +2934,8 @@ describe("Inspector Workspace state", () => {
   test("a child listing can refine its remote parent into a Paimon target", () => {
     const directory = {
       entryId: "remote-table",
-      kind: "directory" as const,
+      structuralKind: "directory" as const,
+      recognition: { status: "checking" as const },
       name: "orders",
       relativeDisplayPath: "orders",
     };
@@ -2904,19 +2945,34 @@ describe("Inspector Workspace state", () => {
       entryLoadStarted("root"),
       entryLoadSucceeded("root", workspacePage(1, [directory])),
       entryLoadStarted("child", directory.entryId),
-      entryLoadSucceeded(
-        "child",
-        {
-          ...workspacePage(1, [], directory.entryId),
-          parentKind: "paimonTableCandidate",
+      entryLoadSucceeded("child", workspacePage(1, [{
+        entryId: "manifest-child",
+        parentEntryId: directory.entryId,
+        structuralKind: "file",
+        recognition: { status: "notTarget" },
+        name: "manifest-list-1",
+        relativeDisplayPath: "orders/manifest-list-1",
+      }], directory.entryId), directory.entryId),
+      {
+        type: "workspace-entry/recognition-succeeded",
+        batch: {
+          rootId: workspaceRoot.rootId,
+          generation: 1,
+          items: [{
+            ...directory,
+            recognition: { status: "candidate", targetKind: "paimon" },
+          }],
+          remaining: 0,
         },
-        directory.entryId,
-      ),
+      },
     );
 
     expect(
-      projectWorkspaceRootBinding(state)?.entries.items[0]?.kind,
-    ).toBe("paimonTableCandidate");
+      projectWorkspaceRootBinding(state)?.entries.items[0]?.recognition,
+    ).toEqual({ status: "candidate", targetKind: "paimon" });
+    expect(
+      projectWorkspaceRootBinding(state)?.entries.items[0]?.children?.items[0]?.entryId,
+    ).toBe("manifest-child");
   });
 
   test("focusOrOpen prefers the requested Pane then stable Split and Tab order", () => {

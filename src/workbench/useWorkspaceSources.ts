@@ -51,6 +51,35 @@ export function useWorkspaceSources({
     openAttemptMonitorSequenceRef.current += 1;
   }, []);
 
+  const recognizeWorkspaceEntries = useCallback(async (
+    rootId: string,
+    generation: number,
+  ) => {
+    try {
+      let remaining = 1;
+      while (remaining > 0) {
+        const current = workspaceRef.current.workspaceRoot;
+        if (
+          !current
+          || current.root.rootId !== rootId
+          || (current.generation !== null && current.generation !== generation)
+        ) return;
+        const batch = await inspectorApi.recognizeWorkspaceEntries(rootId, generation);
+        dispatch({ type: "workspace-entry/recognition-succeeded", batch });
+        remaining = batch.remaining;
+        if (batch.items.length === 0 && remaining > 0) return;
+      }
+    } catch (error) {
+      const current = workspaceRef.current.workspaceRoot;
+      if (current?.root.rootId !== rootId || current.generation !== generation) return;
+      dispatch({
+        type: "workspace/set-error",
+        error: errorMessage(error),
+        category: "workspaceDiscovery",
+      });
+    }
+  }, [dispatch, workspaceRef]);
+
   const startTrackedOpen = useCallback(() => {
     const openRequestId = createOpenRequestId();
     if (!dispatch({ type: "workspace/open-started", openRequestId })) return null;
@@ -133,13 +162,13 @@ export function useWorkspaceSources({
   ) => {
     workspaceEntryRequestSequenceRef.current += 1;
     const requestId = `workspace-entry-${workspaceEntryRequestSequenceRef.current}`;
-    dispatch({
+    if (!dispatch({
       type: "workspace-entry/load-started",
       rootId,
       parentEntryId,
       cursor,
       requestId,
-    });
+    })) return;
     try {
       const page = await inspectorApi.listWorkspaceEntries(
         rootId,
@@ -154,6 +183,7 @@ export function useWorkspaceSources({
         requestId,
         page,
       });
+      void recognizeWorkspaceEntries(rootId, page.generation);
     } catch (error) {
       dispatch({
         type: "workspace-entry/load-failed",
@@ -163,7 +193,7 @@ export function useWorkspaceSources({
         error: errorMessage(error),
       });
     }
-  }, [dispatch]);
+  }, [dispatch, recognizeWorkspaceEntries]);
 
   const pickWorkspaceRoot = useCallback(async () => {
     nativeRootSyncSequenceRef.current += 1;

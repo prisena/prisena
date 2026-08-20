@@ -7,6 +7,10 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
+import {
+  inspectorApi,
+  type ConnectionRegistryRuntime,
+} from "../../api";
 import { useI18n, type MessageKey } from "../../i18n";
 import type {
   InspectionRoute,
@@ -26,7 +30,8 @@ import {
 } from "./inspectionNavigationModel";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 
-type CommandGroup = "tabs" | "routes" | "actions";
+type CommandGroup = "connections" | "tabs" | "routes" | "actions";
+type QuickAccessMode = "all" | "connections";
 
 interface CommandItem {
   id: string;
@@ -66,12 +71,14 @@ export function CommandCenter({
   layout,
   explorerVisible,
   sourceOpenBlocked,
+  connectionPickerRequest,
   onToggleExplorer,
 }: {
   workspaceRoot: WorkspaceRootBinding | null;
   layout: WorkspaceSplitNode;
   explorerVisible: boolean;
   sourceOpenBlocked: boolean;
+  connectionPickerRequest: number;
   onToggleExplorer(): void;
 }) {
   const { t } = useI18n();
@@ -84,13 +91,77 @@ export function CommandCenter({
   } = useWorkbenchLayout();
   const workspaceActions = useWorkbenchActions();
   const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<QuickAccessMode>("all");
   const [query, setQuery] = useState("");
   const [highlighted, setHighlighted] = useState(0);
+  const [connectionRuntime, setConnectionRuntime] = useState<
+    ConnectionRegistryRuntime | null
+  >(null);
+  const [connectionsLoading, setConnectionsLoading] = useState(false);
+  const connectionRequestSeen = useRef(0);
+  const connectionLoadSequence = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listboxId = `${useId()}-command-results`;
   const activePane = paneMap.get(activePaneId) ?? null;
   const activeSession = activePane?.activeSession ?? null;
   const activeTab = activeSession?.tab ?? null;
+  useEffect(() => {
+    if (
+      connectionPickerRequest === 0
+      || connectionPickerRequest === connectionRequestSeen.current
+    ) return;
+    connectionRequestSeen.current = connectionPickerRequest;
+    connectionLoadSequence.current += 1;
+    const sequence = connectionLoadSequence.current;
+    setMode("connections");
+    setQuery("");
+    setConnectionsLoading(true);
+    setConnectionRuntime(null);
+    setOpen(true);
+    void inspectorApi.getConnectionRegistry().then((runtime) => {
+      if (connectionLoadSequence.current !== sequence) return;
+      setConnectionRuntime(runtime);
+      setConnectionsLoading(false);
+    }).catch(() => {
+      if (connectionLoadSequence.current !== sequence) return;
+      setConnectionRuntime({ status: "unavailable" });
+      setConnectionsLoading(false);
+    });
+  }, [connectionPickerRequest]);
+
+  useEffect(() => () => {
+    connectionLoadSequence.current += 1;
+  }, []);
+
+  const connectionItems = useMemo<CommandItem[]>(() => {
+    if (sourceOpenBlocked || connectionRuntime?.status !== "ready") return [];
+    const connections = [...connectionRuntime.registry.connections].sort((left, right) => (
+      left.presentationOrder - right.presentationOrder
+      || left.displayName.localeCompare(right.displayName)
+    ));
+    return connections.flatMap((connection) => (
+      connectionRuntime.registry.mountedRoots
+        .filter((root) => root.connectionId === connection.connectionId)
+        .sort((left, right) => left.displayName.localeCompare(right.displayName))
+        .map((root) => {
+          const path = `s3://${root.bucket}${root.prefix ? `/${root.prefix}` : ""}`;
+          return {
+            id: `connection:${connection.connectionId}:${root.mountId}`,
+            group: "connections" as const,
+            label: connection.displayName,
+            description: t("commandCenter.connectionPathDescription", {
+              mount: root.displayName,
+              path,
+            }),
+            keywords: `${connection.displayName} ${root.displayName} ${root.bucket} ${root.prefix} ${path}`,
+            icon: "connections" as const,
+            run: () => {
+              void workspaceActions.openMountedRoot(root.mountId, "focusOrOpen");
+            },
+          };
+        })
+    ));
+  }, [connectionRuntime, sourceOpenBlocked, t, workspaceActions]);
   const items = useMemo<CommandItem[]>(() => {
     const next: CommandItem[] = [];
 
@@ -266,19 +337,21 @@ export function CommandCenter({
     workspaceActions,
     workspaceRoot,
   ]);
+  const scopedItems = mode === "connections" ? connectionItems : items;
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const filtered = useMemo(() => {
-    const matches = items.filter((item) => (
+    const matches = scopedItems.filter((item) => (
       !normalizedQuery
       || `${item.label} ${item.description} ${item.keywords}`
         .toLocaleLowerCase()
         .includes(normalizedQuery)
     ));
+    const connections = matches.filter((item) => item.group === "connections");
     const tabs = matches.filter((item) => item.group === "tabs").slice(0, 100);
     const routes = matches.filter((item) => item.group === "routes").slice(0, 32);
     const actions = matches.filter((item) => item.group === "actions");
-    return [...tabs, ...routes, ...actions];
-  }, [items, normalizedQuery]);
+    return [...connections, ...tabs, ...routes, ...actions];
+  }, [normalizedQuery, scopedItems]);
   const selectedIndex = Math.min(highlighted, Math.max(filtered.length - 1, 0));
   const selected = filtered[selectedIndex] ?? null;
 
@@ -331,7 +404,14 @@ export function CommandCenter({
   const triggerRoute = activeTab ? commandRouteLabel(activeTab.route, t) : "";
 
   return (
-    <PopoverPrimitive.Root open={open} onOpenChange={setOpen} modal>
+    <PopoverPrimitive.Root
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (nextOpen && !open) setMode("all");
+        setOpen(nextOpen);
+      }}
+      modal
+    >
       <PopoverPrimitive.Trigger asChild>
         <button
           type="button"
@@ -370,14 +450,24 @@ export function CommandCenter({
               aria-controls={listboxId}
               aria-expanded="true"
               aria-activedescendant={selected ? `${listboxId}-${selected.id}` : undefined}
-              placeholder={t("commandCenter.placeholder")}
+              placeholder={mode === "connections"
+                ? t("commandCenter.connectionPlaceholder")
+                : t("commandCenter.placeholder")}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={onInputKeyDown}
             />
           </label>
           <div className="command-center-popover__results" id={listboxId} role="listbox">
             {filtered.length === 0 ? (
-              <p className="command-center-popover__empty">{t("commandCenter.noResults")}</p>
+              <p className="command-center-popover__empty">
+                {mode === "connections"
+                  ? connectionsLoading
+                    ? t("commandCenter.connectionsLoading")
+                    : connectionRuntime?.status === "ready"
+                      ? t("commandCenter.noConnectionPaths")
+                      : t("commandCenter.connectionsUnavailable")
+                  : t("commandCenter.noResults")}
+              </p>
             ) : (Object.keys(groupLabels) as CommandGroup[]).map((group) => {
               const groupItems = filtered.filter((item) => item.group === group);
               if (groupItems.length === 0) return null;
@@ -423,6 +513,7 @@ export function CommandCenter({
 }
 
 const groupLabels: Record<CommandGroup, MessageKey> = {
+  connections: "commandCenter.groupConnections",
   tabs: "commandCenter.groupTabs",
   routes: "commandCenter.groupRoutes",
   actions: "commandCenter.groupActions",

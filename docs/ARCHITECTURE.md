@@ -712,7 +712,7 @@ Parquet footer loader. `prisena-core` is the composition: the `Workbench`
 Session kernel, Workspace discovery, and `FileOverview` as the union across
 formats. It selectively re-exports shell-facing evidence types, so a shell can
 depend on the kernel alone. No crate in this set depends on Tauri. `src-tauri` is one
-consumer of that kernel — it owns the thirty-two registered commands, the native
+consumer of that kernel — it owns the thirty-three registered commands, the native
 pickers that obtain the user's authorization for a path, and the application
 lifecycle, and holds no inspection behaviour of its own. Choosing a path is the
 shell's job because only the shell can obtain that authorization; validating it
@@ -1236,8 +1236,11 @@ sequenceDiagram
   N-->>O: LocalWorkspaceRoot display data + rootId
   O->>N: list_workspace_entries(rootId, no parent/cursor, 100)
   N->>N: start a new Root generation
-  N->>F: bounded blocking directory scan
-  N-->>O: opaque Entry page + generation + optional cursor
+  N->>F: consume one bounded live directory page
+  N-->>O: structural Entry page + generation + optional cursor
+  O->>N: recognize_workspace_entries(rootId, generation, 16)
+  N->>F: bounded concurrent target probes
+  N-->>O: ordered recognition batch
   U->>O: Activate Parquet candidate
   O->>N: activate_workspace_entry(rootId, entryId, focusOrOpen)
   N->>F: revalidate Root, regular file, canonical path, and stamp
@@ -1416,7 +1419,7 @@ successful Latest Run.
 All successful response structs serialize field names as camelCase. Existing
 local failures remain strings; remote-capable Session, Bucket Discovery, and
 Mounted Root Check failures use bounded typed envelopes. The registered surface
-contains thirty-two commands, including safe Connection registry/authority,
+contains thirty-three commands, including safe Connection registry/authority,
 Bucket Discovery/Root Check, and native-Window lifecycle/Root commands. Each
 Workspace, Session, structure, preview, and query command resolves the invoking
 WebviewWindow's Workbench;
@@ -1437,7 +1440,8 @@ minted by a Paimon Session's validated walk, and any other value is rejected.
 | `pick_local_workspace_root` | None | Tagged `canceled`, `boundCaller { root }`, `focusedExisting { windowId }`, or `openedWindow { windowId, root }`; Root contains `kind`, opaque `rootId`, `displayName`, and `displayPath` | Opens the native folder picker and validates/canonicalizes a regular non-symlink directory. It focuses the existing owner of the same canonical path, binds a truly blank caller, or creates a new native Window for an occupied caller; it never appends a second path to one Window |
 | `open_mounted_root` | Committed opaque `mountId` plus `focusOrOpen | newWindow` disposition | Tagged `boundCaller`, `focusedExisting`, or `openedWindow` with a safe Root projection | Resolves endpoint, bucket, prefix, region, and credential only from native registry state; binds no second path to a Window and accepts no renderer object key or target Window |
 | `get_window_workspace_root` | None | The invoking Window's Root or `null` | Hydrates a newly created WebView from native Window-owned discovery state; no payload can select another Window |
-| `list_workspace_entries` | `rootId`, optional opaque `parentEntryId`, optional opaque `cursor`, optional `limit` | `{ rootId, parentEntryId?, generation, items, nextCursor?, truncated }` | A root-level request without Cursor starts a new generation; a directory is scanned lazily once per generation; Cursors are single-use and generation/parent scoped; limit defaults to 100 and clamps to 500 |
+| `list_workspace_entries` | `rootId`, optional opaque `parentEntryId`, optional opaque `cursor`, optional `limit` | `{ rootId, parentEntryId?, generation, items: [{ structuralKind, recognition, ... }], nextCursor?, truncated }` | A root-level request without Cursor starts a new generation; local and remote adapters consume only one structural page; Cursors are single-use, transactional, and generation/parent/listing-epoch scoped; limit defaults to 100 and clamps to 500 |
+| `recognize_workspace_entries` | `rootId`, exact `generation`, optional `limit` | `{ rootId, generation, items, remaining }` | Advances at most 64 published `checking` entries (16 by default), runs at most four format probes concurrently, commits only to the exact current generation, and returns ordered safe recognition updates without paths, keys, revisions, or probe bytes |
 | `activate_workspace_entry` | `rootId`, opaque `entryId`, `mode: focusOrOpen | fresh`, correlation-only `openRequestId` | `{ kind: existing, sessionIds, sourceRevision }` or `{ kind: opened, overview }` | Revalidates the authorized Root and entry; an actual Open enters the one foreground Open gate and publishes only after complete capture/final validation/admission. `focusOrOpen` may return an exact existing Session without starting an attempt |
 | `remove_workspace_root` | `rootId` | `boolean` | Removes only the Root and its discovery caches; does not close Sessions created from its entries |
 | `close_workspace_path` | None | `boolean` | Preferred one-path lifecycle command; releases only the invoking Window's Root/discovery state and preserves its existing Sessions, Tabs, and evidence |

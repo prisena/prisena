@@ -48,6 +48,7 @@ import type { InspectorWorkspaceAction } from "./workspaceActions";
 import {
   addWorkspaceRoot,
   failWorkspaceEntryLoad,
+  applyWorkspaceEntryRecognition,
   finishWorkspaceEntryLoad,
   focusExistingWorkspaceSession,
   failWorkspaceRootRemoval,
@@ -257,6 +258,8 @@ export function inspectorWorkspaceReducer(
       return finishWorkspaceEntryLoad(state, action);
     case "workspace-entry/load-failed":
       return failWorkspaceEntryLoad(state, action);
+    case "workspace-entry/recognition-succeeded":
+      return applyWorkspaceEntryRecognition(state, action.batch);
     case "workspace-entry/focus-existing":
       return focusExistingWorkspaceSession(
         state,

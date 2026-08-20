@@ -32,6 +32,7 @@ use prisena_core::parquet_inspection::{
 };
 use prisena_core::workspace_root::{
     LocalWorkspaceRoot, WorkspaceActivationMode, WorkspaceEntryActivation, WorkspaceEntryPage,
+    WorkspaceEntryRecognitionBatch,
 };
 use prisena_core::{
     CommandResult, FileOverview, OpenAttemptSnapshot, OpenFileResponse, ParquetLiveReadResult,
@@ -446,6 +447,18 @@ async fn list_workspace_entries<R: Runtime>(
 ) -> CommandResult<WorkspaceEntryPage> {
     let workbench = state.workbench_for(&owner_window);
     prisena_core::list_workspace_entries(&workbench, root_id, parent_entry_id, cursor, limit).await
+}
+
+#[tauri::command]
+async fn recognize_workspace_entries<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    root_id: String,
+    generation: u64,
+    limit: Option<usize>,
+) -> CommandResult<WorkspaceEntryRecognitionBatch> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::recognize_workspace_entries(&workbench, root_id, generation, limit).await
 }
 
 #[tauri::command]
@@ -949,6 +962,7 @@ pub fn run() {
             open_mounted_root,
             get_window_workspace_root,
             list_workspace_entries,
+            recognize_workspace_entries,
             activate_workspace_entry,
             remove_workspace_root,
             close_workspace_path,
@@ -1900,6 +1914,7 @@ mod tests {
             .manage(window_directory)
             .invoke_handler(tauri::generate_handler![
                 list_workspace_entries,
+                recognize_workspace_entries,
                 activate_workspace_entry,
                 remove_workspace_root
             ])
@@ -1929,13 +1944,30 @@ mod tests {
         .deserialize::<serde_json::Value>()
         .expect("list response should deserialize");
         assert_eq!(page["rootId"], root_id);
-        assert_eq!(page["items"][0]["kind"], "parquetCandidate");
+        assert_eq!(page["items"][0]["structuralKind"], "file");
+        assert_eq!(page["items"][0]["recognition"]["status"], "checking");
         assert!(page["items"][0].get("entryId").is_some());
         assert!(page["items"][0].get("entry_id").is_none());
         let entry_id = page["items"][0]["entryId"]
             .as_str()
             .expect("entryId should be a string")
             .to_string();
+
+        let recognized = get_ipc_response(
+            &webview,
+            request(
+                "recognize_workspace_entries",
+                json!({ "rootId": root_id, "generation": page["generation"], "limit": 16 }),
+            ),
+        )
+        .expect("recognition command should accept opaque Root and generation")
+        .deserialize::<serde_json::Value>()
+        .expect("recognition response should deserialize");
+        assert_eq!(recognized["items"][0]["recognition"]["status"], "candidate");
+        assert_eq!(
+            recognized["items"][0]["recognition"]["targetKind"],
+            "parquet"
+        );
 
         let opened = get_ipc_response(
             &webview,

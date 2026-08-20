@@ -81,7 +81,7 @@ use remote_access::{
 use workspace_root::{
     LocalWorkspaceRoot, PickLocalWorkspaceRootResponse, PreparedLocalWorkspaceRoot,
     PreparedMountedWorkspaceRoot, WorkspaceActivationMode, WorkspaceEntryActivation,
-    WorkspaceEntryPage,
+    WorkspaceEntryPage, WorkspaceEntryRecognitionBatch,
 };
 
 pub struct Workbench {
@@ -509,6 +509,24 @@ pub async fn list_workspace_entries(
         parent_entry_id.as_deref(),
         cursor.as_deref(),
         limit,
+    )
+    .await
+}
+
+/// Advances one bounded native-owned recognition batch for the current Root
+/// generation. Callers identify only the opaque Root and generation; source
+/// paths, object keys, probe selection, and concurrency remain native-owned.
+pub async fn recognize_workspace_entries(
+    state: &Workbench,
+    root_id: String,
+    generation: u64,
+    limit: Option<usize>,
+) -> CommandResult<WorkspaceEntryRecognitionBatch> {
+    workspace_root::recognize_workspace_entries_inner(
+        state,
+        &root_id,
+        generation,
+        limit.unwrap_or(0),
     )
     .await
 }

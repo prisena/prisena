@@ -1150,7 +1150,7 @@ async fn revision_revocation_drops_an_in_flight_remote_directory_page() {
 }
 
 #[tokio::test]
-async fn mounted_scope_lists_only_contained_immediate_parquet_candidates() {
+async fn mounted_scope_lists_all_contained_immediate_structural_entries() {
     const TOKEN: &str = "opaque-object-token-1";
     let fixture = DiscoveryFixture::spawn(vec![
         (
@@ -1181,7 +1181,7 @@ async fn mounted_scope_lists_only_contained_immediate_parquet_candidates() {
             .collect::<Vec<_>>(),
         vec![
             (&RemoteDirectoryEntryKind::Directory, "nested"),
-            (&RemoteDirectoryEntryKind::ParquetCandidate, "z.parquet"),
+            (&RemoteDirectoryEntryKind::File, "z.parquet"),
         ]
     );
     let continuation = first.continuation.expect("service response continues");
@@ -1190,9 +1190,10 @@ async fn mounted_scope_lists_only_contained_immediate_parquet_candidates() {
         .next_page()
         .await
         .expect("consume the native-only continuation");
-    assert_eq!(second.entries.len(), 1);
+    assert_eq!(second.entries.len(), 2);
     assert_eq!(second.entries[0].name, "a.PQ");
     assert_eq!(second.entries[0].relative_path, "a.PQ");
+    assert_eq!(second.entries[1].name, "ignored.csv");
     assert!(second.continuation.is_none());
 
     let requests = fixture.requests();
@@ -1348,8 +1349,9 @@ async fn remote_workspace_root_is_lazy_window_local_and_keeps_service_tokens_nat
             .expect("list the remote Root through the ordinary Workspace command");
     let first_json = serde_json::to_value(&first).expect("serialize opaque Workspace page");
     assert_eq!(first_json["items"].as_array().unwrap().len(), 2);
-    assert_eq!(first_json["items"][0]["kind"], "directory");
-    assert_eq!(first_json["items"][1]["kind"], "parquetCandidate");
+    assert_eq!(first_json["items"][0]["structuralKind"], "directory");
+    assert_eq!(first_json["items"][1]["structuralKind"], "file");
+    assert_eq!(first_json["items"][0]["recognition"]["status"], "checking");
     assert!(!first_json.to_string().contains(TOKEN));
     let cursor = first_json["nextCursor"]
         .as_str()
@@ -1365,6 +1367,225 @@ async fn remote_workspace_root_is_lazy_window_local_and_keeps_service_tokens_nat
     assert_eq!(second_json["items"][0]["name"], "second.parquet");
     assert!(second_json.get("nextCursor").is_none());
     assert_eq!(fixture.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn remote_workspace_cursor_can_retry_after_a_transient_append_failure() {
+    const TOKEN: &str = "workspace-retry-token-1";
+    let transient = "<Error><Code>SlowDown</Code></Error>".to_owned();
+    let fixture = DiscoveryFixture::spawn(vec![
+        (
+            200,
+            list_objects_xml(&["tables/first.parquet"], &[], Some(TOKEN)),
+        ),
+        (503, transient.clone()),
+        (503, transient.clone()),
+        (503, transient),
+        (200, list_objects_xml(&["tables/second.parquet"], &[], None)),
+    ])
+    .await;
+    let config = tempfile::tempdir().expect("create isolated app config directory");
+    let (mut authority, connection_id, revision, mount_id) =
+        authority_with_mount(config.path(), &fixture.endpoint).await;
+    let mounted_root = authority
+        .snapshot()
+        .mounted_roots
+        .into_iter()
+        .find(|mounted| mounted.mount_id == mount_id)
+        .expect("fixture mount remains committed");
+    let lease = authority
+        .acquire(AccessIntent {
+            connection_id,
+            connection_revision: revision,
+            target: RegistryDerivedTarget::MountedRoot {
+                mount_id: mount_id.clone(),
+            },
+        })
+        .await
+        .expect("acquire exact fixture mount capability");
+    let prepared = prisena_core::prepare_mounted_workspace_root(mounted_root, lease)
+        .expect("prepare a registry-derived remote Workspace Root");
+    let workbench = Workbench::default();
+    let root = prisena_core::bind_prepared_mounted_workspace_root_if_blank(&workbench, &prepared)
+        .await
+        .expect("bind a remote Root")
+        .expect("blank Workbench accepts one Root");
+
+    let first =
+        prisena_core::list_workspace_entries(&workbench, root.root_id.clone(), None, None, Some(1))
+            .await
+            .expect("first page should list");
+    let first = serde_json::to_value(first).expect("serialize first Workspace page");
+    let cursor = first["nextCursor"]
+        .as_str()
+        .expect("first page should expose an opaque continuation")
+        .to_owned();
+
+    let failure = prisena_core::list_workspace_entries(
+        &workbench,
+        root.root_id.clone(),
+        None,
+        Some(cursor.clone()),
+        Some(1),
+    )
+    .await
+    .expect_err("the exhausted transient service response should fail this append");
+    assert!(failure.contains("EndpointUnavailable"), "{failure}");
+
+    let recovered =
+        prisena_core::list_workspace_entries(&workbench, root.root_id, None, Some(cursor), Some(1))
+            .await
+            .expect("the same opaque Cursor should be re-armed for an explicit retry");
+    let recovered = serde_json::to_value(recovered).expect("serialize recovered page");
+    assert_eq!(recovered["items"][0]["name"], "second.parquet");
+    assert!(recovered.get("nextCursor").is_none());
+    assert_eq!(fixture.requests().len(), 5);
+}
+
+#[tokio::test]
+async fn remote_workspace_cursor_rejects_concurrent_reentry_without_losing_the_page() {
+    const TOKEN: &str = "workspace-busy-token-1";
+    let fixture = DiscoveryFixture::spawn_with_delay(
+        vec![
+            (
+                200,
+                list_objects_xml(&["tables/first.parquet"], &[], Some(TOKEN)),
+            ),
+            (200, list_objects_xml(&["tables/second.parquet"], &[], None)),
+        ],
+        Duration::from_millis(150),
+    )
+    .await;
+    let config = tempfile::tempdir().expect("create isolated app config directory");
+    let (mut authority, connection_id, revision, mount_id) =
+        authority_with_mount(config.path(), &fixture.endpoint).await;
+    let mounted_root = authority
+        .snapshot()
+        .mounted_roots
+        .into_iter()
+        .find(|mounted| mounted.mount_id == mount_id)
+        .expect("fixture mount remains committed");
+    let lease = authority
+        .acquire(AccessIntent {
+            connection_id,
+            connection_revision: revision,
+            target: RegistryDerivedTarget::MountedRoot { mount_id },
+        })
+        .await
+        .expect("acquire exact fixture mount capability");
+    let prepared = prisena_core::prepare_mounted_workspace_root(mounted_root, lease)
+        .expect("prepare a registry-derived remote Workspace Root");
+    let workbench = Arc::new(Workbench::default());
+    let root = prisena_core::bind_prepared_mounted_workspace_root_if_blank(&workbench, &prepared)
+        .await
+        .expect("bind a remote Root")
+        .expect("blank Workbench accepts one Root");
+    let first =
+        prisena_core::list_workspace_entries(&workbench, root.root_id.clone(), None, None, Some(1))
+            .await
+            .expect("first page should list");
+    let first = serde_json::to_value(first).expect("serialize first Workspace page");
+    let cursor = first["nextCursor"]
+        .as_str()
+        .expect("first page should expose an opaque continuation")
+        .to_owned();
+
+    let first_workbench = Arc::clone(&workbench);
+    let first_root_id = root.root_id.clone();
+    let first_cursor = cursor.clone();
+    let in_flight = tokio::spawn(async move {
+        prisena_core::list_workspace_entries(
+            &first_workbench,
+            first_root_id,
+            None,
+            Some(first_cursor),
+            Some(1),
+        )
+        .await
+    });
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while fixture.requests().len() < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the first continuation request should reach the fixture");
+
+    let duplicate =
+        prisena_core::list_workspace_entries(&workbench, root.root_id, None, Some(cursor), Some(1))
+            .await
+            .expect_err("one opaque Cursor cannot run two continuations concurrently");
+    assert!(duplicate.contains("already in use"), "{duplicate}");
+
+    let page = in_flight
+        .await
+        .expect("continuation task should join")
+        .expect("the admitted continuation should still publish its page");
+    let page = serde_json::to_value(page).expect("serialize continuation page");
+    assert_eq!(page["items"][0]["name"], "second.parquet");
+    assert_eq!(fixture.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn remote_workspace_root_refresh_is_single_flight_per_directory() {
+    let first_page = list_objects_xml(&["tables/first.parquet"], &[], None);
+    let fixture = DiscoveryFixture::spawn_with_delay(
+        vec![(200, first_page.clone()), (200, first_page)],
+        Duration::from_millis(150),
+    )
+    .await;
+    let config = tempfile::tempdir().expect("create isolated app config directory");
+    let (mut authority, connection_id, revision, mount_id) =
+        authority_with_mount(config.path(), &fixture.endpoint).await;
+    let mounted_root = authority
+        .snapshot()
+        .mounted_roots
+        .into_iter()
+        .find(|mounted| mounted.mount_id == mount_id)
+        .expect("fixture mount remains committed");
+    let lease = authority
+        .acquire(AccessIntent {
+            connection_id,
+            connection_revision: revision,
+            target: RegistryDerivedTarget::MountedRoot { mount_id },
+        })
+        .await
+        .expect("acquire exact fixture mount capability");
+    let prepared = prisena_core::prepare_mounted_workspace_root(mounted_root, lease)
+        .expect("prepare a registry-derived remote Workspace Root");
+    let workbench = Arc::new(Workbench::default());
+    let root = prisena_core::bind_prepared_mounted_workspace_root_if_blank(&workbench, &prepared)
+        .await
+        .expect("bind a remote Root")
+        .expect("blank Workbench accepts one Root");
+
+    let first_workbench = Arc::clone(&workbench);
+    let first_root_id = root.root_id.clone();
+    let in_flight = tokio::spawn(async move {
+        prisena_core::list_workspace_entries(&first_workbench, first_root_id, None, None, Some(100))
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while fixture.requests().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the first listing should reach the fixture");
+
+    let duplicate =
+        prisena_core::list_workspace_entries(&workbench, root.root_id, None, None, Some(100))
+            .await
+            .expect_err("one directory cannot start a second refresh while the first is in flight");
+    assert!(duplicate.contains("already being listed"), "{duplicate}");
+
+    let page = in_flight
+        .await
+        .expect("first listing task should join")
+        .expect("the admitted listing should publish its page");
+    let page = serde_json::to_value(page).expect("serialize admitted page");
+    assert_eq!(page["items"][0]["name"], "first.parquet");
+    assert_eq!(fixture.requests().len(), 1);
 }
 
 #[tokio::test]
@@ -1408,7 +1629,16 @@ async fn remote_workspace_candidate_opens_and_refocuses_the_exact_guarded_revisi
     )
     .await
     .expect("discover the remote Parquet candidate");
-    let page_json = serde_json::to_value(page).expect("serialize Workspace page");
+    let page_json = serde_json::to_value(&page).expect("serialize Workspace page");
+    let generation = page_json["generation"].as_u64().expect("page generation");
+    prisena_core::recognize_workspace_entries(
+        &workbench,
+        root.root_id.clone(),
+        generation,
+        Some(16),
+    )
+    .await
+    .expect("recognize the guarded remote Parquet object");
     let entry_id = page_json["items"][0]["entryId"]
         .as_str()
         .expect("candidate has opaque entry identity")
@@ -1599,7 +1829,16 @@ async fn canceling_remote_workspace_open_publishes_no_session_and_allows_a_clean
     )
     .await
     .expect("discover the remote Parquet candidate");
-    let page_json = serde_json::to_value(page).expect("serialize Workspace page");
+    let page_json = serde_json::to_value(&page).expect("serialize Workspace page");
+    let generation = page_json["generation"].as_u64().expect("page generation");
+    prisena_core::recognize_workspace_entries(
+        &workbench,
+        root.root_id.clone(),
+        generation,
+        Some(16),
+    )
+    .await
+    .expect("recognize the guarded remote Parquet object");
     let entry_id = page_json["items"][0]["entryId"]
         .as_str()
         .expect("candidate has opaque entry identity")
@@ -1711,10 +1950,22 @@ async fn remote_workspace_open_returns_a_bounded_typed_format_failure() {
     .await
     .expect("discover the remote candidate");
     let page_json = serde_json::to_value(page).expect("serialize Workspace page");
+    let generation = page_json["generation"].as_u64().expect("page generation");
     let entry_id = page_json["items"][0]["entryId"]
         .as_str()
         .expect("candidate has opaque entry identity")
         .to_owned();
+
+    let recognized = prisena_core::recognize_workspace_entries(
+        &workbench,
+        root.root_id.clone(),
+        generation,
+        Some(16),
+    )
+    .await
+    .expect("invalid bytes still reach a terminal recognition result");
+    let recognized = serde_json::to_value(recognized).expect("serialize recognition result");
+    assert_eq!(recognized["items"][0]["recognition"]["status"], "notTarget");
 
     let failure = prisena_core::activate_workspace_entry_with_typed_error(
         &workbench,
@@ -1724,15 +1975,14 @@ async fn remote_workspace_open_returns_a_bounded_typed_format_failure() {
         Some("open.invalid-parquet".to_owned()),
     )
     .await
-    .expect_err("invalid remote bytes cannot publish a Session");
-    let failure = serde_json::to_value(failure).expect("serialize typed Open failure");
-    assert_eq!(failure["code"], "formatFailure", "{failure}");
-    assert_eq!(failure["operation"], "open");
-    assert_eq!(failure["scope"], entry_id);
-    assert_eq!(failure["availabilityEffect"], "none");
-    assert_eq!(failure["nextAction"], "none");
-    assert_eq!(failure["remoteReadSummary"]["outcome"], "failed");
-    let serialized = failure.to_string();
+    .expect_err("a non-target remote object cannot start Open");
+    let serialized = serde_json::to_value(failure)
+        .expect("serialize safe activation rejection")
+        .to_string();
+    assert!(
+        serialized.contains("not an inspectable target"),
+        "{serialized}"
+    );
     for forbidden in [
         &fixture.endpoint,
         "fixture-access-key",

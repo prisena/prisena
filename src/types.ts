@@ -1025,17 +1025,20 @@ export interface WorkspaceRoot {
   displayPath: string;
 }
 
-export type WorkspaceEntryKind =
-  | "directory"
-  /** A directory that is also one Inspection Target, and still expandable. */
-  | "paimonTableCandidate"
-  | "parquetCandidate";
+export type WorkspaceStructuralKind = "directory" | "file";
+export type WorkspaceCandidateKind = "parquet" | "paimon";
+export type WorkspaceEntryRecognition =
+  | { status: "checking" }
+  | { status: "candidate"; targetKind: WorkspaceCandidateKind }
+  | { status: "notTarget" }
+  | { status: "unavailable"; code: string; retryable: boolean };
 
 /** Opaque, read-only discovery reference returned by a Workspace Root. */
 export interface WorkspaceEntry {
   entryId: string;
   parentEntryId?: string;
-  kind: WorkspaceEntryKind;
+  structuralKind: WorkspaceStructuralKind;
+  recognition: WorkspaceEntryRecognition;
   name: string;
   relativeDisplayPath: string;
 }
@@ -1043,12 +1046,17 @@ export interface WorkspaceEntry {
 export interface WorkspaceEntryPage {
   rootId: string;
   parentEntryId?: string;
-  /** Refined native classification for the directory whose children were listed. */
-  parentKind?: WorkspaceEntryKind;
   generation: number;
   items: WorkspaceEntry[];
   nextCursor?: string;
   truncated: boolean;
+}
+
+export interface WorkspaceEntryRecognitionBatch {
+  rootId: string;
+  generation: number;
+  items: WorkspaceEntry[];
+  remaining: number;
 }
 
 export type WorkspaceActivation =

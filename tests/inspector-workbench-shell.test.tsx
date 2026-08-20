@@ -96,12 +96,12 @@ describe("Inspector Workbench shell", () => {
     };
     const markup = renderWorkbench([pane], { kind: "pane", paneId: pane.id });
 
-    expect(markup).toContain("Explore local table structure");
+    expect(markup).toContain("Explore table structure");
     expect(markup).toContain(
-      "Open a Parquet file or Paimon table directly, or add a folder for bounded discovery.",
+      "Open a Parquet file or Paimon table directly, or add a local or mounted S3 path for bounded discovery.",
     );
     expect(markup).toContain("Open local target");
-    expect(markup).toContain("Open workspace folder");
+    expect(markup).toContain("Open workspace");
     expect(markup).toContain(">Open File…<");
     expect(markup).toContain(">Open Folder…<");
     expect(markup).toContain('class="workspace-welcome__commands"');
@@ -110,14 +110,15 @@ describe("Inspector Workbench shell", () => {
     );
     expect(markup).toContain('class="workspace-welcome-command__primary"');
     expect(markup).toContain(
-      'class="workspace-welcome-command workspace-welcome-command--folder"',
+      'class="open-source-menu workspace-welcome-command workspace-welcome-command--workspace"',
     );
     expect(markup).toContain('class="workspace-welcome-command__menu"');
-    expect(markup.match(/workspace-welcome-command--(?:target|folder)/g) ?? [])
+    expect(markup.match(/workspace-welcome-command--(?:target|workspace)/g) ?? [])
       .toHaveLength(2);
     expect(markup).not.toContain('workspace-welcome__action-card');
     expect(markup).not.toContain('open-source-split-button__separator');
     expect(markup).toContain('aria-label="Open File… options"');
+    expect(markup).toContain('aria-label="Open workspace options"');
     expect(markup).toContain('aria-haspopup="menu"');
     expect(markup).not.toContain('aria-label="Open local source"');
     expect(markup).toContain('data-tauri-drag-region="deep"');
@@ -165,13 +166,13 @@ describe("Inspector Workbench shell", () => {
       /<div class="open-source-menu workspace-welcome-command workspace-welcome-command--target is-disabled"[\s\S]*?<\/div>/,
     )?.[0] ?? "";
     const folder = markup.match(
-      /<button class="workspace-welcome-command workspace-welcome-command--folder is-disabled"[\s\S]*?<\/button>/,
+      /<div class="open-source-menu workspace-welcome-command workspace-welcome-command--workspace is-disabled"[\s\S]*?<\/div>/,
     )?.[0] ?? "";
 
     expect(target).toContain('aria-busy="true"');
     expect(target.match(/ disabled=""/g) ?? []).toHaveLength(2);
     expect(folder).toContain('aria-busy="true"');
-    expect(folder).toContain("disabled");
+    expect(folder.match(/ disabled=""/g) ?? []).toHaveLength(2);
   });
 
   test("shows one central busy status while source access is opening", () => {
@@ -443,7 +444,8 @@ describe("Inspector Workbench shell", () => {
         error: null,
         items: [{
           entryId: "opaque-table",
-          kind: "paimonTableCandidate",
+          structuralKind: "directory",
+          recognition: { status: "candidate", targetKind: "paimon" },
           name: "pk_mor",
           relativeDisplayPath: "pk_mor",
           children: null,
@@ -465,6 +467,9 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('class="workspace-explorer-entry is-table"');
     expect(markup).toContain("pk_mor");
     expect(markup).toContain(">Paimon</span>");
+    expect(markup).toContain(
+      '<span class="workspace-explorer-entry__name">pk_mor</span><span class="workspace-explorer-table__badge">Paimon</span>',
+    );
     expect(markup).not.toContain("opaque-table");
   });
 
@@ -486,7 +491,8 @@ describe("Inspector Workbench shell", () => {
         error: null,
         items: [{
           entryId: "opaque-entry",
-          kind: "parquetCandidate",
+          structuralKind: "file",
+          recognition: { status: "candidate", targetKind: "parquet" },
           name: "events.parquet",
           relativeDisplayPath: "events.parquet",
           children: null,
@@ -506,6 +512,8 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain(
       "Open another folder in a new Window, or focus it if already open",
     );
+    expect(markup).toContain('aria-label="Open from Connection"');
+    expect(markup).toContain('id="workspace-open-connection-button"');
     expect(markup).toContain("events.parquet");
     expect(markup).not.toContain("opaque-entry");
     expect(markup).not.toContain('data-workspace-tab=');
@@ -1449,7 +1457,8 @@ describe("Inspector Workbench shell", () => {
         error: null,
         items: [{
           entryId: "opaque-entry",
-          kind: "parquetCandidate",
+          structuralKind: "file",
+          recognition: { status: "candidate", targetKind: "parquet" },
           name: "events.parquet",
           relativeDisplayPath: "events.parquet",
           children: null,
@@ -1620,14 +1629,16 @@ describe("Explorer indentation and open-path highlighting", () => {
   function twoEntryRoot(): WorkspaceRootBinding {
     const fileEntry: WorkspaceEntryBinding = {
       entryId: "opaque-file",
-      kind: "parquetCandidate",
+      structuralKind: "file",
+      recognition: { status: "candidate", targetKind: "parquet" },
       name: mockOverview.sourceName,
       relativeDisplayPath: "yellow_tripdata_2025-01.parquet",
       children: null,
     };
     const tableEntry: WorkspaceEntryBinding = {
       entryId: "opaque-table",
-      kind: "paimonTableCandidate",
+      structuralKind: "directory",
+      recognition: { status: "candidate", targetKind: "paimon" },
       name: "pk_mor",
       relativeDisplayPath: "warehouse/fx.db/pk_mor",
       children: null,
@@ -1674,11 +1685,13 @@ describe("Explorer indentation and open-path highlighting", () => {
       null,
       root,
     );
-    const fileRow = markup.match(/<li class="workspace-explorer-file" style="[^"]*"/)?.[0];
+    const fileRow = markup.match(
+      /<div class="workspace-explorer-file workspace-explorer-tree__row"[^>]*style="[^"]*"/,
+    )?.[0];
 
     // Depth 1, not depth 0 — a child row flush with its Root's own row gives
     // no visual evidence of the hierarchy at all.
-    expect(fileRow).toContain('style="--explorer-indent:14px"');
+    expect(fileRow).toContain("--explorer-indent:14px");
   });
 
   test("keeps discovered file rows free of hover actions", () => {
@@ -1690,12 +1703,44 @@ describe("Explorer indentation and open-path highlighting", () => {
       twoEntryRoot(),
     );
     const fileRow = markup.match(
-      /<li class="workspace-explorer-file"[\s\S]*?<\/li>/,
+      /<div class="workspace-explorer-file workspace-explorer-tree__row"[\s\S]*?<\/div>/,
     )?.[0] ?? "";
     expect(fileRow).not.toContain("workspace-explorer-file__actions");
     expect(fileRow).not.toContain(`aria-label="Open ${mockOverview.sourceName}`);
     expect(fileRow).toContain('aria-keyshortcuts="Alt+Enter Shift+Enter"');
     expect(fileRow).toContain("Press Alt+Enter for a fresh tab or Shift+Enter for a fresh tab to the side.");
+  });
+
+  test("mounts only an overscanned window of a large discovered page", () => {
+    const root: WorkspaceRootBinding = {
+      ...twoEntryRoot(),
+      entries: {
+        status: "loaded",
+        truncated: false,
+        error: null,
+        items: Array.from({ length: 100 }, (_, index) => ({
+          entryId: `opaque-${index}`,
+          structuralKind: "file" as const,
+          recognition: { status: "checking" as const },
+          name: `entry-${index}.parquet`,
+          relativeDisplayPath: `entry-${index}.parquet`,
+          children: null,
+        })),
+      },
+    };
+    const markup = renderWorkbench(
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      root,
+    );
+
+    expect(markup).toContain('class="workspace-explorer-tree__spacer" style="height:2800px;width:max(100%');
+    expect(markup.match(/workspace-explorer-file workspace-explorer-tree__row/g)?.length).toBeLessThan(20);
+    expect(markup).toContain("entry-0.parquet");
+    expect(markup).not.toContain("entry-99.parquet");
+    expect(markup).not.toContain("opaque-0");
   });
 
   test("keeps discovered sources visually stable while one activation is opening", () => {

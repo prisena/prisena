@@ -11,6 +11,7 @@ import {
   mockPaimonManifests,
   mockPaimonOverview,
   mockQueryResult,
+  mockRemoteWorkspaceEntries,
   mockRowGroups,
   mockWorkspaceEntriesByParent,
   mockWorkspaceOverviewByEntry,
@@ -69,9 +70,12 @@ import type {
   SchemaField,
   SourceAccess,
   WorkspaceActivation,
+  WorkspaceCandidateKind,
   WorkspaceEntry,
-  WorkspaceEntryKind,
   WorkspaceEntryPage,
+  WorkspaceEntryRecognition,
+  WorkspaceEntryRecognitionBatch,
+  WorkspaceStructuralKind,
   WorkspaceRoot,
 } from "./types";
 
@@ -365,6 +369,7 @@ export interface ConnectionRevocationResponse {
 let browserSessionSequence = 0;
 let browserRunSequence = 0;
 let browserWorkspaceGeneration = 0;
+let browserWorkspaceCursorSequence = 0;
 let openRequestSequence = 0;
 let browserBucketCursorSequence = 0;
 let browserConnectionSequence = 0;
@@ -374,6 +379,13 @@ const browserBucketCursors = new Map<string, {
   buckets: BucketCandidate[];
   offset: number;
 }>();
+const browserWorkspaceCursors = new Map<string, {
+  rootId: string;
+  parentEntryId?: string;
+  generation: number;
+  items: WorkspaceEntry[];
+}>();
+const browserWorkspacePublishedEntries = new Map<string, Set<string>>();
 
 let browserConnectionRegistry: ConnectionRegistrySnapshot = {
   documentRevision: 1,
@@ -422,13 +434,18 @@ interface BrowserSessionRecord {
 }
 
 const primaryMockEntryId = mockWorkspaceRootEntries.find(
-  (entry) => entry.kind === "parquetCandidate"
+  (entry) => entry.recognition.status === "candidate"
+    && entry.recognition.targetKind === "parquet"
 )?.entryId ?? null;
 const browserSessions = new Map<string, BrowserSessionRecord>([
   [mockOverview.sessionId, { entryId: primaryMockEntryId, overview: mockOverview }],
 ]);
 const browserWorkspaceRoots = new Set<string>();
 const browserMountedWorkspaceRoots = new Map<string, WorkspaceRoot>();
+
+function asCheckingWorkspaceEntry(entry: WorkspaceEntry): WorkspaceEntry {
+  return { ...entry, recognition: { status: "checking" } };
+}
 
 function freshMockOverview<T extends FileOverview>(
   template: T,
@@ -988,30 +1005,54 @@ function normalizeWorkspaceRoot(value: unknown): WorkspaceRoot {
 
 function normalizeWorkspaceEntry(value: unknown): WorkspaceEntry {
   const raw = record(value);
-  const kind = normalizeWorkspaceEntryKind(raw.kind);
+  const structuralKind = normalizeWorkspaceStructuralKind(raw.structuralKind);
+  const recognition = normalizeWorkspaceEntryRecognition(raw.recognition);
   const relativeDisplayPath = raw.relativeDisplayPath === ""
-    && kind === "paimonTableCandidate"
     ? ""
     : requiredText(raw.relativeDisplayPath, "relativeDisplayPath");
   return {
     entryId: requiredText(raw.entryId, "entryId"),
     parentEntryId: optionalText(raw.parentEntryId),
-    kind,
+    structuralKind,
+    recognition,
     name: requiredText(raw.name, "name"),
     relativeDisplayPath,
   };
 }
 
-function normalizeWorkspaceEntryKind(value: unknown): WorkspaceEntryKind {
-  const kind = value;
-  if (
-    kind !== "directory"
-    && kind !== "paimonTableCandidate"
-    && kind !== "parquetCandidate"
-  ) {
-    throw new Error("Workspace entry returned an unsupported kind");
+function normalizeWorkspaceStructuralKind(value: unknown): WorkspaceStructuralKind {
+  if (value !== "directory" && value !== "file") {
+    throw new Error("Workspace entry returned an unsupported structural kind");
   }
-  return kind;
+  return value;
+}
+
+function normalizeWorkspaceCandidateKind(value: unknown): WorkspaceCandidateKind {
+  if (value !== "parquet" && value !== "paimon") {
+    throw new Error("Workspace entry returned an unsupported target kind");
+  }
+  return value;
+}
+
+function normalizeWorkspaceEntryRecognition(value: unknown): WorkspaceEntryRecognition {
+  const raw = record(value);
+  if (raw.status === "checking" || raw.status === "notTarget") {
+    return { status: raw.status };
+  }
+  if (raw.status === "candidate") {
+    return {
+      status: "candidate",
+      targetKind: normalizeWorkspaceCandidateKind(raw.targetKind),
+    };
+  }
+  if (raw.status === "unavailable") {
+    return {
+      status: "unavailable",
+      code: requiredText(raw.code, "recognition.code"),
+      retryable: raw.retryable === true,
+    };
+  }
+  throw new Error("Workspace entry returned an unsupported recognition status");
 }
 
 function normalizeWorkspaceEntryPage(
@@ -1029,23 +1070,37 @@ function normalizeWorkspaceEntryPage(
     throw new Error("Workspace entry page returned an invalid generation");
   }
   const items = array(raw.items).map(normalizeWorkspaceEntry);
-  const parentKind = raw.parentKind === undefined || raw.parentKind === null
-    ? undefined
-    : normalizeWorkspaceEntryKind(raw.parentKind);
-  if (parentKind !== undefined && parentEntryId === undefined) {
-    throw new Error("Workspace root page cannot refine a missing parent");
-  }
   if (items.some((item) => item.parentEntryId !== expectedParentEntryId)) {
     throw new Error("Workspace entry page contains an entry under another parent");
   }
   return {
     rootId,
     parentEntryId,
-    parentKind,
     generation: raw.generation as number,
     items,
     nextCursor: optionalText(raw.nextCursor),
     truncated: raw.truncated === true,
+  };
+}
+
+function normalizeWorkspaceEntryRecognitionBatch(
+  value: unknown,
+  expectedRootId: string,
+  expectedGeneration: number,
+): WorkspaceEntryRecognitionBatch {
+  const raw = record(value);
+  const rootId = requiredText(raw.rootId, "rootId");
+  if (rootId !== expectedRootId || raw.generation !== expectedGeneration) {
+    throw new Error("Workspace recognition batch is stale or belongs to another Root");
+  }
+  if (!Number.isSafeInteger(raw.remaining) || number(raw.remaining, -1) < 0) {
+    throw new Error("Workspace recognition batch returned an invalid remaining count");
+  }
+  return {
+    rootId,
+    generation: expectedGeneration,
+    items: array(raw.items).map(normalizeWorkspaceEntry),
+    remaining: raw.remaining as number,
   };
 }
 
@@ -3946,20 +4001,61 @@ export const inspectorApi = {
         throw new Error("Mock Workspace Root is not open");
       }
       if (cursor !== undefined) {
-        throw new Error("Mock Workspace entry cursor is no longer valid");
+        const continuation = browserWorkspaceCursors.get(cursor);
+        if (
+          !continuation
+          || continuation.rootId !== rootId
+          || continuation.parentEntryId !== parentEntryId
+        ) {
+          throw new Error("Mock Workspace entry cursor is no longer valid");
+        }
+        browserWorkspaceCursors.delete(cursor);
+        const published = browserWorkspacePublishedEntries.get(rootId) ?? new Set<string>();
+        continuation.items.forEach((entry) => published.add(entry.entryId));
+        browserWorkspacePublishedEntries.set(rootId, published);
+        return mockDelay({
+          rootId,
+          parentEntryId,
+          generation: continuation.generation,
+          items: continuation.items.map(asCheckingWorkspaceEntry),
+          truncated: false,
+        }, 180);
       }
-      if (parentEntryId === undefined) browserWorkspaceGeneration += 1;
+      if (parentEntryId === undefined) {
+        browserWorkspaceGeneration += 1;
+        browserWorkspacePublishedEntries.set(rootId, new Set());
+        for (const [key, continuation] of browserWorkspaceCursors) {
+          if (continuation.rootId === rootId) browserWorkspaceCursors.delete(key);
+        }
+      }
       const generation = Math.max(1, browserWorkspaceGeneration);
       const sourceItems = browserMountedWorkspaceRoots.has(rootId)
-        ? []
+        ? mockRemoteWorkspaceEntries
         : parentEntryId === undefined
           ? mockWorkspaceRootEntries
           : mockWorkspaceEntriesByParent[parentEntryId] ?? [];
+      const pageItems = sourceItems.slice(0, 3);
+      const remainingItems = sourceItems.slice(3);
+      const published = browserWorkspacePublishedEntries.get(rootId) ?? new Set<string>();
+      pageItems.forEach((entry) => published.add(entry.entryId));
+      browserWorkspacePublishedEntries.set(rootId, published);
+      let nextCursor: string | undefined;
+      if (remainingItems.length > 0) {
+        browserWorkspaceCursorSequence += 1;
+        nextCursor = `mock-workspace-cursor-${browserWorkspaceCursorSequence}`;
+        browserWorkspaceCursors.set(nextCursor, {
+          rootId,
+          parentEntryId,
+          generation,
+          items: remainingItems,
+        });
+      }
       return mockDelay({
         rootId,
         parentEntryId,
         generation,
-        items: sourceItems.map((entry) => ({ ...entry })),
+        items: pageItems.map(asCheckingWorkspaceEntry),
+        ...(nextCursor ? { nextCursor } : {}),
         truncated: false,
       }, 180);
     }
@@ -3975,6 +4071,37 @@ export const inspectorApi = {
     );
   },
 
+  async recognizeWorkspaceEntries(
+    rootId: string,
+    generation: number,
+  ): Promise<WorkspaceEntryRecognitionBatch> {
+    if (!Number.isSafeInteger(generation) || generation < 0) {
+      throw new Error("Workspace recognition generation is invalid");
+    }
+    if (!isTauri()) {
+      if (!browserWorkspaceRoots.has(rootId)) {
+        throw new Error("Mock Workspace Root is not open");
+      }
+      const templates = [
+        ...mockWorkspaceRootEntries,
+        ...mockRemoteWorkspaceEntries,
+        ...Object.values(mockWorkspaceEntriesByParent).flat(),
+      ];
+      const published = browserWorkspacePublishedEntries.get(rootId) ?? new Set<string>();
+      const items = templates.filter((entry) => published.has(entry.entryId));
+      return mockDelay({ rootId, generation, items, remaining: 0 }, 90);
+    }
+    return normalizeWorkspaceEntryRecognitionBatch(
+      await invoke<unknown>("recognize_workspace_entries", {
+        rootId,
+        generation,
+        limit: 16,
+      }),
+      rootId,
+      generation,
+    );
+  },
+
   async activateWorkspaceEntry(
     rootId: string,
     entryId: string,
@@ -3982,10 +4109,7 @@ export const inspectorApi = {
     openRequestId: string,
   ): Promise<WorkspaceActivation> {
     if (!isTauri()) {
-      if (
-        rootId !== mockWorkspaceRoot.rootId
-        || !browserWorkspaceRoots.has(rootId)
-      ) {
+      if (!browserWorkspaceRoots.has(rootId)) {
         throw new Error("Mock Workspace Root is not open");
       }
       const template = mockWorkspaceOverviewByEntry[entryId];

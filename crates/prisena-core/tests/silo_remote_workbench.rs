@@ -153,9 +153,9 @@ async fn assert_parquet_round_trip(target: &SiloTestTarget, mount: &mut Register
     assert!(
         page.entries.iter().any(|entry| {
             entry.relative_path == target.object_name
-                && entry.kind == RemoteDirectoryEntryKind::ParquetCandidate
+                && entry.kind == RemoteDirectoryEntryKind::File
         }),
-        "the public directory projection must contain the checked-in Parquet fixture"
+        "the structural directory page must contain the checked-in Parquet fixture before recognition"
     );
 
     let lease = mount
@@ -246,6 +246,9 @@ async fn assert_paimon_round_trip(target: &SiloTestTarget, mount: &mut Registere
     .await
     .expect("list Silo fixture prefix");
     let root_page = serde_json::to_value(root_page).expect("serialize Silo root page");
+    let generation = root_page["generation"]
+        .as_u64()
+        .expect("Silo root page carries its generation");
     let parent = root_page["items"]
         .as_array()
         .and_then(|items| items.iter().find(|entry| entry["name"] == segments[0]))
@@ -268,6 +271,14 @@ async fn assert_paimon_round_trip(target: &SiloTestTarget, mount: &mut Registere
         .and_then(|entry| entry["entryId"].as_str())
         .expect("Paimon table directory is discoverable")
         .to_owned();
+    prisena_core::recognize_workspace_entries(
+        &workbench,
+        root.root_id.clone(),
+        generation,
+        Some(100),
+    )
+    .await
+    .expect("recognize the listed Silo entries before activation");
     let activated = prisena_core::activate_workspace_entry_with_typed_error(
         &workbench,
         root.root_id,
