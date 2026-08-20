@@ -75,6 +75,9 @@
   --border-row: rgba(64, 64, 64, .6);
   --border-cell: rgba(70, 70, 70, .55);
   --border-definition: rgba(76, 76, 76, .55);
+  /* Row-band strength. A dark surface swallows a tint that is already loud on
+   * white, so the two themes cannot share one value. */
+  --ledger-band: 9%;
 
   --text-primary: #dfdfdf;
   --text-secondary: #b0b0b0;
@@ -257,6 +260,7 @@
   --border-row: rgba(160, 160, 160, .32);
   --border-cell: rgba(160, 160, 160, .38);
   --border-definition: rgba(160, 160, 160, .4);
+  --ledger-band: 5%;
 
   --text-primary: #3b3b3b;
   --text-secondary: #555555;
@@ -659,8 +663,14 @@ code, .is-number, .plan-code, .sql-editor, .source-path { font-family: "SFMono-R
 .definition-rows dt { color: var(--text-muted); }
 .definition-rows dd { color: var(--text-secondary); text-align: right; overflow: hidden; text-overflow: ellipsis; }
 .source-heading { display: flex; align-items: center; gap: 13px; min-width: 0; }
-.file-emblem { width: 42px; height: 48px; display: grid; place-items: center; color: var(--accent-icon-fg); background: var(--accent-icon-bg); border: 1px solid var(--accent-icon-border); border-radius: var(--radius-inner); }
+/* The emblem takes the target's own level tone rather than the accent, so a
+ * Paimon table and a Parquet file are distinguishable at the top of the route
+ * without reading the path. A new format sets `--emblem-tone` and inherits the
+ * rest. */
+.file-emblem { --emblem-tone: var(--level-file); width: 42px; height: 48px; display: grid; place-items: center; color: var(--emblem-tone); background: color-mix(in srgb, var(--emblem-tone) 12%, transparent); border: 1px solid color-mix(in srgb, var(--emblem-tone) 34%, transparent); border-radius: var(--radius-inner); }
+.source-heading.is-paimonTable .file-emblem { --emblem-tone: var(--semantic-metadata); }
 .file-emblem svg { width: 25px; height: 25px; }
+.file-emblem .workbench-icon { width: 23px; height: 23px; font-size: 23px; }
 .source-heading__copy { flex: 1; min-width: 0; }
 .source-heading h1 { margin: 3px 0 4px; font-size: 17px; line-height: 1.1; }
 .source-path { color: var(--text-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -674,6 +684,18 @@ code, .is-number, .plan-code, .sql-editor, .source-path { font-family: "SFMono-R
 .kpi-strip { display: grid; grid-template-columns: repeat(4, 1fr); overflow: hidden; background: var(--surface-panel); border: 1px solid var(--card-border); border-radius: var(--radius-inner); }
 .kpi { --kpi-tone: var(--text-muted); min-width: 0; display: grid; grid-template-columns: 28px minmax(0, 1fr); grid-template-rows: auto auto auto; column-gap: 10px; padding: 10px 12px; border-right: 1px solid var(--border-subtle); }
 .kpi:last-child { border-right: 0; }
+
+/* A metric that is also its own way in. The control is an overlay rather than
+ * the cell itself, so the cell stays a plain grid child and every separator
+ * rule keyed on `.kpi-strip > .kpi` and `:nth-child` keeps matching. */
+.kpi.is-actionable { position: relative; }
+.overview-metric__open { position: absolute; inset: 0; display: grid; align-content: start; justify-items: end; padding: 9px 10px; color: var(--kpi-tone); background: transparent; border: 0; border-radius: 0; cursor: pointer; }
+.kpi.is-actionable:hover .overview-metric__open { background: var(--surface-hover); }
+.overview-metric__open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.overview-metric__chevron { display: grid; place-items: center; opacity: .5; }
+.kpi.is-actionable:hover .overview-metric__chevron,
+.overview-metric__open:focus-visible .overview-metric__chevron { opacity: 1; }
+.overview-metric__chevron .workbench-icon { width: 12px; height: 12px; font-size: 12px; }
 .kpi.is-data { --kpi-tone: var(--semantic-data); }
 .kpi.is-row-group { --kpi-tone: var(--level-row-group); }
 .kpi.is-schema { --kpi-tone: var(--level-schema); }
@@ -689,8 +711,64 @@ code, .is-number, .plan-code, .sql-editor, .source-path { font-family: "SFMono-R
 .overview-metric__compression-detail { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 5px; }
 .overview-metric__compression-detail > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .overview-metric__compression-detail > .compression-ratio-indicator { flex: 0 0 auto; }
+/* Structure ledger. One aligned grid for a route's grouped evidence: the group
+ * label is a real `rowgroup` header, terms that mean the same thing in
+ * different groups share a column, and a magnitude is marked inside its own
+ * value cell rather than in a column that would sit blank for most rows. */
+.structure-ledger { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed; }
+.structure-ledger thead th { padding: 4px 0 6px; color: var(--text-faint); font-size: 11px; font-weight: 650; letter-spacing: .07em; text-align: left; text-transform: uppercase; border-bottom: 1px solid var(--border-subtle); }
+.structure-ledger thead th:nth-child(1) { width: 196px; }
+.structure-ledger thead th:nth-child(2) { width: auto; }
+.structure-ledger thead th:nth-child(3) { width: 34%; text-align: right; }
+.structure-ledger tbody { --ledger-tone: var(--text-muted); border-bottom: 1px solid var(--border-subtle); }
+.structure-ledger tbody:last-child { border-bottom: 0; }
+.structure-ledger tbody.is-file { --ledger-tone: var(--level-file); }
+.structure-ledger tbody.is-schema { --ledger-tone: var(--level-schema); }
+.structure-ledger tbody.is-snapshot { --ledger-tone: var(--semantic-metadata); }
+.structure-ledger tbody.is-manifest { --ledger-tone: var(--level-manifest); }
+.structure-ledger tbody.is-data { --ledger-tone: var(--semantic-data); }
+.structure-ledger tbody.is-row-group { --ledger-tone: var(--level-row-group); }
+.structure-ledger tbody.is-column { --ledger-tone: var(--level-column-chunk); }
+.structure-ledger tbody.is-page { --ledger-tone: var(--level-page); }
+
+/* Banding rather than row rules: a separator line and a background band mark
+ * the same boundary twice. The tint carries the group's structure level, so one
+ * stroke of ink separates rows and says which level is being read. */
+.structure-ledger__row:nth-child(even) > :not(.structure-ledger__label) { background: color-mix(in srgb, var(--ledger-tone) var(--ledger-band, 9%), transparent); }
+
+.structure-ledger__label { width: 196px; padding: 10px 12px 10px 9px; text-align: left; vertical-align: middle; border-left: 2px solid var(--ledger-tone); }
+.structure-ledger__label-inner { display: flex; gap: 8px; align-items: flex-start; }
+.structure-ledger__label-icon { flex: 0 0 auto; color: var(--ledger-tone); }
+.structure-ledger__label-icon .workbench-icon { width: 14px; height: 14px; font-size: 14px; }
+.structure-ledger__label-copy { min-width: 0; display: grid; gap: 2px; }
+.structure-ledger__label-copy strong { color: var(--text-primary); font-size: 11px; font-weight: 650; }
+.structure-ledger__label-copy small { color: var(--text-faint); font-size: 11px; font-weight: 400; line-height: 1.35; }
+
+.structure-ledger__term { padding: 6px 10px; color: var(--text-muted); font-weight: 400; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.structure-ledger__value { position: relative; padding: 6px 8px 8px 10px; color: var(--text-secondary); font-variant-numeric: tabular-nums; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* An identifier wraps rather than truncates: a clipped file name or key is not
+ * a shorter reading of the evidence, it is a different one. */
+.structure-ledger__value:has(code) { white-space: normal; }
+.structure-ledger__value code { word-break: break-all; }
+.structure-ledger__chips { display: inline-flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.structure-ledger__missing { color: var(--text-faint); font-style: italic; }
+
+.structure-ledger__row.is-rank-lead > .structure-ledger__term { color: var(--text-primary); font-weight: 620; }
+.structure-ledger__row.is-rank-lead > .structure-ledger__value { color: var(--text-primary); font-size: 12px; font-weight: 620; }
+.structure-ledger__row.is-rank-trace > .structure-ledger__term,
+.structure-ledger__row.is-rank-trace > .structure-ledger__value { color: var(--text-faint); font-size: 11px; }
+
+/* The mark borrows the right edge the values already align to, so lengths stay
+ * comparable straight down the ledger while costing no width of their own. */
+.structure-ledger__mark { position: absolute; right: 8px; bottom: 3px; height: 2px; background: var(--semantic-data); border-radius: 1px; opacity: .75; }
+/* The scale, not a reading. */
+.structure-ledger__mark.is-basis { height: 1px; opacity: .3; }
+
+/* Evidence that is not term/value at all — today only the Page Detail's stored
+ * payload hex viewer — keeps its own card below the ledger. */
+.parquet-detail-extra { display: grid; gap: 10px; margin-top: 12px; }
+
 .overview-details { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.paimon-overview-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .overview-detail-card { --overview-card-tone: var(--text-muted); min-width: 0; overflow: hidden; padding: 0 11px 8px; background: color-mix(in srgb, var(--overview-card-tone) 3%, var(--surface-panel)); border: 1px solid var(--card-border); border-top: 2px solid color-mix(in srgb, var(--overview-card-tone) 64%, var(--card-border)); border-radius: var(--radius-inner); }
 .overview-detail-card.is-file { --overview-card-tone: var(--level-file); }
 .overview-detail-card.is-column { --overview-card-tone: var(--level-column-chunk); }
@@ -1557,7 +1635,11 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 }
 .section-glyph { width: 14px; height: 14px; color: var(--text-muted); }
 .detail-inspector { min-width: 0; padding: var(--space-3); background: var(--surface-sidebar); border-left: 1px solid var(--border-window); overflow: auto; }
-.parquet-detail-inspector { border-color: var(--semantic-metadata-border); box-shadow: inset 3px 0 var(--semantic-metadata); }
+/* No accent rail on the surface itself. The ledger inside draws a tone rail per
+ * group, so an outer one repeats the level a few pixels away from where the
+ * groups already state it. The rail stays on the rail-less `.detail-inspector`
+ * sidebar variant, which has no ledger of its own. */
+.parquet-detail-inspector:not(.is-page) { border-color: var(--semantic-metadata-border); box-shadow: inset 3px 0 var(--semantic-metadata); }
 .inspector-header { position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 2px 0 11px; border-bottom: 1px solid var(--semantic-metadata-border); margin-bottom: 4px; }
 .parquet-detail-header { --parquet-detail-tone: var(--semantic-metadata); display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; }
 .parquet-detail-header.is-tone-file { --parquet-detail-tone: var(--level-file); }
@@ -1569,7 +1651,6 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .inspector-header__copy { min-width: 0; }
 .inspector-header__kicker { color: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: .11em; }
 .inspector-header h2 { margin: 5px 0 0; overflow-wrap: anywhere; font-size: var(--font-size-base); }
-.detail-inspector .definition-rows { grid-template-columns: 92px minmax(90px, 1fr); }
 .detail-inspector__section { padding-top: 11px; }
 .detail-inspector__section + .detail-inspector__section { margin-top: 3px; border-top: 1px solid var(--border-subtle); }
 .detail-inspector__section-heading { display: grid; gap: 3px; margin-bottom: 4px; }
@@ -2244,8 +2325,7 @@ button.preview-scope-trail__item:hover { color: var(--text-primary); background:
 .inspection-session-surface[class*="is-level-"] { --structure-level-soft: color-mix(in srgb, var(--structure-level-accent) 11%, transparent); --structure-level-border: color-mix(in srgb, var(--structure-level-accent) 38%, var(--border-subtle)); }
 .workspace-column[class*="is-level-"] { --structure-level-soft: color-mix(in srgb, var(--structure-level-accent) 11%, transparent); --structure-level-border: color-mix(in srgb, var(--structure-level-accent) 38%, var(--border-subtle)); }
 .inspection-session-surface[class*="is-level-"] .parquet-route-page__toolbar { border-color: var(--structure-level-border); box-shadow: inset 3px 0 var(--structure-level-accent); }
-.inspection-session-surface[class*="is-level-"] .panel--metadata,
-.inspection-session-surface[class*="is-level-"] .detail-inspector.is-page { border-color: var(--structure-level-border); box-shadow: inset 3px 0 var(--structure-level-accent); }
+.inspection-session-surface[class*="is-level-"] .panel--metadata { border-color: var(--structure-level-border); box-shadow: inset 3px 0 var(--structure-level-accent); }
 .inspection-session-surface[class*="is-level-"] .panel--metadata > .panel__header { background: linear-gradient(90deg, var(--structure-level-soft), var(--surface-header) 42%); }
 .inspection-session-surface[class*="is-level-"] .panel__semantic-label--metadata { color: var(--structure-level-accent); background: var(--structure-level-soft); border-color: var(--structure-level-border); }
 .inspection-session-surface[class*="is-level-"] .detail-inspector .inspector-header { border-bottom-color: var(--structure-level-border); }
@@ -2355,33 +2435,11 @@ button.preview-scope-trail__item:hover { color: var(--text-primary); background:
 @container plan-pane (max-width: 620px) {
   .plan-pane.is-fill .plan-structured-view { height: 100%; min-height: 0; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
 }
-.structure-entrypoints { min-width: 0; display: grid; grid-template-columns: minmax(170px, .36fr) minmax(360px, 1fr); align-items: center; gap: 15px; padding: 4px 0 12px; background: transparent; border-bottom: 1px solid var(--border-editor); }
-.structure-entrypoints h2 { margin: 4px 0 0; color: var(--text-primary); font-size: var(--font-size-base); }
-.structure-entrypoints__grid { min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.structure-entrypoints__grid > button { --entrypoint-tone: var(--text-muted); min-width: 0; min-height: 52px; display: grid; grid-template-columns: 30px minmax(0, 1fr) 16px; grid-template-rows: auto auto; align-items: center; column-gap: 9px; padding: 7px 9px; color: var(--text-secondary); background: color-mix(in srgb, var(--surface-tool) 74%, var(--surface-workbench)); border: 1px solid var(--border-strong); border-radius: var(--radius-inner); box-shadow: inset 0 1px color-mix(in srgb, var(--text-primary) 5%, transparent); text-align: left; transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease; }
-.structure-entrypoints__grid > button.is-snapshot { --entrypoint-tone: var(--level-file); }
-.structure-entrypoints__grid > button.is-schema { --entrypoint-tone: var(--level-schema); }
-.structure-entrypoints__grid > button.is-row-groups { --entrypoint-tone: var(--level-row-group); }
-.structure-entrypoints__grid > button.is-manifest { --entrypoint-tone: var(--level-manifest); }
-.structure-entrypoints__grid > button.is-query { --entrypoint-tone: var(--semantic-data); }
-.structure-entrypoints__grid > button:hover { color: var(--text-primary); background: color-mix(in srgb, var(--entrypoint-tone) 8%, var(--surface-workbench)); border-color: color-mix(in srgb, var(--entrypoint-tone) 54%, var(--border-strong)); box-shadow: 0 2px 7px color-mix(in srgb, var(--entrypoint-tone) 12%, transparent); transform: translateY(-1px); }
-.structure-entrypoints__grid > button:active { box-shadow: none; transform: translateY(0); }
-.structure-entrypoints__grid > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.structure-entrypoints__icon { width: 28px; height: 28px; grid-row: 1 / -1; display: grid; place-items: center; color: var(--entrypoint-tone); background: color-mix(in srgb, var(--entrypoint-tone) 11%, transparent); border: 1px solid color-mix(in srgb, var(--entrypoint-tone) 28%, var(--border-subtle)); border-radius: var(--radius-control); }
-.structure-entrypoints__icon > .workbench-icon { width: 16px; height: 16px; font-size: 16px; }
-.structure-entrypoints__grid strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.structure-entrypoints__grid small { overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.structure-entrypoints__grid > button > .workbench-icon { grid-column: 3; grid-row: 1 / -1; color: var(--text-faint); transition: color 120ms ease, transform 120ms ease; }
-.structure-entrypoints__grid > button:hover > .workbench-icon { color: var(--entrypoint-tone); transform: translateX(2px); }
-.detail-inspector.is-page { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 18px; padding: 13px 14px; overflow: visible; background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); }
-.detail-inspector.is-page > .inspector-header,
-.detail-inspector.is-page > .evidence-path,
-.detail-inspector.is-page > .detail-inspector__actions { grid-column: 1 / -1; }
+/* A vertical stack. This was a four-column grid that fanned the per-level cards
+ * out; the ledger is one full-width table, and leaving the grid in place
+ * squeezed it into a quarter of the surface until the Term column collapsed. */
+.detail-inspector.is-page { display: grid; gap: 10px; padding: 2px 0 0; overflow: visible; background: transparent; border: 0; }
 .detail-inspector.is-page .inspector-header { padding-top: 0; }
-.parquet-detail-surface.is-page > .parquet-detail-cards { grid-column: 1 / -1; }
-.parquet-detail-cards[data-card-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.parquet-detail-cards[data-card-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.parquet-detail-cards[data-card-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .child-field-list { display: grid; gap: 5px; }
 .child-field-list button { min-width: 0; height: 34px; display: grid; grid-template-columns: minmax(120px, 1fr) minmax(120px, 1fr) 16px; align-items: center; gap: var(--space-2); padding: 0 9px; color: var(--text-secondary); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); text-align: left; }
 .child-field-list button:hover { color: var(--text-primary); background: var(--surface-hover); border-color: var(--accent-border); }
@@ -2630,8 +2688,6 @@ button.preview-scope-trail__item:hover { color: var(--text-primary); background:
   .session-root-bar__context > button { min-width: 28px; justify-content: center; padding: 0 6px; }
   .pane-local-tabs .workbench-tab { min-width: 64px; max-width: 142px; flex-basis: 128px; }
   .session-navigation { grid-column: auto; grid-row: auto; }
-  .detail-inspector.is-page { grid-template-columns: minmax(0, 1fr); }
-  .detail-inspector.is-page > * { grid-column: 1; }
   .parquet-route-page__toolbar { gap: var(--space-2); }
   .data-action-button { min-width: 132px; }
   .parquet-page-detail__tables .panel__header { align-items: flex-start; }
@@ -2639,7 +2695,6 @@ button.preview-scope-trail__item:hover { color: var(--text-primary); background:
 }
 
 @container workspace-pane (min-width: 681px) and (max-width: 1100px) {
-  .detail-inspector.is-page { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @container workspace-pane (max-width: 500px) {
@@ -2667,22 +2722,15 @@ button.preview-scope-trail__item:hover { color: var(--text-primary); background:
   .session-root-bar__context > button span { display: none; }
   .session-root-bar__context > button { min-width: 28px; justify-content: center; padding: 0 6px; }
   .session-revision-badge { max-width: 112px; }
-  .structure-entrypoints { grid-template-columns: minmax(0, 1fr); }
-  .structure-entrypoints > div:first-child { display: none; }
   .run-destination-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @container workspace-pane (max-width: 1500px) {
-  .parquet-detail-cards[data-card-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @container workspace-pane (max-width: 1100px) {
   .overview-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .overview-details > :last-child { grid-column: 1 / -1; }
-  .paimon-overview-details > :last-child { grid-column: auto; }
-  .parquet-detail-cards[data-card-count="3"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .parquet-detail-cards[data-card-count="2"] > :last-child,
-  .parquet-detail-cards[data-card-count="4"] > :last-child { grid-column: auto; }
   .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kpi:nth-child(even) { border-right: 0; }
   .kpi:nth-child(n + 3) { border-top: 1px solid var(--border-subtle); }
@@ -2691,7 +2739,6 @@ button.preview-scope-trail__item:hover { color: var(--text-primary); background:
 @container workspace-pane (max-width: 680px) {
   .overview-details { grid-template-columns: minmax(0, 1fr); }
   .overview-details > :last-child { grid-column: auto; }
-  .parquet-detail-cards[data-card-count] { grid-template-columns: minmax(0, 1fr); }
   .workspace-welcome__commands { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -2705,9 +2752,6 @@ button.preview-scope-trail__item:hover { color: var(--text-primary); background:
 
 @media (max-width: 800px) {
   .session-revision-badge { display: none; }
-  .detail-inspector.is-page { grid-template-columns: minmax(0, 1fr); }
-  .detail-inspector.is-page > * { grid-column: 1; }
-  .structure-entrypoints__grid { grid-template-columns: minmax(0, 1fr); }
   .run-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .run-kpi-strip > div:nth-child(3) { border-left: 0; border-top: 1px solid var(--border-subtle); }
   .run-kpi-strip > div:nth-child(4) { border-top: 1px solid var(--border-subtle); }
