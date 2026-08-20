@@ -686,8 +686,13 @@ native command, PTY/Terminal, extension registry, or detached window.
 
 ## Backend conventions
 
-- Rust edition is 2024; the minimum Rust version is 1.91, raised from 1.88 by
-  ADR-0022 for the `paimon` and `paimon-datafusion` crates.
+- Rust edition is 2024; the minimum Rust version is 1.94, pinned in
+  `rust-toolchain.toml`. ADR-0022 raised it from 1.88 to 1.91 for the `paimon`
+  and `paimon-datafusion` crates; 1.94 is a further floor set by the mandatory
+  transitive `paimon-vindex-core`, which uses aarch64 NEON f16 intrinsics that
+  were unstable through 1.91. Note that the CI gate runs x86_64, where that
+  code sits behind `#[cfg(target_arch = "aarch64")]` and never compiles — a
+  green CI run does not prove a toolchain works on Apple Silicon.
 - Format with rustfmt and treat every Clippy warning as an error.
 - Tauri payload structs use `serde(rename_all = "camelCase")`.
 - Return contextual, actionable errors for user-controlled inputs. Do not panic

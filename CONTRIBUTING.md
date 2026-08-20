@@ -24,7 +24,7 @@ Required tools:
 
 - macOS and Xcode Command Line Tools;
 - Bun 1.x;
-- Rust 1.91 or newer and Cargo;
+- Rust 1.94 or newer and Cargo — `rust-toolchain.toml` selects it for you;
 - registry access on the first build, or a populated local dependency cache.
 
 Remote-access changes additionally require Docker and the GitHub CLI for the

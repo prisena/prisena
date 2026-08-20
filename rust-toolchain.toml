@@ -1,0 +1,16 @@
+# The minimum supported toolchain, pinned so a build does not depend on
+# whichever toolchain a contributor happens to have set as their default.
+#
+# 1.94 is a floor set by a dependency, not by this project's own code: the
+# mandatory transitive `paimon-vindex-core` uses aarch64 NEON f16 intrinsics
+# (`vcvt_f32_f16`, `vreinterpret_f16_u16`) as stable APIs. They were unstable
+# through 1.91 and stable by 1.94, so anything older fails to compile on Apple
+# Silicon — which is both the primary development platform and a shipping
+# target. The CI gate runs x86_64, where that code is behind
+# `#[cfg(target_arch = "aarch64")]` and never compiled, so CI cannot see this.
+#
+# Raising this floor is fine. Lowering it needs an aarch64 build to prove it.
+[toolchain]
+channel = "1.94.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
