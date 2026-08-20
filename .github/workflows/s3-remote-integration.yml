@@ -57,5 +57,8 @@ jobs:
           rustc --version
           cargo --version
 
+      - name: Verify the Silo resource lifecycle contract
+        run: bash tests/silo/run-silo-integration-script-contract.sh
+
       - name: Run the external S3-compatible integration gate
         run: scripts/ci/run-silo-integration.sh

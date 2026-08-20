@@ -70,9 +70,9 @@ NORMALIZED_IMAGE_REFERENCE="$NORMALIZED_IMAGE_REPOSITORY@$IMAGE_INDEX_DIGEST"
 
 RUN_ID=$(openssl rand -hex 8)
 CONTAINER_NAME="prisena-silo-$RUN_ID"
+DATA_VOLUME="prisena-silo-data-$RUN_ID"
 RUN_LABEL="app.prisena.silo-run=$RUN_ID"
 RUN_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/prisena-silo.XXXXXXXX")
-DATA_ROOT="$RUN_ROOT/data"
 ROOT_ACCESS_KEY="prisena-root-$RUN_ID"
 ROOT_SECRET_KEY=$(openssl rand -hex 24)
 APP_ACCESS_KEY="prisena-read-$RUN_ID"
@@ -83,8 +83,7 @@ PREFIX="parquet"
 OBJECT_NAME="prisena-demo.parquet"
 PAIMON_TABLE_RELATIVE="paimon/append_only"
 CONTAINER_CREATED=false
-
-mkdir -m 700 "$DATA_ROOT"
+VOLUME_CREATED=false
 
 if [[ "${GITHUB_ACTIONS:-false}" == "true" ]]; then
   printf '::add-mask::%s\n' "$ROOT_ACCESS_KEY"
@@ -124,6 +123,21 @@ cleanup() {
   fi
   if docker ps -a --filter "label=$RUN_LABEL" --format '{{.ID}}' | grep -q .; then
     echo "a labeled Silo integration container remains after cleanup" >&2
+    status=1
+  fi
+  if [[ "$VOLUME_CREATED" == true ]] && docker volume inspect "$DATA_VOLUME" >/dev/null 2>&1; then
+    local actual_volume_label
+    actual_volume_label=$(docker volume inspect "$DATA_VOLUME" --format '{{index .Labels "app.prisena.silo-run"}}')
+    if [[ "$actual_volume_label" != "$RUN_ID" ]]; then
+      echo "refusing to remove a volume whose ownership label does not match" >&2
+      status=1
+    elif ! docker volume rm "$DATA_VOLUME" >/dev/null; then
+      echo "failed to remove the labeled Silo integration volume" >&2
+      status=1
+    fi
+  fi
+  if docker volume ls --filter "label=$RUN_LABEL" --format '{{.Name}}' | grep -q .; then
+    echo "a labeled Silo integration volume remains after cleanup" >&2
     status=1
   fi
   case "$(basename -- "$RUN_ROOT")" in
@@ -198,6 +212,14 @@ assert_image_label org.opencontainers.image.revision "$SOURCE_COMMIT"
 assert_image_label org.opencontainers.image.source https://github.com/pgsty/silo
 assert_image_label org.opencontainers.image.licenses AGPL-3.0-or-later
 
+docker volume create --label "$RUN_LABEL" "$DATA_VOLUME" >/dev/null
+VOLUME_CREATED=true
+ACTUAL_VOLUME_LABEL=$(docker volume inspect "$DATA_VOLUME" --format '{{index .Labels "app.prisena.silo-run"}}')
+if [[ "$ACTUAL_VOLUME_LABEL" != "$RUN_ID" ]]; then
+  echo "the Silo integration volume does not carry the expected ownership label" >&2
+  exit 1
+fi
+
 docker run --detach \
   --name "$CONTAINER_NAME" \
   --label "$RUN_LABEL" \
@@ -205,7 +227,7 @@ docker run --detach \
   --publish 127.0.0.1::9000 \
   --env "MINIO_ROOT_USER=$ROOT_ACCESS_KEY" \
   --env "MINIO_ROOT_PASSWORD=$ROOT_SECRET_KEY" \
-  --mount "type=bind,source=$DATA_ROOT,target=/data" \
+  --mount "type=volume,source=$DATA_VOLUME,target=/data" \
   "$IMAGE_REFERENCE" \
   server /data --console-address :9001 >/dev/null
 CONTAINER_CREATED=true
