@@ -6,6 +6,8 @@ import {
 } from "../overlays/DropdownMenu";
 import { Spinner } from "../primitives/Spinner";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { cx } from "../../shared/classNames";
+import { MenuChevronGlyph } from "../primitives/Glyphs";
 
 /**
  * The empty-Editor welcome Module.
@@ -86,7 +88,12 @@ function OpenWorkspaceMenu({
   const { t } = useI18n();
   return (
     <div
-      className={`open-source-menu workspace-welcome-command workspace-welcome-command--workspace${busy ? " is-disabled" : ""}`}
+      className={cx(
+        "open-source-menu",
+        "workspace-welcome-command",
+        "workspace-welcome-command--workspace",
+        busy && "is-disabled",
+      )}
       role="group"
       aria-label={t("workspace.welcomeFolderTitle")}
       aria-busy={busy}
@@ -118,7 +125,7 @@ function OpenWorkspaceMenu({
             aria-label={t("app.openWorkspaceMenu")}
             disabled={busy}
           >
-            <MenuChevronGlyph />
+            <MenuChevronGlyph className="menu-chevron" />
           </button>
         )}
       >
@@ -176,7 +183,12 @@ function OpenSourceMenu({
   const { t } = useI18n();
   return (
     <div
-      className={`open-source-menu workspace-welcome-command workspace-welcome-command--target${busy ? " is-disabled" : ""}`}
+      className={cx(
+        "open-source-menu",
+        "workspace-welcome-command",
+        "workspace-welcome-command--target",
+        busy && "is-disabled",
+      )}
       role="group"
       aria-label={t("workspace.welcomeTargetTitle")}
       aria-busy={busy}
@@ -208,7 +220,7 @@ function OpenSourceMenu({
             aria-label={t("app.openSourceMenu")}
             disabled={busy}
           >
-            <MenuChevronGlyph />
+            <MenuChevronGlyph className="menu-chevron" />
           </button>
         )}
       >
@@ -255,13 +267,5 @@ function OpenSourceMenu({
         </DropdownMenuItem>
       </DropdownMenu>
     </div>
-  );
-}
-
-function MenuChevronGlyph() {
-  return (
-    <svg className="menu-chevron" viewBox="0 0 16 16" aria-hidden="true">
-      <path d="m4.5 6.5 3.5 3 3.5-3" />
-    </svg>
   );
 }

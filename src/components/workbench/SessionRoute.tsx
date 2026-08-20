@@ -37,19 +37,21 @@ import {
 } from "../../workbench/previewScope";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
 import {
-  ArrowPanel,
   ColumnChunkTable,
   OverviewPanel,
-  QueryEditor,
   RowGroupTable,
   SchemaTree,
-} from "../InspectorViews";
-import { Panel } from "../Panel";
+} from "../parquet/ParquetStructureViews";
+import {
+  ArrowPanel,
+  QueryEditor,
+} from "../query/QueryViews";
+import { Panel } from "../primitives/Panel";
 import { DefinitionRows } from "../primitives/DefinitionRows";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { Tag } from "../primitives/Tag";
-import { SqlHighlightedCode, sqlCompletionFields } from "../SqlEditor";
-import { StorageTypeTag } from "../StorageSemantics";
+import { SqlHighlightedCode, sqlCompletionFields } from "../sql-editor/SqlEditor";
+import { StorageTypeTag } from "../primitives/StorageSemantics";
 import {
   ColumnChunkDetails,
   matchingParquetPageDetailState,
@@ -71,7 +73,7 @@ import {
   PaimonSchemaTable,
   PaimonSnapshotPanel,
 } from "../paimon/PaimonStructureViews";
-import type { ViewportHeight } from "../VirtualTable";
+import type { ViewportHeight } from "../table/VirtualTable";
 import { PlanPane } from "../plan/PlanPane";
 import {
   WorkbenchIcon,
@@ -82,7 +84,7 @@ import {
   useWorkbenchActions,
   useWorkbenchPane,
   type WorkbenchScrollMemory,
-} from "../WorkbenchProjectionContext";
+} from "./WorkbenchProjectionContext";
 
 export const SessionRoute = memo(function SessionRoute({
   session,

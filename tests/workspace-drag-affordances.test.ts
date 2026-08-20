@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   applySplitToggle,
   isSplitToggleModifier,
-} from "../src/components/WorkspaceTabDnd";
+} from "../src/components/workbench/WorkspaceTabDnd";
 import {
   dockSashGeometry,
   panelPositionAt,

@@ -28,7 +28,7 @@ import {
 import {
   DraggableWorkspaceGroup,
   SortableWorkspaceTab,
-} from "../WorkspaceTabDnd";
+} from "./WorkspaceTabDnd";
 import {
   WorkbenchIcon,
   type WorkbenchIconName,
@@ -36,9 +36,10 @@ import {
 import {
   useWorkbenchActions,
   useWorkbenchPane,
-} from "../WorkbenchProjectionContext";
+} from "./WorkbenchProjectionContext";
 import { StructuralQuickNavigation } from "./StructuralQuickNavigation";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
+import { cx } from "../../shared/classNames";
 
 export const PaneNavigation = memo(function PaneNavigation({
   onNavigate,
@@ -63,7 +64,7 @@ export const PaneNavigation = memo(function PaneNavigation({
         count={pane.tabs.length}
       >
         {({ ref: groupRef, dragging: groupDragging }) => (
-      <div className={`pane-tab-bar ${groupDragging ? "is-group-dragging" : ""}`}>
+      <div className={cx("pane-tab-bar", groupDragging && "is-group-dragging")}>
         <div
           className="pane-local-tabs"
           role="tablist"
@@ -120,7 +121,7 @@ export const PaneNavigation = memo(function PaneNavigation({
                   return (
                     <DropdownMenuItem
                       key={tab.tabId}
-                      className={`pane-tab-overflow__item${active ? " is-active" : ""}`}
+                      className={cx("pane-tab-overflow__item", active && "is-active")}
                       onSelect={() => workspaceActions.activateTab(pane.id, tab.tabId)}
                     >
                       <span aria-hidden="true"><TabGlyph tab={tab} /></span>
@@ -249,7 +250,12 @@ function WorkbenchTab({
           data-workspace-tab-pane={paneId}
           data-workspace-tab-index={index}
           data-workspace-tab-title={title}
-          className={`workbench-tab ${active ? "is-active" : ""} ${dragging ? "is-dragging" : ""} ${dropTarget ? "is-drop-target" : ""}`}
+          className={cx(
+            "workbench-tab",
+            active && "is-active",
+            dragging && "is-dragging",
+            dropTarget && "is-drop-target",
+          )}
         >
           <button
             ref={handleRef}

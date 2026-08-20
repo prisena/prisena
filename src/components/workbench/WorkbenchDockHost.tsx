@@ -23,6 +23,7 @@ import {
   DropdownMenuSeparator,
 } from "../overlays/DropdownMenu";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
+import { cx } from "../../shared/classNames";
 
 interface WorkbenchDockHostProps {
   state: WorkbenchLayoutState;
@@ -243,7 +244,14 @@ export function WorkbenchDockHost({
 
   return (
     <main
-      className={`workspace-shell is-panel-${position} is-panel-align-${projection.panelAlignment} ${projection.panelMaximized ? "is-panel-maximized" : ""} ${draggedView ? "is-dragging-tool-view" : ""} ${panelDragTarget ? "is-moving-panel" : ""}`}
+      className={cx(
+        "workspace-shell",
+        `is-panel-${position}`,
+        `is-panel-align-${projection.panelAlignment}`,
+        projection.panelMaximized && "is-panel-maximized",
+        draggedView && "is-dragging-tool-view",
+        panelDragTarget && "is-moving-panel",
+      )}
       style={{
         "--dock-primary-size": `${primaryColumnVisible ? primarySize : 0}px`,
         "--dock-primary-track": primaryColumnVisible ? "6px" : "0px",
@@ -348,9 +356,11 @@ export function WorkbenchDockHost({
         projection.regions[region].visible ? null : (
           <div
             key={region}
-            className={`workbench-dock-hidden-target is-${region} ${
-              dropPlacement?.region === region ? "is-drop-target" : ""
-            }`}
+            className={cx(
+              "workbench-dock-hidden-target",
+              `is-${region}`,
+              (dropPlacement?.region === region) && "is-drop-target",
+            )}
             data-workbench-tool-region={region}
             aria-hidden="true"
           >
@@ -361,9 +371,11 @@ export function WorkbenchDockHost({
       {panelDragTarget && PANEL_POSITIONS.map((candidate) => (
         <div
           key={candidate}
-          className={`workbench-panel-drop-target is-${candidate} ${
-            panelDragTarget === candidate ? "is-drop-target" : ""
-          }`}
+          className={cx(
+            "workbench-panel-drop-target",
+            `is-${candidate}`,
+            panelDragTarget === candidate && "is-drop-target",
+          )}
           aria-hidden="true"
         />
       ))}
@@ -464,7 +476,12 @@ function DockRegion({
 
   return (
     <section
-      className={`workbench-dock-region is-${region} ${tabbed ? "is-tabbed" : "is-stacked"} ${dropIndex !== null ? "is-drop-target" : ""}`}
+      className={cx(
+        "workbench-dock-region",
+        `is-${region}`,
+        tabbed ? "is-tabbed" : "is-stacked",
+        dropIndex !== null && "is-drop-target",
+      )}
       aria-label={t(REGION_META[region].label)}
       data-workbench-tool-region={region}
     >
@@ -686,7 +703,7 @@ function DockViewFrame({
   }
   return (
     <article
-      className={`workbench-tool-view is-${view} ${collapsed ? "is-collapsed" : ""}`}
+      className={cx("workbench-tool-view", `is-${view}`, collapsed && "is-collapsed")}
       hidden={hidden}
       data-workbench-tool-view={view}
     >

@@ -1,6 +1,6 @@
 import { useI18n } from "../../i18n";
-import { ResultGrid } from "../InspectorViews";
-import { useWorkbenchLayout } from "../WorkbenchProjectionContext";
+import { ResultGrid } from "../query/QueryViews";
+import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { ActiveRunResultContextRail } from "./ActiveDataContextRail";
 import { projectActiveRunContext } from "./activeRunContext";
 import { DataToolFrame } from "./DataToolFrame";

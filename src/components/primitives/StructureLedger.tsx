@@ -8,6 +8,7 @@ import {
   type EvidenceMagnitude,
   type EvidenceValue,
 } from "./structureEvidence";
+import { cx } from "../../shared/classNames";
 
 /**
  * One aligned grid for a structure route's grouped evidence.
@@ -35,7 +36,7 @@ export function StructureLedger({
   const { t } = useI18n();
 
   return (
-    <table className={["structure-ledger", className].filter(Boolean).join(" ")}>
+    <table className={cx("structure-ledger", className)}>
       <caption className="visually-hidden">{label}</caption>
       <thead>
         <tr>
@@ -49,7 +50,7 @@ export function StructureLedger({
           {group.rows.map((row, index) => (
             <tr
               key={row.term}
-              className={`structure-ledger__row is-rank-${row.rank ?? "support"}`}
+              className={cx("structure-ledger__row", `is-rank-${row.rank ?? "support"}`)}
             >
               {index === 0 && (
                 // `rowgroup` is what a group label actually is, so the grouping

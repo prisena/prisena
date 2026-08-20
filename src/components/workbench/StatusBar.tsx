@@ -3,6 +3,7 @@ import { Spinner } from "../primitives/Spinner";
 import { Tag } from "../primitives/Tag";
 import type { FileOverview } from "../../types";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { cx } from "../../shared/classNames";
 
 /**
  * The bottom Shell strip. Ambient redundancy only: every item restates real
@@ -26,11 +27,10 @@ export function StatusBar({
           <>
             <span className="status-bar__item status-bar__source">
               <span
-                className={`status-bar__kind ${
-                  overview.targetKind === "paimonTable"
-                    ? "is-paimon"
-                    : "is-parquet"
-                }`}
+                className={cx(
+                  "status-bar__kind",
+                  overview.targetKind === "paimonTable" ? "is-paimon" : "is-parquet",
+                )}
                 aria-hidden="true"
               >
                 <WorkbenchIcon name={overview.targetKind === "paimonTable" ? "paimon" : "parquet"} />

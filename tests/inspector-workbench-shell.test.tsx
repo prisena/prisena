@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   InspectorWorkbench,
-} from "../src/components/InspectorWorkbench";
+} from "../src/components/workbench/InspectorWorkbench";
 import { nextWorkbenchTabIndex } from "../src/components/workbench/PaneNavigation";
 import { I18nProvider } from "../src/i18n";
 import {
@@ -892,7 +892,7 @@ describe("Inspector Workbench shell", () => {
     );
 
     expect(markup).toContain('class="column-chunk-grid"');
-    expect(markup).toContain('class="column-chunk-card ');
+    expect(markup).toContain('class="column-chunk-card"');
     expect(markup).toContain("COLUMN #0");
     expect(markup).toContain('aria-label="Open column chunk vendor_id"');
   });

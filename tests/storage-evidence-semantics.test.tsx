@@ -4,7 +4,7 @@ import {
   CompressionRatioIndicator,
   compressionRatioBand,
   SortingDirectionLabel,
-} from "../src/components/StorageEvidenceSemantics";
+} from "../src/components/primitives/StorageEvidenceSemantics";
 
 describe("storage evidence semantics", () => {
   test("uses stable neutral observation bands at their exact boundaries", () => {

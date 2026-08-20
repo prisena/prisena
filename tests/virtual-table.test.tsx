@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { VirtualTable, type VirtualColumn } from "../src/components/VirtualTable";
-import { nextVirtualRowIndex } from "../src/components/virtualTableModel";
+import { VirtualTable, type VirtualColumn } from "../src/components/table/VirtualTable";
+import { nextVirtualRowIndex } from "../src/components/table/virtualTableModel";
 import { I18nProvider } from "../src/i18n";
 
 interface Row {
@@ -31,7 +31,6 @@ describe("VirtualTable column interface", () => {
       {
         key: "id",
         label: "ID",
-        accessibilityLabel: "ID",
         width: "72px",
         minWidth: 56,
         maxWidth: 112,
@@ -48,6 +47,33 @@ describe("VirtualTable column interface", () => {
     expect(markup).not.toContain('aria-label="Sort current window by ID"');
     expect(markup).toContain('role="separator" aria-orientation="vertical" aria-label="Resize Name column" aria-valuemin="120" aria-valuemax="360" aria-valuenow="180" tabindex="0"');
     expect(markup).toContain('aria-label="Resize ID column" aria-valuemin="56" aria-valuemax="112" aria-valuenow="72" tabindex="0"');
+  });
+
+  test("names a column by its visible label, and only falls back to the key when the label is not text", () => {
+    const columns: VirtualColumn<Row>[] = [
+      // A plain label is already the accessible name.
+      { key: "name", label: "Full name", width: 180, sortValue: (row) => row.name, render: (row) => row.name },
+      // A label carrying markup has no text of its own, so the key stands in
+      // until a caller supplies a real name.
+      { key: "id", label: <span>ID</span>, width: 72, sortValue: (row) => row.id, render: (row) => row.id },
+      // An explicit override still wins over both.
+      {
+        key: "rank",
+        label: <span>#</span>,
+        accessibilityLabel: "Rank",
+        width: 72,
+        sortValue: (row) => row.id,
+        render: (row) => row.id,
+      },
+    ];
+
+    const markup = renderTable(columns);
+
+    expect(markup).toContain('aria-label="Sort current window by Full name"');
+    expect(markup).toContain('aria-label="Resize Full name column"');
+    expect(markup).not.toContain('aria-label="Sort current window by name"');
+    expect(markup).toContain('aria-label="Sort current window by id"');
+    expect(markup).toContain('aria-label="Sort current window by Rank"');
   });
 
   test("keeps the final column fixed instead of assigning it implicit spare width", () => {

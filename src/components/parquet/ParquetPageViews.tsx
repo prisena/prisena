@@ -9,22 +9,23 @@ import type {
   ParquetPagePage,
   ParquetRowsPreview,
 } from "../../types";
-import { EvidenceCellValue } from "../EvidenceCellValue";
-import { Panel } from "../Panel";
-import { Pager } from "../Pager";
+import { EvidenceCellValue } from "../table/EvidenceCellValue";
+import { Panel } from "../primitives/Panel";
+import { Pager } from "../table/Pager";
 import { DrillLink } from "../primitives/DrillLink";
 import { Spinner } from "../primitives/Spinner";
 import {
   WorkbenchIcon,
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
-import { TABLE_HEIGHT } from "../tableGeometry";
-import { StorageEncodingTag } from "../StorageSemantics";
+import { evidenceColumns } from "../table/columns";
+import { TABLE_HEIGHT } from "../table/tableGeometry";
+import { StorageEncodingTag } from "../primitives/StorageSemantics";
 import {
   VirtualTable,
   type ViewportHeight,
   type VirtualColumn,
-} from "../VirtualTable";
+} from "../table/VirtualTable";
 import {
   parquetPageKindLabel,
   parquetRowRangeSourceLabel,
@@ -49,6 +50,7 @@ export function ParquetPageTable({
   onScrollTopChange?(scrollTop: number): void;
 }) {
   const { formats, t } = useI18n();
+  const column = evidenceColumns(formats);
   const items = page?.items ?? [];
   const window = page
     ? pageWindow({
@@ -66,7 +68,6 @@ export function ParquetPageTable({
       minWidth: 96,
       maxWidth: 180,
       sortValue: (item) => item.ordinal,
-      accessibilityLabel: t("pages.physicalPage"),
       render: (item) => (
         <button
           type="button"
@@ -89,22 +90,16 @@ export function ParquetPageTable({
       maxWidth: 220,
       grow: 1,
       sortValue: (item) => item.kind,
-      accessibilityLabel: t("pages.kind"),
       render: (item) => <ParquetPageKindBadge kind={item.kind} />,
     },
-    {
+    column.number({
       key: "dataOrdinal",
       label: t("pages.dataPageOrdinal"),
       width: "112px",
       minWidth: 96,
       maxWidth: 180,
-      align: "end",
-      sortValue: (item) => item.dataPageOrdinal,
-      accessibilityLabel: t("pages.dataPageOrdinal"),
-      render: (item) => item.dataPageOrdinal === undefined
-        ? "—"
-        : formats.number(item.dataPageOrdinal),
-    },
+      value: (item) => item.dataPageOrdinal,
+    }),
     {
       key: "encoding",
       label: t("pages.encoding"),
@@ -112,7 +107,6 @@ export function ParquetPageTable({
       minWidth: 100,
       maxWidth: 220,
       sortValue: (item) => item.encoding,
-      accessibilityLabel: t("pages.encoding"),
       render: (item) => item.encoding
         ? <StorageEncodingTag encoding={item.encoding} />
         : "—",
@@ -125,66 +119,48 @@ export function ParquetPageTable({
       maxWidth: 280,
       grow: 2,
       sortValue: (item) => item.firstRowIndex,
-      accessibilityLabel: t("pages.logicalRows"),
       render: (item) => <PageRowRange page={item} />,
     },
-    {
+    column.number({
       key: "values",
       label: t("pages.values"),
       width: "96px",
       minWidth: 76,
       maxWidth: 160,
-      align: "end",
-      sortValue: (item) => item.numValues,
-      accessibilityLabel: t("pages.values"),
-      render: (item) => item.numValues === undefined
-        ? "—"
-        : formats.number(item.numValues),
-    },
-    {
+      value: (item) => item.numValues,
+    }),
+    column.bytes({
       key: "compressed",
       label: t("pages.compressedBytes"),
       width: "116px",
       minWidth: 94,
       maxWidth: 180,
-      align: "end",
-      sortValue: (item) => item.compressedBytes,
-      accessibilityLabel: t("pages.compressedBytes"),
-      render: (item) => formats.bytes(item.compressedBytes),
-    },
-    {
+      value: (item) => item.compressedBytes,
+    }),
+    column.bytes({
       key: "uncompressed",
       label: t("pages.uncompressedBytes"),
       width: "124px",
       minWidth: 100,
       maxWidth: 190,
-      align: "end",
-      sortValue: (item) => item.uncompressedBytes,
-      accessibilityLabel: t("pages.uncompressedBytes"),
-      render: (item) => formats.bytes(item.uncompressedBytes),
-    },
-    {
+      value: (item) => item.uncompressedBytes,
+    }),
+    column.bytes({
       key: "header",
       label: t("pages.headerBytes"),
       width: "104px",
       minWidth: 84,
       maxWidth: 170,
-      align: "end",
-      sortValue: (item) => item.headerBytes,
-      accessibilityLabel: t("pages.headerBytes"),
-      render: (item) => formats.bytes(item.headerBytes),
-    },
-    {
+      value: (item) => item.headerBytes,
+    }),
+    column.bytes({
       key: "offset",
       label: t("pages.fileOffset"),
       width: "118px",
       minWidth: 92,
       maxWidth: 180,
-      align: "end",
-      sortValue: (item) => item.offset,
-      accessibilityLabel: t("pages.fileOffset"),
-      render: (item) => formats.bytes(item.offset),
-    },
+      value: (item) => item.offset,
+    }),
   ];
 
   return (
@@ -262,6 +238,7 @@ export function ParquetInlinePreview({
   showMetadataColumns?: boolean;
 }) {
   const { formats, t } = useI18n();
+  const column = evidenceColumns(formats);
   const data = state.data;
   const scope = state.scope;
 
@@ -338,6 +315,25 @@ export function ParquetInlinePreview({
         />
       ),
     }));
+  // Both the Column Chunk and the Page scope offer this same column, so it is
+  // declared once. Two copies of one column is how a tone or a width starts
+  // meaning something different depending on which scope you arrived from.
+  const pageRowOffsetColumn = column.number<PreviewTableRow>({
+    key: "page-row-offset",
+    label: (
+      <PreviewStructuralColumnLabel
+        icon="range"
+        label={t("preview.pageRowOffset")}
+      />
+    ),
+    accessibilityLabel: t("preview.pageRowOffset"),
+    width: "130px",
+    minWidth: 106,
+    maxWidth: 210,
+    tone: "page",
+    value: (row) => row.pageRowOffset,
+    absent: <span className="muted" title={t("preview.pageRowOffsetNotMapped")}>—</span>,
+  });
   const structuralColumns: VirtualColumn<PreviewTableRow>[] = scope.kind === "columnChunk"
     ? [
           {
@@ -360,7 +356,7 @@ export function ParquetInlinePreview({
                 )
               : <code>#{formats.number(row.physicalPage)}</code>,
           },
-          {
+          column.number({
             key: "column-chunk-row-offset",
             label: (
               <PreviewStructuralColumnLabel
@@ -368,59 +364,17 @@ export function ParquetInlinePreview({
                 label={t("preview.columnChunkRowOffset")}
               />
             ),
+            accessibilityLabel: t("preview.columnChunkRowOffset"),
             width: "154px",
             minWidth: 118,
             maxWidth: 240,
-            align: "end",
             tone: "column-chunk",
-            sortValue: (row) => row.scopeOffset,
-            accessibilityLabel: t("preview.columnChunkRowOffset"),
-            render: (row) => formats.number(row.scopeOffset),
-          },
-          {
-            key: "page-row-offset",
-            label: (
-              <PreviewStructuralColumnLabel
-                icon="range"
-                label={t("preview.pageRowOffset")}
-              />
-            ),
-            width: "130px",
-            minWidth: 106,
-            maxWidth: 210,
-            align: "end",
-            tone: "page",
-            sortValue: (row) => row.pageRowOffset,
-            accessibilityLabel: t("preview.pageRowOffset"),
-            render: (row) => row.pageRowOffset === undefined
-              ? (
-                  <span className="muted" title={t("preview.pageRowOffsetNotMapped")}>—</span>
-                )
-              : formats.number(row.pageRowOffset),
-          },
+            value: (row) => row.scopeOffset,
+          }),
+          pageRowOffsetColumn,
         ]
     : scope.kind === "page"
-      ? [{
-          key: "page-row-offset",
-          label: (
-            <PreviewStructuralColumnLabel
-              icon="range"
-              label={t("preview.pageRowOffset")}
-            />
-          ),
-          width: "130px",
-          minWidth: 106,
-          maxWidth: 210,
-          align: "end",
-          tone: "page",
-          sortValue: (row) => row.pageRowOffset,
-          accessibilityLabel: t("preview.pageRowOffset"),
-          render: (row) => row.pageRowOffset === undefined
-            ? (
-                <span className="muted" title={t("preview.pageRowOffsetNotMapped")}>—</span>
-              )
-            : formats.number(row.pageRowOffset),
-        }]
+      ? [pageRowOffsetColumn]
       : [];
   const rowGroupColumn: VirtualColumn<PreviewTableRow>[] = showRowGroupColumn
     ? [{
@@ -430,7 +384,6 @@ export function ParquetInlinePreview({
         minWidth: 74,
         maxWidth: 112,
         sortValue: (row) => row.rowGroup,
-        accessibilityLabel: t("preview.rowGroup"),
         render: (row) => {
           const rowGroup = row.rowGroup;
           if (rowGroup === undefined) return null;

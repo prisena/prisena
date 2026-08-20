@@ -13,7 +13,7 @@ import type {
   InspectorWorkspaceActions,
   WorkspacePaneBinding,
 } from "../src/types";
-import { WorkbenchProjectionProvider } from "../src/components/WorkbenchProjectionContext";
+import { WorkbenchProjectionProvider } from "../src/components/workbench/WorkbenchProjectionContext";
 import {
   FileDataToolPresentationProvider,
 } from "../src/components/workbench/FileDataToolPresentation";

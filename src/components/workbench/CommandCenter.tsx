@@ -1,4 +1,3 @@
-import * as PopoverPrimitive from "@radix-ui/react-popover";
 import {
   useEffect,
   useId,
@@ -12,6 +11,7 @@ import {
   type ConnectionRegistryRuntime,
 } from "../../api";
 import { useI18n, type MessageKey } from "../../i18n";
+import { Popover } from "../overlays/Popover";
 import type {
   InspectionRoute,
   InspectionTabBinding,
@@ -22,7 +22,7 @@ import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIc
 import {
   useWorkbenchActions,
   useWorkbenchLayout,
-} from "../WorkbenchProjectionContext";
+} from "./WorkbenchProjectionContext";
 import { inspectionNavigationLabels } from "./inspectionNavigationLabels";
 import {
   flattenInspectionNavigation,
@@ -404,15 +404,21 @@ export function CommandCenter({
   const triggerRoute = activeTab ? commandRouteLabel(activeTab.route, t) : "";
 
   return (
-    <PopoverPrimitive.Root
+    <Popover
       open={open}
       onOpenChange={(nextOpen) => {
         if (nextOpen && !open) setMode("all");
         setOpen(nextOpen);
       }}
       modal
-    >
-      <PopoverPrimitive.Trigger asChild>
+      contentClassName="command-center-popover"
+      ariaLabel={t("commandCenter.dialogLabel")}
+      align="center"
+      sideOffset={6}
+      collisionPadding={10}
+      initialFocusRef={inputRef}
+      onClosed={() => setQuery("")}
+      trigger={(
         <button
           type="button"
           className="command-center"
@@ -426,20 +432,8 @@ export function CommandCenter({
           <span>{triggerTitle}</span>
           <kbd aria-hidden="true">⌘P</kbd>
         </button>
-      </PopoverPrimitive.Trigger>
-      <PopoverPrimitive.Portal>
-        <PopoverPrimitive.Content
-          className="command-center-popover"
-          role="dialog"
-          aria-label={t("commandCenter.dialogLabel")}
-          sideOffset={6}
-          collisionPadding={10}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            inputRef.current?.focus();
-          }}
-          onCloseAutoFocus={() => setQuery("")}
-        >
+      )}
+    >
           <label className="command-center-popover__input">
             <WorkbenchIcon name="search" />
             <input
@@ -506,9 +500,7 @@ export function CommandCenter({
             <span>{t("commandCenter.keyboardHelp")}</span>
             <span aria-live="polite">{t("commandCenter.resultCount", { count: filtered.length })}</span>
           </footer>
-        </PopoverPrimitive.Content>
-      </PopoverPrimitive.Portal>
-    </PopoverPrimitive.Root>
+    </Popover>
   );
 }
 

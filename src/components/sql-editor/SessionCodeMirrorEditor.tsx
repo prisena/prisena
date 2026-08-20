@@ -38,6 +38,7 @@ import {
   type KeyBinding,
 } from "@codemirror/view";
 import { sqlDocumentCompletions } from "./sqlCompletionModel";
+import { cx } from "../../shared/classNames";
 
 export interface SessionCodeMirrorEditorProps {
   documentId: string;
@@ -138,7 +139,7 @@ export function SessionCodeMirrorEditor({
 
   return (
     <div
-      className={`sql-editor sql-editor--codemirror${compact ? " is-compact" : ""}`}
+      className={cx("sql-editor", "sql-editor--codemirror", compact && "is-compact")}
       ref={hostRef}
       data-sql-document={documentId}
     />

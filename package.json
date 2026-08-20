@@ -12,6 +12,7 @@
     "prototype:workbench-tabs": "vite --open '/workbench-tab-management-prototype.html?variant=B'",
     "prototype:docking-workbench": "vite --open '/docking-workbench-prototype.html?variant=A'",
     "build": "tsc -b && vite build",
+    "typecheck:prototypes": "tsc -p tsconfig.prototypes.json",
     "icon": "bun run scripts/generate-app-icon.ts",
     "test:frontend": "bun test tests",
     "test:silo": "scripts/ci/run-silo-integration.sh",

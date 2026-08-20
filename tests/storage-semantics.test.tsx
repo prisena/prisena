@@ -6,7 +6,7 @@ import {
   StorageEncodingTag,
   StorageTypePair,
   StorageTypeTag,
-} from "../src/components/StorageSemantics";
+} from "../src/components/primitives/StorageSemantics";
 
 describe("storage semantic tags", () => {
   test("keeps native type evidence unchanged while assigning visual families", () => {

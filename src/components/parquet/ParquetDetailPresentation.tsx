@@ -9,6 +9,7 @@ import {
   WorkbenchIcon,
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
+import { cx } from "../../shared/classNames";
 
 /**
  * Shared shell for every native Parquet structure level. The route modules
@@ -51,13 +52,13 @@ export function ParquetDetailSurface({
   const Surface = embedded ? "section" : "aside";
   return (
     <Surface
-      className={[
+      className={cx(
         "detail-inspector",
         "parquet-detail-inspector",
         "parquet-detail-surface",
         `is-tone-${tone}`,
-        embedded ? "is-page" : "",
-      ].filter(Boolean).join(" ")}
+        embedded && "is-page",
+      )}
     >
       <header className={`inspector-header parquet-detail-header is-tone-${tone}`}>
         <span className="parquet-detail-header__icon" aria-hidden="true">
