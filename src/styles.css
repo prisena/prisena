@@ -1952,8 +1952,8 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .open-attempt-progress .open-attempt-progress__heading { grid-template-columns: 38px minmax(0, 1fr) auto; }
 .open-attempt-progress .open-attempt-progress__spinner { width: 38px; height: 38px; border-radius: var(--radius-inner); }
 .open-attempt-progress .open-attempt-progress__metrics { padding-top: 2px; border-top: 1px solid var(--border-subtle); }
-.workspace-explorer { width: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: 44px minmax(0, 1fr) auto; overflow: hidden; color: var(--text-secondary); background: transparent; }
-.workspace-explorer.is-content-only { height: 100%; grid-template-rows: minmax(0, 1fr) auto; }
+.workspace-explorer { width: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: 44px minmax(0, 1fr); overflow: hidden; color: var(--text-secondary); background: transparent; }
+.workspace-explorer.is-content-only { height: 100%; grid-template-rows: minmax(0, 1fr); }
 .workspace-explorer__heading { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 27px; align-items: center; gap: 2px; padding: 5px 6px 5px 10px; border-bottom: 1px solid var(--border-subtle); }
 .workspace-explorer__heading > div { min-width: 0; }
 .workspace-explorer__heading span,
@@ -1966,10 +1966,11 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .workspace-explorer-root__actions button:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover); }
 .workspace-explorer__heading .workbench-icon,
 .workspace-explorer-root__actions .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
-.workspace-explorer__roots { min-width: 0; min-height: 0; padding: 6px 0 48px; overflow: hidden; box-sizing: border-box; }
+/* Breathing room belongs inside the scroller, which the tree now owns. Padding
+   here would only hold the tree short of the surface it is meant to fill. */
+.workspace-explorer__roots { min-width: 0; min-height: 0; padding: 6px 0 0; overflow: hidden; }
 .workspace-explorer-root { height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
-.workspace-explorer-root + .workspace-explorer-root { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--border-subtle); }
-.workspace-explorer-root > header { position: relative; min-width: 0; min-height: 36px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); padding: 2px 7px 2px 4px; }
+.workspace-explorer-root > header { min-width: 0; min-height: 36px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-1); padding: 2px 5px 2px 4px; }
 .workspace-explorer-root__toggle { width: 100%; min-width: 0; min-height: 32px; display: grid; grid-template-columns: 12px 16px minmax(0, 1fr); align-items: center; gap: 5px; padding: 2px 4px; overflow: hidden; color: var(--text-secondary); background: transparent; border-radius: var(--radius-control); text-align: left; }
 .workspace-explorer-root__toggle:hover { color: var(--text-primary); background: var(--surface-hover); }
 .workspace-explorer-root__toggle > .workbench-icon:first-child { width: 11px; color: var(--text-faint); font-size: 11px; }
@@ -1980,9 +1981,12 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .workspace-explorer-root__toggle strong { color: var(--text-primary); font-size: 13px; font-weight: 680; }
 .workspace-explorer-root__toggle small { margin-top: 2px; color: var(--text-faint); font-size: var(--font-size-xs); }
 .workspace-explorer-root__kind { margin-right: 2px; padding: 2px 4px; color: var(--text-faint); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: 3px; font-size: var(--font-size-2xs); letter-spacing: .05em; }
-.workspace-explorer-root__actions { position: absolute; z-index: 2; top: 5px; right: 5px; display: flex; padding-left: 5px; background: linear-gradient(90deg, transparent, var(--surface-sidebar) 18%); opacity: 0; pointer-events: none; }
+/* Quiet at rest, but never withdrawn from hit testing: a hover-gated control
+   is unreachable by touch, and here it sits over the Root's own toggle, so the
+   tap that missed it would collapse the tree instead. */
+.workspace-explorer-root__actions { display: flex; opacity: .55; transition: opacity 90ms ease-out; }
 .workspace-explorer-root > header:hover .workspace-explorer-root__actions,
-.workspace-explorer-root > header:focus-within .workspace-explorer-root__actions { opacity: 1; pointer-events: auto; }
+.workspace-explorer-root > header:focus-within .workspace-explorer-root__actions { opacity: 1; }
 .workspace-explorer-root__contents { min-width: 0; min-height: 0; }
 .workspace-explorer-tree { height: 100%; min-width: 0; min-height: 0; overflow-x: auto; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; }
 .workspace-explorer-tree__spacer { position: relative; min-width: 0; }
@@ -1990,10 +1994,17 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .workspace-explorer-tree__state-row > .workspace-explorer__state,
 .workspace-explorer-tree__state-row > .workspace-explorer__load-more,
 .workspace-explorer-tree__state-row > .workspace-explorer__state.is-error { height: 100%; }
-.workspace-explorer-entries { min-width: 0; margin: 0; padding: 0; list-style: none; }
-.workspace-explorer-entries .workspace-explorer-entries { position: relative; }
+/* A row clips its own overflow, so an outline drawn outside the control would
+   never be painted. Keyboard navigation needs it inside the row. */
+.workspace-explorer-entry:focus-visible,
+.workspace-explorer__load-more:focus-visible,
+.workspace-explorer__state:focus-visible,
+.workspace-explorer__state.is-error button:focus-visible,
+.workspace-explorer-table__disclosure:focus-visible { outline-offset: -2px; }
 .workspace-explorer-file { min-width: 0; }
-.workspace-explorer-entry { width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-columns: 14px 16px minmax(0, 1fr) auto; align-items: center; gap: 5px; padding: 0 7px 0 calc(8px + var(--explorer-indent, 0px)); overflow: hidden; color: var(--text-secondary); background: transparent; border-left: 2px solid transparent; border-radius: 0; text-align: left; }
+/* Typography sits on the row, not on whichever child happens to be last: the
+   recognition slot appears and disappears, and a name must not resize with it. */
+.workspace-explorer-entry { width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-columns: 14px 16px minmax(0, 1fr) auto; align-items: center; gap: 5px; padding: 0 7px 0 calc(8px + var(--explorer-indent, 0px)); overflow: hidden; color: var(--text-secondary); background: transparent; border-left: 2px solid transparent; border-radius: 0; font-size: var(--font-size-base); font-weight: 400; text-align: left; }
 .workspace-explorer-entry:hover { color: var(--text-primary); background-color: var(--surface-hover); }
 /* Opening a Target briefly disables all other activatable rows. Preserve their
    pixels during that input lock so one native round trip cannot dim and then
@@ -2019,7 +2030,13 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
    Its disclosure, format icon, and label reuse the directory row's horizontal
    tracks so equal-depth paths begin at identical x positions. */
 .workspace-explorer-table { position: relative; height: 100%; display: grid; grid-template-columns: calc(24px + var(--explorer-indent, 0px)) minmax(0, 1fr); align-items: stretch; }
-.workspace-explorer-table__disclosure { width: 22px; height: 100%; justify-self: start; display: inline-flex; align-items: center; margin-left: calc(6px + var(--explorer-indent, 0px)); padding: 0 4px; color: var(--text-faint); background: transparent; border-radius: var(--radius-control); }
+.workspace-explorer-table.is-active-source { background: var(--accent-soft); box-shadow: inset 2px 0 var(--accent); }
+.workspace-explorer-table.is-active-source:hover { background: var(--accent-soft); }
+.workspace-explorer-table.is-active-source .workspace-explorer-entry { color: var(--accent-fg); background: transparent; }
+.workspace-explorer-table.is-active-source .workspace-explorer-entry:hover { background: transparent; }
+/* Sized to end where the label's track begins: any wider and the activation
+   button, later in the DOM, would win the overlap and eat its click target. */
+.workspace-explorer-table__disclosure { width: 18px; height: 100%; justify-self: start; display: inline-flex; align-items: center; margin-left: calc(6px + var(--explorer-indent, 0px)); padding: 0 2px; color: var(--text-faint); background: transparent; border-radius: var(--radius-control); }
 .workspace-explorer-table__disclosure:hover { color: var(--text-primary); background: var(--surface-hover); }
 .workspace-explorer-table__disclosure > .workbench-icon { width: 14px; height: 14px; font-size: 14px; }
 .workspace-explorer-entry.is-table { grid-template-columns: 16px minmax(0, 1fr); padding-left: 3px; }
@@ -2030,20 +2047,21 @@ button.plan-map-path__node:focus-visible { outline: 2px solid var(--focus-ring);
 .workspace-explorer__state.is-error { display: grid; gap: 5px; color: var(--status-danger-fg); }
 .workspace-explorer__state.is-warning { color: var(--status-warning-fg); background: var(--status-warning-soft); border-block: 1px solid var(--status-warning-border); }
 .workspace-explorer__state.is-error span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-explorer__state-actions { display: flex; gap: 5px; }
 .workspace-explorer__state.is-error button { justify-self: start; padding: 2px 5px; color: var(--status-danger-action); background: transparent; border: 1px solid var(--status-danger-border); border-radius: var(--radius-control); font-size: var(--font-size-2xs); }
-.workspace-explorer__load-more { width: calc(100% - 12px); min-height: 25px; margin: 2px 6px; padding-left: calc(23px + var(--explorer-indent, 0px)); color: var(--accent-fg); background: transparent; border-radius: var(--radius-control); font-size: 11px; text-align: left; }
-.workspace-explorer__load-more:hover { background: var(--surface-hover); }
+/* Its inset is drawn inside the row's own height; a margin on a 100%-tall
+   control would push the bottom of the button past the row that clips it. */
+.workspace-explorer__load-more { width: 100%; min-height: 25px; padding: 4px 6px 4px calc(29px + var(--explorer-indent, 0px)); color: var(--accent-fg); background: transparent; border-radius: 0; font-size: 11px; text-align: left; }
+.workspace-explorer__load-more:hover:not([aria-disabled="true"]) { background: var(--surface-hover); }
+.workspace-explorer__load-more[aria-disabled="true"] { color: var(--text-faint); }
+.workspace-explorer__state[tabindex] { outline-offset: -2px; }
+.workspace-explorer__state[tabindex]:focus-visible { outline: 2px solid var(--focus-ring); }
 .workspace-explorer__empty { min-height: 250px; display: grid; place-content: center; justify-items: center; gap: var(--space-2); padding: 18px; color: var(--text-muted); text-align: center; }
 .workspace-explorer__empty > .workbench-icon { width: 25px; height: 25px; color: var(--level-file); font-size: 25px; }
 .workspace-explorer__empty strong { color: var(--text-primary); font-size: 13px; }
 .workspace-explorer__empty p { margin: 0; font-size: var(--font-size-xs); line-height: 1.5; }
 .workspace-explorer__empty button { min-height: 28px; display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; padding: 0 8px; color: var(--accent-fg); background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-control); font-size: var(--font-size-xs); }
 .workspace-explorer__empty button .workbench-icon { width: 12px; font-size: 12px; }
-.workspace-explorer__footer { min-width: 0; padding: 7px 9px; background: var(--surface-table-footer); border-top: 1px solid var(--border-subtle); }
-.workspace-explorer__footer span,
-.workspace-explorer__footer small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-explorer__footer span { color: var(--status-success-fg); font-size: var(--font-size-2xs); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
-.workspace-explorer__footer small { margin-top: 2px; color: var(--text-faint); font-size: var(--font-size-xs); }
 .shared-tab-outline { min-width: 0; min-height: 35px; display: grid; grid-template-rows: 35px minmax(0, 1fr); overflow: hidden; background: var(--surface-tool); border-top: 1px solid var(--border-tool); }
 .shared-tab-outline.is-expanded { height: clamp(170px, 34vh, 320px); }
 .shared-tab-outline > header { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); align-items: center; gap: 6px; padding: 0 7px 0 5px; }
@@ -2826,6 +2844,7 @@ button.preview-scope-trail__item:hover { color: var(--text-primary); background:
 .drill-in-state { min-width: 0; display: grid; justify-items: start; gap: 7px; }
 .drill-in-state p { min-width: 0; margin: 0; color: var(--text-secondary); font-size: var(--font-size-xs); line-height: 1.4; }
 .drill-in-state.is-unavailable { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
+.drill-in-state.is-unavailable > .tag { max-width: 100%; white-space: normal; }
 .drill-in-state.is-available { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; justify-items: stretch; gap: 7px 10px; }
 .drill-in-state.is-available .muted { grid-column: 2 / -1; color: var(--text-muted); }
 @container workspace-pane (max-width: 680px) {

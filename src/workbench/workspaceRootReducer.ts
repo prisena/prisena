@@ -146,18 +146,19 @@ export function startWorkspaceEntryLoad(
   if (action.cursor !== undefined && previous.nextCursor !== action.cursor) {
     return state;
   }
+  // A refresh keeps the tree it is about to replace on screen: the swap is
+  // atomic on completion, so a slow or failing refresh never costs the user
+  // the listing they can still read. Nulling the Generation disables the
+  // mismatch check while the refresh is in flight.
   const refreshesRoot = action.parentEntryId === undefined
     && action.cursor === undefined;
-  const loadingCollection = refreshesRoot
-    ? createEmptyWorkspaceEntryCollection()
-    : previous;
   return updateWorkspaceRoot(state, action.rootId, {
     ...root,
     generation: refreshesRoot ? null : root.generation,
     collections: {
-      ...(refreshesRoot ? {} : root.collections),
+      ...root.collections,
       [key]: {
-        ...loadingCollection,
+        ...previous,
         status: "loading",
         error: null,
         requestId: action.requestId,
@@ -208,12 +209,27 @@ export function finishWorkspaceEntryLoad(
 
   const replacesRootTree = action.parentEntryId === undefined
     && action.cursor === undefined;
+  // A cursor-less child page is an authoritative listing only when it carries
+  // no further Cursor. A partial first page re-aligns an already loaded
+  // Collection instead of restarting it, so re-visiting a directory never
+  // pushes entries the user can already see behind a Load more row.
+  const replacesItems = replacesRootTree
+    || (action.cursor === undefined && action.page.nextCursor === undefined);
+  const retainedItems = appendUniqueWorkspaceEntries(
+    replacesItems ? [] : previous.items,
+    carryRecognitionForward(action.page.items, previous.items),
+  );
+
   let collections = replacesRootTree ? {} : { ...root.collections };
   if (!replacesRootTree && action.cursor === undefined) {
-    collections = removeLoadedDescendants(collections, previous.items);
+    // Only entries this listing dropped lose their loaded sub-trees; a
+    // directory that survived keeps the children already expanded under it.
+    const retained = new Set(retainedItems.map((entry) => entry.entryId));
+    collections = removeLoadedDescendants(
+      collections,
+      previous.items.filter((entry) => !retained.has(entry.entryId)),
+    );
   }
-  const existingItems = action.cursor === undefined ? [] : previous.items;
-  const retainedItems = appendUniqueWorkspaceEntries(existingItems, action.page.items);
   collections[key] = {
     status: "loaded",
     items: retainedItems,
@@ -328,6 +344,34 @@ function updateWorkspaceRoot(
   return { ...state, workspaceRoot: root };
 }
 
+/**
+ * Recognition is a round trip of its own, so a re-listed Entry arrives
+ * unrecognized even where nothing about it changed. Holding the previous
+ * answer for the same path and structural kind keeps a row's affordance
+ * steady across a refresh, instead of making the whole tree inert for as long
+ * as recognition takes; the real answer replaces it the moment it lands, and
+ * activation is authorized natively either way.
+ */
+function carryRecognitionForward(
+  incoming: readonly WorkspaceEntry[],
+  previous: readonly WorkspaceEntry[],
+): readonly WorkspaceEntry[] {
+  if (previous.length === 0) return incoming;
+  const recognized = new Map(
+    previous
+      .filter((entry) => entry.recognition.status !== "checking")
+      .map((entry) => [entry.relativeDisplayPath, entry]),
+  );
+  if (recognized.size === 0) return incoming;
+  return incoming.map((entry) => {
+    if (entry.recognition.status !== "checking") return entry;
+    const previousEntry = recognized.get(entry.relativeDisplayPath);
+    return previousEntry?.structuralKind === entry.structuralKind
+      ? { ...entry, recognition: previousEntry.recognition }
+      : entry;
+  });
+}
+
 function appendUniqueWorkspaceEntries(
   existing: readonly WorkspaceEntry[],
   incoming: readonly WorkspaceEntry[],
@@ -342,12 +386,13 @@ function appendUniqueWorkspaceEntries(
   return result;
 }
 
+/** Drops the Collections reachable only through entries that disappeared. */
 function removeLoadedDescendants(
   collections: Record<string, WorkspaceEntryCollectionState>,
-  entries: readonly WorkspaceEntry[],
+  departed: readonly WorkspaceEntry[],
 ): Record<string, WorkspaceEntryCollectionState> {
   const next = { ...collections };
-  const pending = entries
+  const pending = departed
     .filter((entry) => entry.structuralKind === "directory")
     .map((entry) => entry.entryId);
   const visited = new Set<string>();

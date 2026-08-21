@@ -621,7 +621,7 @@ pub(super) async fn list_workspace_entries_inner(
                     root_id,
                     cursor_parent.clone(),
                     offset,
-                    effective_limit,
+                    Some(effective_limit),
                 );
                 let root = registry
                     .roots
@@ -932,7 +932,7 @@ pub(super) async fn list_workspace_entries_inner(
         } => {
             let mut registry = state.workspace_roots.write().await;
             ensure_generation(&registry, root_id, generation)?;
-            page_cached_listing(&mut registry, root_id, parent_id, 0, effective_limit)
+            page_cached_listing(&mut registry, root_id, parent_id, 0, None)
         }
         ListingPlan::Local {
             root_path,
@@ -2450,12 +2450,18 @@ fn store_remote_page(
     })
 }
 
+/// Serves a directory already listed in the current generation. `limit` bounds
+/// a page a Cursor is resuming; `None` means serve the remainder, which is what
+/// a cursor-less re-visit asks for. Within one generation such a re-visit
+/// re-aligns the caller with the whole resident listing rather than restarting
+/// it — every entry is already in memory and bounded by
+/// `MAX_VISIBLE_ENTRIES_PER_DIRECTORY`, so there is nothing left to page.
 fn page_cached_listing(
     registry: &mut WorkspaceRootRegistry,
     root_id: &str,
     parent_entry_id: Option<String>,
     offset: usize,
-    limit: usize,
+    limit: Option<usize>,
 ) -> CommandResult<WorkspaceEntryPage> {
     let (generation, listing_epoch, items, next_offset, truncated) = {
         let root = registry
@@ -2472,7 +2478,9 @@ fn page_cached_listing(
             );
         }
         let start = offset.min(listing.entry_ids.len());
-        let end = start.saturating_add(limit).min(listing.entry_ids.len());
+        let end = limit
+            .map_or(listing.entry_ids.len(), |limit| start.saturating_add(limit))
+            .min(listing.entry_ids.len());
         let items = listing.entry_ids[start..end]
             .iter()
             .filter_map(|entry_id| root.entries.get(entry_id))
@@ -2988,6 +2996,124 @@ mod tests {
             .await
             .expect_err("the superseded Root should no longer resolve");
         assert!(error.contains(&first.root_id));
+    }
+
+    #[tokio::test]
+    async fn a_cursorless_relist_serves_the_whole_cached_listing() {
+        let state = Workbench::default();
+        let directory = TestDirectory::new("relist");
+        let inner = directory.path.join("inner");
+        let nested = inner.join("nested");
+        fs::create_dir(&inner).expect("inner directory should exist");
+        fs::create_dir(&nested).expect("nested directory should exist");
+        for ordinal in 0..25 {
+            File::create(inner.join(format!("inner-{ordinal:03}.parquet")))
+                .expect("candidate should be created");
+        }
+        for ordinal in 0..12 {
+            File::create(nested.join(format!("nested-{ordinal:03}.parquet")))
+                .expect("candidate should be created");
+        }
+        let root = add_test_root(&state, &directory.path).await;
+        let root_page = list_root(&state, &root.root_id, 100).await;
+        let inner_id = root_page
+            .items
+            .iter()
+            .find(|entry| entry.name == "inner")
+            .expect("inner directory should be listed")
+            .entry_id
+            .clone();
+
+        // Page the directory to the end, the way a reader clicking Load more
+        // does, and keep what each page served.
+        let mut served: Vec<WorkspaceEntry> = Vec::new();
+        let mut page =
+            list_workspace_entries_inner(&state, &root.root_id, Some(&inner_id), None, Some(10))
+                .await
+                .expect("inner directory should list");
+        assert_eq!(page.items.len(), 10, "a first page stays within its limit");
+        assert!(page.next_cursor.is_some(), "more entries remain to page");
+        let generation = page.generation;
+        while let Some(cursor) = page.next_cursor.clone() {
+            served.extend(page.items.iter().cloned());
+            page = list_workspace_entries_inner(
+                &state,
+                &root.root_id,
+                Some(&inner_id),
+                Some(&cursor),
+                Some(10),
+            )
+            .await
+            .expect("a cursor page should list");
+            assert!(
+                page.items.len() <= 10,
+                "a cursor page stays within its limit"
+            );
+        }
+        served.extend(page.items.iter().cloned());
+        assert_eq!(served.len(), 26, "25 candidates and the nested directory");
+
+        let nested_id = served
+            .iter()
+            .find(|entry| entry.name == "nested")
+            .expect("the nested directory should be listed")
+            .entry_id
+            .clone();
+        let mut nested_page =
+            list_workspace_entries_inner(&state, &root.root_id, Some(&nested_id), None, Some(5))
+                .await
+                .expect("nested directory should list");
+        while let Some(cursor) = nested_page.next_cursor.clone() {
+            nested_page = list_workspace_entries_inner(
+                &state,
+                &root.root_id,
+                Some(&nested_id),
+                Some(&cursor),
+                Some(5),
+            )
+            .await
+            .expect("a nested cursor page should list");
+        }
+
+        // Re-visiting a listed directory without a Cursor must re-align the
+        // caller with everything already listed, not restart it at page one.
+        let relisted =
+            list_workspace_entries_inner(&state, &root.root_id, Some(&inner_id), None, Some(10))
+                .await
+                .expect("inner directory should re-list");
+        assert_eq!(
+            relisted.items.len(),
+            26,
+            "a cursor-less re-visit serves the whole cached listing"
+        );
+        assert!(
+            relisted.next_cursor.is_none(),
+            "nothing is left to page, so no Cursor is minted"
+        );
+        assert_eq!(
+            relisted.generation, generation,
+            "a re-visit does not bump the generation"
+        );
+        assert_eq!(
+            relisted
+                .items
+                .iter()
+                .map(|entry| entry.entry_id.clone())
+                .collect::<Vec<_>>(),
+            served
+                .iter()
+                .map(|entry| entry.entry_id.clone())
+                .collect::<Vec<_>>(),
+            "the same Entry references come back in the same order"
+        );
+
+        // The parent's re-visit leaves the descendant's own cache intact.
+        let nested_relisted =
+            list_workspace_entries_inner(&state, &root.root_id, Some(&nested_id), None, Some(5))
+                .await
+                .expect("nested directory should re-list");
+        assert_eq!(nested_relisted.items.len(), 12);
+        assert!(nested_relisted.next_cursor.is_none());
     }
 
     #[tokio::test]

@@ -22,6 +22,9 @@ const layoutControls = await Bun.file(
 const commandCenter = await Bun.file(
   new URL("../src/components/workbench/CommandCenter.tsx", import.meta.url),
 ).text();
+const workspaceExplorer = await Bun.file(
+  new URL("../src/components/WorkspaceExplorer.tsx", import.meta.url),
+).text();
 const sqlEditor = await Bun.file(
   new URL("../src/components/sql-editor/SessionCodeMirrorEditor.tsx", import.meta.url),
 ).text();
@@ -119,11 +122,45 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).not.toMatch(
       /\.workspace-explorer-entry \{[^}]*background-image:/,
     );
+    // A name too long for the sidebar has to be reachable by scrolling, and the
+    // width that makes it reachable is measured from the rendered row — a name
+    // priced per character is wrong for every script but Latin.
     expect(styles).toMatch(
       /\.workspace-explorer-tree \{[^}]*overflow-x: auto;[^}]*overflow-y: auto;/,
     );
+    expect(workspaceExplorer).toContain(
+      'width: contentWidth > 0 ? `max(100%, ${contentWidth}px)` : "100%"',
+    );
+    // The text's own geometry, not the element's: a label stretched to fill
+    // its row would report back the width this measurement just gave the row.
+    expect(workspaceExplorer).toContain("range.selectNodeContents(label)");
+    expect(workspaceExplorer).not.toContain("label.scrollWidth");
+    expect(workspaceExplorer).not.toMatch(/name\)\.length \* [\d.]+/);
     expect(styles).toMatch(
       /\.workspace-explorer-table \{[^}]*height: 100%[^}]*grid-template-columns: calc\(24px \+ var\(--explorer-indent, 0px\)\)[^}]*align-items: stretch[^}]*\}[\s\S]*\.workspace-explorer-table__disclosure \{[^}]*height: 100%[^}]*margin-left: calc\(6px \+ var\(--explorer-indent, 0px\)\)[^}]*\}[\s\S]*\.workspace-explorer-table__disclosure > \.workbench-icon \{[^}]*font-size: 14px[^}]*\}[\s\S]*\.workspace-explorer-entry\.is-table \{[^}]*grid-template-columns: 16px minmax\(0, 1fr\)[^}]*\}[\s\S]*\.workspace-explorer-entry\.is-table > \.workbench-icon \{[^}]*font-size: 16px/,
+    );
+  });
+
+  test("lets Explorer discovery contents fill the Tool surface", () => {
+    expect(workspaceExplorer).not.toContain("workspace-explorer__footer");
+    expect(styles).toMatch(
+      /\.workspace-explorer \{[^}]*grid-template-rows: 44px minmax\(0, 1fr\)/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer\.is-content-only \{[^}]*height: 100%;[^}]*grid-template-rows: minmax\(0, 1fr\)/,
+    );
+    expect(styles).not.toContain(".workspace-explorer__footer");
+  });
+
+  test("fills the complete active Paimon Explorer row", () => {
+    expect(workspaceExplorer).toContain(
+      'className={`workspace-explorer-table${isActive ? " is-active-source" : ""}`}',
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer-table\.is-active-source \{[^}]*background: var\(--accent-soft\)[^}]*box-shadow: inset 2px 0 var\(--accent\)/,
+    );
+    expect(styles).toMatch(
+      /\.workspace-explorer-table\.is-active-source \.workspace-explorer-entry \{[^}]*background: transparent/,
     );
   });
 
@@ -133,6 +170,9 @@ describe("VS Code-shaped Shell visual contract", () => {
     );
     expect(styles).toMatch(
       /\.drill-in-state\.is-unavailable \{[^}]*grid-template-columns: auto minmax\(0, 1fr\)/,
+    );
+    expect(styles).toMatch(
+      /\.drill-in-state\.is-unavailable > \.tag \{[^}]*max-width: 100%;[^}]*white-space: normal;/,
     );
   });
 
@@ -149,8 +189,24 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(
       /\.workspace-explorer__heading > button,\s*\.workspace-explorer-root__actions button \{[^}]*width: 25px;[^}]*height: 25px;/,
     );
+    // The scroller is the tree, not this box. Bottom padding here is a dead
+    // band that holds the listing short of the surface it should fill.
     expect(styles).toMatch(
-      /\.workspace-explorer__roots \{[^}]*padding: 6px 0 48px;/,
+      /\.workspace-explorer__roots \{[^}]*padding: 6px 0 0;/,
+    );
+    // Quiet, but never withdrawn from hit testing: these sit over the Root's
+    // own toggle, so a tap that misses them collapses the tree instead.
+    expect(styles).toMatch(
+      /\.workspace-explorer-root__actions \{[^}]*opacity: \.55;/,
+    );
+    expect(styles).not.toMatch(
+      /\.workspace-explorer-root__actions \{[^}]*pointer-events: none;/,
+    );
+    // Every row clips its own overflow, so an outline drawn outside a focused
+    // control is never painted at all. Anchored to this one selector list so a
+    // later rule elsewhere in the sheet cannot satisfy it by accident.
+    expect(styles).toMatch(
+      /\.workspace-explorer-entry:focus-visible,(?:[^{}]*:focus-visible,)*[^{}]*:focus-visible \{ outline-offset: -2px; \}/,
     );
     expect(styles).not.toMatch(
       /\.workspace-explorer-entry\.is-active-source \.workspace-explorer-entry__name \{[^}]*font-weight:/,
