@@ -12,6 +12,25 @@ const renditions = [
   "Default", "Dark", "ClearLight", "ClearDark", "TintedLight", "TintedDark",
 ] as const;
 
+/**
+ * Sample points in 1024-space, each chosen as the point of maximum clearance
+ * from every plate boundary within its coverage class, so a patch stays pure.
+ *
+ * The pairs below straddle one plate's outline each. That is deliberate: plate
+ * 3's *exclusive* area is a thin sliver — 27px of clearance at its widest — so
+ * comparing exclusive regions measures a region the eye barely sees. What makes
+ * three plates readable is the step across each outline where it crosses the
+ * plate behind it, and that is what these assert.
+ */
+const GROUND = { x: 120, y: 908 } as const;
+const PLATE_1 = { x: 190, y: 272 } as const;
+const PLATE_2 = { x: 774, y: 336 } as const;
+const PLATE_1_UNDER_2 = { x: 358, y: 366 } as const;
+const PLATE_2_UNDER_3 = { x: 794, y: 748 } as const;
+
+/** Weber-style separation across one outline. Unsigned: either side may be lighter. */
+const OUTLINE_STEP = 0.1;
+
 type Image = { width: number; height: number; rgba: Uint8Array };
 
 function decodePng(path: string): Image {
@@ -78,23 +97,42 @@ function decodePng(path: string): Image {
   return { width, height, rgba };
 }
 
+const toLinear = (byte: number) => {
+  const value = byte / 255;
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+};
+
 function luminance(image: Image, x0: number, y0: number, x1: number, y1: number) {
   let total = 0;
   let count = 0;
-  const linear = (byte: number) => {
-    const value = byte / 255;
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  };
   for (let y = Math.floor(y0); y < Math.ceil(y1); y += 1) {
     for (let x = Math.floor(x0); x < Math.ceil(x1); x += 1) {
       const index = (y * image.width + x) * 4;
-      total += 0.2126 * linear(image.rgba[index])
-        + 0.7152 * linear(image.rgba[index + 1])
-        + 0.0722 * linear(image.rgba[index + 2]);
+      total += 0.2126 * toLinear(image.rgba[index])
+        + 0.7152 * toLinear(image.rgba[index + 1])
+        + 0.0722 * toLinear(image.rgba[index + 2]);
       count += 1;
     }
   }
   return total / count;
+}
+
+/** Mean luminance of a patch centred on a 1024-space point. */
+function patch(image: Image, spot: { x: number; y: number }, half: number) {
+  const scale = image.width / 1024;
+  return luminance(
+    image,
+    (spot.x - half) * scale, (spot.y - half) * scale,
+    (spot.x + half) * scale, (spot.y + half) * scale,
+  );
+}
+
+const separation = (a: number, b: number) => Math.abs(a - b) / Math.max(a, b);
+
+/** Relative luminance of a hex fill, for the mono-survival ladder. */
+function fillLuminance(hex: string) {
+  const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
 }
 
 function render(rendition: typeof renditions[number], size: 256 | 32) {
@@ -108,6 +146,8 @@ function render(rendition: typeof renditions[number], size: 256 | 32) {
   return decodePng(output);
 }
 
+const asset = (name: string) => readFileSync(join(document, "Assets", name), "utf8");
+
 let generation: ReturnType<typeof Bun.spawnSync>;
 beforeAll(() => {
   generation = Bun.spawnSync(["bun", "run", "icon"], { cwd: root, stdout: "pipe", stderr: "pipe" });
@@ -119,10 +159,10 @@ describe("macOS application icon", () => {
     const manifest = JSON.parse(readFileSync(join(document, "icon.json"), "utf8"));
     expect(manifest.groups).toHaveLength(4);
     expect(manifest.groups.map((group: any) => group.layers[0]["image-name"])).toEqual([
-      "pane-3-default.svg", "pane-2-default.svg", "pane-1-default.svg", "beam-ground-default.svg",
+      "plate-3-default.svg", "plate-2-default.svg", "plate-1-default.svg", "ground-default.svg",
     ]);
     expect(manifest.groups.slice(0, 3).map((group: any) => group.specular)).toEqual([true, true, true]);
-    expect(manifest.groups.slice(0, 3).map((group: any) => group.translucency.value)).toEqual([0.95, 0.8, 0.7]);
+    expect(manifest.groups.slice(0, 3).map((group: any) => group.translucency.value)).toEqual([0.62, 0.72, 0.62]);
     expect(manifest.groups[3].specular).toBe(false);
     expect(manifest.groups[3].translucency.enabled).toBe(false);
     for (const group of manifest.groups) {
@@ -131,54 +171,87 @@ describe("macOS application icon", () => {
     }
   });
 
-  test("keeps flat opaque source geometry and a monotonic beam", () => {
-    const assets = join(document, "Assets");
-    const sources = [
-      "pane-1-default.svg", "pane-1-dark.svg", "pane-2-default.svg", "pane-2-dark.svg",
-      "pane-3-default.svg", "pane-3-dark.svg", "beam-ground-default.svg", "beam-ground-dark.svg",
-    ].map((name) => readFileSync(join(assets, name), "utf8"));
-    for (const source of sources) {
-      expect(source).not.toMatch(/<(filter|linearGradient|radialGradient|mask)\b/);
-      expect(source).not.toMatch(/\b(opacity|filter)=/);
+  test("keeps flat opaque source artwork and the fanned tilt", () => {
+    const names = [
+      "plate-1-default.svg", "plate-1-dark.svg", "plate-2-default.svg", "plate-2-dark.svg",
+      "plate-3-default.svg", "plate-3-dark.svg", "ground-default.svg", "ground-dark.svg",
+    ];
+    for (const name of names) {
+      const source = asset(name);
+      expect(source, name).not.toMatch(/<(filter|linearGradient|radialGradient|mask)\b/);
+      expect(source, name).not.toMatch(/\b(opacity|filter)=/);
     }
-    const beam = sources[6].match(/points="([^"]+)"/)?.[1];
-    expect(beam).toBeDefined();
-    expect(sources[6]).toContain('fill="#A8C0CC"');
-    expect(sources[6]).toContain('fill="#FBFEFF"');
-    expect(sources[7]).toContain('fill="#04090F"');
-    expect(sources[7]).toContain('fill="#7CE8FF"');
-    const xs = beam!.split(/\s+/).map((pair) => Number(pair.split(",")[0]));
-    expect(xs.slice(0, 8).every((x, index, all) => index === 0 || x > all[index - 1])).toBe(true);
-    expect(xs.slice(8).every((x, index, all) => index === 0 || x < all[index - 1])).toBe(true);
+
+    // The tilt is the composition. Front to back the plates lean further over,
+    // which is what reads as a fanned stack rather than a concentric target.
+    const tilt = [3, 2, 1].map((index) => {
+      const match = asset(`plate-${index}-default.svg`).match(/rotate\((-?[\d.]+)\s/);
+      expect(match, `plate ${index} carries a rotation`).not.toBeNull();
+      return Number(match![1]);
+    });
+    expect(tilt.every((angle) => angle < 0)).toBe(true);
+    expect(tilt.map(Math.abs)).toEqual([...tilt.map(Math.abs)].sort((a, b) => a - b));
+    // tilt runs front to back, so the fan's spread is the back plate's lean
+    // minus the front plate's. Below a few degrees the stack stops reading as
+    // fanned and starts reading as three concentric rectangles.
+    expect(Math.abs(tilt[2]) - Math.abs(tilt[0])).toBeGreaterThanOrEqual(5);
+
+    // Dark and Default must agree on geometry and differ only in fill, or the
+    // two appearances are two different marks.
+    for (const index of [1, 2, 3]) {
+      const strip = (svg: string) => svg.replace(/fill="#[0-9A-Fa-f]{6}"/g, "");
+      expect(strip(asset(`plate-${index}-dark.svg`))).toBe(strip(asset(`plate-${index}-default.svg`)));
+    }
   });
 
-  test("keeps the beam legible in every system rendition", () => {
-    const fullSize = new Map(renditions.map((rendition) => [rendition, render(rendition, 256)]));
-    for (const [rendition, image] of fullSize) {
-      const scale = image.width / 1024;
-      for (const x of [292, 572, 792]) {
-        const beam = luminance(image, (x - 12) * scale, 500 * scale, (x + 12) * scale, 524 * scale);
-        const glass = luminance(image, (x - 12) * scale, 380 * scale, (x + 12) * scale, 404 * scale);
-        expect((beam - glass) / glass, `${rendition} pane at x=${x}`).toBeGreaterThanOrEqual(0.2);
+  test("separates the plates by luminance so the mark survives mono", () => {
+    // Tinted and clear renditions are derived from luminance alone. Hue does no
+    // work there, so the three fills must already form a ladder without it. An
+    // earlier palette had plates 2 and 3 within 0.006 of each other and the
+    // front plate vanished in every derived rendition.
+    for (const appearance of ["default", "dark"]) {
+      const ladder = [1, 3, 2].map((index) => {
+        const fill = asset(`plate-${index}-${appearance}.svg`).match(/fill="(#[0-9A-Fa-f]{6})"/)?.[1];
+        expect(fill, `plate ${index} ${appearance} fill`).toBeDefined();
+        return fillLuminance(fill!);
+      });
+      expect(ladder, `${appearance} ladder ascends`).toEqual([...ladder].sort((a, b) => a - b));
+      for (let step = 1; step < ladder.length; step += 1) {
+        expect(ladder[step] - ladder[step - 1], `${appearance} ladder step ${step}`)
+          .toBeGreaterThanOrEqual(0.08);
       }
-      const bareBeam = luminance(image, 110 * scale, 500 * scale, 134 * scale, 524 * scale);
-      const ground = luminance(image, 110 * scale, 380 * scale, 134 * scale, 404 * scale);
-      expect((bareBeam - ground) / ground, `${rendition} beam versus ground`).toBeGreaterThanOrEqual(0.2);
     }
+  });
 
-    const defaultImage = fullSize.get("Default")!;
-    const darkImage = fullSize.get("Dark")!;
+  test("keeps every plate outline visible in every system rendition", () => {
+    // One assertion per outline. Plate 1's is against bare ground; the other two
+    // are against the plate they cross, because that is the only place their
+    // outline is visible at all.
+    for (const size of [256, 32] as const) {
+      const half = size === 256 ? 14 : 26;
+      for (const rendition of renditions) {
+        const image = render(rendition, size);
+        const ground = patch(image, GROUND, half);
+        const plate1 = patch(image, PLATE_1, half);
+        const plate2 = patch(image, PLATE_2, half);
+        const under2 = patch(image, PLATE_1_UNDER_2, half);
+        const under3 = patch(image, PLATE_2_UNDER_3, half);
+
+        expect(separation(ground, plate1), `${rendition} ${size}px plate 1 outline`)
+          .toBeGreaterThanOrEqual(OUTLINE_STEP);
+        expect(separation(plate1, under2), `${rendition} ${size}px plate 2 outline`)
+          .toBeGreaterThanOrEqual(OUTLINE_STEP);
+        expect(separation(plate2, under3), `${rendition} ${size}px plate 3 outline`)
+          .toBeGreaterThanOrEqual(OUTLINE_STEP);
+      }
+    }
+  });
+
+  test("keeps Default and Dark genuinely different pictures", () => {
     const whole = (image: Image) => luminance(image, 0, 0, image.width, image.height);
-    expect(Math.abs(whole(defaultImage) - whole(darkImage)) / whole(defaultImage)).toBeGreaterThanOrEqual(0.03);
-
-    for (const rendition of renditions) {
-      const image = render(rendition, 32);
-      const beam = luminance(image, 3, 15, 29, 17);
-      const neighbours = (
-        luminance(image, 3, 12, 29, 14) + luminance(image, 3, 18, 29, 20)
-      ) / 2;
-      expect((beam - neighbours) / neighbours, `${rendition} at 32pt`).toBeGreaterThanOrEqual(0.1);
-    }
+    const light = whole(render("Default", 256));
+    const dark = whole(render("Dark", 256));
+    expect(Math.abs(light - dark) / light).toBeGreaterThanOrEqual(0.03);
   });
 
   test("emits both non-empty bundle artefacts", () => {

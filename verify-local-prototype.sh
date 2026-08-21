@@ -11,6 +11,8 @@ if ! command -v bun >/dev/null 2>&1; then
   exit 1
 fi
 
+(cd "$repository_dir" && bun run scripts/check-bun-version.ts)
+
 if ! command -v cargo >/dev/null 2>&1; then
   echo "Rust and Cargo are required. Install them with rustup and retry." >&2
   exit 1

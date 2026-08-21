@@ -8,6 +8,8 @@
 !/test-data/paimon/**/*.parquet
 *.png
 !docs/assets/prisena-optical-layer-concept.png
+!docs/assets/icon-concepts/prisena-ocean-glass-light.png
+!docs/assets/icon-concepts/prisena-ocean-glass-dark.png
 *.jpg
 *.jpeg
 *.gif

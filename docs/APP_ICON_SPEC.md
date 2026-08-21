@@ -1,71 +1,64 @@
 # Application Icon Specification
 
-**Status: implemented 2026-08-13.** The tracked Icon Composer document under
+**Status: implemented 2026-08-21.** The tracked Icon Composer document under
 `src-tauri/AppIcon.icon/` is the design source and the executable acceptance
 gate lives in `tests/app-icon-generation.test.ts`.
 
-This is the consolidated output of the icon-realignment stretch on the brand map
-([GitHub issue #1](https://github.com/prisena/prisena/issues/1)). It holds what
-is true now. The reasoning, the measurements, and the rejected alternatives stay
-in the tickets linked at the end — including answers that were later superseded.
-
-## Why the previous icon failed
-
-Rendered through `ictool`, the previous icon showed the system enclosure wrapped
-around the artwork's own tile, and its beam disappeared entirely in the
-mono-derived tinted and clear renditions. It draws its own enclosure, bakes
-shadow, bloom, and specular highlights into the artwork, switches two flat
-full-artwork layers by opacity instead of stacking real layers, and explicitly
-disables the system material it should be relying on.
+This replaces the beam-and-panes mark. [ADR-0058](decisions/0058-replace-the-beam-mark-with-a-fanned-glass-stack.md)
+records why, and the platform contract it inherits unchanged from
+[ADR-0047](decisions/0047-realign-the-app-icon-with-the-macos-icon-contract.md).
 
 ## The platform contract
 
 From Apple's [App icons](https://developer.apple.com/design/human-interface-guidelines/app-icons)
-guidance, unchanged between macOS 26 and 27. See
-[`macos-27-icon-contract.md`](research/macos-27-icon-contract.md) for what does
-differ between the two releases and what was verified locally.
+guidance, unchanged between macOS 26 and 27.
 
 - Layout is 1024 × 1024, square, **full-bleed**. The system applies the
   enclosure; artwork never draws its own and is never pre-masked.
 - Artwork layers are **flat and opaque**. Specular highlights, shadows, blur,
   and refraction belong to the system.
 - **At most four layer groups.**
-- Appearances are authored as `default`, `dark`, and `mono`; the system derives
-  clear light, clear dark, tinted light, and tinted dark.
+- Appearances are authored as `default` and `dark`; the system derives clear
+  light, clear dark, tinted light, and tinted dark.
 
 ## Composition
 
-Three upright glass panes standing in a row, overlapping, narrowing from left to
-right, all centred on one horizontal beam that crosses them and stops short of
-the canvas edges.
+Three glass plates stacked front to back, overlapping heavily, each tilted a
+little further than the one in front of it — a fanned deck rather than a
+concentric target.
 
-The panes overlap so that they read as glass rather than as buttons: glass only
-reads as glass when something is visible through it, and with nothing behind
-them the separated panes read as opaque plates. Overlap plus a distinct hue per
-pane produces mixed colours where they cross, and that mixing is the evidence.
+The plates overlap so that they read as glass rather than as cards: glass only
+reads as glass when something is visible through it. Each plate's outline stays
+legible where it crosses the plate behind it, and that crossing is the evidence.
 
-Every variation runs along the light path and only along it — the panes get
-narrower and brighter as the beam advances, and the beam narrows once per pane.
+The fan is the composition. Three untilted plates read as a target; three plates
+sharing one tilt read as a rotated rectangle. Only differing tilts read as a
+stack of separate sheets.
 
 ### Geometry
 
-Canvas 1024 × 1024. Panes are rounded rectangles, corner radius 56, overlapping
-by 60pt at each junction, all centred on y = 512.
+Canvas 1024 × 1024. Plates are rounded rectangles, rotated about their own
+centres. Rotation is negative, meaning counter-clockwise on screen.
 
-| Pane | x | y | Size |
-| --- | --- | --- | --- |
-| 1 | 152 | 172 | 340 × 680 |
-| 2 | 432 | 222 | 280 × 580 |
-| 3 | 652 | 272 | 220 × 480 |
+| Plate | Centre | Size | Radius | Rotation |
+| --- | --- | --- | --- | --- |
+| 1 (back) | 421, 462 | 568 × 628 | 115 | −8.8° |
+| 2 (middle) | 566, 553 | 622 × 643 | 126 | −5.2° |
+| 3 (front) | 663, 652 | 542 × 450 | 108 | −1.85° |
 
-The beam is a tapered polygon centred on y = 512, running x = 96 to x = 928 with
-both ends inside the canvas. Half-width starts at 62 and loses 14 in each pane's
-**exclusive** span — 152–432, 492–652, 712–872 — leaving at 20.
+These were measured off the concept renders in `docs/assets/icon-concepts/`
+rather than chosen, by maximising image edge energy along a candidate outline
+over centre, size, angle and radius. Two traps are worth knowing about, because
+both produced plausible wrong answers:
 
-Taking the steps from each pane's exclusive span rather than its full span is
-load-bearing. The full spans overlap, and knots derived from them are not
-monotonic in x, which produces a self-intersecting path that happens to render
-acceptably. Assert monotonicity where the path is generated.
+- **The caustic band is a second optimum.** The bright band a bevel-depth inside
+  a plate's rim is also a strong edge, and a fit will settle on it. That is how
+  plate 2 first came out 592 wide instead of 622.
+- **An axis-aligned fit measures the rotated bounding box, not the plate.** It is
+  how plate 1 first came out 560 × 700 rather than 568 × 628.
+
+Corners are circular, not superellipse. Fitting `|u/r|ⁿ + |v/r|ⁿ = 1` to the
+concept gives a mean residual of 0.003 at n=2 against 0.069 at n=4.
 
 ## Layers
 
@@ -73,204 +66,167 @@ Four groups, declared **front to back**. Declaration order is front-to-back: the
 first entry is painted on top, and a full-bleed background listed first hides
 everything above it, silently and with no diagnostic.
 
-| # | Group | Contents | Material |
-| --- | --- | --- | --- |
-| 1 | `pane 3` | rightmost, smallest, brightest | glass, translucency 0.95 |
-| 2 | `pane 2` | middle | glass, translucency 0.80 |
-| 3 | `pane 1` | leftmost, largest, darkest | glass, translucency 0.70 |
-| 4 | `beam` + `ground` | beam in front of ground | no material |
+| # | Group | Material |
+| --- | --- | --- |
+| 1 | `plate 3` | glass, translucency 0.62 |
+| 2 | `plate 2` | glass, translucency 0.72 |
+| 3 | `plate 1` | glass, translucency 0.62 |
+| 4 | `ground` | no material |
 
 Glass groups set `specular: true` and `shadow: {kind: neutral, opacity: 0.5}`.
-The fourth group sets `specular: false`, translucency disabled, shadow opacity 0.
+The fourth sets `specular: false`, translucency disabled, shadow opacity 0.
 
 `specular` is authored in its **boolean** form. The Icon Composer 2 enum form
 (`"automatic"`, `"inside"`, `"outside"`) crashes the `actool` shipped with
 Xcode 26.4 with an uncaught exception reported only as "the data couldn't be
 read", with no indication of the offending key.
 
-Three consequences of this split are worth keeping:
+**The translucency values are not a ramp, and should not be tidied into one.**
+Each is set for the job that plate does. Plate 1 sits on bare ground, and above
+about 0.7 the system's translucency ramp fades its lower half to near the ground
+colour and the blue stops existing below the midline. Plate 3 sits on plate 2,
+and it is the front plate: at 0.82 it was so transparent that its own outline
+measured 0.06 against a 0.10 requirement. Plate 2 can afford more because it has
+plate 1 beneath it to tint.
 
-- **The beam sits behind the glass**, so it is full brightness in free air and
-  covered where the panes cross it. That covering is the transmission. Splitting
-  the beam into in-glass and in-air spans is equivalent in principle and worse in
-  practice: cutting a stroked path forces each span to terminate, and round caps
-  at those terminations pile into bright dots along the beam.
-- **The beam carries no material at all.** With the system material, a bright bar
-  with specular highlights reads as a glass rod lying across the composition.
-- **That is also what makes the layout fit.** Per-pane roughness needs per-pane
-  groups, and three panes plus a beam plus a ground is five. Once the beam has no
-  material its settings are identical to the ground's, so they share a group.
+That system translucency ramp is worth stating outright, because it makes
+measurements taken near the top of a plate misleading: it fades a layer toward
+transparent going **down** the layer. Transmission measured at a plate's top
+edge reads about 11 units of colour distance and about 55 near its bottom.
 
 ## Appearances
 
 `default` and `dark` are both authored, as two artworks per group swapped by
-`opacity-specializations` on `appearance: "dark"`. `mono` is left to system
-derivation as a verified default rather than an omission: the derived tinted and
-clear renditions meet the gate below on this artwork.
+`opacity-specializations` on `appearance: "dark"`. Geometry is identical between
+them; only fills differ, and the gate asserts that.
 
-Default keeps a light ground and Dark a near-black one, so the two read as
-genuinely different modes rather than one dimmed copy of the other. **In both,
-the beam is brighter than everything it crosses.** A beam darker than its
-surroundings is a shadow; inverting it to suit a light ground abandons the one
-thing the mark means.
-
-A light ground is workable only inside a narrow measured band, because white is
-a hard ceiling and the lighter the ground the less room the beam has above it.
-At a near-white `#E7F0F5` the beam clears the ground by 15 luminance and is
-invisible; at `#A8C0CC` it clears by 66 and reads.
-
-Without an explicit dark artwork the two appearances are the same picture: the
-system has nothing to derive a subdued variant from when the artwork is already
-dark, and separation measures 0.2%.
-
-The beam colour still differs between appearances, but only in how it spends
-its headroom: near-white on the light ground, where every step of luminance is
-needed to stay the brightest thing in the frame, and cyan on the dark one, where
-there is room to be coloured as well as bright.
+The Default ground is light. Under ADR-0047 it could not be — a near-white beam
+needed headroom above the ground, which pinned the ground near `#A8C0CC` and left
+the light appearance measurably weak at 32pt. With no beam there is nothing that
+has to out-shine the ground, so the constraint is gone.
 
 ## Palette
 
-Colours are hardcoded in the layer SVGs. There is no separate palette: the
-`--product-mark-*` block in `src/styles.css` is deleted, along with the regular
-expression in `scripts/generate-app-icon.ts` that parsed it.
+Colours are hardcoded in the layer SVGs.
 
 | Element | Default | Dark |
 | --- | --- | --- |
-| Ground | `#A8C0CC` | `#04090F` |
-| Pane 1 | `#2E4686` | `#1D2C57` |
-| Pane 2 | `#186E85` | `#0F5364` |
-| Pane 3 | `#218D74` | `#1F7A66` |
-| Beam | `#FBFEFF` | `#7CE8FF` |
+| Ground | `#DCE5EE` | `#060B14` |
+| Plate 1 | `#2A50D8` | `#1B3690` |
+| Plate 2 | `#3FCFE4` | `#16A0D8` |
+| Plate 3 | `#21A79A` | `#0C7B74` |
 
-Both pane palettes ascend in luminance from left to right, so the progression
-survives mono. The beam never reverses polarity: it clears the ground and every
-pane in both appearances, which is what keeps it reading as light.
+**The plates form a luminance ladder, and that is the load-bearing property.**
+Tinted and clear renditions are derived from luminance alone, so hue does no work
+in four of the six renditions. Back to front by z, but ordered by luminance, the
+ladder runs plate 1 → plate 3 → plate 2:
+
+| | Plate 1 | Plate 3 | Plate 2 |
+| --- | --- | --- | --- |
+| Default | 0.112 | 0.303 | 0.513 |
+| Dark | 0.049 | 0.155 | 0.303 |
+
+An earlier palette put plates 2 and 3 within **0.006** of each other in dark. It
+looked correct in Default and Dark and lost the front plate in all four derived
+renditions. The gate asserts each step at ≥ 0.08.
 
 ## Source and build
+
+Unchanged from ADR-0047 and reproduced here because it is easy to erode:
 
 - `src-tauri/AppIcon.icon/` — `icon.json` plus `Assets/*.svg` — is **tracked
   source**, edited directly or through Icon Composer, which opens the format.
   Nothing generates it.
-- `src-tauri/icons/` stays **entirely ignored**. No un-ignored subpath: the
-  directory keeps the property that nothing in it is source.
+- `src-tauri/icons/` stays **entirely ignored**. No un-ignored subpath.
 - `bun run icon` compiles only — run `actool` against the tracked document, copy
   `Assets.car` and `AppIcon.icns` into `src-tauri/icons/`.
-- `tauri icon` is dropped. It emits a Windows Store tile set, an Android mipmap
-  tree, and iOS assets for a product that ships a macOS `.app`. `bundle.icon`
-  narrows to the `.icns` alone.
-- `src-tauri/Info.plist` is tracked and referenced explicitly through
-  `bundle.macOS.infoPlist` rather than resting on the filename convention.
-- `--minimum-deployment-target` is `26.0`, matching the product's current icon
-  generation floor.
+- `bundle.icon` lists the `.icns` alone.
+- `--minimum-deployment-target` is `26.0`.
 
 `actool` matches the document by filename: compiling a document not named
 `AppIcon.icon` while passing `--app-icon AppIcon` exits 0 and emits only the
 partial `Info.plist`, with no `Assets.car` and no error.
 
-Back-compatibility below the current design generation is **declined**. Apple's
-route is that Xcode generates those images at build time; this repository has no
-Xcode target. `AppIcon.icns` is what a system without adaptive icon support
-falls back to, and the product targets macOS 26 and later.
-
-`build.rs` retains its 1 × 1 fallback PNG only because Tauri's generated Rust
-context still expects that path during clean Rust-only checks; `bundle.icon`
-lists only the `.icns`, so the fallback is not a bundled application icon.
-
 ## Acceptance
 
 `ictool` exports every rendition offline, so structural failure is caught by
-machine and taste stays with the user. Every threshold below is calibrated
-against a design that was built and rejected, so each one is known to fail
-something.
+machine and taste stays with the user. Every assertion below was replayed against
+a deliberate regression and confirmed to fail it.
 
 1. **Artefacts exist.** `Assets.car` and `AppIcon.icns` are present and
    non-empty. Never trust `actool`'s exit code.
-2. **Beam versus glass** ≥ +0.20 Weber, **signed**, per pane per rendition, sampled in each
-   pane's **exclusive** span. In the overlap bands the glass doubles up and local
-   contrast falls to nearly zero although the beam reads fine, so an assertion
-   sweeping the whole beam fails a correct icon.
-3. **Beam versus ground** ≥ +0.20 Weber, **signed**, per rendition, sampled where
-   the beam crosses bare ground. Light must be brighter than what it crosses; an
-   unsigned form of this assertion certifies a shadow as readily as a beam, and
-   passed an icon whose beam measured −0.77.
-
-   The threshold is deliberately the same perceptibility figure as assertion 2.
-   An earlier +0.5 was not a perceptual number — it was picked to sit between the
-   rejected variants and a dark-ground design, where a near-black denominator
-   inflates Weber contrast and makes generosity look free. On a light ground that
-   generosity becomes a bias. This design runs 0.28 to 28.02; `#E7F0F5` measures
-   0.06 and `#C8DAE4` 0.18.
-4. **Default versus Dark** mean-luminance separation ≥ 3%. It replaces "the six
-   renditions are mutually distinct", which an icon with no dark specialization
-   can pass despite no useful appearance change.
-5. **32pt legibility** ≥ +0.10 Weber, **signed**, between the beam's row band and
-   the bands immediately above and below, per rendition. This design measures
-   0.11 to 1.24; `#C8DAE4` measures 0.08 and `#E7F0F5` 0.02. See
-   **Accepted weakness**.
+2. **Four groups, front to back**, with the declared specular and translucency
+   values.
+3. **Flat opaque source.** No filter, gradient, or mask element; no `opacity` or
+   `filter` attribute. Dark and Default artwork identical once fills are
+   stripped.
+4. **The fan survives.** Every plate carries a negative rotation, magnitude
+   increases front to back, and the spread between front and back plate is ≥ 5°.
+5. **The luminance ladder holds**, ≥ 0.08 per step, in both authored appearances.
+6. **Every plate outline is visible**, ≥ 0.10 Weber, in all six renditions at
+   both 256px and 32px. Plate 1's outline is measured against bare ground; plates
+   2 and 3 are measured against the plate they cross, because that is the only
+   place their outline exists.
+7. **Default versus Dark** mean-luminance separation ≥ 3%. This design measures
+   0.86.
 
 Where a threshold here and the test disagree, **the test is authoritative** —
 it is the executable copy.
 
-This gate is not composition-agnostic, and should not be. It knows the beam is a
-horizontal band across the vertical centre and that the panes occupy three known
-spans. A generic assertion could only check that renditions differ, which is
-exactly the check that let the previous icon collapse in tinted and clear without
-anyone noticing.
+This gate is not composition-agnostic, and should not be. It knows there are
+three plates, that they are fanned, and where each one's outline crosses the next.
 
-## Deliberately not
+### Sampling
 
-- **A perspective stack.** Panes offset along a shared diagonal read as depth,
-  but as a perspective effect rather than a direct statement.
-- **Overlap as a depth device.** Overlap expresses depth only when shapes are
-  offset along a viewing axis. Side by side it expresses transparency, which is
-  what this composition wants from it.
-- **Luminance as the diminishing axis.** On a dark ground the end of a darkening
-  progression is the background colour. A variant that darkened the panes along
-  the light path lost its third pane entirely at 32pt. Diminish by size.
-- **A split beam**, for the round-cap artefact described above.
-- **A near-white ground.** `#E7F0F5` leaves the beam 15 luminance of headroom
-  and 0.02 Weber at 32pt — no visible light at all. The workable band tops out
-  around `#A8C0CC`.
-- **An inverted beam on the light ground.** A dark bar clears every unsigned
-  contrast check and is not light. It also propagates: tinted and clear derive
-  from the Default artwork, so inverting Default breaks three appearances.
-- **Thin converging rays.** The most light-like beam form built, and the only one
-  that breaks Apple's guidance on thin line weights: at 32pt they smear into a
-  band less legible than a plain bar.
-- **`refraction` and `blur`.** Both are inert before macOS 27 — verified
-  byte-identical on this toolchain across three spellings. Writing settings the
-  current toolchain cannot verify leaves a trap for whoever moves to Xcode 27.
-- **Per-pane dispersion as an optical effect.** The three hues return as the
-  panes' own fills, which is buildable under flat opaque artwork and survives
-  mono. Dispersion produced by refraction does neither.
+Sample points are the point of maximum clearance from every plate boundary within
+their coverage class, so a patch stays pure.
 
-## Where the reasoning lives
+| Region | Point | Clearance |
+| --- | --- | --- |
+| bare ground | 120, 908 | 162px |
+| plate 1 alone | 190, 272 | 76px |
+| plate 2 alone | 774, 336 | 84px |
+| plates 1+2 | 358, 366 | 115px |
+| plates 2+3 | 794, 748 | 95px |
 
-| Ticket | Owns |
-| --- | --- |
-| [#97](https://github.com/prisena/prisena/issues/97) | Shape language and geometry, with two superseding amendments |
-| [#98](https://github.com/prisena/prisena/issues/98) | Layer split and appearance contract, amended by #115 |
-| [#115](https://github.com/prisena/prisena/issues/115) | The beam as light rather than glass, and per-pane roughness |
-| [#99](https://github.com/prisena/prisena/issues/99) | Palette |
-| [#100](https://github.com/prisena/prisena/issues/100) | Source and output contract |
-| [#101](https://github.com/prisena/prisena/issues/101) | Acceptance gate |
-| [#96](https://github.com/prisena/prisena/issues/96) | What macOS 27 changes, and what the local toolchain can verify |
+Plate 3's exclusive region is deliberately absent. Its widest clearance is 27px —
+the front plate is mostly covered by nothing, but it covers almost everything, so
+what it has is outline, not area.
 
 ## Accepted weakness
 
-**The light Default is weak at 32pt, and this is a deliberate trade.**
+**ClearLight's front-plate outline is the tightest cell in the gate**, measuring
+0.11 against a 0.10 threshold at 256px and 0.13 at 32px.
 
-At 32pt the beam separates from its neighbouring rows by 18 luminance on the
-light ground against 55 on the dark one. The gate's fifth assertion sits at 0.10
-for that reason, and ClearDark measures 0.11 — the tightest cell anywhere in the
-gate, by construction rather than by oversight.
+ClearLight is a low-contrast rendition by construction, and the front plate is
+the one with the least exclusive area and the smallest tilt difference from its
+neighbour. Lowering plate 3's translucency further widens it — 0.52 measures 0.14
+— at the cost of the front plate transmitting less, which is the property that
+makes the mark read as glass at all. 0.62 was chosen as the point where the
+outline clears the threshold and transmission is still visible.
 
-The limit is the ground, not the beam. Widening the beam's taper from 62→20 to
-62→32 or 70→40 changes the 32pt measurement by nothing at all: what constrains
-it is how much brighter than a light ground a near-white beam can be, and that
-is fixed once the ground is chosen.
+Anyone revisiting this should know the exchange rate rather than rediscover it:
 
-Grounds darker than `#A8C0CC` recover it — `#8FA9B8` reaches 0.23 and `#7A96A6`
-0.30 — at the cost of no longer reading as a light appearance. That was weighed
-and declined. Anyone revisiting this should know the exchange rate rather than
-rediscover it.
+| Plate 3 translucency | Worst outline, 256px | Worst outline, 32px |
+| --- | --- | --- |
+| 0.82 | 0.06 | 0.09 |
+| 0.72 | 0.09 | 0.11 |
+| **0.62** | **0.11** | **0.13** |
+| 0.52 | 0.14 | 0.15 |
+
+## Deliberately not
+
+- **Baking the glass.** The mark was prototyped as a full SVG glass renderer —
+  edge refraction through `feDisplacementMap`, a measured dark-rim-then-caustic
+  edge profile, frosting, forward scattering. None of it ships. Apple's guidance
+  is that the system draws specular, shadow, bevel, blur and glow, and ADR-0047
+  exists because a previous icon drew them itself. The prototype survives under
+  `src/prototypes/icon-glass/` as the design record.
+- **A superellipse corner.** Better in the abstract — a circular arc meeting a
+  straight edge leaves a curvature discontinuity a lit rim reveals — but not what
+  the artwork does, and measurably so.
+- **One shared tilt.** Reads as a rotated rectangle, not a stack.
+- **A monotonic translucency ramp.** Tidier, and it breaks both end plates. See
+  Layers.
+- **Sampling exclusive regions.** Correct for the previous side-by-side
+  composition and wrong for this one.

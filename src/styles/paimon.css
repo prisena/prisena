@@ -37,6 +37,7 @@
 .drill-in-state { min-width: 0; display: grid; justify-items: start; gap: 7px; }
 .drill-in-state p { min-width: 0; margin: 0; color: var(--text-secondary); font-size: var(--font-size-xs); line-height: 1.4; }
 .drill-in-state.is-unavailable { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
+.drill-in-state.is-unavailable > .tag { max-width: 100%; white-space: normal; }
 .drill-in-state.is-available { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; justify-items: stretch; gap: 7px 10px; }
 .drill-in-state.is-available .muted { grid-column: 2 / -1; color: var(--text-muted); }
 @container workspace-pane (max-width: 680px) {

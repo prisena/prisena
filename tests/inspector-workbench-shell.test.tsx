@@ -468,7 +468,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("pk_mor");
     expect(markup).toContain(">Paimon</span>");
     expect(markup).toContain(
-      '<span class="workspace-explorer-entry__name">pk_mor</span><span class="workspace-explorer-table__badge">Paimon</span>',
+      '<span class="workspace-explorer-entry__name" data-explorer-row-extent="">pk_mor</span><span class="workspace-explorer-table__badge">Paimon</span>',
     );
     expect(markup).not.toContain("opaque-table");
   });
@@ -1736,11 +1736,168 @@ describe("Explorer indentation and open-path highlighting", () => {
       root,
     );
 
-    expect(markup).toContain('class="workspace-explorer-tree__spacer" style="height:2800px;width:max(100%');
+    expect(markup).toContain(
+      'class="workspace-explorer-tree__spacer" role="presentation" style="height:2800px;width:100%',
+    );
     expect(markup.match(/workspace-explorer-file workspace-explorer-tree__row/g)?.length).toBeLessThan(20);
     expect(markup).toContain("entry-0.parquet");
     expect(markup).not.toContain("entry-99.parquet");
     expect(markup).not.toContain("opaque-0");
+  });
+
+  test("offers a failed page a retry that keeps what was already listed", () => {
+    const root = twoEntryRoot();
+    const markup = renderWorkbench(
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      {
+        ...root,
+        entries: {
+          ...root.entries,
+          status: "error",
+          error: "Remote listing timed out",
+          nextCursor: "opaque-cursor",
+        },
+      },
+    );
+
+    // Retrying the page that failed is not the same ask as listing the whole
+    // location again, and only one of them throws away loaded entries. Both
+    // stay on offer: a transient remote failure leaves its Cursor usable, and
+    // one dropped by the failure does not.
+    expect(markup).toContain(">Retry</button>");
+    expect(markup).toContain(">Retry from start</button>");
+    // The cursor's own control would be a second name for the same request.
+    expect(markup).not.toContain("workspace-explorer__load-more");
+    expect(markup).toContain("Remote listing timed out");
+  });
+
+  test("offers only a restart when a failure left no page to resume", () => {
+    const root = twoEntryRoot();
+    const markup = renderWorkbench(
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      {
+        ...root,
+        entries: { ...root.entries, status: "error", error: "Root unreadable" },
+      },
+    );
+
+    expect(markup).toContain(">Retry from start</button>");
+    expect(markup).not.toContain(">Retry</button>");
+  });
+
+  test("keeps a refreshing tree readable but stops it being acted on", () => {
+    const root = twoEntryRoot();
+    const markup = renderWorkbench(
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      { ...root, entries: { ...root.entries, status: "loading" } },
+    );
+    const fileRow = markup.match(
+      /<button type="button" class="workspace-explorer-entry is-file[^>]*>/,
+    )?.[0] ?? "";
+    const tableRow = markup.match(
+      /<button type="button" class="workspace-explorer-entry is-table[^>]*>/,
+    )?.[0] ?? "";
+
+    // Every Entry reference on screen belongs to the generation the refresh is
+    // replacing, so a click would ask about an Entry the native side forgot.
+    expect(fileRow).toContain('aria-disabled="true"');
+    expect(tableRow).toContain('aria-disabled="true"');
+    expect(tableRow).toContain('draggable="false"');
+  });
+
+  test("keeps a busy Load more standing rather than disabling it under the reader", () => {
+    const root = twoEntryRoot();
+    const markup = renderWorkbench(
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      {
+        ...root,
+        entries: { ...root.entries, status: "loading", nextCursor: "opaque-cursor" },
+      },
+    );
+
+    // A disabled control hands the reader's focus to the document; an
+    // aria-disabled one reports the same state and keeps their place.
+    expect(markup).toContain('aria-disabled="true" aria-busy="true"');
+    expect(markup).toMatch(/class="workspace-explorer__load-more"(?![^>]*\sdisabled)/);
+    expect(markup).toContain("Loading more…");
+    // Its own request already reports the work, so no second loading row.
+    expect(markup).not.toContain("Loading entries…");
+  });
+
+  test("keeps a refreshing listing on screen instead of blanking it", () => {
+    const root = twoEntryRoot();
+    const markup = renderWorkbench(
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      { ...root, entries: { ...root.entries, status: "loading" } },
+    );
+
+    expect(markup).toContain(mockOverview.sourceName);
+    expect(markup).toContain("Refreshing…");
+    expect(markup).not.toContain("Loading entries…");
+  });
+
+  test("lets the keyboard reach the warning that the listing was capped", () => {
+    const root = twoEntryRoot();
+    const markup = renderWorkbench(
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      { ...root, entries: { ...root.entries, truncated: true } },
+    );
+
+    // It owns no control, but it reports a real limit on what the tree shows,
+    // so arrow keys have to be able to land on it.
+    expect(markup).toMatch(
+      /class="workspace-explorer__state is-warning"[^>]*data-explorer-row-index="2"[^>]*tabindex="-1"/,
+    );
+    expect(markup).toContain("Listing cap reached at 2 entries");
+  });
+
+  test("tells assistive technology how large a virtualized listing really is", () => {
+    const root: WorkspaceRootBinding = {
+      ...twoEntryRoot(),
+      entries: {
+        status: "loaded",
+        truncated: false,
+        error: null,
+        items: Array.from({ length: 100 }, (_, index) => ({
+          entryId: `opaque-${index}`,
+          structuralKind: "file" as const,
+          recognition: { status: "checking" as const },
+          name: `entry-${index}.parquet`,
+          relativeDisplayPath: `entry-${index}.parquet`,
+          children: null,
+        })),
+      },
+    };
+    const markup = renderWorkbench(
+      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null }],
+      { kind: "pane", paneId: "pane-1" },
+      "pane-1",
+      null,
+      root,
+    );
+
+    // Fewer than twenty rows are mounted, so a reader told only what it can
+    // see would hear a listing of twenty rather than one of a hundred.
+    expect(markup).toContain('aria-posinset="1" aria-setsize="100"');
+    expect(markup).toContain('aria-posinset="2" aria-setsize="100"');
   });
 
   test("keeps discovered sources visually stable while one activation is opening", () => {

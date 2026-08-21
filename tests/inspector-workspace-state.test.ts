@@ -2868,7 +2868,76 @@ describe("Inspector Workspace state", () => {
     expect(state.errorCategory).toBe("workspaceDiscovery");
   });
 
-  test("a root refresh atomically replaces previously loaded lazy children", () => {
+  test("a re-listed entry keeps the recognition its path already had", () => {
+    const table = {
+      entryId: "table-1",
+      structuralKind: "directory" as const,
+      recognition: { status: "candidate" as const, targetKind: "paimon" as const },
+      name: "orders",
+      relativeDisplayPath: "warehouse/orders",
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      { type: "workspace-root/added", root: workspaceRoot },
+      entryLoadStarted("root-1"),
+      entryLoadSucceeded("root-1", workspacePage(1, [table])),
+    );
+
+    // The refresh re-lists the same path under a fresh Entry reference, and
+    // recognition has not run again yet.
+    state = reduce(
+      state,
+      entryLoadStarted("root-2"),
+      entryLoadSucceeded("root-2", workspacePage(2, [{
+        ...table,
+        entryId: "table-2",
+        recognition: { status: "checking" },
+      }])),
+    );
+
+    // Without the carry-over the table row would spend the whole recognition
+    // round trip as a plain directory: no badge, and a click that discloses
+    // instead of opening it.
+    const projected = projectWorkspaceRootBinding(state)?.entries.items[0];
+    expect(projected?.entryId).toBe("table-2");
+    expect(projected?.recognition).toEqual({
+      status: "candidate",
+      targetKind: "paimon",
+    });
+  });
+
+  test("a re-listed path whose structural kind changed is recognized afresh", () => {
+    const asDirectory = {
+      entryId: "entry-1",
+      structuralKind: "directory" as const,
+      recognition: { status: "candidate" as const, targetKind: "paimon" as const },
+      name: "orders",
+      relativeDisplayPath: "warehouse/orders",
+    };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      { type: "workspace-root/added", root: workspaceRoot },
+      entryLoadStarted("root-1"),
+      entryLoadSucceeded("root-1", workspacePage(1, [asDirectory])),
+    );
+
+    state = reduce(
+      state,
+      entryLoadStarted("root-2"),
+      entryLoadSucceeded("root-2", workspacePage(2, [{
+        ...asDirectory,
+        entryId: "entry-2",
+        structuralKind: "file",
+        recognition: { status: "checking" },
+      }])),
+    );
+
+    // Same path, different thing: the previous answer says nothing about it.
+    expect(projectWorkspaceRootBinding(state)?.entries.items[0]?.recognition)
+      .toEqual({ status: "checking" });
+  });
+
+  test("a root refresh keeps the loaded tree visible until it replaces it", () => {
     const directory = {
       entryId: "directory-a",
       structuralKind: "directory" as const,
@@ -2904,13 +2973,15 @@ describe("Inspector Workspace state", () => {
       state,
       entryLoadStarted("root-2"),
     );
+    // The refresh runs in place: the tree the user can read stays on screen,
+    // and only the Generation is released so the mismatch check stands down.
     const refreshing = projectWorkspaceRootBinding(state)?.entries;
     expect(refreshing?.status).toBe("loading");
-    expect(refreshing?.items).toEqual([]);
+    expect(refreshing?.items.map((entry) => entry.entryId)).toEqual([directory.entryId]);
+    expect(refreshing?.items[0]?.children?.items[0]?.entryId).toBe("nested-file");
     expect(state.workspaceRoot?.generation).toBeNull();
-    expect(Object.keys(
-      state.workspaceRoot?.collections ?? {},
-    )).toEqual(["@root"]);
+    expect(Object.keys(state.workspaceRoot?.collections ?? {}).sort())
+      .toEqual(["@entry:directory-a", "@root"]);
 
     state = reduce(
       state,
@@ -2929,6 +3000,218 @@ describe("Inspector Workspace state", () => {
     expect(Object.keys(
       state.workspaceRoot?.collections ?? {},
     )).toEqual(["@root"]);
+  });
+
+  test("a failed refresh leaves the previously loaded tree on screen", () => {
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      { type: "workspace-root/added", root: workspaceRoot },
+      entryLoadStarted("root-1"),
+      entryLoadSucceeded("root-1", workspacePage(1, [{
+        entryId: "entry-a",
+        structuralKind: "file",
+        recognition: { status: "candidate", targetKind: "parquet" },
+        name: "a.parquet",
+        relativeDisplayPath: "a.parquet",
+      }])),
+      entryLoadStarted("root-2"),
+      entryLoadFailed("root-2", "native listing failed"),
+    );
+
+    const entries = projectWorkspaceRootBinding(state)?.entries;
+    expect(entries?.status).toBe("error");
+    expect(entries?.error).toBe("native listing failed");
+    expect(entries?.items.map((entry) => entry.entryId)).toEqual(["entry-a"]);
+  });
+
+  test("a partial cursor-less child re-listing merges instead of restarting", () => {
+    const directory = {
+      entryId: "directory-a",
+      structuralKind: "directory" as const,
+      recognition: { status: "notTarget" as const },
+      name: "nested",
+      relativeDisplayPath: "nested",
+    };
+    const first = {
+      entryId: "nested-a",
+      parentEntryId: directory.entryId,
+      structuralKind: "file" as const,
+      recognition: { status: "candidate" as const, targetKind: "parquet" as const },
+      name: "a.parquet",
+      relativeDisplayPath: "nested/a.parquet",
+    };
+    const second = { ...first, entryId: "nested-b", name: "b.parquet" };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      { type: "workspace-root/added", root: workspaceRoot },
+      entryLoadStarted("root-1"),
+      entryLoadSucceeded("root-1", workspacePage(1, [directory])),
+      entryLoadStarted("child-1", directory.entryId),
+      entryLoadSucceeded(
+        "child-1",
+        {
+          ...workspacePage(1, [first], directory.entryId),
+          nextCursor: "opaque-cursor",
+        },
+        directory.entryId,
+      ),
+      entryLoadStarted("child-2", directory.entryId, "opaque-cursor"),
+      entryLoadSucceeded(
+        "child-2",
+        workspacePage(1, [second], directory.entryId),
+        directory.entryId,
+        "opaque-cursor",
+      ),
+    );
+    expect(
+      projectWorkspaceRootBinding(state)
+        ?.entries.items[0]?.children?.items.map((entry) => entry.entryId),
+    ).toEqual(["nested-a", "nested-b"]);
+
+    // Re-listing the same directory serves the cached first page again. It is
+    // a re-alignment, not a restart, so the second page stays loaded.
+    state = reduce(
+      state,
+      entryLoadStarted("child-3", directory.entryId),
+      entryLoadSucceeded(
+        "child-3",
+        {
+          ...workspacePage(1, [first], directory.entryId),
+          nextCursor: "opaque-cursor",
+        },
+        directory.entryId,
+      ),
+    );
+
+    const children = projectWorkspaceRootBinding(state)
+      ?.entries.items[0]?.children;
+    expect(children?.status).toBe("loaded");
+    expect(children?.items.map((entry) => entry.entryId))
+      .toEqual(["nested-a", "nested-b"]);
+  });
+
+  test("a complete cursor-less child re-listing replaces what it listed before", () => {
+    const directory = {
+      entryId: "directory-a",
+      structuralKind: "directory" as const,
+      recognition: { status: "notTarget" as const },
+      name: "nested",
+      relativeDisplayPath: "nested",
+    };
+    const stale = {
+      entryId: "nested-stale",
+      parentEntryId: directory.entryId,
+      structuralKind: "file" as const,
+      recognition: { status: "candidate" as const, targetKind: "parquet" as const },
+      name: "stale.parquet",
+      relativeDisplayPath: "nested/stale.parquet",
+    };
+    const fresh = { ...stale, entryId: "nested-fresh", name: "fresh.parquet" };
+    const state = reduce(
+      createInspectorWorkspaceState(),
+      { type: "workspace-root/added", root: workspaceRoot },
+      entryLoadStarted("root-1"),
+      entryLoadSucceeded("root-1", workspacePage(1, [directory])),
+      entryLoadStarted("child-1", directory.entryId),
+      entryLoadSucceeded(
+        "child-1",
+        workspacePage(1, [stale], directory.entryId),
+        directory.entryId,
+      ),
+      entryLoadStarted("child-2", directory.entryId),
+      entryLoadSucceeded(
+        "child-2",
+        workspacePage(1, [fresh], directory.entryId),
+        directory.entryId,
+      ),
+    );
+
+    expect(
+      projectWorkspaceRootBinding(state)
+        ?.entries.items[0]?.children?.items.map((entry) => entry.entryId),
+    ).toEqual(["nested-fresh"]);
+  });
+
+  test("a re-listing prunes only the sub-trees of entries it dropped", () => {
+    const parent = {
+      entryId: "parent",
+      structuralKind: "directory" as const,
+      recognition: { status: "notTarget" as const },
+      name: "parent",
+      relativeDisplayPath: "parent",
+    };
+    const kept = {
+      entryId: "kept",
+      parentEntryId: parent.entryId,
+      structuralKind: "directory" as const,
+      recognition: { status: "notTarget" as const },
+      name: "kept",
+      relativeDisplayPath: "parent/kept",
+    };
+    const dropped = { ...kept, entryId: "dropped", name: "dropped" };
+    let state = reduce(
+      createInspectorWorkspaceState(),
+      { type: "workspace-root/added", root: workspaceRoot },
+      entryLoadStarted("root-1"),
+      entryLoadSucceeded("root-1", workspacePage(1, [parent])),
+      entryLoadStarted("parent-1", parent.entryId),
+      entryLoadSucceeded(
+        "parent-1",
+        workspacePage(1, [kept, dropped], parent.entryId),
+        parent.entryId,
+      ),
+      entryLoadStarted("kept-1", kept.entryId),
+      entryLoadSucceeded(
+        "kept-1",
+        workspacePage(1, [{
+          entryId: "kept-file",
+          parentEntryId: kept.entryId,
+          structuralKind: "file",
+          recognition: { status: "candidate", targetKind: "parquet" },
+          name: "kept.parquet",
+          relativeDisplayPath: "parent/kept/kept.parquet",
+        }], kept.entryId),
+        kept.entryId,
+      ),
+      entryLoadStarted("dropped-1", dropped.entryId),
+      entryLoadSucceeded(
+        "dropped-1",
+        workspacePage(1, [{
+          entryId: "dropped-file",
+          parentEntryId: dropped.entryId,
+          structuralKind: "file",
+          recognition: { status: "candidate", targetKind: "parquet" },
+          name: "dropped.parquet",
+          relativeDisplayPath: "parent/dropped/dropped.parquet",
+        }], dropped.entryId),
+        dropped.entryId,
+      ),
+    );
+    expect(Object.keys(state.workspaceRoot?.collections ?? {}).sort()).toEqual([
+      "@entry:dropped",
+      "@entry:kept",
+      "@entry:parent",
+      "@root",
+    ]);
+
+    state = reduce(
+      state,
+      entryLoadStarted("parent-2", parent.entryId),
+      entryLoadSucceeded(
+        "parent-2",
+        workspacePage(1, [kept], parent.entryId),
+        parent.entryId,
+      ),
+    );
+
+    expect(Object.keys(state.workspaceRoot?.collections ?? {}).sort()).toEqual([
+      "@entry:kept",
+      "@entry:parent",
+      "@root",
+    ]);
+    const keptChildren = projectWorkspaceRootBinding(state)
+      ?.entries.items[0]?.children?.items[0]?.children;
+    expect(keptChildren?.items.map((entry) => entry.entryId)).toEqual(["kept-file"]);
   });
 
   test("a child listing can refine its remote parent into a Paimon target", () => {
@@ -3204,6 +3487,20 @@ function entryLoadSucceeded(
     cursor,
     requestId,
     page,
+  };
+}
+
+function entryLoadFailed(
+  requestId: string,
+  error: string,
+  parentEntryId?: string,
+): InspectorWorkspaceAction {
+  return {
+    type: "workspace-entry/load-failed",
+    rootId: workspaceRoot.rootId,
+    parentEntryId,
+    requestId,
+    error,
   };
 }
 

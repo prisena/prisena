@@ -19,15 +19,22 @@ its metadata to query plans and a focused result. The editable visual asset is
 available at [docs/assets/prisena-optical-layer-concept.blend](docs/assets/prisena-optical-layer-concept.blend);
 the image is the 1024px rendered brand foundation.
 
-The shipped application icon is the same idea reduced to three upright,
-overlapping glass panes crossed by one narrowing beam. Its editable source is
-the tracked [`AppIcon.icon`](src-tauri/AppIcon.icon/) document: flat, full-bleed
-SVG layers let macOS supply the enclosure and material, while authored Default
-and Dark artwork lets the external Dock/Finder icon follow the system
+The shipped application icon is the same idea reduced to three overlapping glass
+plates, each tilted a little further than the one in front of it. Its editable
+source is the tracked [`AppIcon.icon`](src-tauri/AppIcon.icon/) document: flat,
+full-bleed SVG layers let macOS supply the enclosure and material, while authored
+Default and Dark artwork lets the external Dock/Finder icon follow the system
 appearance. `bun run icon` compiles that source into the ignored bundle
-resources. [ADR-0047](docs/decisions/0047-realign-the-app-icon-with-the-macos-icon-contract.md)
+resources. [ADR-0058](docs/decisions/0058-replace-the-beam-mark-with-a-fanned-glass-stack.md)
 records the decision and [`docs/APP_ICON_SPEC.md`](docs/APP_ICON_SPEC.md) owns
 the exact geometry and acceptance gate.
+
+The mark was designed in the browser first, and that reconstruction is kept at
+[`prototypes/icon-glass/`](prototypes/icon-glass/) — a pure-SVG glass
+renderer with real refraction, run with `bun run prototype:icon-glass`. It is the
+design record and a way to view the mark off macOS. None of its glass ships:
+specular, shadow, blur and refraction belong to the system, and only the geometry
+and palette crossed over.
 
 ## Project status
 
@@ -398,7 +405,7 @@ files and runs DataFusion.
 ## Requirements
 
 - macOS with Xcode Command Line Tools;
-- [Bun](https://bun.sh/) 1.x;
+- [Bun](https://bun.sh/) 1.4.0, pinned by `packageManager` and checked before a run;
 - Rust and Cargo compatible with the crate's minimum Rust version, 1.94 —
   `rust-toolchain.toml` pins it, so a checkout selects the right toolchain
   without you choosing one;
