@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ParquetScopeTrail } from "../src/components/workbench/ParquetScopeTrail";
 import { I18nProvider } from "../src/i18n";
+import { stylesheet as styles } from "./stylesheet";
 
-const styles = await Bun.file(new URL("../src/styles.css", import.meta.url)).text();
 
 describe("ParquetScopeTrail", () => {
   test("preserves each structural level as an ordered scope row", () => {

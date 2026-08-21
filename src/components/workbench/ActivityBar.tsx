@@ -1,6 +1,7 @@
 import type { KeyboardEvent } from "react";
 import { useI18n } from "../../i18n";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { cx } from "../../shared/classNames";
 
 export type WorkbenchActivity = "explorer" | "connections";
 
@@ -60,9 +61,10 @@ export function ActivityBar({
           role="tab"
           aria-selected={activeActivity === "explorer"}
           tabIndex={activeActivity === "explorer" ? 0 : -1}
-          className={`activity-bar__item ${
-            activeActivity === "explorer" && explorerVisible ? "is-active" : ""
-          }`}
+          className={cx(
+            "activity-bar__item",
+            (activeActivity === "explorer" && explorerVisible) && "is-active",
+          )}
           aria-label={t("shell.explorerActivity")}
           title={t("shell.toggleExplorer")}
           onClick={() => activate("explorer")}
@@ -76,9 +78,7 @@ export function ActivityBar({
           role="tab"
           aria-selected={activeActivity === "connections"}
           tabIndex={activeActivity === "connections" ? 0 : -1}
-          className={`activity-bar__item ${
-            activeActivity === "connections" ? "is-active" : ""
-          }`}
+          className={cx("activity-bar__item", activeActivity === "connections" && "is-active")}
           aria-label={t("shell.connectionsActivity")}
           title={t("shell.connectionsActivity")}
           onClick={() => activate("connections")}

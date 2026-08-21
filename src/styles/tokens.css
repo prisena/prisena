@@ -1,0 +1,430 @@
+/* Design tokens, theme planes, and the element baseline.
+ *
+ * Everything below this file is written in terms of these custom properties.
+ * A literal colour anywhere else is a token that was never named. */
+
+:root {
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  font-synthesis: none;
+  --row-height: 32px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --font-size-2xs: 11px;
+  --font-size-xs: 11px;
+  --font-size-sm: 12px;
+  --font-size-md: 12px;
+  --font-size-base: 13px;
+  --font-size-lg: 14px;
+
+  /* ADR-0031 role planes: the shell backdrop carries chrome and gutters,
+   * Editor carries dense evidence, Tool carries Explorer, and Action is
+   * reserved for transient menus and pickers. */
+  --surface-backdrop: #191a1b;
+  --surface-workbench: #121314;
+  --surface-tool: #191a1b;
+  --surface-action: #202122;
+  --surface-action-header: #242526;
+  --surface-titlebar: #181818;
+  --shadow-titlebar: 0 0 6px rgba(0, 0, 0, .08);
+  --surface-hover-neutral: rgba(255, 255, 255, .08);
+  --surface-selection-neutral: rgba(255, 255, 255, .13);
+  --surface-card: var(--surface-workbench);
+  --border-editor: #2a2b2c;
+  --border-tool: #2a2b2c;
+  --border-action: #333536;
+  --border-titlebar: #2b2b2b;
+  --card-border: #2a2b2c;
+  --shell-gutter: 8px;
+
+  /* Three-step corner ramp, mirroring Code-OSS 1.132 roundedCorners.css:
+   * controls (inputs, rows, tabs, icon buttons), inner containers, and the
+   * outer step shared by floating cards and every Action-plane overlay. */
+  --radius-control: 4px;
+  --radius-inner: 6px;
+  --radius-outer: 8px;
+  --card-radius: var(--radius-outer);
+
+  /* Shell part metrics surveyed from Code-OSS 1.132 Modern UI: a 35px custom
+   * title bar, a 22px status bar, and a 36px floating Activity rail whose
+   * selection is a 32px centred square rather than a full-bleed strip. */
+  --titlebar-height: 35px;
+  --statusbar-height: 22px;
+  --activitybar-width: 36px;
+  --activitybar-item-size: 36px;
+  --activitybar-gap: 6px;
+
+  --surface-canvas: #121314;
+  --surface-sidebar: #191a1b;
+  --surface-panel: #121314;
+  --surface-header: var(--surface-tool);
+  --surface-raised: #242526;
+  --surface-code: #161718;
+  --surface-table-header: var(--surface-tool);
+  --surface-table-footer: #171819;
+  --surface-hover: var(--surface-hover-neutral);
+  --surface-console: var(--surface-tool);
+  --surface-overlay: var(--surface-action);
+  --surface-overlay-strong: #242526;
+  --surface-stripe: rgba(255, 255, 255, .012);
+  --surface-row-hover: rgba(255, 255, 255, .08);
+
+  --border-window: #2a2b2c;
+  --border-subtle: #2a2b2c;
+  --border-strong: #333536;
+  --border-row: rgba(64, 64, 64, .6);
+  --border-cell: rgba(70, 70, 70, .55);
+  --border-definition: rgba(76, 76, 76, .55);
+  /* Row-band strength. A dark surface swallows a tint that is already loud on
+   * white, so the two themes cannot share one value. */
+  --ledger-band: 9%;
+
+  --text-primary: #dfdfdf;
+  --text-secondary: #b0b0b0;
+  --text-muted: #8b8b8b;
+  --text-faint: #666666;
+  --text-code: #cccccc;
+  --text-heading: #eaeaea;
+  --titlebar-foreground: #cccccc;
+  --on-accent: #ffffff;
+
+  /* Code-OSS 1.132 ButtonWithDropdown colors. Keep the Welcome primary
+   * action flat and distinct from Prisena's accent-tinted evidence controls. */
+  --button-primary-background: #0078d4;
+  --button-primary-hover: #026ec1;
+  --button-primary-foreground: #ffffff;
+  --button-primary-border: rgba(255, 255, 255, .1);
+  --button-primary-separator: rgba(255, 255, 255, .4);
+  --button-secondary-background: transparent;
+  --button-secondary-hover: #2b2b2b;
+  --button-secondary-foreground: #cccccc;
+  --button-secondary-border: rgba(255, 255, 255, .1);
+
+  --control-top: #333333;
+  --control-bottom: #2b2b2b;
+  --control-border: #454545;
+  --control-hover: #3a3a3a;
+  --control-text: #dddddd;
+
+  --shadow-control: 0 1px 1px rgba(0, 0, 0, .35), inset 0 1px rgba(255, 255, 255, .04);
+  --shadow-raised: 0 14px 40px rgba(0, 0, 0, .24);
+  --shadow-popover: 0 18px 48px rgba(0, 0, 0, .42), 0 2px 10px rgba(0, 0, 0, .22);
+
+  --status-success: #6ac897;
+  --status-success-fg: #a8e2c1;
+  --status-success-soft: rgba(49, 139, 92, .16);
+  --status-success-border: rgba(72, 164, 111, .32);
+  --status-warning: #e7a65c;
+  --status-warning-fg: #f1c58a;
+  --status-warning-soft: rgba(171, 111, 41, .17);
+  --status-warning-border: rgba(193, 130, 57, .32);
+  --status-danger: #e87878;
+  --status-danger-fg: #f3c5c5;
+  --status-danger-soft: rgba(88, 29, 29, .96);
+  --status-danger-border: #a54d4d;
+  --status-danger-action: #efb1b1;
+  --evidence-observed: #6ac897;
+  --evidence-declared: #62a7f6;
+  --evidence-suggestion: #e7a65c;
+  --evidence-derived: #aa8ce8;
+  --evidence-mock: #e7a65c;
+  --evidence-authoritative: #6ac897;
+  --evidence-incomplete: #e87878;
+  --coverage-fill: #63c9d7;
+  --run-marker: #6ac897;
+
+  --semantic-metadata: #9b8bd7;
+  --semantic-metadata-fg: #c9bdf2;
+  --semantic-metadata-soft: rgba(126, 105, 190, .14);
+  --semantic-metadata-border: rgba(155, 139, 215, .34);
+  --semantic-data: #55b9c7;
+  --semantic-data-fg: #a9e6ed;
+  --semantic-data-soft: rgba(48, 145, 160, .13);
+  --semantic-data-border: rgba(85, 185, 199, .34);
+
+  --type-number: #b69ae8;
+  --type-text: #62c3b2;
+  --type-temporal: #78afe8;
+  --type-boolean: #dfa56b;
+  --type-nested: #df8db9;
+  --type-binary: #9ba7b5;
+  --type-other: #aab1bb;
+  --codec-zstd: #b495ea;
+  --codec-snappy: #5bc4d2;
+  --codec-gzip: #e1a25e;
+  --codec-brotli: #df83aa;
+  --codec-lz4: #72bd91;
+  --codec-plain: #9ba7b5;
+  --ratio-below-one: #e87878;
+  --ratio-low: #e7a65c;
+  --ratio-moderate: #c8c85f;
+  --ratio-elevated: #82c878;
+  --ratio-high: #42b77a;
+  --level-file: #62a7f6;
+  --level-schema: #55b9c7;
+  --level-row-group: #9b8bd7;
+  --level-column-chunk: #e7a65c;
+  --level-page: #df8db9;
+  --level-manifest: #5fb87d;
+  --level-data-file: #d1b23a;
+  --sort-ascending: #62c3b2;
+  --sort-descending: #df8db9;
+
+  --plan-grid: rgba(82, 94, 108, .18);
+  --plan-track: #272d34;
+  --plan-node-neutral: #8a95a3;
+  --plan-node-scan: #5ebbd0;
+  --plan-node-filter: #d0a15e;
+  --plan-node-aggregate: #a68be0;
+  --plan-node-exchange: #e07979;
+  --plan-node-project: #6c9fe2;
+  --plan-node-sort: #72bd91;
+  --plan-node-join: #df86b4;
+  --plan-search-match: #e2ad67;
+  --plan-search-match-soft: rgba(205, 143, 64, .2);
+
+  --syntax-key: #8bc2f1;
+  --syntax-value: #a9b0ba;
+  --syntax-branch: #475465;
+  --syntax-line-number: #515a65;
+  --syntax-string: #e2ad72;
+  --syntax-number: #b89ce8;
+  --syntax-comment: #788591;
+  --syntax-operator: #69c2b5;
+  --syntax-punctuation: #7c8794;
+  --sql-syntax-keyword: #569cd6;
+  --sql-syntax-identifier: #9cdcfe;
+  --sql-syntax-string: #ce9178;
+  --sql-syntax-number: #b5cea8;
+  --sql-syntax-comment: #6a9955;
+  --sql-syntax-operator: #d4d4d4;
+  --sql-syntax-punctuation: #d4d4d4;
+  --selection-row: rgba(98, 167, 246, .28);
+
+  --icon-parquet: #75beff;
+  --icon-paimon: #4ec9b0;
+
+  --accent: #62a7f6;
+  --accent-strong: #285b89;
+  --accent-hover: #3474ad;
+  --accent-soft: rgba(54, 112, 169, .32);
+  --accent-border: rgba(80, 144, 205, .38);
+  --accent-fg: #e9f4ff;
+  --accent-muted: #b7d3ed;
+  --accent-icon-fg: #9dc9f0;
+  --accent-icon-bg: #24445f;
+  --accent-icon-border: #2d587b;
+  --accent-button-top: #347fc8;
+  --accent-button-bottom: #2469aa;
+  --accent-button-border: #448cce;
+  --focus-ring: var(--accent);
+
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --surface-backdrop: #fafafd;
+  --surface-workbench: #ffffff;
+  --surface-tool: #fafafd;
+  --surface-action: #fafafd;
+  --surface-action-header: #f0f0f3;
+  --surface-titlebar: #fafafd;
+  --shadow-titlebar: none;
+  --surface-hover-neutral: rgba(0, 0, 0, .08);
+  --surface-selection-neutral: rgba(0, 0, 0, .15);
+  --surface-card: var(--surface-workbench);
+  --border-editor: #f0f1f2;
+  --border-tool: #f0f1f2;
+  --border-action: #d8d8d8;
+  --border-titlebar: transparent;
+  --card-border: #e4e5e6;
+
+  --surface-canvas: #ffffff;
+  --surface-sidebar: #fafafd;
+  --surface-panel: #ffffff;
+  --surface-header: var(--surface-tool);
+  --surface-raised: #f0f1f2;
+  --surface-code: #fafafa;
+  --surface-table-header: var(--surface-tool);
+  --surface-table-footer: #fafafd;
+  --surface-hover: var(--surface-hover-neutral);
+  --surface-console: var(--surface-tool);
+  --surface-overlay: var(--surface-action);
+  --surface-overlay-strong: #fafafd;
+  --surface-stripe: rgba(14, 30, 47, .025);
+  --surface-row-hover: rgba(0, 0, 0, .08);
+
+  --border-window: #f0f1f2;
+  --border-subtle: #e4e5e6;
+  --border-strong: #d8d8d8;
+  --border-row: rgba(160, 160, 160, .32);
+  --border-cell: rgba(160, 160, 160, .38);
+  --border-definition: rgba(160, 160, 160, .4);
+  --ledger-band: 5%;
+
+  --text-primary: #3b3b3b;
+  --text-secondary: #555555;
+  --text-muted: #6e6e6e;
+  --text-faint: #8a8a8a;
+  --text-code: #3b3b3b;
+  --text-heading: #1f1f1f;
+  --titlebar-foreground: #1e1e1e;
+
+  --button-primary-background: #005fb8;
+  --button-primary-hover: #0258a8;
+  --button-primary-foreground: #ffffff;
+  --button-primary-border: rgba(0, 0, 0, .1);
+  --button-primary-separator: rgba(255, 255, 255, .4);
+  --button-secondary-background: #e5e5e5;
+  --button-secondary-hover: #cccccc;
+  --button-secondary-foreground: #3b3b3b;
+  --button-secondary-border: rgba(0, 0, 0, .1);
+
+  --icon-parquet: #1a85d6;
+  --icon-paimon: #14847c;
+
+  --control-top: #ffffff;
+  --control-bottom: #f3f3f3;
+  --control-border: #cecece;
+  --control-hover: #f0f0f0;
+  --control-text: #3b3b3b;
+
+  --shadow-control: 0 1px 2px rgba(35, 48, 62, .14), inset 0 1px rgba(255, 255, 255, .8);
+  --shadow-raised: 0 14px 34px rgba(35, 48, 62, .16);
+  --shadow-popover: 0 18px 44px rgba(35, 48, 62, .22), 0 2px 8px rgba(35, 48, 62, .1);
+
+  --status-success: #278252;
+  --status-success-fg: #236c47;
+  --status-success-soft: rgba(39, 130, 82, .1);
+  --status-success-border: rgba(39, 130, 82, .28);
+  --status-warning: #9a6219;
+  --status-warning-fg: #7b4b0c;
+  --status-warning-soft: rgba(154, 98, 25, .1);
+  --status-warning-border: rgba(154, 98, 25, .27);
+  --status-danger: #b54242;
+  --status-danger-fg: #8f2525;
+  --status-danger-soft: rgba(255, 237, 237, .98);
+  --status-danger-border: #d58c8c;
+  --status-danger-action: #902e2e;
+  --evidence-observed: #278252;
+  --evidence-declared: #3976a8;
+  --evidence-suggestion: #9a6219;
+  --evidence-derived: #6849b5;
+  --evidence-mock: #9a6219;
+  --evidence-authoritative: #278252;
+  --evidence-incomplete: #b54242;
+  --coverage-fill: #168da0;
+  --run-marker: #278252;
+
+  --semantic-metadata: #6f55b1;
+  --semantic-metadata-fg: #5c439b;
+  --semantic-metadata-soft: rgba(111, 85, 177, .09);
+  --semantic-metadata-border: rgba(111, 85, 177, .28);
+  --semantic-data: #087f91;
+  --semantic-data-fg: #076c7b;
+  --semantic-data-soft: rgba(8, 127, 145, .08);
+  --semantic-data-border: rgba(8, 127, 145, .27);
+
+  --type-number: #6040ad;
+  --type-text: #006f63;
+  --type-temporal: #0e609f;
+  --type-boolean: #83500c;
+  --type-nested: #963369;
+  --type-binary: #4f5e6d;
+  --type-other: #586573;
+  --codec-zstd: #6040ad;
+  --codec-snappy: #006b7b;
+  --codec-gzip: #83500c;
+  --codec-brotli: #963369;
+  --codec-lz4: #176d42;
+  --codec-plain: #4f5e6d;
+  --ratio-below-one: #9f3030;
+  --ratio-low: #815000;
+  --ratio-moderate: #5f5e00;
+  --ratio-elevated: #256b22;
+  --ratio-high: #0d643c;
+  --level-file: #3976a8;
+  --level-schema: #087f91;
+  --level-row-group: #6f55b1;
+  --level-column-chunk: #9a6219;
+  --level-page: #963369;
+  --level-manifest: #2c7d52;
+  --level-data-file: #8c7423;
+  --sort-ascending: #006f63;
+  --sort-descending: #963369;
+
+  --plan-grid: rgba(102, 118, 136, .16);
+  --plan-track: #e5e9ef;
+  --plan-node-neutral: #687482;
+  --plan-node-scan: #08798a;
+  --plan-node-filter: #92601d;
+  --plan-node-aggregate: #6849b5;
+  --plan-node-exchange: #b54242;
+  --plan-node-project: #1769aa;
+  --plan-node-sort: #278252;
+  --plan-node-join: #a43f76;
+  --plan-search-match: #98621e;
+  --plan-search-match-soft: rgba(152, 98, 30, .12);
+
+  --syntax-key: #1769aa;
+  --syntax-value: #4e5d6d;
+  --syntax-branch: #8290a0;
+  --syntax-line-number: #8c98a6;
+  --syntax-string: #8e5c19;
+  --syntax-number: #6849b5;
+  --syntax-comment: #63717f;
+  --syntax-operator: #087d70;
+  --syntax-punctuation: #687482;
+  --sql-syntax-keyword: #0000ff;
+  --sql-syntax-identifier: #001080;
+  --sql-syntax-string: #a31515;
+  --sql-syntax-number: #098658;
+  --sql-syntax-comment: #008000;
+  --sql-syntax-operator: #000000;
+  --sql-syntax-punctuation: #000000;
+  --selection-row: rgba(23, 105, 170, .2);
+
+  --accent: #1769aa;
+  --accent-strong: #0f5d99;
+  --accent-hover: #0d548b;
+  --accent-soft: rgba(23, 105, 170, .14);
+  --accent-border: rgba(23, 105, 170, .34);
+  --accent-fg: #0d4775;
+  --accent-muted: #226caa;
+  --accent-icon-fg: #155e96;
+  --accent-icon-bg: #dcecf8;
+  --accent-icon-border: #9fc5e3;
+  --accent-button-top: #2580c6;
+  --accent-button-bottom: #1769aa;
+  --accent-button-border: #12609c;
+  --focus-ring: var(--accent);
+
+}
+
+* { box-sizing: border-box; }
+html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+body { min-width: 980px; background: var(--surface-canvas); color: var(--text-primary); font-size: var(--font-size-base); -webkit-font-smoothing: antialiased; }
+button, textarea, input { font: inherit; }
+button { color: inherit; border: 0; }
+button:not(:disabled), summary { cursor: default; }
+button:disabled { opacity: .42; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+code, .is-number, .plan-code, .sql-editor, .source-path { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+/* One scrollbar gauge across the Shell, matching the Modern UI 8px track.
+ * Rails that opt out of a visible scrollbar keep their own local override. */
+.inspector-workbench ::-webkit-scrollbar { width: 8px; height: 8px; }
+.inspector-workbench ::-webkit-scrollbar-track { background: transparent; }
+.inspector-workbench ::-webkit-scrollbar-thumb { background: var(--surface-selection-neutral); border-radius: var(--radius-control); }
+.inspector-workbench ::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
+.inspector-workbench ::-webkit-scrollbar-corner { background: transparent; }
+.prototype-root, .inspector-workbench { width: 100%; height: 100%; }
+.truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.muted { color: var(--text-muted); }
+.eyebrow { color: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: .11em; }
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

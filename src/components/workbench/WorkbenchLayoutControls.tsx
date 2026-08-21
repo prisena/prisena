@@ -11,6 +11,7 @@ import {
   WorkbenchIcon,
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
+import { cx } from "../../shared/classNames";
 
 const regionControlById = {
   primarySidebar: {
@@ -170,9 +171,7 @@ export function WorkbenchLayoutControls({
                 });
                 return (
                   <label
-                    className={`customize-layout-alignment__option ${
-                      checked ? "is-active" : ""
-                    }`}
+                    className={cx("customize-layout-alignment__option", checked && "is-active")}
                     key={item.alignment}
                   >
                     <input

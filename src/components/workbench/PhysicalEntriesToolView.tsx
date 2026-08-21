@@ -1,6 +1,6 @@
 import { useI18n } from "../../i18n";
 import { ParquetPageDecodedEntriesView } from "../parquet/ParquetDetailInspector";
-import { useWorkbenchLayout } from "../WorkbenchProjectionContext";
+import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { ActivePageDetailContextRail } from "./ActiveDataContextRail";
 import { projectActivePageDetailContext } from "./activeTabTools";
 import {

@@ -1,0 +1,1327 @@
+/**
+ * The command surface the frontend calls, and the module every consumer
+ * imports as `api`.
+ *
+ * Each method is one native command: name it, hand it arguments, decode the
+ * reply. The browser stand-in and the decoders live in their own modules so
+ * that this file reads as the list of things the app can ask for.
+ */
+import {
+  DEFAULT_PARQUET_PAGE_LIMIT,
+  DEFAULT_PARQUET_PREVIEW_LIMIT,
+  MAX_PARQUET_PAGE_LIMIT,
+  MAX_PARQUET_PREVIEW_LIMIT,
+  RemoteSessionCommandError,
+  decodePageEnvelope,
+  effectiveRequestLimit,
+  normalizeAwsBucketRegionResolutionResponse,
+  normalizeBucketDiscoveryResponse,
+  normalizeColumnChunk,
+  normalizeConnectionAvailability,
+  normalizeConnectionMutationOutcome,
+  normalizeConnectionRegistryRuntime,
+  normalizeEntryAvailability,
+  normalizeManifest,
+  normalizeManifestEntry,
+  normalizeMountedRootCheckResponse,
+  normalizeOpenAttempt,
+  normalizeOverview,
+  normalizeParquetPageDetail,
+  normalizeParquetPagePage,
+  normalizeParquetPreview,
+  normalizePortableSettingsExportResult,
+  normalizeQuery,
+  normalizeRegistryReplacementResult,
+  normalizeRemoteOperationError,
+  normalizeRowGroup,
+  normalizeWorkspaceActivation,
+  normalizeWorkspaceEntryPage,
+  normalizeWorkspaceEntryRecognitionBatch,
+  normalizeWorkspaceRoot,
+  number,
+  record,
+  requiredNonNegativeInteger,
+  requiredText,
+  requiredUnsignedInteger,
+  text,
+  validateAwsBucketRegionResolutionRequest,
+  validateBucketDiscoveryRequest,
+  validateParquetPreviewScope,
+} from "./decode";
+import {
+  asCheckingWorkspaceEntry,
+  validateMockPreviewScope,
+  browserBucketCursors,
+  browserConnectionMutation,
+  browserConnectionRegistry,
+  browserMountedWorkspaceRoots,
+  browserPaimonSession,
+  browserParquetOverview,
+  browserSession,
+  browserSessions,
+  browserWorkspaceCursors,
+  browserWorkspacePublishedEntries,
+  browserWorkspaceRoots,
+  cloneBrowserConnectionRegistry,
+  currentBrowserWorkspaceGeneration,
+  freshMockOverview,
+  nextBrowserBucketCursor,
+  nextBrowserRun,
+  nextBrowserWorkspaceCursor,
+  nextBrowserWorkspaceGeneration,
+  replaceBrowserConnectionRegistry,
+} from "./browserFixtures";
+import { invoke } from "@tauri-apps/api/core";
+import {
+  makeMockColumnChunks,
+  makeMockPaimonEntries,
+  makeMockParquetPageDetail,
+  makeMockParquetPages,
+  makeMockParquetPreview,
+  mockDelay,
+  mockOverview,
+  mockPaimonFileReferences,
+  mockPaimonManifests,
+  mockPaimonOverview,
+  mockQueryResult,
+  mockRemoteWorkspaceEntries,
+  mockRowGroups,
+  mockWorkspaceEntriesByParent,
+  mockWorkspaceOverviewByEntry,
+  mockWorkspaceRoot,
+  mockWorkspaceRootEntries,
+} from "../mockData";
+import type {
+  ColumnChunk,
+  FileOverview,
+  OpenAttemptSnapshot,
+  PaimonManifestEntryPage,
+  PaimonManifestPage,
+  PaimonRetainedValueWindow,
+  ParquetDataPreview,
+  ParquetPageDetail,
+  ParquetPagePage,
+  ParquetPreviewScope,
+  QueryResult,
+  RowGroup,
+  WorkspaceActivation,
+  WorkspaceEntryPage,
+  WorkspaceEntryRecognitionBatch,
+  WorkspaceRoot,
+} from "../types";
+import type {
+  AwsBucketRegionResolutionRequest,
+  AwsBucketRegionResolutionResponse,
+  BucketCandidate,
+  BucketDiscoveryRequest,
+  BucketDiscoveryResponse,
+  ConnectionCheckRequest,
+  ConnectionCheckResponse,
+  ConnectionMutation,
+  ConnectionMutationOutcome,
+  ConnectionRegistryRuntime,
+  ConnectionRevocationRequest,
+  ConnectionRevocationResponse,
+  MountedRootCheckRequest,
+  MountedRootCheckResponse,
+  MountedRootOpenResult,
+  OpenRootDisposition,
+  Page,
+  PickResult,
+  PortableSettingsExportResult,
+  RegistryReplacementResult,
+  WorkspaceRootPickResult,
+} from "./types";
+
+export const isTauri = () => (
+  typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__)
+);
+
+async function invokeRemoteSessionCommand<T>(
+  command: string,
+  args: Record<string, unknown>,
+): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (error) {
+    const envelope = normalizeRemoteOperationError(error);
+    if (envelope) throw new RemoteSessionCommandError(envelope);
+    throw error;
+  }
+}
+
+export const inspectorApi = {
+  async pickWorkspaceRoot(): Promise<WorkspaceRootPickResult> {
+    if (!isTauri()) {
+      browserWorkspaceRoots.add(mockWorkspaceRoot.rootId);
+      return mockDelay({ kind: "boundCaller", root: { ...mockWorkspaceRoot } }, 220);
+    }
+    const raw = await invoke<unknown>("pick_local_workspace_root");
+    const envelope = record(raw);
+    if (envelope.kind === "canceled") return { kind: "canceled" };
+    if (envelope.kind === "boundCaller" && envelope.root != null) {
+      return { kind: "boundCaller", root: normalizeWorkspaceRoot(envelope.root) };
+    }
+    if (envelope.kind === "focusedExisting") {
+      return { kind: "focusedExisting", windowId: text(envelope.windowId) };
+    }
+    if (envelope.kind === "openedWindow") {
+      return { kind: "openedWindow", windowId: text(envelope.windowId) };
+    }
+    throw new Error("Native Workspace Root picker returned an invalid response");
+  },
+
+  async getWindowWorkspaceRoot(): Promise<WorkspaceRoot | null> {
+    if (!isTauri()) return null;
+    const raw = await invoke<unknown>("get_window_workspace_root");
+    return raw == null ? null : normalizeWorkspaceRoot(raw);
+  },
+
+  async getConnectionRegistry(): Promise<ConnectionRegistryRuntime> {
+    if (!isTauri()) {
+      return mockDelay({
+        status: "ready",
+        registry: cloneBrowserConnectionRegistry(),
+      }, 120);
+    }
+    return normalizeConnectionRegistryRuntime(
+      await invoke<unknown>("get_connection_registry"),
+    );
+  },
+
+  async recoverConnectionRegistry(): Promise<ConnectionRegistryRuntime> {
+    if (!isTauri()) {
+      return mockDelay({
+        status: "ready",
+        registry: cloneBrowserConnectionRegistry(),
+      }, 120);
+    }
+    return normalizeConnectionRegistryRuntime(
+      await invoke<unknown>("recover_connection_registry"),
+    );
+  },
+
+  async exportConnectionSettings(): Promise<PortableSettingsExportResult> {
+    if (!isTauri()) {
+      return mockDelay({
+        kind: "exported",
+        documentRevision: browserConnectionRegistry.documentRevision,
+      }, 120);
+    }
+    return normalizePortableSettingsExportResult(
+      await invoke<unknown>("export_connection_settings"),
+    );
+  },
+
+  async importConnectionSettings(
+    expectedDocumentRevision: number,
+  ): Promise<RegistryReplacementResult | null> {
+    if (!Number.isSafeInteger(expectedDocumentRevision) || expectedDocumentRevision < 0) {
+      throw new Error("Settings Document Revision is invalid");
+    }
+    if (!isTauri()) return mockDelay(null, 120);
+    const raw = await invoke<unknown>("import_connection_settings", {
+      expectedDocumentRevision,
+    });
+    return raw === null ? null : normalizeRegistryReplacementResult(raw);
+  },
+
+  async resetApplicationSettings(
+    expectedDocumentRevision: number,
+  ): Promise<RegistryReplacementResult> {
+    if (!Number.isSafeInteger(expectedDocumentRevision) || expectedDocumentRevision < 0) {
+      throw new Error("Settings Document Revision is invalid");
+    }
+    if (!isTauri()) {
+      const changed = browserConnectionRegistry.connections.length > 0
+        || browserConnectionRegistry.mountedRoots.length > 0;
+      if (changed) {
+        const current = browserConnectionRegistry;
+        replaceBrowserConnectionRegistry({
+          documentRevision: current.documentRevision + 1,
+          connections: [],
+          mountedRoots: [],
+          connectionDeletionTombstoneCount:
+            current.connectionDeletionTombstoneCount + current.connections.length,
+          credentialCleanupTombstoneCount:
+            current.credentialCleanupTombstoneCount + current.connections.filter(
+              (connection) => connection.credentialSource.kind === "keychainStatic",
+            ).length,
+        });
+      }
+      return mockDelay({
+        changed,
+        registry: cloneBrowserConnectionRegistry(),
+      }, 180);
+    }
+    return normalizeRegistryReplacementResult(
+      await invoke<unknown>("reset_application_settings", {
+        expectedDocumentRevision,
+      }),
+    );
+  },
+
+  async applyConnectionMutation(
+    mutation: ConnectionMutation,
+  ): Promise<ConnectionMutationOutcome> {
+    if (!Number.isSafeInteger(mutation.expectedDocumentRevision)
+      || mutation.expectedDocumentRevision < 0) {
+      throw new Error("Settings Document Revision is invalid");
+    }
+    if (!isTauri()) return mockDelay(browserConnectionMutation(mutation), 180);
+    return normalizeConnectionMutationOutcome(
+      await invoke<unknown>("apply_connection_mutation", { mutation }),
+    );
+  },
+
+  async checkConnection(
+    request: ConnectionCheckRequest,
+  ): Promise<ConnectionCheckResponse> {
+    if (!request.connectionId || !request.connectionRevision || !request.requestId) {
+      throw new Error("Connection Check request is invalid");
+    }
+    if (!isTauri()) {
+      const connection = browserConnectionRegistry.connections.find(
+        (candidate) => candidate.connectionId === request.connectionId,
+      );
+      if (!connection || connection.connectionRevision !== request.connectionRevision) {
+        throw new Error("Connection Revision is stale");
+      }
+      return mockDelay({
+        requestId: request.requestId,
+        outcome: {
+          availability: "ready",
+          proof: "localConstructionOnly",
+        },
+      }, 160);
+    }
+    const raw = record(await invoke<unknown>("check_connection", {
+      connectionId: request.connectionId,
+      connectionRevision: request.connectionRevision,
+      requestId: request.requestId,
+    }));
+    const outcome = record(raw.outcome);
+    if (raw.requestId !== request.requestId
+      || outcome.proof !== "localConstructionOnly") {
+      throw new Error("Native Connection Check returned an invalid response");
+    }
+    return {
+      requestId: request.requestId,
+      outcome: {
+        availability: normalizeConnectionAvailability(outcome.availability),
+        proof: "localConstructionOnly",
+      },
+    };
+  },
+
+  async revokePreviousConnectionRevisions(
+    request: ConnectionRevocationRequest,
+  ): Promise<ConnectionRevocationResponse> {
+    if (!request.connectionId
+      || !request.currentConnectionRevision
+      || !request.requestId) {
+      throw new Error("Connection Revocation request is invalid");
+    }
+    if (!isTauri()) {
+      const connection = browserConnectionRegistry.connections.find(
+        (candidate) => candidate.connectionId === request.connectionId,
+      );
+      if (!connection
+        || connection.connectionRevision !== request.currentConnectionRevision) {
+        throw new Error("Connection Revision is stale");
+      }
+      return mockDelay({
+        requestId: request.requestId,
+        outcome: {
+          revokedRevisionCount: 0,
+          affectedActiveLeaseCount: 0,
+        },
+      }, 120);
+    }
+    const raw = record(await invoke<unknown>(
+      "revoke_previous_connection_revisions",
+      {
+        connectionId: request.connectionId,
+        currentConnectionRevision: request.currentConnectionRevision,
+        requestId: request.requestId,
+      },
+    ));
+    const outcome = record(raw.outcome);
+    if (raw.requestId !== request.requestId) {
+      throw new Error("Native Connection Revocation returned an invalid response");
+    }
+    return {
+      requestId: request.requestId,
+      outcome: {
+        revokedRevisionCount: requiredUnsignedInteger(
+          outcome.revokedRevisionCount,
+          "revokedRevisionCount",
+        ),
+        affectedActiveLeaseCount: requiredUnsignedInteger(
+          outcome.affectedActiveLeaseCount,
+          "affectedActiveLeaseCount",
+        ),
+      },
+    };
+  },
+
+  async openMountedRoot(
+    mountId: string,
+    disposition: OpenRootDisposition = "focusOrOpen",
+  ): Promise<MountedRootOpenResult> {
+    if (mountId.length === 0) {
+      throw new Error("Mounted Root identity is required");
+    }
+    if (!isTauri()) {
+      const root: WorkspaceRoot = {
+        kind: "objectStore",
+        rootId: `mock-object-store-root-${mountId}`,
+        displayName: mountId,
+        displayPath: `s3://mock/${mountId}`,
+      };
+      browserWorkspaceRoots.add(root.rootId);
+      browserMountedWorkspaceRoots.set(root.rootId, root);
+      return mockDelay({ kind: "boundCaller", root }, 220);
+    }
+    const envelope = record(await invoke<unknown>("open_mounted_root", {
+      mountId,
+      disposition,
+    }));
+    if (envelope.kind === "boundCaller" && envelope.root != null) {
+      return { kind: "boundCaller", root: normalizeWorkspaceRoot(envelope.root) };
+    }
+    if (envelope.kind === "focusedExisting") {
+      return { kind: "focusedExisting", windowId: requiredText(envelope.windowId, "windowId") };
+    }
+    if (envelope.kind === "openedWindow") {
+      return { kind: "openedWindow", windowId: requiredText(envelope.windowId, "windowId") };
+    }
+    throw new Error("Native Mounted Root open returned an invalid response");
+  },
+
+  async discoverBuckets(
+    request: BucketDiscoveryRequest,
+  ): Promise<BucketDiscoveryResponse> {
+    validateBucketDiscoveryRequest(request);
+    if (!isTauri()) {
+      const signature = {
+        connectionId: request.connectionId,
+        connectionRevision: request.connectionRevision,
+        taskId: request.taskId,
+        namePrefix: request.namePrefix,
+        regionFilter: request.regionFilter,
+        pageSize: request.pageSize,
+      };
+      let buckets: BucketCandidate[];
+      let offset: number;
+      if (request.cursor) {
+        const retained = browserBucketCursors.get(request.cursor);
+        browserBucketCursors.delete(request.cursor);
+        if (
+          !retained
+          || JSON.stringify(retained.request) !== JSON.stringify(signature)
+        ) {
+          throw new Error("Mock Bucket Discovery cursor is invalid or stale");
+        }
+        buckets = retained.buckets;
+        offset = retained.offset;
+      } else {
+        buckets = [
+          { name: "analytics-prod", region: "us-east-1" },
+          { name: "archive-cold", region: "us-west-2" },
+          { name: "events-raw", region: "us-east-1" },
+          { name: "warehouse", region: "eu-west-1" },
+        ].filter((bucket) => (
+          request.namePrefix === undefined
+          || bucket.name.startsWith(request.namePrefix)
+        ));
+        offset = 0;
+      }
+      const end = Math.min(offset + request.pageSize, buckets.length);
+      const hasMore = end < buckets.length;
+      let nextCursor: string | undefined;
+      if (hasMore) {
+        nextCursor = `mock-bucket-cursor-${nextBrowserBucketCursor()}`;
+        browserBucketCursors.set(nextCursor, {
+          request: signature,
+          buckets,
+          offset: end,
+        });
+      }
+      return mockDelay({
+        requestId: request.requestId,
+        taskId: request.taskId,
+        capability: "available",
+        page: {
+          connectionRevision: request.connectionRevision,
+          buckets: buckets.slice(offset, end),
+          paging: "boundedSnapshot",
+          hasMore,
+        },
+        remoteReadSummary: {
+          policyVersion: 1,
+          operation: "bucketDiscovery",
+          outcome: "succeeded",
+          logicalRequests: 1,
+          httpAttempts: 1,
+          retries: 0,
+          throttlingRetries: 0,
+          admittedSourceBytes: 0,
+          wireBodyBytes: 0,
+          coalescingOverreadBytes: 0,
+          discardedLateBodyBytes: 0,
+          listPages: 1,
+          listItems: buckets.length,
+          uniqueObjects: 0,
+          cacheHitRequests: 0,
+          cacheHitBytes: 0,
+          cacheMissRequests: 0,
+          cacheJoins: 0,
+          cacheInsertions: 0,
+          cacheEvictions: 0,
+          cacheBypasses: 0,
+          byteLimited: false,
+          warnings: [],
+          omittedWarningCount: 0,
+        },
+        ...(nextCursor ? { nextCursor } : {}),
+      }, 220);
+    }
+    return normalizeBucketDiscoveryResponse(
+      await invoke<unknown>("discover_buckets", {
+        connectionId: request.connectionId,
+        connectionRevision: request.connectionRevision,
+        requestId: request.requestId,
+        taskId: request.taskId,
+        namePrefix: request.namePrefix ?? null,
+        regionFilter: request.regionFilter ?? null,
+        pageSize: request.pageSize,
+        cursor: request.cursor ?? null,
+      }),
+      request,
+    );
+  },
+
+  async resolveAwsBucketRegion(
+    request: AwsBucketRegionResolutionRequest,
+  ): Promise<AwsBucketRegionResolutionResponse> {
+    validateAwsBucketRegionResolutionRequest(request);
+    if (!isTauri()) {
+      const connection = browserConnectionRegistry.connections.find(
+        (candidate) => candidate.connectionId === request.connectionId,
+      );
+      if (
+        !connection
+        || connection.connectionRevision !== request.connectionRevision
+      ) {
+        throw new Error("Connection Revision is stale");
+      }
+      if (connection.endpoint.kind !== "awsRegional") {
+        throw new Error(
+          "AWS bucket-region resolution is available only for AWS Regional Connections",
+        );
+      }
+      const knownRegions: Record<string, string> = {
+        "analytics-prod": "us-east-1",
+        "archive-cold": "us-west-2",
+        "events-raw": "us-east-1",
+        warehouse: "eu-west-1",
+      };
+      return mockDelay({
+        ...request,
+        status: "resolved",
+        proof: "awsHeadBucketRegionHeader",
+        region: knownRegions[request.bucket] ?? connection.endpoint.region,
+        remoteReadSummary: {
+          policyVersion: 1,
+          operation: "bucketRegionResolution",
+          outcome: "succeeded",
+          logicalRequests: 1,
+          httpAttempts: 1,
+          retries: 0,
+          throttlingRetries: 0,
+          admittedSourceBytes: 0,
+          wireBodyBytes: 0,
+          coalescingOverreadBytes: 0,
+          discardedLateBodyBytes: 0,
+          listPages: 0,
+          listItems: 0,
+          uniqueObjects: 0,
+          cacheHitRequests: 0,
+          cacheHitBytes: 0,
+          cacheMissRequests: 0,
+          cacheJoins: 0,
+          cacheInsertions: 0,
+          cacheEvictions: 0,
+          cacheBypasses: 0,
+          byteLimited: false,
+          warnings: [],
+          omittedWarningCount: 0,
+        },
+      }, 220);
+    }
+    return normalizeAwsBucketRegionResolutionResponse(
+      await invoke<unknown>("resolve_aws_bucket_region", {
+        connectionId: request.connectionId,
+        connectionRevision: request.connectionRevision,
+        bucket: request.bucket,
+        requestId: request.requestId,
+        taskId: request.taskId,
+      }),
+      request,
+    );
+  },
+
+  async checkMountedRoot(
+    request: MountedRootCheckRequest,
+  ): Promise<MountedRootCheckResponse> {
+    if (
+      request.mountId.length === 0
+      || request.connectionRevision.length === 0
+      || request.requestId.length === 0
+      || request.taskId.length === 0
+      || (request.rootGeneration !== undefined
+        && (!Number.isInteger(request.rootGeneration) || request.rootGeneration < 0))
+    ) {
+      throw new Error("Mounted Root Check request is invalid");
+    }
+    if (!isTauri()) {
+      return mockDelay({
+        ...request,
+        status: "available",
+        proof: "headBucket",
+        remoteReadSummary: {
+          policyVersion: 1,
+          operation: "mountedRootCheck",
+          outcome: "succeeded",
+          logicalRequests: 1,
+          httpAttempts: 1,
+          retries: 0,
+          throttlingRetries: 0,
+          admittedSourceBytes: 0,
+          wireBodyBytes: 0,
+          coalescingOverreadBytes: 0,
+          discardedLateBodyBytes: 0,
+          listPages: 0,
+          listItems: 0,
+          uniqueObjects: 0,
+          cacheHitRequests: 0,
+          cacheHitBytes: 0,
+          cacheMissRequests: 0,
+          cacheJoins: 0,
+          cacheInsertions: 0,
+          cacheEvictions: 0,
+          cacheBypasses: 0,
+          byteLimited: false,
+          warnings: [],
+          omittedWarningCount: 0,
+        },
+      }, 220);
+    }
+    return normalizeMountedRootCheckResponse(
+      await invoke<unknown>("check_mounted_root", {
+        mountId: request.mountId,
+        connectionRevision: request.connectionRevision,
+        requestId: request.requestId,
+        taskId: request.taskId,
+        rootGeneration: request.rootGeneration ?? null,
+      }),
+      request,
+    );
+  },
+
+  async listWorkspaceEntries(
+    rootId: string,
+    parentEntryId?: string,
+    cursor?: string,
+  ): Promise<WorkspaceEntryPage> {
+    if (!isTauri()) {
+      if (!browserWorkspaceRoots.has(rootId)) {
+        throw new Error("Mock Workspace Root is not open");
+      }
+      if (cursor !== undefined) {
+        const continuation = browserWorkspaceCursors.get(cursor);
+        if (
+          !continuation
+          || continuation.rootId !== rootId
+          || continuation.parentEntryId !== parentEntryId
+        ) {
+          throw new Error("Mock Workspace entry cursor is no longer valid");
+        }
+        browserWorkspaceCursors.delete(cursor);
+        const published = browserWorkspacePublishedEntries.get(rootId) ?? new Set<string>();
+        continuation.items.forEach((entry) => published.add(entry.entryId));
+        browserWorkspacePublishedEntries.set(rootId, published);
+        return mockDelay({
+          rootId,
+          parentEntryId,
+          generation: continuation.generation,
+          items: continuation.items.map(asCheckingWorkspaceEntry),
+          truncated: false,
+        }, 180);
+      }
+      if (parentEntryId === undefined) {
+        nextBrowserWorkspaceGeneration();
+        browserWorkspacePublishedEntries.set(rootId, new Set());
+        for (const [key, continuation] of browserWorkspaceCursors) {
+          if (continuation.rootId === rootId) browserWorkspaceCursors.delete(key);
+        }
+      }
+      const generation = Math.max(1, currentBrowserWorkspaceGeneration());
+      const sourceItems = browserMountedWorkspaceRoots.has(rootId)
+        ? mockRemoteWorkspaceEntries
+        : parentEntryId === undefined
+          ? mockWorkspaceRootEntries
+          : mockWorkspaceEntriesByParent[parentEntryId] ?? [];
+      const pageItems = sourceItems.slice(0, 3);
+      const remainingItems = sourceItems.slice(3);
+      const published = browserWorkspacePublishedEntries.get(rootId) ?? new Set<string>();
+      pageItems.forEach((entry) => published.add(entry.entryId));
+      browserWorkspacePublishedEntries.set(rootId, published);
+      let nextCursor: string | undefined;
+      if (remainingItems.length > 0) {
+        nextCursor = `mock-workspace-cursor-${nextBrowserWorkspaceCursor()}`;
+        browserWorkspaceCursors.set(nextCursor, {
+          rootId,
+          parentEntryId,
+          generation,
+          items: remainingItems,
+        });
+      }
+      return mockDelay({
+        rootId,
+        parentEntryId,
+        generation,
+        items: pageItems.map(asCheckingWorkspaceEntry),
+        ...(nextCursor ? { nextCursor } : {}),
+        truncated: false,
+      }, 180);
+    }
+    return normalizeWorkspaceEntryPage(
+      await invoke<unknown>("list_workspace_entries", {
+        rootId,
+        parentEntryId: parentEntryId ?? null,
+        cursor: cursor ?? null,
+        limit: 100,
+      }),
+      rootId,
+      parentEntryId,
+    );
+  },
+
+  async recognizeWorkspaceEntries(
+    rootId: string,
+    generation: number,
+  ): Promise<WorkspaceEntryRecognitionBatch> {
+    if (!Number.isSafeInteger(generation) || generation < 0) {
+      throw new Error("Workspace recognition generation is invalid");
+    }
+    if (!isTauri()) {
+      if (!browserWorkspaceRoots.has(rootId)) {
+        throw new Error("Mock Workspace Root is not open");
+      }
+      const templates = [
+        ...mockWorkspaceRootEntries,
+        ...mockRemoteWorkspaceEntries,
+        ...Object.values(mockWorkspaceEntriesByParent).flat(),
+      ];
+      const published = browserWorkspacePublishedEntries.get(rootId) ?? new Set<string>();
+      const items = templates.filter((entry) => published.has(entry.entryId));
+      return mockDelay({ rootId, generation, items, remaining: 0 }, 90);
+    }
+    return normalizeWorkspaceEntryRecognitionBatch(
+      await invoke<unknown>("recognize_workspace_entries", {
+        rootId,
+        generation,
+        limit: 16,
+      }),
+      rootId,
+      generation,
+    );
+  },
+
+  async activateWorkspaceEntry(
+    rootId: string,
+    entryId: string,
+    mode: "focusOrOpen" | "fresh",
+    openRequestId: string,
+  ): Promise<WorkspaceActivation> {
+    if (!isTauri()) {
+      if (!browserWorkspaceRoots.has(rootId)) {
+        throw new Error("Mock Workspace Root is not open");
+      }
+      const template = mockWorkspaceOverviewByEntry[entryId];
+      if (!template) throw new Error("Mock Workspace entry is not openable");
+      if (mode === "focusOrOpen") {
+        const sessionIds = [...browserSessions.entries()]
+          .filter(([, session]) => (
+            session.entryId === entryId
+            && session.overview.sourceRevision === template.sourceRevision
+          ))
+          .map(([sessionId]) => sessionId);
+        if (sessionIds.length > 0) {
+          return mockDelay({
+            kind: "existing",
+            sessionIds,
+            sourceRevision: template.sourceRevision,
+          }, 90);
+        }
+      }
+      return mockDelay({
+        kind: "opened",
+        overview: freshMockOverview(template, entryId),
+      }, 260);
+    }
+    return normalizeWorkspaceActivation(
+      await invokeRemoteSessionCommand<unknown>("activate_workspace_entry", {
+        rootId,
+        entryId,
+        mode,
+        openRequestId,
+      }),
+    );
+  },
+
+  async removeWorkspaceRoot(rootId: string): Promise<boolean> {
+    if (!isTauri()) {
+      const removed = browserWorkspaceRoots.delete(rootId);
+      browserMountedWorkspaceRoots.delete(rootId);
+      return mockDelay(removed, 80);
+    }
+    const raw = await invoke<unknown>("close_workspace_path");
+    if (typeof raw !== "boolean") {
+      throw new Error("Native Workspace Root removal returned an invalid response");
+    }
+    return raw;
+  },
+
+  async pickParquet(openRequestId: string): Promise<PickResult> {
+    if (!isTauri()) {
+      return mockDelay(
+        { canceled: false, file: freshMockOverview(mockOverview) },
+        340,
+      );
+    }
+    const raw = await invoke<unknown>("pick_parquet", { openRequestId });
+    const envelope = record(raw);
+    return {
+      canceled: envelope.canceled === true,
+      file: normalizeOverview(raw),
+    };
+  },
+
+  /**
+   * Explicit picker entry for a Paimon table directory. The browser preview
+   * opens an illustrative table instead, labelled the same way every other
+   * browser-mock payload is.
+   */
+  async pickPaimonTable(openRequestId: string): Promise<PickResult> {
+    if (!isTauri()) {
+      return mockDelay(
+        { canceled: false, file: freshMockOverview(mockPaimonOverview, null) },
+        340,
+      );
+    }
+    const raw = await invoke<unknown>("pick_paimon_table", { openRequestId });
+    const envelope = record(raw);
+    return {
+      canceled: envelope.canceled === true,
+      file: normalizeOverview(raw),
+    };
+  },
+
+  async getPaimonManifests(
+    sessionId: string,
+    offset = 0,
+    limit = 100,
+  ): Promise<PaimonManifestPage> {
+    requiredNonNegativeInteger(offset, "requested manifest window offset");
+    if (!isTauri()) {
+      browserPaimonSession(sessionId);
+      const start = Math.min(offset, mockPaimonManifests.length);
+      return mockDelay({
+        status: "available" as const,
+        offset: start,
+        limit,
+        total: mockPaimonManifests.length,
+        items: mockPaimonManifests.slice(start, start + limit),
+      }, 200);
+    }
+    const raw = record(
+      await invoke<unknown>("get_paimon_manifests", { sessionId, offset, limit }),
+    );
+    return decodePageEnvelope(raw, "Manifest page", { offset, limit }, normalizeManifest);
+  },
+
+  async getPaimonManifestEntries(
+    sessionId: string,
+    manifest: string,
+    offset = 0,
+    limit = 100,
+  ): Promise<PaimonManifestEntryPage> {
+    requiredNonNegativeInteger(offset, "requested manifest entry window offset");
+    if (!isTauri()) {
+      browserPaimonSession(sessionId);
+      const summary = mockPaimonManifests.find(
+        (item) => item.reference === manifest,
+      );
+      if (!summary) throw new Error("Mock manifest is not part of the bound snapshot");
+      const items = makeMockPaimonEntries(manifest);
+      const start = Math.min(offset, items.length);
+      return mockDelay({
+        status: "available" as const,
+        manifest,
+        manifestFileName: summary.fileName,
+        offset: start,
+        limit,
+        total: items.length,
+        items: items.slice(start, start + limit),
+        entries: summary.entries,
+      }, 200);
+    }
+    const raw = record(
+      await invoke<unknown>("get_paimon_manifest_entries", {
+        sessionId,
+        manifest,
+        offset,
+        limit,
+      }),
+    );
+    const returned = requiredText(raw.manifest, "manifest");
+    if (returned !== manifest) {
+      throw new Error("Manifest entry page does not match the requested manifest");
+    }
+    // The manifest window carries two fields the shared envelope knows
+    // nothing about, so it decodes the envelope and adds its own.
+    return {
+      ...decodePageEnvelope(
+        raw,
+        "Manifest entry page",
+        { offset, limit },
+        normalizeManifestEntry,
+      ),
+      manifest: returned,
+      manifestFileName: text(raw.manifestFileName),
+      entries: normalizeEntryAvailability(raw.entries),
+    };
+  },
+
+  async getPaimonRetainedValue(
+    sessionId: string,
+    retainedValueReference: string,
+    offset = 0,
+    limit = 0,
+  ): Promise<PaimonRetainedValueWindow> {
+    requiredNonNegativeInteger(offset, "requested retained-value offset");
+    requiredNonNegativeInteger(limit, "requested retained-value limit");
+    if (!isTauri()) {
+      browserPaimonSession(sessionId);
+      const known = mockPaimonManifests
+        .flatMap((manifest) => makeMockPaimonEntries(manifest.reference))
+        .some((entry) => entry.retainedValueReference === retainedValueReference);
+      if (!known) {
+        throw new Error(
+          "That Retained Value Reference was not produced by this Paimon Session",
+        );
+      }
+      return mockDelay({
+        reference: retainedValueReference,
+        kind: "manifestEntryJson",
+        offset: Math.min(offset, 13),
+        limit: limit === 0 ? 64 * 1024 : Math.min(limit, 64 * 1024),
+        total: 13,
+        bytesBase64: offset === 0 ? "eyJtb2NrIjp0cnVlfQ==" : "",
+      }, 120);
+    }
+    const raw = record(
+      await invoke<unknown>("get_paimon_retained_value", {
+        sessionId,
+        retainedValueReference,
+        offset,
+        // Zero asks the native Session to apply the Open Budget frozen for it.
+        limit,
+      }),
+    );
+    const reference = requiredText(raw.reference, "reference");
+    if (reference !== retainedValueReference) {
+      throw new Error("Retained value window does not match the requested reference");
+    }
+    return {
+      reference,
+      kind: requiredText(raw.kind, "kind"),
+      offset: number(raw.offset, offset),
+      limit: number(raw.limit, limit),
+      total: number(raw.total),
+      bytesBase64: text(raw.bytesBase64),
+    };
+  },
+
+  /** Physical File Rows for one data file the validated walk authorized. */
+  async previewPaimonFileRows(
+    sessionId: string,
+    fileReference: string,
+    offset = 0,
+    limit = 50,
+  ): Promise<ParquetDataPreview> {
+    requiredNonNegativeInteger(offset, "requested preview offset");
+    const limitToSend = effectiveRequestLimit(
+      limit,
+      DEFAULT_PARQUET_PREVIEW_LIMIT,
+      MAX_PARQUET_PREVIEW_LIMIT,
+      "requested preview limit",
+    );
+    if (!isTauri()) {
+      browserPaimonSession(sessionId);
+      // Only a reference the mock walk minted resolves, so a forged one fails
+      // here exactly as it does natively.
+      if (!mockPaimonFileReferences.has(fileReference)) {
+        throw new Error(
+          "That file reference was not produced by this session's validated walk",
+        );
+      }
+      const preview = makeMockParquetPreview(
+        { kind: "file" },
+        offset,
+        limitToSend,
+        mockOverview,
+      );
+      if (preview.kind === "rows") preview.semantics = "physicalFileRows";
+      return mockDelay(preview, 360);
+    }
+    return normalizeParquetPreview(
+      await invoke<unknown>("preview_paimon_file_rows", {
+        sessionId,
+        fileReference,
+        offset,
+        limit: limitToSend,
+      }),
+      offset,
+      limitToSend,
+      { kind: "file" },
+      true,
+    );
+  },
+
+  /**
+   * Open one of a table's data files as its own standalone Parquet Target. The
+   * two Targets are independent; nothing is asserted about their relationship.
+   */
+  async openPaimonDataFileAsTarget(
+    sessionId: string,
+    fileReference: string,
+    openRequestId: string,
+  ): Promise<FileOverview> {
+    if (!isTauri()) {
+      browserPaimonSession(sessionId);
+      if (!mockPaimonFileReferences.has(fileReference)) {
+        throw new Error(
+          "That file reference was not produced by this session's validated walk",
+        );
+      }
+      return mockDelay(freshMockOverview(mockOverview, null), 340);
+    }
+    const overview = normalizeOverview(
+      await invoke<unknown>("open_paimon_data_file_as_target", {
+        sessionId,
+        fileReference,
+        openRequestId,
+      }),
+    );
+    if (!overview) {
+      throw new Error("Native session did not return a file overview");
+    }
+    return overview;
+  },
+
+  async openLatestRevision(
+    sessionId: string,
+    openRequestId: string,
+  ): Promise<FileOverview> {
+    if (!isTauri()) {
+      const source = browserSessions.get(sessionId);
+      return mockDelay(freshMockOverview(
+        source?.overview ?? mockOverview,
+        source?.entryId ?? null,
+      ), 340);
+    }
+    const overview = normalizeOverview(
+      await invokeRemoteSessionCommand<unknown>("open_latest_revision", {
+        sessionId,
+        openRequestId,
+      }),
+    );
+    if (!overview) throw new Error("Native session did not return a file overview");
+    return overview;
+  },
+
+  async getOpenAttempt(openRequestId: string): Promise<OpenAttemptSnapshot> {
+    if (!isTauri()) {
+      throw new Error("Mock Open attempt is no longer current");
+    }
+    return normalizeOpenAttempt(
+      await invoke<unknown>("get_open_attempt", { openRequestId }),
+      openRequestId,
+    );
+  },
+
+  async cancelOpenAttempt(openRequestId: string): Promise<boolean> {
+    if (!isTauri()) return false;
+    const raw = await invoke<unknown>("cancel_open_attempt", { openRequestId });
+    if (typeof raw !== "boolean") {
+      throw new Error("Native Open cancellation returned an invalid response");
+    }
+    return raw;
+  },
+
+  async closeInspectionSession(sessionId: string): Promise<boolean> {
+    if (!isTauri()) return mockDelay(browserSessions.delete(sessionId), 80);
+    const raw = await invoke<unknown>("close_inspection_session", { sessionId });
+    if (typeof raw !== "boolean") {
+      throw new Error("Native session close returned an invalid response");
+    }
+    return raw;
+  },
+
+  async getRowGroups(
+    sessionId: string,
+    offset = 0,
+    limit = 100,
+    fileReference?: string,
+  ): Promise<Page<RowGroup>> {
+    if (!isTauri()) {
+      const total = Math.min(
+        browserParquetOverview(sessionId).rowGroupCount,
+        mockRowGroups.length,
+      );
+      return mockDelay({
+        status: "available" as const,
+        offset,
+        limit,
+        total,
+        items: mockRowGroups.slice(offset, Math.min(total, offset + limit)),
+      });
+    }
+    const raw = record(
+      await invoke<unknown>("get_row_groups", {
+        sessionId,
+        fileReference,
+        offset,
+        limit,
+      }),
+    );
+    return decodePageEnvelope(raw, "Row Group page", { offset, limit }, normalizeRowGroup);
+  },
+
+  async getColumnChunks(
+    sessionId: string,
+    rowGroup: number,
+    offset = 0,
+    limit = 256,
+    fileReference?: string,
+  ): Promise<Page<ColumnChunk>> {
+    if (!isTauri()) {
+      const leafColumnCount = browserParquetOverview(sessionId).leafColumnCount;
+      const allItems = makeMockColumnChunks(rowGroup);
+      const items = leafColumnCount === undefined
+        ? allItems
+        : allItems.slice(0, leafColumnCount);
+      return mockDelay({
+        status: "available" as const,
+        offset,
+        limit,
+        total: items.length,
+        items: items.slice(offset, offset + limit),
+      });
+    }
+    const raw = record(
+      await invoke<unknown>("get_column_chunks", {
+        sessionId,
+        fileReference,
+        rowGroup,
+        offset,
+        limit,
+      }),
+    );
+    return decodePageEnvelope(
+      raw,
+      "Column Chunk page",
+      { offset, limit },
+      (item) => normalizeColumnChunk(item, rowGroup),
+    );
+  },
+
+  async getParquetPages(
+    sessionId: string,
+    rowGroup: number,
+    column: number,
+    offset = 0,
+    limit = 100,
+    fileReference?: string,
+  ): Promise<ParquetPagePage> {
+    requiredNonNegativeInteger(rowGroup, "requested Page rowGroup");
+    requiredNonNegativeInteger(column, "requested Page column");
+    requiredNonNegativeInteger(offset, "requested Page window offset");
+    const effectiveLimit = effectiveRequestLimit(
+      limit,
+      DEFAULT_PARQUET_PAGE_LIMIT,
+      MAX_PARQUET_PAGE_LIMIT,
+      "requested Page window limit",
+    );
+    if (!isTauri()) {
+      const overview = browserParquetOverview(sessionId);
+      if (rowGroup >= overview.rowGroupCount) {
+        throw new Error(`Mock row group ${rowGroup} does not exist`);
+      }
+      if (column >= overview.leafColumnCount) {
+        throw new Error(`Mock Column Chunk ${column} does not exist`);
+      }
+      const pages = makeMockParquetPages(rowGroup, column);
+      const start = Math.min(offset, pages.length);
+      return mockDelay({
+        status: "available" as const,
+        rowGroup,
+        column,
+        offset: start,
+        limit: effectiveLimit,
+        total: pages.length,
+        items: pages.slice(start, start + effectiveLimit),
+        warnings: ["Browser preview uses illustrative Page headers."],
+      });
+    }
+    return normalizeParquetPagePage(
+      await invoke<unknown>("get_parquet_pages", {
+        sessionId,
+        fileReference,
+        rowGroup,
+        column,
+        offset,
+        limit,
+      }),
+      rowGroup,
+      column,
+      offset,
+      limit,
+    );
+  },
+
+  async getParquetPageDetail(
+    sessionId: string,
+    rowGroup: number,
+    column: number,
+    page: number,
+    fileReference?: string,
+  ): Promise<ParquetPageDetail> {
+    requiredNonNegativeInteger(rowGroup, "requested Page Detail rowGroup");
+    requiredNonNegativeInteger(column, "requested Page Detail column");
+    requiredNonNegativeInteger(page, "requested Page Detail page");
+    if (!isTauri()) {
+      const target = browserSession(sessionId).overview;
+      if (
+        target.targetKind === "paimonTable"
+          ? fileReference === undefined
+            || !mockPaimonFileReferences.has(fileReference)
+          : fileReference !== undefined
+      ) {
+        throw new Error("Mock Page Detail received an invalid file reference");
+      }
+      const overview = browserParquetOverview(sessionId);
+      if (rowGroup >= overview.rowGroupCount) {
+        throw new Error(`Mock row group ${rowGroup} does not exist`);
+      }
+      if (column >= overview.leafColumnCount) {
+        throw new Error(`Mock Column Chunk ${column} does not exist`);
+      }
+      const pages = makeMockParquetPages(rowGroup, column);
+      if (!pages.some((candidate) => candidate.ordinal === page)) {
+        throw new Error(`Mock physical Page ${page} does not exist`);
+      }
+      return mockDelay(
+        makeMockParquetPageDetail(rowGroup, column, page),
+        280,
+      );
+    }
+    return normalizeParquetPageDetail(
+      await invokeRemoteSessionCommand<unknown>("get_parquet_page_detail", {
+        sessionId,
+        fileReference,
+        rowGroup,
+        column,
+        page,
+      }),
+      rowGroup,
+      column,
+      page,
+    );
+  },
+
+  async previewParquetData(
+    sessionId: string,
+    scope: ParquetPreviewScope,
+    offset = 0,
+    limit = 50,
+    fileReference?: string,
+  ): Promise<ParquetDataPreview> {
+    validateParquetPreviewScope(scope);
+    requiredNonNegativeInteger(offset, "requested preview offset");
+    const effectiveLimit = effectiveRequestLimit(
+      limit,
+      DEFAULT_PARQUET_PREVIEW_LIMIT,
+      MAX_PARQUET_PREVIEW_LIMIT,
+      "requested preview limit",
+    );
+    if (!isTauri()) {
+      const overview = browserParquetOverview(sessionId);
+      validateMockPreviewScope(overview, scope);
+      const normalizedScope = scope.kind === "schemaField"
+        ? { ...scope, fieldPath: scope.fieldPath.trim() }
+        : scope;
+      const preview = makeMockParquetPreview(
+        normalizedScope,
+        offset,
+        effectiveLimit,
+        overview,
+      );
+      // A read through a File Reference is a read of one Paimon data file,
+      // whatever sub-scope produced it.
+      if (fileReference && preview.kind === "rows" && preview.semantics === "logicalRows") {
+        preview.semantics = "physicalFileRows";
+      }
+      return mockDelay(preview, 360);
+    }
+    return normalizeParquetPreview(
+      await invokeRemoteSessionCommand<unknown>("preview_parquet_data", {
+        sessionId,
+        fileReference,
+        scope,
+        offset,
+        limit,
+      }),
+      offset,
+      limit,
+      scope,
+      fileReference !== undefined,
+    );
+  },
+
+  async runQuery(sessionId: string, sql: string): Promise<QueryResult> {
+    if (!isTauri()) {
+      return mockDelay({
+        ...mockQueryResult,
+        runId: `mock-run-${nextBrowserRun()} · ${sessionId}`,
+        sql,
+      }, 880);
+    }
+    const raw = await invokeRemoteSessionCommand<unknown>("run_query", {
+      sessionId,
+      sql,
+      previewRows: 500,
+    });
+    return normalizeQuery(raw, sql);
+  },
+};
+
+// The public surface. Consumers import `api`; how it is arranged inside is
+// this layer's business, not theirs.
+export type * from "./types";
+export { RemoteSessionCommandError } from "./decode";
+export { createOpenRequestId } from "./browserFixtures";

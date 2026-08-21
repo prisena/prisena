@@ -1,4 +1,3 @@
-import * as PopoverPrimitive from "@radix-ui/react-popover";
 import {
   useEffect,
   useId,
@@ -6,9 +5,10 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type ReactNode,
+  type ReactElement,
 } from "react";
 import { useI18n } from "../../i18n";
+import { Popover } from "../overlays/Popover";
 import type { InspectionRoute, InspectionSessionBinding } from "../../types";
 import { inspectionRouteKey } from "../../workbench/inspectionRoute";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
@@ -43,7 +43,8 @@ export function StructuralQuickNavigation({
 }: {
   session: InspectionSessionBinding;
   onNavigate(route: InspectionRoute): void;
-  renderTrigger?(open: boolean): ReactNode;
+  /** Must return a single element: it becomes the popover trigger itself. */
+  renderTrigger?(open: boolean): ReactElement;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -95,37 +96,32 @@ export function StructuralQuickNavigation({
   };
 
   return (
-    <PopoverPrimitive.Root open={open} onOpenChange={setOpen} modal>
-      <PopoverPrimitive.Trigger asChild>
-        {renderTrigger?.(open) ?? (
-          <button
-            type="button"
-            className="inspection-session-outline__toggle"
-            aria-label={t("workspace.structureNavigationAria", {
-              name: workbenchTabTitle(session.tab, t),
-            })}
-            aria-expanded={open}
-          >
-            <WorkbenchIcon name="outline" />
-            <span>{t("workspace.openOutline")}</span>
-          </button>
-        )}
-      </PopoverPrimitive.Trigger>
-      <PopoverPrimitive.Portal>
-        <PopoverPrimitive.Content
-          className="structural-quick-navigation"
-          role="dialog"
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      modal
+      contentClassName="structural-quick-navigation"
+      ariaLabel={t("workspace.structureNavigationAria", {
+        name: workbenchTabTitle(session.tab, t),
+      })}
+      align="center"
+      sideOffset={5}
+      initialFocusRef={inputRef}
+      onClosed={() => setQuery("")}
+      trigger={renderTrigger?.(open) ?? (
+        <button
+          type="button"
+          className="inspection-session-outline__toggle"
           aria-label={t("workspace.structureNavigationAria", {
             name: workbenchTabTitle(session.tab, t),
           })}
-          sideOffset={5}
-          collisionPadding={8}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            inputRef.current?.focus();
-          }}
-          onCloseAutoFocus={() => setQuery("")}
+          aria-expanded={open}
         >
+          <WorkbenchIcon name="outline" />
+          <span>{t("workspace.openOutline")}</span>
+        </button>
+      )}
+    >
           <label className="structural-quick-navigation__input">
             <WorkbenchIcon name="search" />
             <input
@@ -173,8 +169,6 @@ export function StructuralQuickNavigation({
               {t("commandCenter.resultCount", { count: filtered.length })}
             </span>
           </footer>
-        </PopoverPrimitive.Content>
-      </PopoverPrimitive.Portal>
-    </PopoverPrimitive.Root>
+    </Popover>
   );
 }

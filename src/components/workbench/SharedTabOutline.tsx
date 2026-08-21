@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { useI18n } from "../../i18n";
 import type { InspectionRoute } from "../../types";
-import { InspectionSessionOutline } from "../InspectionSessionOutline";
+import { InspectionSessionOutline } from "./InspectionSessionOutline";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import {
   useWorkbenchActions,
   useWorkbenchLayout,
-} from "../WorkbenchProjectionContext";
+} from "./WorkbenchProjectionContext";
 import { inspectionNavigationLabels } from "./inspectionNavigationLabels";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import { PlanNodeInspector } from "../plan/PlanNodeInspector";
@@ -14,6 +14,7 @@ import {
   usePlanInspectorProjection,
   resolvePlanInspectorEvidence,
 } from "../plan/PlanInspectorProjectionContext";
+import { cx } from "../../shared/classNames";
 
 const SHARED_OUTLINE_ID = "shared-active-tab-outline";
 
@@ -57,7 +58,11 @@ export function SharedTabOutline({
 
   return (
     <section
-      className={`shared-tab-outline ${showHeader ? "" : "is-content-only"} ${visible ? "is-expanded" : ""}`}
+      className={cx(
+        "shared-tab-outline",
+        !showHeader && "is-content-only",
+        visible && "is-expanded",
+      )}
       aria-label={t("workspace.outlineHeading")}
     >
       {showHeader && (

@@ -1,0 +1,491 @@
+import { useCallback, useEffect, useReducer, useRef } from "react";
+import {
+  inspectorApi,
+  isTauri,
+  type ConnectionMutation,
+  type ConnectionMutationOutcome,
+  type ConnectionProjection,
+  type ConnectionRegistrySnapshot,
+  type MountedRootProjection,
+} from "../../api";
+import { connectConnectionRegistryChanges } from "../../connectionRegistryEvents";
+import { useI18n } from "../../i18n";
+import { errorMessage } from "../../shared/errors";
+import {
+  applyConnectionMutationAndRefresh,
+  connectionMutationFailureKey,
+} from "./connectionMutations";
+import {
+  connectionsReducer,
+  discoveryOutlivedItsConnection,
+  initialConnectionsState,
+  readyRegistry,
+  routedConnection,
+  survivingRoute,
+  type ConnectionsRoute,
+  type ConnectionsState,
+} from "./connectionsState";
+
+export interface ConnectionsRegistry {
+  state: ConnectionsState;
+  registry: ConnectionRegistrySnapshot | null;
+  /** The connection the current route names, or `null`. */
+  connection: ConnectionProjection | null;
+  actions: ConnectionsActions;
+}
+
+export interface ConnectionsActions {
+  go(route: ConnectionsRoute): void;
+  refresh(minimumRevision?: number): Promise<void>;
+  recoverRegistry(): Promise<void>;
+  applyMutation(
+    mutation: ConnectionMutation,
+    next: (
+      snapshot: ConnectionRegistrySnapshot,
+      outcome: Extract<ConnectionMutationOutcome, { kind: "applied" }>,
+    ) => ConnectionsRoute,
+  ): Promise<void>;
+  checkConnection(subject: ConnectionProjection): Promise<void>;
+  revokePrevious(subject: ConnectionProjection): Promise<void>;
+  discoverBuckets(subject: ConnectionProjection, cursor?: string): Promise<void>;
+  checkMountedRoot(
+    mountedRoot: MountedRootProjection,
+    subject: ConnectionProjection,
+  ): Promise<void>;
+  openMountedRoot(mountId: string): Promise<void>;
+  exportSettings(): Promise<void>;
+  importSettings(): Promise<void>;
+  resetSettings(): Promise<void>;
+}
+
+/**
+ * The Connections sidebar's registry state and every operation that changes
+ * it.
+ *
+ * This is the seam the workspace already had and this sidebar did not: the
+ * view rendered the registry *and* called the native layer *and* tracked which
+ * response was still wanted, all in one component. Here the reducer owns what
+ * is true, this hook owns talking to the native layer, and the view owns
+ * neither.
+ *
+ * ## Stale responses
+ *
+ * Two guards, because they answer different questions:
+ *
+ * - `refreshSequence` — only the newest registry read may land. An older read
+ *   completing later would otherwise overwrite a newer one.
+ * - `activeTask` — a long operation (a check, a bucket page) is abandoned the
+ *   moment the user navigates away. Without it, buckets discovered for the
+ *   connection you *left* arrive and render under the one you are looking at.
+ *
+ * Both are refs: they are read and written inside async work that must not
+ * re-run when they change, which is exactly what a ref is for.
+ */
+export function useConnectionsRegistry({
+  canBindRootHere,
+  onOpenMountedRoot,
+}: {
+  canBindRootHere: boolean;
+  onOpenMountedRoot(
+    mountId: string,
+    disposition: "focusOrOpen" | "newWindow",
+  ): Promise<void>;
+  onFailureRaised?(): void;
+}): ConnectionsRegistry {
+  const { t } = useI18n();
+  const [state, dispatch] = useReducer(connectionsReducer, initialConnectionsState);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const taskSequence = useRef(0);
+  const activeTask = useRef<string | null>(null);
+  const refreshSequence = useRef(0);
+
+  const refresh = useCallback(async (minimumRevision = 0) => {
+    refreshSequence.current += 1;
+    const sequence = refreshSequence.current;
+    try {
+      const updated = await inspectorApi.getConnectionRegistry();
+      if (refreshSequence.current !== sequence) return;
+      // A change notification names the revision it is about. A read that came
+      // back older than that is describing the state before the change.
+      if (updated.status === "ready"
+        && updated.registry.documentRevision < minimumRevision) return;
+      dispatch({ type: "registry/loaded", runtime: updated });
+      if (updated.status !== "ready") return;
+
+      const current = stateRef.current;
+      const surviving = survivingRoute(current.route, updated.registry);
+      if (surviving) dispatch({ type: "route/go", route: surviving });
+      if (discoveryOutlivedItsConnection(current.discovery, updated.registry)) {
+        if (current.discovery.kind !== "failed" && current.discovery.kind !== "idle") {
+          if (activeTask.current === current.discovery.taskId) activeTask.current = null;
+        }
+        dispatch({ type: "discovery/set", discovery: { kind: "idle" } });
+      }
+    } catch (error) {
+      if (refreshSequence.current !== sequence) return;
+      dispatch({ type: "registry/unavailable", message: errorMessage(error) });
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    let disconnect: (() => void) | null = null;
+    if (isTauri()) {
+      void connectConnectionRegistryChanges((change) => {
+        void refresh(change.documentRevision);
+      }).then((registered) => {
+        disconnect = registered;
+      }).catch((error) => {
+        dispatch({ type: "operation/failed", message: errorMessage(error) });
+      });
+    }
+    return () => {
+      // Nothing in flight may land after unmount.
+      activeTask.current = null;
+      refreshSequence.current += 1;
+      disconnect?.();
+    };
+  }, [refresh]);
+
+  const go = useCallback((route: ConnectionsRoute) => {
+    activeTask.current = null;
+    dispatch({ type: "route/go", route });
+  }, []);
+
+  /** Claims the next task token, making every older in-flight task stale. */
+  const claimTask = useCallback((prefix: string) => {
+    taskSequence.current += 1;
+    const id = `${prefix}.${taskSequence.current}`;
+    activeTask.current = id;
+    return id;
+  }, []);
+
+  const applyMutation = useCallback<ConnectionsActions["applyMutation"]>(
+    async (mutation, next) => {
+      dispatch({ type: "operation/started", operation: `mutation:${mutation.kind}` });
+      try {
+        const result = await applyConnectionMutationAndRefresh(mutation);
+        if (result.kind === "failed") {
+          if (result.runtime) {
+            dispatch({ type: "registry/loaded", runtime: result.runtime });
+          }
+          const key = connectionMutationFailureKey(result.message);
+          dispatch({
+            type: "operation/failed",
+            message: key ? t(key) : result.message,
+          });
+          return;
+        }
+        const { outcome } = result;
+        if (outcome.kind === "nativeStaticCredentialHandoffRequired") {
+          dispatch({ type: "notice/shown", message: t("connections.nativeHandoffUnavailable") });
+          return;
+        }
+        if (outcome.kind === "nativeStaticCredentialCanceled") {
+          dispatch({ type: "notice/shown", message: t("connections.nativeHandoffCanceled") });
+          return;
+        }
+        const updated = result.runtime;
+        if (!updated) return;
+        dispatch({ type: "registry/loaded", runtime: updated });
+        if (updated.status !== "ready") return;
+        dispatch({ type: "route/go", route: next(updated.registry, outcome) });
+        dispatch({
+          type: "notice/shown",
+          message: outcome.changed ? t("connections.saved") : t("connections.noChanges"),
+        });
+      } finally {
+        dispatch({ type: "operation/finished" });
+      }
+    },
+    [t],
+  );
+
+  const recoverRegistry = useCallback(async () => {
+    dispatch({ type: "operation/started", operation: "recover-registry" });
+    try {
+      const updated = await inspectorApi.recoverConnectionRegistry();
+      dispatch({ type: "registry/loaded", runtime: updated });
+      if (updated.status === "ready") {
+        dispatch({ type: "notice/shown", message: t("connections.recovered") });
+      }
+    } catch (error) {
+      dispatch({ type: "operation/failed", message: errorMessage(error) });
+      void refresh();
+      return;
+    }
+    dispatch({ type: "operation/finished" });
+  }, [refresh, t]);
+
+  const checkConnection = useCallback(async (subject: ConnectionProjection) => {
+    const requestId = claimTask("connection-check");
+    dispatch({
+      type: "operation/started",
+      operation: `check:${subject.connectionId}`,
+      keepNotice: true,
+    });
+    try {
+      const response = await inspectorApi.checkConnection({
+        connectionId: subject.connectionId,
+        connectionRevision: subject.connectionRevision,
+        requestId,
+      });
+      if (activeTask.current !== response.requestId) return;
+      dispatch({
+        type: "check/recorded",
+        connectionId: subject.connectionId,
+        record: {
+          revision: subject.connectionRevision,
+          availability: response.outcome.availability,
+        },
+      });
+      dispatch({ type: "notice/shown", message: t("connections.checkLocalOnly") });
+    } catch (error) {
+      if (activeTask.current === requestId) {
+        dispatch({ type: "operation/failed", message: errorMessage(error) });
+        return;
+      }
+    }
+    if (activeTask.current === requestId) dispatch({ type: "operation/finished" });
+  }, [claimTask, t]);
+
+  const revokePrevious = useCallback(async (subject: ConnectionProjection) => {
+    const requestId = claimTask("connection-revoke");
+    dispatch({
+      type: "operation/started",
+      operation: `revoke:${subject.connectionId}`,
+      keepNotice: true,
+    });
+    try {
+      const response = await inspectorApi.revokePreviousConnectionRevisions({
+        connectionId: subject.connectionId,
+        currentConnectionRevision: subject.connectionRevision,
+        requestId,
+      });
+      if (activeTask.current !== response.requestId) return;
+      dispatch({
+        type: "notice/shown",
+        message: t("connections.revoked", {
+          count: response.outcome.revokedRevisionCount,
+        }),
+      });
+    } catch (error) {
+      if (activeTask.current === requestId) {
+        dispatch({ type: "operation/failed", message: errorMessage(error) });
+        return;
+      }
+    }
+    if (activeTask.current === requestId) dispatch({ type: "operation/finished" });
+  }, [claimTask, t]);
+
+  const discoverBuckets = useCallback(async (
+    subject: ConnectionProjection,
+    cursor?: string,
+  ) => {
+    const discovery = stateRef.current.discovery;
+    // A cursor continues a listing already on screen — but only if that
+    // listing is the same connection at the same revision.
+    const continuing = cursor !== undefined
+      && (discovery.kind === "available" || discovery.kind === "loading")
+      && discovery.connectionId === subject.connectionId
+      && discovery.connectionRevision === subject.connectionRevision;
+    taskSequence.current += 1;
+    const requestId = `bucket-discovery.${taskSequence.current}`;
+    const taskId = continuing
+      ? discovery.taskId
+      : `bucket-task.${taskSequence.current}`;
+    const retained = continuing ? discovery.buckets : [];
+    activeTask.current = taskId;
+    dispatch({
+      type: "discovery/set",
+      discovery: {
+        kind: "loading",
+        taskId,
+        connectionId: subject.connectionId,
+        connectionRevision: subject.connectionRevision,
+        buckets: retained,
+        ...(cursor ? { nextCursor: cursor } : {}),
+      },
+    });
+    try {
+      const response = await inspectorApi.discoverBuckets({
+        connectionId: subject.connectionId,
+        connectionRevision: subject.connectionRevision,
+        requestId,
+        taskId,
+        pageSize: 100,
+        ...(cursor ? { cursor } : {}),
+      });
+      if (activeTask.current !== taskId
+        || response.page.connectionRevision !== subject.connectionRevision) return;
+      dispatch({
+        type: "discovery/set",
+        discovery: {
+          kind: "available",
+          taskId,
+          connectionId: subject.connectionId,
+          connectionRevision: subject.connectionRevision,
+          buckets: [...retained, ...response.page.buckets],
+          ...(response.nextCursor ? { nextCursor: response.nextCursor } : {}),
+        },
+      });
+    } catch (error) {
+      if (activeTask.current !== taskId) return;
+      dispatch({
+        type: "discovery/set",
+        discovery: { kind: "failed", message: errorMessage(error) },
+      });
+    }
+  }, []);
+
+  const checkMountedRoot = useCallback(async (
+    mountedRoot: MountedRootProjection,
+    subject: ConnectionProjection,
+  ) => {
+    taskSequence.current += 1;
+    const requestId = `mounted-root-check.${taskSequence.current}`;
+    const taskId = `mounted-root-task.${taskSequence.current}`;
+    activeTask.current = taskId;
+    dispatch({
+      type: "operation/started",
+      operation: `root-check:${mountedRoot.mountId}`,
+      keepNotice: true,
+    });
+    try {
+      const response = await inspectorApi.checkMountedRoot({
+        mountId: mountedRoot.mountId,
+        connectionRevision: subject.connectionRevision,
+        requestId,
+        taskId,
+      });
+      if (activeTask.current !== response.taskId) return;
+      dispatch({
+        type: "root-check/recorded",
+        mountId: mountedRoot.mountId,
+        label: t("connections.rootAvailable"),
+      });
+    } catch (error) {
+      if (activeTask.current === taskId) {
+        dispatch({ type: "operation/failed", message: errorMessage(error) });
+        return;
+      }
+    }
+    if (activeTask.current === taskId) dispatch({ type: "operation/finished" });
+  }, [t]);
+
+  const openMountedRoot = useCallback(async (mountId: string) => {
+    dispatch({ type: "operation/started", operation: `open:${mountId}`, keepNotice: true });
+    try {
+      await onOpenMountedRoot(
+        mountId,
+        canBindRootHere ? "focusOrOpen" : "newWindow",
+      );
+      dispatch({
+        type: "notice/shown",
+        message: canBindRootHere
+          ? t("connections.openRequestedHere")
+          : t("connections.openRequestedWindow"),
+      });
+    } catch (error) {
+      dispatch({ type: "operation/failed", message: errorMessage(error) });
+      return;
+    }
+    dispatch({ type: "operation/finished" });
+  }, [canBindRootHere, onOpenMountedRoot, t]);
+
+  const exportSettings = useCallback(async () => {
+    dispatch({ type: "operation/started", operation: "export-settings" });
+    try {
+      const result = await inspectorApi.exportConnectionSettings();
+      dispatch({
+        type: "notice/shown",
+        message: result.kind === "canceled"
+          ? t("connections.exportCanceled")
+          : t("connections.exported", { revision: result.documentRevision }),
+      });
+    } catch (error) {
+      dispatch({ type: "operation/failed", message: errorMessage(error) });
+      return;
+    }
+    dispatch({ type: "operation/finished" });
+  }, [t]);
+
+  const importSettings = useCallback(async () => {
+    const registry = readyRegistry(stateRef.current);
+    if (!registry) return;
+    dispatch({ type: "operation/started", operation: "import-settings" });
+    try {
+      const result = await inspectorApi.importConnectionSettings(
+        registry.documentRevision,
+      );
+      if (result === null) {
+        dispatch({ type: "notice/shown", message: t("connections.importCanceled") });
+      } else {
+        dispatch({
+          type: "registry/replaced",
+          registry: result.registry,
+          route: { kind: "settings" },
+        });
+        dispatch({
+          type: "notice/shown",
+          message: t("connections.imported", {
+            count: result.registry.connections.length,
+          }),
+        });
+      }
+    } catch (error) {
+      dispatch({ type: "operation/failed", message: errorMessage(error) });
+      void refresh();
+      return;
+    }
+    dispatch({ type: "operation/finished" });
+  }, [refresh, t]);
+
+  const resetSettings = useCallback(async () => {
+    const registry = readyRegistry(stateRef.current);
+    if (!registry) return;
+    dispatch({ type: "operation/started", operation: "reset-settings" });
+    try {
+      const result = await inspectorApi.resetApplicationSettings(
+        registry.documentRevision,
+      );
+      dispatch({
+        type: "registry/replaced",
+        registry: result.registry,
+        route: { kind: "list" },
+      });
+      dispatch({
+        type: "notice/shown",
+        message: result.changed
+          ? t("connections.resetComplete")
+          : t("connections.noChanges"),
+      });
+    } catch (error) {
+      dispatch({ type: "operation/failed", message: errorMessage(error) });
+      void refresh();
+      return;
+    }
+    dispatch({ type: "operation/finished" });
+  }, [refresh, t]);
+
+  return {
+    state,
+    registry: readyRegistry(state),
+    connection: routedConnection(state),
+    actions: {
+      go,
+      refresh,
+      recoverRegistry,
+      applyMutation,
+      checkConnection,
+      revokePrevious,
+      discoverBuckets,
+      checkMountedRoot,
+      openMountedRoot,
+      exportSettings,
+      importSettings,
+      resetSettings,
+    },
+  };
+}

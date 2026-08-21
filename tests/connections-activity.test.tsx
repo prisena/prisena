@@ -3,14 +3,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ActivityBar } from "../src/components/workbench/ActivityBar";
 import { WorkbenchDockHost } from "../src/components/workbench/WorkbenchDockHost";
 import {
-  applyConnectionMutationAndRefresh,
   ConnectionAccessForm,
-  connectionMutationFailureKey,
   CredentialSourceGuidance,
   MountRootForm,
   RegistrySettings,
   RegistryUnavailable,
-} from "../src/components/ConnectionsSidebar";
+} from "../src/components/connections/ConnectionsSidebar";
+import {
+  applyConnectionMutationAndRefresh,
+  connectionMutationFailureKey,
+} from "../src/components/connections/connectionMutations";
 import { I18nProvider } from "../src/i18n";
 import {
   createWorkbenchLayout,

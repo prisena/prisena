@@ -3,6 +3,7 @@ import {
   WorkbenchIcon,
   type WorkbenchIconName,
 } from "./WorkbenchIcon";
+import { cx } from "../../shared/classNames";
 
 export type OverviewMetricTone =
   | "data"
@@ -47,9 +48,7 @@ export function OverviewMetricStrip({
 }) {
   return (
     <div
-      className={["kpi-strip", "overview-metric-strip", className]
-        .filter(Boolean)
-        .join(" ")}
+      className={cx("kpi-strip", "overview-metric-strip", className)}
       role="list"
     >
       {metrics.map((metric) => (
@@ -96,7 +95,7 @@ function OverviewMetric({
   // accessible name and the only visible affordance.
   return (
     <div
-      className={`kpi overview-metric is-${tone}${action ? " is-actionable" : ""}`}
+      className={cx("kpi", "overview-metric", `is-${tone}`, action && "is-actionable")}
       role="listitem"
     >
       {body}

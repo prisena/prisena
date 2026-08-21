@@ -1,4 +1,5 @@
 import { Spinner } from "../primitives/Spinner";
+import { cx } from "../../shared/classNames";
 
 export function WorkbenchLoadingState({
   title,
@@ -11,7 +12,7 @@ export function WorkbenchLoadingState({
 }) {
   return (
     <div
-      className={["workbench-loading-state", className].filter(Boolean).join(" ")}
+      className={cx("workbench-loading-state", className)}
       role="status"
       aria-live="polite"
       aria-busy="true"

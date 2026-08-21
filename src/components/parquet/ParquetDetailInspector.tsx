@@ -13,16 +13,16 @@ import type {
   ParquetPageLayoutSection,
   RowGroup,
 } from "../../types";
-import { Panel } from "../Panel";
+import { Panel } from "../primitives/Panel";
 import {
   StorageCodecTag,
   StorageEncodingTag,
   StorageTypeTag,
-} from "../StorageSemantics";
+} from "../primitives/StorageSemantics";
 import {
   CompressionRatioIndicator,
   SortingDirectionLabel,
-} from "../StorageEvidenceSemantics";
+} from "../primitives/StorageEvidenceSemantics";
 import type {
   EvidenceGroup,
   EvidenceRow,
@@ -31,7 +31,7 @@ import { Tag } from "../primitives/Tag";
 import {
   VirtualTable,
   type VirtualColumn,
-} from "../VirtualTable";
+} from "../table/VirtualTable";
 import {
   compressionRatio,
   formatCoverage,
@@ -44,6 +44,7 @@ import {
 } from "./ParquetDetailPresentation";
 import { ParquetPageKindBadge } from "./ParquetPageKindBadge";
 import type { ByteSampleEvidence } from "./ByteSampleView";
+import { cx } from "../../shared/classNames";
 
 /**
  * Concrete Parquet presentation module. It renders only evidence already
@@ -585,7 +586,6 @@ function pagePayloadLayoutColumns(
       maxWidth: 260,
       tone: "page",
       sortValue: (section) => section.kind,
-      accessibilityLabel: t("pages.detailLayer"),
       render: (section) => pageLayoutKindLabel(section.kind, t),
     },
     {
@@ -595,7 +595,6 @@ function pagePayloadLayoutColumns(
       minWidth: 110,
       maxWidth: 220,
       sortValue: (section) => section.encoding,
-      accessibilityLabel: t("pages.detailEncoding"),
       render: (section) => section.encoding
         ? <StorageEncodingTag encoding={section.encoding} />
         : t("pages.notApplicable"),
@@ -609,7 +608,6 @@ function pagePayloadLayoutColumns(
       align: "end",
       tone: "page",
       sortValue: (section) => section.decompressedOffset,
-      accessibilityLabel: t("pages.detailPayloadOffset"),
       render: (section) => formats.bytes(section.decompressedOffset),
     },
     {
@@ -620,7 +618,6 @@ function pagePayloadLayoutColumns(
       maxWidth: 180,
       align: "end",
       sortValue: (section) => section.byteLength,
-      accessibilityLabel: t("pages.detailByteLength"),
       render: (section) => formats.bytes(section.byteLength),
     },
     {
@@ -630,7 +627,6 @@ function pagePayloadLayoutColumns(
       minWidth: 180,
       maxWidth: 560,
       grow: 1,
-      accessibilityLabel: t("pages.detailEncodedPrefix"),
       render: (section) => section.encodedPrefixHex
         ? <code className={`parquet-page-detail__hex-inline ${pagePayloadSectionClass(section.kind)}`}>{section.encodedPrefixHex}</code>
         : t("inspector.notReported"),
@@ -724,10 +720,10 @@ export function ParquetPhysicalValueProvenance({
   const valueEncoding = detail.header.valueEncoding ?? t("inspector.notReported");
   return (
     <div
-      className={[
+      className={cx(
         "parquet-page-detail__value-provenance",
-        compact ? "is-context-rail" : "",
-      ].filter(Boolean).join(" ")}
+        compact && "is-context-rail",
+      )}
       role="note"
       aria-label={t("pages.detailValueProvenance")}
     >
@@ -790,7 +786,6 @@ function decodedEntryColumns(
       align: "end",
       tone: "page",
       sortValue: (entry) => entry.position,
-      accessibilityLabel: t("pages.detailLevelPosition"),
       render: (entry) => formats.number(entry.position),
     }];
   if (detail.maxRepetitionLevel > 0) {
@@ -803,7 +798,6 @@ function decodedEntryColumns(
       align: "end",
       tone: "metadata",
       sortValue: (entry) => entry.repetitionLevel,
-      accessibilityLabel: t("pages.detailRepetitionLevel"),
       render: (entry) => entry.repetitionLevel === undefined
         ? t("pages.notApplicable")
         : formats.number(entry.repetitionLevel),
@@ -819,7 +813,6 @@ function decodedEntryColumns(
       align: "end",
       tone: "metadata",
       sortValue: (entry) => entry.definitionLevel,
-      accessibilityLabel: t("pages.detailDefinitionLevel"),
       render: (entry) => entry.definitionLevel === undefined
         ? t("pages.notApplicable")
         : formats.number(entry.definitionLevel),
@@ -834,7 +827,6 @@ function decodedEntryColumns(
       maxWidth: 320,
       tone: "metadata",
       sortValue: (entry) => entry.physicalValueOrdinal,
-      accessibilityLabel: t("pages.detailPhysicalValueOrdinal"),
       render: (entry) => {
         if (!entry.physicalValuePresent) {
           const absentLabel = [
@@ -891,7 +883,6 @@ function decodedEntryColumns(
       grow: 1,
       tone: "derived",
       sortValue: (entry) => entry.decodedPhysicalValue,
-      accessibilityLabel: t("pages.detailDecodedPhysicalValue"),
       render: (entry) => entry.physicalValuePresent
         ? (
             <span className="parquet-page-detail__decoded-value">

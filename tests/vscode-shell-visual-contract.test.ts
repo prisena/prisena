@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { stylesheet as styles } from "./stylesheet";
 
-const styles = await Bun.file(new URL("../src/styles.css", import.meta.url)).text();
 const darkTheme = styles.match(/:root\s*\{([^}]*)\}/)?.[1] ?? "";
 const lightTheme = styles.match(/\[data-theme="light"\]\s*\{([^}]*)\}/)?.[1] ?? "";
 const main = await Bun.file(new URL("../src/main.tsx", import.meta.url)).text();
@@ -14,7 +14,7 @@ const paneNavigation = await Bun.file(
   new URL("../src/components/workbench/PaneNavigation.tsx", import.meta.url),
 ).text();
 const inspectorWorkbench = await Bun.file(
-  new URL("../src/components/InspectorWorkbench.tsx", import.meta.url),
+  new URL("../src/components/workbench/InspectorWorkbench.tsx", import.meta.url),
 ).text();
 const layoutControls = await Bun.file(
   new URL("../src/components/workbench/WorkbenchLayoutControls.tsx", import.meta.url),

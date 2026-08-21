@@ -4,9 +4,10 @@ import {
   appearanceModeAfterKey,
   AppearanceMenu,
   AppearancePanel,
-} from "../src/components/AppearanceMenu";
+} from "../src/components/overlays/AppearanceMenu";
 import { I18nProvider } from "../src/i18n";
 import { ThemeProvider } from "../src/theme";
+import { stylesheet as styles } from "./stylesheet";
 
 Object.defineProperty(globalThis, "window", {
   configurable: true,
@@ -80,9 +81,6 @@ describe("Appearance menu", () => {
   test("removes the parked palette and language settings", async () => {
     const theme = await Bun.file(
       new URL("../src/theme/index.tsx", import.meta.url),
-    ).text();
-    const styles = await Bun.file(
-      new URL("../src/styles.css", import.meta.url),
     ).text();
     const markup = renderToStaticMarkup(
       <I18nProvider>

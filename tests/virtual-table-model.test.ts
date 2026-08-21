@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { orderVirtualRows } from "../src/components/virtualTableModel";
+import { orderVirtualRows } from "../src/components/table/virtualTableModel";
 
 interface TreeRow {
   id: string;
