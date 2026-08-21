@@ -23,7 +23,7 @@ repository root fixes the exact resolved dependency graph.
 Required tools:
 
 - macOS and Xcode Command Line Tools;
-- Bun 1.x;
+- Bun 1.4.0;
 - Rust 1.91 or newer and Cargo;
 - registry access on the first build, or a populated local dependency cache.
 

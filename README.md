@@ -398,7 +398,7 @@ files and runs DataFusion.
 ## Requirements
 
 - macOS with Xcode Command Line Tools;
-- [Bun](https://bun.sh/) 1.x;
+- [Bun](https://bun.sh/) 1.4.0;
 - Rust and Cargo compatible with the crate's minimum Rust version, 1.91,
   raised from 1.88 for the Paimon crates;
 - network access to the JavaScript and crates.io registries on the first build,
