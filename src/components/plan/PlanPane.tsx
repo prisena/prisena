@@ -9,12 +9,12 @@ import {
   type ReactNode,
 } from "react";
 import { useI18n } from "../../i18n";
-import { TABLE_HEIGHT } from "../tableGeometry";
+import { TABLE_HEIGHT } from "../table/tableGeometry";
 import {
   CollapsiblePanelHeader,
   usePanelDisclosure,
-} from "../Panel";
-import type { ViewportHeight } from "../VirtualTable";
+} from "../primitives/Panel";
+import type { ViewportHeight } from "../table/VirtualTable";
 import type {
   PlanArtifact,
   PlanEvidenceDiagnostic,
@@ -34,6 +34,7 @@ import {
   selectedPlanProjectionNode,
   type PlanRepresentation,
 } from "./planModel";
+import { cx } from "../../shared/classNames";
 
 export function PlanPane({
   query,
@@ -198,7 +199,12 @@ function PopulatedPlanPane({
 
   return (
     <section
-      className={`panel plan-pane${height === "fill" ? " is-fill" : ""}${panelDisclosure.expanded ? "" : " is-collapsed"}`}
+      className={cx(
+        "panel",
+        "plan-pane",
+        height === "fill" && "is-fill",
+        !panelDisclosure.expanded && "is-collapsed",
+      )}
       style={{
         "--plan-pane-height": height === "fill" ? "100%" : `${height}px`,
       } as CSSProperties}
@@ -379,7 +385,7 @@ function UnavailablePlanPanel({
 }) {
   const disclosure = usePanelDisclosure();
   return (
-    <section className={`panel plan-pane${disclosure.expanded ? "" : " is-collapsed"}`}>
+    <section className={cx("panel", "plan-pane", !disclosure.expanded && "is-collapsed")}>
       <CollapsiblePanelHeader
         title={title}
         bodyId={disclosure.bodyId}

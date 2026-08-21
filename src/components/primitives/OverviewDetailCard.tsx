@@ -3,6 +3,7 @@ import {
   WorkbenchIcon,
   type WorkbenchIconName,
 } from "./WorkbenchIcon";
+import { cx } from "../../shared/classNames";
 
 export type OverviewDetailTone =
   | "column"
@@ -36,9 +37,7 @@ export function OverviewDetailCard({
 }) {
   return (
     <section
-      className={["overview-detail-card", `is-${tone}`, className]
-        .filter(Boolean)
-        .join(" ")}
+      className={cx("overview-detail-card", `is-${tone}`, className)}
     >
       <header>
         <span aria-hidden="true"><WorkbenchIcon name={icon} /></span>

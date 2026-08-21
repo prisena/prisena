@@ -17,6 +17,7 @@ import {
 } from "./planMapModel";
 import { nodeDomId } from "./planMapViewGeometry";
 import { dataFusionPresentationTone } from "./planModel";
+import { cx } from "../../shared/classNames";
 
 export interface PlanMapNodeProps {
   mapId: string;
@@ -79,7 +80,14 @@ export const PlanMapNode = memo(function PlanMapNode({
   return (
     <div
       id={nodeDomId(mapId, index)}
-      className={`plan-map-node plan-node-tone--${dataFusionPresentationTone(item.node.nativeKind)} ${selected ? "is-selected" : ""} ${selectedPath ? "is-selected-path" : ""} ${searchResult ? "is-search-result" : ""} ${currentSearchResult ? "is-current-search-result" : ""}`}
+      className={cx(
+        "plan-map-node",
+        `plan-node-tone--${dataFusionPresentationTone(item.node.nativeKind)}`,
+        selected && "is-selected",
+        selectedPath && "is-selected-path",
+        searchResult && "is-search-result",
+        currentSearchResult && "is-current-search-result",
+      )}
       role={foldable ? "treeitem" : "option"}
       aria-selected={selected}
       aria-level={foldable ? item.depth + 1 : undefined}
@@ -100,7 +108,7 @@ export const PlanMapNode = memo(function PlanMapNode({
     >
       <span className="plan-map-node__rail" aria-hidden="true"><i /></span>
       <span
-        className={`plan-map-node__disclosure ${hasChildren ? "is-branch" : "is-leaf"}`}
+        className={cx("plan-map-node__disclosure", hasChildren ? "is-branch" : "is-leaf")}
         data-plan-collapse={hasChildren ? "true" : undefined}
         title={hasChildren
           ? collapsed

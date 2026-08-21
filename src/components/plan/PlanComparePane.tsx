@@ -13,8 +13,8 @@ import { clamp } from "../../shared/math";
 import {
   CollapsiblePanelHeader,
   usePanelDisclosure,
-} from "../Panel";
-import type { ViewportHeight } from "../VirtualTable";
+} from "../primitives/Panel";
+import type { ViewportHeight } from "../table/VirtualTable";
 import type {
   PlanArtifact,
   PlanEvidence,
@@ -26,6 +26,7 @@ import { PlanEvidenceBadge } from "./PlanEvidenceBadge";
 import { PlanNodeInspector } from "./PlanNodeInspector";
 import { PlanRawView } from "./PlanRawView";
 import { operatorProjection } from "./planModel";
+import { cx } from "../../shared/classNames";
 
 type PhasePairStage = "overview" | "sideBySide";
 type PhasePairView = "map" | "raw";
@@ -88,7 +89,12 @@ export function PlanComparePane({
 
   if (!leftArtifact || !rightArtifact || leftArtifact.artifactId === rightArtifact.artifactId) {
     return (
-      <section className={`panel plan-phase-pair plan-phase-pair--unavailable${panelDisclosure.expanded ? "" : " is-collapsed"}`}>
+      <section className={cx(
+                 "panel",
+                 "plan-phase-pair",
+                 "plan-phase-pair--unavailable",
+                 !panelDisclosure.expanded && "is-collapsed",
+               )}>
         <CollapsiblePanelHeader
           title={t("plan.phasePairTitle")}
           actions={<button type="button" className="plan-phase-pair__close" onClick={onClose}>{t("plan.phasePairClose")}</button>}
@@ -138,7 +144,13 @@ export function PlanComparePane({
 
   return (
     <section
-      className={`panel plan-phase-pair plan-phase-pair--${stage}${height === "fill" ? " is-fill" : ""}${panelDisclosure.expanded ? "" : " is-collapsed"}`}
+      className={cx(
+        "panel",
+        "plan-phase-pair",
+        `plan-phase-pair--${stage}`,
+        height === "fill" && "is-fill",
+        !panelDisclosure.expanded && "is-collapsed",
+      )}
       style={{
         "--plan-phase-pair-height": height === "fill" ? "100%" : `${height}px`,
       } as CSSProperties}

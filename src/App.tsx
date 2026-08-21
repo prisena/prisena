@@ -21,7 +21,7 @@ import type {
   SectionKey,
   TargetKind,
 } from "./types";
-import { InspectorWorkbench } from "./components/InspectorWorkbench";
+import { InspectorWorkbench } from "./components/workbench/InspectorWorkbench";
 import {
   preloadSqlEditor,
   releaseSqlEditorDocument,

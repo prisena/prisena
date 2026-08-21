@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { stylesheet as css } from "./stylesheet";
 
-const css = await Bun.file(new URL("../src/styles.css", import.meta.url)).text();
 const darkTokens = readThemeTokens(":root");
 const lightTokens = readThemeTokens('[data-theme="light"]');
 

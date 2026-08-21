@@ -13,7 +13,7 @@ import { ByteSampleView } from "../src/components/parquet/ByteSampleView";
 import {
   ColumnChunkTable,
   RowGroupTable,
-} from "../src/components/InspectorViews";
+} from "../src/components/parquet/ParquetStructureViews";
 import { ParquetPageTable } from "../src/components/parquet/ParquetPageViews";
 import { I18nProvider } from "../src/i18n";
 import {

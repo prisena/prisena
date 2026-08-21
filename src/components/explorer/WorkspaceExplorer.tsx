@@ -1,0 +1,1422 @@
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
+} from "react";
+import { useI18n } from "../../i18n";
+import { useObservedSize } from "../../shared/useObservedSize";
+import type {
+  PaneId,
+  WorkspaceEntryBinding,
+  WorkspaceRootBinding,
+} from "../../types";
+import {
+  beginWorkspaceEntryDrag,
+  type WorkspaceEntryDragPayload,
+} from "../workbench/DocumentTabSplitDrag";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { cx } from "../../shared/classNames";
+
+type EntryOpenMode = "focusOrOpen" | "fresh";
+
+interface WorkspaceExplorerProps {
+  /** A Dock View frame can own the title and actions while this component
+   * retains only the discovery tree and its local disclosure state. */
+  contentOnly?: boolean;
+  presentation: WorkspaceExplorerPresentation;
+  /** One Root at a time; opening a folder replaces whichever one is open. */
+  root: WorkspaceRootBinding | null;
+  activePaneId: PaneId;
+  opening: boolean;
+  /** The source path of every open Tab, across every Pane. */
+  openSourcePaths: ReadonlySet<string>;
+  /** The source path of the Tab that is active in each Pane. */
+  activeSourcePaths: ReadonlySet<string>;
+  onAddRoot(): Promise<void>;
+  onLoadEntries(
+    rootId: string,
+    parentEntryId?: string,
+    cursor?: string,
+  ): Promise<void>;
+  onActivateEntry(
+    rootId: string,
+    entryId: string,
+    options: {
+      mode: EntryOpenMode;
+      targetPaneId: PaneId;
+      openToSide?: boolean;
+    },
+  ): Promise<void>;
+  onRemoveRoot(rootId: string): Promise<boolean>;
+  onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
+  onEntryDragEnd(): void;
+}
+
+export interface WorkspaceExplorerPresentation {
+  readonly rootExpanded: boolean;
+  /**
+   * Disclosed directories, keyed by the chain of display paths that reaches
+   * them rather than by Entry reference. A re-listing mints fresh Entry
+   * references for the same paths, so a reference-keyed set would silently
+   * collapse the whole tree on every refresh.
+   */
+  readonly expandedPaths: ReadonlySet<string>;
+  readonly announcement: string;
+  readonly scrollTop: number;
+  readonly activeRowKey: string | null;
+  readonly setRootExpanded: Dispatch<SetStateAction<boolean>>;
+  readonly setExpandedPaths: Dispatch<SetStateAction<ReadonlySet<string>>>;
+  readonly setAnnouncement: Dispatch<SetStateAction<string>>;
+  readonly setScrollTop: Dispatch<SetStateAction<number>>;
+  readonly setActiveRowKey: Dispatch<SetStateAction<string | null>>;
+}
+
+/**
+ * Keeps the discovery tree's ephemeral disclosure, scroll, and roving-focus
+ * state above the Dock host, so moving or responsively suppressing its View
+ * does not reset the tree.
+ */
+export function useWorkspaceExplorerPresentation(
+  rootId: string | null,
+): WorkspaceExplorerPresentation {
+  const [rootExpanded, setRootExpanded] = useState(true);
+  const [expandedPaths, setExpandedPaths] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
+  const [announcement, setAnnouncement] = useState("");
+  const [scrollTop, setScrollTop] = useState(0);
+  const [activeRowKey, setActiveRowKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setRootExpanded(true);
+    setExpandedPaths((current) => (current.size === 0 ? current : new Set()));
+    setScrollTop(0);
+    setActiveRowKey(null);
+  }, [rootId]);
+
+  return {
+    rootExpanded,
+    expandedPaths,
+    announcement,
+    scrollTop,
+    activeRowKey,
+    setRootExpanded,
+    setExpandedPaths,
+    setAnnouncement,
+    setScrollTop,
+    setActiveRowKey,
+  };
+}
+
+export function WorkspaceExplorer({
+  contentOnly = false,
+  presentation,
+  root,
+  activePaneId,
+  opening,
+  openSourcePaths,
+  activeSourcePaths,
+  onAddRoot,
+  onLoadEntries,
+  onActivateEntry,
+  onRemoveRoot,
+  onEntryDragStart,
+  onEntryDragEnd,
+}: WorkspaceExplorerProps) {
+  const { t } = useI18n();
+  const {
+    rootExpanded,
+    expandedPaths,
+    announcement,
+    setRootExpanded,
+    setExpandedPaths,
+    setAnnouncement,
+  } = presentation;
+
+  const toggleDirectory = (
+    rootId: string,
+    entry: WorkspaceEntryBinding,
+    disclosureKey: string,
+  ) => {
+    const willOpen = !expandedPaths.has(disclosureKey);
+    setExpandedPaths((current) => toggleSetMember(current, disclosureKey));
+    if (willOpen && entry.children?.status === "idle") {
+      void onLoadEntries(rootId, entry.entryId);
+    }
+  };
+
+  const activate = (
+    rootId: string,
+    entryId: string,
+    mode: EntryOpenMode,
+    openToSide = false,
+  ) => {
+    void onActivateEntry(rootId, entryId, {
+      mode,
+      targetPaneId: activePaneId,
+      openToSide,
+    });
+  };
+
+  /**
+   * A refresh re-reads the Root in place. Disclosure survives it because the
+   * paths a reader opened are still the paths they want open; the tree
+   * re-requests each disclosed path once the new listing lands.
+   */
+  const refreshRoot = (rootId: string, name: string) => {
+    setAnnouncement(t("explorer.rootRefreshing", { name }));
+    void onLoadEntries(rootId);
+  };
+
+  const removeRoot = async (target: WorkspaceRootBinding) => {
+    const removed = await onRemoveRoot(target.rootId);
+    if (!removed) {
+      setAnnouncement(t("explorer.rootRemoveFailed", { name: target.displayName }));
+      return;
+    }
+    setAnnouncement(t("explorer.rootRemoved", { name: target.displayName }));
+    window.requestAnimationFrame(() => {
+      document.getElementById("workspace-open-folder-button")?.focus();
+    });
+  };
+
+  return (
+    <aside
+      className={cx("workspace-explorer", contentOnly && "is-content-only")}
+      aria-label={t("explorer.ariaLabel")}
+    >
+      {!contentOnly && (
+        <header className="workspace-explorer__heading">
+          <div>
+            <span>{t("explorer.kicker")}</span>
+            <strong>{t("explorer.title")}</strong>
+          </div>
+          <button
+            id="workspace-open-folder-button"
+            type="button"
+            aria-label={t("explorer.openFolder")}
+            title={root ? t("explorer.openAnotherFolderHelp") : t("explorer.openFolder")}
+            disabled={opening}
+            onClick={() => void onAddRoot()}
+          >
+            <ExplorerIcon name="folderOpen" />
+          </button>
+        </header>
+      )}
+      <div className="workspace-explorer__roots">
+        {root ? (
+          <WorkspaceRootSection
+            root={root}
+            expanded={rootExpanded}
+            presentation={presentation}
+            opening={opening}
+            openSourcePaths={openSourcePaths}
+            activeSourcePaths={activeSourcePaths}
+            onToggle={() => setRootExpanded((current) => !current)}
+            onToggleDirectory={(entry, disclosureKey) => (
+              toggleDirectory(root.rootId, entry, disclosureKey)
+            )}
+            onLoadEntries={onLoadEntries}
+            onActivate={(entryId, mode, openToSide) => (
+              activate(root.rootId, entryId, mode, openToSide)
+            )}
+            onRefresh={() => refreshRoot(root.rootId, root.displayName)}
+            onRemove={() => void removeRoot(root)}
+            onEntryDragStart={onEntryDragStart}
+            onEntryDragEnd={onEntryDragEnd}
+          />
+        ) : (
+          <div className="workspace-explorer__empty">
+            <ExplorerIcon name="folder" />
+            <strong>{t("explorer.emptyTitle")}</strong>
+            <p>{t("explorer.emptyMessage")}</p>
+            <button
+              type="button"
+              disabled={opening}
+              onClick={() => void onAddRoot()}
+            >
+              <ExplorerIcon name="folderOpen" />
+              {t("explorer.openFolder")}
+            </button>
+          </div>
+        )}
+      </div>
+      <span className="visually-hidden" aria-live="polite">{announcement}</span>
+    </aside>
+  );
+}
+
+function WorkspaceRootSection({
+  root,
+  expanded,
+  presentation,
+  opening,
+  openSourcePaths,
+  activeSourcePaths,
+  onToggle,
+  onToggleDirectory,
+  onLoadEntries,
+  onActivate,
+  onRefresh,
+  onRemove,
+  onEntryDragStart,
+  onEntryDragEnd,
+}: {
+  root: WorkspaceRootBinding;
+  expanded: boolean;
+  presentation: WorkspaceExplorerPresentation;
+  opening: boolean;
+  openSourcePaths: ReadonlySet<string>;
+  activeSourcePaths: ReadonlySet<string>;
+  onToggle(): void;
+  onToggleDirectory(entry: WorkspaceEntryBinding, disclosureKey: string): void;
+  onLoadEntries(rootId: string, parentEntryId?: string, cursor?: string): Promise<void>;
+  onActivate(entryId: string, mode: EntryOpenMode, openToSide?: boolean): void;
+  onRefresh(): void;
+  onRemove(): void;
+  onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
+  onEntryDragEnd(): void;
+}) {
+  const { t } = useI18n();
+
+  useEffect(() => {
+    if (expanded && !root.removing && root.entries.status === "idle") {
+      void onLoadEntries(root.rootId);
+    }
+  }, [expanded, onLoadEntries, root.entries.status, root.removing, root.rootId]);
+
+  return (
+    <section className="workspace-explorer-root" aria-busy={root.entries.status === "loading" || root.removing}>
+      <header>
+        <button
+          type="button"
+          className="workspace-explorer-root__toggle"
+          aria-expanded={expanded}
+          title={root.displayPath}
+          onClick={onToggle}
+        >
+          <ExplorerIcon name={expanded ? "chevronDown" : "chevronRight"} />
+          <ExplorerIcon name="folder" />
+          <span>
+            <strong>{root.displayName}</strong>
+            <small>{root.displayPath}</small>
+          </span>
+        </button>
+        <span className="workspace-explorer-root__kind">
+          {t(root.kind === "objectStore" ? "explorer.remote" : "explorer.local")}
+        </span>
+        <div className="workspace-explorer-root__actions">
+          <button
+            type="button"
+            aria-label={t("explorer.refreshRoot", { name: root.displayName })}
+            title={t("explorer.refreshRoot", { name: root.displayName })}
+            disabled={root.entries.status === "loading" || root.removing}
+            onClick={onRefresh}
+          >
+            <ExplorerIcon name="refresh" />
+          </button>
+          <button
+            type="button"
+            aria-label={t("explorer.removeRoot", { name: root.displayName })}
+            title={t("explorer.removeRootHelp")}
+            disabled={root.removing}
+            onClick={onRemove}
+          >
+            <ExplorerIcon name="close" />
+          </button>
+        </div>
+      </header>
+      {expanded && (
+        <div className="workspace-explorer-root__contents">
+          <VirtualizedExplorerTree
+            rootId={root.rootId}
+            rootDisplayPath={root.displayPath}
+            entries={root.entries.items}
+            rootCollection={root.entries}
+            presentation={presentation}
+            opening={opening || root.removing}
+            openSourcePaths={openSourcePaths}
+            activeSourcePaths={activeSourcePaths}
+            // The Root's own row is depth 0; its direct children start one
+            // level in, so they read as nested under it rather than flush
+            // with it.
+            depth={1}
+            onToggleDirectory={onToggleDirectory}
+            onLoadEntries={onLoadEntries}
+            onActivate={onActivate}
+            onEntryDragStart={onEntryDragStart}
+            onEntryDragEnd={onEntryDragEnd}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
+
+const EXPLORER_ENTRY_ROW_HEIGHT = 28;
+const EXPLORER_STATE_ROW_HEIGHT = 34;
+const EXPLORER_ERROR_ROW_HEIGHT = 52;
+const EXPLORER_OVERSCAN_PX = 224;
+/**
+ * What a row reserves to the right of its measured label: the recognition
+ * slot, a target badge, the open-elsewhere dot, and the row's own padding.
+ * Reserving a little too much only lengthens the scroll range; reserving too
+ * little would leave a name unreachable, which is the failure that matters.
+ */
+const EXPLORER_ROW_TRAILING_RESERVE_PX = 76;
+
+type ExplorerCollection = WorkspaceRootBinding["entries"];
+
+type ExplorerStateRowKind =
+  | "loading"
+  | "refreshing"
+  | "empty"
+  | "loadMore"
+  | "truncated"
+  | "error";
+
+type FlatExplorerRow =
+  | {
+      kind: "entry";
+      key: string;
+      entry: WorkspaceEntryBinding;
+      /** Identifies this row across re-listings, which mint fresh Entry ids. */
+      disclosureKey: string;
+      depth: number;
+      height: number;
+      posInSet: number;
+      setSize: number;
+    }
+  | {
+      kind: ExplorerStateRowKind;
+      key: string;
+      depth: number;
+      height: number;
+      parentEntryId?: string;
+      cursor?: string;
+      error?: string | null;
+      busy?: boolean;
+      loaded?: number;
+    };
+
+function VirtualizedExplorerTree({
+  rootId,
+  rootDisplayPath,
+  entries,
+  rootCollection,
+  presentation,
+  opening,
+  openSourcePaths,
+  activeSourcePaths,
+  depth = 0,
+  onToggleDirectory,
+  onLoadEntries,
+  onActivate,
+  onEntryDragStart,
+  onEntryDragEnd,
+}: {
+  rootId: string;
+  rootDisplayPath: string;
+  entries: WorkspaceEntryBinding[];
+  rootCollection: ExplorerCollection;
+  presentation: WorkspaceExplorerPresentation;
+  opening: boolean;
+  openSourcePaths: ReadonlySet<string>;
+  activeSourcePaths: ReadonlySet<string>;
+  depth?: number;
+  onToggleDirectory(entry: WorkspaceEntryBinding, disclosureKey: string): void;
+  onLoadEntries(rootId: string, parentEntryId?: string, cursor?: string): Promise<void>;
+  onActivate(entryId: string, mode: EntryOpenMode, openToSide?: boolean): void;
+  onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
+  onEntryDragEnd(): void;
+}) {
+  const { t } = useI18n();
+  const {
+    expandedPaths,
+    scrollTop,
+    activeRowKey,
+    setScrollTop,
+    setActiveRowKey,
+  } = presentation;
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const { height: viewportHeight } = useObservedSize(viewportRef);
+  const { rows, pendingDisclosures } = useMemo(
+    () => flattenExplorerRows({
+      entries,
+      rootCollection,
+      expandedPaths,
+      depth,
+    }),
+    [depth, entries, expandedPaths, rootCollection],
+  );
+  const geometry = useMemo(() => explorerRowGeometry(rows), [rows]);
+  // A Root refresh replaces the generation every visible Entry reference
+  // belongs to. The listing stays readable while it runs, but acting on a row
+  // would ask the native side about an Entry it has already forgotten.
+  const stale = rootCollection.status === "loading" && rootCollection.items.length > 0;
+  const activeIndex = activeRowKey === null
+    ? -1
+    : rows.findIndex((row) => row.key === activeRowKey);
+  const start = lowerBoundExplorerOffset(
+    geometry.offsets,
+    Math.max(0, scrollTop - EXPLORER_OVERSCAN_PX),
+  );
+  const end = Math.min(
+    rows.length,
+    lowerBoundExplorerOffset(
+      geometry.offsets,
+      scrollTop + viewportHeight + EXPLORER_OVERSCAN_PX,
+    ) + 1,
+  );
+  const visibleIndexes = useMemo(() => {
+    const indexes = Array.from(
+      { length: Math.max(0, end - start) },
+      (_, index) => start + index,
+    );
+    // Preserve the roving-focus owner even when pointer scrolling carries it
+    // outside the overscan window. At most one extra DOM row stays mounted.
+    if (activeIndex >= 0 && (activeIndex < start || activeIndex >= end)) {
+      indexes.push(activeIndex);
+      indexes.sort((left, right) => left - right);
+    }
+    return indexes;
+  }, [activeIndex, end, start]);
+  const contentWidth = useMeasuredExplorerContentWidth(
+    viewportRef,
+    rootId,
+    visibleIndexes,
+    rows,
+    viewportHeight,
+  );
+
+  // The Dock host resets a frame's scroll when it hides or moves it, but the
+  // reader's place in the listing is retained above it. Give it back whenever
+  // the element has lost it.
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || scrollTop === 0 || viewport.scrollTop !== 0) return;
+    viewport.scrollTop = scrollTop;
+  });
+
+  // A path disclosed before a re-listing is still disclosed after it, but the
+  // re-listed directory arrives unread. Asking for it here is what makes a
+  // refresh keep the shape the reader had, instead of collapsing to the Root.
+  useEffect(() => {
+    for (const parentEntryId of pendingDisclosures) {
+      void onLoadEntries(rootId, parentEntryId);
+    }
+  }, [onLoadEntries, pendingDisclosures, rootId]);
+
+  // Where the roving owner last sat, and whether the reader was there. A row
+  // that disappears under a keyboard user takes DOM focus to the document with
+  // no blur to observe, so both have to be remembered to give it back.
+  const lastFocusedIndexRef = useRef(0);
+  const focusWithinRef = useRef(false);
+  if (activeIndex >= 0) lastFocusedIndexRef.current = activeIndex;
+
+  useEffect(() => {
+    if (rows.length === 0) {
+      setActiveRowKey(null);
+      return;
+    }
+    if (activeIndex >= 0 && isFocusableExplorerRow(rows[activeIndex])) return;
+    // The owner's row is gone — a final page removed its Load more, or a retry
+    // resolved its error. Hand the roving focus to the nearest surviving row
+    // rather than teleporting the reader back to the top of the tree.
+    const previous = Math.min(lastFocusedIndexRef.current, rows.length - 1);
+    const backwards = findFocusableExplorerRow(rows, previous, -1);
+    const recovered = backwards >= 0
+      ? backwards
+      : findFocusableExplorerRow(rows, previous, 1);
+    // Nothing left to hand it to: the reader is standing on the document
+    // now, and this tree has no further claim on where they go next.
+    if (recovered < 0) focusWithinRef.current = false;
+    setActiveRowKey(recovered >= 0 ? rows[recovered].key : null);
+  }, [activeIndex, rows, setActiveRowKey]);
+
+  // DOM focus follows the roving owner wherever it lands, whether a key moved
+  // it or a vanished row handed it on. The owner's row is always mounted — the
+  // visible window keeps it — so it can be reached the moment it commits.
+  // A key press leaves focus on the row it came from; only a row that was
+  // removed under the reader leaves nothing to ask, which is what the flag
+  // remembers.
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || activeIndex < 0) return;
+    // The remembered flag only speaks for focus the document itself has lost.
+    // Wherever the reader has actually gone since, they went there on purpose.
+    const orphaned = document.activeElement === null
+      || document.activeElement === document.body;
+    if (!viewport.contains(document.activeElement)
+      && !(focusWithinRef.current && orphaned)) return;
+    const target = viewport.querySelector<HTMLElement>(
+      `[data-explorer-row-index="${activeIndex}"]`,
+    );
+    if (!target || target === document.activeElement) return;
+    target.focus({ preventScroll: true });
+  }, [activeIndex]);
+
+  const moveFocus = (requestedIndex: number, direction: -1 | 1) => {
+    // Scanning back the other way matters at the ends: a listing that finishes
+    // with an empty or capped notice has no focusable row past it, and End or
+    // PageDown would otherwise be a dead key.
+    const nextIndex = findFocusableExplorerRow(rows, requestedIndex, direction) >= 0
+      ? findFocusableExplorerRow(rows, requestedIndex, direction)
+      : findFocusableExplorerRow(rows, requestedIndex, direction === 1 ? -1 : 1);
+    if (nextIndex < 0) return;
+    const row = rows[nextIndex];
+    setActiveRowKey(row.key);
+    const viewport = viewportRef.current;
+    if (viewport) {
+      const top = geometry.offsets[nextIndex];
+      const bottom = top + row.height;
+      if (top < viewport.scrollTop) viewport.scrollTop = top;
+      else if (bottom > viewport.scrollTop + viewport.clientHeight) {
+        viewport.scrollTop = Math.max(0, bottom - viewport.clientHeight);
+      }
+      setScrollTop(viewport.scrollTop);
+    }
+  };
+
+  const handleTreeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (activeIndex < 0) return;
+    // A page is whatever the reader can currently see. Anything fixed would be
+    // wrong for a tree that is docked at wildly different heights.
+    const rowsPerPage = Math.max(
+      1,
+      Math.floor(viewportHeight / EXPLORER_ENTRY_ROW_HEIGHT) - 1,
+    );
+    let requestedIndex: number | null = null;
+    let direction: -1 | 1 = 1;
+    if (event.key === "ArrowDown") requestedIndex = activeIndex + 1;
+    else if (event.key === "ArrowUp") {
+      requestedIndex = activeIndex - 1;
+      direction = -1;
+    } else if (event.key === "PageDown") requestedIndex = activeIndex + rowsPerPage;
+    else if (event.key === "PageUp") {
+      requestedIndex = activeIndex - rowsPerPage;
+      direction = -1;
+    } else if (event.key === "Home") requestedIndex = 0;
+    else if (event.key === "End") {
+      requestedIndex = rows.length - 1;
+      direction = -1;
+    } else if (event.key === "ArrowRight") {
+      const activeRow = rows[activeIndex];
+      if (activeRow.kind !== "entry" || activeRow.entry.structuralKind !== "directory") return;
+      event.preventDefault();
+      if (!expandedPaths.has(activeRow.disclosureKey)) {
+        onToggleDirectory(activeRow.entry, activeRow.disclosureKey);
+      } else moveFocus(activeIndex + 1, 1);
+      return;
+    } else if (event.key === "ArrowLeft") {
+      const activeRow = rows[activeIndex];
+      event.preventDefault();
+      if (
+        activeRow.kind === "entry"
+        && activeRow.entry.structuralKind === "directory"
+        && expandedPaths.has(activeRow.disclosureKey)
+      ) {
+        onToggleDirectory(activeRow.entry, activeRow.disclosureKey);
+        return;
+      }
+      // A Load more or error row belongs to the directory it reports on, so
+      // ArrowLeft leaves it the same way it leaves any other child row.
+      const parentIndex = findParentExplorerRow(rows, activeIndex, activeRow.depth);
+      if (parentIndex >= 0) moveFocus(parentIndex, -1);
+      return;
+    }
+    if (requestedIndex === null) return;
+    event.preventDefault();
+    moveFocus(requestedIndex, direction);
+  };
+
+  return (
+    <div
+      className="workspace-explorer-tree"
+      ref={viewportRef}
+      role="tree"
+      aria-label={t("explorer.treeLabel")}
+      onKeyDown={handleTreeKeyDown}
+      onFocus={() => { focusWithinRef.current = true; }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          focusWithinRef.current = false;
+        }
+      }}
+      onScroll={(event) => {
+        // A hidden Dock frame reports no layout and resets its own scroll. Its
+        // clamp must not be mistaken for the reader scrolling to the top.
+        if (event.currentTarget.clientHeight === 0) return;
+        setScrollTop(event.currentTarget.scrollTop);
+      }}
+    >
+      <div
+        className="workspace-explorer-tree__spacer"
+        role="presentation"
+        style={{
+          height: geometry.totalHeight,
+          width: contentWidth > 0 ? `max(100%, ${contentWidth}px)` : "100%",
+        }}
+      >
+        {visibleIndexes.map((index) => {
+          const row = rows[index];
+          const positionedStyle = {
+            height: row.height,
+            transform: `translateY(${geometry.offsets[index]}px)`,
+            ...explorerDepthStyle(row.depth),
+          } satisfies CSSProperties;
+          if (row.kind !== "entry") {
+            return (
+              <ExplorerVirtualStateRow
+                key={row.key}
+                row={row}
+                rootId={rootId}
+                active={activeRowKey === row.key}
+                rowIndex={index}
+                style={positionedStyle}
+                onFocus={() => setActiveRowKey(row.key)}
+                onLoadEntries={onLoadEntries}
+              />
+            );
+          }
+
+          const { entry } = row;
+          const expanded = expandedPaths.has(row.disclosureKey);
+          if (entry.structuralKind === "directory") {
+            const table = entry.recognition.status === "candidate"
+              && entry.recognition.targetKind === "paimon";
+            return (
+              <div
+                className="workspace-explorer-tree__row"
+                key={row.key}
+                role="treeitem"
+                aria-level={row.depth + 1}
+                aria-posinset={row.posInSet}
+                aria-setsize={row.setSize}
+                aria-expanded={expanded}
+                style={positionedStyle}
+              >
+                {table ? (
+                  <ExplorerTableEntry
+                    rootId={rootId}
+                    entry={entry}
+                    expanded={expanded}
+                    opening={opening}
+                    stale={stale}
+                    isOpen={openSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
+                    isActive={activeSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
+                    onToggleDirectory={() => (
+                      onToggleDirectory(entry, row.disclosureKey)
+                    )}
+                    onActivate={onActivate}
+                    onEntryDragStart={onEntryDragStart}
+                    onEntryDragEnd={onEntryDragEnd}
+                    rowIndex={index}
+                    tabIndex={activeRowKey === row.key ? 0 : -1}
+                    onFocus={() => setActiveRowKey(row.key)}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="workspace-explorer-entry is-directory"
+                    aria-expanded={expanded}
+                    aria-disabled={stale || undefined}
+                    title={entry.relativeDisplayPath}
+                    data-explorer-row-index={index}
+                    tabIndex={activeRowKey === row.key ? 0 : -1}
+                    onFocus={() => setActiveRowKey(row.key)}
+                    onClick={() => {
+                      if (stale) return;
+                      onToggleDirectory(entry, row.disclosureKey);
+                    }}
+                  >
+                    <ExplorerIcon name={expanded ? "chevronDown" : "chevronRight"} />
+                    <ExplorerIcon name="folder" />
+                    <span
+                      className="workspace-explorer-entry__name"
+                      data-explorer-row-extent=""
+                    >{entry.name}</span>
+                    <EntryRecognitionStatus entry={entry} />
+                  </button>
+                )}
+              </div>
+            );
+          }
+
+          return (
+            <ExplorerFileEntry
+              key={row.key}
+              rootId={rootId}
+              entry={entry}
+              opening={opening}
+              stale={stale}
+              style={positionedStyle}
+              isOpen={openSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
+              isActive={activeSourcePaths.has(entryFullPath(rootDisplayPath, entry))}
+              onActivate={onActivate}
+              onEntryDragStart={onEntryDragStart}
+              onEntryDragEnd={onEntryDragEnd}
+              rowIndex={index}
+              depth={row.depth}
+              posInSet={row.posInSet}
+              setSize={row.setSize}
+              tabIndex={activeRowKey === row.key ? 0 : -1}
+              onFocus={() => setActiveRowKey(row.key)}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function flattenExplorerRows({
+  entries,
+  rootCollection,
+  expandedPaths,
+  depth,
+}: {
+  entries: WorkspaceEntryBinding[];
+  rootCollection: ExplorerCollection;
+  expandedPaths: ReadonlySet<string>;
+  depth: number;
+}): { rows: FlatExplorerRow[]; pendingDisclosures: string[] } {
+  const rows: FlatExplorerRow[] = [];
+  const pendingDisclosures: string[] = [];
+
+  const appendEntries = (
+    items: WorkspaceEntryBinding[],
+    itemDepth: number,
+    parentKey: string,
+  ) => {
+    items.forEach((entry, position) => {
+      // Qualified by the chain that reached it, because a display path is not
+      // on its own unique: a remote Root that is itself a table lists a
+      // candidate for the Root beside the very entries that candidate contains.
+      const disclosureKey = `${parentKey}\u0000${entry.relativeDisplayPath}`;
+      rows.push({
+        kind: "entry",
+        key: `entry:${disclosureKey}`,
+        entry,
+        disclosureKey,
+        depth: itemDepth,
+        height: EXPLORER_ENTRY_ROW_HEIGHT,
+        posInSet: position + 1,
+        setSize: items.length,
+      });
+      if (
+        entry.structuralKind !== "directory"
+        || !expandedPaths.has(disclosureKey)
+        || !entry.children
+      ) return;
+      if (entry.children.status === "idle") {
+        pendingDisclosures.push(entry.entryId);
+        return;
+      }
+      appendEntries(entry.children.items, itemDepth + 1, disclosureKey);
+      appendCollection(entry.children, itemDepth + 1, disclosureKey, entry.entryId);
+    });
+  };
+
+  const appendCollection = (
+    collection: ExplorerCollection,
+    itemDepth: number,
+    collectionKey: string,
+    parentEntryId?: string,
+  ) => {
+    // A listing that still has its previous entries is being re-read, not read
+    // for the first time. It keeps them on screen and reports the work beside
+    // them, so a refresh never blanks the tree a reader is using.
+    const busy = collection.status === "loading";
+    if (busy && collection.items.length === 0) {
+      rows.push({
+        kind: "loading",
+        key: `collection:${collectionKey}:loading`,
+        depth: itemDepth,
+        height: EXPLORER_STATE_ROW_HEIGHT,
+        parentEntryId,
+      });
+    } else if (busy && !collection.nextCursor) {
+      rows.push({
+        kind: "refreshing",
+        key: `collection:${collectionKey}:refreshing`,
+        depth: itemDepth,
+        height: EXPLORER_STATE_ROW_HEIGHT,
+        parentEntryId,
+      });
+    } else if (collection.status === "error") {
+      // The failed page is the one to retry, so the cursor travels with the
+      // error. Offering a separate Load more beside it would only invite the
+      // reader to choose between two names for the same request.
+      rows.push({
+        kind: "error",
+        key: `collection:${collectionKey}:error`,
+        depth: itemDepth,
+        height: EXPLORER_ERROR_ROW_HEIGHT,
+        parentEntryId,
+        error: collection.error,
+        cursor: collection.nextCursor,
+        loaded: collection.items.length,
+      });
+    } else if (collection.status === "loaded" && collection.items.length === 0) {
+      rows.push({
+        kind: "empty",
+        key: `collection:${collectionKey}:empty`,
+        depth: itemDepth,
+        height: EXPLORER_STATE_ROW_HEIGHT,
+        parentEntryId,
+      });
+    }
+    if (collection.nextCursor && collection.status !== "error") {
+      // The row survives its own request so the reader's focus survives with
+      // it; it reports the work instead of being replaced by a loading row.
+      rows.push({
+        kind: "loadMore",
+        key: `collection:${collectionKey}:loadMore`,
+        depth: itemDepth,
+        height: EXPLORER_STATE_ROW_HEIGHT,
+        parentEntryId,
+        cursor: collection.nextCursor,
+        busy,
+        loaded: collection.items.length,
+      });
+    }
+    if (collection.truncated) {
+      rows.push({
+        kind: "truncated",
+        key: `collection:${collectionKey}:truncated`,
+        depth: itemDepth,
+        height: EXPLORER_STATE_ROW_HEIGHT,
+        parentEntryId,
+        loaded: collection.items.length,
+      });
+    }
+  };
+
+  appendEntries(entries, depth, "");
+  appendCollection(rootCollection, depth, "");
+  return { rows, pendingDisclosures };
+}
+
+function explorerRowGeometry(rows: FlatExplorerRow[]) {
+  const offsets: number[] = [];
+  let totalHeight = 0;
+  for (const row of rows) {
+    offsets.push(totalHeight);
+    totalHeight += row.height;
+  }
+  return { offsets, totalHeight };
+}
+
+function lowerBoundExplorerOffset(offsets: number[], target: number) {
+  let low = 0;
+  let high = offsets.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (offsets[middle] < target) low = middle + 1;
+    else high = middle;
+  }
+  return Math.max(0, low - 1);
+}
+
+/**
+ * Every row a reader can act on or needs to be told about. The cap warning
+ * carries no control but reports a real limit on what the tree is showing, so
+ * arrow keys must be able to reach it.
+ */
+function isFocusableExplorerRow(row: FlatExplorerRow) {
+  return row.kind === "entry"
+    || row.kind === "loadMore"
+    || row.kind === "error"
+    || row.kind === "truncated";
+}
+
+/**
+ * The width the widest rendered row needs, measured rather than estimated: a
+ * Range over a label reports the text's own laid-out width even while an
+ * ellipsis hides the end of it, which no per-character guess can do across
+ * scripts and fonts. It has to be the text's width and not the element's — a
+ * label that stretches to fill its row would otherwise report the width this
+ * measurement just gave the row, and grow without bound.
+ * Only rendered rows can be measured, so the reachable width grows as a reader
+ * scrolls — the same bargain every virtualized tree makes.
+ */
+function useMeasuredExplorerContentWidth(
+  viewportRef: RefObject<HTMLDivElement | null>,
+  rootId: string,
+  renderedIndexes: number[],
+  rows: FlatExplorerRow[],
+  viewportHeight: number,
+) {
+  const widestRef = useRef(0);
+  const measuredRootRef = useRef(rootId);
+  const [contentWidth, setContentWidth] = useState(0);
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    // Another Root's names say nothing about this one's, so its reachable
+    // width starts over rather than inheriting a stale maximum.
+    const rootChanged = measuredRootRef.current !== rootId;
+    measuredRootRef.current = rootId;
+    const contentLeft = viewport.getBoundingClientRect().left - viewport.scrollLeft;
+    const range = document.createRange();
+    let widest = rootChanged ? 0 : widestRef.current;
+    for (const label of viewport.querySelectorAll<HTMLElement>(
+      "[data-explorer-row-extent]",
+    )) {
+      range.selectNodeContents(label);
+      const right = range.getBoundingClientRect().right;
+      if (right === 0) continue;
+      const extent = Math.ceil(
+        right - contentLeft + EXPLORER_ROW_TRAILING_RESERVE_PX,
+      );
+      if (extent > widest) widest = extent;
+    }
+    if (!rootChanged && widest === widestRef.current) return;
+    widestRef.current = widest;
+    setContentWidth(widest);
+    // A hidden Dock frame reports no geometry at all, so what it measured
+    // there is nothing. Regaining layout is what makes the rows measurable.
+  }, [renderedIndexes, rootId, rows, viewportHeight, viewportRef]);
+
+  return contentWidth;
+}
+
+function findFocusableExplorerRow(
+  rows: FlatExplorerRow[],
+  requestedIndex: number,
+  direction: -1 | 1,
+): number {
+  for (
+    let index = Math.max(0, Math.min(rows.length - 1, requestedIndex));
+    index >= 0 && index < rows.length;
+    index += direction
+  ) {
+    if (isFocusableExplorerRow(rows[index])) return index;
+  }
+  return -1;
+}
+
+function findParentExplorerRow(rows: FlatExplorerRow[], index: number, depth: number) {
+  for (let candidate = index - 1; candidate >= 0; candidate -= 1) {
+    const row = rows[candidate];
+    if (row.kind === "entry" && row.depth < depth) return candidate;
+  }
+  return -1;
+}
+
+function ExplorerVirtualStateRow({
+  row,
+  rootId,
+  active,
+  rowIndex,
+  style,
+  onFocus,
+  onLoadEntries,
+}: {
+  row: Exclude<FlatExplorerRow, { kind: "entry" }>;
+  rootId: string;
+  active: boolean;
+  rowIndex: number;
+  style: CSSProperties;
+  onFocus(): void;
+  onLoadEntries(rootId: string, parentEntryId?: string, cursor?: string): Promise<void>;
+}) {
+  const { t } = useI18n();
+  const common = {
+    className: "workspace-explorer-tree__row workspace-explorer-tree__state-row",
+    role: "treeitem",
+    "aria-level": row.depth + 1,
+    style,
+  } as const;
+  if (row.kind === "loading" || row.kind === "refreshing") {
+    return (
+      <div {...common} aria-disabled="true">
+        <p className="workspace-explorer__state" role="status">
+          {t(row.kind === "loading" ? "explorer.loading" : "explorer.refreshing")}
+        </p>
+      </div>
+    );
+  }
+  if (row.kind === "empty") {
+    return (
+      <div {...common} aria-disabled="true">
+        <p className="workspace-explorer__state">{t("explorer.noEntries")}</p>
+      </div>
+    );
+  }
+  if (row.kind === "truncated") {
+    return (
+      <div {...common}>
+        <p
+          className="workspace-explorer__state is-warning"
+          role="note"
+          data-explorer-row-index={rowIndex}
+          tabIndex={active ? 0 : -1}
+          onFocus={onFocus}
+        >
+          <span data-explorer-row-extent="">
+            {t("explorer.listingCapped", { count: row.loaded ?? 0 })}
+          </span>
+        </p>
+      </div>
+    );
+  }
+  if (row.kind === "loadMore") {
+    return (
+      <div {...common}>
+        {/* Busy, not disabled: disabling the control a reader is standing on
+            hands their focus to the document and loses their place. */}
+        <button
+          type="button"
+          className="workspace-explorer__load-more"
+          data-explorer-row-index={rowIndex}
+          tabIndex={active ? 0 : -1}
+          aria-disabled={row.busy || undefined}
+          aria-busy={row.busy || undefined}
+          onFocus={onFocus}
+          onClick={() => {
+            if (row.busy) return;
+            void onLoadEntries(rootId, row.parentEntryId, row.cursor);
+          }}
+        >
+          <span data-explorer-row-extent="">
+            {row.busy
+              ? t("explorer.loadingMore")
+              : t("explorer.loadMore", { count: row.loaded ?? 0 })}
+          </span>
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div {...common}>
+      <div className="workspace-explorer__state is-error" role="alert">
+        <span title={row.error ?? undefined} data-explorer-row-extent="">
+          {row.error ?? t("explorer.loadFailed")}
+        </span>
+        {/* Retrying the failed page keeps everything already listed, and a
+            transient remote failure leaves its Cursor usable. A Cursor dropped
+            by the failure does not, so the restart has to stay on offer. */}
+        <div className="workspace-explorer__state-actions">
+          {row.cursor && (
+            <button
+              type="button"
+              data-explorer-row-index={rowIndex}
+              tabIndex={active ? 0 : -1}
+              title={t("explorer.retryHelp")}
+              onFocus={onFocus}
+              onClick={() => void onLoadEntries(rootId, row.parentEntryId, row.cursor)}
+            >
+              {t("explorer.retry")}
+            </button>
+          )}
+          <button
+            type="button"
+            data-explorer-row-index={row.cursor ? undefined : rowIndex}
+            tabIndex={row.cursor ? -1 : (active ? 0 : -1)}
+            title={t("explorer.retryFromStartHelp")}
+            onFocus={onFocus}
+            onClick={() => void onLoadEntries(rootId, row.parentEntryId)}
+          >
+            {t("explorer.retryFromStart")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The absolute path an entry names, reconstructed for local display-side
+ * comparison only. This never crosses into a native call — path authorization
+ * still runs through the opaque entryId, exactly as ADR-0014 requires.
+ */
+function entryFullPath(rootDisplayPath: string, entry: WorkspaceEntryBinding): string {
+  return entry.relativeDisplayPath
+    ? `${rootDisplayPath}/${entry.relativeDisplayPath}`
+    : rootDisplayPath;
+}
+
+/**
+ * A Paimon table directory. Its own row activates the table, and a separate
+ * chevron discloses its contents — the two are different intentions, so they
+ * are different controls rather than one click that has to guess.
+ */
+function ExplorerTableEntry({
+  rootId,
+  entry,
+  expanded,
+  opening,
+  stale,
+  isOpen,
+  isActive,
+  onToggleDirectory,
+  onActivate,
+  onEntryDragStart,
+  onEntryDragEnd,
+  rowIndex,
+  tabIndex,
+  onFocus,
+}: {
+  rootId: string;
+  entry: WorkspaceEntryBinding;
+  expanded: boolean;
+  opening: boolean;
+  /** Its Entry reference belongs to a generation a refresh is replacing. */
+  stale: boolean;
+  /** This table is the source of some open Tab, focused or not. */
+  isOpen: boolean;
+  /** This table is the source of the Tab that is active in some Pane. */
+  isActive: boolean;
+  onToggleDirectory(): void;
+  onActivate(entryId: string, mode: EntryOpenMode, openToSide?: boolean): void;
+  onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
+  onEntryDragEnd(): void;
+  rowIndex?: number;
+  tabIndex?: number;
+  onFocus?(): void;
+}) {
+  const { t } = useI18n();
+  const shortcutHelpId = useId();
+  const handleShortcut = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "Enter") return;
+    if (event.shiftKey) {
+      event.preventDefault();
+      onActivate(entry.entryId, "fresh", true);
+    } else if (event.altKey) {
+      event.preventDefault();
+      onActivate(entry.entryId, "fresh");
+    }
+  };
+  return (
+    <div className={cx("workspace-explorer-table", isActive && "is-active-source")}>
+      <button
+        type="button"
+        className="workspace-explorer-table__disclosure"
+        aria-expanded={expanded}
+        aria-disabled={stale || undefined}
+        aria-label={t("explorer.discloseTable", { name: entry.name })}
+        onClick={() => { if (!stale) onToggleDirectory(); }}
+        tabIndex={-1}
+      >
+        <ExplorerIcon name={expanded ? "chevronDown" : "chevronRight"} />
+      </button>
+      <button
+        type="button"
+        className="workspace-explorer-entry is-table"
+        draggable={!opening && !stale}
+        disabled={opening}
+        aria-disabled={stale || undefined}
+        aria-keyshortcuts="Alt+Enter Shift+Enter"
+        aria-describedby={shortcutHelpId}
+        aria-current={isActive ? "true" : undefined}
+        title={`${entry.relativeDisplayPath}\n${t("explorer.openTableHelp")}`}
+        onClick={() => { if (!stale) onActivate(entry.entryId, "focusOrOpen"); }}
+        onKeyDown={stale ? undefined : handleShortcut}
+        onDragStart={(event) => {
+          const payload = { rootId, entryId: entry.entryId };
+          beginWorkspaceEntryDrag(event, payload);
+          onEntryDragStart(payload);
+        }}
+        onDragEnd={onEntryDragEnd}
+        data-explorer-row-index={rowIndex}
+        tabIndex={tabIndex}
+        onFocus={onFocus}
+      >
+        <WorkbenchIcon name="paimon" />
+        <span className="workspace-explorer-entry__label">
+          <span className="workspace-explorer-entry__name" data-explorer-row-extent="">{entry.name}</span>
+          <span className="workspace-explorer-table__badge">
+            {t("explorer.tableBadge")}
+          </span>
+          {isOpen && !isActive && (
+            <i
+              className="workspace-explorer-entry__open-dot"
+              aria-hidden="true"
+              title={t("explorer.openElsewhere")}
+            />
+          )}
+        </span>
+      </button>
+      <span className="visually-hidden" id={shortcutHelpId}>
+        {t("explorer.keyboardHelp")}
+      </span>
+    </div>
+  );
+}
+
+function ExplorerFileEntry({
+  rootId,
+  entry,
+  opening,
+  stale,
+  style,
+  isOpen,
+  isActive,
+  onActivate,
+  onEntryDragStart,
+  onEntryDragEnd,
+  rowIndex,
+  depth,
+  posInSet,
+  setSize,
+  tabIndex,
+  onFocus,
+}: {
+  rootId: string;
+  entry: WorkspaceEntryBinding;
+  opening: boolean;
+  /** Its Entry reference belongs to a generation a refresh is replacing. */
+  stale: boolean;
+  style: CSSProperties;
+  /** This file is the source of some open Tab, focused or not. */
+  isOpen: boolean;
+  /** This file is the source of the Tab that is active in some Pane. */
+  isActive: boolean;
+  onActivate(entryId: string, mode: EntryOpenMode, openToSide?: boolean): void;
+  onEntryDragStart(payload: WorkspaceEntryDragPayload): void;
+  onEntryDragEnd(): void;
+  rowIndex?: number;
+  depth?: number;
+  posInSet?: number;
+  setSize?: number;
+  tabIndex?: number;
+  onFocus?(): void;
+}) {
+  const { t } = useI18n();
+  const openable = entry.recognition.status === "candidate"
+    && entry.recognition.targetKind === "parquet"
+    && !stale;
+  const shortcutHelpId = useId();
+  const handleShortcut = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "Enter") return;
+    if (event.shiftKey) {
+      event.preventDefault();
+      onActivate(entry.entryId, "fresh", true);
+    } else if (event.altKey) {
+      event.preventDefault();
+      onActivate(entry.entryId, "fresh");
+    }
+  };
+
+  return (
+    <div
+      className="workspace-explorer-file workspace-explorer-tree__row"
+      role="treeitem"
+      aria-level={depth === undefined ? undefined : depth + 1}
+      aria-posinset={posInSet}
+      aria-setsize={setSize}
+      style={style}
+    >
+      <button
+        type="button"
+        className={cx("workspace-explorer-entry", "is-file", isActive && "is-active-source")}
+        draggable={!opening && openable}
+        disabled={opening}
+        aria-disabled={!openable || undefined}
+        aria-keyshortcuts="Alt+Enter Shift+Enter"
+        aria-describedby={shortcutHelpId}
+        aria-current={isActive ? "true" : undefined}
+        title={`${entry.relativeDisplayPath}\n${t("explorer.openOrFocusHelp")}`}
+        onClick={() => openable && onActivate(entry.entryId, "focusOrOpen")}
+        onKeyDown={openable ? handleShortcut : undefined}
+        onDragStart={(event) => {
+          const payload = { rootId, entryId: entry.entryId };
+          beginWorkspaceEntryDrag(event, payload);
+          onEntryDragStart(payload);
+        }}
+        onDragEnd={onEntryDragEnd}
+        data-explorer-row-index={rowIndex}
+        tabIndex={tabIndex}
+        onFocus={onFocus}
+      >
+        <span className="workspace-explorer-entry__spacer" aria-hidden="true" />
+        <WorkbenchIcon name="parquet" />
+        <span className="workspace-explorer-entry__label">
+          <span className="workspace-explorer-entry__name" data-explorer-row-extent="">{entry.name}</span>
+          {isOpen && !isActive && (
+            <i
+              className="workspace-explorer-entry__open-dot"
+              aria-hidden="true"
+              title={t("explorer.openElsewhere")}
+            />
+          )}
+        </span>
+        <EntryRecognitionStatus entry={entry} />
+      </button>
+      <span className="visually-hidden" id={shortcutHelpId}>
+        {t("explorer.keyboardHelp")}
+      </span>
+    </div>
+  );
+}
+
+function EntryRecognitionStatus({ entry }: { entry: WorkspaceEntryBinding }) {
+  const { t } = useI18n();
+  if (entry.recognition.status === "checking") {
+    return (
+      <span
+        className="workspace-explorer-entry__recognition is-checking"
+        title={t("explorer.recognitionChecking")}
+        aria-label={t("explorer.recognitionChecking")}
+      >
+        <span className="spinner" aria-hidden="true" />
+      </span>
+    );
+  }
+  if (entry.recognition.status === "unavailable") {
+    return (
+      <span
+        className="workspace-explorer-entry__recognition is-unavailable"
+        title={`${t("explorer.recognitionUnavailable")} (${entry.recognition.code})`}
+        aria-label={t("explorer.recognitionUnavailable")}
+      >!</span>
+    );
+  }
+  return null;
+}
+
+type ExplorerIconName =
+  | "chevronDown"
+  | "chevronRight"
+  | "close"
+  | "file"
+  | "folder"
+  | "folderOpen"
+  | "refresh";
+
+function ExplorerIcon({ name }: { name: ExplorerIconName }) {
+  const workbenchName: Record<ExplorerIconName, Parameters<typeof WorkbenchIcon>[0]["name"]> = {
+    chevronDown: "chevronDown",
+    chevronRight: "chevron",
+    close: "close",
+    file: "parquet",
+    folder: "folder",
+    folderOpen: "folderOpen",
+    refresh: "refresh",
+  };
+  return <WorkbenchIcon name={workbenchName[name]} />;
+}
+
+function toggleSetMember(current: ReadonlySet<string>, value: string) {
+  const next = new Set(current);
+  if (next.has(value)) next.delete(value);
+  else next.add(value);
+  return next;
+}
+
+function explorerDepthStyle(depth: number) {
+  return {
+    "--explorer-indent": `${Math.min(5, Math.max(0, depth)) * 14}px`,
+  } as CSSProperties;
+}

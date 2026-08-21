@@ -1,6 +1,20 @@
 import * as PopoverPrimitive from "@radix-ui/react-popover";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 
+/**
+ * The Action-plane popover, and the only module that names Radix.
+ *
+ * The seam exists so a Radix upgrade, a portal change, or a collision-padding
+ * decision lands in one file. That only holds while it is wide enough to be
+ * worth using: the Command Center and the structural quick-navigation both
+ * reached past an earlier, narrower version of this component and imported
+ * Radix directly, which is how two popovers ended up with their own offsets
+ * and their own focus handling.
+ *
+ * So the surface below covers what those callers actually need — controlled
+ * open state, modality, and focus handoff — expressed as this module's own
+ * contract rather than as Radix event objects.
+ */
 export function Popover({
   trigger,
   children,
@@ -8,17 +22,44 @@ export function Popover({
   ariaLabel,
   ariaLabelledBy,
   ariaDescribedBy,
+  open,
+  onOpenChange,
+  modal = false,
+  align = "end",
+  sideOffset = 7,
+  collisionPadding = 8,
+  initialFocusRef,
+  onClosed,
 }: {
   trigger: ReactElement;
   children: ReactNode;
   contentClassName: string;
   ariaDescribedBy?: string;
+  /** Omit both to let the popover manage its own open state. */
+  open?: boolean;
+  onOpenChange?(open: boolean): void;
+  /** Takes the page inert while open. For popovers that own the keyboard. */
+  modal?: boolean;
+  align?: "start" | "center" | "end";
+  sideOffset?: number;
+  collisionPadding?: number;
+  /**
+   * Focused on open instead of the content's first tabbable element — for a
+   * popover that opens onto a search field rather than onto a list.
+   */
+  initialFocusRef?: RefObject<HTMLElement | null>;
+  /** Runs as the popover closes, for callers that reset their own state. */
+  onClosed?(): void;
 } & (
   | { ariaLabel: string; ariaLabelledBy?: never }
   | { ariaLabel?: never; ariaLabelledBy: string }
 )) {
   return (
-    <PopoverPrimitive.Root>
+    <PopoverPrimitive.Root
+      open={open}
+      onOpenChange={onOpenChange}
+      modal={modal}
+    >
       <PopoverPrimitive.Trigger asChild>
         {trigger}
       </PopoverPrimitive.Trigger>
@@ -29,9 +70,16 @@ export function Popover({
           aria-labelledby={ariaLabelledBy}
           aria-describedby={ariaDescribedBy}
           role="dialog"
-          align="end"
-          sideOffset={7}
-          collisionPadding={8}
+          align={align}
+          sideOffset={sideOffset}
+          collisionPadding={collisionPadding}
+          onOpenAutoFocus={initialFocusRef && ((event) => {
+            // Radix would focus the first tabbable child. These popovers open
+            // onto a query field that is not always first in the DOM.
+            event.preventDefault();
+            initialFocusRef.current?.focus();
+          })}
+          onCloseAutoFocus={onClosed && (() => onClosed())}
         >
           {children}
         </PopoverPrimitive.Content>

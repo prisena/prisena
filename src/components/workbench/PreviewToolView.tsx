@@ -2,7 +2,7 @@ import { useI18n } from "../../i18n";
 import { parquetPreviewScopeForRoute } from "../../workbench/previewScope";
 import { ParquetInlinePreview } from "../parquet/ParquetPageViews";
 import { DataActionButton } from "../primitives/DataActionButton";
-import { useWorkbenchLayout } from "../WorkbenchProjectionContext";
+import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { ActivePreviewContextRail } from "./ActiveDataContextRail";
 import { projectActivePreviewContext } from "./activeTabTools";
 import {

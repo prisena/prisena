@@ -8,7 +8,7 @@ import {
   SqlEditorLoadingShell,
   sqlCompletionFields,
   tokenizeSql,
-} from "../src/components/SqlEditor";
+} from "../src/components/sql-editor/SqlEditor";
 import { preloadSqlEditor } from "../src/components/sql-editor/LazyCodeMirrorEditor";
 import {
   sqlCompletionAcceptanceKeymap,

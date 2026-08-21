@@ -1,7 +1,7 @@
 import { useI18n, type MessageKey } from "../../i18n";
-import { Panel } from "../Panel";
-import { Pager } from "../Pager";
-import { SectionTitle } from "../InspectorViews";
+import { Panel } from "../primitives/Panel";
+import { Pager } from "../table/Pager";
+import { SectionTitle } from "../primitives/SectionTitle";
 import { DrillLink } from "../primitives/DrillLink";
 import { OverviewMetricStrip } from "../primitives/OverviewMetrics";
 import { StructureLedger } from "../primitives/StructureLedger";
@@ -11,13 +11,14 @@ import type {
   EvidenceRow,
 } from "../primitives/structureEvidence";
 import { Tag } from "../primitives/Tag";
-import { StorageTypeTag } from "../StorageSemantics";
+import { StorageTypeTag } from "../primitives/StorageSemantics";
 import {
   VirtualTable,
   type VirtualColumn,
   type ViewportHeight,
-} from "../VirtualTable";
-import { TABLE_HEIGHT } from "../tableGeometry";
+} from "../table/VirtualTable";
+import { evidenceColumns } from "../table/columns";
+import { TABLE_HEIGHT } from "../table/tableGeometry";
 import type {
   ContainmentReport,
   PaimonInspectorActions,
@@ -28,6 +29,7 @@ import type {
   PaimonTableOverview,
   InspectorUiState,
 } from "../../types";
+import { cx } from "../../shared/classNames";
 
 /**
  * Which snapshot this Session is bound to, and whether the table can be read at
@@ -578,7 +580,7 @@ export function PaimonSchemaTable({
           <article
             role="listitem"
             key={field.id}
-            className={`paimon-field-card${field.primaryKey ? " is-primary-key" : ""}`}
+            className={cx("paimon-field-card", field.primaryKey && "is-primary-key")}
           >
             <header>
               <span>{t("paimon.fieldIdShort", { id: formats.number(field.id) })}</span>
@@ -668,8 +670,9 @@ export function PaimonManifestTable({
     changelog: "paimon.role.changelog",
     index: "paimon.role.index",
   };
+  const column = evidenceColumns(formats);
   const columns: VirtualColumn<PaimonManifest>[] = [
-    { key: "name", label: t("paimon.manifestFile"), width: "300px", minWidth: 180, maxWidth: 560, grow: 1, sortValue: (row) => row.fileName, accessibilityLabel: t("paimon.manifestFile"), render: (row) => (
+    { key: "name", label: t("paimon.manifestFile"), width: "300px", minWidth: 180, maxWidth: 560, grow: 1, sortValue: (row) => row.fileName, render: (row) => (
       <DrillLink
         aria-label={t("paimon.openManifest", { manifest: row.fileName })}
         onClick={() => void actions.selectManifest(row.reference)}
@@ -677,13 +680,13 @@ export function PaimonManifestTable({
         <code>{row.fileName}</code>
       </DrillLink>
     ) },
-    { key: "role", label: t("paimon.manifestRole"), width: "112px", minWidth: 88, maxWidth: 160, sortValue: (row) => row.role, accessibilityLabel: t("paimon.manifestRole"), render: (row) => <Tag tone={row.role === "index" ? "neutral" : "accent"}>{t(roleLabel[row.role])}</Tag> },
-    { key: "entries", label: t("paimon.manifestEntries"), width: "108px", minWidth: 88, maxWidth: 160, align: "end", sortValue: (row) => row.entryCount, accessibilityLabel: t("paimon.manifestEntries"), render: (row) => row.entries.status === "decoded" ? formats.number(row.entryCount) : <Tag tone="warning">{t("paimon.undecoded")}</Tag> },
-    { key: "added", label: t("paimon.manifestAdded"), width: "104px", minWidth: 84, maxWidth: 150, align: "end", sortValue: (row) => row.numAddedFiles ?? -1, accessibilityLabel: t("paimon.manifestAdded"), render: (row) => row.numAddedFiles === undefined ? "—" : formats.number(row.numAddedFiles) },
-    { key: "deleted", label: t("paimon.manifestDeleted"), width: "104px", minWidth: 84, maxWidth: 150, align: "end", sortValue: (row) => row.numDeletedFiles ?? -1, accessibilityLabel: t("paimon.manifestDeleted"), render: (row) => row.numDeletedFiles === undefined ? "—" : formats.number(row.numDeletedFiles) },
-    { key: "size", label: t("paimon.manifestSize"), width: "116px", minWidth: 92, maxWidth: 170, align: "end", sortValue: (row) => row.observedFileSize, accessibilityLabel: t("paimon.manifestSize"), render: (row) => formats.bytes(row.observedFileSize) },
-    { key: "buckets", label: t("paimon.manifestBuckets"), width: "128px", minWidth: 96, maxWidth: 200, sortValue: (row) => row.minBucket ?? -1, accessibilityLabel: t("paimon.manifestBuckets"), render: (row) => range(row.minBucket, row.maxBucket) },
-    { key: "levels", label: t("paimon.manifestLevels"), width: "120px", minWidth: 96, maxWidth: 200, sortValue: (row) => row.minLevel ?? -1, accessibilityLabel: t("paimon.manifestLevels"), render: (row) => range(row.minLevel, row.maxLevel) },
+    { key: "role", label: t("paimon.manifestRole"), width: "112px", minWidth: 88, maxWidth: 160, sortValue: (row) => row.role, render: (row) => <Tag tone={row.role === "index" ? "neutral" : "accent"}>{t(roleLabel[row.role])}</Tag> },
+    { key: "entries", label: t("paimon.manifestEntries"), width: "108px", minWidth: 88, maxWidth: 160, align: "end", sortValue: (row) => row.entryCount, render: (row) => row.entries.status === "decoded" ? formats.number(row.entryCount) : <Tag tone="warning">{t("paimon.undecoded")}</Tag> },
+    column.number({ key: "added", label: t("paimon.manifestAdded"), width: "104px", minWidth: 84, maxWidth: 150, value: (row) => row.numAddedFiles }),
+    column.number({ key: "deleted", label: t("paimon.manifestDeleted"), width: "104px", minWidth: 84, maxWidth: 150, value: (row) => row.numDeletedFiles }),
+    column.bytes({ key: "size", label: t("paimon.manifestSize"), width: "116px", minWidth: 92, maxWidth: 170, value: (row) => row.observedFileSize }),
+    { key: "buckets", label: t("paimon.manifestBuckets"), width: "128px", minWidth: 96, maxWidth: 200, sortValue: (row) => row.minBucket ?? -1, render: (row) => range(row.minBucket, row.maxBucket) },
+    { key: "levels", label: t("paimon.manifestLevels"), width: "120px", minWidth: 96, maxWidth: 200, sortValue: (row) => row.minLevel ?? -1, render: (row) => range(row.minLevel, row.maxLevel) },
   ];
 
   return (
@@ -753,9 +756,10 @@ export function PaimonManifestEntryTable({
   }
 
   const items = page?.items ?? [];
+  const column = evidenceColumns(formats);
   const columns: VirtualColumn<PaimonManifestEntry>[] = [
-    { key: "kind", label: t("paimon.entryKind"), width: "96px", minWidth: 76, maxWidth: 140, sortValue: (row) => row.kind, accessibilityLabel: t("paimon.entryKind"), render: (row) => <Tag tone={row.kind === "delete" ? "warning" : "positive"}>{row.kind === "delete" ? t("paimon.entryDelete") : t("paimon.entryAdd")}</Tag> },
-    { key: "file", label: t("paimon.entryFile"), width: "320px", minWidth: 200, maxWidth: 640, grow: 1, sortValue: (row) => row.fileName, accessibilityLabel: t("paimon.entryFile"), render: (row) => (
+    { key: "kind", label: t("paimon.entryKind"), width: "96px", minWidth: 76, maxWidth: 140, sortValue: (row) => row.kind, render: (row) => <Tag tone={row.kind === "delete" ? "warning" : "positive"}>{row.kind === "delete" ? t("paimon.entryDelete") : t("paimon.entryAdd")}</Tag> },
+    { key: "file", label: t("paimon.entryFile"), width: "320px", minWidth: 200, maxWidth: 640, grow: 1, sortValue: (row) => row.fileName, render: (row) => (
       <DrillLink
         aria-label={t("paimon.openDataFile", { file: row.fileName })}
         onClick={() => void actions.selectDataFile(manifest, row)}
@@ -763,13 +767,13 @@ export function PaimonManifestEntryTable({
         <code>{row.fileName}</code>
       </DrillLink>
     ) },
-    { key: "format", label: t("paimon.entryFormat"), width: "100px", minWidth: 80, maxWidth: 140, sortValue: (row) => row.fileFormat, accessibilityLabel: t("paimon.entryFormat"), render: (row) => <code>{row.fileFormat}</code> },
-    { key: "bucket", label: t("paimon.entryBucket"), width: "96px", minWidth: 76, maxWidth: 140, align: "end", sortValue: (row) => row.bucket, accessibilityLabel: t("paimon.entryBucket"), render: (row) => formats.number(row.bucket) },
-    { key: "level", label: t("paimon.entryLevel"), width: "88px", minWidth: 72, maxWidth: 130, align: "end", sortValue: (row) => row.level, accessibilityLabel: t("paimon.entryLevel"), render: (row) => formats.number(row.level) },
-    { key: "rows", label: t("paimon.entryRows"), width: "112px", minWidth: 88, maxWidth: 170, align: "end", sortValue: (row) => row.rowCount, accessibilityLabel: t("paimon.entryRows"), render: (row) => formats.number(row.rowCount) },
-    { key: "deletes", label: t("paimon.entryDeletes"), width: "112px", minWidth: 88, maxWidth: 170, align: "end", sortValue: (row) => row.deleteRowCount ?? -1, accessibilityLabel: t("paimon.entryDeletes"), render: (row) => row.deleteRowCount === undefined ? "—" : formats.number(row.deleteRowCount) },
-    { key: "sequence", label: t("paimon.entrySequence"), width: "148px", minWidth: 112, maxWidth: 220, sortValue: (row) => row.minSequenceNumber, accessibilityLabel: t("paimon.entrySequence"), render: (row) => `${formats.number(row.minSequenceNumber)} – ${formats.number(row.maxSequenceNumber)}` },
-    { key: "size", label: t("paimon.entrySize"), width: "112px", minWidth: 88, maxWidth: 170, align: "end", sortValue: (row) => row.fileSize, accessibilityLabel: t("paimon.entrySize"), render: (row) => formats.bytes(row.fileSize) },
+    { key: "format", label: t("paimon.entryFormat"), width: "100px", minWidth: 80, maxWidth: 140, sortValue: (row) => row.fileFormat, render: (row) => <code>{row.fileFormat}</code> },
+    column.number({ key: "bucket", label: t("paimon.entryBucket"), width: "96px", minWidth: 76, maxWidth: 140, value: (row) => row.bucket }),
+    column.number({ key: "level", label: t("paimon.entryLevel"), width: "88px", minWidth: 72, maxWidth: 130, value: (row) => row.level }),
+    column.number({ key: "rows", label: t("paimon.entryRows"), width: "112px", minWidth: 88, maxWidth: 170, value: (row) => row.rowCount }),
+    column.number({ key: "deletes", label: t("paimon.entryDeletes"), width: "112px", minWidth: 88, maxWidth: 170, value: (row) => row.deleteRowCount }),
+    { key: "sequence", label: t("paimon.entrySequence"), width: "148px", minWidth: 112, maxWidth: 220, sortValue: (row) => row.minSequenceNumber, render: (row) => `${formats.number(row.minSequenceNumber)} – ${formats.number(row.maxSequenceNumber)}` },
+    column.bytes({ key: "size", label: t("paimon.entrySize"), width: "112px", minWidth: 88, maxWidth: 170, value: (row) => row.fileSize }),
   ];
 
   return (

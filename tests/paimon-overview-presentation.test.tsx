@@ -4,7 +4,7 @@ import {
   PaimonOverviewPanel,
   PaimonSnapshotPanel,
 } from "../src/components/paimon/PaimonStructureViews";
-import { OverviewPanel } from "../src/components/InspectorViews";
+import { OverviewPanel } from "../src/components/parquet/ParquetStructureViews";
 import { I18nProvider } from "../src/i18n";
 import { mockOverview, mockPaimonOverview } from "../src/mockData";
 

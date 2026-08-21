@@ -2,7 +2,7 @@ import { useI18n } from "../../i18n";
 import { inspectionRouteKey } from "../../workbench/inspectionRoute";
 import {
   useWorkbenchLayout,
-} from "../WorkbenchProjectionContext";
+} from "./WorkbenchProjectionContext";
 import { inspectionNavigationLabels } from "./inspectionNavigationLabels";
 import {
   flattenInspectionNavigation,

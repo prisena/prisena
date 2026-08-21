@@ -17,6 +17,7 @@ import {
   type MetricProfileSort,
 } from "./metricProfileModel";
 import { dataFusionPresentationTone } from "./planModel";
+import { cx } from "../../shared/classNames";
 
 interface MetricProfileViewProps {
   projection: PlanProjection;
@@ -364,7 +365,12 @@ export function MetricProfileView({
             return (
               <div
                 id={`${profileId}-observation-${row.index}`}
-                className={`plan-profile-observation plan-node-tone--${dataFusionPresentationTone(observation.node.nativeKind)} ${selected ? "is-selected" : ""} ${active ? "is-active" : ""}`}
+                className={cx(
+                  "plan-profile-observation",
+                  `plan-node-tone--${dataFusionPresentationTone(observation.node.nativeKind)}`,
+                  selected && "is-selected",
+                  active && "is-active",
+                )}
                 role="option"
                 aria-selected={selected}
                 aria-posinset={row.index + 1}
@@ -403,7 +409,14 @@ export function MetricProfileView({
                     <small title={observation.node.nativeLabel}>{observation.node.nativeLabel}</small>
                   </span>
                 </span>
-                <span className={`plan-profile-observation__bar ${row.relativeFraction === null ? "is-unavailable" : ""} ${row.belowResolution ? "is-below-resolution" : ""}`} aria-hidden="true">
+                <span
+                  className={cx(
+                    "plan-profile-observation__bar",
+                    row.relativeFraction === null && "is-unavailable",
+                    row.belowResolution && "is-below-resolution",
+                  )}
+                  aria-hidden="true"
+                >
                   {row.relativeFraction === null
                     ? <small>—</small>
                     : <i style={{ width: `${row.relativeFraction * 100}%` }} />}

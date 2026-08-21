@@ -1,5 +1,6 @@
 import type { PlanMapConnector } from "./planMapModel";
 import { connectorX, connectorY } from "./planMapViewGeometry";
+import { cx } from "../../shared/classNames";
 
 export function PlanMapConnectors({
   connectors,
@@ -32,7 +33,10 @@ export function PlanMapConnectors({
         const targetY = connectorY(connector.targetIndex, rowHeight, nodeHeight);
         return (
           <path
-            className={`plan-map-connector ${selectedPathNodeIds.has(connector.targetId) ? "is-selected-path" : ""}`}
+            className={cx(
+              "plan-map-connector",
+              selectedPathNodeIds.has(connector.targetId) && "is-selected-path",
+            )}
             d={`M ${sourceX} ${sourceY} V ${targetY} H ${targetX}`}
             data-plan-edge={`${connector.sourceId}->${connector.targetId}`}
             key={connector.targetId}

@@ -5,13 +5,13 @@ import type {
   InspectionPreviewState,
   ParquetPreviewSemantics,
 } from "../../types";
-import { Pager } from "../Pager";
+import { Pager } from "../table/Pager";
 import {
   ParquetPhysicalValueProvenance,
   parquetRowRangeSourceLabel,
 } from "../parquet/ParquetDetailInspector";
-import { SqlHighlightedCode } from "../SqlEditor";
-import { StorageTypeTag } from "../StorageSemantics";
+import { SqlHighlightedCode } from "../sql-editor/SqlEditor";
+import { StorageTypeTag } from "../primitives/StorageSemantics";
 import { Tag } from "../primitives/Tag";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import type { ActivePreviewContext } from "./activeTabTools";

@@ -1,7 +1,8 @@
 import { useI18n } from "../../i18n";
 import type { PlanArtifact } from "../../types";
-import { VirtualLines, type ViewportHeight } from "../VirtualTable";
+import { VirtualLines, type ViewportHeight } from "../table/VirtualTable";
 import { PlanEvidenceBadge } from "./PlanEvidenceBadge";
+import { cx } from "../../shared/classNames";
 
 export function PlanRawView({
   artifact,
@@ -13,7 +14,7 @@ export function PlanRawView({
   const { formats, t } = useI18n();
   return (
     <section
-      className={`plan-raw-view${height === "fill" ? " is-fill" : ""}`}
+      className={cx("plan-raw-view", height === "fill" && "is-fill")}
       role="region"
       aria-label={t("plan.rawAria", { phase: artifact.phase.nativeName })}
     >

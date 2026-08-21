@@ -50,10 +50,15 @@ jobs:
       - name: Check out the exact source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
+      # Kept in step with rust-toolchain.toml. The floor is 1.94 because the
+      # mandatory transitive `paimon-vindex-core` uses aarch64 NEON f16
+      # intrinsics that were unstable through 1.91; this runner is x86_64, so
+      # that code sits behind a `cfg` and never compiles here. Do not lower
+      # this on the strength of a green run on this job alone.
       - name: Select the minimum supported Rust toolchain
         run: |
-          rustup toolchain install 1.91.0 --profile minimal
-          rustup override set 1.91.0
+          rustup toolchain install 1.94.0 --profile minimal
+          rustup override set 1.94.0
           rustc --version
           cargo --version
 

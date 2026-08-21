@@ -27,7 +27,7 @@ import {
   inspectionOutlineRowVisual,
   loadInspectionOutlineRow,
   resolveInspectionOutlineExpandedIds,
-} from "../src/components/InspectionSessionOutline";
+} from "../src/components/workbench/InspectionSessionOutline";
 import { I18nProvider } from "../src/i18n";
 import {
   projectInspectionNavigation,

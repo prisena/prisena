@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { stylesheet as styles } from "./stylesheet";
 
-const styles = await Bun.file(new URL("../src/styles.css", import.meta.url)).text();
 const darkTheme = styles.match(/:root\s*\{([^}]*)\}/)?.[1] ?? "";
 const lightTheme = styles.match(/\[data-theme="light"\]\s*\{([^}]*)\}/)?.[1] ?? "";
 const main = await Bun.file(new URL("../src/main.tsx", import.meta.url)).text();
@@ -14,7 +14,7 @@ const paneNavigation = await Bun.file(
   new URL("../src/components/workbench/PaneNavigation.tsx", import.meta.url),
 ).text();
 const inspectorWorkbench = await Bun.file(
-  new URL("../src/components/InspectorWorkbench.tsx", import.meta.url),
+  new URL("../src/components/workbench/InspectorWorkbench.tsx", import.meta.url),
 ).text();
 const layoutControls = await Bun.file(
   new URL("../src/components/workbench/WorkbenchLayoutControls.tsx", import.meta.url),
@@ -23,7 +23,7 @@ const commandCenter = await Bun.file(
   new URL("../src/components/workbench/CommandCenter.tsx", import.meta.url),
 ).text();
 const workspaceExplorer = await Bun.file(
-  new URL("../src/components/WorkspaceExplorer.tsx", import.meta.url),
+  new URL("../src/components/explorer/WorkspaceExplorer.tsx", import.meta.url),
 ).text();
 const sqlEditor = await Bun.file(
   new URL("../src/components/sql-editor/SessionCodeMirrorEditor.tsx", import.meta.url),
@@ -153,8 +153,13 @@ describe("VS Code-shaped Shell visual contract", () => {
   });
 
   test("fills the complete active Paimon Explorer row", () => {
+    // The highlight belongs to the row's container, not to the activation
+    // button inside it, so it reaches the disclosure chevron too.
     expect(workspaceExplorer).toContain(
-      'className={`workspace-explorer-table${isActive ? " is-active-source" : ""}`}',
+      'cx("workspace-explorer-table", isActive && "is-active-source")',
+    );
+    expect(workspaceExplorer).not.toContain(
+      'cx("workspace-explorer-entry", "is-table", isActive',
     );
     expect(styles).toMatch(
       /\.workspace-explorer-table\.is-active-source \{[^}]*background: var\(--accent-soft\)[^}]*box-shadow: inset 2px 0 var\(--accent\)/,

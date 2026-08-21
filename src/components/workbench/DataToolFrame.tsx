@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { clamp } from "../../shared/math";
+import { cx } from "../../shared/classNames";
 
 const DATA_TOOL_RAIL_WIDTH = {
   minimum: 220,
@@ -148,7 +149,7 @@ export function DataToolFrame({
   return (
     <div
       ref={frameRef}
-      className={`data-tool-view__frame data-tool-frame${railVisible ? "" : " is-rail-hidden"}`}
+      className={cx("data-tool-view__frame", "data-tool-frame", !railVisible && "is-rail-hidden")}
       data-rail-width={railWidth}
       data-rail-visible={railVisible}
       style={{

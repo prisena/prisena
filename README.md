@@ -30,7 +30,7 @@ records the decision and [`docs/APP_ICON_SPEC.md`](docs/APP_ICON_SPEC.md) owns
 the exact geometry and acceptance gate.
 
 The mark was designed in the browser first, and that reconstruction is kept at
-[`src/prototypes/icon-glass/`](src/prototypes/icon-glass/) — a pure-SVG glass
+[`prototypes/icon-glass/`](prototypes/icon-glass/) — a pure-SVG glass
 renderer with real refraction, run with `bun run prototype:icon-glass`. It is the
 design record and a way to view the mark off macOS. None of its glass ships:
 specular, shadow, blur and refraction belong to the system, and only the geometry
@@ -405,9 +405,10 @@ files and runs DataFusion.
 ## Requirements
 
 - macOS with Xcode Command Line Tools;
-- [Bun](https://bun.sh/) 1.4.0;
-- Rust and Cargo compatible with the crate's minimum Rust version, 1.91,
-  raised from 1.88 for the Paimon crates;
+- [Bun](https://bun.sh/) 1.4.0, pinned by `packageManager` and checked before a run;
+- Rust and Cargo compatible with the crate's minimum Rust version, 1.94 —
+  `rust-toolchain.toml` pins it, so a checkout selects the right toolchain
+  without you choosing one;
 - network access to the JavaScript and crates.io registries on the first build,
   or an already populated local dependency cache.
 
