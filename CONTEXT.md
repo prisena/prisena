@@ -181,7 +181,7 @@ The zero-based Page-local occurrence order among decoded positions whose levels 
 _Avoid_: Dictionary ID, dictionary index, unique value ordinal, byte offset
 
 **Run Tab**:
-The stable Pane-local work item for one successful Execution Run. It retains that Run's immutable frontend evidence snapshot and owns one mutable Run Route through Summary, Plans, Results, or Arrow; a later successful query creates another Run Tab and never rewrites this one.
+The stable Pane-local work item for one successful Execution Run. It retains that Run's immutable frontend evidence snapshot and owns one mutable Run Route through Summary, Plans, Query Scan Account when available, Results, or Arrow; a later successful query creates another Run Tab and never rewrites this one.
 _Avoid_: Latest Run pointer, Query editor Tab, route Tab
 
 **Inspection Session**:
@@ -200,6 +200,14 @@ _Avoid_: Open Session, background job, open queue item
 The versioned capacity policy frozen by one Open Attempt and used to decide whether its complete Open-time Structure Snapshot may be captured and admitted. Its adjustable limits are distinct from fixed parser-safety and bounded-projection protocol rules.
 _Avoid_: hard-coded format limit, Retained Account, RSS limit, parser safety rule
 
+**Run Evidence Budget Policy**:
+The versioned capacity policy frozen when one Execution Run is accepted and used only to bound its optional Query Scan Account and the process-wide retained Account pool. It grants no source authority and is neither DataFusion execution memory nor the Open Budget Policy.
+_Avoid_: query memory limit, Open Budget Policy, Run timeout, Session retention
+
+**Physical Detail Budget Policy**:
+The versioned capacity policy frozen for one explicit Physical Artifact Detail request, bounding its source work, decoder high-water, response, paging, concurrency, and replaceable candidate. It does not enlarge or lazily complete the Open-time Structure Snapshot.
+_Avoid_: Open Budget Policy, artifact byte range, Preview budget, parser safety rule
+
 **Session Publication Point**:
 The one boundary at which a complete, coherent, and admitted Open-time Structure Snapshot becomes an Inspection Session. Before it an Open Attempt owns no Session and cannot publish partial evidence; after it source drift may change Live Read Availability but never the retained structure snapshot.
 _Avoid_: partial registration, first visible metadata page, UI completion
@@ -209,7 +217,7 @@ The audited representation-accounted resource ownership carried by one published
 _Avoid_: RSS, heap profile, Open Budget Policy, query memory
 
 **Structure Availability**:
-The terminal open-time disposition of one structural subject or optional evidence item. `available` means its evidence was captured; `unavailable` means supported capture was attempted but failed; `notImplemented` marks a deliberate product cut; `rejected` marks a containment or authorization failure; `inactive` marks a Paimon occurrence netted out by table semantics; `conflict` marks contradictory identity or artifact claims; and `notRetained` records optional evidence deliberately omitted with a reason. A successful Inspection Session contains no unloaded or retry-pending structural subject; a failure that prevents a coherent or admitted snapshot rejects the Session instead.
+The terminal open-time disposition of one structural subject or optional evidence item. `available` means its evidence was captured; `unavailable` means supported capture was attempted but failed; `notImplemented` marks a deliberate product cut; `rejected` marks a containment or authorization failure; `inactive` and `conflict` mirror why a Paimon identity has no active child structure without replacing its Paimon Active-file Account outcome; and `notRetained` records optional evidence deliberately omitted with a reason. A successful Inspection Session contains no unloaded or retry-pending structural subject; a failure that prevents a coherent or admitted snapshot rejects the Session instead.
 _Avoid_: Loading state, Live Source Read availability, retry queue
 
 **Live Source Read**:
@@ -236,24 +244,116 @@ _Avoid_: File, source
 An Inspection Target whose resolved subject is a self-describing table directory, one whose own metadata defines its member files, partitioning, schema history, and committed revisions. The table is the subject; a file reached beneath it is not thereby the same Target as that file opened on its own.
 _Avoid_: Directory-backed dataset, Workspace Root, folder
 
+**Current Revision Account**:
+The complete, provenance-bearing explanation of one Paimon Inspection Session's bound Target Revision: its selected Snapshot and Schema, Manifest and index ledgers, active-file and layout state, and section coverage. “Current” means current for that immutable Revision, never latest after Open.
+_Avoid_: latest table state, mutable table status, Query scan account
+
+**Revision Change Account**:
+A coverage-bearing difference derived from two independently admitted Current Revision Accounts by stable field IDs and exact format-native comparison keys; process-local references and source ordinals never align Revisions. It is not history selection, a logical row changelog, compaction lineage, or a cross-Session Comparison relationship.
+_Avoid_: table history, row diff, compaction graph, Comparison
+
+**Paimon History Inventory**:
+The optional, complete-or-terminal Open-retained evidence of branch names and one selected branch's observed Snapshot, Schema, and tag roots through a fixed head coverage. It is selector evidence, not a collection of Current Revision Accounts or a source of post-Open reads.
+_Avoid_: table history cache, Revision list, lazy history, Current Revision Account
+
+**History Inventory Identity**:
+The opaque identity and generation of one Paimon History Inventory, scoped jointly to its owning Session, complete Target Revision, frozen policy version, selected branch, and observed head. An equal inventory captured by another Session has a different identity.
+_Avoid_: branch name, Snapshot ID, Session ID, History Selector Reference
+
+**History Selector Reference**:
+One opaque, process-local, Session- and History-Inventory-scoped address for a retained latest-branch, exact-Snapshot, or tag selection. It can start one new Open Attempt through the source Session's retained target authority but grants no read to the owning Session and is never selector text or a source path.
+_Avoid_: branch name, tag name, Snapshot path, source-read capability
+
+**Paimon Ordered Revision Relationship**:
+The proven same-table, same-branch order between two independently admitted Paimon Inspection Sessions, established through one retained History Inventory and independent selection validation. It authorizes a Revision Change Account but owns no synchronized presentation, shared lifetime, source access, or general Comparison semantics.
+_Avoid_: Comparison, Session pair, Snapshot ID ordering, linked Tabs
+
+**Query Scan Account**:
+The immutable, coverage-bearing explanation owned by one successful Execution Run for the exact Paimon scans in its final physical plan. It distinguishes pushed input, metadata planning, observed reads, and runtime pruning or index evidence, and is neither a Structure route nor a Plan Artifact.
+_Avoid_: Current Revision Account, query log, parsed plan text, scan cache
+
+**Query Scan Account Availability**:
+The successful Run's exhaustive Query Scan outcome: `noPaimonScan`, dependency-bound `notImplemented`, `available` with one sealed Account, or budget-driven `notRetained`. Only `available` can carry a Paimon Run Evidence Lease; producer unavailability belongs inside that Account, while a failed query publishes no Run or availability.
+_Avoid_: query status, Run failure, Plan completeness, Session availability
+
+**Paimon Run Evidence Lease**:
+The Window-owned native lifetime and process charge for one available Query Scan Account whose sole frontend owner is its still-open Run Tab. It is neither a native Run, Run history, Session Latest Run, nor generic evidence registry entry.
+_Avoid_: Execution Run, Run Tab, native Run registry, Session lifetime
+
+**Paimon Scan Instance**:
+One actual Paimon provider scan occurrence in a successful Run's final exact physical plan, bound to that scan's exact Target Binding Reference. Repeated scans of the same Target remain distinct instances.
+_Avoid_: table name, Plan label, Target Binding, candidate scan
+
+**Paimon Active-file Account**:
+The revision-bound result of resolving every admitted ordinary base/delta Manifest Entry Occurrence under the exact selected Paimon reader semantics, classifying each Paimon Data File Identity as active, inactive, or intrinsic conflict. Provider cross-checks never change that membership; child Structure Availability, provider readability, physical file existence, and logical table rows remain separate.
+_Avoid_: live file listing, drill-in availability, table rows, provider plan
+
+**Paimon Changelog Account**:
+The revision-bound ledger of changelog Manifest occurrences, shared Artifacts, Entry Occurrences, and physical counts declared by one selected Snapshot. It proves produced changelog artifacts, not a synthesized logical change stream or absence of logical change.
+_Avoid_: row changelog, logical diff, ordinary active-file set
+
+**Paimon Index Account**:
+The revision-bound ledger of every selected Index Manifest Entry Occurrence together with the ADD occurrences visible to the exact pinned provider. It describes persisted index presence and declared coverage, not index use, pruning, or result completeness.
+_Avoid_: active index count, index hit, Query scan evidence
+
+**Paimon Partition Identity**:
+One revision-scoped partition value identified by the selected Schema's ordered partition field IDs and types together with its exact retained BinaryRow. Typed values are a decoder-derived projection; a directory spelling or remote object prefix is not the identity.
+_Avoid_: partition path, object prefix, display label
+
+**Paimon Bucket Coordinate**:
+One revision-scoped physical grouping combining a Paimon Partition Identity, bucket mode, actual bucket ID, and the file-written total bucket count. It is not a logical partition, a bucket count, query parallelism, or a cross-Revision identity.
+_Avoid_: bucket ID alone, partition, task slot
+
 **Paimon Manifest Artifact**:
-One decoded manifest file belonging to a pinned Paimon snapshot, distinct from each manifest-list occurrence that references it. Repeated occurrences preserve their own role and provenance while referring to the same artifact evidence.
+One decoder-labelled manifest file belonging to a pinned Paimon Snapshot, distinct from each Manifest-list occurrence that references it. Repeated occurrences share one Artifact within a Revision; across Revisions, same Artifact requires the same table and branch, equal format-native file name, and comparable equal exact artifact witnesses rather than name alone or a content-digest claim.
 _Avoid_: Manifest occurrence, manifest entry, data file
 
 **Manifest Occurrence Reference**:
-One opaque, process-local, Session- and Revision-scoped reference to one manifest-list occurrence. Repeated occurrences keep distinct references even when they share one Paimon Manifest Artifact.
+One opaque, process-local, Session- and Revision-scoped reference to one source ordinal in one Snapshot-declared base, delta, or changelog Manifest List. Repeated occurrences keep distinct references even when they share one Paimon Manifest Artifact, and neither the reference nor ordinal aligns occurrences across Revisions.
 _Avoid_: Manifest file name, Manifest Artifact identity, File Reference
 
 **Paimon Manifest Entry Occurrence**:
-One position in one Paimon Manifest Artifact recording an ADD or DELETE claim about a Paimon Data File Identity. Occurrences remain evidence when they duplicate or net out and do not themselves become active files or File References.
+One source ordinal in one Paimon Manifest Artifact recording an ADD or DELETE claim about a Paimon Data File Identity. Occurrences remain independent evidence when they duplicate or net out and do not themselves become membership outcomes, active files, or File References.
 _Avoid_: Active data file, File Reference, physical file
 
 **Paimon Data File Identity**:
-The format-native identity used within one pinned Paimon snapshot to determine which ADD and DELETE occurrences refer to the same data file: partition, bucket, level, file name, extra files, embedded index, and external path. It is distinct from a filesystem path, a Manifest Entry occurrence, and a File Reference.
+The format-native identity used within one pinned Paimon Snapshot to determine which ADD and DELETE occurrences refer to the same data file: partition, bucket, level, file name, extra files, embedded index, and external path. Membership, statistics, location, occurrence, and source authority remain separate; after excluding occurrence provenance and ordinal, any difference among complete normalized decoder-native non-identity DataFileMeta for that identity is intrinsic conflict with no reconciliation or last-wins rule.
 _Avoid_: File name, canonical path, File Reference
 
+**Paimon Data File Identity Reference**:
+One opaque, process-local, Session- and Revision-scoped evidence address for one contained retained Paimon Data File Identity, shared by all its occurrences regardless of active, inactive, or conflict outcome. It grants no source read or drill-in authority, remains distinct from a File Reference, and never serves as a cross-Revision alignment key.
+_Avoid_: File Reference, file path, object key, Manifest Entry reference
+
+**Paimon Index Entry Occurrence**:
+One source ordinal in the selected Snapshot's Index Manifest recording an ADD or DELETE claim with partition, bucket, native index type, and complete index-file metadata. Cross-Revision alignment uses the exact normalized decoder-native entry multiset under a comparable Index Manifest Artifact key, never its ordinal or opaque reference; provider-visible ADD proves presence or declared coverage, not use.
+_Avoid_: Active index, index hit, file-format index, Manifest Entry occurrence
+
+**Deletion Vector Declaration**:
+One Paimon Index Entry Occurrence's declared association from an index-file range to a data-file name, with offset, length, optional cardinality, and an exact Paimon Data File Identity only when independently resolved; it is metadata, not decoded positions, logical keys, or observed filtering. Cross-Revision declarations compare only inside parent Index Entry multisets already aligned by complete normalized decoder-native value, including all index-file metadata and exact multiplicity, then by full Data File Identity and exact range-tuple multiplicity; a declared name alone is weak or ambiguous, and opaque references never align it.
+_Avoid_: deleted rows, delete changelog, manifest DELETE, decoded deletion vector
+
+**Paimon Artifact Reference**:
+One opaque, process-local, Session- and Revision-scoped capability reference for a contained physical Paimon subject that is not an active ordinary data-file identity, such as a changelog child, index file, sidecar, or declared deletion-vector payload. It grants only the typed artifact operation that minted it and is never a path, object key, offset, range, or generic byte-read handle.
+_Avoid_: File Reference, Retained Value Reference, artifact path, byte-range handle
+
+**Family Admission Gate**:
+The fixed clean, worst-legal, malformed, scale, accounting, timing, and local/contained-remote matrix that atomically activates one physical artifact family's selected capability cells under a predetermined policy. Failure leaves the family `notImplemented`; optimizing and rerunning the unchanged gate requires no new product decision.
+_Avoid_: feature flag, smoke test, benchmark target, partial support
+
+**Physical Artifact Detail**:
+One explicit, replaceable, bounded Live Source Read of typed physical evidence for a retained artifact or structural child. It neither lazily completes the Open-time Structure Snapshot nor becomes Preview, table Query, or arbitrary raw-byte access.
+_Avoid_: Structure navigation, Preview, Page Detail, byte viewer
+
+**Physical Changelog Rows**:
+The bounded rows physically stored by one admitted changelog child, preserving producer row kinds and system columns. They are not a synthesized logical history, ordinary Physical File Rows, or table Query results.
+_Avoid_: row diff, audit log, table rows, Physical File Rows
+
+**Dedicated Column Values**:
+The bounded values or array elements physically stored in one admitted Paimon dedicated-column artifact and addressed by its retained row-position relationship. They are not independent table rows, logical null synthesis, or a generic Blob payload.
+_Avoid_: table rows, Blob download, Physical File Rows, arbitrary bytes
+
 **File Reference**:
-One opaque, process-local, Session- and Revision-scoped reference for one unique active Paimon Data File Identity. Every active ADD occurrence for that identity shares the reference; DELETE, inactive, rejected, and deliberately non-drillable occurrences have none. It addresses the file subject and its captured Structure Availability within the table Inspection Session, including a terminal `unavailable` outcome when supported Parquet capture fails; it does not promise readable source bytes. It is neither a filesystem path nor a Manifest Entry occurrence.
+One opaque, process-local, Session- and Revision-scoped capability reference for one unique active Paimon Data File Identity whose nested file subject was admitted. When minted, every active ADD occurrence for that identity shares it; DELETE, inactive, rejected, conflicting, and deliberately non-drillable identities have none. It addresses the file subject and its captured Structure Availability within the table Inspection Session, including a terminal `unavailable` outcome when supported capture fails; it does not promise readable source bytes. It is neither a filesystem path, a Paimon Data File Identity Reference, nor a Manifest Entry occurrence.
 _Avoid_: File path, Manifest Entry reference, Retained Value Reference, standalone Target identity
 
 **Retained Value Reference**:
@@ -281,7 +381,7 @@ One File Tab's current presentation path through either its Session's format-nat
 _Avoid_: structure Tab, Global destination, Node Reference, visit history
 
 **Run Route**:
-One Run Tab's current presentation path through Summary, Plans, Results, or Arrow Batch evidence for that Tab's exact Execution Run snapshot.
+One Run Tab's current presentation path through Summary, Plans, optional Query Scan Account, Results, or Arrow Batch evidence for that Tab's exact Execution Run snapshot.
 _Avoid_: Latest Run pointer, File Route, Run history
 
 **Structural Breadcrumb**:

@@ -1,0 +1,2 @@
+# Paimon index payloads are binary even when a small fixture contains no NUL.
+test-data/paimon/**/index/* -text -diff
