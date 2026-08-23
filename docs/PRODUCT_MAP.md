@@ -928,7 +928,8 @@ Status above has not separately covered this slice:
 - one non-queued foreground Open Attempt with progress/cancellation/drain,
   atomic Session plus Retained Account publication, and versioned policy-based
   per-Session/process admission. Policy replacement applies to future Opens and
-  is the native seam for a later settings panel.
+  is the native seam the accepted-next settings design binds (ADR-0059,
+  [docs/APPLICATION_SETTINGS.md](APPLICATION_SETTINGS.md)).
 
 Paimon catalogs, writes, branch and tag
 selection, historical snapshots, snapshot-history browsing, ORC/Avro drill-in,
@@ -1067,7 +1068,7 @@ The following decisions should be made only when their milestone begins:
 | Complete-Page binary viewer | Session + optional walk-minted File Reference + structural Page identity + opaque bounded cursor | The accepted viewer intentionally transforms only the retained 64-byte prefix. Full bytes need explicit response/aggregate budgets, cursor lifetime, stored/decoded modes, security review, and native acceptance; the WebView must never submit a file offset or byte range |
 | Query control | Cooperative cancel plus timeout before arbitrary large-file use | Requires a DataFusion execution and state-lifetime design |
 | Large Plan reading | Add an artifact store and cursor protocol only after measured need | The latest-Run prototype currently returns bounded evidence in `run_query` |
-| Open Budget settings UI | Edit and validate the existing versioned policy for future Opens; show frozen policy/version and process admission without mutating published Sessions | Native policy replacement and admission are implemented, but settings presentation and persistence remain deliberately undecided |
+| Open Budget settings UI | Edit and validate the existing versioned policy for future Opens; show frozen policy/version and process admission without mutating published Sessions | Decided as accepted-next design: ADR-0059 and [docs/APPLICATION_SETTINGS.md](APPLICATION_SETTINGS.md) place four cross-format limits behind a guarded reveal of the settings page; the runtime is unchanged until implementation |
 | Semantic Plan comparison | Add explicit capabilities, anchors, alignments, metric rules, and coverage | Same-Run Phase Pair deliberately provides layout without equivalence claims |
 | Directory-backed dataset (loose files) | One logical dataset with explicit file membership | Discovery alone does not define partition membership or schema reconciliation. ADR-0021 does not settle this row; it decides self-describing table directories, whose formats define membership themselves |
 | Remote source | Native remote adapter or external collector protocol | Security and deployment topology must be selected together |
@@ -1075,8 +1076,10 @@ The following decisions should be made only when their milestone begins:
 | Distribution license | Explicit owner-selected license | This is a legal decision, not an implementation default |
 
 ADR-0019 has already decided the adjacent persistence question for this
-milestone: theme, layout, Tabs, and recent sources remain process-local until a
-versioned native restoration and authorization contract is accepted. ADR-0020
+milestone: layout, Tabs, and recent sources remain process-local until a
+versioned native restoration and authorization contract is accepted, while
+ADR-0059 now accepts theme persistence as design through the Application
+Settings Document with the runtime unchanged until implementation. ADR-0020
 likewise records English-only UI copy as the current explicit language scope.
 ADR-0021 records that an Apache Paimon table directory is one Inspection Target,
 which leaves the loose-file row above open and grants no other table format
