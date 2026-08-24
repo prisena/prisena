@@ -32,10 +32,14 @@ const MIN_MEMORY_LIMIT_MIB: u64 = 256;
 const MAX_TARGET_PARTITIONS: u32 = 64;
 const MIN_BATCH_SIZE: u32 = 512;
 const MAX_BATCH_SIZE: u32 = 65_536;
-const MIN_SESSION_RETAINED_MIB: u64 = 16;
-const MAX_SESSION_RETAINED_MIB: u64 = 1_024;
-const MIN_PROCESS_RETAINED_MIB: u64 = 64;
-const MAX_PROCESS_RETAINED_MIB: u64 = 4_096;
+// The Open budget policy's own cross-field invariants bound these two: one
+// Parquet subject's fixed 192 MiB retention is a floor for a Session, and the
+// fixed 512 MiB attempt high-water mark is its ceiling. A wider range would
+// admit values the policy then refuses, so the surface stops where it does.
+pub const MIN_SESSION_RETAINED_MIB: u64 = 192;
+pub const MAX_SESSION_RETAINED_MIB: u64 = 512;
+pub const MIN_PROCESS_RETAINED_MIB: u64 = 192;
+pub const MAX_PROCESS_RETAINED_MIB: u64 = 4_096;
 const MIN_PROCESS_SESSIONS: u32 = 1;
 const MAX_PROCESS_SESSIONS: u32 = 64;
 const MIN_OPEN_DEADLINE_SECONDS: u64 = 5;
@@ -578,8 +582,8 @@ mod tests {
     #[test]
     fn a_process_pool_smaller_than_one_session_is_incoherent() {
         let mut section = OpenBudgetSection::default();
-        section.set(OpenBudgetSetting::SessionRetainedMib(Some(1_024)));
-        section.set(OpenBudgetSetting::ProcessRetainedMib(Some(512)));
+        section.set(OpenBudgetSetting::SessionRetainedMib(Some(512)));
+        section.set(OpenBudgetSetting::ProcessRetainedMib(Some(256)));
         assert_eq!(
             section.validate(),
             Err(PreferenceValidationError::Incoherent {

@@ -22,6 +22,8 @@ use prisena_core::connection_registry::{
     NativeCredentialStoreOperation, PreferenceMutation, RegistryDerivedTarget, RevocationOutcome,
     SessionAccessIntent,
 };
+use prisena_core::model::OpenBudgetPolicy;
+use prisena_core::open_budget_config::open_budget_policy;
 use prisena_core::remote_access::{
     BucketDiscoveryContinuation, BucketDiscoveryError, BucketDiscoveryErrorCode,
     BucketDiscoveryPage, RemoteAccessErrorCode, RemoteReadBudgetPolicy, RemoteReadSummary,
@@ -144,15 +146,12 @@ impl ApplicationRegistryState {
         Ok(authority.application_settings_view())
     }
 
-    /// One registry state with no settings owner, matching a process whose
-    /// settings document could not be opened. Every registry-backed call
-    /// reports unavailable, which is the fallback production takes too.
-    #[cfg(test)]
-    pub(crate) fn unavailable() -> Self {
-        Self {
-            runtime: Arc::new(Mutex::new(ApplicationRegistryRuntime::Unavailable)),
-            bucket_cursors: Arc::new(Mutex::new(BucketCursorRegistry::new())),
-        }
+    /// The Open budget policy the committed settings describe, or `None` when
+    /// no settings owner is available.
+    pub(crate) async fn open_budget_policy(&self) -> Option<OpenBudgetPolicy> {
+        let runtime = self.runtime.lock().await;
+        let authority = ready_authority_ref(&runtime).ok()?;
+        Some(open_budget_policy(authority.open_budget_settings()))
     }
 
     /// The Query Engine settings in effect, read once per Run. An unavailable
@@ -734,7 +733,13 @@ pub(crate) fn install_application_registry<R: Runtime>(
         bucket_cursors: Arc::new(Mutex::new(BucketCursorRegistry::new())),
     };
     app.manage(state.clone());
+    // Adopt the committed Open budget policy before any Window opens a source,
+    // so a restart honors the stored limits rather than the defaults.
+    let window_directory = app.state::<NativeWindowDirectory>().inner().clone();
     tauri::async_runtime::spawn(async move {
+        if let Some(policy) = state.open_budget_policy().await {
+            window_directory.replace_open_budget_policy(&policy).await;
+        }
         let mut runtime = state.runtime.lock().await;
         if let ApplicationRegistryRuntime::Ready(authority) = &mut *runtime {
             let _ = authority.reconcile_credential_cleanup().await;
@@ -909,12 +914,18 @@ pub(crate) async fn read_application_settings(
 pub(crate) async fn apply_application_settings_mutation<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, ApplicationRegistryState>,
+    window_directory: State<'_, NativeWindowDirectory>,
     expected_document_revision: u64,
     mutation: PreferenceMutationRequest,
 ) -> Result<ApplicationSettingsView, String> {
     let view = state
         .apply_preference_mutation(expected_document_revision, mutation.into())
         .await?;
+    // Opening & Resources applies natively rather than in the WebView, so the
+    // committed policy is routed to every Window for its next Open Attempt.
+    if let Some(policy) = state.open_budget_policy().await {
+        window_directory.replace_open_budget_policy(&policy).await;
+    }
     emit_application_settings_changed(&owner_window, &view);
     Ok(view)
 }

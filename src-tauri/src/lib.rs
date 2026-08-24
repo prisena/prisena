@@ -1758,7 +1758,7 @@ mod tests {
             .manage(directory)
             // A Run without a readable settings document must still execute on
             // the registered defaults rather than fail.
-            .manage(ApplicationRegistryState::unavailable())
+            .manage(connection_runtime::unavailable_application_registry_for_test())
             .invoke_handler(tauri::generate_handler![
                 get_paimon_manifests,
                 get_paimon_manifest_entries,

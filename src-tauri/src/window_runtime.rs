@@ -3,6 +3,7 @@
 //! Tauri injects the invoking Window, so command payloads never select a
 //! Workbench or cross a Window boundary with a renderer-supplied identifier.
 
+use prisena_core::model::OpenBudgetPolicy;
 use prisena_core::workspace_root::{
     LocalWorkspaceRoot, LocalWorkspaceRootIdentity, MountedWorkspaceRootIdentity,
     PreparedLocalWorkspaceRoot, PreparedMountedWorkspaceRoot,
@@ -38,6 +39,9 @@ pub(crate) struct NativeWindowDirectory {
     workbenches: Arc<Mutex<BTreeMap<String, Arc<Workbench>>>>,
     root_owners: Arc<tokio::sync::Mutex<RootOwners>>,
     next_window_sequence: Arc<AtomicU64>,
+    /// The committed Open budget policy a newly created Window adopts, so a
+    /// Window opened after a settings change does not start on the defaults.
+    open_budget_policy: Arc<Mutex<OpenBudgetPolicy>>,
 }
 
 #[derive(Default)]
@@ -101,6 +105,7 @@ impl Default for NativeWindowDirectory {
             workbenches: Arc::new(Mutex::new(BTreeMap::new())),
             root_owners: Arc::new(tokio::sync::Mutex::new(RootOwners::default())),
             next_window_sequence: Arc::new(AtomicU64::new(0)),
+            open_budget_policy: Arc::new(Mutex::new(OpenBudgetPolicy::default())),
         }
     }
 }
@@ -114,11 +119,22 @@ impl NativeWindowDirectory {
     }
 
     pub(crate) fn workbench_for_label(&self, owner_window_label: &str) -> Arc<Workbench> {
+        let policy = self
+            .open_budget_policy
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         let mut workbenches = self.lock_workbenches();
         Arc::clone(
             workbenches
                 .entry(owner_window_label.to_owned())
-                .or_insert_with(|| Arc::new(self.process_runtime.new_window_workbench())),
+                .or_insert_with(|| {
+                    Arc::new(
+                        self.process_runtime
+                            .new_window_workbench_with_policy(policy)
+                            .unwrap_or_else(|_| self.process_runtime.new_window_workbench()),
+                    )
+                }),
         )
     }
 
@@ -346,5 +362,23 @@ impl NativeWindowDirectory {
         self.workbenches
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Routes one committed Open budget policy to every Window. Replacement
+    /// affects later Open Attempts only, so an attempt already running and a
+    /// published Session keep the policy version they froze.
+    pub(crate) async fn replace_open_budget_policy(&self, policy: &OpenBudgetPolicy) {
+        let workbenches: Vec<Arc<Workbench>> = {
+            *self
+                .open_budget_policy
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = policy.clone();
+            self.lock_workbenches().values().map(Arc::clone).collect()
+        };
+        for workbench in workbenches {
+            // A refused policy leaves that Window on its previous one rather
+            // than failing the commit the user already made.
+            let _ = workbench.replace_open_budget_policy(policy.clone()).await;
+        }
     }
 }

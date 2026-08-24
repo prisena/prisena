@@ -232,13 +232,18 @@ const MOCK_MUTATION_TARGETS: Record<
   setOpenDeadlineSeconds: { domain: "openBudget", field: "openDeadlineSeconds" },
 };
 
-/** Mirrors the native ranges so the mock rejects rather than clamps. */
+/**
+ * Mirrors the native ranges so the mock rejects rather than clamps. The
+ * retention bounds come from the Open budget policy's own cross-field
+ * invariants: one Parquet subject's fixed 192 MiB retention is a Session's
+ * floor, and the fixed 512 MiB attempt high-water mark is its ceiling.
+ */
 export const SETTING_RANGES = {
   memoryLimitMib: { min: 256, max: null },
   targetPartitions: { min: 0, max: 64 },
   batchSize: { min: 512, max: 65536 },
-  sessionRetainedMib: { min: 16, max: 1024 },
-  processRetainedMib: { min: 64, max: 4096 },
+  sessionRetainedMib: { min: 192, max: 512 },
+  processRetainedMib: { min: 192, max: 4096 },
   processSessions: { min: 1, max: 64 },
   openDeadlineSeconds: { min: 5, max: 120 },
 } as const satisfies Record<string, { min: number; max: number | null }>;

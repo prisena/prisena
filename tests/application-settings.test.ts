@@ -79,13 +79,30 @@ describe("Application settings (Browser Mock)", () => {
   test("rejects a process pool smaller than one Session's retention", async () => {
     const session = await applyApplicationSettingsMutation(0, {
       kind: "setSessionRetainedMib",
-      value: 1024,
+      value: 512,
     });
     const failure = applyApplicationSettingsMutation(session.documentRevision, {
       kind: "setProcessRetainedMib",
-      value: 128,
+      value: 256,
     });
     await expect(failure).rejects.toThrow(SettingsMutationError);
+  });
+
+  test("refuses a session retention the open budget policy cannot honor", async () => {
+    // The policy's fixed per-Parquet-subject retention is the floor and its
+    // fixed attempt high-water mark is the ceiling; the surface stops there.
+    await expect(
+      applyApplicationSettingsMutation(0, {
+        kind: "setSessionRetainedMib",
+        value: 64,
+      }),
+    ).rejects.toThrow(SettingsMutationError);
+    await expect(
+      applyApplicationSettingsMutation(0, {
+        kind: "setSessionRetainedMib",
+        value: 1024,
+      }),
+    ).rejects.toThrow(SettingsMutationError);
   });
 
   test("refuses a stale writer and reports it as recoverable", async () => {

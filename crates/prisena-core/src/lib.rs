@@ -21,6 +21,7 @@ const TABLE_NAME: &str = "data";
 pub mod application_preferences;
 pub mod application_settings;
 pub mod connection_registry;
+pub mod open_budget_config;
 pub mod query_engine_config;
 pub mod remote_access;
 mod remote_parquet_query;
@@ -116,6 +117,16 @@ impl ProcessWorkbenchRuntime {
     pub fn new_window_workbench(&self) -> Workbench {
         Workbench::with_process_runtime(self.clone(), OpenBudgetPolicy::default())
             .expect("the repository's default Open budget policy must be valid")
+    }
+
+    /// Creates one Window-owned Workbench that starts on an already-committed
+    /// Open budget policy, so a Window opened after a settings change does not
+    /// begin on the registered defaults.
+    pub fn new_window_workbench_with_policy(
+        &self,
+        policy: OpenBudgetPolicy,
+    ) -> CommandResult<Workbench> {
+        Workbench::with_process_runtime(self.clone(), policy)
     }
 }
 

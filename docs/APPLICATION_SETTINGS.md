@@ -60,13 +60,13 @@ enter the document. "Modified" is exactly "key present in the document".
 | Key | Type | Default | Validation | Timing | Disclosure |
 | --- | --- | --- | --- | --- | --- |
 | `appearance.mode` | enum `system` / `light` / `dark` | `system` | closed enum | immediate | — |
-| `queryEngine.memoryLimitMiB` | nullable integer | `null` (Unlimited — today's behavior) | ≥ 256 when set; no ceiling | nextRun | flipping the default to a bound is a future product decision |
+| `queryEngine.memoryLimitMib` | nullable integer | `null` (Unlimited — today's behavior) | ≥ 256 when set; no ceiling | nextRun | flipping the default to a bound is a future product decision |
 | `queryEngine.diskSpill` | boolean | `true` | — | nextRun | note: no effect while Memory Limit is Unlimited |
 | `queryEngine.targetPartitions` | integer | `0` (Automatic = all cores) | 0..=64 | nextRun | — |
 | `queryEngine.batchSize` | integer | `8192` | 512..=65536 | nextRun | note: smaller batches truncate the fixed 64-batch-summary evidence earlier |
 | `queryEngine.parquetPushdownFilters` | boolean | `false` | — | nextRun | **mandatory note: local Parquet Sessions only**; remote Parquet and Paimon providers ignore it |
-| `openBudget.sessionRetainedMiB` | integer | shipped policy default | 16..=1024 | nextOpen | guarded section |
-| `openBudget.processRetainedMiB` | integer | shipped policy default | 64..=4096 and ≥ `sessionRetainedMiB` | nextOpen | guarded section |
+| `openBudget.sessionRetainedMib` | integer | shipped policy default (256) | 192..=512 | nextOpen | guarded section |
+| `openBudget.processRetainedMib` | integer | shipped policy default (1024) | 192..=4096 and ≥ `sessionRetainedMib` | nextOpen | guarded section |
 | `openBudget.processSessions` | integer | shipped policy default | 1..=64 | nextOpen | guarded section |
 | `openBudget.openDeadlineSeconds` | integer | shipped policy default | 5..=120 | nextOpen | guarded section |
 
@@ -76,6 +76,14 @@ enter the document. "Modified" is exactly "key present in the document".
   granularity. Their defaults are the shipped policy defaults — v1 changes no
   number. The per-format Parquet/Paimon caps stay fixed policy in v1; the
   revisit trigger is a concrete need to tune a format cap.
+- **Correction found during implementation:** the retention ranges are dictated
+  by the policy's own cross-field invariants, not chosen freely. Because one
+  Parquet subject's fixed 192 MiB retention must fit inside a Session, and a
+  Session must fit inside the fixed 512 MiB attempt high-water mark,
+  `sessionRetainedMib` is admissible only in 192..=512. The originally
+  specified 16..=1024 would have let the surface accept values the policy then
+  refuses. Widening it would require exposing the per-format caps too, which
+  stays out of scope.
 - Validation is **typed rejection, never clamping**: an invalid mutation fails
   with a message naming the constraint. Incoherent combinations (a process
   retained limit below the session retained limit) reject; merely-ineffective
