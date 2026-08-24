@@ -46,6 +46,8 @@ export function inspectionNavigationLabels(
     dataFiles: t("paimon.dataFiles"),
     dataFile: t("paimon.dataFileTitle"),
     layout: t("paimon.layoutTitle"),
+    partitionIdentity: t("paimon.partitionIdentity"),
+    bucketCoordinate: (mode, bucket) => t("paimon.bucketCoordinate", { mode, bucket }),
     changelog: t("paimon.changelogTitle"),
     indexes: t("paimon.indexesTitle"),
     deletionVectors: t("paimon.deletionVectorsTitle"),

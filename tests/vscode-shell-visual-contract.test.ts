@@ -499,6 +499,27 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(
       /\.kpi__icon > \.workbench-icon \{[^}]*width: 16px; height: 16px;[^}]*line-height: 16px/,
     );
+    expect(styles).toMatch(
+      /@container workspace-pane \(min-width: 1101px\) \{[\s\S]*?\.paimon-overview-metric-strip \{[^}]*grid-template-columns: repeat\(5, minmax\(0, 1fr\)\)/,
+    );
+    expect(styles).toMatch(
+      /\.paimon-overview-metric-strip > \.kpi:nth-child\(5n\) \{ border-right: 0; \}/,
+    );
+    expect(styles).toMatch(
+      /\.paimon-overview-metric-strip > \.kpi:nth-child\(n \+ 6\) \{ border-top: 1px solid var\(--border-subtle\); \}/,
+    );
+  });
+
+  test("makes Current Revision cards one coherent entry target and contains capability text", () => {
+    expect(styles).toMatch(
+      /\.paimon-account-section__entry \{[^}]*width: 100%;[^}]*grid-template-columns: auto minmax\(0, 1fr\) 34px/,
+    );
+    expect(styles).toMatch(
+      /\.paimon-account-section__affordance \{[^}]*align-self: stretch[^}]*border-left: 1px solid var\(--border-subtle\)/,
+    );
+    expect(styles).toMatch(
+      /\.paimon-capability-ledger__cell \{[^}]*min-width: 0;[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/,
+    );
   });
 
   test("keeps complete SQL and honest Preview structure inside the shared data frame primitive", () => {

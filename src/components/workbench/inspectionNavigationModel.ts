@@ -3,6 +3,7 @@ import type {
   InspectionSessionBinding,
   PaimonAccountPage,
   PaimonAccountPageRequest,
+  PaimonPartitionReference,
   PaimonTableRoute,
   ParquetFileRoute,
   ParquetPage,
@@ -55,6 +56,8 @@ export interface InspectionNavigationLabels {
   dataFiles: string;
   dataFile: string;
   layout: string;
+  partitionIdentity: string;
+  bucketCoordinate(mode: string, bucket: number): string;
   changelog: string;
   indexes: string;
   deletionVectors: string;
@@ -457,6 +460,48 @@ function projectPaimonFile(
       route: { root: "file", file: paimonRoute({ page: "manifests" }) },
       children: manifestChildren,
     });
+    const bucketChildren = (
+      partitionReference: PaimonPartitionReference,
+      partitionLabel: string,
+      request: PaimonAccountPageRequest,
+    ): InspectionNavigationNode[] => {
+      const buckets = exactAccountPage(request);
+      if (buckets?.kind !== "bucketCoordinates") return [];
+      return buckets.items
+        .filter((bucket) => bucket.partitionReference === partitionReference)
+        .map((bucket) => leaf(
+          `account-bucket:${bucket.bucketCoordinateReference}`,
+          labels.bucketCoordinate(bucket.mode, bucket.bucketId),
+          {
+            root: "file",
+            file: paimonRoute({
+              page: "layout",
+              partitionReference: bucket.partitionReference,
+              partitionLabel,
+              bucketReference: bucket.bucketCoordinateReference,
+              accountRequest: accountRequest(buckets),
+            }),
+          },
+        ));
+    };
+    const partitionNode = (
+      partitionReference: PaimonPartitionReference,
+      label: string,
+      bucketsRequest: PaimonAccountPageRequest,
+    ): InspectionNavigationNode => ({
+      id: `account-partition:${partitionReference}`,
+      label,
+      route: {
+        root: "file",
+        file: paimonRoute({
+          page: "layout",
+          partitionReference,
+          partitionLabel: label,
+          accountRequest: bucketsRequest,
+        }),
+      },
+      children: bucketChildren(partitionReference, label, bucketsRequest),
+    });
     const partitions = rootAccountPage("partitions");
     const layoutChildren = partitions?.kind === "partitions"
       ? partitions.items.map((item) => {
@@ -466,39 +511,39 @@ function projectPaimonFile(
             offset: 0,
             limit: PAIMON_ACCOUNT_PAGE_LIMIT,
           };
-          const buckets = exactAccountPage(bucketsRequest);
-          const bucketChildren = buckets?.kind === "bucketCoordinates"
-            ? buckets.items.map((bucket) => leaf(
-                `account-bucket:${bucket.bucketCoordinateReference}`,
-                `${bucket.mode} · ${bucket.bucketId}`,
-                {
-                  root: "file",
-                  file: paimonRoute({
-                    page: "layout",
-                    partitionReference: bucket.partitionReference,
-                    bucketReference: bucket.bucketCoordinateReference,
-                    accountRequest: accountRequest(buckets),
-                  }),
-                },
-              ))
-            : [];
-          return {
-            id: `account-partition:${item.partitionReference}`,
-            label: item.typedValues.status === "available"
+          return partitionNode(
+            item.partitionReference,
+            item.typedValues.status === "available"
               ? formatPaimonPartitionValues(item.typedValues.values)
               : item.rawBinaryRowHex,
-            route: {
-              root: "file" as const,
-              file: paimonRoute({
-                page: "layout",
-                partitionReference: item.partitionReference,
-                accountRequest: bucketsRequest,
-              }),
-            },
-            children: bucketChildren,
-          };
+            bucketsRequest,
+          );
         })
       : [];
+    if (
+      page?.page === "layout"
+      && page.partitionReference
+      && !layoutChildren.some((node) => (
+        node.id === `account-partition:${page.partitionReference}`
+      ))
+    ) {
+      const bucketsRequest: PaimonAccountPageRequest = page.accountRequest?.kind
+          === "bucketCoordinates"
+        && page.accountRequest.parent?.kind === "partition"
+        && page.accountRequest.parent.partitionReference === page.partitionReference
+        ? page.accountRequest
+        : {
+            kind: "bucketCoordinates",
+            parent: { kind: "partition", partitionReference: page.partitionReference },
+            offset: 0,
+            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+          };
+      layoutChildren.push(partitionNode(
+        page.partitionReference,
+        page.partitionLabel ?? labels.partitionIdentity,
+        bucketsRequest,
+      ));
+    }
     children.push({
       id: "layout",
       label: labels.layout,

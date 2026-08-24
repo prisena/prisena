@@ -46,7 +46,10 @@ import {
   parquetRoute,
   parquetRoutePage,
 } from "../src/workbench/inspectionRoute";
-import { paimonAccountPageKey } from "../src/workbench/paimonCurrentRevisionState";
+import {
+  formatPaimonPartitionValues,
+  paimonAccountPageKey,
+} from "../src/workbench/paimonCurrentRevisionState";
 
 Object.defineProperty(globalThis, "window", {
   configurable: true,
@@ -2265,6 +2268,85 @@ describe("Paimon table breadcrumbs", () => {
     expect(breadcrumbs).toContain("data-abc-0.parquet");
     expect(breadcrumbs).toContain("is-tone-manifest");
     expect(breadcrumbs).toContain("is-tone-data-file");
+  });
+
+  test("shows the addressed Partition and Bucket above a deep Layout page", () => {
+    const partitions = browserPaimonAccountPage(paimonOverview, {
+      kind: "partitions",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (partitions.kind !== "partitions") throw new Error("partition page");
+    const partition = partitions.items[0]!;
+    const partitionLabel = partition.typedValues.status === "available"
+      ? formatPaimonPartitionValues(partition.typedValues.values)
+      : partition.rawBinaryRowHex;
+    const bucketRequest = {
+      kind: "bucketCoordinates" as const,
+      parent: {
+        kind: "partition" as const,
+        partitionReference: partition.partitionReference,
+      },
+      offset: 0,
+      limit: 100,
+    };
+    const buckets = browserPaimonAccountPage(paimonOverview, bucketRequest);
+    if (buckets.kind !== "bucketCoordinates") throw new Error("bucket page");
+    const bucket = buckets.items[0]!;
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        {
+          root: "file",
+          file: paimonRoute({
+            page: "layout",
+            partitionReference: partition.partitionReference,
+            partitionLabel,
+            bucketReference: bucket.bucketCoordinateReference,
+            accountRequest: bucketRequest,
+          }),
+        },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain("Current Revision");
+    expect(breadcrumbs).toContain("Partitions &amp; buckets");
+    expect(breadcrumbs).toContain(partitionLabel);
+    expect(breadcrumbs).toContain(`${bucket.mode} · bucket ${bucket.bucketId}`);
+    expect(breadcrumbs).not.toContain(partition.partitionReference);
+    expect(breadcrumbs).not.toContain(bucket.bucketCoordinateReference);
+  });
+
+  test("names a selected Changelog occurrence and renders its detail", () => {
+    const request = {
+      kind: "changelogEntries" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const page = browserPaimonAccountPage(paimonOverview, request);
+    if (page.kind !== "changelogEntries") throw new Error("changelog page");
+    const item = page.items[0]!;
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        {
+          root: "file",
+          file: paimonRoute({
+            page: "changelog",
+            manifestEntryReference: item.manifestEntryReference,
+            accountRequest: request,
+          }),
+        },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain("Changelog");
+    expect(breadcrumbs).toContain(item.fileName);
+    expect(markup).toContain("Changelog occurrence");
   });
 
   test("continues into the nested Row Group trail once drilled in", () => {

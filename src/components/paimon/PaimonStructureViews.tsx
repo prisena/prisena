@@ -82,6 +82,7 @@ export function PaimonOverviewPanel({
           : { tone: "warning", label: t("paimon.metadataIncomplete") }}
       />
       <OverviewMetricStrip
+        className="paimon-overview-metric-strip"
         metrics={[
           {
             id: "snapshot",

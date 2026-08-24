@@ -34,6 +34,19 @@ describe("Paimon Current Revision routes", () => {
     expect(keys[3]).toContain("paimon-partition-arena7-0");
   });
 
+  test("keeps a Partition label out of Route identity", () => {
+    const route = (partitionLabel: string): InspectionRoute => ({
+      root: "file",
+      file: paimonRoute({
+        page: "layout",
+        partitionReference: "paimon-partition-arena7-0",
+        partitionLabel,
+      }),
+    });
+    expect(inspectionRouteKey(route("region=east")))
+      .toBe(inspectionRouteKey(route("renamed presentation")));
+  });
+
   test("keeps the second-page request hint and sole File Reference while nesting Parquet", () => {
     const accountRequest = {
       kind: "dataFileIdentities" as const,

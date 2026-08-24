@@ -20,9 +20,11 @@ import {
 import { I18nProvider } from "../src/i18n";
 import { mockPaimonOverview } from "../src/mockData";
 import type {
+  InspectionRoute,
   PaimonInspectorActions,
   PaimonInspectorData,
 } from "../src/types";
+import { formatPaimonPartitionValues } from "../src/workbench/paimonCurrentRevisionState";
 
 const actions = {
   targetKind: "paimonTable",
@@ -165,6 +167,88 @@ describe("Paimon Current Revision Evidence Spine", () => {
     expect(occurrenceMarkup).toContain("Manifest entry occurrence");
     expect(occurrenceMarkup).toContain("not itself a current data file");
     expect(occurrenceMarkup).toContain("Reveal current data identity");
+    expect(occurrenceMarkup).toMatch(
+      /<div class="is-wide"><dt>Membership<\/dt>/,
+    );
+  });
+
+  test("carries the exact Partition display label into Bucket routes", () => {
+    const partitions = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "partitions",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (partitions.kind !== "partitions") throw new Error("partition page");
+    const partition = partitions.items[0]!;
+    const partitionLabel = partition.typedValues.status === "available"
+      ? formatPaimonPartitionValues(partition.typedValues.values)
+      : partition.rawBinaryRowHex;
+    const partitionRoutes: InspectionRoute[] = [];
+    rowsForPaimonAccountPage(partitions)[0]?.onActivate?.(
+      actions,
+      (route) => partitionRoutes.push(route),
+    );
+    const partitionRoute = partitionRoutes[0]!;
+    expect(partitionRoute).toMatchObject({
+      file: { page: { page: "layout", partitionLabel } },
+    });
+
+    const request = {
+      kind: "bucketCoordinates" as const,
+      parent: {
+        kind: "partition" as const,
+        partitionReference: partition.partitionReference,
+      },
+      offset: 0,
+      limit: 100,
+    };
+    const buckets = browserPaimonAccountPage(mockPaimonOverview, request);
+    const bucketRoutes: InspectionRoute[] = [];
+    rowsForPaimonAccountPage(buckets, partitionRoute)[0]?.onActivate?.(
+      actions,
+      (route) => bucketRoutes.push(route),
+    );
+    expect(bucketRoutes[0]).toMatchObject({
+      file: { page: { page: "layout", partitionLabel } },
+    });
+  });
+
+  test("projects the selected Changelog occurrence above its retained ledger", () => {
+    const request = {
+      kind: "changelogEntries" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const page = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (page.kind !== "changelogEntries") throw new Error("changelog page");
+    const item = page.items[0]!;
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonAccountPageView
+          data={data(page)}
+          actions={actions}
+          onNavigate={() => {}}
+          route={{
+            root: "file",
+            file: {
+              kind: "paimonTable",
+              page: {
+                page: "changelog",
+                manifestEntryReference: item.manifestEntryReference,
+                accountRequest: request,
+              },
+            },
+          }}
+        />
+      </I18nProvider>,
+    );
+    expect(markup).toContain("Changelog occurrence");
+    expect(markup).toContain(item.fileName);
+    expect(markup).toContain("Physical records");
+    expect(markup).toContain(item.manifestEntryReference);
+    expect(markup).toContain(item.manifestArtifactReference);
   });
 
   test("routes an active ORC identity through the format-aware data-file seam", () => {
@@ -232,6 +316,23 @@ describe("Paimon Current Revision Evidence Spine", () => {
     expect(markup).toContain("accountDerived");
     expect(markup).toContain("Physical records are not logical table rows");
     expect(markup).not.toContain("Query Scan Account");
+
+    // Navigable accounts use the complete card as one coherent entry target;
+    // a detached arrow-only square in the top-right is too small and visually
+    // unrelated to the evidence it opens.
+    expect(markup.match(/paimon-account-section__entry/g)).toHaveLength(6);
+    expect(markup).toContain("paimon-account-section__affordance");
+    expect(markup).toContain("codicon-chevron-right");
+    expect(markup).not.toContain(">→</button>");
+
+    // Every capability value owns its grid track. Long support reasons and
+    // dependency revisions are titled cells so CSS can truncate them without
+    // painting over their neighbours.
+    const capabilityCount = data().sessionProjection.currentRevision!.capabilities.length;
+    expect(markup.match(/class="paimon-capability-ledger__cell/g))
+      .toHaveLength(capabilityCount * 5);
+    expect(markup.match(/role="cell"/g)).toHaveLength(capabilityCount * 5);
+    expect(markup).toContain('class="paimon-capability-ledger__cell is-status"');
   });
 
   test("renders one bounded identity ledger with compact row-local raw actions", () => {

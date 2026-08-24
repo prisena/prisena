@@ -275,7 +275,13 @@ export function inspectionOutlineAncestorIds(
     }
     if (page.page === "data-file") return ["file", "data-files"];
     if (page.page === "layout" && (page.partitionReference || page.bucketReference)) {
-      return ["file", "layout"];
+      return [
+        "file",
+        "layout",
+        ...(page.partitionReference && page.bucketReference
+          ? [`account-partition:${page.partitionReference}`]
+          : []),
+      ];
     }
     if (page.page === "changelog" && page.manifestEntryReference) {
       return ["file", "changelog"];

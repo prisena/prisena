@@ -58,13 +58,26 @@
 .paimon-evidence-step div { min-width: 0; display: grid; gap: 3px; }
 .paimon-evidence-step small { color: var(--text-secondary); line-height: 1.35; }
 .paimon-account-sections { min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
-.paimon-account-section { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) 28px; align-items: start; gap: 8px; padding: 10px; background: var(--surface-panel); border: 1px solid var(--border-subtle); border-left: 3px solid var(--level-manifest); border-radius: var(--radius-inner); }
-.paimon-account-section > div { min-width: 0; display: grid; gap: 3px; }
+.paimon-account-section { min-width: 0; overflow: hidden; background: var(--surface-panel); border: 1px solid var(--border-subtle); border-left: 3px solid var(--level-manifest); border-radius: var(--radius-inner); }
+.paimon-account-section__entry { width: 100%; min-height: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) 34px; align-items: stretch; gap: 8px; padding: 0 0 0 10px; color: inherit; background: transparent; text-align: left; }
+.paimon-account-section__content { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding: 10px; }
+.paimon-account-section__entry > .tag { align-self: start; margin-top: 10px; }
+.paimon-account-section__copy { min-width: 0; align-self: start; display: grid; gap: 3px; padding: 10px 0; }
+.paimon-account-section__content .paimon-account-section__copy { padding: 0; }
 .paimon-account-section p, .paimon-account-section small { margin: 0; color: var(--text-secondary); }
 .paimon-account-section small { overflow-wrap: anywhere; }
-.paimon-account-section > button { width: 28px; height: 28px; }
+.paimon-account-section__affordance { align-self: stretch; display: grid; place-items: center; color: var(--level-manifest); background: color-mix(in srgb, var(--level-manifest) 5%, transparent); border-left: 1px solid var(--border-subtle); }
+.paimon-account-section__affordance .workbench-icon { width: 14px; height: 14px; font-size: 14px; opacity: .72; }
+.paimon-account-section__entry:hover { background: color-mix(in srgb, var(--surface-hover) 72%, var(--surface-panel)); }
+.paimon-account-section__entry:hover .paimon-account-section__affordance { background: color-mix(in srgb, var(--level-manifest) 12%, var(--surface-hover)); }
+.paimon-account-section__entry:hover .workbench-icon { opacity: 1; }
+.paimon-account-section__entry:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .paimon-capability-ledger { min-width: 0; max-height: 240px; display: grid; overflow: auto; }
-.paimon-capability-ledger > [role="row"] { min-width: 680px; display: grid; grid-template-columns: minmax(92px, .8fr) minmax(110px, 1fr) 100px minmax(140px, 1.2fr) minmax(170px, 1.2fr); gap: 8px; align-items: center; padding: 7px 9px; border-top: 1px solid var(--border-subtle); }
+.paimon-capability-ledger > [role="row"] { min-width: 900px; display: grid; grid-template-columns: 150px 150px 112px minmax(180px, 1fr) minmax(220px, 1.3fr); gap: 12px; align-items: center; padding: 7px 9px; border-top: 1px solid var(--border-subtle); }
+.paimon-capability-ledger__cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.paimon-capability-ledger__cell.is-status { display: flex; align-items: center; }
+.paimon-capability-ledger__cell.is-status .tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.paimon-capability-ledger code.paimon-capability-ledger__cell { color: var(--text-secondary); }
 .paimon-causal-limits { padding: 10px 12px; color: var(--text-secondary); background: color-mix(in srgb, var(--status-warning) 7%, var(--surface-panel)); border-left: 3px solid var(--status-warning); }
 .paimon-causal-limits ul { margin: 6px 0 0; padding-left: 18px; }
 .paimon-current-empty { min-height: 120px; display: grid; place-items: center; align-content: center; gap: 8px; text-align: center; }
@@ -118,6 +131,12 @@
 .paimon-account-limit { margin: 10px 0 0; color: var(--text-secondary); }
 .retained-json-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .retained-json-status p { margin: 0; }
+@container workspace-pane (min-width: 1101px) {
+  .paimon-overview-metric-strip { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .paimon-overview-metric-strip > .kpi { border-top: 0; border-right: 1px solid var(--border-subtle); }
+  .paimon-overview-metric-strip > .kpi:nth-child(5n) { border-right: 0; }
+  .paimon-overview-metric-strip > .kpi:nth-child(n + 6) { border-top: 1px solid var(--border-subtle); }
+}
 @container workspace-pane (max-width: 900px) {
   .paimon-current-heading { display: grid; }
   .paimon-current-heading__badges { justify-content: flex-start; }

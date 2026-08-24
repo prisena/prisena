@@ -2062,6 +2062,8 @@ export type PaimonTableRoute =
   | {
       page: "layout";
       partitionReference?: PaimonPartitionReference;
+      /** Display ancestry only; identity remains the opaque Partition Reference. */
+      partitionLabel?: string;
       bucketReference?: PaimonBucketCoordinateReference;
       accountRequest?: PaimonAccountPageRequest;
     }

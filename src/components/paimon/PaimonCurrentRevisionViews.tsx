@@ -5,6 +5,7 @@ import type {
   PaimonAccountPageRequest,
   PaimonCurrentRevisionSectionKey,
   PaimonCurrentRevisionRoot,
+  PaimonChangelogEntryItem,
   PaimonInspectorActions,
   PaimonInspectorData,
   PaimonDataFileIdentityItem,
@@ -112,13 +113,14 @@ export function PaimonCurrentRevisionView({
         {SECTION_ORDER.map((key) => {
           const section = root.sections[key];
           const destination = paimonCurrentRevisionSectionRoute(key);
-          return (
-            <article key={key} className={`paimon-account-section is-${section.status}`}>
+          const label = t(sectionLabel(key));
+          const content = (
+            <>
               <Tag tone={section.status === "available" ? "positive" : "warning"}>
                 {section.status}
               </Tag>
-              <div>
-                <strong>{t(sectionLabel(key))}</strong>
+              <div className="paimon-account-section__copy">
+                <strong>{label}</strong>
                 <p>{sectionSummary(section)}</p>
                 <small>
                   {section.provenance
@@ -127,16 +129,26 @@ export function PaimonCurrentRevisionView({
                   {" · "}{section.coverage.status} · {root.policyVersion}
                 </small>
               </div>
-              {destination && section.status === "available" && (
+            </>
+          );
+          return (
+            <article key={key} className={`paimon-account-section is-${section.status}`}>
+              {destination && section.status === "available" ? (
                 <button
                   type="button"
+                  className="paimon-account-section__entry"
                   aria-label={t("paimon.openAccountSection", {
-                    section: t(sectionLabel(key)),
+                    section: label,
                   })}
                   onClick={() => onNavigate(destination)}
                 >
-                  →
+                  {content}
+                  <span className="paimon-account-section__affordance" aria-hidden="true">
+                    <WorkbenchIcon name="chevron" />
+                  </span>
                 </button>
+              ) : (
+                <div className="paimon-account-section__content">{content}</div>
               )}
             </article>
           );
@@ -149,17 +161,42 @@ export function PaimonCurrentRevisionView({
         surface="metadata"
       >
         <div className="paimon-capability-ledger" role="table" aria-label={t("paimon.capabilitiesTitle")}>
-          {root.capabilities.map((capability) => (
-            <div role="row" key={`${capability.family}:${capability.surface}`}>
-              <code role="cell">{capability.family}</code>
-              <span role="cell">{capability.surface}</span>
-              <Tag tone={capability.support === "implemented" ? "positive" : "warning"}>
-                {capability.support}
-              </Tag>
-              <span role="cell">{capability.reason ?? capability.basis}</span>
-              <code role="cell">{capability.dependencyRevision}</code>
-            </div>
-          ))}
+          {root.capabilities.map((capability) => {
+            const reason = capability.reason ?? capability.basis;
+            return (
+              <div role="row" key={`${capability.family}:${capability.surface}`}>
+                <code
+                  role="cell"
+                  className="paimon-capability-ledger__cell"
+                  title={capability.family}
+                >{capability.family}</code>
+                <span
+                  role="cell"
+                  className="paimon-capability-ledger__cell"
+                  title={capability.surface}
+                >{capability.surface}</span>
+                <span
+                  role="cell"
+                  className="paimon-capability-ledger__cell is-status"
+                  title={capability.support}
+                >
+                  <Tag tone={capability.support === "implemented" ? "positive" : "warning"}>
+                    {capability.support}
+                  </Tag>
+                </span>
+                <span
+                  role="cell"
+                  className="paimon-capability-ledger__cell"
+                  title={reason}
+                >{reason}</span>
+                <code
+                  role="cell"
+                  className="paimon-capability-ledger__cell"
+                  title={capability.dependencyRevision}
+                >{capability.dependencyRevision}</code>
+              </div>
+            );
+          })}
         </div>
       </Panel>
 
@@ -219,7 +256,7 @@ export function PaimonAccountPageView({
     );
   }
 
-  const rows = rowsForPaimonAccountPage(page);
+  const rows = rowsForPaimonAccountPage(page, route);
   const activeRawReference = projection.currentRevisionRawValue?.reference ?? null;
   const activeRawRow = rows.find((row) => row.rawReference === activeRawReference) ?? null;
   const selectedManifestEntryReference = route?.root === "file"
@@ -232,6 +269,16 @@ export function PaimonAccountPageView({
         item.manifestEntryReference === selectedManifestEntryReference
       )) ?? null
     : null;
+  const selectedChangelogReference = route?.root === "file"
+    && route.file.kind === "paimonTable"
+    && route.file.page.page === "changelog"
+    ? route.file.page.manifestEntryReference ?? null
+    : null;
+  const selectedChangelogEntry = page.kind === "changelogEntries"
+    ? page.items.find((item) => (
+        item.manifestEntryReference === selectedChangelogReference
+      )) ?? null
+    : null;
   const purpose = pagePurpose(page.kind, t);
   return (
     <div className="native-detail-page paimon-account-page">
@@ -240,6 +287,9 @@ export function PaimonAccountPageView({
           entry={selectedManifestEntry}
           actions={actions}
         />
+      )}
+      {selectedChangelogEntry && (
+        <PaimonChangelogOccurrencePanel entry={selectedChangelogEntry} />
       )}
       <Panel
         className="paimon-account-page__ledger"
@@ -435,7 +485,7 @@ function PaimonManifestEntryOccurrencePanel({
         <div><dt>{t("paimon.manifestRole")}</dt><dd>{entry.role}</dd></div>
         <div><dt>{t("paimon.entryKind")}</dt><dd>{entry.changeKind}</dd></div>
         <div><dt>{t("paimon.sourceOrdinal")}</dt><dd>{entry.sourceOrdinal}</dd></div>
-        <div><dt>{t("paimon.membership")}</dt><dd>{entry.membership
+        <div className="is-wide"><dt>{t("paimon.membership")}</dt><dd>{entry.membership
           ?? t("paimon.noOrdinaryIdentity")}</dd></div>
         <div className="is-wide">
           <dt>{t("paimon.manifestEntryReference")}</dt>
@@ -449,6 +499,54 @@ function PaimonManifestEntryOccurrencePanel({
         </div>
       </dl>
       <p className="paimon-account-limit">{t("paimon.manifestClaimLimit")}</p>
+    </Panel>
+  );
+}
+
+function PaimonChangelogOccurrencePanel({
+  entry,
+}: {
+  entry: PaimonChangelogEntryItem;
+}) {
+  const { t } = useI18n();
+  return (
+    <Panel
+      title={t("paimon.changelogOccurrenceTitle")}
+      subtitle={t("paimon.changelogOccurrenceSubtitle")}
+      surface="metadata"
+    >
+      <div className="paimon-entry-occurrence__status">
+        <Tag tone="accent">{t("paimon.changelogClaim")}</Tag>
+        <Tag tone={entry.changeKind === "unknown" ? "warning" : "neutral"}>
+          {entry.changeKind}
+        </Tag>
+        <Tag>{entry.provenance.class}</Tag>
+      </div>
+      <dl className="paimon-data-identity">
+        <div className="is-wide">
+          <dt>{t("paimon.changelogFile")}</dt>
+          <dd><code>{entry.fileName}</code></dd>
+        </div>
+        <div><dt>{t("paimon.entryFormat")}</dt><dd>{entry.fileFormat}</dd></div>
+        <div><dt>{t("paimon.entryKind")}</dt><dd>{entry.changeKind}</dd></div>
+        <div><dt>{t("paimon.physicalRecords")}</dt><dd>{entry.physicalRecords}</dd></div>
+        <div><dt>{t("paimon.sourceOrdinal")}</dt><dd>{entry.sourceOrdinal}</dd></div>
+        <div className="is-wide">
+          <dt>{t("paimon.manifestEntryReference")}</dt>
+          <dd><code>{entry.manifestEntryReference}</code></dd>
+        </div>
+        <div className="is-wide">
+          <dt>{t("paimon.manifestArtifactReference")}</dt>
+          <dd><code>{entry.manifestArtifactReference}</code></dd>
+        </div>
+        <div className="is-wide">
+          <dt>{t("paimon.artifactReference")}</dt>
+          <dd>{entry.artifactReference
+            ? <code>{entry.artifactReference}</code>
+            : t("inspector.notReported")}</dd>
+        </div>
+      </dl>
+      <p className="paimon-account-limit">{t("paimon.changelogOccurrenceLimit")}</p>
     </Panel>
   );
 }
@@ -691,7 +789,10 @@ export interface AccountRowAction {
   ): void;
 }
 
-export function rowsForPaimonAccountPage(page: PaimonAccountPage): AccountRow[] {
+export function rowsForPaimonAccountPage(
+  page: PaimonAccountPage,
+  currentRoute?: InspectionRoute,
+): AccountRow[] {
   const accountRequest = {
     kind: page.kind,
     parent: page.parent,
@@ -820,11 +921,15 @@ export function rowsForPaimonAccountPage(page: PaimonAccountPage): AccountRow[] 
         provenance: item.provenance.class,
         rawReference: item.retainedValueReference,
         onActivate: (actions, navigate) => {
+          const partitionLabel = item.typedValues.status === "available"
+            ? formatPaimonPartitionValues(item.typedValues.values)
+            : item.rawBinaryRowHex;
           navigate({
             root: "file",
             file: paimonRoute({
               page: "layout",
               partitionReference: item.partitionReference,
+              partitionLabel,
               accountRequest: {
                 kind: "bucketCoordinates",
                 parent: { kind: "partition", partitionReference: item.partitionReference },
@@ -846,6 +951,12 @@ export function rowsForPaimonAccountPage(page: PaimonAccountPage): AccountRow[] 
           file: paimonRoute({
             page: "layout",
             partitionReference: item.partitionReference,
+            partitionLabel: currentRoute?.root === "file"
+              && currentRoute.file.kind === "paimonTable"
+              && currentRoute.file.page.page === "layout"
+              && currentRoute.file.page.partitionReference === item.partitionReference
+              ? currentRoute.file.page.partitionLabel
+              : undefined,
             bucketReference: item.bucketCoordinateReference,
             accountRequest,
           }),

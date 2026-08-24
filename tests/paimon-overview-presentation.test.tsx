@@ -14,6 +14,7 @@ describe("Paimon overview presentation", () => {
     const markup = renderOverview();
 
     expect(markup).toContain("overview-metric-strip");
+    expect(markup).toContain("paimon-overview-metric-strip");
     expect(markup.match(/overview-metric is-/g)).toHaveLength(10);
     expect(markup.match(/class="kpi__icon"/g)).toHaveLength(10);
     expect(markup).toContain("codicon-history");

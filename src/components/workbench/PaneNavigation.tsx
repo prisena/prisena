@@ -21,6 +21,7 @@ import {
 } from "../../workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
+import { formatPaimonPartitionValues } from "../../workbench/paimonCurrentRevisionState";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
 import { parquetPageKindLabel } from "../parquet/ParquetDetailInspector";
 import {
@@ -836,13 +837,105 @@ function paimonBreadcrumbItems(
   }
 
   if (page.page === "layout") {
-    items.push({ key: "layout", label: t("paimon.layoutTitle"), tone: "data-file" });
+    const layoutRoute: InspectionRoute = {
+      root: "file",
+      file: paimonRoute({ page: "layout" }),
+    };
+    items.push({
+      key: "layout",
+      label: t("paimon.layoutTitle"),
+      tone: "data-file",
+      route: page.partitionReference || page.bucketReference ? layoutRoute : undefined,
+    });
+    if (!page.partitionReference) return items;
+
+    const accountPages = [
+      data.sessionProjection?.currentRevisionPage,
+      ...Object.values(data.sessionProjection?.outlineAccountPages ?? {}),
+    ];
+    const partitionPage = accountPages.find((candidate) => (
+      candidate?.kind === "partitions"
+      && candidate.items.some((item) => (
+        item.partitionReference === page.partitionReference
+      ))
+    ));
+    const partition = partitionPage?.kind === "partitions"
+      ? partitionPage.items.find((item) => (
+          item.partitionReference === page.partitionReference
+        ))
+      : undefined;
+    const partitionLabel = page.partitionLabel ?? (partition
+      ? partition.typedValues.status === "available"
+        ? formatPaimonPartitionValues(partition.typedValues.values)
+        : partition.rawBinaryRowHex
+      : t("paimon.partitionIdentity"));
+    const partitionRoute: InspectionRoute = {
+      root: "file",
+      file: paimonRoute({
+        page: "layout",
+        partitionReference: page.partitionReference,
+        partitionLabel,
+        accountRequest: page.accountRequest,
+      }),
+    };
+    items.push({
+      key: `partition:${page.partitionReference}`,
+      label: partitionLabel,
+      tone: "data-file",
+      route: page.bucketReference ? partitionRoute : undefined,
+    });
+    if (!page.bucketReference) return items;
+
+    const bucketPage = accountPages.find((candidate) => (
+      candidate?.kind === "bucketCoordinates"
+      && candidate.items.some((item) => (
+        item.bucketCoordinateReference === page.bucketReference
+      ))
+    ));
+    const bucket = bucketPage?.kind === "bucketCoordinates"
+      ? bucketPage.items.find((item) => (
+          item.bucketCoordinateReference === page.bucketReference
+        ))
+      : undefined;
+    items.push({
+      key: `bucket:${page.bucketReference}`,
+      label: bucket
+        ? t("paimon.bucketCoordinate", { mode: bucket.mode, bucket: bucket.bucketId })
+        : t("paimon.page.bucketCoordinates"),
+      tone: "data-file",
+    });
     return items;
   }
   if (page.page === "changelog") {
+    const changelogRoute: InspectionRoute = {
+      root: "file",
+      file: paimonRoute({ page: "changelog" }),
+    };
     items.push({
       key: "changelog",
       label: t("paimon.changelogTitle"),
+      tone: "manifest",
+      route: page.manifestEntryReference ? changelogRoute : undefined,
+    });
+    if (!page.manifestEntryReference) return items;
+    const accountPages = [
+      data.sessionProjection?.currentRevisionPage,
+      ...Object.values(data.sessionProjection?.outlineAccountPages ?? {}),
+    ];
+    const selectedPage = accountPages.find((candidate) => (
+      candidate?.kind === "changelogEntries"
+      && candidate.items.some((item) => (
+        item.manifestEntryReference === page.manifestEntryReference
+      ))
+    ));
+    const entry = selectedPage?.kind === "changelogEntries"
+      ? selectedPage.items.find((item) => (
+          item.manifestEntryReference === page.manifestEntryReference
+        ))
+      : undefined;
+    items.push({
+      key: `changelog:${page.manifestEntryReference}`,
+      label: entry?.fileName ?? t("paimon.changelogOccurrenceTitle"),
       tone: "manifest",
     });
     return items;

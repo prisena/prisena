@@ -23,7 +23,10 @@ import {
   paimonAccountRequestForRoute,
   paimonRoute,
 } from "../src/workbench/inspectionRoute";
-import { paimonAccountPageKey } from "../src/workbench/paimonCurrentRevisionState";
+import {
+  formatPaimonPartitionValues,
+  paimonAccountPageKey,
+} from "../src/workbench/paimonCurrentRevisionState";
 
 const labels: InspectionNavigationLabels = {
   ariaLabel: "Paimon outline",
@@ -50,6 +53,8 @@ const labels: InspectionNavigationLabels = {
   dataFiles: "Data files",
   dataFile: "Data File",
   layout: "Partitions & buckets",
+  partitionIdentity: "Partition identity",
+  bucketCoordinate: (mode, bucket) => `${mode} · bucket ${bucket}`,
   changelog: "Changelog",
   indexes: "Indexes",
   deletionVectors: "Deletion vectors",
@@ -58,10 +63,13 @@ const labels: InspectionNavigationLabels = {
 };
 
 function session(options: {
+  route?: InspectionSessionBinding["route"];
   routePage?: PaimonAccountPage | null;
   outlinePages?: Record<string, PaimonAccountPage>;
   actions?: PaimonInspectorActions;
 } = {}): InspectionSessionBinding {
+  const route = options.route
+    ?? { root: "file" as const, file: paimonRoute({ page: "layout" }) };
   const page = options.routePage === undefined
     ? browserPaimonAccountPage(mockPaimonOverview, {
         kind: "partitions",
@@ -85,9 +93,9 @@ function session(options: {
       duplicateOrdinal: 1,
       hasError: false,
       closing: false,
-      route: { root: "file", file: paimonRoute({ page: "layout" }) },
+      route,
     },
-    route: { root: "file", file: paimonRoute({ page: "layout" }) },
+    route,
     data: {
       targetKind: "paimonTable",
       overview: mockPaimonOverview,
@@ -186,6 +194,64 @@ describe("Current Revision Outline projection", () => {
     expect(rows.map((row) => row.id)).toContain("indexes");
     expect(rows.some((row) => row.id.startsWith("account-partition:"))).toBe(true);
     expect(inspectionOutlineAncestorIds(current)).toEqual(["file"]);
+  });
+
+  test("pins the addressed Partition and Bucket chain when the root Partition page was replaced", () => {
+    const partitions = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "partitions",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (partitions.kind !== "partitions") throw new Error("partition page");
+    const partition = partitions.items[0]!;
+    const partitionLabel = partition.typedValues.status === "available"
+      ? formatPaimonPartitionValues(partition.typedValues.values)
+      : partition.rawBinaryRowHex;
+    const bucketRequest = {
+      kind: "bucketCoordinates" as const,
+      parent: {
+        kind: "partition" as const,
+        partitionReference: partition.partitionReference,
+      },
+      offset: 0,
+      limit: 100,
+    };
+    const buckets = browserPaimonAccountPage(mockPaimonOverview, bucketRequest);
+    if (buckets.kind !== "bucketCoordinates") throw new Error("bucket page");
+    const bucket = buckets.items[0]!;
+    const route = {
+      root: "file" as const,
+      file: paimonRoute({
+        page: "layout",
+        partitionReference: partition.partitionReference,
+        partitionLabel,
+        bucketReference: bucket.bucketCoordinateReference,
+        accountRequest: bucketRequest,
+      }),
+    };
+    const current = session({ route, routePage: buckets });
+    const partitionId = `account-partition:${partition.partitionReference}`;
+    const bucketId = `account-bucket:${bucket.bucketCoordinateReference}`;
+
+    expect(inspectionOutlineAncestorIds(current)).toEqual([
+      "file",
+      "layout",
+      partitionId,
+    ]);
+    const rows = projectInspectionOutline(
+      current,
+      labels,
+      new Set(inspectionOutlineAncestorIds(current)),
+    );
+    expect(rows.find((row) => row.id === partitionId)).toMatchObject({
+      label: partitionLabel,
+      expanded: true,
+    });
+    expect(rows.find((row) => row.id === bucketId)).toMatchObject({
+      current: true,
+      depth: 3,
+    });
   });
 
   test("merges the route page and retained Outline pages into an occurrence-to-entry chain", () => {
