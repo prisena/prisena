@@ -3581,19 +3581,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "lzokay-native"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "792ba667add2798c6c3e988e630f4eb921b5cbc735044825b7111ef1582c8730"
-dependencies = [
- "byteorder",
- "thiserror 1.0.69",
-]
+name = "lzo"
+version = "0.1.3"
+source = "git+https://github.com/prisena/lzo.git?rev=066436897b8932dfa57b744a9ab4e8046b315d74#066436897b8932dfa57b744a9ab4e8046b315d74"
 
 [[package]]
 name = "lzokay-native"
 version = "0.1.0"
-source = "git+https://github.com/hhhizzz/lzokay-native-rs.git?rev=c8d5ba03a8babbf782dcb27c24c6f9032069c0b9#c8d5ba03a8babbf782dcb27c24c6f9032069c0b9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "792ba667add2798c6c3e988e630f4eb921b5cbc735044825b7111ef1582c8730"
 dependencies = [
  "byteorder",
  "thiserror 1.0.69",
@@ -4296,7 +4292,7 @@ dependencies = [
  "futures-util",
  "log",
  "lz4_flex 0.11.6",
- "lzokay-native 0.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "lzokay-native",
  "num",
  "prost",
  "snafu 0.8.9",
@@ -4308,7 +4304,7 @@ dependencies = [
 [[package]]
 name = "orc-rust"
 version = "0.8.0"
-source = "git+https://github.com/hhhizzz/orc-rust.git?rev=78b735f292490e999164deda48afdcdeb129a92c#78b735f292490e999164deda48afdcdeb129a92c"
+source = "git+https://github.com/hhhizzz/orc-rust.git?rev=72e0363b74e1cba85d0368163ff72827d0c0cf7b#72e0363b74e1cba85d0368163ff72827d0c0cf7b"
 dependencies = [
  "arrow",
  "async-trait",
@@ -4322,7 +4318,7 @@ dependencies = [
  "futures-util",
  "log",
  "lz4_flex 0.11.6",
- "lzokay-native 0.1.0 (git+https://github.com/hhhizzz/lzokay-native-rs.git?rev=c8d5ba03a8babbf782dcb27c24c6f9032069c0b9)",
+ "lzo",
  "num",
  "prost",
  "snafu 0.8.9",
@@ -4894,7 +4890,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "futures",
- "orc-rust 0.8.0 (git+https://github.com/hhhizzz/orc-rust.git?rev=78b735f292490e999164deda48afdcdeb129a92c)",
+ "orc-rust 0.8.0 (git+https://github.com/hhhizzz/orc-rust.git?rev=72e0363b74e1cba85d0368163ff72827d0c0cf7b)",
  "prisena-capture",
  "prisena-model",
  "prost",
