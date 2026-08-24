@@ -848,12 +848,21 @@ async fn preview_paimon_file_rows<R: Runtime>(
 async fn run_query<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, NativeWindowDirectory>,
+    registry_state: State<'_, ApplicationRegistryState>,
     session_id: String,
     sql: String,
     preview_rows: usize,
 ) -> Result<QueryResult, SessionCommandError> {
     let workbench = state.workbench_for(&owner_window);
-    prisena_core::run_query_with_typed_error(&workbench, &session_id, sql, preview_rows).await
+    // Read once per Run, which is what makes Query Engine settings `nextRun`.
+    // An unavailable registry runs on the registered defaults rather than
+    // failing a query the user can otherwise execute.
+    let query_engine = registry_state
+        .query_engine_settings()
+        .await
+        .unwrap_or_default();
+    prisena_core::run_query_with_settings(&workbench, &session_id, sql, preview_rows, query_engine)
+        .await
 }
 
 #[derive(serde::Serialize)]
@@ -1747,6 +1756,9 @@ mod tests {
 
         let app = mock_builder()
             .manage(directory)
+            // A Run without a readable settings document must still execute on
+            // the registered defaults rather than fail.
+            .manage(ApplicationRegistryState::unavailable())
             .invoke_handler(tauri::generate_handler![
                 get_paimon_manifests,
                 get_paimon_manifest_entries,

@@ -150,6 +150,14 @@ pub struct EffectiveQueryEngine {
     pub parquet_pushdown_filters: bool,
 }
 
+impl Default for EffectiveQueryEngine {
+    /// The registered defaults, resolved through the same path a stored
+    /// section uses so the two can never disagree.
+    fn default() -> Self {
+        QueryEngineSection::default().effective()
+    }
+}
+
 /// Every Opening & Resources value in effect, with defaults resolved.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EffectiveOpenBudget {

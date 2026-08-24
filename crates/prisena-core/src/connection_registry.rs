@@ -8,7 +8,8 @@
 //! AppKit/Security.framework dependency bundle is composed.
 
 use crate::application_preferences::{
-    AppearanceMode, ApplicationSettingsView, OpenBudgetSetting, QueryEngineSetting, SettingsDomain,
+    AppearanceMode, ApplicationSettingsView, EffectiveQueryEngine, OpenBudgetSetting,
+    QueryEngineSetting, SettingsDomain,
 };
 use crate::application_settings::{
     Addressing, ConnectionEndpoint, ConnectionRecord, CredentialBinding, CredentialSource,
@@ -644,6 +645,12 @@ impl ConnectionAuthority {
     /// Revision. This resolves no credential and performs no remote operation.
     pub fn application_settings_view(&self) -> ApplicationSettingsView {
         self.settings.snapshot().application_settings_view()
+    }
+
+    /// The Query Engine settings in effect, with every registered default
+    /// resolved. Read once per Run at the engine construction site.
+    pub fn query_engine_settings(&self) -> EffectiveQueryEngine {
+        self.settings.snapshot().query_engine().effective()
     }
 
     /// Applies one typed preference mutation against the exact current Settings

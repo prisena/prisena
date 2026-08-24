@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-use datafusion::prelude::{ParquetReadOptions, SQLOptions, SessionContext};
+use datafusion::prelude::{ParquetReadOptions, SQLOptions};
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::{Mutex, RwLock};
@@ -21,6 +21,7 @@ const TABLE_NAME: &str = "data";
 pub mod application_preferences;
 pub mod application_settings;
 pub mod connection_registry;
+pub mod query_engine_config;
 pub mod remote_access;
 mod remote_parquet_query;
 pub mod workspace_root;
@@ -1969,6 +1970,26 @@ pub async fn run_query_with_typed_error(
     sql: String,
     preview_rows: usize,
 ) -> Result<QueryResult, SessionCommandError> {
+    run_query_with_settings(
+        state,
+        session_id,
+        sql,
+        preview_rows,
+        application_preferences::QueryEngineSection::default().effective(),
+    )
+    .await
+}
+
+/// Runs one query with the Query Engine settings in effect. Those settings are
+/// read once per Run by the caller that owns the settings document, which is
+/// what makes their Effect Timing Class `nextRun`.
+pub async fn run_query_with_settings(
+    state: &Workbench,
+    session_id: &str,
+    sql: String,
+    preview_rows: usize,
+    query_engine: application_preferences::EffectiveQueryEngine,
+) -> Result<QueryResult, SessionCommandError> {
     let sql = sql.trim().to_string();
     if sql.is_empty() {
         return Err(SessionCommandError::Local("SQL is empty".to_string()));
@@ -1985,7 +2006,8 @@ pub async fn run_query_with_typed_error(
     let run_id = make_scoped_id("run", run_number);
     let started = Instant::now();
 
-    let context = SessionContext::new();
+    let context = query_engine_config::build_session_context(query_engine)
+        .map_err(|error| SessionCommandError::Local(error.to_string()))?;
     let mut remote_query_guard = None;
     let mut remote_paimon_query_guard = None;
     // Taken where the target is registered, so the Run records the Revision it

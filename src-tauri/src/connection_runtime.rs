@@ -7,7 +7,8 @@
 use crate::macos_credential_sheet::native_static_credential_presenter;
 use crate::window_runtime::{CallerWorkbench, NativeWindowDirectory};
 use prisena_core::application_preferences::{
-    AppearanceMode, ApplicationSettingsView, OpenBudgetSetting, QueryEngineSetting, SettingsDomain,
+    AppearanceMode, ApplicationSettingsView, EffectiveQueryEngine, OpenBudgetSetting,
+    QueryEngineSetting, SettingsDomain,
 };
 use prisena_core::application_settings::{
     Addressing, ConnectionEndpoint, DamagedSettings, NativeSettings, RecoverableSettings,
@@ -141,6 +142,26 @@ impl ApplicationRegistryState {
         let runtime = self.runtime.lock().await;
         let authority = ready_authority_ref(&runtime)?;
         Ok(authority.application_settings_view())
+    }
+
+    /// One registry state with no settings owner, matching a process whose
+    /// settings document could not be opened. Every registry-backed call
+    /// reports unavailable, which is the fallback production takes too.
+    #[cfg(test)]
+    pub(crate) fn unavailable() -> Self {
+        Self {
+            runtime: Arc::new(Mutex::new(ApplicationRegistryRuntime::Unavailable)),
+            bucket_cursors: Arc::new(Mutex::new(BucketCursorRegistry::new())),
+        }
+    }
+
+    /// The Query Engine settings in effect, read once per Run. An unavailable
+    /// registry yields no settings so the caller can fall back to the
+    /// registered defaults rather than refusing the Run.
+    pub(crate) async fn query_engine_settings(&self) -> Option<EffectiveQueryEngine> {
+        let runtime = self.runtime.lock().await;
+        let authority = ready_authority_ref(&runtime).ok()?;
+        Some(authority.query_engine_settings())
     }
 
     pub(crate) async fn apply_preference_mutation(
