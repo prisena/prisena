@@ -3,6 +3,7 @@ import { inspectorApi, RemoteSessionCommandError } from "../src/api";
 import {
   makeMockParquetPageDetail,
   makeMockParquetPreview,
+  makeMockPaimonResourceVector,
   mockOverview,
   mockPaimonOverview,
   mockRowGroups,
@@ -69,6 +70,9 @@ describe("Parquet inspection browser adapter", () => {
         witnessedSubjects: 1,
         providerPaths: 1,
         opaqueHandles: 0,
+        paimonRetained: makeMockPaimonResourceVector(),
+        paimonReserved: makeMockPaimonResourceVector(),
+        paimonPhysicalWorkingBytes: 0,
         inFlightBlockingTasks: 0,
         openSubjects: 1,
         outstandingReservations: 1,
@@ -107,6 +111,13 @@ describe("Parquet inspection browser adapter", () => {
       elapsedMillis: 320,
       deadlineMillis: 60000,
     });
+    expect(snapshot.progress.paimonRetained).toEqual(
+      makeMockPaimonResourceVector(),
+    );
+    expect(snapshot.progress.paimonReserved).toEqual(
+      makeMockPaimonResourceVector(),
+    );
+    expect(snapshot.progress.paimonPhysicalWorkingBytes).toBe(0);
   });
 
   test("normalizes safe remote source and bounded read evidence", async () => {

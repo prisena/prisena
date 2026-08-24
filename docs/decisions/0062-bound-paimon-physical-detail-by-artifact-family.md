@@ -1,6 +1,13 @@
 # ADR-0062: Bound Paimon physical detail by artifact family
 
-- **Status:** Accepted design on 2026-08-22; not implemented
+- **Status:** Accepted design on 2026-08-22; the exhaustive typed capability
+  matrix and terminal reporting contract are implemented, while Physical
+  Artifact Detail is not implemented
+- **Implementation:** Phase 0 serializes every family/surface cell with exact
+  support, basis, reason, and dependency revision. No terminal ORC, Avro, DV,
+  HASH, index-payload, Blob, Vortex, or full-text detail cell is promoted by
+  that infrastructure; the family-specific decoder, fixture, scale, local,
+  remote, and native gates remain pending
 - **Decision owner:** Repository owner
 - **Amends:** ADR-0025's rule that ORC/Avro data-file drill-in and Preview are
   unavailable, while preserving its Parquet-only standalone Target action;

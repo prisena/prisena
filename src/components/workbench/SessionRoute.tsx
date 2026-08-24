@@ -12,7 +12,7 @@ import type {
   InspectionSessionBinding,
   PaimonInspectorActions,
   PaimonInspectorData,
-  PaimonManifestEntry,
+  PaimonDataFileIdentityItem,
   PaimonTableRoute,
   ParquetFileOverview,
   ParquetFileRoute,
@@ -26,6 +26,8 @@ import {
   addressedParquetPage,
   addressedParquetSubjectKey,
   inspectionRouteKey,
+  paimonAccountRequestForRoute,
+  paimonRouteMatchesAccountPage,
   paimonRoute,
   parquetRoute,
   parquetRoutePage,
@@ -65,14 +67,16 @@ import {
 import { ByteSampleView } from "../parquet/ByteSampleView";
 import { ParquetPageTable } from "../parquet/ParquetPageViews";
 import {
-  ContainmentNotice,
-  PaimonDataFilePanel,
-  PaimonManifestEntryTable,
-  PaimonManifestTable,
   PaimonOverviewPanel,
   PaimonSchemaTable,
   PaimonSnapshotPanel,
 } from "../paimon/PaimonStructureViews";
+import {
+  PaimonAccountPageView,
+  PaimonCurrentRevisionView,
+  PaimonDataFileIdentityPanel,
+  PaimonRawValueWindowView,
+} from "../paimon/PaimonCurrentRevisionViews";
 import type { ViewportHeight } from "../table/VirtualTable";
 import { PlanPane } from "../plan/PlanPane";
 import {
@@ -167,9 +171,20 @@ function paimonRouteHeightMode(page: PaimonTableRoute): RouteHeightMode {
     // route must not hand it a height to stretch into.
     case "schema":
       return "flow";
+    case "current-revision":
+      return "flow";
+    case "data-files":
     case "manifests":
     case "manifest":
-      return "fill";
+    case "manifest-entry":
+    case "layout":
+    case "changelog":
+    case "index":
+    case "deletion-vector":
+      // Phase 1 Account pages own bounded ordinary rows rather than a
+      // height-measured VirtualTable. Let them wrap their evidence and raw
+      // inspector instead of stretching a short ledger across the Editor.
+      return "flow";
     case "data-file":
       return page.within
         ? parquetLevelHeightMode(page.within)
@@ -253,6 +268,9 @@ function SessionRouteView({
     }
     if (route.page === "plans") {
       return <PlanPane query={data.query} height="fill" tabId={session.tab.tabId} />;
+    }
+    if (route.page === "query-scan-account") {
+      return <QueryScanAccountPanel query={data.query} />;
     }
     if (route.page === "results") {
       return (
@@ -497,7 +515,34 @@ function PaimonRouteView({
   const page = route.file.kind === "paimonTable" ? route.file.page : null;
   const overview = data.overview;
   if (!page || !overview) return null;
+  const sessionProjection = (data as PaimonInspectorData & {
+    sessionProjection?: PaimonInspectorData["sessionProjection"];
+  }).sessionProjection;
   const tableHeight = "fill";
+  const retainedJson = (kind: "snapshotJson" | "schemaJson") => {
+    const projection = data.sessionProjection;
+    if (!projection) return undefined;
+    const summary = kind === "snapshotJson"
+      ? projection.currentRevision?.targetRevision.snapshotValue
+      : projection.currentRevision?.targetRevision.schemaValue;
+    const slot = projection.retainedText[kind];
+    const loadedBytes = slot.committed === null
+      ? 0
+      : new TextEncoder().encode(slot.committed).byteLength;
+    return {
+      text: slot.committed,
+      preview: summary?.previewUtf8 ?? null,
+      pending: projection.currentRevisionRootPending || slot.pending,
+      error: projection.currentRevision
+        ? slot.error
+        : projection.currentRevisionRootError,
+      totalBytes: summary?.totalBytes ?? 0,
+      loadedBytes,
+      onRetry: () => void (projection.currentRevision
+        ? actions.loadCurrentRevisionText(kind)
+        : actions.loadCurrentRevisionRoot()),
+    };
+  };
 
   // Above a data file there are no rows to read in place: the table's rows come
   // from merging its files, which is what Query is for.
@@ -511,6 +556,7 @@ function PaimonRouteView({
       <div className="file-overview-page">
         <PaimonOverviewPanel
           overview={overview}
+          currentRevision={sessionProjection?.currentRevision}
           onOpenSnapshot={() => onNavigate({
             root: "file",
             file: paimonRoute({ page: "snapshot" }),
@@ -519,49 +565,80 @@ function PaimonRouteView({
             root: "file",
             file: paimonRoute({ page: "manifests" }),
           })}
+          onOpenDataFiles={() => onNavigate({
+            root: "file",
+            file: paimonRoute({ page: "data-files" }),
+          })}
+          onOpenLayout={() => onNavigate({
+            root: "file",
+            file: paimonRoute({ page: "layout" }),
+          })}
+          onOpenChangelog={() => onNavigate({
+            root: "file",
+            file: paimonRoute({ page: "changelog" }),
+          })}
+          onOpenIndexes={() => onNavigate({
+            root: "file",
+            file: paimonRoute({ page: "index" }),
+          })}
         />
       </div>,
     );
   }
   if (page.page === "snapshot") {
-    return atTableLevel(<PaimonSnapshotPanel overview={overview} />);
-  }
-  if (page.page === "schema") {
-    return atTableLevel(<PaimonSchemaTable overview={overview} />);
-  }
-  if (page.page === "manifests") {
     return atTableLevel(
-      <div className="native-detail-page">
-        <ContainmentNotice containment={overview.containment} />
-        <PaimonManifestTable
-          data={data}
-          ui={ui}
-          actions={actions}
-          height={tableHeight}
-          scrollTop={tableScroll}
-          onScrollTopChange={rememberTableScroll}
-        />
-      </div>,
+      <PaimonSnapshotPanel
+        overview={overview}
+        retainedJson={retainedJson("snapshotJson")}
+      />,
     );
   }
-  if (page.page === "manifest") {
+  if (page.page === "schema") {
     return atTableLevel(
-      <PaimonManifestEntryTable
+      <PaimonSchemaTable
+        overview={overview}
+        retainedJson={retainedJson("schemaJson")}
+      />,
+    );
+  }
+  if (page.page === "current-revision") {
+    if (!sessionProjection) return <MissingRoute message={t("paimon.currentRevisionUnavailable")} />;
+    return atTableLevel(
+      <PaimonCurrentRevisionView
         data={data}
-        ui={ui}
         actions={actions}
-        manifest={page.manifest}
-        height={tableHeight}
-        scrollTop={tableScroll}
-        onScrollTopChange={rememberTableScroll}
+        onNavigate={onNavigate}
+      />,
+    );
+  }
+  if (page.page !== "data-file") {
+    if (!sessionProjection) return <MissingRoute message={t("paimon.currentRevisionUnavailable")} />;
+    const accountPage = sessionProjection.currentRevisionPage;
+    if (
+      accountPage
+      && paimonAccountRequestForRoute(route)
+      && !paimonRouteMatchesAccountPage(route, accountPage)
+    ) {
+      return <MissingRoute message={t("paimon.accountPageLoading")} />;
+    }
+    return atTableLevel(
+      <PaimonAccountPageView
+        data={data}
+        actions={actions}
+        onNavigate={onNavigate}
       />,
     );
   }
 
-  const entry = data.manifestEntries[page.manifest]?.items.find(
-    (item) => item.ordinal === page.entry,
-  );
-  if (!entry) return <MissingRoute message={t("route.readingRowGroup")} />;
+  const identityPage = sessionProjection?.currentRevisionPage;
+  const identity = identityPage?.kind === "dataFileIdentities"
+    ? identityPage.items.find((item) => (
+        item.dataFileIdentityReference === page.dataFileIdentityReference
+      ))
+    : undefined;
+  if (!identity) {
+    return <MissingRoute message={t("paimon.accountPageLoading")} />;
+  }
 
   // The nested levels genuinely are Parquet levels; there is no Parquet
   // overview, because the subject is a file inside a table rather than a
@@ -583,12 +660,21 @@ function PaimonRouteView({
   // would always fail.
   // A data file the walk did not authorize has no readable rows; the Data file
   // panel already says why, so the page shows its structure without a control.
-  const scope = entry.drillIn.status === "available"
+  const scope = page.fileReference !== null
     && within?.page !== "page-stored-payload"
     ? parquetPreviewScopeForFileRoute(within ?? { page: "overview" })
     : null;
   const content = dataFileRouteContent({
-    entry,
+    identity,
+    rawValueView: (
+      <PaimonRawValueWindowView
+        data={data}
+        expectedReference={"rawRetainedValueReference" in identity.statistics
+          ? identity.statistics.rawRetainedValueReference
+          : null}
+        evidenceLabel={t("paimon.statistics")}
+      />
+    ),
     nested,
     within,
     ownerKey: session.tab.tabId,
@@ -633,7 +719,8 @@ function PaimonRouteView({
 
 /** The structural content at a data file, before the preview shell wraps it. */
 function dataFileRouteContent({
-  entry,
+  identity,
+  rawValueView,
   nested,
   within,
   ownerKey,
@@ -647,7 +734,8 @@ function dataFileRouteContent({
   route,
   onNavigate,
 }: {
-  entry: PaimonManifestEntry;
+  identity: PaimonDataFileIdentityItem;
+  rawValueView: ReactNode;
   nested: ParquetInspectorData | null;
   within: ParquetFileRoute | null;
   ownerKey: string;
@@ -664,7 +752,8 @@ function dataFileRouteContent({
   if (!within || !nested) {
     return (
       <div className="native-detail-page">
-        <PaimonDataFilePanel entry={entry} actions={actions} />
+        <PaimonDataFileIdentityPanel identity={identity} actions={actions} />
+        {rawValueView}
         {nested && (
           <RowGroupTable
             data={nested}
@@ -793,7 +882,12 @@ function dataFileRouteContent({
       </div>
     );
   }
-  return <PaimonDataFilePanel entry={entry} actions={actions} />;
+  return (
+    <>
+      <PaimonDataFileIdentityPanel identity={identity} actions={actions} />
+      {rawValueView}
+    </>
+  );
 }
 
 function rowGroupOf(page: ParquetFileRoute): number {
@@ -1095,7 +1189,7 @@ function RunSummary({
     );
   }
   const destinations: Array<{
-    page: "plans" | "arrow";
+    page: "plans" | "query-scan-account" | "arrow";
     label: string;
     detail: string;
     glyph: string;
@@ -1105,6 +1199,12 @@ function RunSummary({
       label: t("nav.plans"),
       detail: t("run.planSummary", { count: query.planEvidence.artifacts.length }),
       glyph: "⌘",
+    },
+    {
+      page: "query-scan-account",
+      label: t("nav.queryScanAccount"),
+      detail: queryScanAccountSummary(query, t),
+      glyph: "⌁",
     },
     {
       page: "arrow",
@@ -1155,6 +1255,103 @@ function RunSummary({
       </div>
     </div>
   );
+}
+
+function QueryScanAccountPanel({ query }: { query: QueryResult | null }) {
+  const { formats, t } = useI18n();
+  if (!query) {
+    return (
+      <Panel title={t("run.queryScanTitle")}>
+        <div className="run-empty-state">
+          <p>{t("run.queryScanNoRun")}</p>
+        </div>
+      </Panel>
+    );
+  }
+  const availability = query.queryScanAccountAvailability;
+  if (availability.status === "noPaimonScan") {
+    return (
+      <Panel
+        title={t("run.queryScanTitle")}
+        subtitle={query.runId}
+        actions={<Tag tone="neutral">{t("run.queryScanNoPaimonBadge")}</Tag>}
+      >
+        <p>{t("run.queryScanNoPaimon")}</p>
+      </Panel>
+    );
+  }
+  if (availability.status === "notImplemented") {
+    return (
+      <Panel
+        title={t("run.queryScanTitle")}
+        subtitle={query.runId}
+        actions={<Tag tone="warning">{t("run.queryScanNotImplementedBadge")}</Tag>}
+      >
+        <div className="native-detail-page">
+          <strong>{t("run.queryScanObserverUnavailable")}</strong>
+          <p>{t("run.queryScanObserverDetail")}</p>
+          <DefinitionRows rows={[
+            [
+              t("run.queryScanDependencyRevision"),
+              <code>{availability.dependencyRevision}</code>,
+            ],
+          ]} />
+        </div>
+      </Panel>
+    );
+  }
+  if (availability.status === "notRetained") {
+    return (
+      <Panel
+        title={t("run.queryScanTitle")}
+        subtitle={query.runId}
+        actions={<Tag tone="warning">{t("run.queryScanNotRetainedBadge")}</Tag>}
+      >
+        <p>{t("run.queryScanNotRetained")}</p>
+        <DefinitionRows rows={[
+          [t("run.queryScanPolicy"), availability.policyVersion],
+          [t("run.queryScanPhase"), availability.phase],
+          [t("run.queryScanAxis"), availability.axis],
+          [
+            t("run.queryScanCapacity"),
+            `${formats.number(availability.attempted)} / ${formats.number(availability.limit)} ${availability.unit}`,
+          ],
+        ]} />
+      </Panel>
+    );
+  }
+  return (
+    <Panel
+      title={t("run.queryScanTitle")}
+      subtitle={query.runId}
+      actions={<Tag tone="positive">{t("run.queryScanAvailableBadge")}</Tag>}
+    >
+      <p>{t("run.queryScanAvailable")}</p>
+      <DefinitionRows rows={[
+        [
+          t("run.queryScanAccountSchema"),
+          formats.number(availability.accountSchemaVersion),
+        ],
+        [t("run.queryScanPolicy"), availability.policyVersion],
+        [
+          t("run.queryScanClaimWindow"),
+          formats.duration(availability.claimDeadlineMillis),
+        ],
+      ]} />
+    </Panel>
+  );
+}
+
+function queryScanAccountSummary(
+  query: QueryResult,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  switch (query.queryScanAccountAvailability.status) {
+    case "noPaimonScan": return t("run.queryScanNoPaimonSummary");
+    case "notImplemented": return t("run.queryScanNotImplementedSummary");
+    case "notRetained": return t("run.queryScanNotRetainedSummary");
+    case "available": return t("run.queryScanAvailableSummary");
+  }
 }
 
 function RunKpi({ label, value }: { label: string; value: string }) {

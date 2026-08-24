@@ -4731,6 +4731,7 @@ dependencies = [
 name = "prisena-capture"
 version = "0.1.0"
 dependencies = [
+ "prisena-model",
  "serde",
  "tokio",
 ]
@@ -4775,6 +4776,7 @@ name = "prisena-model"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -4787,6 +4789,7 @@ dependencies = [
  "opendal-core",
  "paimon",
  "paimon-datafusion",
+ "prisena-capture",
  "prisena-model",
  "prisena-parquet",
  "serde",

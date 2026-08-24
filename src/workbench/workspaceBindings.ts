@@ -289,6 +289,7 @@ function sameInspectorData(
     const {
       targetKind: leftTargetKind,
       overview: leftOverview,
+      sessionProjection: leftSessionProjection,
       manifests: leftManifests,
       manifestEntries: leftManifestEntries,
       nested: leftNested,
@@ -300,6 +301,7 @@ function sameInspectorData(
     const {
       targetKind: rightTargetKind,
       overview: rightOverview,
+      sessionProjection: rightSessionProjection,
       manifests: rightManifests,
       manifestEntries: rightManifestEntries,
       nested: rightNested,
@@ -312,6 +314,39 @@ function sameInspectorData(
     assertNoRemainingFields(rightRemaining);
     return leftTargetKind === rightTargetKind
       && leftOverview === rightOverview
+      && leftSessionProjection.currentRevision === rightSessionProjection.currentRevision
+      && leftSessionProjection.currentRevisionRootPending
+        === rightSessionProjection.currentRevisionRootPending
+      && leftSessionProjection.currentRevisionRootError
+        === rightSessionProjection.currentRevisionRootError
+      && leftSessionProjection.currentRevisionPage
+        === rightSessionProjection.currentRevisionPage
+      && leftSessionProjection.currentRevisionPagePending?.requestId
+        === rightSessionProjection.currentRevisionPagePending?.requestId
+      && leftSessionProjection.currentRevisionPageError
+        === rightSessionProjection.currentRevisionPageError
+      && leftSessionProjection.outlineAccountPages
+        === rightSessionProjection.outlineAccountPages
+      && leftSessionProjection.retainedText.snapshotJson.committed
+        === rightSessionProjection.retainedText.snapshotJson.committed
+      && leftSessionProjection.retainedText.snapshotJson.pending
+        === rightSessionProjection.retainedText.snapshotJson.pending
+      && leftSessionProjection.retainedText.snapshotJson.error
+        === rightSessionProjection.retainedText.snapshotJson.error
+      && leftSessionProjection.retainedText.schemaJson.committed
+        === rightSessionProjection.retainedText.schemaJson.committed
+      && leftSessionProjection.retainedText.schemaJson.pending
+        === rightSessionProjection.retainedText.schemaJson.pending
+      && leftSessionProjection.retainedText.schemaJson.error
+        === rightSessionProjection.retainedText.schemaJson.error
+      && leftSessionProjection.currentRevisionRawValue?.reference
+        === rightSessionProjection.currentRevisionRawValue?.reference
+      && leftSessionProjection.currentRevisionRawValue?.data
+        === rightSessionProjection.currentRevisionRawValue?.data
+      && leftSessionProjection.currentRevisionRawValue?.pending
+        === rightSessionProjection.currentRevisionRawValue?.pending
+      && leftSessionProjection.currentRevisionRawValue?.error
+        === rightSessionProjection.currentRevisionRawValue?.error
       && leftManifests === rightManifests
       && leftManifestEntries === rightManifestEntries
       && leftNested === rightNested

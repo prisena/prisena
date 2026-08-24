@@ -23,6 +23,7 @@ import type {
   ContainmentReport,
   PaimonInspectorActions,
   PaimonInspectorData,
+  PaimonCurrentRevisionRoot,
   PaimonManifest,
   PaimonManifestEntry,
   PaimonManifestRole,
@@ -30,6 +31,7 @@ import type {
   InspectorUiState,
 } from "../../types";
 import { cx } from "../../shared/classNames";
+import { ReadonlyJsonCodeViewer } from "../code/ReadonlyJsonCodeViewer";
 
 /**
  * Which snapshot this Session is bound to, and whether the table can be read at
@@ -38,19 +40,36 @@ import { cx } from "../../shared/classNames";
  */
 export function PaimonOverviewPanel({
   overview,
+  currentRevision,
   onOpenSnapshot,
   onOpenManifests,
+  onOpenDataFiles,
+  onOpenLayout,
+  onOpenChangelog,
+  onOpenIndexes,
 }: {
   overview: PaimonTableOverview;
-  /**
-   * Where the two structural readings lead. Schema has no metric that names it,
-   * so it keeps its Outline and Breadcrumb routes rather than borrowing a count
-   * that means something else.
-   */
+  currentRevision?: PaimonCurrentRevisionRoot | null;
+  /** Metrics navigate only to the structural Account they name. */
   onOpenSnapshot?(): void;
   onOpenManifests?(): void;
+  onOpenDataFiles?(): void;
+  onOpenLayout?(): void;
+  onOpenChangelog?(): void;
+  onOpenIndexes?(): void;
 }) {
   const { formats, t } = useI18n();
+  const currentTotal = (key: "layout" | "changelog" | "indexes" | "deletionVectors") => {
+    const section = currentRevision?.sections[key];
+    return section?.status === "available" ? formats.number(section.total) : "—";
+  };
+  const currentAction = (
+    key: "layout" | "changelog" | "indexes" | "deletionVectors",
+    label: string,
+    onActivate: (() => void) | undefined,
+  ) => currentRevision?.sections[key].status === "available" && onActivate
+    ? { label, onActivate }
+    : undefined;
   return (
     <div className="overview-panel">
       <TargetHeader
@@ -101,13 +120,11 @@ export function PaimonOverviewPanel({
             detail: t("paimon.dataFilesDetail", {
               manifests: formats.number(overview.manifestCount),
             }),
-            // The data files are reached through the manifests that declare
-            // them, which is exactly what this metric's detail already says.
-            action: onOpenManifests && {
-              label: t("paimon.openManifests", {
-                count: formats.number(overview.manifestCount),
+            action: onOpenDataFiles && {
+              label: t("paimon.openAccountSection", {
+                section: t("paimon.dataFiles"),
               }),
-              onActivate: onOpenManifests,
+              onActivate: onOpenDataFiles,
             },
           },
           {
@@ -117,6 +134,86 @@ export function PaimonOverviewPanel({
             label: t("paimon.declaredBytes"),
             value: formats.bytes(overview.fileSize),
             detail: t("paimon.declaredBytesDetail"),
+          },
+          {
+            id: "manifests",
+            icon: "manifest",
+            tone: "manifest",
+            label: t("paimon.manifestsTitle"),
+            value: formats.number(overview.manifestCount),
+            detail: t("paimon.manifestListsDetail"),
+            action: onOpenManifests && {
+              label: t("paimon.openManifests", {
+                count: formats.number(overview.manifestCount),
+              }),
+              onActivate: onOpenManifests,
+            },
+          },
+          {
+            id: "manifest-entries",
+            icon: "evidence",
+            tone: "manifest",
+            label: t("paimon.manifestEntriesMetric"),
+            value: formats.number(overview.manifestEntryCount),
+            detail: t("paimon.manifestEntriesMetricDetail"),
+            action: onOpenManifests && {
+              label: t("paimon.openManifests", {
+                count: formats.number(overview.manifestCount),
+              }),
+              onActivate: onOpenManifests,
+            },
+          },
+          {
+            id: "indexes",
+            icon: "pageIndex",
+            tone: "manifest",
+            label: t("paimon.indexesTitle"),
+            value: currentTotal("indexes"),
+            detail: t("paimon.indexEntriesMetricDetail"),
+            action: currentAction(
+              "indexes",
+              t("paimon.openAccountSection", { section: t("paimon.indexesTitle") }),
+              onOpenIndexes,
+            ),
+          },
+          {
+            id: "deletion-vectors",
+            icon: "introspect",
+            tone: "data-file",
+            label: t("paimon.deletionVectorsTitle"),
+            value: currentTotal("deletionVectors"),
+            detail: t("paimon.deletionVectorsMetricDetail"),
+            action: currentAction(
+              "deletionVectors",
+              t("paimon.openAccountSection", { section: t("paimon.deletionVectorsTitle") }),
+              onOpenIndexes,
+            ),
+          },
+          {
+            id: "layout",
+            icon: "columns",
+            tone: "schema",
+            label: t("paimon.layoutTitle"),
+            value: currentTotal("layout"),
+            detail: t("paimon.layoutMetricDetail"),
+            action: currentAction(
+              "layout",
+              t("paimon.openAccountSection", { section: t("paimon.layoutTitle") }),
+              onOpenLayout,
+            ),
+          },
+          {
+            id: "changelog",
+            icon: "refresh",
+            tone: "file",
+            label: t("paimon.changelogTitle"),
+            value: currentTotal("changelog"),
+            detail: t("paimon.changelogMetricDetail"),
+            action: currentAction(
+              "changelog",
+              t("paimon.openAccountSection", { section: t("paimon.changelogTitle") }),
+              onOpenChangelog,
+            ),
           },
         ]}
       />
@@ -201,10 +298,6 @@ function overviewEvidenceGroups(
             : { kind: "missing", label: t("paimon.unpartitioned") },
         },
         { term: t("paimon.fields"), value: { kind: "count", value: overview.fields.length } },
-        {
-          term: t("paimon.indexFiles"),
-          value: { kind: "count", value: overview.indexFileCount },
-        },
       ],
     },
     {
@@ -304,8 +397,10 @@ export function ContainmentNotice({
  */
 export function PaimonSnapshotPanel({
   overview,
+  retainedJson,
 }: {
   overview: PaimonTableOverview;
+  retainedJson?: RetainedJsonPresentation;
 }) {
   const { formats, t } = useI18n();
   if (overview.snapshotId === undefined) {
@@ -320,51 +415,6 @@ export function PaimonSnapshotPanel({
   }
   return (
     <div className="snapshot-page">
-      <OverviewMetricStrip
-        metrics={[
-          {
-            id: "snapshot",
-            icon: "snapshot",
-            tone: "snapshot",
-            label: t("paimon.snapshotId"),
-            value: `#${formats.number(overview.snapshotId)}`,
-            detail: t("paimon.branchDetail", { branch: overview.branch }),
-          },
-          {
-            id: "commit-kind",
-            icon: "evidence",
-            tone: "file",
-            label: t("paimon.commitKind"),
-            value: overview.commitKind ?? "—",
-            detail: overview.modifiedAt || "—",
-          },
-          {
-            id: "records",
-            icon: "results",
-            tone: "data",
-            label: t("paimon.records"),
-            value: overview.totalRecordCount === undefined
-              ? "—"
-              : formats.compact(overview.totalRecordCount),
-            detail: overview.deltaRecordCount === undefined
-              ? t("paimon.recordsDetail")
-              : t("paimon.deltaRecordsDetail", {
-                count: formats.number(overview.deltaRecordCount),
-              }),
-          },
-          {
-            id: "manifests",
-            icon: "manifest",
-            tone: "manifest",
-            label: t("paimon.manifestsTitle"),
-            value: formats.number(overview.manifestCount),
-            detail: t("paimon.manifestDataFilesDetail", {
-              count: formats.number(overview.dataFileCount),
-            }),
-          },
-        ]}
-      />
-
       <Panel
         title={t("paimon.snapshotDeclares")}
         subtitle={t("paimon.snapshotDeclaresSubtitle")}
@@ -382,7 +432,8 @@ export function PaimonSnapshotPanel({
         title={t("paimon.snapshotFile")}
         subtitle={t("paimon.snapshotFileSubtitle")}
         ariaLabel={t("paimon.snapshotJsonLabel")}
-        json={overview.snapshotJson}
+        json={retainedJson ? retainedJson.text ?? undefined : overview.snapshotJson}
+        retained={retainedJson}
         unavailable={t("paimon.snapshotJsonUnavailable")}
       />
     </div>
@@ -482,11 +533,7 @@ function snapshotEvidenceGroups(
 }
 
 /**
- * A file's own text, shown verbatim with line numbers.
- *
- * This is the one kind of evidence on these routes that is not decoder output,
- * so it is presented as the file rather than as fields: nothing is reordered,
- * renamed, or omitted, and the numbers make a specific line citable.
+ * One bounded retained window from a file's own text, shown with line numbers.
  */
 function RawJsonPanel({
   title,
@@ -494,42 +541,64 @@ function RawJsonPanel({
   ariaLabel,
   json,
   unavailable,
+  retained,
 }: {
   title: string;
   subtitle: string;
   ariaLabel: string;
   json: string | undefined;
   unavailable: string;
+  retained?: RetainedJsonPresentation;
 }) {
   const { formats, t } = useI18n();
   if (!json) {
     return (
       <Panel title={title} subtitle={subtitle} surface="metadata">
-        <p className="muted">{unavailable}</p>
+        {retained?.preview && (
+          <ReadonlyJsonCodeViewer
+            value={retained.preview}
+            ariaLabel={ariaLabel}
+            compact
+          />
+        )}
+        <div
+          className="retained-json-status"
+          role={retained?.error ? "alert" : "status"}
+          aria-busy={retained?.pending}
+        >
+          <p className="muted">
+            {retained?.pending
+              ? t("paimon.retainedJsonLoading")
+              : retained?.error ?? unavailable}
+          </p>
+          {!retained?.pending && retained?.onRetry && (
+            <button type="button" onClick={retained.onRetry}>
+              {t("paimon.retryRetainedProjection")}
+            </button>
+          )}
+        </div>
       </Panel>
     );
   }
-  const lines = json.split("\n");
   return (
     <Panel
       title={title}
       subtitle={subtitle}
       surface="metadata"
       flush
-      actions={<Tag tone="accent">{t("paimon.authoritativeRaw")}</Tag>}
+      actions={(
+        <span className="tag-row">
+          <Tag tone="accent">{t("paimon.authoritativeRaw")}</Tag>
+          {retained && retained.loadedBytes < retained.totalBytes && (
+            <Tag tone="warning">{t("paimon.boundedRawWindow", {
+              loaded: formats.number(retained.loadedBytes),
+              total: formats.number(retained.totalBytes),
+            })}</Tag>
+          )}
+        </span>
+      )}
     >
-      <div className="raw-json" role="group" aria-label={ariaLabel}>
-        <ol className="raw-json__lines">
-          {lines.map((line, index) => (
-            <li key={index}>
-              <span className="raw-json__number" aria-hidden="true">
-                {formats.number(index + 1)}
-              </span>
-              <code>{line || "\u00a0"}</code>
-            </li>
-          ))}
-        </ol>
-      </div>
+      <ReadonlyJsonCodeViewer value={json} ariaLabel={ariaLabel} />
     </Panel>
   );
 }
@@ -541,8 +610,10 @@ function RawJsonPanel({
  */
 export function PaimonSchemaTable({
   overview,
+  retainedJson,
 }: {
   overview: PaimonTableOverview;
+  retainedJson?: RetainedJsonPresentation;
 }) {
   const { formats, t } = useI18n();
   return (
@@ -639,11 +710,22 @@ export function PaimonSchemaTable({
       title={t("paimon.schemaFile")}
       subtitle={t("paimon.schemaFileSubtitle")}
       ariaLabel={t("paimon.schemaJsonLabel")}
-      json={overview.schemaJson}
+      json={retainedJson ? retainedJson.text ?? undefined : overview.schemaJson}
+      retained={retainedJson}
       unavailable={t("paimon.schemaJsonUnavailable")}
     />
     </div>
   );
+}
+
+export interface RetainedJsonPresentation {
+  text: string | null;
+  preview: string | null;
+  pending: boolean;
+  error: string | null;
+  totalBytes: number;
+  loadedBytes: number;
+  onRetry?(): void;
 }
 
 export function PaimonManifestTable({

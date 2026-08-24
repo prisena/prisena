@@ -18,6 +18,7 @@ import type {
   WorkspaceOpenAttempt,
   WorkspaceSplitNode,
 } from "../types";
+import type { PaimonCurrentRevisionState } from "./paimonCurrentRevisionState";
 
 const ROOT_COLLECTION_KEY = "@root";
 
@@ -124,6 +125,8 @@ export interface InspectionSessionState {
   metadata: InspectionSessionMetadataState;
   queryDraft: string;
   latestRun: QueryResult | null;
+  /** Immutable Session-owned Paimon account projection and bounded page windows. */
+  paimonCurrentRevision: PaimonCurrentRevisionState;
   /** Admission and completion authority for route-owned metadata effects. */
   pendingMetadata: InspectionMetadataRequest | null;
   /** Independent from route-owned metadata so disclosure cannot swallow navigation. */

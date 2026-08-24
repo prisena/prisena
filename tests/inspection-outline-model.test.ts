@@ -245,6 +245,7 @@ describe("full Inspection Outline projection", () => {
       "run",
       "run:summary",
       "run:plans",
+      "run:query-scan-account",
       "run:arrow",
     ]);
   });

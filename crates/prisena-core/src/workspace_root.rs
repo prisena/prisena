@@ -18,10 +18,10 @@ use crate::remote_access::{
 };
 
 use super::{
-    CommandResult, FileOverview, FileStamp, InspectionSession, RemoteOperationErrorCode,
-    RemotePaimonStageRequest, RemoteParquetStageRequest, RemoteSessionOperation,
-    SessionCommandError, Workbench, begin_open_attempt, file_stamp, make_scoped_id,
-    next_internal_open_request_id, publish_open, remote_operation_error,
+    CommandResult, FileOverview, FileStamp, InspectionSession, PublicationAudit,
+    RemoteOperationErrorCode, RemotePaimonStageRequest, RemoteParquetStageRequest,
+    RemoteSessionOperation, SessionCommandError, Workbench, begin_open_attempt, file_stamp,
+    make_scoped_id, next_internal_open_request_id, publish_open, remote_operation_error,
     remote_operation_error_from_access, settle_open_result, source_revision, stage_paimon_session,
     stage_parquet_session, stage_remote_paimon_session_with_typed_error,
     stage_remote_parquet_session_with_typed_error,
@@ -1403,7 +1403,7 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
             state,
             &attempt,
             InspectionSession::Parquet(Box::new(current)),
-            audit,
+            PublicationAudit::parquet(audit),
         )
         .await
     }
@@ -1601,7 +1601,7 @@ async fn activate_remote_parquet_with_typed_error(
             state,
             &attempt,
             InspectionSession::Parquet(Box::new(opened)),
-            audit,
+            PublicationAudit::parquet(audit),
         )
         .await
         .map_err(|_| {

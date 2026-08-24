@@ -1674,7 +1674,7 @@ async fn remote_workspace_candidate_opens_and_refocuses_the_exact_guarded_revisi
         progress_json["remoteReadProgress"]["operation"],
         "parquetOpen"
     );
-    assert_eq!(progress_json["remoteReadProgress"]["policyVersion"], 1);
+    assert_eq!(progress_json["remoteReadProgress"]["policyVersion"], 2);
     assert_eq!(
         progress_json["remoteReadProgress"]["logicalRequests"]["limit"],
         8_192
@@ -3787,7 +3787,7 @@ async fn a_complete_remote_parquet_open_publishes_one_existing_session_shape() {
         overview_json["sourceAccess"]["targetRevisionId"],
         overview.source_revision()
     );
-    assert_eq!(overview_json["remoteReadSummary"]["policyVersion"], 1);
+    assert_eq!(overview_json["remoteReadSummary"]["policyVersion"], 2);
     assert_eq!(
         overview_json["remoteReadSummary"]["operation"],
         "parquetOpen"
@@ -3843,7 +3843,7 @@ async fn a_complete_remote_parquet_open_publishes_one_existing_session_shape() {
     .expect("remote Preview uses the same Session command and guarded live ranges");
     let preview = serde_json::to_value(preview).expect("serialize remote Preview evidence");
     assert_eq!(preview["rows"].as_array().map(Vec::len), Some(5));
-    assert_eq!(preview["remoteReadSummary"]["policyVersion"], 1);
+    assert_eq!(preview["remoteReadSummary"]["policyVersion"], 2);
     assert_eq!(preview["remoteReadSummary"]["operation"], "liveRead");
     assert_eq!(preview["remoteReadSummary"]["outcome"], "succeeded");
     assert!(
@@ -3857,7 +3857,7 @@ async fn a_complete_remote_parquet_open_publishes_one_existing_session_shape() {
             .expect("remote Page Detail uses guarded ranges from the retained ordinal");
     let detail = serde_json::to_value(detail).expect("serialize remote Page Detail evidence");
     assert_eq!(detail["evidenceOrigin"], "native");
-    assert_eq!(detail["remoteReadSummary"]["policyVersion"], 1);
+    assert_eq!(detail["remoteReadSummary"]["policyVersion"], 2);
     assert_eq!(detail["remoteReadSummary"]["operation"], "liveRead");
     assert_eq!(detail["remoteReadSummary"]["outcome"], "succeeded");
     for evidence in [&preview, &detail] {
@@ -3893,7 +3893,7 @@ async fn a_complete_remote_parquet_open_publishes_one_existing_session_shape() {
         query["targetBinding"]["sourceAccess"],
         overview_json["sourceAccess"]
     );
-    assert_eq!(query["remoteReadSummary"]["policyVersion"], 1);
+    assert_eq!(query["remoteReadSummary"]["policyVersion"], 2);
     assert_eq!(query["remoteReadSummary"]["operation"], "query");
     assert_eq!(query["remoteReadSummary"]["outcome"], "succeeded");
     let serialized_query = query.to_string();

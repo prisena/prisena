@@ -28,6 +28,19 @@
 > all adjustable Open defaults and process admission for future settings UI.
 > The original first-slice text remains below as historical specification.
 
+> **Deep-inspection amendment (2026-08-24):**
+> [Paimon Deep Inspection](PAIMON_DEEP_INSPECTION.md) Phase 0 and Phase 1 now
+> extend this baseline in the working tree. Open Budget V2, Remote Read V2,
+> typed capability/coverage contracts, and exact closure accounting are in
+> place; one immutable Current Revision Account now owns the complete
+> occurrence/artifact/entry/identity model, active-file membership, typed
+> partition/bucket/layout, changelog, Index, DV, statistics, provider
+> cross-check, and bounded retained values. The complete Browser/native/release
+> acceptance is still pending. History/Revision Change, an available same-pass
+> Query Scan Account, and Physical Artifact Detail remain unimplemented. Those
+> facts supersede the corresponding open items in section 13 without rewriting
+> this first-slice record.
+
 This document is the single reference an implementation effort works from. Every
 decision it states is already accepted; where it fixes a number that no ADR
 fixed, the number is marked as a first-slice value chosen against existing

@@ -1,5 +1,6 @@
 import { useI18n } from "../../i18n";
 import type {
+  OpenAttemptProgress as OpenAttemptProgressValue,
   OpenAttemptPhase,
   RemoteReadProgressCounter,
   WorkspaceOpenAttempt,
@@ -99,6 +100,36 @@ export function OpenAttemptProgress({
             label={t("workspace.openElapsed")}
             value={formats.duration(progress.elapsedMillis)}
           />
+          {hasPaimonProgress(progress) ? (
+            <>
+              <PaimonByteMetric
+                label={t("workspace.openPaimonCurrentRevision")}
+                retained={progress.paimonRetained.currentRevisionRetainedBytes}
+                reserved={progress.paimonReserved.currentRevisionRetainedBytes}
+              />
+              <PaimonByteMetric
+                label={t("workspace.openPaimonHistory")}
+                retained={progress.paimonRetained.historyRetainedBytes}
+                reserved={progress.paimonReserved.historyRetainedBytes}
+              />
+              <PaimonByteMetric
+                label={t("workspace.openPaimonClosure")}
+                retained={progress.paimonRetained.remoteClosureRetainedBytes}
+                reserved={progress.paimonReserved.remoteClosureRetainedBytes}
+              />
+              <PaimonByteMetric
+                label={t("workspace.openPaimonPhysicalStructure")}
+                retained={progress.paimonRetained.physicalStructureRetainedBytes}
+                reserved={progress.paimonReserved.physicalStructureRetainedBytes}
+              />
+              {progress.paimonPhysicalWorkingBytes > 0 ? (
+                <Metric
+                  label={t("workspace.openPaimonPhysicalWorking")}
+                  value={formats.bytes(progress.paimonPhysicalWorkingBytes)}
+                />
+              ) : null}
+            </>
+          ) : null}
         </dl>
       ) : null}
     </>
@@ -134,6 +165,34 @@ export function OpenAttemptProgress({
 
 function Metric({ label, value }: { label: string; value: string }) {
   return <div><dt>{label}</dt><dd>{value}</dd></div>;
+}
+
+function PaimonByteMetric({
+  label,
+  retained,
+  reserved,
+}: {
+  label: string;
+  retained: number;
+  reserved: number;
+}) {
+  const { t, formats } = useI18n();
+  if (retained === 0 && reserved === 0) return null;
+  return (
+    <Metric
+      label={label}
+      value={t("workspace.openPaimonRetainedReserved", {
+        retained: formats.bytes(retained),
+        reserved: formats.bytes(reserved),
+      })}
+    />
+  );
+}
+
+function hasPaimonProgress(progress: OpenAttemptProgressValue): boolean {
+  return progress.paimonPhysicalWorkingBytes > 0
+    || Object.values(progress.paimonRetained).some((value) => value > 0)
+    || Object.values(progress.paimonReserved).some((value) => value > 0);
 }
 
 function formatCounter(

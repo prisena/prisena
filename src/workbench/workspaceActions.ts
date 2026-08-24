@@ -4,6 +4,10 @@ import type {
   InspectorErrorCategory,
   PaimonManifestEntryPage,
   PaimonManifestPage,
+  PaimonAccountPage,
+  PaimonAccountPageRequest,
+  PaimonCurrentRevisionRoot,
+  PaimonRetainedValueWindow,
   PaneId,
   ParquetDataPreview,
   ParquetPageDetail,
@@ -122,6 +126,101 @@ export type InspectorWorkspaceAction =
   | { type: "tab/activate"; paneId: PaneId; tabId: string }
   | { type: "tab/navigate"; sourceTabId: string; route: InspectionRoute }
   | { type: "session/set-query-draft"; sessionId: string; sql: string }
+  | {
+      type: "paimon-current/root-started";
+      sessionId: string;
+      targetRevision: string;
+      requestId: string;
+    }
+  | {
+      type: "paimon-current/root-loaded";
+      sessionId: string;
+      targetRevision: string;
+      requestId: string;
+      root: PaimonCurrentRevisionRoot;
+    }
+  | {
+      type: "paimon-current/root-failed";
+      sessionId: string;
+      targetRevision: string;
+      requestId: string;
+      error: string;
+    }
+  | {
+      type: "paimon-current/page-started";
+      sessionId: string;
+      targetRevision: string;
+      owner: "route" | "outline";
+      requestId: string;
+      request: PaimonAccountPageRequest;
+    }
+  | {
+      type: "paimon-current/page-loaded";
+      sessionId: string;
+      targetRevision: string;
+      owner: "route" | "outline";
+      requestId: string;
+      request: PaimonAccountPageRequest;
+      page: PaimonAccountPage;
+    }
+  | {
+      type: "paimon-current/page-failed";
+      sessionId: string;
+      targetRevision: string;
+      owner: "route" | "outline";
+      requestId: string;
+      request: PaimonAccountPageRequest;
+      error: string;
+    }
+  | {
+      type: "paimon-current/retained-text-started";
+      sessionId: string;
+      targetRevision: string;
+      kind: "snapshotJson" | "schemaJson";
+      retainedValueReference: string;
+      requestId: string;
+    }
+  | {
+      type: "paimon-current/retained-text-loaded";
+      sessionId: string;
+      targetRevision: string;
+      kind: "snapshotJson" | "schemaJson";
+      retainedValueReference: string;
+      requestId: string;
+      text: string;
+    }
+  | {
+      type: "paimon-current/retained-text-failed";
+      sessionId: string;
+      targetRevision: string;
+      kind: "snapshotJson" | "schemaJson";
+      retainedValueReference: string;
+      requestId: string;
+      error: string;
+    }
+  | {
+      type: "paimon-current/raw-value-started";
+      sessionId: string;
+      targetRevision: string;
+      retainedValueReference: string;
+      requestId: string;
+    }
+  | {
+      type: "paimon-current/raw-value-loaded";
+      sessionId: string;
+      targetRevision: string;
+      retainedValueReference: string;
+      requestId: string;
+      window: PaimonRetainedValueWindow;
+    }
+  | {
+      type: "paimon-current/raw-value-failed";
+      sessionId: string;
+      targetRevision: string;
+      retainedValueReference: string;
+      requestId: string;
+      error: string;
+    }
   | {
       type: "session/set-scroll";
       sessionId: string;

@@ -518,6 +518,7 @@ function commandRouteLabel(route: InspectionRoute, t: Translate): string {
   if (route.root === "run") {
     if (route.page === "summary") return t("workspace.outlineRunSummary");
     if (route.page === "plans") return t("nav.plans");
+    if (route.page === "query-scan-account") return t("nav.queryScanAccount");
     if (route.page === "results") return t("nav.results");
     return t("nav.arrow");
   }
@@ -537,10 +538,17 @@ function commandRouteLabel(route: InspectionRoute, t: Translate): string {
     case "overview": return t("nav.overview");
     case "snapshot": return t("paimon.snapshot");
     case "schema": return t("nav.schema");
+    case "current-revision": return t("paimon.currentRevisionTitle");
+    case "data-files": return t("paimon.dataFiles");
     case "manifests": return t("paimon.manifestsTitle");
     case "manifest": return t("paimon.manifestFile");
+    case "manifest-entry": return t("paimon.entriesTitle");
     case "data-file": return route.file.page.within
       ? commandRouteLabel({ root: "file", file: { kind: "parquetFile", page: route.file.page.within } }, t)
       : t("paimon.dataFileTitle");
+    case "layout": return t("paimon.layoutTitle");
+    case "changelog": return t("paimon.changelogTitle");
+    case "index": return t("paimon.indexesTitle");
+    case "deletion-vector": return t("paimon.deletionVectorsTitle");
   }
 }

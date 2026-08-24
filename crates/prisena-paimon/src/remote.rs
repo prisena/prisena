@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use opendal::{EntryMode, Operator};
@@ -34,6 +35,47 @@ pub async fn open_remote_paimon_table_with_policy(
     source_path: String,
     session_number: u64,
     policy: &OpenBudgetPolicy,
+) -> CommandResult<PaimonSession> {
+    let runtime = standalone_capture_runtime(policy)?;
+    let session = open_remote_paimon_table_with_optional_capture(
+        operator,
+        source_name,
+        source_path,
+        session_number,
+        policy,
+        &runtime,
+    )
+    .await?;
+    finish_standalone_capture(&runtime, &session)?;
+    Ok(session)
+}
+
+pub async fn open_remote_paimon_table_with_capture(
+    operator: Operator,
+    source_name: String,
+    source_path: String,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+) -> CommandResult<PaimonSession> {
+    open_remote_paimon_table_with_optional_capture(
+        operator,
+        source_name,
+        source_path,
+        session_number,
+        policy,
+        runtime,
+    )
+    .await
+}
+
+async fn open_remote_paimon_table_with_optional_capture(
+    operator: Operator,
+    source_name: String,
+    source_path: String,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
 ) -> CommandResult<PaimonSession> {
     policy.validate()?;
     validate_source_projection(&source_name, &source_path)?;
@@ -101,8 +143,7 @@ pub async fn open_remote_paimon_table_with_policy(
     walk.witnesses.insert(snapshot_key, snapshot_stamp);
     walk.witnesses.insert(schema_key, schema_stamp);
     intern_native_entries(&mut walk, &policy.paimon)?;
-    finalize_remote_active_files(&mut walk, &operator, &source_path, session_number, policy)
-        .await?;
+    finalize_active_membership(&mut walk, policy)?;
 
     let pinned = pin_snapshot(&table, snapshot.id()).await?;
     if pinned.travel_snapshot() != Some(&snapshot)
@@ -117,6 +158,7 @@ pub async fn open_remote_paimon_table_with_policy(
     if walk.can_capture_provider_inventory() {
         capture_remote_provider_inventory(&mut walk, &operator, &pinned, policy).await?;
     }
+    capture_remote_active_files(&mut walk, &operator, &source_path, session_number, policy).await?;
 
     let query_block = walk.query_block();
     let mut warnings = vec![
@@ -126,11 +168,6 @@ pub async fn open_remote_paimon_table_with_policy(
     if let Some(reason) = &walk.bound_exceeded {
         warnings.push(reason.clone());
     }
-    if walk.data_file_count > 0 && walk.data_files.is_empty() {
-        warnings
-            .push("No active data file produced a retained Parquet drill-in subject.".to_owned());
-    }
-
     let mut overview = build_overview(
         session_number,
         Path::new(&source_path),
@@ -145,7 +182,16 @@ pub async fn open_remote_paimon_table_with_policy(
     overview.source_name = source_name;
     overview.source_path = source_path;
 
-    let retained_bytes = measure_paimon_retained_bytes(&overview, &walk)?;
+    let current_revision_reservation = reserve_current_revision_candidate(runtime, policy)?;
+    let current_revision = current_revision::CurrentRevisionArena::capture(
+        &mut overview,
+        &schema,
+        policy.policy_version.clone(),
+        &mut walk,
+        &policy.paimon,
+    )?;
+    commit_current_revision_candidate(current_revision_reservation, &current_revision)?;
+    let retained_bytes = measure_paimon_retained_bytes(&overview, &walk, &current_revision)?;
     if retained_bytes > policy.common.session_retained_bytes {
         return Err(format!(
             "Open budget exceeded for Paimon Session retained bytes: attempted {retained_bytes}, limit {}",
@@ -172,6 +218,7 @@ pub async fn open_remote_paimon_table_with_policy(
         table_dir: PathBuf::new(),
         snapshot_id: Some(snapshot.id()),
         overview,
+        current_revision,
         walk,
         pinned: None,
         remote_descriptor: Some(RemotePaimonDescriptor {
@@ -309,7 +356,7 @@ async fn read_remote_json<T: DeserializeOwned>(
 struct RemoteManifestDecoder<'a> {
     file_io: &'a FileIO,
     manifest_lists: BTreeMap<PathBuf, Result<Vec<ManifestFileMeta>, String>>,
-    manifests: BTreeMap<PathBuf, Result<Vec<ManifestEntry>, String>>,
+    manifests: BTreeMap<PathBuf, Result<Arc<[ManifestEntry]>, String>>,
 }
 
 impl<'a> RemoteManifestDecoder<'a> {
@@ -334,13 +381,14 @@ impl<'a> RemoteManifestDecoder<'a> {
         decoded
     }
 
-    async fn manifest(&mut self, path: &Path) -> Result<Vec<ManifestEntry>, String> {
+    async fn manifest(&mut self, path: &Path) -> Result<Arc<[ManifestEntry]>, String> {
         if let Some(decoded) = self.manifests.get(path) {
             return decoded.clone();
         }
         let io_path = file_io_path(path)?;
         let decoded = Manifest::read(self.file_io, &io_path)
             .await
+            .map(Arc::<[ManifestEntry]>::from)
             .map_err(|error| error.to_string());
         self.manifests.insert(path.to_path_buf(), decoded.clone());
         decoded
@@ -397,7 +445,7 @@ async fn walk_remote_snapshot(
                     bytes,
                     format!("This manifest list could not be decoded: {error}"),
                 );
-                let manifest = walk.push_manifest(summary, Vec::new(), Vec::new());
+                let manifest = walk.push_manifest_list_terminal(summary);
                 walk.link_artifact_to_manifest(&path, manifest);
                 walk.reject(
                     "manifestList",
@@ -408,7 +456,7 @@ async fn walk_remote_snapshot(
                 continue;
             }
         };
-        for meta in metas {
+        for (source_list_ordinal, meta) in metas.into_iter().enumerate() {
             if u64::try_from(walk.manifests.len()).unwrap_or(u64::MAX)
                 >= policy.manifest_occurrences
             {
@@ -425,6 +473,7 @@ async fn walk_remote_snapshot(
                 role,
                 &meta,
                 name,
+                source_list_ordinal,
                 &path,
                 policy,
             )
@@ -471,6 +520,7 @@ async fn walk_remote_manifest(
     role: ManifestRole,
     meta: &ManifestFileMeta,
     list_name: &str,
+    source_list_ordinal: usize,
     list_path: &Path,
     policy: &PaimonOpenBudget,
 ) {
@@ -494,6 +544,7 @@ async fn walk_remote_manifest(
                 "This manifest could not be read as one stable object during Open.".to_owned(),
             );
             let manifest = walk.push_manifest(summary, Vec::new(), Vec::new());
+            walk.set_manifest_occurrence_evidence(manifest, list_name, source_list_ordinal, meta);
             walk.link_artifact_to_manifest(list_path, manifest);
         }
         return;
@@ -522,6 +573,7 @@ async fn walk_remote_manifest(
                 reason: format!("This manifest could not be decoded: {error}"),
             };
             let manifest = walk.push_manifest(summary, Vec::new(), Vec::new());
+            walk.set_manifest_occurrence_evidence(manifest, list_name, source_list_ordinal, meta);
             walk.link_artifact_to_manifest(list_path, manifest);
             walk.link_artifact_to_manifest(&path, manifest);
             walk.reject(
@@ -547,6 +599,7 @@ async fn walk_remote_manifest(
     }
     summary.entry_count = rendered.len();
     let manifest = walk.push_manifest(summary, rendered, entries);
+    walk.set_manifest_occurrence_evidence(manifest, list_name, source_list_ordinal, meta);
     walk.link_artifact_to_manifest(list_path, manifest);
     walk.link_artifact_to_manifest(&path, manifest);
 }
@@ -604,18 +657,29 @@ async fn walk_remote_index_manifest(
                     &field,
                     &index_dir,
                     &entry.index_file.file_name,
-                ) {
-                    walk.index_file_count += 1;
-                    if entry.kind == FileKind::Add {
-                        walk.provider_path_candidates.insert(index_path);
-                    }
+                ) && entry.kind == FileKind::Add
+                {
+                    walk.provider_path_candidates.insert(index_path);
                 }
             }
+            walk.index_manifest = Some(WalkedIndexManifest {
+                file_name: name.to_owned(),
+                observed_file_size: observed_bytes,
+                entries,
+                availability: EntryAvailability::Decoded,
+            });
         }
         Err(error) => {
-            summary.entries = EntryAvailability::Unavailable {
+            let availability = EntryAvailability::Unavailable {
                 reason: format!("This index manifest could not be decoded: {error}"),
             };
+            summary.entries = availability.clone();
+            walk.index_manifest = Some(WalkedIndexManifest {
+                file_name: name.to_owned(),
+                observed_file_size: observed_bytes,
+                entries: Vec::new(),
+                availability,
+            });
             walk.reject(
                 "manifest",
                 format!("index manifest {name}"),
@@ -755,54 +819,15 @@ impl ParquetRandomAccess for OperatorParquetReader {
     }
 }
 
-async fn finalize_remote_active_files(
+async fn capture_remote_active_files(
     walk: &mut ValidatedWalk,
     operator: &Operator,
     source_path: &str,
     session_number: u64,
     policy: &OpenBudgetPolicy,
 ) -> CommandResult<()> {
-    let identities = walk
-        .occurrences
-        .iter()
-        .filter_map(|occurrence| occurrence.identity.as_ref())
-        .collect::<BTreeSet<_>>();
-    if u64::try_from(identities.len()).unwrap_or(u64::MAX) > policy.paimon.file_identities {
-        return Err(format!(
-            "Open budget exceeded for unique Paimon data-file identities: attempted {}, limit {}",
-            identities.len(),
-            policy.paimon.file_identities
-        ));
-    }
-    let (active, merge_conflict) = merged_active_occurrences(&walk.occurrences);
-    walk.merge_conflict = walk.merge_conflict.take().or(merge_conflict);
-    if u64::try_from(active.len()).unwrap_or(u64::MAX) > policy.paimon.active_files {
-        return Err(format!(
-            "Open budget exceeded for Paimon active files: attempted {}, limit {}",
-            active.len(),
-            policy.paimon.active_files
-        ));
-    }
-    walk.active_identities = active.keys().cloned().collect();
-    walk.data_file_count = active.len();
-    walk.declared_data_bytes = active.values().fold(0_u64, |total, occurrence| {
-        total.saturating_add(walk.occurrences[*occurrence].declared_bytes)
-    });
-    let path_conflicts = active_path_conflicts(&active, &walk.occurrences);
-    if !path_conflicts.is_empty() {
-        walk.merge_conflict = Some(format!(
-            "{} active Paimon identities resolve to conflicting object paths; Query is disabled.",
-            path_conflicts.len()
-        ));
-    }
-
-    for occurrence_ordinal in active.values() {
-        let occurrence = &walk.occurrences[*occurrence_ordinal];
-        let entry = &walk.manifests[occurrence.manifest].entries[occurrence.entry];
-        walk.provider_path_candidates
-            .insert(PathBuf::from("schema").join(format!("schema-{}", entry.schema_id)));
-    }
-
+    let active = walk.active_occurrences.clone();
+    let path_conflicts = walk.active_path_conflicts.clone();
     let mut decisions = BTreeMap::<FileIdentity, DrillIn>::new();
     let mut child_failures = 0_usize;
     let mut child_row_groups = 0_u64;
@@ -811,18 +836,31 @@ async fn finalize_remote_active_files(
     let mut offset_index_bytes = 0_u64;
     for (identity, occurrence_ordinal) in &active {
         let occurrence = walk.occurrences[*occurrence_ordinal].clone();
-        let Some(path) = occurrence.path.clone() else {
-            continue;
-        };
-        if path_conflicts.contains(identity) {
+        if path_conflicts.contains(identity) || walk.intrinsic_identity_conflicts.contains(identity)
+        {
             decisions.insert(
                 identity.clone(),
                 DrillIn::Rejected {
-                    reason: "This active identity conflicts with another path owner".to_owned(),
+                    reason: "This active identity has no unique provider object binding, so Open minted no usable File Reference."
+                        .to_owned(),
                 },
             );
             continue;
         }
+        let Some(path) = occurrence
+            .path
+            .clone()
+            .or_else(|| walk.provider_data_paths.get(identity).cloned())
+        else {
+            decisions.insert(
+                identity.clone(),
+                DrillIn::NotImplemented {
+                    reason: "The exact pinned provider did not produce one validated object binding for this active file identity."
+                        .to_owned(),
+                },
+            );
+            continue;
+        };
         let witness = retain_remote_witness(operator, &mut walk.child_witnesses, &path).await;
         if occurrence.format != DataFileFormat::Parquet {
             if let Err(reason) = witness {
@@ -838,7 +876,7 @@ async fn finalize_remote_active_files(
                 policy.paimon.file_references
             ));
         }
-        let reference = mint_reference("df", walk.data_files.len());
+        let reference = walk.mint_reference("file", walk.data_files.len());
         let capture = match witness {
             Ok((len, modified_at)) => {
                 let relative_path = relative_string(&path)?;
@@ -967,9 +1005,11 @@ async fn capture_remote_provider_inventory(
     {
         Ok(plan) => plan,
         Err(error) => {
-            walk.provider_capture_failure = Some(format!(
+            let reason = format!(
                 "The exact pinned provider could not enumerate its live-read closure: {error}. Query is disabled."
-            ));
+            );
+            walk.provider_capture_failure = Some(reason.clone());
+            walk.provider_inventory_status = ProviderInventoryStatus::Unavailable { reason };
             return Ok(());
         }
     };
@@ -977,8 +1017,8 @@ async fn capture_remote_provider_inventory(
     let mut planned_identities = BTreeSet::new();
     for split in plan.splits() {
         let partition = split.partition().to_serialized_bytes();
-        for file in split.data_files() {
-            planned_identities.insert(FileIdentity {
+        for (file_ordinal, file) in split.data_files().iter().enumerate() {
+            let identity = FileIdentity {
                 bucket: split.bucket(),
                 partition: partition.clone(),
                 level: file.level,
@@ -986,7 +1026,35 @@ async fn capture_remote_provider_inventory(
                 extra_files: file.extra_files.clone(),
                 embedded_index: file.embedded_index.clone(),
                 external_path: file.external_path.clone(),
-            });
+            };
+            planned_identities.insert(identity.clone());
+            if let Some(deletion) = split
+                .data_deletion_files()
+                .and_then(|files| files.get(file_ordinal))
+                .and_then(Option::as_ref)
+            {
+                retain_provider_dv_association(
+                    walk,
+                    (
+                        file.file_name.clone(),
+                        deletion.offset(),
+                        deletion.length(),
+                        deletion.cardinality(),
+                    ),
+                    identity.clone(),
+                );
+            }
+            match remote_provider_path(&file.data_file_path(split.bucket_path())) {
+                Ok(path) => {
+                    retain_provider_data_path(walk, identity.clone(), path);
+                }
+                Err(reason) => walk.reject(
+                    "providerPath",
+                    format!("active data file {}", file.file_name),
+                    file.data_file_path(split.bucket_path()),
+                    reason,
+                ),
+            }
             for raw_path in file.collect_files(split.bucket_path()) {
                 match remote_provider_path(&raw_path) {
                     Ok(path) => {
@@ -1017,13 +1085,6 @@ async fn capture_remote_provider_inventory(
             }
         }
     }
-    if planned_identities != walk.active_identities {
-        walk.provider_capture_failure = Some(format!(
-            "The exact pinned provider planned {} identities, but the retained manifest closure resolved {}. Query is disabled.",
-            planned_identities.len(),
-            walk.active_identities.len()
-        ));
-    }
     if u64::try_from(candidates.len()).unwrap_or(u64::MAX) > policy.common.provider_paths {
         return Err(format!(
             "Open budget exceeded for provider-readable paths: attempted {}, limit {}",
@@ -1051,6 +1112,8 @@ async fn capture_remote_provider_inventory(
             "{unavailable} provider-readable paths were unavailable during Open. Query is disabled."
         ));
     }
+    update_provider_path_conflicts(walk);
+    settle_provider_inventory(walk, planned_identities);
     Ok(())
 }
 
@@ -1182,13 +1245,25 @@ mod tests {
         .expect("peer structure remains publishable for a rejected closure");
         assert!(session.query_block.is_some());
         assert_eq!(session.walk.status(), ContainmentStatus::Rejected);
-        let entries = session
-            .walk
-            .manifests
-            .iter()
-            .flat_map(|manifest| manifest.entries.iter())
-            .map(|entry| serde_json::to_value(entry).expect("serialize adversarial entry"))
-            .collect::<Vec<_>>();
+        let manifests = serde_json::to_value(session.manifests_page(0, 500))
+            .expect("serialize adversarial manifests");
+        let mut entries = Vec::new();
+        for manifest in manifests["items"].as_array().expect("manifest items") {
+            let reference = manifest["reference"].as_str().expect("manifest reference");
+            let page = serde_json::to_value(
+                session
+                    .manifest_entries_page(reference, 0, 500)
+                    .expect("project adversarial entries"),
+            )
+            .expect("serialize adversarial entries");
+            entries.extend(
+                page["items"]
+                    .as_array()
+                    .expect("entry items")
+                    .iter()
+                    .cloned(),
+            );
+        }
         let rejected = entries
             .iter()
             .find(|entry| entry["drillIn"]["status"] == "rejected")

@@ -17,6 +17,7 @@ import type {
   PaimonEntryAvailability,
   PaimonManifest,
   PaimonManifestEntry,
+  PaimonResourceVector,
   PaimonTableOverview,
   ParquetDataPreview,
   ParquetFileOverview,
@@ -39,6 +40,7 @@ import type {
   PlanProjectionNode,
   QueryAvailability,
   QueryResult,
+  QueryScanAccountAvailability,
   RemoteAvailabilityEffect,
   RemoteNextAction,
   RemoteOperationErrorCode,
@@ -446,7 +448,6 @@ function normalizePaimonOverview(
     manifestCount: number(raw.manifestCount),
     manifestEntryCount: number(raw.manifestEntryCount),
     dataFileCount: number(raw.dataFileCount),
-    indexFileCount: number(raw.indexFileCount),
     primaryKeys: stringList(raw.primaryKeys),
     partitionKeys: stringList(raw.partitionKeys),
     fields: array(raw.fields).map((item) => {
@@ -794,6 +795,74 @@ function normalizeRemoteReadProgress(value: unknown): RemoteReadProgress | undef
   };
 }
 
+const PAIMON_RESOURCE_VECTOR_FIELDS = [
+  "currentRevisionRetainedBytes",
+  "dataFileIdentityReferences",
+  "partitionIdentities",
+  "bucketCoordinates",
+  "indexEntryOccurrences",
+  "deletionVectorDeclarations",
+  "artifactReferences",
+  "historyRetainedBytes",
+  "historyRawRootBytes",
+  "historyBranches",
+  "historySnapshots",
+  "historySchemas",
+  "historyTags",
+  "historyGapIntervals",
+  "historySelectorReferences",
+  "remoteClosureRetainedBytes",
+  "positiveObjectRevisions",
+  "negativeObservations",
+  "closureMembers",
+  "physicalStructureRetainedBytes",
+  "orcNormalizedRecords",
+  "avroBlocks",
+] as const satisfies readonly (keyof PaimonResourceVector)[];
+
+function normalizePaimonResourceVector(
+  value: unknown,
+  field: string,
+): PaimonResourceVector {
+  const raw = record(value);
+  const receivedFields = Object.keys(raw);
+  const expectedFields = new Set<string>(PAIMON_RESOURCE_VECTOR_FIELDS);
+  if (
+    receivedFields.length !== PAIMON_RESOURCE_VECTOR_FIELDS.length
+    || receivedFields.some((candidate) => !expectedFields.has(candidate))
+  ) {
+    throw new Error(`Open attempt returned an invalid ${field} axis set`);
+  }
+  const axis = (name: keyof PaimonResourceVector) => requiredNonNegativeInteger(
+    raw[name],
+    `${field}.${name}`,
+  );
+  return {
+    currentRevisionRetainedBytes: axis("currentRevisionRetainedBytes"),
+    dataFileIdentityReferences: axis("dataFileIdentityReferences"),
+    partitionIdentities: axis("partitionIdentities"),
+    bucketCoordinates: axis("bucketCoordinates"),
+    indexEntryOccurrences: axis("indexEntryOccurrences"),
+    deletionVectorDeclarations: axis("deletionVectorDeclarations"),
+    artifactReferences: axis("artifactReferences"),
+    historyRetainedBytes: axis("historyRetainedBytes"),
+    historyRawRootBytes: axis("historyRawRootBytes"),
+    historyBranches: axis("historyBranches"),
+    historySnapshots: axis("historySnapshots"),
+    historySchemas: axis("historySchemas"),
+    historyTags: axis("historyTags"),
+    historyGapIntervals: axis("historyGapIntervals"),
+    historySelectorReferences: axis("historySelectorReferences"),
+    remoteClosureRetainedBytes: axis("remoteClosureRetainedBytes"),
+    positiveObjectRevisions: axis("positiveObjectRevisions"),
+    negativeObservations: axis("negativeObservations"),
+    closureMembers: axis("closureMembers"),
+    physicalStructureRetainedBytes: axis("physicalStructureRetainedBytes"),
+    orcNormalizedRecords: axis("orcNormalizedRecords"),
+    avroBlocks: axis("avroBlocks"),
+  };
+}
+
 export function normalizeOpenAttempt(
   value: unknown,
   expectedOpenRequestId: string,
@@ -872,6 +941,18 @@ export function normalizeOpenAttempt(
       opaqueHandles: requiredNonNegativeInteger(
         progress.opaqueHandles,
         "opaqueHandles",
+      ),
+      paimonRetained: normalizePaimonResourceVector(
+        progress.paimonRetained,
+        "paimonRetained",
+      ),
+      paimonReserved: normalizePaimonResourceVector(
+        progress.paimonReserved,
+        "paimonReserved",
+      ),
+      paimonPhysicalWorkingBytes: requiredNonNegativeInteger(
+        progress.paimonPhysicalWorkingBytes,
+        "paimonPhysicalWorkingBytes",
       ),
       inFlightBlockingTasks: requiredNonNegativeInteger(
         progress.inFlightBlockingTasks,
@@ -2506,6 +2587,152 @@ function firstActualString(...values: unknown[]): string | undefined {
   return values.find((value): value is string => typeof value === "string");
 }
 
+function normalizeQueryScanAccountAvailability(
+  value: unknown,
+): QueryScanAccountAvailability {
+  const raw = record(value);
+  if (raw.status === "noPaimonScan") {
+    requireExactQueryScanFields(raw, ["status"]);
+    return { status: "noPaimonScan" };
+  }
+  if (raw.status === "notImplemented") {
+    requireExactQueryScanFields(raw, [
+      "status",
+      "reason",
+      "dependencyRevision",
+    ]);
+    if (raw.reason !== "samePassObserverUnavailable") {
+      throw new Error("Query returned an invalid Query Scan Account capability reason");
+    }
+    const dependencyRevision = requiredText(
+      raw.dependencyRevision,
+      "Query Scan Account dependencyRevision",
+    );
+    if (!/^[0-9a-f]{40}$/.test(dependencyRevision)) {
+      throw new Error("Query returned an invalid Query Scan Account dependency revision");
+    }
+    return {
+      status: "notImplemented",
+      reason: raw.reason,
+      dependencyRevision,
+    };
+  }
+  if (raw.status === "available") {
+    requireExactQueryScanFields(raw, [
+      "status",
+      "accountSchemaVersion",
+      "policyVersion",
+      "paimonRunEvidenceLeaseReference",
+      "claimDeadlineMillis",
+    ]);
+    if (raw.claimDeadlineMillis !== 30_000) {
+      throw new Error("Query returned an invalid Query Scan Account claim deadline");
+    }
+    if (
+      !Number.isSafeInteger(raw.accountSchemaVersion)
+      || (raw.accountSchemaVersion as number) <= 0
+      || (raw.accountSchemaVersion as number) > 0xffff_ffff
+    ) {
+      throw new Error("Query returned an invalid Query Scan Account schema version");
+    }
+    return {
+      status: "available",
+      accountSchemaVersion: raw.accountSchemaVersion as number,
+      policyVersion: requiredText(
+        raw.policyVersion,
+        "Query Scan Account policyVersion",
+      ),
+      paimonRunEvidenceLeaseReference: normalizePaimonRunEvidenceLeaseReference(
+        raw.paimonRunEvidenceLeaseReference,
+      ),
+      claimDeadlineMillis: 30_000,
+    };
+  }
+  if (raw.status === "notRetained") {
+    requireExactQueryScanFields(raw, [
+      "status",
+      "policyVersion",
+      "phase",
+      "axis",
+      "attempted",
+      "limit",
+      "unit",
+    ]);
+    const policyVersion = requiredText(
+      raw.policyVersion,
+      "Query Scan Account policyVersion",
+    );
+    const attempted = requiredQueryScanCapacityInteger(
+      raw.attempted,
+      "attempted",
+    );
+    const limit = requiredQueryScanCapacityInteger(raw.limit, "limit");
+    if (attempted <= limit) {
+      throw new Error("Query Scan Account capacity attempt must exceed its limit");
+    }
+    const common = { status: "notRetained" as const, policyVersion, attempted, limit };
+    if (raw.phase === "queryScanAccount") {
+      if (raw.axis === "requiredCoreBytes" || raw.axis === "accountBytes") {
+        if (raw.unit !== "bytes") throw invalidQueryScanCapacityCombination();
+        return { ...common, phase: raw.phase, axis: raw.axis, unit: raw.unit };
+      }
+      if (raw.axis === "scanInstances" || raw.axis === "optionalDecisionItems") {
+        if (raw.unit !== "items") throw invalidQueryScanCapacityCombination();
+        return { ...common, phase: raw.phase, axis: raw.axis, unit: raw.unit };
+      }
+      throw invalidQueryScanCapacityCombination();
+    }
+    if (raw.phase === "processAdmission") {
+      if (raw.axis === "processAccountBytes") {
+        if (raw.unit !== "bytes") throw invalidQueryScanCapacityCombination();
+        return { ...common, phase: raw.phase, axis: raw.axis, unit: raw.unit };
+      }
+      if (raw.axis === "processAccounts") {
+        if (raw.unit !== "items") throw invalidQueryScanCapacityCombination();
+        return { ...common, phase: raw.phase, axis: raw.axis, unit: raw.unit };
+      }
+    }
+    throw invalidQueryScanCapacityCombination();
+  }
+  throw new Error("Query returned an invalid Query Scan Account availability");
+}
+
+function requiredQueryScanCapacityInteger(value: unknown, field: string): number {
+  if (!Number.isSafeInteger(value) || (value as number) < 0) {
+    throw new Error(`Query returned an invalid Query Scan Account ${field}`);
+  }
+  return value as number;
+}
+
+function invalidQueryScanCapacityCombination(): Error {
+  return new Error("Query returned an invalid Query Scan Account capacity combination");
+}
+
+function normalizePaimonRunEvidenceLeaseReference(value: unknown): string {
+  const reference = requiredText(value, "Query Scan Account lease reference");
+  if (
+    !/^paimon-run-evidence-lease-[A-Za-z0-9][A-Za-z0-9._-]*-[0-9a-f]+$/.test(
+      reference,
+    )
+  ) {
+    throw new Error("Query returned a malformed Paimon Run Evidence Lease Reference");
+  }
+  return reference;
+}
+
+function requireExactQueryScanFields(
+  raw: Record<string, unknown>,
+  expected: readonly string[],
+): void {
+  const expectedFields = new Set(expected);
+  if (
+    Object.keys(raw).length !== expectedFields.size
+    || Object.keys(raw).some((field) => !expectedFields.has(field))
+  ) {
+    throw new Error("Query returned an impossible Query Scan Account field combination");
+  }
+}
+
 export function normalizeQuery(value: unknown, sql: string): QueryResult {
   const raw = record(value);
   const preview = record(raw.preview);
@@ -2536,6 +2763,9 @@ export function normalizeQuery(value: unknown, sql: string): QueryResult {
     totalRows: number(raw.totalRows, rows.length),
     totalBatches: number(raw.totalBatches, batches.length),
     batches,
+    queryScanAccountAvailability: normalizeQueryScanAccountAvailability(
+      raw.queryScanAccountAvailability,
+    ),
     remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
   };
 }

@@ -1,6 +1,8 @@
 # Paimon Deep Inspection specification
 
-- **Status:** Normative implementation plan; not implemented or release accepted
+- **Status:** Normative implementation contract. Phase 0 and the Phase 1
+  Current Revision implementation are present in the working tree; complete
+  workflow acceptance and release acceptance remain pending
 - **Decision date:** 2026-08-22
 - **Destination:** [Specify Paimon Deep Inspection](https://github.com/prisena/prisena/issues/147)
 - **Extends:** [Paimon Table Target specification](PAIMON_TABLE_TARGET.md)
@@ -17,18 +19,21 @@
   [fixture matrix](research/paimon-deep-inspection-fixture-matrix.md), and
   [capture-cost measurements](research/paimon-deep-inspection-capture-costs.md)
 
-This document is the implementation handoff for Paimon Deep Inspection. It is
-normative about the planned product contract, module interfaces, limits,
-failure semantics, phases, and acceptance gates. It is not evidence that any
-new workflow has shipped. Accepted ADRs remain the decision authority; this
-specification integrates them without changing their decisions.
+This document is the implementation handoff and current status record for
+Paimon Deep Inspection. It is normative about the product contract, module
+interfaces, limits, failure semantics, phases, and acceptance gates. The Phase
+0 contracts and Phase 1 Current Revision code are implemented, but this
+document is not evidence that their pending native, complete Browser Mock, or
+remote release gates have passed. Accepted ADRs remain the decision authority;
+this specification integrates them without changing their decisions.
 
 ## 1. Status and claim boundary
 
 | State | Permitted claim |
 | --- | --- |
 | **Confirmed current baseline** | Prisena opens one local or contained S3-compatible Paimon table as a read-only, revision-bound Table Format Target; selects latest `main`; binds one Snapshot and exact Schema; retains the selected Manifest graph, active-file closure, and available active Parquet child structure; exposes Overview, Snapshot, Schema, Manifests, one Manifest's entries, and nested Parquet routes; and queries the already-pinned table as `data`. |
-| **Planned by this specification** | Current Revision Account, Paimon History Inventory, independently opened historical Revisions, Revision Change Account, Query Scan Account, expanded physical-artifact capability reporting, and the family-specific details described below. No planned item may be described as implemented until its complete workflow gate passes. |
+| **Implemented in the working tree; acceptance pending** | Phase 0 supplies Open Budget V2, Run Evidence V1, Physical Detail V1, Remote Read V2, namespaced retained accounting, transactional optional sections, exact positive/negative remote-closure accounting, closed evidence/capability values, the exhaustive physical capability matrix, generators, and strict frontend decoding. Phase 1 adds one immutable Current Revision Account with occurrence/artifact/entry/identity layers, exact active/inactive/conflict semantics, typed layout/changelog/index/DV/provider evidence, bounded retained values, account/page commands, and Current Revision routes and presentation. Existing Manifest routes are thin projections over that one retained arena. Complete required-size Browser Mock and real native WKWebView acceptance remain pending, so this is an implementation status rather than a release claim. |
+| **Deferred phases** | Paimon History Inventory, independently opened historical Revisions, Revision Change Account, an available same-pass Query Scan Account, and Physical Artifact Detail remain unimplemented. Every successful Run now carries the closed Query Scan availability contract, but the current implementation conservatively produces only `notImplemented/samePassObserverUnavailable` for a Paimon-bound Run; this is Phase 0 terminal infrastructure, not the Phase 2B workflow. |
 | **Remote implementation status** | The guarded S3-compatible Paimon adapter exists, but remote reading is **implemented, not release accepted**. This specification preserves local/remote semantic parity and defines remote acceptance additions; it does not satisfy or replace the release gates owned by [Connection-based S3-compatible remote reading](S3_REMOTE_READING.md) and the separate remote-acceptance issue. |
 | **Product status** | Prisena remains a local inspection prototype. It is not production-ready and is not an official Apache project. Browser Mock and the navigation prototype are presentation evidence only. |
 
@@ -1641,6 +1646,16 @@ passes when existing Paimon behavior remains unchanged, policy accounting is
 exact, unknown variants fail, optional sections cannot displace required
 capture, and local/remote safe DTOs are locked.
 
+**Implementation status (2026-08-24):** implemented. The four model-owned
+policy values, checked composition rules, namespaced capture accounting,
+transactional optional-section commit/rollback, independent Paimon seal,
+Remote Read V2 transport/cache/concurrency enforcement, exact positive and
+negative closure audit, independent fallible Current-arena and whole-Session
+publication remeasurement, typed capability/coverage contracts, exhaustive
+capability serialization, and dormant history/physical fixture generators are
+present. This status enables no History, same-pass Query Scan Account, or
+Physical Detail workflow.
+
 ### Phase 1 — Current Revision Account
 
 1. Normalize complete Manifest occurrence/artifact/entry/identity layers and
@@ -1654,6 +1669,22 @@ capture, and local/remote safe DTOs are locked.
    Evidence Spine presentation, Outline addresses, and Source Reveal target.
 5. Pass the complete Phase 1 automated, Browser Mock presentation, local native,
    and contained-remote semantic tests before claiming Current Revision.
+
+**Implementation status (2026-08-24):** the end-to-end implementation is
+present. One immutable account arena owns revision roots, Manifest occurrence
+and shared-artifact layers, native entry occurrences, data identities,
+active/inactive/conflict membership, typed partitions and buckets, changelog,
+Index, DV, statistics, provider cross-check, retained-value owners, and the
+complete capability inventory. Core and Tauri expose the two bounded zero-I/O
+account/page commands, and the frontend owns strict decoders, stale-completion
+guards, Breadcrumb/Command Center addresses, and an independent lazy retained-
+page Outline lane that never replaces the Editor route page, plus Current
+Revision presentation without a new Tool View. Automated Rust/frontend/build/format/
+Clippy and deterministic contained-remote semantic gates pass, and focused
+Browser Mock evidence exists. The complete
+required-size light/dark/four-Panel-Alignment matrix, real native macOS
+WKWebView workflow, and complete remote/release gates remain pending; Phase 1
+therefore must not be described as release accepted.
 
 ### Phase 2A — History and Revision Change
 
@@ -1759,17 +1790,21 @@ Every item not explicitly evidenced as passed remains pending.
 
 | Gate | Evidence required | Current status for Deep Inspection |
 | --- | --- | --- |
-| Rust module contract | Public-interface unit/contract tests, exact serialized values, locked dependency graph, rustfmt, and all-target Clippy with warnings denied | **Pending** |
-| Frontend contract | Unknown-input normalization, reducer stale-completion/ownership tests, component interaction/accessibility tests, and production build | **Pending** |
-| Browser Mock presentation | Required-size light/dark/four-Panel-Alignment interaction matrix, clean console, no overflow, explicit mock provenance | **Pending**; the throwaway Variant A prototype is decision evidence only |
+| Rust module contract | Public-interface unit/contract tests, exact serialized values, locked dependency graph, rustfmt, and all-target Clippy with warnings denied | **Passed for the Phase 0/1 working tree**; later workflow contracts remain pending |
+| Frontend contract | Unknown-input normalization, reducer stale-completion/ownership tests, component interaction/accessibility tests, and production build | **Passed for the Phase 1 working tree**; later workflow contracts remain pending |
+| Browser Mock presentation | Required-size light/dark/four-Panel-Alignment interaction matrix, clean console, no overflow, explicit mock provenance | **Focused Phase 1 evidence passed; complete matrix pending**. Browser Mock remains presentation evidence only |
 | Native local | Real macOS WKWebView, reference fixtures, native pickers/Windows, actual local capture/query/detail, focus/keyboard, and source mutation/expiration | **Pending** |
-| Deterministic contained remote | Injected guarded transport/adversary matrix using the public Window/Session interfaces and exact safe DTOs | **Pending** |
+| Deterministic contained remote | Injected guarded transport/adversary matrix using the public Window/Session interfaces and exact safe DTOs | **Passed for Phase 0/1**: closure/adversary contracts and the Current Revision matrix use the public Workbench/account-page interface without source I/O |
 | Real remote compatibility | Digest-pinned explicit Silo lane, endpoint-stop/restart, history/detail/query cases, no application fallback | **Pending** |
 | Shipping/release | Signed/notarized clean candidate, artifact inventory/sentinel/dependency audit, exact delivered hash, native credential gate | **Pending and owned outside this specification** |
 
-Existing baseline Paimon tests, current remote deterministic tests, and prior
-Browser/native checks remain useful regression evidence. They do not satisfy a
-new workflow's pending gates.
+The complete working-tree gate currently passes 645 frontend tests across 67
+files with 3,505 `expect()` calls, the production frontend build, 363 locked
+Rust workspace tests, three explicit ignored external tests, rustfmt, and
+workspace all-target Clippy with warnings denied. Nine clean Paimon fixtures
+also pass the observer check. These results establish the implemented Phase
+0/1 contracts, but focused Browser/native or prior remote checks do not satisfy
+the pending complete workflow and release gates above.
 
 ### 13.2 Cross-contract requirements
 

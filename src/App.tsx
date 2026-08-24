@@ -29,6 +29,7 @@ import {
 import {
   addressedFileReference,
   addressedParquetPage,
+  inspectionRouteKey,
   paimonRoute,
   parquetRoute,
   routeToParquetLevel,
@@ -101,6 +102,8 @@ const initialData: InspectorData = {
 export function App() {
   const { workspace, workspaceRef, dispatch } = useWorkspaceReducer(initialData);
   const retainedSqlSessionIdsRef = useRef(new Set(Object.keys(workspace.sessions)));
+  const paimonRevealSequenceRef = useRef(0);
+  const paimonRevealByTabRef = useRef(new Map<string, string>());
   useEffect(() => {
     preloadSqlEditor();
   }, []);
@@ -118,6 +121,11 @@ export function App() {
     loadParquetPageDetail,
     loadManifestPage,
     loadManifestEntryPage,
+    loadPaimonCurrentRevisionRoot,
+    loadPaimonAccountPage,
+    findPaimonDataFileIdentityPage,
+    loadPaimonCurrentRevisionRawValue,
+    loadPaimonCurrentRevisionText,
     loadPreview,
     ensureRouteData,
     initializeSession,
@@ -336,13 +344,68 @@ export function App() {
     return {
       targetKind,
       ...shared,
+      loadCurrentRevisionRoot() {
+        return loadPaimonCurrentRevisionRoot(sessionId);
+      },
+      loadCurrentRevisionPage(request, owner = "route") {
+        return loadPaimonAccountPage(sessionId, request, owner);
+      },
+      async revealDataFileIdentity(dataFileIdentityReference) {
+        const sourceTab = getTabState(workspaceRef.current, tabId);
+        if (sourceTab?.kind !== "file" || sourceTab.sessionId !== sessionId) return;
+        const sourceRouteKey = inspectionRouteKey(sourceTab.route);
+        paimonRevealSequenceRef.current += 1;
+        const requestId = `paimon-source-reveal-${paimonRevealSequenceRef.current}`;
+        paimonRevealByTabRef.current.set(tabId, requestId);
+        const isCurrent = () => {
+          const tab = getTabState(workspaceRef.current, tabId);
+          const session = getSessionState(workspaceRef.current, sessionId);
+          return paimonRevealByTabRef.current.get(tabId) === requestId
+            && tab?.kind === "file"
+            && tab.sessionId === sessionId
+            && inspectionRouteKey(tab.route) === sourceRouteKey
+            && session?.closeRequest === null;
+        };
+        try {
+          const found = await findPaimonDataFileIdentityPage(
+            sessionId,
+            dataFileIdentityReference,
+            isCurrent,
+          );
+          if (!found || !isCurrent()) return;
+          const route: InspectionRoute = {
+            root: "file",
+            file: paimonRoute({
+              page: "data-file",
+              dataFileIdentityReference,
+              fileReference: found.item.fileReference,
+              within: null,
+              accountRequest: found.request,
+            }),
+          };
+          navigate(tabId, route);
+          if (found.item.fileReference) {
+            await loadRowGroupPage(sessionId, 0, found.item.fileReference);
+          }
+        } finally {
+          if (paimonRevealByTabRef.current.get(tabId) === requestId) {
+            paimonRevealByTabRef.current.delete(tabId);
+          }
+        }
+      },
+      loadCurrentRevisionText(kind) {
+        return loadPaimonCurrentRevisionText(sessionId, kind);
+      },
+      loadCurrentRevisionRawValue(retainedValueReference) {
+        return loadPaimonCurrentRevisionRawValue(sessionId, retainedValueReference);
+      },
       loadManifestPage(offset: number) {
         return loadManifestPage(sessionId, offset);
       },
       async selectManifest(manifest: string) {
         navigate(tabId, {
           root: "file",
-          file: paimonRoute({ page: "manifest", manifest }),
+          file: paimonRoute({ page: "manifests" }),
         });
         await loadManifestEntryPage(sessionId, manifest, 0);
       },
@@ -355,15 +418,11 @@ export function App() {
         const fileReference = entry.drillIn.status === "available"
           ? entry.drillIn.fileReference
           : null;
+        void manifest;
+        void entry;
         navigate(tabId, {
           root: "file",
-          file: paimonRoute({
-            page: "data-file",
-            manifest,
-            entry: entry.ordinal,
-            fileReference,
-            within: null,
-          }),
+          file: paimonRoute({ page: "current-revision" }),
         });
         if (fileReference) await loadRowGroupPage(sessionId, 0, fileReference);
       },
@@ -372,11 +431,19 @@ export function App() {
           ? openDataFileAsTarget(sessionId, entry.drillIn.fileReference)
           : Promise.resolve();
       },
+      openDataFileReferenceAsTarget(fileReference: string) {
+        return openDataFileAsTarget(sessionId, fileReference);
+      },
     };
   }, [
     loadColumnChunkPage,
     loadManifestEntryPage,
     loadManifestPage,
+    loadPaimonAccountPage,
+    findPaimonDataFileIdentityPage,
+    loadPaimonCurrentRevisionRoot,
+    loadPaimonCurrentRevisionText,
+    loadPaimonCurrentRevisionRawValue,
     loadParquetPagePage,
     loadParquetPageDetail,
     loadPreview,

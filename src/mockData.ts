@@ -5,6 +5,7 @@ import type {
   PaimonDataFileFormat,
   PaimonManifest,
   PaimonManifestEntry,
+  PaimonResourceVector,
   PaimonTableOverview,
   ParquetFileOverview,
   PlanArtifact,
@@ -21,6 +22,36 @@ import type {
   WorkspaceRoot,
 } from "./types";
 import { defaultQueryForSchema } from "./queryDraft";
+
+export function makeMockPaimonResourceVector(
+  overrides: Partial<PaimonResourceVector> = {},
+): PaimonResourceVector {
+  return {
+    currentRevisionRetainedBytes: 0,
+    dataFileIdentityReferences: 0,
+    partitionIdentities: 0,
+    bucketCoordinates: 0,
+    indexEntryOccurrences: 0,
+    deletionVectorDeclarations: 0,
+    artifactReferences: 0,
+    historyRetainedBytes: 0,
+    historyRawRootBytes: 0,
+    historyBranches: 0,
+    historySnapshots: 0,
+    historySchemas: 0,
+    historyTags: 0,
+    historyGapIntervals: 0,
+    historySelectorReferences: 0,
+    remoteClosureRetainedBytes: 0,
+    positiveObjectRevisions: 0,
+    negativeObservations: 0,
+    closureMembers: 0,
+    physicalStructureRetainedBytes: 0,
+    orcNormalizedRecords: 0,
+    avroBlocks: 0,
+    ...overrides,
+  };
+}
 
 const schema: SchemaField[] = [
   {
@@ -229,7 +260,6 @@ export const mockPaimonOverview: PaimonTableOverview = {
   manifestCount: 3,
   manifestEntryCount: 9,
   dataFileCount: 7,
-  indexFileCount: 2,
   primaryKeys: ["vendor_id", "trip_id"],
   partitionKeys: [],
   fields: [
@@ -1362,6 +1392,7 @@ export const mockQueryResult: QueryResult = {
   totalRows: resultRows.length,
   totalBatches: batches.length,
   batches,
+  queryScanAccountAvailability: { status: "noPaimonScan" },
 };
 
 export function mockDelay<T>(value: T, milliseconds = 220): Promise<T> {

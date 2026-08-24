@@ -49,6 +49,18 @@ import {
   validateParquetPreviewScope,
 } from "./decode";
 import {
+  normalizePaimonAccountPage,
+  normalizePaimonCurrentRevisionRoot,
+  normalizePaimonReference,
+  validatePaimonAccountPageRequest,
+} from "./paimonDecode";
+import {
+  browserPaimonAccountPage,
+  browserPaimonCurrentRevisionRoot,
+  browserPaimonOwnsFileReference,
+  browserPaimonRetainedText,
+} from "./paimonBrowserFixtures";
+import {
   asCheckingWorkspaceEntry,
   validateMockPreviewScope,
   browserBucketCursors,
@@ -97,6 +109,9 @@ import type {
   OpenAttemptSnapshot,
   PaimonManifestEntryPage,
   PaimonManifestPage,
+  PaimonAccountPage,
+  PaimonAccountPageRequest,
+  PaimonCurrentRevisionRoot,
   PaimonRetainedValueWindow,
   ParquetDataPreview,
   ParquetPageDetail,
@@ -104,6 +119,7 @@ import type {
   ParquetPreviewScope,
   QueryResult,
   RowGroup,
+  RunTargetBinding,
   WorkspaceActivation,
   WorkspaceEntryPage,
   WorkspaceEntryRecognitionBatch,
@@ -459,7 +475,7 @@ export const inspectorApi = {
           hasMore,
         },
         remoteReadSummary: {
-          policyVersion: 1,
+          policyVersion: 2,
           operation: "bucketDiscovery",
           outcome: "succeeded",
           logicalRequests: 1,
@@ -533,7 +549,7 @@ export const inspectorApi = {
         proof: "awsHeadBucketRegionHeader",
         region: knownRegions[request.bucket] ?? connection.endpoint.region,
         remoteReadSummary: {
-          policyVersion: 1,
+          policyVersion: 2,
           operation: "bucketRegionResolution",
           outcome: "succeeded",
           logicalRequests: 1,
@@ -591,7 +607,7 @@ export const inspectorApi = {
         status: "available",
         proof: "headBucket",
         remoteReadSummary: {
-          policyVersion: 1,
+          policyVersion: 2,
           operation: "mountedRootCheck",
           outcome: "succeeded",
           logicalRequests: 1,
@@ -853,6 +869,37 @@ export const inspectorApi = {
     return decodePageEnvelope(raw, "Manifest page", { offset, limit }, normalizeManifest);
   },
 
+  /** Zero-source-I/O root projection of the Session's retained Paimon account. */
+  async getPaimonCurrentRevisionAccount(
+    sessionId: string,
+  ): Promise<PaimonCurrentRevisionRoot> {
+    if (!isTauri()) {
+      const overview = browserPaimonSession(sessionId);
+      return mockDelay(browserPaimonCurrentRevisionRoot(overview), 90);
+    }
+    return normalizePaimonCurrentRevisionRoot(
+      await invoke<unknown>("get_paimon_current_revision_account", { sessionId }),
+      "native",
+    );
+  },
+
+  /** One closed, bounded Current Revision collection projection. */
+  async getPaimonAccountPage(
+    sessionId: string,
+    request: PaimonAccountPageRequest,
+  ): Promise<PaimonAccountPage> {
+    validatePaimonAccountPageRequest(request);
+    if (!isTauri()) {
+      const overview = browserPaimonSession(sessionId);
+      return mockDelay(browserPaimonAccountPage(overview, request), 120);
+    }
+    return normalizePaimonAccountPage(
+      await invoke<unknown>("get_paimon_account_page", { sessionId, request }),
+      request,
+      "native",
+    );
+  },
+
   async getPaimonManifestEntries(
     sessionId: string,
     manifest: string,
@@ -914,8 +961,27 @@ export const inspectorApi = {
   ): Promise<PaimonRetainedValueWindow> {
     requiredNonNegativeInteger(offset, "requested retained-value offset");
     requiredNonNegativeInteger(limit, "requested retained-value limit");
+    normalizePaimonReference(retainedValueReference, "retained-value");
     if (!isTauri()) {
-      browserPaimonSession(sessionId);
+      const overview = browserPaimonSession(sessionId);
+      const retainedText = browserPaimonRetainedText(
+        overview,
+        retainedValueReference,
+      );
+      if (retainedText) {
+        const bytes = new TextEncoder().encode(retainedText.value);
+        const start = Math.min(offset, bytes.length);
+        const effectiveLimit = limit === 0 ? 64 * 1024 : Math.min(limit, 64 * 1024);
+        const end = Math.min(bytes.length, start + effectiveLimit);
+        return mockDelay({
+          reference: retainedValueReference,
+          kind: retainedText.kind,
+          offset: start,
+          limit: effectiveLimit,
+          total: bytes.length,
+          bytesBase64: encodeBase64(bytes.slice(start, end)),
+        }, 120);
+      }
       const known = mockPaimonManifests
         .flatMap((manifest) => makeMockPaimonEntries(manifest.reference))
         .some((entry) => entry.retainedValueReference === retainedValueReference);
@@ -942,17 +1008,38 @@ export const inspectorApi = {
         limit,
       }),
     );
-    const reference = requiredText(raw.reference, "reference");
+    const reference = normalizePaimonReference(raw.reference, "retained-value");
     if (reference !== retainedValueReference) {
       throw new Error("Retained value window does not match the requested reference");
+    }
+    const returnedOffset = requiredNonNegativeInteger(raw.offset, "retained-value offset");
+    const returnedLimit = requiredNonNegativeInteger(raw.limit, "retained-value limit");
+    const total = requiredNonNegativeInteger(raw.total, "retained-value total");
+    if (
+      returnedLimit < 1
+      || returnedLimit > 64 * 1024
+      || returnedOffset !== Math.min(offset, total)
+      || (limit > 0 && returnedLimit !== Math.min(limit, 64 * 1024))
+    ) {
+      throw new Error("Retained value window does not match the requested bounds");
+    }
+    const bytesBase64 = requiredText(raw.bytesBase64, "bytesBase64");
+    let returnedBytes: number;
+    try {
+      returnedBytes = atob(bytesBase64).length;
+    } catch {
+      throw new Error("Retained value window returned invalid base64");
+    }
+    if (returnedBytes > returnedLimit || returnedOffset + returnedBytes > total) {
+      throw new Error("Retained value window returned impossible byte bounds");
     }
     return {
       reference,
       kind: requiredText(raw.kind, "kind"),
-      offset: number(raw.offset, offset),
-      limit: number(raw.limit, limit),
-      total: number(raw.total),
-      bytesBase64: text(raw.bytesBase64),
+      offset: returnedOffset,
+      limit: returnedLimit,
+      total,
+      bytesBase64,
     };
   },
 
@@ -971,10 +1058,13 @@ export const inspectorApi = {
       "requested preview limit",
     );
     if (!isTauri()) {
-      browserPaimonSession(sessionId);
+      const overview = browserPaimonSession(sessionId);
       // Only a reference the mock walk minted resolves, so a forged one fails
       // here exactly as it does natively.
-      if (!mockPaimonFileReferences.has(fileReference)) {
+      if (
+        !mockPaimonFileReferences.has(fileReference)
+        && !browserPaimonOwnsFileReference(overview, fileReference)
+      ) {
         throw new Error(
           "That file reference was not produced by this session's validated walk",
         );
@@ -1012,8 +1102,11 @@ export const inspectorApi = {
     openRequestId: string,
   ): Promise<FileOverview> {
     if (!isTauri()) {
-      browserPaimonSession(sessionId);
-      if (!mockPaimonFileReferences.has(fileReference)) {
+      const overview = browserPaimonSession(sessionId);
+      if (
+        !mockPaimonFileReferences.has(fileReference)
+        && !browserPaimonOwnsFileReference(overview, fileReference)
+      ) {
         throw new Error(
           "That file reference was not produced by this session's validated walk",
         );
@@ -1219,7 +1312,10 @@ export const inspectorApi = {
       if (
         target.targetKind === "paimonTable"
           ? fileReference === undefined
-            || !mockPaimonFileReferences.has(fileReference)
+            || (
+              !mockPaimonFileReferences.has(fileReference)
+              && !browserPaimonOwnsFileReference(target, fileReference)
+            )
           : fileReference !== undefined
       ) {
         throw new Error("Mock Page Detail received an invalid file reference");
@@ -1305,10 +1401,42 @@ export const inspectorApi = {
 
   async runQuery(sessionId: string, sql: string): Promise<QueryResult> {
     if (!isTauri()) {
+      const overview = browserSession(sessionId).overview;
+      let targetBinding: RunTargetBinding;
+      if (overview.targetKind === "paimonTable") {
+        const snapshotId = overview.snapshotId;
+        if (snapshotId === undefined) {
+          throw new Error("This Paimon table has no bound Snapshot to query");
+        }
+        targetBinding = {
+          targetKind: "paimonTable",
+          sourceName: overview.sourceName,
+          sourceRevision: overview.sourceRevision,
+          branch: overview.branch,
+          snapshotId,
+          schemaId: overview.schemaId,
+          sourceAccess: overview.sourceAccess,
+        };
+      } else {
+        targetBinding = {
+          targetKind: "parquetFile",
+          sourceName: overview.sourceName,
+          sourceRevision: overview.sourceRevision,
+          sourceAccess: overview.sourceAccess,
+        };
+      }
       return mockDelay({
         ...mockQueryResult,
         runId: `mock-run-${nextBrowserRun()} · ${sessionId}`,
         sql,
+        targetBinding,
+        queryScanAccountAvailability: overview.targetKind === "paimonTable"
+          ? {
+              status: "notImplemented" as const,
+              reason: "samePassObserverUnavailable" as const,
+              dependencyRevision: "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8",
+            }
+          : { status: "noPaimonScan" as const },
       }, 880);
     }
     const raw = await invokeRemoteSessionCommand<unknown>("run_query", {
@@ -1319,6 +1447,12 @@ export const inspectorApi = {
     return normalizeQuery(raw, sql);
   },
 };
+
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
 
 // The public surface. Consumers import `api`; how it is arranged inside is
 // this layer's business, not theirs.

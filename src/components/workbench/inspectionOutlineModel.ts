@@ -1,9 +1,11 @@
 import type {
   InspectionRoute,
   InspectionSessionBinding,
+  PaimonAccountPageRequest,
   PaimonInspectorData,
   PaimonManifest,
   PaimonManifestEntry,
+  PaimonSessionProjection,
   PaimonTableRoute,
   ParquetInspectorData,
   ParquetFileRoute,
@@ -24,6 +26,10 @@ import {
   parquetColumnPath,
 } from "../../workbench/parquetColumnPaths";
 import {
+  PAIMON_ACCOUNT_PAGE_LIMIT,
+  samePaimonAccountPageRequest,
+} from "../../workbench/paimonCurrentRevisionState";
+import {
   projectInspectionNavigation,
   type InspectionNavigationLabels,
   type InspectionNavigationNode,
@@ -32,6 +38,20 @@ import {
 const DIRECT_CHILD_LIMIT = 500;
 const ROW_GROUP_DIRECT_CHILD_LIMIT = 100;
 const RANGE_SIZE = 100;
+
+type LegacyPaimonDataFileRoute = Extract<PaimonTableRoute, { page: "data-file" }> & {
+  manifest: string;
+  entry: number;
+};
+
+function isLegacyPaimonDataFileRoute(
+  page: PaimonTableRoute | null | undefined,
+): page is LegacyPaimonDataFileRoute {
+  return page?.page === "data-file"
+    && page.dataFileIdentityReference === undefined
+    && typeof page.manifest === "string"
+    && typeof page.entry === "number";
+}
 
 export type InspectionOutlineLoad =
   | {
@@ -50,6 +70,10 @@ export type InspectionOutlineLoad =
       readonly kind: "manifestEntries";
       readonly manifest: string;
       readonly offset: number;
+    }
+  | {
+      readonly kind: "paimonAccount";
+      readonly request: PaimonAccountPageRequest;
     };
 
 export type InspectionOutlineActivation =
@@ -116,14 +140,29 @@ export function projectInspectionOutline(
   }
 
   if (session.data.targetKind === "paimonTable") {
-    appendPaimonOutline(
-      { ...session, data: session.data },
-      labels,
-      expandedIds,
-      currentKey,
-      rows,
-      append,
-    );
+    if (!(session.data as PaimonInspectorData & {
+      sessionProjection?: PaimonInspectorData["sessionProjection"];
+    }).sessionProjection) {
+      appendPaimonOutline(
+        { ...session, data: session.data },
+        labels,
+        expandedIds,
+        currentKey,
+        rows,
+        append,
+      );
+      return rows;
+    }
+    const projection = session.data.sessionProjection;
+    for (const node of projectInspectionNavigation(session, labels)) {
+      appendCurrentPaimonNavigationNode(
+        node,
+        0,
+        expandedIds,
+        append,
+        projection,
+      );
+    }
     return rows;
   }
 
@@ -180,7 +219,30 @@ export function inspectionOutlineAncestorIds(
     return session.route.root === "run" ? ["run"] : [];
   }
   if (session.data.targetKind === "paimonTable") {
-    return paimonOutlineAncestorIds({ ...session, data: session.data });
+    if (!(session.data as PaimonInspectorData & {
+      sessionProjection?: PaimonInspectorData["sessionProjection"];
+    }).sessionProjection) {
+      return paimonOutlineAncestorIds({ ...session, data: session.data });
+    }
+    if (session.route.root !== "file" || session.route.file.kind !== "paimonTable") {
+      return [];
+    }
+    const page = session.route.file.page;
+    if (page.page === "overview") return [];
+    if (page.page === "manifest" || page.page === "manifest-entry") {
+      return ["file", "manifests"];
+    }
+    if (page.page === "data-file") return ["file", "data-files"];
+    if (page.page === "layout" && (page.partitionReference || page.bucketReference)) {
+      return ["file", "layout"];
+    }
+    if (page.page === "changelog" && page.manifestEntryReference) {
+      return ["file", "changelog"];
+    }
+    if (page.page === "index" && page.indexEntryReference) {
+      return ["file", "indexes"];
+    }
+    return ["file"];
   }
   if (session.route.root !== "file") return [];
   const page = parquetRoutePage(session.route.file);
@@ -258,6 +320,120 @@ function appendNavigationNode(
   for (const child of node.children) {
     appendNavigationNode(child, depth + 1, expandedIds, append);
   }
+}
+
+function appendCurrentPaimonNavigationNode(
+  node: InspectionNavigationNode,
+  depth: number,
+  expandedIds: ReadonlySet<string>,
+  append: (
+    id: string,
+    label: string,
+    route: InspectionRoute | null,
+    depth: number,
+    expandable: boolean,
+    loadOnExpand?: InspectionOutlineLoad,
+  ) => void,
+  projection: PaimonSessionProjection,
+) {
+  const request = currentPaimonOutlineRequest(node);
+  const retained = request !== null && currentPaimonPageIsRetained(projection, request);
+  const expandable = node.children.length > 0 || request !== null;
+  append(
+    node.id,
+    node.label,
+    node.route,
+    depth,
+    expandable,
+    request !== null && !retained
+      ? { kind: "paimonAccount", request }
+      : undefined,
+  );
+  if (!expandable || !expandedIds.has(node.id)) return;
+  for (const child of node.children) {
+    appendCurrentPaimonNavigationNode(
+      child,
+      depth + 1,
+      expandedIds,
+      append,
+      projection,
+    );
+  }
+}
+
+/**
+ * Closed retained-page requests for structural Paimon collections. Disclosure
+ * may dispatch these through the Outline lane, but it never derives a source
+ * path, mutates the Editor Route, or acquires a live-read reference.
+ */
+function currentPaimonOutlineRequest(
+  node: InspectionNavigationNode,
+): PaimonAccountPageRequest | null {
+  switch (node.id) {
+    case "data-files":
+      return {
+        kind: "dataFileIdentities",
+        parent: null,
+        offset: 0,
+        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      };
+    case "manifests":
+      return {
+        kind: "manifestOccurrences",
+        parent: null,
+        offset: 0,
+        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      };
+    case "layout":
+      return {
+        kind: "partitions",
+        parent: null,
+        offset: 0,
+        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      };
+    case "changelog":
+      return {
+        kind: "changelogEntries",
+        parent: null,
+        offset: 0,
+        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      };
+    case "indexes":
+      return {
+        kind: "indexEntries",
+        parent: null,
+        offset: 0,
+        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      };
+  }
+  if (
+    !node.id.startsWith("account-manifest:")
+    && !node.id.startsWith("account-partition:")
+    && !node.id.startsWith("account-index:")
+  ) return null;
+  if (node.route?.root !== "file" || node.route.file.kind !== "paimonTable") {
+    return null;
+  }
+  const page = node.route.file.page;
+  return "accountRequest" in page ? page.accountRequest ?? null : null;
+}
+
+function currentPaimonPageIsRetained(
+  projection: PaimonSessionProjection,
+  request: PaimonAccountPageRequest,
+): boolean {
+  return [
+    projection.currentRevisionPage,
+    ...Object.values(projection.outlineAccountPages),
+  ].some((page) => page !== null && samePaimonAccountPageRequest(
+    {
+      kind: page.kind,
+      parent: page.parent,
+      offset: page.offset,
+      limit: page.limit,
+    },
+    request,
+  ));
 }
 
 function appendPaimonOutline(
@@ -372,10 +548,11 @@ function appendPaimonManifests(
 ) {
   const page = session.data.manifests;
   const loaded = page?.items ?? [];
-  const currentManifest = currentPage
-    && (currentPage.page === "manifest" || currentPage.page === "data-file")
+  const currentManifest = currentPage?.page === "manifest"
     ? currentPage.manifest
-    : null;
+    : isLegacyPaimonDataFileRoute(currentPage)
+      ? currentPage.manifest
+      : null;
   const currentLoadedIndex = currentManifest
     ? loaded.findIndex((manifest) => manifest.reference === currentManifest)
     : -1;
@@ -432,7 +609,7 @@ function appendPaimonManifest(
 ) {
   const reference = typeof manifest === "string" ? manifest : manifest.reference;
   const entryPage = session.data.manifestEntries[reference];
-  const currentDataFile = currentPage?.page === "data-file"
+  const currentDataFile = isLegacyPaimonDataFileRoute(currentPage)
     && currentPage.manifest === reference
     ? currentPage
     : null;
@@ -481,7 +658,7 @@ function appendPaimonEntries(
   labels: InspectionNavigationLabels,
   manifest: string,
   total: number,
-  currentDataFile: Extract<PaimonTableRoute, { page: "data-file" }> | null,
+  currentDataFile: LegacyPaimonDataFileRoute | null,
   depth: number,
   expandedIds: ReadonlySet<string>,
   currentKey: string,
@@ -489,7 +666,7 @@ function appendPaimonEntries(
 ) {
   const page = session.data.manifestEntries[manifest];
   const appendEntry = (
-    entry: PaimonManifestEntry | Extract<PaimonTableRoute, { page: "data-file" }>,
+    entry: PaimonManifestEntry | LegacyPaimonDataFileRoute,
     itemDepth: number,
   ) => appendPaimonDataFile(
     session,
@@ -519,7 +696,7 @@ function appendPaimonEntries(
   } else {
     appendPagedOutlineCollection<
       PaimonManifestEntry,
-      Extract<PaimonTableRoute, { page: "data-file" }>
+      LegacyPaimonDataFileRoute
     >({
       total,
       pageSize: page?.limit ?? RANGE_SIZE,
@@ -569,8 +746,8 @@ function appendPaimonDataFile(
   session: InspectionSessionBinding & { data: PaimonInspectorData },
   labels: InspectionNavigationLabels,
   manifest: string,
-  entry: PaimonManifestEntry | Extract<PaimonTableRoute, { page: "data-file" }>,
-  currentDataFile: Extract<PaimonTableRoute, { page: "data-file" }> | null,
+  entry: PaimonManifestEntry | LegacyPaimonDataFileRoute,
+  currentDataFile: LegacyPaimonDataFileRoute | null,
   depth: number,
   expandedIds: ReadonlySet<string>,
   currentKey: string,
@@ -583,7 +760,7 @@ function appendPaimonDataFile(
     : entry.drillIn.status === "available"
       ? entry.drillIn.fileReference
       : null;
-  const dataFile: Extract<PaimonTableRoute, { page: "data-file" }> = {
+  const dataFile: LegacyPaimonDataFileRoute = {
     page: "data-file",
     manifest,
     entry: ordinal,
@@ -628,7 +805,7 @@ function appendPaimonDataFile(
 
 function appendNestedParquet(
   levels: ParquetLevels,
-  dataFile: Extract<PaimonTableRoute, { page: "data-file" }>,
+  dataFile: LegacyPaimonDataFileRoute,
   pagesLoading: boolean,
   outline: InspectionSessionBinding["outline"],
   labels: InspectionNavigationLabels,
@@ -915,7 +1092,7 @@ function standaloneParquetProjection(
 
 function nestedParquetProjection(
   levels: ParquetLevels,
-  dataFile: Extract<PaimonTableRoute, { page: "data-file" }>,
+  dataFile: LegacyPaimonDataFileRoute,
   pagesLoading = false,
   outline?: InspectionSessionBinding["outline"],
 ): ParquetAddressProjection {
@@ -1537,7 +1714,6 @@ function addressRangeAncestorIds(
   }
   return ids;
 }
-
 function currentPaimonPage(
   session: InspectionSessionBinding & { data: PaimonInspectorData },
 ): PaimonTableRoute | null {
@@ -1582,6 +1758,7 @@ function paimonOutlineAncestorIds(
     || page.page === "schema"
     || page.page === "manifests"
   ) return ["file"];
+  if (page.page !== "manifest" && !isLegacyPaimonDataFileRoute(page)) return ["file"];
 
   const ancestors = ["file", "manifests"];
   const manifestPage = session.data.manifests;

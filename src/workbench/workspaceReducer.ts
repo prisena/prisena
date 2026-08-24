@@ -46,6 +46,12 @@ import {
 } from "./workspaceState";
 import type { InspectorWorkspaceAction } from "./workspaceActions";
 import {
+  createPaimonCurrentRevisionState,
+  retainPaimonOutlinePage,
+  retainPaimonRawValueWindow,
+  samePaimonAccountPageRequest,
+} from "./paimonCurrentRevisionState";
+import {
   addWorkspaceRoot,
   failWorkspaceEntryLoad,
   applyWorkspaceEntryRecognition,
@@ -283,6 +289,283 @@ export function inspectorWorkspaceReducer(
         ...session,
         queryDraft: action.sql,
       }));
+    case "paimon-current/root-started":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+        ) return session;
+        return {
+          ...session,
+          paimonCurrentRevision: {
+            ...session.paimonCurrentRevision,
+            rootPending: {
+              requestId: action.requestId,
+              targetRevision: action.targetRevision,
+            },
+            rootError: null,
+          },
+        };
+      });
+    case "paimon-current/root-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = session.paimonCurrentRevision.rootPending;
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+          || pending?.requestId !== action.requestId
+          || pending.targetRevision !== action.targetRevision
+          || action.root.targetRevision.sourceRevision !== action.targetRevision
+        ) return session;
+        return {
+          ...session,
+          paimonCurrentRevision: {
+            ...session.paimonCurrentRevision,
+            root: action.root,
+            rootPending: null,
+            rootError: null,
+          },
+        };
+      });
+    case "paimon-current/root-failed":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = session.paimonCurrentRevision.rootPending;
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+          || pending?.requestId !== action.requestId
+          || pending.targetRevision !== action.targetRevision
+        ) return session;
+        return {
+          ...session,
+          paimonCurrentRevision: {
+            ...session.paimonCurrentRevision,
+            rootPending: null,
+            rootError: action.error,
+          },
+        };
+      });
+    case "paimon-current/page-started":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+        ) return session;
+        const pending = {
+          requestId: action.requestId,
+          targetRevision: action.targetRevision,
+          request: action.request,
+        };
+        return {
+          ...session,
+          paimonCurrentRevision: action.owner === "route"
+            ? {
+                ...session.paimonCurrentRevision,
+                routePage: {
+                  ...session.paimonCurrentRevision.routePage,
+                  pending,
+                  error: null,
+                },
+              }
+            : {
+                ...session.paimonCurrentRevision,
+                outlinePending: pending,
+                outlineError: null,
+              },
+        };
+      });
+    case "paimon-current/page-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = action.owner === "route"
+          ? session.paimonCurrentRevision.routePage.pending
+          : session.paimonCurrentRevision.outlinePending;
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+          || pending?.requestId !== action.requestId
+          || pending.targetRevision !== action.targetRevision
+          || !samePaimonAccountPageRequest(pending.request, action.request)
+        ) return session;
+        return {
+          ...session,
+          paimonCurrentRevision: action.owner === "route"
+            ? {
+                ...session.paimonCurrentRevision,
+                routePage: {
+                  committed: action.page,
+                  pending: null,
+                  error: null,
+                },
+              }
+            : {
+                ...session.paimonCurrentRevision,
+                outlinePages: retainPaimonOutlinePage(
+                  session.paimonCurrentRevision.outlinePages,
+                  action.request,
+                  action.page,
+                ),
+                outlinePending: null,
+                outlineError: null,
+              },
+        };
+      });
+    case "paimon-current/page-failed":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = action.owner === "route"
+          ? session.paimonCurrentRevision.routePage.pending
+          : session.paimonCurrentRevision.outlinePending;
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+          || pending?.requestId !== action.requestId
+          || pending.targetRevision !== action.targetRevision
+          || !samePaimonAccountPageRequest(pending.request, action.request)
+        ) return session;
+        return {
+          ...session,
+          paimonCurrentRevision: action.owner === "route"
+            ? {
+                ...session.paimonCurrentRevision,
+                routePage: {
+                  ...session.paimonCurrentRevision.routePage,
+                  pending: null,
+                  error: action.error,
+                },
+              }
+            : {
+                ...session.paimonCurrentRevision,
+                outlinePending: null,
+                outlineError: action.error,
+              },
+        };
+      });
+    case "paimon-current/retained-text-started":
+      return updateSession(state, action.sessionId, (session) => {
+        const root = session.paimonCurrentRevision.root;
+        const summary = action.kind === "snapshotJson"
+          ? root?.targetRevision.snapshotValue
+          : root?.targetRevision.schemaValue;
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+          || summary?.retainedValueReference !== action.retainedValueReference
+        ) return session;
+        return {
+          ...session,
+          paimonCurrentRevision: {
+            ...session.paimonCurrentRevision,
+            retainedText: {
+              ...session.paimonCurrentRevision.retainedText,
+              [action.kind]: {
+                ...session.paimonCurrentRevision.retainedText[action.kind],
+                pending: {
+                  requestId: action.requestId,
+                  targetRevision: action.targetRevision,
+                  retainedValueReference: action.retainedValueReference,
+                },
+                error: null,
+              },
+            },
+          },
+        };
+      });
+    case "paimon-current/retained-text-loaded":
+    case "paimon-current/retained-text-failed":
+      return updateSession(state, action.sessionId, (session) => {
+        const root = session.paimonCurrentRevision.root;
+        const summary = action.kind === "snapshotJson"
+          ? root?.targetRevision.snapshotValue
+          : root?.targetRevision.schemaValue;
+        const slot = session.paimonCurrentRevision.retainedText[action.kind];
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+          || summary?.retainedValueReference !== action.retainedValueReference
+          || slot.pending?.requestId !== action.requestId
+          || slot.pending.targetRevision !== action.targetRevision
+          || slot.pending.retainedValueReference !== action.retainedValueReference
+        ) return session;
+        return {
+          ...session,
+          paimonCurrentRevision: {
+            ...session.paimonCurrentRevision,
+            retainedText: {
+              ...session.paimonCurrentRevision.retainedText,
+              [action.kind]: action.type === "paimon-current/retained-text-loaded"
+                ? { committed: action.text, pending: null, error: null }
+                : { ...slot, pending: null, error: action.error },
+            },
+          },
+        };
+      });
+    case "paimon-current/raw-value-started":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+        ) return session;
+        return {
+          ...session,
+          paimonCurrentRevision: {
+            ...session.paimonCurrentRevision,
+            activeRawValueReference: action.retainedValueReference,
+            rawValuePending: {
+              requestId: action.requestId,
+              targetRevision: action.targetRevision,
+              retainedValueReference: action.retainedValueReference,
+            },
+            rawValueError: null,
+          },
+        };
+      });
+    case "paimon-current/raw-value-loaded":
+    case "paimon-current/raw-value-failed":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = session.paimonCurrentRevision.rawValuePending;
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+          || pending?.requestId !== action.requestId
+          || pending.targetRevision !== action.targetRevision
+          || pending.retainedValueReference !== action.retainedValueReference
+        ) return session;
+        if (action.type === "paimon-current/raw-value-failed") {
+          return {
+            ...session,
+            paimonCurrentRevision: {
+              ...session.paimonCurrentRevision,
+              rawValuePending: null,
+              rawValueError: action.error,
+            },
+          };
+        }
+        if (
+          action.window.reference !== action.retainedValueReference
+          || action.window.offset !== 0
+        ) return session;
+        return {
+          ...session,
+          paimonCurrentRevision: {
+            ...session.paimonCurrentRevision,
+            rawValueWindows: retainPaimonRawValueWindow(
+              session.paimonCurrentRevision.rawValueWindows,
+              action.window,
+            ),
+            rawValuePending: null,
+            rawValueError: null,
+          },
+        };
+      });
     case "session/set-scroll":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
@@ -1014,6 +1297,7 @@ function openSession(
       ?? latestRun?.sql
       ?? defaultQueryForOverview(action.session.overview),
     latestRun,
+    paimonCurrentRevision: createPaimonCurrentRevisionState(),
     pendingMetadata: null,
     pendingOutlineColumn: null,
     pendingOutlinePage: null,
@@ -1685,6 +1969,25 @@ function startSessionClose(
     pendingMetadata: null,
     pendingOutlineColumn: null,
     pendingOutlinePage: null,
+    paimonCurrentRevision: {
+      ...current.paimonCurrentRevision,
+      rootPending: null,
+      routePage: {
+        ...current.paimonCurrentRevision.routePage,
+        pending: null,
+      },
+      outlinePending: null,
+      retainedText: {
+        snapshotJson: {
+          ...current.paimonCurrentRevision.retainedText.snapshotJson,
+          pending: null,
+        },
+        schemaJson: {
+          ...current.paimonCurrentRevision.retainedText.schemaJson,
+          pending: null,
+        },
+      },
+    },
     closeRequest: { requestId: action.requestId, tabId: action.tabId },
     error: null,
     errorCategory: null,

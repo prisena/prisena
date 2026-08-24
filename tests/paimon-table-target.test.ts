@@ -42,7 +42,6 @@ function paimonOverview(
     manifestCount: 3,
     manifestEntryCount: 7,
     dataFileCount: 5,
-    indexFileCount: 0,
     primaryKeys: ["id"],
     partitionKeys: [],
     fields: [],
@@ -503,7 +502,7 @@ describe("Retained Value policy delegation", () => {
           invoke: async (command: string, args: Record<string, unknown>) => {
             invoked = { command, args };
             return {
-              reference: "rv-0",
+              reference: "paimon-retained-value-arena7-0",
               kind: "manifestEntryJson",
               offset: 0,
               limit: 7,
@@ -518,14 +517,14 @@ describe("Retained Value policy delegation", () => {
     try {
       const window = await inspectorApi.getPaimonRetainedValue(
         "session-paimon-1",
-        "rv-0",
+        "paimon-retained-value-arena7-0",
       );
       expect(window.limit).toBe(7);
       expect(invoked).toEqual({
         command: "get_paimon_retained_value",
         args: {
           sessionId: "session-paimon-1",
-          retainedValueReference: "rv-0",
+          retainedValueReference: "paimon-retained-value-arena7-0",
           offset: 0,
           limit: 0,
         },

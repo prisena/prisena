@@ -55,7 +55,7 @@ export function StructuralQuickNavigation({
   const identity = `${session.tab.tabId}:${inspectionRouteKey(session.route)}`;
   const items = useMemo(() => flattenInspectionNavigation(
     projectInspectionNavigation(session, inspectionNavigationLabels(session, t)),
-  ), [session, t]);
+  ).filter(isStructuralQuickNavigationItem), [session, t]);
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const filtered = useMemo(() => items.filter((item) => (
     !normalizedQuery || item.label.toLocaleLowerCase().includes(normalizedQuery)
@@ -171,4 +171,16 @@ export function StructuralQuickNavigation({
           </footer>
     </Popover>
   );
+}
+
+/**
+ * Quick navigation is a stable route picker, not a second retained-evidence
+ * tree. Account occurrences and identities arrive only after an Outline/Editor
+ * page is loaded, so admitting them made the picker change shape as the reader
+ * moved. The complete lazy account tree remains available in Outline.
+ */
+export function isStructuralQuickNavigationItem(
+  item: { id: string },
+): boolean {
+  return !item.id.startsWith("account-");
 }

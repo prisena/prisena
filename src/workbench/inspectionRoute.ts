@@ -3,6 +3,8 @@ import type {
   FileRoute,
   FileTabRoute,
   InspectionRoute,
+  PaimonAccountPage,
+  PaimonAccountPageRequest,
   PaimonTableRoute,
   ParquetFileRoute,
   QueryResult,
@@ -91,14 +93,196 @@ export function addressedParquetSubjectKey(
 function paimonRouteKey(page: PaimonTableRoute): string {
   switch (page.page) {
     case "manifest":
-      return `file/manifests/${page.manifest}`;
+      return page.manifestOccurrenceReference
+        ? `file/current-revision/manifests/${page.manifestOccurrenceReference}`
+        : `file/manifests/${page.manifest}`;
+    case "manifest-entry":
+      return `file/current-revision/manifest-entries/${page.manifestEntryReference}`;
     case "data-file": {
-      const base = `file/manifests/${page.manifest}/entries/${page.entry}`;
+      const base = page.dataFileIdentityReference
+        ? `file/current-revision/data-files/${page.dataFileIdentityReference}`
+        : page.manifest !== undefined && page.entry !== undefined
+          ? `file/manifests/${page.manifest}/entries/${page.entry}`
+          : "file/current-revision/data-files/unresolved";
       if (!page.within) return base;
       return `${base}/${parquetPageKey(page.within)}`;
     }
+    case "data-files":
+      return "file/current-revision/data-files";
+    case "layout":
+      return [
+        "file/current-revision/layout",
+        page.partitionReference,
+        page.bucketReference,
+      ].filter(Boolean).join("/");
+    case "changelog":
+      return page.manifestEntryReference
+        ? `file/current-revision/changelog/${page.manifestEntryReference}`
+        : "file/current-revision/changelog";
+    case "index":
+      return page.indexEntryReference
+        ? `file/current-revision/indexes/${page.indexEntryReference}`
+        : "file/current-revision/indexes";
+    case "deletion-vector":
+      return `file/current-revision/deletion-vectors/${page.declarationReference}`;
     default:
       return `file/${page.page}`;
+  }
+}
+
+/**
+ * The bounded retained page needed to restore one Paimon Route. A hint is not
+ * identity and grants no source authority; the returned page must still contain
+ * the Route's opaque reference before presentation admits it.
+ */
+export function paimonAccountRequestForRoute(
+  route: InspectionRoute,
+): PaimonAccountPageRequest | null {
+  if (route.root !== "file" || route.file.kind !== "paimonTable") return null;
+  const page = route.file.page;
+  if (
+    "accountRequest" in page
+    && page.accountRequest
+    && accountRequestMatchesPaimonRoute(page, page.accountRequest)
+  ) return page.accountRequest;
+  switch (page.page) {
+    case "data-files":
+      return { kind: "dataFileIdentities", parent: null, offset: 0, limit: 100 };
+    case "data-file":
+      return page.dataFileIdentityReference
+        ? { kind: "dataFileIdentities", parent: null, offset: 0, limit: 100 }
+        : null;
+    case "manifests":
+      return { kind: "manifestOccurrences", parent: null, offset: 0, limit: 100 };
+    case "manifest":
+      return { kind: "manifestArtifacts", parent: null, offset: 0, limit: 100 };
+    case "layout":
+      return page.partitionReference
+        ? {
+            kind: "bucketCoordinates",
+            parent: { kind: "partition", partitionReference: page.partitionReference },
+            offset: 0,
+            limit: 100,
+          }
+        : { kind: "partitions", parent: null, offset: 0, limit: 100 };
+    case "changelog":
+      return { kind: "changelogEntries", parent: null, offset: 0, limit: 100 };
+    case "index":
+      return page.indexEntryReference
+        ? {
+            kind: "deletionVectors",
+            parent: { kind: "indexEntry", indexEntryReference: page.indexEntryReference },
+            offset: 0,
+            limit: 100,
+          }
+        : { kind: "indexEntries", parent: null, offset: 0, limit: 100 };
+    case "manifest-entry":
+    case "deletion-vector":
+    case "overview":
+    case "snapshot":
+    case "schema":
+    case "current-revision":
+      return null;
+  }
+}
+
+function accountRequestMatchesPaimonRoute(
+  page: PaimonTableRoute,
+  request: PaimonAccountPageRequest,
+): boolean {
+  switch (page.page) {
+    case "data-files":
+      return request.kind === "dataFileIdentities";
+    case "data-file":
+      return Boolean(page.dataFileIdentityReference)
+        && request.kind === "dataFileIdentities";
+    case "manifest":
+      return request.kind === "manifestOccurrences"
+        || request.kind === "manifestArtifacts"
+        || request.kind === "manifestEntries";
+    case "manifest-entry":
+      return request.kind === "manifestEntries";
+    case "layout":
+      return request.kind === "partitions" || request.kind === "bucketCoordinates";
+    case "changelog":
+      return request.kind === "changelogEntries";
+    case "index":
+      return request.kind === "indexEntries" || request.kind === "deletionVectors";
+    case "deletion-vector":
+      return request.kind === "deletionVectors";
+    case "overview":
+    case "snapshot":
+    case "schema":
+    case "current-revision":
+    case "manifests":
+      return false;
+  }
+}
+
+/** Validate that a retained page actually contains the opaque deep address. */
+export function paimonRouteMatchesAccountPage(
+  route: InspectionRoute,
+  accountPage: PaimonAccountPage,
+): boolean {
+  if (route.root !== "file" || route.file.kind !== "paimonTable") return false;
+  const page = route.file.page;
+  switch (page.page) {
+    case "data-files":
+      return accountPage.kind === "dataFileIdentities";
+    case "data-file":
+      return Boolean(page.dataFileIdentityReference)
+        && accountPage.kind === "dataFileIdentities"
+        && accountPage.items.some((item) => (
+          item.dataFileIdentityReference === page.dataFileIdentityReference
+        ));
+    case "manifests":
+      return accountPage.kind === "manifestOccurrences";
+    case "manifest":
+      return accountPage.kind === "manifestOccurrences"
+        ? accountPage.items.some((item) => (
+            item.manifestOccurrenceReference === page.manifestOccurrenceReference
+          ))
+        : accountPage.kind === "manifestArtifacts" || accountPage.kind === "manifestEntries";
+    case "manifest-entry":
+      return accountPage.kind === "manifestEntries"
+        && accountPage.items.some((item) => (
+          item.manifestEntryReference === page.manifestEntryReference
+        ));
+    case "layout":
+      if (page.bucketReference) {
+        return accountPage.kind === "bucketCoordinates"
+          && accountPage.items.some((item) => (
+            item.bucketCoordinateReference === page.bucketReference
+          ));
+      }
+      if (page.partitionReference) {
+        return accountPage.kind === "partitions"
+          ? accountPage.items.some((item) => item.partitionReference === page.partitionReference)
+          : accountPage.kind === "bucketCoordinates"
+            && accountPage.parent?.kind === "partition"
+            && accountPage.parent.partitionReference === page.partitionReference;
+      }
+      return accountPage.kind === "partitions";
+    case "changelog":
+      return accountPage.kind === "changelogEntries"
+        && (!page.manifestEntryReference || accountPage.items.some((item) => (
+          item.manifestEntryReference === page.manifestEntryReference
+        )));
+    case "index":
+      if (!page.indexEntryReference) return accountPage.kind === "indexEntries";
+      return accountPage.kind === "indexEntries"
+        ? accountPage.items.some((item) => item.indexEntryReference === page.indexEntryReference)
+        : accountPage.kind === "deletionVectors"
+          && accountPage.parent?.kind === "indexEntry"
+          && accountPage.parent.indexEntryReference === page.indexEntryReference;
+    case "deletion-vector":
+      return accountPage.kind === "deletionVectors"
+        && accountPage.items.some((item) => item.declarationReference === page.declarationReference);
+    case "overview":
+    case "snapshot":
+    case "schema":
+    case "current-revision":
+      return false;
   }
 }
 
@@ -246,13 +430,52 @@ export function routeForLatestRevision(
     sourceRoute.root === "file"
     && sourceRoute.file.kind === "paimonTable"
     && (sourceRoute.file.page.page === "manifest"
+      || sourceRoute.file.page.page === "manifest-entry"
       || sourceRoute.file.page.page === "data-file")
   ) {
+    const page = sourceRoute.file.page;
+    const fallback = page.page === "manifest" && page.manifestOccurrenceReference
+      ? { page: "manifests" as const }
+      : page.page === "manifest-entry" || (page.page === "data-file"
+          && page.dataFileIdentityReference)
+        ? { page: "current-revision" as const }
+        : { page: "overview" as const };
     return normalizeInspectionRoute(
-      { root: "file", file: paimonRoute({ page: "overview" }) },
+      { root: "file", file: paimonRoute(fallback) },
       overview,
       null,
     );
+  }
+  if (sourceRoute.root === "file" && sourceRoute.file.kind === "paimonTable") {
+    const page = sourceRoute.file.page;
+    if (page.page === "layout" && (page.partitionReference || page.bucketReference)) {
+      return normalizeInspectionRoute(
+        { root: "file", file: paimonRoute({ page: "layout" }) },
+        overview,
+        null,
+      );
+    }
+    if (page.page === "changelog" && page.manifestEntryReference) {
+      return normalizeInspectionRoute(
+        { root: "file", file: paimonRoute({ page: "changelog" }) },
+        overview,
+        null,
+      );
+    }
+    if (page.page === "index" && page.indexEntryReference) {
+      return normalizeInspectionRoute(
+        { root: "file", file: paimonRoute({ page: "index" }) },
+        overview,
+        null,
+      );
+    }
+    if (page.page === "deletion-vector") {
+      return normalizeInspectionRoute(
+        { root: "file", file: paimonRoute({ page: "index" }) },
+        overview,
+        null,
+      );
+    }
   }
   const sourceFilePage = sourceRoute.root === "file"
     ? parquetRoutePage(sourceRoute.file)
@@ -288,13 +511,23 @@ function normalizePaimonRoute(
   const hasSnapshot = overview.snapshotId !== undefined;
   switch (page.page) {
     case "snapshot":
+    case "current-revision":
+    case "data-files":
     case "manifests":
       return hasSnapshot
         ? route
         : { root: "file", file: paimonRoute({ page: "overview" }) };
     case "manifest":
+    case "manifest-entry":
     case "data-file":
-      return hasSnapshot && page.manifest.length > 0
+      return hasSnapshot
+        ? route
+        : { root: "file", file: paimonRoute({ page: "overview" }) };
+    case "layout":
+    case "changelog":
+    case "index":
+    case "deletion-vector":
+      return hasSnapshot
         ? route
         : { root: "file", file: paimonRoute({ page: "overview" }) };
     default:

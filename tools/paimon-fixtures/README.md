@@ -1,9 +1,10 @@
 # Paimon Deep Inspection decision fixtures
 
-This directory regenerates the four small, Java-reference-written fixtures
-added for the Paimon Deep Inspection decision map. They are test/decision
-inputs only; neither Docker, Spark, this script, nor the Java jar is an
-application dependency or release input.
+This directory regenerates the small Java-reference-written fixtures added for
+the Paimon Deep Inspection decision and provides the dormant History and
+physical-family admission generators. They are test inputs only; neither
+Docker, Spark, these scripts, nor the Java jar is an application dependency or
+release input.
 
 ## Fixed writer
 
@@ -94,6 +95,42 @@ UUIDs. Regeneration therefore produces a reviewed replacement rather than a
 byte-identical tree. Pin logical rows, Snapshot/Schema counts and relationships,
 partition/bucket topology, artifact families, and index/DV semantics; never pin
 writer-generated file names as cross-run identities.
+
+## Dormant History fixture
+
+`generate-history-fixture.py` creates one table with a retained `baseline` tag,
+an `experiment` branch created from that tag, and divergent main/branch rows.
+It follows Paimon 1.3's Spark procedures and `$branch_...` table syntax. This is
+fixture infrastructure for Phase 2A; Phase 0/1 product code must not enumerate
+or select it.
+
+Run it by replacing the mounted generator path in the digest-pinned command
+above, then inspect the generated `deep_fx.db/history_branch_tag` table. The
+script fails unless main, branch, and tag roots match its independent literal
+oracle.
+
+## Dormant ORC/Avro admission candidates
+
+`generate-physical-scale-candidates.py` creates ORC and Avro candidate tables
+for input populations 1,000, 10,000, and 100,000. Override the comma-separated
+list with `PAIMON_SCALE_POPULATIONS`. Input rows are deliberately not described
+as ORC normalized records or Avro OCF blocks: a production family decoder must
+measure the exact physical population and the fixed admission harness must
+select or regenerate a candidate before it can count toward ADR-0066.
+
+`generate-physical-adversaries.py` derives deterministic standalone malformed
+parser inputs from one reviewed ORC or Avro child:
+
+```bash
+python3 tools/paimon-fixtures/generate-physical-adversaries.py \
+  orc /absolute/path/to/seed.orc /tmp/prisena-orc-adversaries
+```
+
+The output manifest pins every mutated byte string and requires rejection
+without panic or partial evidence. These inputs do not pass through a Paimon
+table and do not enable any physical capability. Exact declared-count, extent,
+nesting, decompression, and local/contained-remote matrices remain obligations
+of the future production decoder and fixed scale gate.
 
 For an audit of one tracked tree, run this inside the table directory:
 

@@ -1,6 +1,11 @@
 # ADR-0060: Define Paimon current-state and revision-change evidence
 
 - **Status:** Accepted 2026-08-22
+- **Implementation:** The Current Revision Account half is implemented in the
+  working tree as one immutable retained arena with bounded root/page
+  projections and frontend routes. Revision Change, History selection, and
+  their cross-Session relationship are not implemented. Full native and
+  required-size Browser acceptance for Current Revision remains pending
 - **Relates to:** ADR-0024's source and decoder provenance, ADR-0025's
   Paimon-native route hierarchy, ADR-0050's atomic Open-time Structure
   Snapshot, ADR-0051's immutable format-native arenas and reference

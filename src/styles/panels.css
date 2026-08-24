@@ -120,7 +120,8 @@
 .overview-panel { display: grid; gap: 18px; }
 .kpi-strip { display: grid; grid-template-columns: repeat(4, 1fr); overflow: hidden; background: var(--surface-panel); border: 1px solid var(--card-border); border-radius: var(--radius-inner); }
 .kpi { --kpi-tone: var(--text-muted); min-width: 0; display: grid; grid-template-columns: 28px minmax(0, 1fr); grid-template-rows: auto auto auto; column-gap: 10px; padding: 10px 12px; border-right: 1px solid var(--border-subtle); }
-.kpi:last-child { border-right: 0; }
+.kpi:nth-child(4n) { border-right: 0; }
+.kpi:nth-child(n + 5) { border-top: 1px solid var(--border-subtle); }
 
 /* A metric that is also its own way in. The control is an overlay rather than
  * the cell itself, so the cell stays a plain grid child and every separator

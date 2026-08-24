@@ -24,6 +24,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use prisena_core::paimon_table::{
+    PaimonAccountPage, PaimonAccountPageRequest, PaimonCurrentRevisionRoot,
     PaimonManifestEntryPage, PaimonManifestPage, PaimonRetainedValueWindow,
 };
 use prisena_core::parquet_inspection::{
@@ -797,6 +798,27 @@ async fn get_paimon_manifests<R: Runtime>(
 }
 
 #[tauri::command]
+async fn get_paimon_current_revision_account<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    session_id: String,
+) -> CommandResult<PaimonCurrentRevisionRoot> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_paimon_current_revision_account(&workbench, session_id).await
+}
+
+#[tauri::command]
+async fn get_paimon_account_page<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    session_id: String,
+    request: PaimonAccountPageRequest,
+) -> CommandResult<PaimonAccountPage> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_paimon_account_page(&workbench, session_id, request).await
+}
+
+#[tauri::command]
 async fn get_paimon_manifest_entries<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, NativeWindowDirectory>,
@@ -977,6 +999,8 @@ pub fn run() {
             get_parquet_pages,
             get_parquet_page_detail,
             preview_parquet_data,
+            get_paimon_current_revision_account,
+            get_paimon_account_page,
             get_paimon_manifests,
             get_paimon_manifest_entries,
             get_paimon_retained_value,
@@ -1747,6 +1771,8 @@ mod tests {
             .manage(directory)
             .invoke_handler(tauri::generate_handler![
                 get_paimon_manifests,
+                get_paimon_current_revision_account,
+                get_paimon_account_page,
                 get_paimon_manifest_entries,
                 get_paimon_retained_value,
                 preview_paimon_file_rows,
@@ -1775,6 +1801,38 @@ mod tests {
                 .deserialize::<serde_json::Value>()
                 .unwrap_or_else(|error| panic!("{cmd} should deserialize: {error}"))
         };
+
+        let current = call(
+            "get_paimon_current_revision_account",
+            json!({ "sessionId": session_id }),
+        );
+        assert_eq!(current["accountSchemaVersion"], 1);
+        assert_eq!(current["policyVersion"], "open-budget-v2");
+        assert_eq!(current["origin"]["kind"], "native");
+        assert_eq!(current["targetRevision"]["snapshotId"], "8");
+        assert!(current.get("account_schema_version").is_none());
+
+        let identities = call(
+            "get_paimon_account_page",
+            json!({
+                "sessionId": session_id,
+                "request": {
+                    "kind": "dataFileIdentities",
+                    "offset": 0,
+                    "limit": 100
+                }
+            }),
+        );
+        assert_eq!(identities["kind"], "dataFileIdentities");
+        assert_eq!(identities["status"], "available");
+        assert!(identities["total"].as_u64().unwrap() > 0);
+        let safe = identities.to_string();
+        for forbidden in ["sourcePath", "objectKey", "versionId", "etag", "range"] {
+            assert!(
+                !safe.contains(forbidden),
+                "forbidden locator field {forbidden}: {safe}"
+            );
+        }
 
         let manifests = call(
             "get_paimon_manifests",

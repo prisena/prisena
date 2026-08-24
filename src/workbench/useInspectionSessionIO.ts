@@ -1,13 +1,22 @@
 import { useMemo, useRef, type RefObject } from "react";
 import { inspectorApi } from "../api";
 import { errorMessage } from "../shared/errors";
-import type { InspectionRoute, ParquetPreviewScope } from "../types";
+import type {
+  InspectionRoute,
+  PaimonAccountPageRequest,
+  ParquetPreviewScope,
+} from "../types";
 import {
   addressedFileReference,
   addressedParquetPage,
   inspectionRouteKey,
+  paimonAccountRequestForRoute,
   parquetRoutePage,
 } from "./inspectionRoute";
+import {
+  PAIMON_ACCOUNT_PAGE_MAX_LIMIT,
+  samePaimonAccountPageRequest,
+} from "./paimonCurrentRevisionState";
 import { createMetadataRequestCoordinator } from "./metadataRequestCoordinator";
 import {
   parquetPageCollectionKey,
@@ -116,6 +125,339 @@ function createInspectionSessionIOCallbacks({
   metadataRequests,
   sequences,
 }: InspectionSessionIOCallbackDependencies) {
+
+  const loadPaimonCurrentRevisionRoot = (sessionId: string) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "paimonTable") return Promise.resolve();
+    const targetRevision = session.overview.sourceRevision;
+    const key = metadataRequestKey("paimonCurrentRoot", sessionId, targetRevision);
+    return metadataRequests.run(
+      `${sessionId}:paimon-current-root`,
+      key,
+      () => {
+        const current = getSessionState(workspaceRef.current, sessionId)
+          ?.paimonCurrentRevision.rootPending;
+        return current?.targetRevision === targetRevision;
+      },
+      async () => {
+        sequences.metadata += 1;
+        const requestId = `paimon-current-root-${sequences.metadata}`;
+        if (!dispatch({
+          type: "paimon-current/root-started",
+          sessionId,
+          targetRevision,
+          requestId,
+        })) return;
+        try {
+          const root = await inspectorApi.getPaimonCurrentRevisionAccount(sessionId);
+          dispatch({
+            type: "paimon-current/root-loaded",
+            sessionId,
+            targetRevision,
+            requestId,
+            root,
+          });
+        } catch (error) {
+          dispatch({
+            type: "paimon-current/root-failed",
+            sessionId,
+            targetRevision,
+            requestId,
+            error: errorMessage(error),
+          });
+        }
+      },
+    );
+  };
+
+  const loadPaimonAccountPage = (
+    sessionId: string,
+    request: PaimonAccountPageRequest,
+    owner: "route" | "outline" = "route",
+  ) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "paimonTable") return Promise.resolve();
+    const targetRevision = session.overview.sourceRevision;
+    const key = metadataRequestKey("paimonCurrentPage", owner, request.kind,
+      JSON.stringify(request.parent),
+      request.offset, request.limit);
+    return metadataRequests.run(
+      `${sessionId}:paimon-current-${owner}`,
+      key,
+      () => {
+        const account = getSessionState(workspaceRef.current, sessionId)
+          ?.paimonCurrentRevision;
+        const current = owner === "route"
+          ? account?.routePage.pending
+          : account?.outlinePending;
+        return current?.targetRevision === targetRevision
+          && JSON.stringify(current.request) === JSON.stringify(request);
+      },
+      async () => {
+        sequences.metadata += 1;
+        const requestId = `paimon-current-page-${sequences.metadata}`;
+        if (!dispatch({
+          type: "paimon-current/page-started",
+          sessionId,
+          targetRevision,
+          owner,
+          requestId,
+          request,
+        })) return;
+        try {
+          const page = await inspectorApi.getPaimonAccountPage(sessionId, request);
+          dispatch({
+            type: "paimon-current/page-loaded",
+            sessionId,
+            targetRevision,
+            owner,
+            requestId,
+            request,
+            page,
+          });
+        } catch (error) {
+          dispatch({
+            type: "paimon-current/page-failed",
+            sessionId,
+            targetRevision,
+            owner,
+            requestId,
+            request,
+            error: errorMessage(error),
+          });
+        }
+      },
+    );
+  };
+
+  const loadPaimonCurrentRevisionText = (
+    sessionId: string,
+    kind: "snapshotJson" | "schemaJson",
+  ) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "paimonTable") return Promise.resolve();
+    const root = session.paimonCurrentRevision.root;
+    const summary = kind === "snapshotJson"
+      ? root?.targetRevision.snapshotValue
+      : root?.targetRevision.schemaValue;
+    if (!summary) return Promise.resolve();
+    const retained = session.paimonCurrentRevision.retainedText[kind];
+    if (retained.committed !== null) return Promise.resolve();
+    const targetRevision = session.overview.sourceRevision;
+    const key = metadataRequestKey(
+      "paimonCurrentRetainedText",
+      sessionId,
+      targetRevision,
+      kind,
+      summary.retainedValueReference,
+    );
+    return metadataRequests.run(
+      `${sessionId}:paimon-current-${kind}`,
+      key,
+      () => {
+        const pending = getSessionState(workspaceRef.current, sessionId)
+          ?.paimonCurrentRevision.retainedText[kind].pending;
+        return pending?.targetRevision === targetRevision
+          && pending.retainedValueReference === summary.retainedValueReference;
+      },
+      async () => {
+        sequences.metadata += 1;
+        const requestId = `paimon-current-text-${sequences.metadata}`;
+        if (!dispatch({
+          type: "paimon-current/retained-text-started",
+          sessionId,
+          targetRevision,
+          kind,
+          retainedValueReference: summary.retainedValueReference,
+          requestId,
+        })) return;
+        try {
+          const window = await inspectorApi.getPaimonRetainedValue(
+            sessionId,
+            summary.retainedValueReference,
+            0,
+            0,
+          );
+          if (
+            window.kind !== kind
+            || window.reference !== summary.retainedValueReference
+            || window.total !== summary.totalBytes
+            || window.offset !== 0
+          ) throw new Error("Retained text window does not match its root summary");
+          const bytes = decodeBase64Bytes(window.bytesBase64);
+          if (bytes.length === 0 || bytes.length > window.limit) {
+            throw new Error("Retained text window made invalid progress");
+          }
+          const text = new TextDecoder("utf-8").decode(bytes);
+          dispatch({
+            type: "paimon-current/retained-text-loaded",
+            sessionId,
+            targetRevision,
+            kind,
+            retainedValueReference: summary.retainedValueReference,
+            requestId,
+            text,
+          });
+        } catch (error) {
+          dispatch({
+            type: "paimon-current/retained-text-failed",
+            sessionId,
+            targetRevision,
+            kind,
+            retainedValueReference: summary.retainedValueReference,
+            requestId,
+            error: errorMessage(error),
+          });
+        }
+      },
+    );
+  };
+
+  const findPaimonDataFileIdentityPage = async (
+    sessionId: string,
+    dataFileIdentityReference: string,
+    canContinue: () => boolean = () => true,
+  ) => {
+    const initial = getSessionState(workspaceRef.current, sessionId);
+    if (initial?.overview.targetKind !== "paimonTable" || initial.closeRequest) return null;
+    const targetRevision = initial.overview.sourceRevision;
+    const cachedPages = [
+      initial.paimonCurrentRevision.routePage.committed,
+      ...Object.values(initial.paimonCurrentRevision.outlinePages),
+    ];
+    for (const page of cachedPages) {
+      if (page?.kind !== "dataFileIdentities") continue;
+      const item = page.items.find((candidate) => (
+        candidate.dataFileIdentityReference === dataFileIdentityReference
+      ));
+      if (item) {
+        return {
+          request: {
+            kind: page.kind,
+            parent: page.parent,
+            offset: page.offset,
+            limit: page.limit,
+          } satisfies PaimonAccountPageRequest,
+          item,
+        };
+      }
+    }
+
+    let offset = 0;
+    let total = Number.POSITIVE_INFINITY;
+    while (offset < total && canContinue()) {
+      const session = getSessionState(workspaceRef.current, sessionId);
+      if (session?.overview.targetKind !== "paimonTable" || session.closeRequest) return null;
+      const request: PaimonAccountPageRequest = {
+        kind: "dataFileIdentities",
+        parent: null,
+        offset,
+        limit: PAIMON_ACCOUNT_PAGE_MAX_LIMIT,
+      };
+      let page;
+      try {
+        page = await inspectorApi.getPaimonAccountPage(sessionId, request);
+      } catch {
+        return null;
+      }
+      if (!canContinue()) return null;
+      const current = getSessionState(workspaceRef.current, sessionId);
+      if (
+        current?.overview.targetKind !== "paimonTable"
+        || current.overview.sourceRevision !== targetRevision
+        || current.closeRequest
+        || page.kind !== "dataFileIdentities"
+      ) return null;
+      const item = page.items.find((candidate) => (
+        candidate.dataFileIdentityReference === dataFileIdentityReference
+      ));
+      if (item) {
+        sequences.metadata += 1;
+        const requestId = `paimon-current-reveal-${sequences.metadata}`;
+        if (!dispatch({
+          type: "paimon-current/page-started",
+          sessionId,
+          targetRevision,
+          owner: "route",
+          requestId,
+          request,
+        })) return null;
+        dispatch({
+          type: "paimon-current/page-loaded",
+          sessionId,
+          targetRevision,
+          owner: "route",
+          requestId,
+          request,
+          page,
+        });
+        return { request, item };
+      }
+      total = page.total;
+      const nextOffset = page.offset + page.limit;
+      if (nextOffset <= offset) return null;
+      offset = nextOffset;
+    }
+    return null;
+  };
+
+  const loadPaimonCurrentRevisionRawValue = async (
+    sessionId: string,
+    retainedValueReference: string,
+  ) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "paimonTable" || session.closeRequest) return;
+    const targetRevision = session.overview.sourceRevision;
+    sequences.metadata += 1;
+    const requestId = `paimon-current-raw-${sequences.metadata}`;
+    if (!dispatch({
+      type: "paimon-current/raw-value-started",
+      sessionId,
+      targetRevision,
+      retainedValueReference,
+      requestId,
+    })) return;
+    const cached = session.paimonCurrentRevision.rawValueWindows[retainedValueReference];
+    if (cached) {
+      dispatch({
+        type: "paimon-current/raw-value-loaded",
+        sessionId,
+        targetRevision,
+        retainedValueReference,
+        requestId,
+        window: cached,
+      });
+      return;
+    }
+    try {
+      const window = await inspectorApi.getPaimonRetainedValue(
+        sessionId,
+        retainedValueReference,
+        0,
+        0,
+      );
+      if (window.reference !== retainedValueReference || window.offset !== 0) {
+        throw new Error("Retained raw window does not match its reference");
+      }
+      dispatch({
+        type: "paimon-current/raw-value-loaded",
+        sessionId,
+        targetRevision,
+        retainedValueReference,
+        requestId,
+        window,
+      });
+    } catch (error) {
+      dispatch({
+        type: "paimon-current/raw-value-failed",
+        sessionId,
+        targetRevision,
+        retainedValueReference,
+        requestId,
+        error: errorMessage(error),
+      });
+    }
+  };
 
   const loadRowGroupPage = (
     sessionId: string,
@@ -731,6 +1073,35 @@ function createInspectionSessionIOCallbacks({
   ) => {
     if (route.root !== "file") return;
     if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
+    const paimonPage = route.file.kind === "paimonTable" ? route.file.page : null;
+    if (paimonPage) {
+      if (paimonPage.page === "snapshot" || paimonPage.page === "schema") {
+        if (!getSessionState(workspaceRef.current, sessionId)?.paimonCurrentRevision.root) {
+          await loadPaimonCurrentRevisionRoot(sessionId);
+        }
+        await loadPaimonCurrentRevisionText(
+          sessionId,
+          paimonPage.page === "snapshot" ? "snapshotJson" : "schemaJson",
+        );
+        return;
+      }
+      const current = getSessionState(workspaceRef.current, sessionId)
+        ?.paimonCurrentRevision.routePage.committed;
+      const requested = paimonAccountRequestForRoute(route);
+      const currentRequest = current && {
+        kind: current.kind,
+        parent: current.parent,
+        offset: current.offset,
+        limit: current.limit,
+      };
+      const accountRequest = requested
+        && (!currentRequest || !samePaimonAccountPageRequest(currentRequest, requested))
+        ? requested
+        : null;
+      if (accountRequest) await loadPaimonAccountPage(sessionId, accountRequest);
+      if (paimonPage.page !== "data-file") return;
+      if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
+    }
     // The levels a Paimon Route addresses inside a data file need the same
     // windows filled as a standalone file's do; only the reference differs.
     const fileRoute = addressedParquetPage(route);
@@ -841,13 +1212,8 @@ function createInspectionSessionIOCallbacks({
     const targetKind = getSessionState(workspaceRef.current, sessionId)
       ?.overview.targetKind;
     if (targetKind === "paimonTable") {
-      await loadManifestPage(sessionId, 0);
-      const page = route.root === "file" && route.file.kind === "paimonTable"
-        ? route.file.page
-        : null;
-      if (page && (page.page === "manifest" || page.page === "data-file")) {
-        await loadManifestEntryPage(sessionId, page.manifest, 0);
-      }
+      await loadPaimonCurrentRevisionRoot(sessionId);
+      await ensureRouteData(sessionId, route);
       return;
     }
     const filePage = route.root === "file" ? parquetRoutePage(route.file) : null;
@@ -908,6 +1274,21 @@ function createInspectionSessionIOCallbacks({
     ensureRouteData,
     loadManifestPage,
     loadManifestEntryPage,
+    loadPaimonCurrentRevisionRoot,
+    loadPaimonAccountPage,
+    findPaimonDataFileIdentityPage,
+    loadPaimonCurrentRevisionRawValue,
+    loadPaimonCurrentRevisionText,
     initializeSession,
   };
+}
+
+function decodeBase64Bytes(value: string): Uint8Array {
+  let binary: string;
+  try {
+    binary = atob(value);
+  } catch {
+    throw new Error("Retained text window returned invalid base64");
+  }
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }

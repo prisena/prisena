@@ -3,12 +3,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   InspectorWorkbench,
 } from "../src/components/workbench/InspectorWorkbench";
+import {
+  browserPaimonAccountPage,
+  browserPaimonCurrentRevisionRoot,
+} from "../src/api/paimonBrowserFixtures";
 import { nextWorkbenchTabIndex } from "../src/components/workbench/PaneNavigation";
 import { I18nProvider } from "../src/i18n";
 import {
   makeMockColumnChunks,
   makeMockParquetPageDetail,
   makeMockParquetPages,
+  makeMockPaimonResourceVector,
   mockOverview,
   mockQueryResult,
   mockRowGroups,
@@ -36,6 +41,7 @@ import type {
   WorkspaceSplitNode,
 } from "../src/types";
 import { paimonRoute, parquetRoute, parquetRoutePage } from "../src/workbench/inspectionRoute";
+import { paimonAccountPageKey } from "../src/workbench/paimonCurrentRevisionState";
 
 Object.defineProperty(globalThis, "window", {
   configurable: true,
@@ -227,6 +233,10 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("3 / 8");
     expect(markup).toContain("2 / 8,192");
     expect(markup).toContain("64.0 KiB / 512 MiB");
+    expect(markup).toContain("Paimon Current Revision");
+    expect(markup).toContain("16.0 KiB retained · 8.00 KiB reserved");
+    expect(markup).toContain("Paimon physical working");
+    expect(markup).toContain("32.0 KiB");
     expect(markup).toContain("Cancel Open");
     expect(markup).not.toContain("%");
     expect(markup).not.toContain("ETA");
@@ -1507,6 +1517,39 @@ describe("Inspector Workbench shell", () => {
 });
 
 describe("a Run's evidence projection", () => {
+  test("renders the exact Query Scan Account terminal on its Run Route", () => {
+    const query = {
+      ...mockQueryResult,
+      targetBinding: {
+        targetKind: "paimonTable" as const,
+        sourceName: "pk_mor",
+        sourceRevision: "main@snapshot-4·schema-1",
+        branch: "main",
+        snapshotId: 4,
+        schemaId: 1,
+      },
+      queryScanAccountAvailability: {
+        status: "notImplemented" as const,
+        reason: "samePassObserverUnavailable" as const,
+        dependencyRevision: "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8",
+      },
+    };
+    const current = session(
+      "session-run-scan",
+      { root: "run", page: "query-scan-account" },
+      query,
+    );
+    const markup = renderWorkbench(
+      [pane("pane-run-scan", current)],
+      { kind: "pane", paneId: "pane-run-scan" },
+    );
+
+    expect(markup).toContain("Query Scan Account");
+    expect(markup).toContain("Same-pass observer unavailable");
+    expect(markup).toContain("403a2b2e9bfc4ea66cd7e633619f1460efd18bc8");
+    expect(markup).not.toContain("paimonRunEvidenceLeaseReference");
+  });
+
   test("keeps target evidence in the Bottom Tool instead of duplicating it in Summary", () => {
     const current = session("session-run", { root: "run", page: "summary" }, mockQueryResult);
     const markup = renderWorkbench(
@@ -2041,6 +2084,27 @@ function trackedOpenAttempt() {
         witnessedSubjects: 2,
         providerPaths: 4,
         opaqueHandles: 3,
+        paimonRetained: makeMockPaimonResourceVector({
+          currentRevisionRetainedBytes: 16 * 1024,
+          dataFileIdentityReferences: 7,
+          partitionIdentities: 2,
+          bucketCoordinates: 4,
+          historyRetainedBytes: 4 * 1024,
+          historySnapshots: 8,
+          remoteClosureRetainedBytes: 2 * 1024,
+          positiveObjectRevisions: 17,
+          negativeObservations: 1,
+          closureMembers: 18,
+          physicalStructureRetainedBytes: 1024,
+          orcNormalizedRecords: 6,
+        }),
+        paimonReserved: makeMockPaimonResourceVector({
+          currentRevisionRetainedBytes: 8 * 1024,
+          historyRetainedBytes: 2 * 1024,
+          remoteClosureRetainedBytes: 1024,
+          physicalStructureRetainedBytes: 512,
+        }),
+        paimonPhysicalWorkingBytes: 32 * 1024,
         inFlightBlockingTasks: 2,
         openSubjects: 1,
         outstandingReservations: 1,
@@ -2237,17 +2301,15 @@ describe("route height mode", () => {
     return markup.match(/class="session-page-content is-([a-z-]+)"/)?.[1] ?? "";
   }
 
-  test("gives every collection route a definite height to measure against", () => {
-    // A collection told to fill inside a page that only flows measures zero and
-    // renders nothing — it does not fail visibly, it just disappears.
+  test("lets bounded Current Revision ledgers wrap without stretching short pages", () => {
     expect(heightMode({
       root: "file",
       file: paimonRoute({ page: "manifests" }),
-    })).toBe("fill");
+    })).toBe("flow");
     expect(heightMode({
       root: "file",
       file: paimonRoute({ page: "manifest", manifest: "mf-1" }),
-    })).toBe("fill");
+    })).toBe("flow");
   });
 
   test("lets the routes whose panels wrap their content flow", () => {
@@ -2361,11 +2423,13 @@ describe("Snapshot and Schema pages", () => {
     const markup = markupAt({ root: "file", file: paimonRoute({ page: "snapshot" }) });
     expect(markup).toContain("What this snapshot declares");
     expect(markup).toContain("Commit identifier");
-    // The file's text is the one authoritative thing on this route, so it is
-    // shown verbatim and labelled as such rather than summarised away.
-    expect(markup).toContain("Authoritative raw");
-    expect(markup).toContain('class="raw-json"');
-    expect(markup).toContain('class="raw-json__number"');
+    // The file remains authoritative, while the default presentation is a
+    // lossless, immutable formatted projection with exact Source available.
+    expect(markup).toContain("Authoritative source");
+    expect(markup).toContain("readonly-json-viewer");
+    expect(markup).toContain("Formatted");
+    expect(markup).toContain("Source");
+    expect(markup).toContain("Read only");
     expect(markup).toContain("&quot;commitKind&quot;");
   });
 
@@ -2379,7 +2443,7 @@ describe("Snapshot and Schema pages", () => {
       { kind: "pane", paneId: "pane-1" },
     );
     expect(markup).toContain("nothing bound to read");
-    expect(markup).not.toContain('class="raw-json"');
+    expect(markup).not.toContain("readonly-json-viewer");
   });
 
   test("Schema gives each column its own card, marked by role", () => {
@@ -2403,8 +2467,8 @@ describe("Snapshot and Schema pages", () => {
     // The typed cards are decoder output; the file's text is the authoritative
     // evidence behind them, and ADR-0024 wants it reachable on both routes.
     expect(markup).toContain("Schema file");
-    expect(markup).toContain("Authoritative raw");
-    expect(markup).toContain('class="raw-json"');
+    expect(markup).toContain("Authoritative source");
+    expect(markup).toContain("readonly-json-viewer");
     expect(markup).toContain("&quot;primaryKeys&quot;");
   });
 
@@ -2418,11 +2482,31 @@ describe("Snapshot and Schema pages", () => {
       { kind: "pane", paneId: "pane-1" },
     );
     expect(markup).toContain("could not be retained");
-    expect(markup).not.toContain('class="raw-json"');
+    expect(markup).not.toContain("readonly-json-viewer");
   });
 });
 
 describe("Paimon session outline", () => {
+  test("projects retained Manifest occurrences as expandable owners of Artifact entries", () => {
+    const current = currentRevisionPaimonSession();
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const outline = markup.match(
+      /<nav[^>]*class="inspection-session-outline[\s\S]*?<\/nav>/,
+    )?.[0];
+
+    expect(outline).toBeDefined();
+    expect(outline).toContain(">Manifests</button>");
+    expect(outline).toContain(">manifest-browser-base-0</button>");
+    expect(outline).toContain('aria-label="Expand manifest-browser-base-0"');
+    // The Editor already projects the matching retained Artifact entries. The
+    // occurrence Route therefore advances the evidence chain instead of
+    // reloading the occurrence ledger into itself.
+    expect(markup).toContain("region=east/bucket-0/data-browser-east-0.parquet");
+  });
+
   test("keeps every destination reachable without a redundant entry row", () => {
     const markup = renderWorkbench(
       [pane("pane-1", paimonSession(
@@ -2557,7 +2641,6 @@ const paimonOverview: PaimonTableOverview = {
   manifestCount: 1,
   manifestEntryCount: 1,
   dataFileCount: 1,
-  indexFileCount: 0,
   primaryKeys: ["vendor_id", "trip_id"],
   partitionKeys: [],
   fields: [
@@ -2719,5 +2802,70 @@ function paimonSession(
       errorCategory: null,
     },
     actions: paimonActions,
+  };
+}
+
+function currentRevisionPaimonSession(): InspectionSessionBinding {
+  const occurrenceRequest = {
+    kind: "manifestOccurrences" as const,
+    parent: null,
+    offset: 0,
+    limit: 100,
+  };
+  const occurrences = browserPaimonAccountPage(paimonOverview, occurrenceRequest);
+  if (occurrences.kind !== "manifestOccurrences") throw new Error("occurrence page");
+  const occurrence = occurrences.items[0]!;
+  const entriesRequest = {
+    kind: "manifestEntries" as const,
+    parent: {
+      kind: "manifestArtifact" as const,
+      manifestArtifactReference: occurrence.manifestArtifactReference,
+    },
+    offset: 0,
+    limit: 100,
+  };
+  const entries = browserPaimonAccountPage(paimonOverview, entriesRequest);
+  const route: InspectionRoute = {
+    root: "file",
+    file: paimonRoute({
+      page: "manifest",
+      manifest: occurrence.manifestFileName,
+      manifestOccurrenceReference: occurrence.manifestOccurrenceReference,
+      accountRequest: entriesRequest,
+    }),
+  };
+  const base = paimonSession("session-paimon", route);
+  if (base.data.targetKind !== "paimonTable") throw new Error("Paimon session");
+  return {
+    ...base,
+    data: {
+      ...base.data,
+      sessionProjection: {
+        currentRevision: browserPaimonCurrentRevisionRoot(paimonOverview),
+        currentRevisionRootPending: false,
+        currentRevisionRootError: null,
+        currentRevisionPage: entries,
+        currentRevisionPagePending: null,
+        currentRevisionPageError: null,
+        outlineAccountPages: {
+          [paimonAccountPageKey(occurrenceRequest)]: occurrences,
+        },
+        retainedText: {
+          snapshotJson: { committed: null, pending: false, error: null },
+          schemaJson: { committed: null, pending: false, error: null },
+        },
+        currentRevisionRawValue: null,
+        history: null,
+        nonParquetPhysicalStructure: null,
+      },
+    },
+    actions: {
+      ...paimonActions,
+      async loadCurrentRevisionRoot() {},
+      async loadCurrentRevisionPage() {},
+      async revealDataFileIdentity() {},
+      async loadCurrentRevisionRawValue() {},
+      async loadCurrentRevisionText() {},
+    },
   };
 }

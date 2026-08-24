@@ -262,6 +262,51 @@ export function projectSessionState(
     : {
         targetKind: "paimonTable",
         overview: session.overview,
+        sessionProjection: {
+          currentRevision: session.paimonCurrentRevision.root,
+          currentRevisionRootPending:
+            session.paimonCurrentRevision.rootPending !== null,
+          currentRevisionRootError: session.paimonCurrentRevision.rootError,
+          currentRevisionPage:
+            session.paimonCurrentRevision.routePage.committed,
+          currentRevisionPagePending:
+            session.paimonCurrentRevision.routePage.pending === null
+              ? null
+              : {
+                  requestId: session.paimonCurrentRevision.routePage.pending.requestId,
+                  request: session.paimonCurrentRevision.routePage.pending.request,
+                },
+          currentRevisionPageError:
+            session.paimonCurrentRevision.routePage.error,
+          outlineAccountPages: session.paimonCurrentRevision.outlinePages,
+          retainedText: {
+            snapshotJson: {
+              committed: session.paimonCurrentRevision.retainedText.snapshotJson.committed,
+              pending: session.paimonCurrentRevision.retainedText.snapshotJson.pending !== null,
+              error: session.paimonCurrentRevision.retainedText.snapshotJson.error,
+            },
+            schemaJson: {
+              committed: session.paimonCurrentRevision.retainedText.schemaJson.committed,
+              pending: session.paimonCurrentRevision.retainedText.schemaJson.pending !== null,
+              error: session.paimonCurrentRevision.retainedText.schemaJson.error,
+            },
+          },
+          currentRevisionRawValue:
+            session.paimonCurrentRevision.activeRawValueReference === null
+              ? null
+              : {
+                  reference: session.paimonCurrentRevision.activeRawValueReference,
+                  data: session.paimonCurrentRevision.rawValueWindows[
+                    session.paimonCurrentRevision.activeRawValueReference
+                  ] ?? null,
+                  pending: session.paimonCurrentRevision.rawValuePending
+                    ?.retainedValueReference
+                    === session.paimonCurrentRevision.activeRawValueReference,
+                  error: session.paimonCurrentRevision.rawValueError,
+                },
+          history: null,
+          nonParquetPhysicalStructure: null,
+        },
         manifests: session.metadata.manifests,
         manifestEntries: session.metadata.manifestEntries,
         // The Parquet windows belong to whichever data file the Route has

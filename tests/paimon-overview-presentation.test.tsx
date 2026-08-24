@@ -7,21 +7,30 @@ import {
 import { OverviewPanel } from "../src/components/parquet/ParquetStructureViews";
 import { I18nProvider } from "../src/i18n";
 import { mockOverview, mockPaimonOverview } from "../src/mockData";
+import { browserPaimonCurrentRevisionRoot } from "../src/api/paimonBrowserFixtures";
 
 describe("Paimon overview presentation", () => {
   test("uses the shared icon metric contract for every overview KPI", () => {
     const markup = renderOverview();
 
     expect(markup).toContain("overview-metric-strip");
-    expect(markup.match(/overview-metric is-/g)).toHaveLength(4);
-    expect(markup.match(/class="kpi__icon"/g)).toHaveLength(4);
+    expect(markup.match(/overview-metric is-/g)).toHaveLength(10);
+    expect(markup.match(/class="kpi__icon"/g)).toHaveLength(10);
     expect(markup).toContain("codicon-history");
     expect(markup).toContain("codicon-table");
     expect(markup).toContain("codicon-file-binary");
     expect(markup).toContain("codicon-list-unordered");
+    expect(markup).toContain("codicon-list-ordered");
+    expect(markup).toContain("codicon-inspect");
+    expect(markup).toContain("codicon-split-horizontal");
+    expect(markup).toContain("codicon-refresh");
     expect(markup).toContain("is-snapshot");
     expect(markup).toContain("is-data-file");
     expect(markup).toContain("is-manifest");
+    expect(markup).toContain(">Indexes<");
+    expect(markup).toContain(">Deletion vectors<");
+    expect(markup).toContain(">Partitions &amp; buckets<");
+    expect(markup).toContain(">Changelog<");
   });
 
   test("places exact table options beside the other overview facts", () => {
@@ -42,6 +51,28 @@ describe("Paimon overview presentation", () => {
     expect(markup).toContain(">merge-engine</th><td class=\"structure-ledger__value\"><code>deduplicate</code>");
   });
 
+  test("makes every added Current Revision metric navigate only to its named account", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <PaimonOverviewPanel
+          overview={mockPaimonOverview}
+          currentRevision={browserPaimonCurrentRevisionRoot(mockPaimonOverview)}
+          onOpenSnapshot={() => undefined}
+          onOpenManifests={() => undefined}
+          onOpenDataFiles={() => undefined}
+          onOpenLayout={() => undefined}
+          onOpenChangelog={() => undefined}
+          onOpenIndexes={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    expect(markup.match(/overview-metric is-[a-z-]+ is-actionable/g)).toHaveLength(8);
+    expect(markup).toContain('aria-label="Open Indexes"');
+    expect(markup).toContain('aria-label="Open Deletion vectors"');
+    expect(markup).toContain('aria-label="Open Partitions &amp; buckets"');
+    expect(markup).toContain('aria-label="Open Changelog"');
+  });
+
   test("marks only the numbers that are shares of a declared whole", () => {
     const markup = renderOverview();
 
@@ -51,23 +82,18 @@ describe("Paimon overview presentation", () => {
     expect(markup).not.toContain("structure-ledger__mark");
   });
 
-  test("keeps Snapshot metrics on the same icon-backed contract", () => {
+  test("keeps Snapshot focused on its detailed ledger without duplicate metrics", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
         <PaimonSnapshotPanel overview={mockPaimonOverview} />
       </I18nProvider>,
     );
 
-    expect(markup.match(/overview-metric is-/g)).toHaveLength(4);
-    expect(markup.match(/class="kpi__icon"/g)).toHaveLength(4);
-    expect(markup).toContain("codicon-history");
-    expect(markup).toContain("codicon-output");
-    expect(markup).toContain("codicon-table");
-    expect(markup).toContain("codicon-list-unordered");
-    expect(markup).toContain(">Manifests<");
-    expect(markup).toContain(">3</strong>");
-    expect(markup).toContain("7 data files declared");
-    expect(markup).not.toContain("Across 7 manifests");
+    expect(markup).not.toContain("overview-metric-strip");
+    expect(markup.match(/>Snapshot ID</g)).toHaveLength(1);
+    expect(markup.match(/>Commit kind</g)).toHaveLength(1);
+    expect(markup).toContain("What this snapshot declares");
+    expect(markup).toContain("readonly-json-viewer");
   });
 
   test("makes a structural count its own way in, and leaves a plain reading alone", () => {
@@ -236,7 +262,10 @@ describe("Paimon overview presentation", () => {
 function renderOverview() {
   return renderToStaticMarkup(
     <I18nProvider locale="en">
-      <PaimonOverviewPanel overview={mockPaimonOverview} />
+      <PaimonOverviewPanel
+        overview={mockPaimonOverview}
+        currentRevision={browserPaimonCurrentRevisionRoot(mockPaimonOverview)}
+      />
     </I18nProvider>,
   );
 }

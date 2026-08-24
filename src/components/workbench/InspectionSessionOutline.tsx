@@ -234,6 +234,9 @@ export function loadInspectionOutlineRow(
   if (load.kind === "manifestEntries") {
     return session.actions.loadManifestEntryPage(load.manifest, load.offset);
   }
+  if (load.kind === "paimonAccount") {
+    return session.actions.loadCurrentRevisionPage(load.request, "outline");
+  }
 }
 
 export function resolveInspectionOutlineExpandedIds(
