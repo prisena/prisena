@@ -21,6 +21,9 @@ export type WorkbenchIconName =
   | "move"
   | "navigate"
   | "outline"
+  | "orc"
+  | "avro"
+  | "csv"
   | "page"
   | "pageData"
   | "pageDictionary"
@@ -129,6 +132,23 @@ export function WorkbenchIcon({ name }: { name: WorkbenchIconName }) {
           <>
             <rect x="2.5" y="2.5" width="11" height="11" rx="1" />
             <path d="M2.5 8h11M8 2.5v11" />
+          </>
+        ) : name === "orc" ? (
+          <>
+            <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" />
+            <path d="M6 7.5h4M6 9.5h4M6 11.5h4" />
+          </>
+        ) : name === "avro" ? (
+          <>
+            <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" />
+            <rect x="6" y="7.5" width="1.5" height="1.5" />
+            <rect x="8.5" y="7.5" width="1.5" height="1.5" />
+            <rect x="6" y="10.5" width="4" height="1.5" />
+          </>
+        ) : name === "csv" ? (
+          <>
+            <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" />
+            <path d="M6 7.5h4v4H6zM8 7.5v4M6 9.5h4" />
           </>
         ) : (
           <>

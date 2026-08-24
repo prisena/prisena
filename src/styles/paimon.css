@@ -52,3 +52,49 @@
 .physical-rows-notice { display: grid; gap: 4px; padding: 8px 10px; background: var(--surface-table-footer); border: 1px solid var(--border-subtle); border-left: 3px solid var(--level-column-chunk, var(--border-strong)); border-radius: var(--radius-inner); }
 .physical-rows-notice strong { color: var(--text-primary); font-size: var(--font-size-xs); }
 .physical-rows-notice span { color: var(--text-secondary); font-size: var(--font-size-xs); }
+.paimon-current-revision { min-width: 0; display: grid; gap: 12px; align-content: start; }
+.paimon-current-heading { min-width: 0; display: flex; justify-content: space-between; gap: 16px; padding: 14px; background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); }
+.paimon-current-heading h1 { margin: 3px 0; font-size: 20px; }
+.paimon-current-heading p { margin: 0; color: var(--text-secondary); }
+.paimon-current-kicker { color: var(--semantic-metadata); font-size: 11px; font-weight: 720; letter-spacing: .08em; text-transform: uppercase; }
+.paimon-current-heading__badges { min-width: 0; display: flex; align-items: flex-start; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.paimon-current-heading__badges code { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.paimon-evidence-spine { min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; overflow: hidden; background: var(--border-subtle); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); }
+.paimon-evidence-step { min-width: 0; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 8px; padding: 10px; background: var(--surface-panel); }
+.paimon-evidence-step > span { width: 22px; height: 22px; display: grid; place-items: center; color: var(--accent-fg); background: var(--accent); border-radius: 50%; font-size: 11px; }
+.paimon-evidence-step div { min-width: 0; display: grid; gap: 3px; }
+.paimon-evidence-step small { color: var(--text-secondary); line-height: 1.35; }
+.paimon-account-sections { min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
+.paimon-account-section { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) 28px; align-items: start; gap: 8px; padding: 10px; background: var(--surface-panel); border: 1px solid var(--border-subtle); border-left: 3px solid var(--level-manifest); border-radius: var(--radius-inner); }
+.paimon-account-section > div { min-width: 0; display: grid; gap: 3px; }
+.paimon-account-section p, .paimon-account-section small { margin: 0; color: var(--text-secondary); }
+.paimon-account-section small { overflow-wrap: anywhere; }
+.paimon-account-section > button { width: 28px; height: 28px; }
+.paimon-capability-ledger { min-width: 0; max-height: 240px; display: grid; overflow: auto; }
+.paimon-capability-ledger > [role="row"] { min-width: 0; display: grid; grid-template-columns: minmax(92px, .8fr) minmax(120px, 1fr) 110px minmax(150px, 1.4fr); gap: 8px; align-items: center; padding: 7px 9px; border-top: 1px solid var(--border-subtle); }
+.paimon-causal-limits { padding: 10px 12px; color: var(--text-secondary); background: color-mix(in srgb, var(--status-warning) 7%, var(--surface-panel)); border-left: 3px solid var(--status-warning); }
+.paimon-causal-limits ul { margin: 6px 0 0; padding-left: 18px; }
+.paimon-current-empty { min-height: 120px; display: grid; place-items: center; align-content: center; gap: 8px; text-align: center; }
+.paimon-account-ledger { min-width: 0; overflow: auto; }
+.paimon-account-ledger__header, .paimon-account-ledger > button { min-width: 760px; display: grid; grid-template-columns: minmax(240px, 1.5fr) minmax(190px, 1fr) 150px 110px; gap: 8px; align-items: center; padding: 7px 10px; text-align: left; }
+.paimon-account-ledger__header { position: sticky; top: 0; z-index: 1; color: var(--text-muted); background: var(--surface-table-header); border-bottom: 1px solid var(--border-strong); font-size: 11px; }
+.paimon-account-ledger > button { width: 100%; color: var(--text-primary); background: var(--surface-panel); border: 0; border-bottom: 1px solid var(--border-subtle); }
+.paimon-account-ledger > button:not(:disabled):hover, .paimon-account-ledger > button:not(:disabled):focus-visible { background: var(--surface-hover); }
+.paimon-account-ledger > button:disabled { opacity: 1; cursor: default; }
+.paimon-account-ledger code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.paimon-account-ledger__empty { padding: 18px; color: var(--text-secondary); }
+.paimon-account-replacement, .paimon-account-error { margin: 0; padding: 7px 10px; }
+.paimon-account-error { color: var(--status-danger); }
+.paimon-data-identity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin: 0; background: var(--border-subtle); }
+.paimon-data-identity > div { min-width: 0; display: grid; gap: 3px; padding: 8px; background: var(--surface-panel); }
+.paimon-data-identity dt { color: var(--text-muted); font-size: 11px; }
+.paimon-data-identity dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.paimon-account-limit { margin: 10px 0 0; color: var(--text-secondary); }
+.retained-json-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.retained-json-status p { margin: 0; }
+@container workspace-pane (max-width: 900px) {
+  .paimon-current-heading { display: grid; }
+  .paimon-current-heading__badges { justify-content: flex-start; }
+  .paimon-evidence-spine { grid-template-columns: minmax(0, 1fr); }
+  .paimon-data-identity { grid-template-columns: minmax(0, 1fr); }
+}

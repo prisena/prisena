@@ -93,6 +93,45 @@ describe("active Run context", () => {
     });
   });
 
+  test("never rewrites an older Run Tab's Query Scan Account terminal", () => {
+    const oldRun: QueryResult = {
+      ...query("run-old-scan"),
+      queryScanAccountAvailability: {
+        status: "notImplemented",
+        reason: "samePassObserverUnavailable",
+        dependencyRevision: "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8",
+      },
+    };
+    const newerRun: QueryResult = {
+      ...query("run-new-scan"),
+      queryScanAccountAvailability: {
+        status: "notRetained",
+        policyVersion: "run-evidence-v1",
+        phase: "processAdmission",
+        axis: "processAccounts",
+        attempted: 257,
+        limit: 256,
+        unit: "items",
+      },
+    };
+    const active = session({
+      ...reference,
+      kind: "run",
+      tabId: "run-tab-scan",
+      runId: oldRun.runId,
+      route: { root: "run", page: "query-scan-account" },
+    }, oldRun, newerRun);
+
+    const projected = projectActiveRunContext(active);
+    expect(projected?.query).toBe(oldRun);
+    expect(projected?.query.queryScanAccountAvailability).toEqual(
+      oldRun.queryScanAccountAvailability,
+    );
+    expect(projected?.query.queryScanAccountAvailability).not.toEqual(
+      newerRun.queryScanAccountAvailability,
+    );
+  });
+
   test("fails closed when a Run Tab has no bound snapshot", () => {
     const active = session({
       ...reference,

@@ -59,7 +59,6 @@ export function PreviewToolView() {
       </div>
     );
   }
-
   return (
     <div className="data-tool-view is-preview" aria-label={t("preview.toolAriaLabel")}>
       <FileDataToolFrame

@@ -95,6 +95,10 @@ struct RemoteWorkspaceFixture {
 
 impl RemoteWorkspaceFixture {
     async fn spawn(object: Vec<u8>) -> Self {
+        Self::spawn_named(object, "demo.parquet").await
+    }
+
+    async fn spawn_named(object: Vec<u8>, file_name: &str) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind isolated remote Workspace fixture");
@@ -110,6 +114,7 @@ impl RemoteWorkspaceFixture {
         let object_request_changed = Arc::new(Notify::new());
         let served_object_request_changed = Arc::clone(&object_request_changed);
         let object = Arc::new(object);
+        let listed_key = format!("tables/{file_name}");
         let task = tokio::spawn(async move {
             loop {
                 let Ok((mut stream, _)) = listener.accept().await else {
@@ -117,6 +122,7 @@ impl RemoteWorkspaceFixture {
                 };
                 let captured = Arc::clone(&captured);
                 let object = Arc::clone(&object);
+                let listed_key = listed_key.clone();
                 let object_requests_paused = Arc::clone(&served_object_requests_paused);
                 let object_requests_seen = Arc::clone(&served_object_requests_seen);
                 let object_request_pause_after = Arc::clone(&served_object_request_pause_after);
@@ -128,7 +134,7 @@ impl RemoteWorkspaceFixture {
                         .expect("remote Workspace fixture request lock")
                         .push(request.clone());
                     if request.target.contains("list-type=2") {
-                        let body = list_objects_xml(&["tables/demo.parquet"], &[], None);
+                        let body = list_objects_xml(&[&listed_key], &[], None);
                         let response = format!(
                             "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                             body.len()
@@ -1674,7 +1680,7 @@ async fn remote_workspace_candidate_opens_and_refocuses_the_exact_guarded_revisi
         progress_json["remoteReadProgress"]["operation"],
         "parquetOpen"
     );
-    assert_eq!(progress_json["remoteReadProgress"]["policyVersion"], 1);
+    assert_eq!(progress_json["remoteReadProgress"]["policyVersion"], 2);
     assert_eq!(
         progress_json["remoteReadProgress"]["logicalRequests"]["limit"],
         8_192
@@ -1786,6 +1792,112 @@ async fn remote_workspace_candidate_opens_and_refocuses_the_exact_guarded_revisi
         revocation.affected_active_lease_count, 0,
         "the terminal progress handle must not prolong Connection authority"
     );
+}
+
+async fn assert_remote_workspace_format(
+    object: Vec<u8>,
+    file_name: &str,
+    candidate_kind: &str,
+    target_kind: &str,
+) {
+    let fixture = RemoteWorkspaceFixture::spawn_named(object, file_name).await;
+    let config = tempfile::tempdir().expect("isolated format registry");
+    let (mut authority, connection_id, revision, mount_id) =
+        authority_with_mount(config.path(), &fixture.endpoint).await;
+    let mounted_root = authority
+        .snapshot()
+        .mounted_roots
+        .into_iter()
+        .find(|mounted| mounted.mount_id == mount_id)
+        .expect("fixture mount");
+    let lease = authority
+        .acquire(AccessIntent {
+            connection_id,
+            connection_revision: revision,
+            target: RegistryDerivedTarget::MountedRoot { mount_id },
+        })
+        .await
+        .expect("format mount lease");
+    let prepared = prisena_core::prepare_mounted_workspace_root(mounted_root, lease)
+        .expect("prepared format Root");
+    let workbench = Workbench::default();
+    let root = prisena_core::bind_prepared_mounted_workspace_root_if_blank(&workbench, &prepared)
+        .await
+        .expect("bind format Root")
+        .expect("blank format Workbench");
+    let page = prisena_core::list_workspace_entries(
+        &workbench,
+        root.root_id.clone(),
+        None,
+        None,
+        Some(100),
+    )
+    .await
+    .expect("list format object");
+    let page = serde_json::to_value(page).expect("serialize format page");
+    let entry_id = page["items"][0]["entryId"].as_str().unwrap().to_owned();
+    let recognized = prisena_core::recognize_workspace_entries(
+        &workbench,
+        root.root_id.clone(),
+        page["generation"].as_u64().unwrap(),
+        Some(16),
+    )
+    .await
+    .expect("recognize remote format");
+    let recognized = serde_json::to_value(recognized).unwrap();
+    assert_eq!(
+        recognized["items"][0]["recognition"]["targetKind"],
+        candidate_kind
+    );
+    let opened = prisena_core::activate_workspace_entry_with_typed_error(
+        &workbench,
+        root.root_id,
+        entry_id,
+        prisena_core::workspace_root::WorkspaceActivationMode::Fresh,
+        Some(format!("open-{candidate_kind}")),
+    )
+    .await
+    .expect("activate remote format");
+    let opened = serde_json::to_value(opened).unwrap();
+    assert_eq!(opened["overview"]["targetKind"], target_kind);
+    assert_eq!(
+        opened["overview"]["remoteReadSummary"]["operation"],
+        "fileOpen"
+    );
+}
+
+#[tokio::test]
+async fn remote_workspace_recognizes_and_activates_orc_avro_and_csv() {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-data");
+    assert_remote_workspace_format(
+        std::fs::read(
+            root.join("paimon/orc_append/bucket-0/data-c6910f02-789c-4d3c-98c7-426799cf1fec-0.orc"),
+        )
+        .unwrap(),
+        "sample.orc",
+        "orc",
+        "orcFile",
+    )
+    .await;
+    assert_remote_workspace_format(
+        std::fs::read(
+            root.join(
+                "paimon/avro_append/bucket-0/data-2e266fb3-7fcd-4f01-82c9-4e8cfeb446a2-0.avro",
+            ),
+        )
+        .unwrap(),
+        "sample.avro",
+        "avro",
+        "avroFile",
+    )
+    .await;
+    assert_remote_workspace_format(
+        b"id,name\n1,Ada\n2,\n".to_vec(),
+        "sample.csv",
+        "csv",
+        "csvFile",
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -3787,7 +3899,7 @@ async fn a_complete_remote_parquet_open_publishes_one_existing_session_shape() {
         overview_json["sourceAccess"]["targetRevisionId"],
         overview.source_revision()
     );
-    assert_eq!(overview_json["remoteReadSummary"]["policyVersion"], 1);
+    assert_eq!(overview_json["remoteReadSummary"]["policyVersion"], 2);
     assert_eq!(
         overview_json["remoteReadSummary"]["operation"],
         "parquetOpen"
@@ -3843,7 +3955,7 @@ async fn a_complete_remote_parquet_open_publishes_one_existing_session_shape() {
     .expect("remote Preview uses the same Session command and guarded live ranges");
     let preview = serde_json::to_value(preview).expect("serialize remote Preview evidence");
     assert_eq!(preview["rows"].as_array().map(Vec::len), Some(5));
-    assert_eq!(preview["remoteReadSummary"]["policyVersion"], 1);
+    assert_eq!(preview["remoteReadSummary"]["policyVersion"], 2);
     assert_eq!(preview["remoteReadSummary"]["operation"], "liveRead");
     assert_eq!(preview["remoteReadSummary"]["outcome"], "succeeded");
     assert!(
@@ -3857,7 +3969,7 @@ async fn a_complete_remote_parquet_open_publishes_one_existing_session_shape() {
             .expect("remote Page Detail uses guarded ranges from the retained ordinal");
     let detail = serde_json::to_value(detail).expect("serialize remote Page Detail evidence");
     assert_eq!(detail["evidenceOrigin"], "native");
-    assert_eq!(detail["remoteReadSummary"]["policyVersion"], 1);
+    assert_eq!(detail["remoteReadSummary"]["policyVersion"], 2);
     assert_eq!(detail["remoteReadSummary"]["operation"], "liveRead");
     assert_eq!(detail["remoteReadSummary"]["outcome"], "succeeded");
     for evidence in [&preview, &detail] {
@@ -3893,7 +4005,7 @@ async fn a_complete_remote_parquet_open_publishes_one_existing_session_shape() {
         query["targetBinding"]["sourceAccess"],
         overview_json["sourceAccess"]
     );
-    assert_eq!(query["remoteReadSummary"]["policyVersion"], 1);
+    assert_eq!(query["remoteReadSummary"]["policyVersion"], 2);
     assert_eq!(query["remoteReadSummary"]["operation"], "query");
     assert_eq!(query["remoteReadSummary"]["outcome"], "succeeded");
     let serialized_query = query.to_string();

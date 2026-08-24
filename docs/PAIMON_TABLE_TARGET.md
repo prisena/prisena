@@ -28,6 +28,14 @@
 > all adjustable Open defaults and process admission for future settings UI.
 > The original first-slice text remains below as historical specification.
 
+> **Current amendment (2026-08-24):** ADR-0066 through ADR-0071 supersede the
+> original ORC/Avro capability cut in sections 1, 7.4, 7.5, and 11.3. Active
+> local or contained-S3 ORC- and Avro-backed children now receive walk-minted
+> File References, retain their table-owned native structure arena, support
+> bounded Preview and explicit format-native Introspect, and may open as an
+> independent format Target. ADR-0071 classifies this as implemented prototype
+> capability; ADR-0066's complete family release matrix remains unpassed.
+
 This document is the single reference an implementation effort works from. Every
 decision it states is already accepted; where it fixes a number that no ADR
 fixed, the number is marked as a first-slice value chosen against existing

@@ -19,12 +19,18 @@ import { MenuChevronGlyph } from "../primitives/Glyphs";
 export function WorkspaceWelcome({
   busy,
   onOpenFile,
+  onOpenOrc,
+  onOpenAvro,
+  onOpenCsv,
   onOpenPaimonTable,
   onOpenWorkspaceRoot,
   onOpenConnection,
 }: {
   busy: boolean;
   onOpenFile(): void;
+  onOpenOrc(): void;
+  onOpenAvro(): void;
+  onOpenCsv(): void;
   onOpenPaimonTable(): void;
   onOpenWorkspaceRoot(): void;
   onOpenConnection(): void;
@@ -52,6 +58,9 @@ export function WorkspaceWelcome({
           <OpenSourceMenu
             busy={busy}
             onOpen={onOpenFile}
+            onOpenOrc={onOpenOrc}
+            onOpenAvro={onOpenAvro}
+            onOpenCsv={onOpenCsv}
             onOpenPaimonTable={onOpenPaimonTable}
           />
 
@@ -174,10 +183,16 @@ function OpenWorkspaceMenu({
 function OpenSourceMenu({
   busy,
   onOpen,
+  onOpenOrc,
+  onOpenAvro,
+  onOpenCsv,
   onOpenPaimonTable,
 }: {
   busy: boolean;
   onOpen(): void;
+  onOpenOrc(): void;
+  onOpenAvro(): void;
+  onOpenCsv(): void;
   onOpenPaimonTable(): void;
 }) {
   const { t } = useI18n();
@@ -239,6 +254,35 @@ function OpenSourceMenu({
           <span className="open-source-popover__state is-available">
             {t("app.availableNow")}
           </span>
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={busy} onSelect={onOpenOrc}>
+          <span className="open-source-popover__format-icon" aria-hidden="true">
+            <WorkbenchIcon name="dataFile" />
+          </span>
+          <span className="open-source-popover__copy">
+            <strong>Apache ORC file</strong>
+            <small>.orc</small>
+          </span>
+          <span className="open-source-popover__state is-available">
+            {t("app.availableNow")}
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={busy} onSelect={onOpenAvro}>
+          <span className="open-source-popover__format-icon" aria-hidden="true">
+            <WorkbenchIcon name="dataFile" />
+          </span>
+          <span className="open-source-popover__copy">
+            <strong>Apache Avro OCF</strong>
+            <small>.avro</small>
+          </span>
+          <span className="open-source-popover__state is-available">{t("app.availableNow")}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={busy} onSelect={onOpenCsv}>
+          <span className="open-source-popover__format-icon" aria-hidden="true">
+            <WorkbenchIcon name="dataFile" />
+          </span>
+          <span className="open-source-popover__copy"><strong>CSV standard v1</strong><small>.csv</small></span>
+          <span className="open-source-popover__state is-available">{t("app.availableNow")}</span>
         </DropdownMenuItem>
         <DropdownMenuItem disabled={busy} onSelect={onOpenPaimonTable}>
           <span className="open-source-popover__format-icon" aria-hidden="true">

@@ -1,6 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { inspectorApi } from "../src/api";
 import {
+  mockAvroBlockDetail,
+  mockAvroOverview,
+  mockOrcStreamDetail,
+} from "../src/api/formatBrowserFixtures";
+import {
   makeMockColumnChunks,
   makeMockPaimonEntries,
   makeMockParquetPageDetail,
@@ -12,6 +17,8 @@ import {
 import type { InspectionRoute, ParquetFileRoute } from "../src/types";
 import {
   addressedFileReference,
+  avroRoute,
+  orcRoute,
   paimonRoute,
   parquetRoute,
 } from "../src/workbench/inspectionRoute";
@@ -268,6 +275,166 @@ describe("Inspection Session Outline Column-path I/O", () => {
   });
 });
 
+describe("Inspection Session ORC structure paging", () => {
+  test("forwards exact standalone offsets and a nested File Reference", async () => {
+    const standalone = createHarness(orcSeed({
+      root: "file",
+      file: orcRoute({ page: "schema" }),
+    }));
+    const nestedReference = "paimon-file-orc-io";
+    const nestedRoute: InspectionRoute = {
+      root: "file",
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: "paimon-data-file-identity-orc-io" as never,
+        fileReference: nestedReference,
+        within: null,
+        physical: { kind: "orcFile", page: { page: "stripes" } },
+      }),
+    };
+    const nested = createHarness(paimonSeed(nestedRoute, nestedReference));
+    const schemaCalls: unknown[][] = [];
+    const stripeCalls: unknown[][] = [];
+    const schemaSpy = spyOn(inspectorApi, "getOrcSchema")
+      .mockImplementation(async (...args) => {
+        schemaCalls.push(args);
+        return { offset: 100, limit: 100, total: 250, items: [] };
+      });
+    const stripeSpy = spyOn(inspectorApi, "getOrcStripes")
+      .mockImplementation(async (...args) => {
+        stripeCalls.push(args);
+        return { offset: 200, limit: 100, total: 250, items: [] };
+      });
+    try {
+      await standalone.io.loadOrcSchemaPage("session-orc-io", 100);
+      await nested.io.loadOrcStripePage("session-paimon-io", 200, nestedReference);
+      expect(schemaCalls).toEqual([["session-orc-io", 100, 100, undefined]]);
+      expect(stripeCalls).toEqual([[
+        "session-paimon-io",
+        200,
+        100,
+        nestedReference,
+      ]]);
+      expect(standalone.state.sessions["session-orc-io"].metadata.orcSchema?.offset)
+        .toBe(100);
+      expect(nested.state.sessions["session-paimon-io"].metadata.orcStripes?.offset)
+        .toBe(200);
+    } finally {
+      schemaSpy.mockRestore();
+      stripeSpy.mockRestore();
+    }
+  });
+
+  test("forwards the exact Physical entries window to Stream Introspect", async () => {
+    const harness = createHarness(orcSeed({
+      root: "file",
+      file: orcRoute({ page: "stream", stripe: 0, stream: 0 }),
+    }));
+    const calls: unknown[][] = [];
+    const detailSpy = spyOn(inspectorApi, "introspectOrcStream")
+      .mockImplementation(async (...args) => {
+        calls.push(args);
+        return mockOrcStreamDetail(0, 100, 100);
+      });
+    try {
+      await harness.io.introspectOrcStream(
+        "session-orc-io",
+        "session-orc-io",
+        0,
+        0,
+        undefined,
+        100,
+      );
+      expect(calls).toEqual([[
+        "session-orc-io",
+        0,
+        0,
+        undefined,
+        100,
+        100,
+      ]]);
+      expect(harness.state.sessions["session-orc-io"].metadata.orcStreamDetail)
+        .toMatchObject({ data: { storageEntries: { offset: 1 } }, loading: false });
+    } finally {
+      detailSpy.mockRestore();
+    }
+  });
+});
+
+describe("Inspection Session Avro structure and Block Detail", () => {
+  test("forwards exact standalone and nested structure-page offsets", async () => {
+    const standalone = createHarness(avroSeed({
+      root: "file",
+      file: avroRoute({ page: "schema" }),
+    }));
+    const nestedReference = "paimon-file-avro-io";
+    const nestedRoute: InspectionRoute = {
+      root: "file",
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: "paimon-data-file-identity-avro-io" as never,
+        fileReference: nestedReference,
+        within: null,
+        physical: { kind: "avroFile", page: { page: "blocks" } },
+      }),
+    };
+    const nested = createHarness(paimonSeed(nestedRoute, nestedReference));
+    const schemaCalls: unknown[][] = [];
+    const blockCalls: unknown[][] = [];
+    const schemaSpy = spyOn(inspectorApi, "getAvroSchema")
+      .mockImplementation(async (...args) => {
+        schemaCalls.push(args);
+        return { offset: 100, limit: 100, total: 250, items: [] };
+      });
+    const blockSpy = spyOn(inspectorApi, "getAvroBlocks")
+      .mockImplementation(async (...args) => {
+        blockCalls.push(args);
+        return { offset: 200, limit: 100, total: 250, items: [] };
+      });
+    try {
+      await standalone.io.loadAvroSchemaPage("session-avro-io", 100);
+      await nested.io.loadAvroBlockPage("session-paimon-io", 200, nestedReference);
+      expect(schemaCalls).toEqual([["session-avro-io", 100, 100, undefined]]);
+      expect(blockCalls).toEqual([[
+        "session-paimon-io",
+        200,
+        100,
+        nestedReference,
+      ]]);
+      expect(standalone.state.sessions["session-avro-io"].metadata.avroSchema?.offset)
+        .toBe(100);
+      expect(nested.state.sessions["session-paimon-io"].metadata.avroBlocks?.offset)
+        .toBe(200);
+    } finally {
+      schemaSpy.mockRestore();
+      blockSpy.mockRestore();
+    }
+  });
+
+  test("reuses an exact retained Block Detail through a fresh request lifecycle", async () => {
+    const route = {
+      root: "file" as const,
+      file: avroRoute({ page: "block", block: 0 }),
+    };
+    const harness = createHarness(avroSeed(route));
+    const calls: unknown[][] = [];
+    const detailSpy = spyOn(inspectorApi, "introspectAvroBlock")
+      .mockImplementation(async (...args) => {
+        calls.push(args);
+        return mockAvroBlockDetail(0);
+      });
+    try {
+      await harness.io.introspectAvroBlock("session-avro-io", "session-avro-io", 0);
+      await harness.io.introspectAvroBlock("session-avro-io", "session-avro-io", 0);
+      expect(calls).toEqual([["session-avro-io", 0, undefined]]);
+      expect(harness.state.sessions["session-avro-io"].metadata.avroBlockDetail)
+        .toMatchObject({ block: 0, loading: false, data: { sampledBytes: 4 } });
+    } finally {
+      detailSpy.mockRestore();
+    }
+  });
+});
+
 function createHarness(seed: InspectionSessionSeed) {
   let state = reduce(createInspectorWorkspaceState(), {
     type: "session/opened",
@@ -309,6 +476,47 @@ function paimonSeed(
     openedAt: "2026-08-12T10:00:00Z",
     route,
     metadata: loadedMetadata(`file:${fileReference}`),
+  };
+}
+
+function orcSeed(route: InspectionRoute): InspectionSessionSeed {
+  return {
+    overview: {
+      targetKind: "orcFile",
+      sessionId: "session-orc-io",
+      sourceName: "sample.orc",
+      sourcePath: "/tmp/sample.orc",
+      sourceRevision: "file:345:1",
+      fileSize: 345,
+      modifiedAt: "2026-08-24T00:00:00Z",
+      sourceAccess: { kind: "local" },
+      warnings: [],
+      rowCount: 2,
+      compression: "ZSTD",
+      compressionBlockSize: 262_144,
+      typeCount: 3,
+      stripeCount: 1,
+      streamCount: 6,
+      rowIndexStreams: 3,
+      bloomStreams: 0,
+      statisticRecords: 4,
+      rowIndexCoverageRecords: 3,
+      bloomCoverageRecords: 0,
+      normalizedRecords: 20,
+      userMetadataEntries: 0,
+      ownedStringBytes: 24,
+      formatVersion: [0, 12],
+    },
+    openedAt: "2026-08-24T00:00:00Z",
+    route,
+  };
+}
+
+function avroSeed(route: InspectionRoute): InspectionSessionSeed {
+  return {
+    overview: { ...mockAvroOverview, sessionId: "session-avro-io" },
+    openedAt: "2026-08-24T00:00:00Z",
+    route,
   };
 }
 

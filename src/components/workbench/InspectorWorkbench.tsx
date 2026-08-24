@@ -751,6 +751,9 @@ const WorkspacePane = memo(function WorkspacePane() {
         <WorkspaceWelcome
           busy={runningSessionId !== null}
           onOpenFile={() => void workspaceActions.openFile()}
+          onOpenOrc={() => void workspaceActions.openOrc()}
+          onOpenAvro={() => void workspaceActions.openAvro()}
+          onOpenCsv={() => void workspaceActions.openCsv()}
           onOpenPaimonTable={() => void workspaceActions.openPaimonTable()}
           onOpenWorkspaceRoot={() => void workspaceActions.pickWorkspaceRoot()}
           onOpenConnection={openFromConnection}

@@ -51,7 +51,7 @@ describe("Paimon in the browser preview", () => {
     expect(rows.rows.length).toBeGreaterThan(0);
   });
 
-  test("keeps the ORC file's drill-in a cut rather than an error", async () => {
+  test("keeps browser-only ORC structure explicitly synthetic-free", async () => {
     const picked = await inspectorApi.pickPaimonTable();
     const overview = picked.file;
     if (!overview) throw new Error("the browser preview should open a table");
@@ -66,7 +66,7 @@ describe("Paimon in the browser preview", () => {
     if (!orc) throw new Error("the mock table should include an ORC data file");
     expect(orc.drillIn.status).toBe("notImplemented");
     if (orc.drillIn.status !== "notImplemented") throw new Error("unreachable");
-    expect(orc.drillIn.reason).toContain("not implemented in this slice");
+    expect(orc.drillIn.reason).toContain("does not fabricate native ORC structure evidence");
     expect(orc.drillIn).not.toHaveProperty("fileReference");
   });
 

@@ -10,7 +10,8 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { pageWindow } from "../../shared/paging";
 import type {
   ColumnChunk,
-  InspectorActions,
+  ParquetInspectorActions,
+  PaimonInspectorActions,
   InspectorUiState,
   ParquetFileOverview,
   ParquetInspectorData,
@@ -461,7 +462,7 @@ export function RowGroupTable({
 }: {
   data: ParquetInspectorData;
   ui: InspectorUiState;
-  actions: InspectorActions;
+  actions: ParquetInspectorActions | PaimonInspectorActions;
   height?: ViewportHeight;
   scrollTop?: number;
   onScrollTopChange?(scrollTop: number): void;
@@ -528,7 +529,7 @@ export function ColumnChunkTable({
 }: {
   data: ParquetInspectorData;
   ui: InspectorUiState;
-  actions: InspectorActions;
+  actions: ParquetInspectorActions | PaimonInspectorActions;
   height?: ViewportHeight;
   scrollTop?: number;
   onScrollTopChange?(scrollTop: number): void;

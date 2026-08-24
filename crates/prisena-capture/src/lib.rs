@@ -18,6 +18,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 
+use prisena_model::{OpenBudgetPolicy, PaimonResourceAxis, PaimonResourceVector};
+
 /// Common adjustable limits frozen into one Open attempt.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,6 +33,81 @@ pub struct CaptureLimits {
     pub deadline_millis: u64,
     pub max_blocking_tasks: u32,
     pub max_open_subjects: u32,
+}
+
+/// Paimon-specific limits layered under the common Session envelope.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaimonCaptureLimits {
+    pub retained: PaimonResourceVector,
+    pub physical_working_bytes: u64,
+}
+
+impl PaimonCaptureLimits {
+    pub fn from_open_policy(policy: &OpenBudgetPolicy) -> Self {
+        let paimon = &policy.paimon;
+        Self {
+            retained: PaimonResourceVector {
+                current_revision_retained_bytes: paimon.current_revision.incremental_retained_bytes,
+                data_file_identity_references: paimon
+                    .current_revision
+                    .data_file_identity_references,
+                partition_identities: paimon.current_revision.partition_identities,
+                bucket_coordinates: paimon.current_revision.bucket_coordinates,
+                index_entry_occurrences: paimon.current_revision.index_entry_occurrences,
+                deletion_vector_declarations: paimon.current_revision.deletion_vector_declarations,
+                artifact_references: paimon.current_revision.artifact_references,
+                history_retained_bytes: paimon.history.incremental_retained_bytes,
+                history_raw_root_bytes: paimon.history.all_raw_root_bytes,
+                history_branches: paimon.history.branches,
+                history_snapshots: paimon.history.snapshots,
+                history_schemas: paimon.history.schemas,
+                history_tags: paimon.history.tags,
+                history_gap_intervals: paimon.history.gap_intervals,
+                history_selector_references: paimon.history.selector_references,
+                remote_closure_retained_bytes: paimon.remote_closure.retained_bytes,
+                positive_object_revisions: paimon.remote_closure.positive_object_revisions,
+                negative_observations: paimon.remote_closure.negative_observations,
+                closure_members: paimon.remote_closure.closure_members,
+                physical_structure_retained_bytes: paimon.physical_structure.retained_bytes,
+                orc_normalized_records: paimon.physical_structure.orc.normalized_records,
+                avro_blocks: paimon.physical_structure.avro.blocks,
+            },
+            physical_working_bytes: paimon.physical_structure.working_high_water_bytes,
+        }
+    }
+
+    fn validate(self, common: &CaptureLimits) -> Result<(), CaptureFailure> {
+        if self.physical_working_bytes == 0 {
+            return Err(CaptureFailure::InvalidConfiguration {
+                message: "Paimon physicalWorkingBytes must be greater than zero".to_string(),
+            });
+        }
+        let retained = self.retained;
+        if retained.current_revision_retained_bytes > common.retained_bytes
+            || retained.history_retained_bytes > common.retained_bytes
+            || retained.remote_closure_retained_bytes > common.retained_bytes
+            || retained.physical_structure_retained_bytes > common.retained_bytes
+            || self.physical_working_bytes > common.accounted_high_water_bytes
+            || retained.positive_object_revisions > common.witnessed_subjects
+            || retained.negative_observations > common.witnessed_subjects
+            || retained.closure_members > common.witnessed_subjects
+        {
+            return Err(CaptureFailure::InvalidConfiguration {
+                message: "Paimon capture limits cannot enlarge the common Open envelope"
+                    .to_string(),
+            });
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OptionalSectionScope {
+    PaimonCurrentRevision,
+    PaimonHistory,
+    PaimonPhysicalStructure,
 }
 
 impl CaptureLimits {
@@ -114,6 +191,9 @@ pub struct CaptureProgress {
     pub witnessed_subjects: u64,
     pub provider_paths: u64,
     pub opaque_handles: u64,
+    pub paimon_retained: PaimonResourceVector,
+    pub paimon_reserved: PaimonResourceVector,
+    pub paimon_physical_working_bytes: u64,
     pub in_flight_blocking_tasks: u32,
     pub open_subjects: u32,
     pub outstanding_reservations: u32,
@@ -128,6 +208,8 @@ pub struct ResourceDelta {
     pub witnessed_subjects: u64,
     pub provider_paths: u64,
     pub opaque_handles: u64,
+    pub paimon: PaimonResourceVector,
+    pub paimon_physical_working_bytes: u64,
 }
 
 impl ResourceDelta {
@@ -155,6 +237,16 @@ impl ResourceDelta {
         self.opaque_handles = value;
         self
     }
+
+    pub fn paimon(mut self, value: PaimonResourceVector) -> Self {
+        self.paimon = value;
+        self
+    }
+
+    pub fn paimon_physical_working_bytes(mut self, value: u64) -> Self {
+        self.paimon_physical_working_bytes = value;
+        self
+    }
 }
 
 /// Independently remeasured final resources used to audit a sealed arena.
@@ -173,6 +265,7 @@ pub struct RetainedAudit {
 pub struct RetainedAccount {
     pub policy_version: String,
     pub retained: RetainedAudit,
+    pub paimon_retained: PaimonResourceVector,
     pub peak_accounted_bytes: u64,
     pub metadata_source_read_bytes: u64,
     pub peak_blocking_tasks: u32,
@@ -189,6 +282,8 @@ pub enum ResourceAxis {
     WitnessedSubjects,
     ProviderPaths,
     OpaqueHandles,
+    Paimon { axis: PaimonResourceAxis },
+    PaimonPhysicalWorkingBytes,
 }
 
 /// Failures from common capture mechanics. Format-specific failures remain in
@@ -228,6 +323,10 @@ pub enum CaptureFailure {
     RetainedAuditMismatch {
         expected: RetainedAudit,
         measured: RetainedAudit,
+    },
+    PaimonRetainedAuditMismatch {
+        expected: Box<PaimonResourceVector>,
+        measured: Box<PaimonResourceVector>,
     },
 }
 
@@ -274,6 +373,10 @@ impl fmt::Display for CaptureFailure {
                 formatter,
                 "retained-resource audit mismatch: expected {expected:?}, measured {measured:?}"
             ),
+            Self::PaimonRetainedAuditMismatch { expected, measured } => write!(
+                formatter,
+                "Paimon retained-resource audit mismatch: expected {expected:?}, measured {measured:?}"
+            ),
         }
     }
 }
@@ -288,6 +391,7 @@ pub struct CaptureRuntime {
 struct RuntimeInner {
     policy_version: Arc<str>,
     limits: CaptureLimits,
+    paimon_limits: Option<PaimonCaptureLimits>,
     started: Instant,
     cancel_requested: AtomicBool,
     deadline_exceeded: AtomicBool,
@@ -303,6 +407,7 @@ struct TrackedResources {
     witnessed_subjects: u64,
     provider_paths: u64,
     opaque_handles: u64,
+    paimon: PaimonResourceVector,
 }
 
 impl TrackedResources {
@@ -314,6 +419,10 @@ impl TrackedResources {
             opaque_handles: self.opaque_handles,
         }
     }
+
+    fn paimon_audit(self) -> PaimonResourceVector {
+        self.paimon
+    }
 }
 
 #[derive(Debug)]
@@ -322,6 +431,7 @@ struct RuntimeState {
     retained: TrackedResources,
     reserved: TrackedResources,
     working_bytes: u64,
+    paimon_physical_working_bytes: u64,
     peak_accounted_bytes: u64,
     metadata_source_read_bytes: u64,
     in_flight_blocking_tasks: u32,
@@ -343,6 +453,7 @@ impl Default for RuntimeState {
             retained: TrackedResources::default(),
             reserved: TrackedResources::default(),
             working_bytes: 0,
+            paimon_physical_working_bytes: 0,
             peak_accounted_bytes: 0,
             metadata_source_read_bytes: 0,
             in_flight_blocking_tasks: 0,
@@ -360,8 +471,24 @@ impl CaptureRuntime {
         policy_version: impl Into<String>,
         limits: CaptureLimits,
     ) -> Result<Self, CaptureFailure> {
+        Self::new_inner(policy_version.into(), limits, None)
+    }
+
+    pub fn new_with_paimon(
+        policy_version: impl Into<String>,
+        limits: CaptureLimits,
+        paimon_limits: PaimonCaptureLimits,
+    ) -> Result<Self, CaptureFailure> {
+        paimon_limits.validate(&limits)?;
+        Self::new_inner(policy_version.into(), limits, Some(paimon_limits))
+    }
+
+    fn new_inner(
+        policy_version: String,
+        limits: CaptureLimits,
+        paimon_limits: Option<PaimonCaptureLimits>,
+    ) -> Result<Self, CaptureFailure> {
         limits.validate()?;
-        let policy_version = policy_version.into();
         if policy_version.trim().is_empty() {
             return Err(CaptureFailure::InvalidConfiguration {
                 message: "policyVersion must not be empty".to_string(),
@@ -373,6 +500,7 @@ impl CaptureRuntime {
                 blocking_tasks: Arc::new(Semaphore::new(limits.max_blocking_tasks as usize)),
                 open_subjects: Arc::new(Semaphore::new(limits.max_open_subjects as usize)),
                 limits,
+                paimon_limits,
                 started: Instant::now(),
                 cancel_requested: AtomicBool::new(false),
                 deadline_exceeded: AtomicBool::new(false),
@@ -384,6 +512,10 @@ impl CaptureRuntime {
 
     pub fn limits(&self) -> &CaptureLimits {
         &self.inner.limits
+    }
+
+    pub fn paimon_limits(&self) -> Option<PaimonCaptureLimits> {
+        self.inner.paimon_limits
     }
 
     pub fn checkpoint(&self, checkpoint: CaptureCheckpoint) -> Result<(), CaptureFailure> {
@@ -434,6 +566,9 @@ impl CaptureRuntime {
                 .retained
                 .opaque_handles
                 .saturating_add(state.reserved.opaque_handles),
+            paimon_retained: state.retained.paimon,
+            paimon_reserved: state.reserved.paimon,
+            paimon_physical_working_bytes: state.paimon_physical_working_bytes,
             in_flight_blocking_tasks: state.in_flight_blocking_tasks,
             open_subjects: state.open_subjects,
             outstanding_reservations: state.outstanding_reservations,
@@ -441,6 +576,19 @@ impl CaptureRuntime {
     }
 
     pub fn reserve(&self, delta: ResourceDelta) -> Result<CaptureReservation, CaptureFailure> {
+        self.reserve_delta(delta, true, true)?;
+        Ok(CaptureReservation {
+            runtime: self.clone(),
+            delta: Some(delta),
+        })
+    }
+
+    fn reserve_delta(
+        &self,
+        delta: ResourceDelta,
+        add_outstanding_reservation: bool,
+        enforce_paimon_retained_limits: bool,
+    ) -> Result<(), CaptureFailure> {
         self.ensure_live()?;
         let mut state = self.state();
         if state.sealed {
@@ -469,6 +617,12 @@ impl CaptureRuntime {
             candidate.opaque_handles,
             self.inner.limits.opaque_handles,
         )?;
+        check_paimon_candidate(
+            candidate.paimon,
+            candidate.retained_bytes,
+            self.inner.paimon_limits,
+            enforce_paimon_retained_limits,
+        )?;
 
         let working_bytes = checked_add(
             ResourceAxis::AccountedHighWaterBytes,
@@ -485,22 +639,68 @@ impl CaptureRuntime {
             accounted_bytes,
             self.inner.limits.accounted_high_water_bytes,
         )?;
-        let outstanding_reservations = state.outstanding_reservations.checked_add(1).ok_or(
-            CaptureFailure::ArithmeticOverflow {
-                axis: ResourceAxis::AccountedHighWaterBytes,
-            },
+        let paimon_physical_working_bytes = checked_add(
+            ResourceAxis::PaimonPhysicalWorkingBytes,
+            state.paimon_physical_working_bytes,
+            delta.paimon_physical_working_bytes,
         )?;
+        if paimon_physical_working_bytes > working_bytes {
+            return Err(CaptureFailure::InvalidConfiguration {
+                message: "Paimon physical working bytes must be part of common working bytes"
+                    .to_string(),
+            });
+        }
+        if let Some(limits) = self.inner.paimon_limits {
+            check_limit(
+                ResourceAxis::PaimonPhysicalWorkingBytes,
+                paimon_physical_working_bytes,
+                limits.physical_working_bytes,
+            )?;
+        } else if paimon_physical_working_bytes != 0 {
+            return Err(CaptureFailure::InvalidConfiguration {
+                message: "Paimon resources require Paimon capture limits".to_string(),
+            });
+        }
+        let outstanding_reservations = if add_outstanding_reservation {
+            state.outstanding_reservations.checked_add(1).ok_or(
+                CaptureFailure::ArithmeticOverflow {
+                    axis: ResourceAxis::AccountedHighWaterBytes,
+                },
+            )?
+        } else {
+            state.outstanding_reservations
+        };
 
         state.reserved = add_delta(state.reserved, delta)?;
         state.working_bytes = working_bytes;
+        state.paimon_physical_working_bytes = paimon_physical_working_bytes;
         state.peak_accounted_bytes = state.peak_accounted_bytes.max(accounted_bytes);
         state.outstanding_reservations = outstanding_reservations;
         drop(state);
         self.inner.changed.notify_waiters();
+        Ok(())
+    }
 
-        Ok(CaptureReservation {
+    pub fn begin_optional_section(
+        &self,
+        scope: OptionalSectionScope,
+    ) -> Result<OptionalCaptureSection, CaptureFailure> {
+        self.ensure_live()?;
+        let mut state = self.state();
+        if state.sealed {
+            return Err(CaptureFailure::RuntimeSealed);
+        }
+        state.outstanding_reservations = state.outstanding_reservations.checked_add(1).ok_or(
+            CaptureFailure::ArithmeticOverflow {
+                axis: ResourceAxis::AccountedHighWaterBytes,
+            },
+        )?;
+        drop(state);
+        self.inner.changed.notify_waiters();
+        Ok(OptionalCaptureSection {
             runtime: self.clone(),
-            delta: Some(delta),
+            scope,
+            delta: Some(ResourceDelta::default()),
         })
     }
 
@@ -591,6 +791,16 @@ impl CaptureRuntime {
     /// Seals common accounting only after the format module independently
     /// remeasures its normalized final arena.
     pub fn seal(&self, measured: RetainedAudit) -> Result<RetainedAccount, CaptureFailure> {
+        self.seal_with_paimon(measured, PaimonResourceVector::default())
+    }
+
+    /// Seals common and Paimon-namespaced accounting after both owning arenas
+    /// independently remeasure their final retained representation.
+    pub fn seal_with_paimon(
+        &self,
+        measured: RetainedAudit,
+        measured_paimon: PaimonResourceVector,
+    ) -> Result<RetainedAccount, CaptureFailure> {
         self.ensure_live()?;
         let mut state = self.state();
         if state.sealed {
@@ -600,6 +810,7 @@ impl CaptureRuntime {
             || state.open_subjects != 0
             || state.outstanding_reservations != 0
             || state.working_bytes != 0
+            || state.paimon_physical_working_bytes != 0
         {
             return Err(CaptureFailure::NotDrained {
                 in_flight_blocking_tasks: state.in_flight_blocking_tasks,
@@ -609,13 +820,21 @@ impl CaptureRuntime {
             });
         }
         let expected = state.retained.audit();
+        let expected_paimon = state.retained.paimon_audit();
         if expected != measured {
             return Err(CaptureFailure::RetainedAuditMismatch { expected, measured });
+        }
+        if expected_paimon != measured_paimon {
+            return Err(CaptureFailure::PaimonRetainedAuditMismatch {
+                expected: Box::new(expected_paimon),
+                measured: Box::new(measured_paimon),
+            });
         }
         state.sealed = true;
         let account = RetainedAccount {
             policy_version: self.inner.policy_version.to_string(),
             retained: measured,
+            paimon_retained: measured_paimon,
             peak_accounted_bytes: state.peak_accounted_bytes,
             metadata_source_read_bytes: state.metadata_source_read_bytes,
             peak_blocking_tasks: state.peak_blocking_tasks,
@@ -722,6 +941,10 @@ impl CaptureReservation {
             .working_bytes
             .checked_sub(delta.working_bytes)
             .expect("reservation working bytes must remain accounted");
+        state.paimon_physical_working_bytes = state
+            .paimon_physical_working_bytes
+            .checked_sub(delta.paimon_physical_working_bytes)
+            .expect("reservation Paimon physical working bytes must remain accounted");
         state.outstanding_reservations = state
             .outstanding_reservations
             .checked_sub(1)
@@ -743,10 +966,267 @@ impl Drop for CaptureReservation {
             .working_bytes
             .checked_sub(delta.working_bytes)
             .expect("reservation working bytes must remain accounted");
+        state.paimon_physical_working_bytes = state
+            .paimon_physical_working_bytes
+            .checked_sub(delta.paimon_physical_working_bytes)
+            .expect("reservation Paimon physical working bytes must remain accounted");
         state.outstanding_reservations = state
             .outstanding_reservations
             .checked_sub(1)
             .expect("reservation count must remain accounted");
+        drop(state);
+        self.runtime.inner.changed.notify_waiters();
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OptionalSectionAccount {
+    pub scope: OptionalSectionScope,
+    pub retained: RetainedAudit,
+    pub paimon_retained: PaimonResourceVector,
+}
+
+/// One all-or-nothing optional Open section. Reservations may be accumulated
+/// before source-controlled allocations. Dropping the section rolls every one
+/// of them back; committing compares an independently remeasured final audit
+/// and makes the complete section retained atomically.
+#[must_use = "dropping an optional capture section rolls it back"]
+pub struct OptionalCaptureSection {
+    runtime: CaptureRuntime,
+    scope: OptionalSectionScope,
+    delta: Option<ResourceDelta>,
+}
+
+impl OptionalCaptureSection {
+    pub fn reserve(&mut self, delta: ResourceDelta) -> Result<(), CaptureFailure> {
+        validate_optional_scope(self.scope, delta.paimon)?;
+        let accumulated = add_resource_deltas(
+            self.delta
+                .expect("an optional capture section can be resolved only once"),
+            delta,
+        )?;
+        self.runtime.reserve_delta(delta, false, false)?;
+        self.delta = Some(accumulated);
+        Ok(())
+    }
+
+    pub fn commit(
+        mut self,
+        measured: RetainedAudit,
+        measured_paimon: PaimonResourceVector,
+    ) -> Result<OptionalSectionAccount, CaptureFailure> {
+        self.runtime.ensure_live()?;
+        let delta = self
+            .delta
+            .expect("an optional capture section can be resolved only once");
+        let expected = retained_audit_from_delta(delta);
+        if expected != measured {
+            return Err(CaptureFailure::RetainedAuditMismatch { expected, measured });
+        }
+        if delta.paimon != measured_paimon {
+            return Err(CaptureFailure::PaimonRetainedAuditMismatch {
+                expected: Box::new(delta.paimon),
+                measured: Box::new(measured_paimon),
+            });
+        }
+
+        let mut state = self.runtime.state();
+        if state.sealed {
+            return Err(CaptureFailure::RuntimeSealed);
+        }
+        let candidate = add_delta(state.retained, delta)?;
+        check_paimon_candidate(
+            candidate.paimon,
+            candidate.retained_bytes,
+            self.runtime.inner.paimon_limits,
+            true,
+        )?;
+        subtract_delta(&mut state.reserved, delta);
+        state.retained = add_delta(state.retained, delta)
+            .expect("committing an already-accounted section cannot overflow");
+        release_working(&mut state, delta);
+        state.outstanding_reservations = state
+            .outstanding_reservations
+            .checked_sub(1)
+            .expect("optional section reservation count must remain accounted");
+        self.delta = None;
+        drop(state);
+        self.runtime.inner.changed.notify_waiters();
+        Ok(OptionalSectionAccount {
+            scope: self.scope,
+            retained: measured,
+            paimon_retained: measured_paimon,
+        })
+    }
+
+    /// Commits an independently remeasured candidate that fits inside a
+    /// conservative reservation made before allocation. The unused portion is
+    /// released atomically with the commit; no unmeasured byte or count enters
+    /// the retained account.
+    pub fn commit_within_reservation(
+        mut self,
+        measured: RetainedAudit,
+        measured_paimon: PaimonResourceVector,
+    ) -> Result<OptionalSectionAccount, CaptureFailure> {
+        self.runtime.ensure_live()?;
+        let reserved = self
+            .delta
+            .expect("an optional capture section can be resolved only once");
+        let committed = ResourceDelta::default()
+            .retained_bytes(measured.retained_bytes)
+            .witnessed_subjects(measured.witnessed_subjects)
+            .provider_paths(measured.provider_paths)
+            .opaque_handles(measured.opaque_handles)
+            .paimon(measured_paimon);
+        ensure_delta_fits_reservation(committed, reserved)?;
+        validate_optional_scope(self.scope, measured_paimon)?;
+
+        let mut state = self.runtime.state();
+        if state.sealed {
+            return Err(CaptureFailure::RuntimeSealed);
+        }
+        let candidate = add_delta(state.retained, committed)?;
+        check_paimon_candidate(
+            candidate.paimon,
+            candidate.retained_bytes,
+            self.runtime.inner.paimon_limits,
+            true,
+        )?;
+        subtract_delta(&mut state.reserved, reserved);
+        state.retained = add_delta(state.retained, committed)
+            .expect("a measured subset of an accounted reservation cannot overflow");
+        release_working(&mut state, reserved);
+        state.outstanding_reservations = state
+            .outstanding_reservations
+            .checked_sub(1)
+            .expect("optional section reservation count must remain accounted");
+        self.delta = None;
+        drop(state);
+        self.runtime.inner.changed.notify_waiters();
+        Ok(OptionalSectionAccount {
+            scope: self.scope,
+            retained: measured,
+            paimon_retained: measured_paimon,
+        })
+    }
+}
+
+fn ensure_delta_fits_reservation(
+    measured: ResourceDelta,
+    reserved: ResourceDelta,
+) -> Result<(), CaptureFailure> {
+    for (axis, attempted, limit) in [
+        (
+            ResourceAxis::RetainedBytes,
+            measured.retained_bytes,
+            reserved.retained_bytes,
+        ),
+        (
+            ResourceAxis::WitnessedSubjects,
+            measured.witnessed_subjects,
+            reserved.witnessed_subjects,
+        ),
+        (
+            ResourceAxis::ProviderPaths,
+            measured.provider_paths,
+            reserved.provider_paths,
+        ),
+        (
+            ResourceAxis::OpaqueHandles,
+            measured.opaque_handles,
+            reserved.opaque_handles,
+        ),
+        (
+            ResourceAxis::AccountedHighWaterBytes,
+            measured.working_bytes,
+            reserved.working_bytes,
+        ),
+        (
+            ResourceAxis::PaimonPhysicalWorkingBytes,
+            measured.paimon_physical_working_bytes,
+            reserved.paimon_physical_working_bytes,
+        ),
+    ] {
+        if attempted > limit {
+            return Err(CaptureFailure::LimitExceeded {
+                axis,
+                limit,
+                attempted,
+            });
+        }
+    }
+    if let Some((axis, attempted, limit)) = measured.paimon.first_exceeded(reserved.paimon) {
+        return Err(CaptureFailure::LimitExceeded {
+            axis: ResourceAxis::Paimon { axis },
+            limit,
+            attempted,
+        });
+    }
+    Ok(())
+}
+
+fn validate_optional_scope(
+    scope: OptionalSectionScope,
+    resources: PaimonResourceVector,
+) -> Result<(), CaptureFailure> {
+    let allowed = match scope {
+        OptionalSectionScope::PaimonCurrentRevision => PaimonResourceVector {
+            current_revision_retained_bytes: resources.current_revision_retained_bytes,
+            data_file_identity_references: resources.data_file_identity_references,
+            partition_identities: resources.partition_identities,
+            bucket_coordinates: resources.bucket_coordinates,
+            index_entry_occurrences: resources.index_entry_occurrences,
+            deletion_vector_declarations: resources.deletion_vector_declarations,
+            artifact_references: resources.artifact_references,
+            ..PaimonResourceVector::default()
+        },
+        OptionalSectionScope::PaimonHistory => PaimonResourceVector {
+            history_retained_bytes: resources.history_retained_bytes,
+            history_raw_root_bytes: resources.history_raw_root_bytes,
+            history_branches: resources.history_branches,
+            history_snapshots: resources.history_snapshots,
+            history_schemas: resources.history_schemas,
+            history_tags: resources.history_tags,
+            history_gap_intervals: resources.history_gap_intervals,
+            history_selector_references: resources.history_selector_references,
+            remote_closure_retained_bytes: resources.remote_closure_retained_bytes,
+            positive_object_revisions: resources.positive_object_revisions,
+            negative_observations: resources.negative_observations,
+            closure_members: resources.closure_members,
+            ..PaimonResourceVector::default()
+        },
+        OptionalSectionScope::PaimonPhysicalStructure => PaimonResourceVector {
+            remote_closure_retained_bytes: resources.remote_closure_retained_bytes,
+            positive_object_revisions: resources.positive_object_revisions,
+            negative_observations: resources.negative_observations,
+            closure_members: resources.closure_members,
+            physical_structure_retained_bytes: resources.physical_structure_retained_bytes,
+            orc_normalized_records: resources.orc_normalized_records,
+            avro_blocks: resources.avro_blocks,
+            ..PaimonResourceVector::default()
+        },
+    };
+    if allowed != resources {
+        return Err(CaptureFailure::InvalidConfiguration {
+            message: format!("resources do not belong to optional section {scope:?}"),
+        });
+    }
+    Ok(())
+}
+
+impl Drop for OptionalCaptureSection {
+    fn drop(&mut self) {
+        let Some(delta) = self.delta.take() else {
+            return;
+        };
+        let mut state = self.runtime.state();
+        subtract_delta(&mut state.reserved, delta);
+        release_working(&mut state, delta);
+        state.outstanding_reservations = state
+            .outstanding_reservations
+            .checked_sub(1)
+            .expect("optional section reservation count must remain accounted");
         drop(state);
         self.runtime.inner.changed.notify_waiters();
     }
@@ -863,6 +1343,11 @@ fn add_resources(
             left.opaque_handles,
             right.opaque_handles,
         )?,
+        paimon: left.paimon.checked_add(right.paimon).map_err(|axis| {
+            CaptureFailure::ArithmeticOverflow {
+                axis: ResourceAxis::Paimon { axis },
+            }
+        })?,
     })
 }
 
@@ -877,8 +1362,72 @@ fn add_delta(
             witnessed_subjects: delta.witnessed_subjects,
             provider_paths: delta.provider_paths,
             opaque_handles: delta.opaque_handles,
+            paimon: delta.paimon,
         },
     )
+}
+
+fn add_resource_deltas(
+    left: ResourceDelta,
+    right: ResourceDelta,
+) -> Result<ResourceDelta, CaptureFailure> {
+    Ok(ResourceDelta {
+        retained_bytes: checked_add(
+            ResourceAxis::RetainedBytes,
+            left.retained_bytes,
+            right.retained_bytes,
+        )?,
+        working_bytes: checked_add(
+            ResourceAxis::AccountedHighWaterBytes,
+            left.working_bytes,
+            right.working_bytes,
+        )?,
+        witnessed_subjects: checked_add(
+            ResourceAxis::WitnessedSubjects,
+            left.witnessed_subjects,
+            right.witnessed_subjects,
+        )?,
+        provider_paths: checked_add(
+            ResourceAxis::ProviderPaths,
+            left.provider_paths,
+            right.provider_paths,
+        )?,
+        opaque_handles: checked_add(
+            ResourceAxis::OpaqueHandles,
+            left.opaque_handles,
+            right.opaque_handles,
+        )?,
+        paimon: left.paimon.checked_add(right.paimon).map_err(|axis| {
+            CaptureFailure::ArithmeticOverflow {
+                axis: ResourceAxis::Paimon { axis },
+            }
+        })?,
+        paimon_physical_working_bytes: checked_add(
+            ResourceAxis::PaimonPhysicalWorkingBytes,
+            left.paimon_physical_working_bytes,
+            right.paimon_physical_working_bytes,
+        )?,
+    })
+}
+
+fn retained_audit_from_delta(delta: ResourceDelta) -> RetainedAudit {
+    RetainedAudit {
+        retained_bytes: delta.retained_bytes,
+        witnessed_subjects: delta.witnessed_subjects,
+        provider_paths: delta.provider_paths,
+        opaque_handles: delta.opaque_handles,
+    }
+}
+
+fn release_working(state: &mut RuntimeState, delta: ResourceDelta) {
+    state.working_bytes = state
+        .working_bytes
+        .checked_sub(delta.working_bytes)
+        .expect("reservation working bytes must remain accounted");
+    state.paimon_physical_working_bytes = state
+        .paimon_physical_working_bytes
+        .checked_sub(delta.paimon_physical_working_bytes)
+        .expect("reservation Paimon physical working bytes must remain accounted");
 }
 
 fn subtract_delta(resources: &mut TrackedResources, delta: ResourceDelta) {
@@ -898,6 +1447,10 @@ fn subtract_delta(resources: &mut TrackedResources, delta: ResourceDelta) {
         .opaque_handles
         .checked_sub(delta.opaque_handles)
         .expect("reserved opaque handle count must remain accounted");
+    resources.paimon = resources
+        .paimon
+        .checked_sub(delta.paimon)
+        .expect("reserved Paimon resources must remain accounted");
 }
 
 fn checked_add(axis: ResourceAxis, left: u64, right: u64) -> Result<u64, CaptureFailure> {
@@ -915,6 +1468,59 @@ fn check_limit(axis: ResourceAxis, attempted: u64, limit: u64) -> Result<(), Cap
     } else {
         Ok(())
     }
+}
+
+fn check_paimon_candidate(
+    candidate: PaimonResourceVector,
+    common_retained_bytes: u64,
+    limits: Option<PaimonCaptureLimits>,
+    enforce_retained_limits: bool,
+) -> Result<(), CaptureFailure> {
+    if candidate == PaimonResourceVector::default() {
+        return Ok(());
+    }
+    let limits = limits.ok_or_else(|| CaptureFailure::InvalidConfiguration {
+        message: "Paimon resources require Paimon capture limits".to_string(),
+    })?;
+    if enforce_retained_limits
+        && let Some((axis, attempted, limit)) = candidate.first_exceeded(limits.retained)
+    {
+        return Err(CaptureFailure::LimitExceeded {
+            axis: ResourceAxis::Paimon { axis },
+            limit,
+            attempted,
+        });
+    }
+    let closure_members = candidate
+        .positive_object_revisions
+        .checked_add(candidate.negative_observations)
+        .ok_or(CaptureFailure::ArithmeticOverflow {
+            axis: ResourceAxis::Paimon {
+                axis: PaimonResourceAxis::ClosureMembers,
+            },
+        })?;
+    if closure_members != candidate.closure_members {
+        return Err(CaptureFailure::InvalidConfiguration {
+            message:
+                "Paimon positive and negative closure counts must equal combined closure members"
+                    .to_string(),
+        });
+    }
+    let namespaced_retained = candidate
+        .current_revision_retained_bytes
+        .checked_add(candidate.history_retained_bytes)
+        .and_then(|value| value.checked_add(candidate.remote_closure_retained_bytes))
+        .and_then(|value| value.checked_add(candidate.physical_structure_retained_bytes))
+        .ok_or(CaptureFailure::ArithmeticOverflow {
+            axis: ResourceAxis::RetainedBytes,
+        })?;
+    if namespaced_retained > common_retained_bytes {
+        return Err(CaptureFailure::InvalidConfiguration {
+            message: "Paimon namespaced retained bytes must be part of common retained bytes"
+                .to_string(),
+        });
+    }
+    Ok(())
 }
 
 fn duration_millis(duration: Duration) -> u64 {
@@ -946,6 +1552,73 @@ mod tests {
 
     fn runtime() -> CaptureRuntime {
         CaptureRuntime::new("test-v1", limits()).expect("valid runtime")
+    }
+
+    fn paimon_runtime() -> CaptureRuntime {
+        CaptureRuntime::new_with_paimon(
+            "test-open-v2",
+            limits(),
+            PaimonCaptureLimits {
+                retained: PaimonResourceVector {
+                    current_revision_retained_bytes: 50,
+                    data_file_identity_references: 10,
+                    partition_identities: 10,
+                    bucket_coordinates: 10,
+                    index_entry_occurrences: 10,
+                    deletion_vector_declarations: 10,
+                    artifact_references: 10,
+                    history_retained_bytes: 50,
+                    history_raw_root_bytes: 50,
+                    history_branches: 10,
+                    history_snapshots: 10,
+                    history_schemas: 10,
+                    history_tags: 10,
+                    history_gap_intervals: 10,
+                    history_selector_references: 30,
+                    remote_closure_retained_bytes: 50,
+                    positive_object_revisions: 10,
+                    negative_observations: 10,
+                    closure_members: 10,
+                    physical_structure_retained_bytes: 50,
+                    orc_normalized_records: 10,
+                    avro_blocks: 10,
+                },
+                physical_working_bytes: 50,
+            },
+        )
+        .expect("valid Paimon runtime")
+    }
+
+    #[test]
+    fn accepted_open_v2_maps_once_into_namespaced_capture_limits() {
+        let policy = OpenBudgetPolicy::default();
+        let limits = PaimonCaptureLimits::from_open_policy(&policy);
+        assert_eq!(
+            limits.retained.current_revision_retained_bytes,
+            policy.paimon.current_revision.incremental_retained_bytes
+        );
+        assert_eq!(
+            limits.retained.negative_observations,
+            policy.paimon.remote_closure.negative_observations
+        );
+        assert_eq!(
+            limits.retained.orc_normalized_records,
+            policy.paimon.physical_structure.orc.normalized_records
+        );
+        assert_eq!(
+            limits.physical_working_bytes,
+            policy.paimon.physical_structure.working_high_water_bytes
+        );
+    }
+
+    #[test]
+    fn paimon_capture_limits_cannot_enlarge_the_common_envelope() {
+        let mut paimon = PaimonCaptureLimits::from_open_policy(&OpenBudgetPolicy::default());
+        paimon.physical_working_bytes = limits().accounted_high_water_bytes + 1;
+        assert!(matches!(
+            CaptureRuntime::new_with_paimon("test-open-v2", limits(), paimon),
+            Err(CaptureFailure::InvalidConfiguration { .. })
+        ));
     }
 
     #[test]
@@ -991,6 +1664,138 @@ mod tests {
         assert_eq!(account.retained, measured);
         assert_eq!(account.peak_accounted_bytes, 60);
         assert!(runtime.progress().sealed);
+    }
+
+    #[test]
+    fn optional_paimon_section_is_scope_checked_transactional_and_independently_sealed() {
+        let runtime = paimon_runtime();
+        let mut wrong_scope = runtime
+            .begin_optional_section(OptionalSectionScope::PaimonCurrentRevision)
+            .expect("section");
+        let wrong = wrong_scope.reserve(ResourceDelta::default().retained_bytes(1).paimon(
+            PaimonResourceVector {
+                history_retained_bytes: 1,
+                ..PaimonResourceVector::default()
+            },
+        ));
+        assert!(matches!(
+            wrong,
+            Err(CaptureFailure::InvalidConfiguration { .. })
+        ));
+        drop(wrong_scope);
+        assert_eq!(runtime.progress().outstanding_reservations, 0);
+
+        let expected_paimon = PaimonResourceVector {
+            history_retained_bytes: 25,
+            history_raw_root_bytes: 5,
+            history_branches: 2,
+            history_selector_references: 2,
+            ..PaimonResourceVector::default()
+        };
+        let expected = RetainedAudit {
+            retained_bytes: 25,
+            ..RetainedAudit::default()
+        };
+        let mut mismatched = runtime
+            .begin_optional_section(OptionalSectionScope::PaimonHistory)
+            .expect("section");
+        mismatched
+            .reserve(
+                ResourceDelta::default()
+                    .retained_bytes(20)
+                    .paimon(PaimonResourceVector {
+                        history_retained_bytes: 20,
+                        history_branches: 2,
+                        ..PaimonResourceVector::default()
+                    }),
+            )
+            .expect("first reservation");
+        mismatched
+            .reserve(
+                ResourceDelta::default()
+                    .retained_bytes(5)
+                    .paimon(PaimonResourceVector {
+                        history_retained_bytes: 5,
+                        history_raw_root_bytes: 5,
+                        history_selector_references: 2,
+                        ..PaimonResourceVector::default()
+                    }),
+            )
+            .expect("second reservation");
+        let mut wrong_audit = expected_paimon;
+        wrong_audit.history_retained_bytes = 24;
+        assert!(matches!(
+            mismatched.commit(expected, wrong_audit),
+            Err(CaptureFailure::PaimonRetainedAuditMismatch { .. })
+        ));
+        assert_eq!(runtime.progress().reserved_retained_bytes, 0);
+        assert_eq!(
+            runtime.progress().paimon_reserved,
+            PaimonResourceVector::default()
+        );
+
+        let mut section = runtime
+            .begin_optional_section(OptionalSectionScope::PaimonHistory)
+            .expect("section");
+        section
+            .reserve(
+                ResourceDelta::default()
+                    .retained_bytes(25)
+                    .paimon(expected_paimon),
+            )
+            .expect("complete section reservation");
+        let account = section
+            .commit(expected, expected_paimon)
+            .expect("matching independent section audit");
+        assert_eq!(account.scope, OptionalSectionScope::PaimonHistory);
+        assert_eq!(runtime.progress().paimon_retained, expected_paimon);
+
+        let sealed = runtime
+            .seal_with_paimon(expected, expected_paimon)
+            .expect("matching final audit");
+        assert_eq!(sealed.paimon_retained, expected_paimon);
+    }
+
+    #[test]
+    fn optional_section_commits_exact_subset_of_preallocation_reservation() {
+        let runtime = paimon_runtime();
+        let reserved_paimon = PaimonResourceVector {
+            current_revision_retained_bytes: 80,
+            data_file_identity_references: 20,
+            ..PaimonResourceVector::default()
+        };
+        let mut section = runtime
+            .begin_optional_section(OptionalSectionScope::PaimonCurrentRevision)
+            .expect("section");
+        section
+            .reserve(
+                ResourceDelta::default()
+                    .retained_bytes(80)
+                    .working_bytes(15)
+                    .paimon(reserved_paimon),
+            )
+            .expect("conservative reservation");
+        let measured_paimon = PaimonResourceVector {
+            current_revision_retained_bytes: 31,
+            data_file_identity_references: 7,
+            ..PaimonResourceVector::default()
+        };
+        let measured = RetainedAudit {
+            retained_bytes: 31,
+            ..RetainedAudit::default()
+        };
+        section
+            .commit_within_reservation(measured, measured_paimon)
+            .expect("exact measured subset");
+        let progress = runtime.progress();
+        assert_eq!(progress.retained_bytes, 31);
+        assert_eq!(progress.reserved_retained_bytes, 0);
+        assert_eq!(progress.working_bytes, 0);
+        assert_eq!(progress.paimon_retained, measured_paimon);
+        assert_eq!(progress.paimon_reserved, PaimonResourceVector::default());
+        runtime
+            .seal_with_paimon(measured, measured_paimon)
+            .expect("final audit matches exact committed subset");
     }
 
     #[test]

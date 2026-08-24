@@ -88,6 +88,16 @@ export function parquetPreviewScopeForRoute(
   route: InspectionRoute,
 ): ParquetPreviewScope | null {
   if (route.root !== "file") return null;
+  if (
+    route.file.kind === "orcFile"
+    || route.file.kind === "avroFile"
+    || route.file.kind === "csvFile"
+  ) return { kind: "file" };
+  if (
+    route.file.kind === "paimonTable"
+    && route.file.page.page === "data-file"
+    && route.file.page.physical
+  ) return { kind: "file" };
   const filePage = addressedParquetPage(route);
   if (filePage) return parquetPreviewScopeForFileRoute(filePage);
   return addressedFileReference(route) ? { kind: "file" } : null;

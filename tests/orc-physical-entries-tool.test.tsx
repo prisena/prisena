@@ -1,0 +1,124 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  mockOrcOverview,
+  mockOrcStreamDetail,
+  mockOrcStreamPage,
+} from "../src/api/formatBrowserFixtures";
+import { PhysicalEntriesToolView } from "../src/components/workbench/PhysicalEntriesToolView";
+import {
+  FileDataToolPresentationProvider,
+} from "../src/components/workbench/FileDataToolPresentation";
+import { WorkbenchProjectionProvider } from "../src/components/workbench/WorkbenchProjectionContext";
+import { I18nProvider } from "../src/i18n";
+import type {
+  InspectionSessionBinding,
+  InspectorWorkspaceActions,
+  WorkspacePaneBinding,
+} from "../src/types";
+
+const workspaceActions = {} as InspectorWorkspaceActions;
+
+describe("ORC Physical entries Tool", () => {
+  test("projects exact Stream storage framing in the Bottom Tool", () => {
+    const detail = mockOrcStreamDetail(0);
+    const route = {
+      root: "file" as const,
+      file: {
+        kind: "orcFile" as const,
+        page: { page: "stream" as const, stripe: 0, stream: 0 },
+      },
+    };
+    const tab = {
+      sessionId: "session-orc-physical",
+      tabId: "tab-orc-physical",
+      kind: "file" as const,
+      targetKind: "orcFile" as const,
+      sourceName: mockOrcOverview.sourceName,
+      sourcePath: mockOrcOverview.sourcePath,
+      sourceRevision: mockOrcOverview.sourceRevision,
+      fileSize: mockOrcOverview.fileSize,
+      modifiedAt: mockOrcOverview.modifiedAt,
+      openedAt: mockOrcOverview.modifiedAt,
+      duplicateOrdinal: 1,
+      hasError: false,
+      closing: false,
+      route,
+    };
+    const session: InspectionSessionBinding = {
+      tab,
+      route,
+      data: {
+        targetKind: "orcFile",
+        overview: mockOrcOverview,
+        schema: null,
+        stripes: null,
+        columns: {},
+        streams: { "0:all": mockOrcStreamPage(undefined, 0, 100) },
+        streamDetails: { "0:0": detail },
+        streamDetail: {
+          requestId: "orc-detail-1",
+          subjectKey: "session",
+          stripe: 0,
+          stream: 0,
+          offset: 0,
+          limit: 100,
+          data: detail,
+          loading: false,
+          error: null,
+        },
+        preview: null,
+        pageDetail: null,
+        query: null,
+      },
+      latestRun: null,
+      ui: {
+        activeSection: "overview",
+        selectedRowGroup: null,
+        selectedColumn: null,
+        queryDraft: "SELECT * FROM data",
+        busy: null,
+        error: null,
+        errorCategory: null,
+      },
+      actions: {} as InspectionSessionBinding["actions"],
+    };
+    const pane: WorkspacePaneBinding = {
+      id: "pane-orc-physical",
+      tabs: [tab],
+      activeTabId: tab.tabId,
+      activeSession: session,
+    };
+
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <WorkbenchProjectionProvider
+          panes={[pane]}
+          activePaneId={pane.id}
+          opening={false}
+          openAttempt={null}
+          runningSessionId={null}
+          scrollMemory={{ read: () => 0, write() {} }}
+          actions={workspaceActions}
+        >
+          <FileDataToolPresentationProvider>
+            <PhysicalEntriesToolView />
+          </FileDataToolPresentationProvider>
+        </WorkbenchProjectionProvider>
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain('aria-label="ORC physical Stream entries"');
+    expect(markup).toContain("Stream 0");
+    expect(markup).toContain("ROW_INDEX");
+    expect(markup).toContain('aria-label="ORC Stream storage framing entries"');
+    expect(markup).toContain("Compressed chunk");
+    expect(markup).toContain("Header bytes");
+    expect(markup).toContain("Payload bytes");
+    expect(markup).toContain('class="pager"');
+    expect(markup).toContain('aria-label="Close Physical entries"');
+    expect(markup).not.toContain("Positions");
+    expect(markup).not.toContain("Bitset words");
+    expect(markup).not.toContain("Decoded physical Page entries");
+  });
+});
