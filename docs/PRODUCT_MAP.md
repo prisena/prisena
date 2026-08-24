@@ -806,8 +806,12 @@ its execution. Neither Tabs nor Run snapshots persist across process restart.
 - An explicit Browser Mock badge on visual-development Plan evidence.
 - Bounded result rows, batch summaries, and cell formatting.
 - Virtualized large tables and long plan text.
-- System/light/dark themes with one fixed semantic accent palette; user-selectable
-  accent colors are parked pending a separate appearance redesign.
+- System/light/dark themes with one fixed semantic accent palette, persisted in
+  the Application Settings Document and applied in every Window on commit;
+  user-selectable accent colors are parked pending a separate appearance redesign.
+- An application settings surface (ADR-0059) covering appearance, a bounded
+  DataFusion set applied at the next run, and the Open budget limits applied at
+  the next open.
 - Typed English catalog and locale-aware formatting seam.
 - Reproducible complex Parquet fixture and native Rust tests.
 
@@ -1078,8 +1082,8 @@ The following decisions should be made only when their milestone begins:
 ADR-0019 has already decided the adjacent persistence question for this
 milestone: layout, Tabs, and recent sources remain process-local until a
 versioned native restoration and authorization contract is accepted, while
-ADR-0059 now accepts theme persistence as design through the Application
-Settings Document with the runtime unchanged until implementation. ADR-0020
+ADR-0059's theme persistence is implemented through the Application Settings
+Document alongside the query-engine and Open-budget settings. ADR-0020
 likewise records English-only UI copy as the current explicit language scope.
 ADR-0021 records that an Apache Paimon table directory is one Inspection Target,
 which leaves the loose-file row above open and grants no other table format

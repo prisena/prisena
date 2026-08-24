@@ -1,7 +1,14 @@
 # Application Settings execution specification
 
-- **Status:** Accepted-next design, specification only; the current runtime is
-  unchanged until implementation lands through its own gates
+- **Status:** Implemented on `claude/settings-page-design-02bc6a`. All seven
+  steps in §10 have landed with their automated gates passing. Native
+  acceptance is partial: the settings document's migration, commit and reload
+  behavior is verified against a real shipped V1 document
+  (`crates/prisena-core/tests/settings_migration_contract.rs`) and by running
+  the real application against one, which left it untouched at V1 as designed.
+  Driving the settings window itself in the native macOS window — two-window
+  propagation, keyboard traversal, light/dark parity in WKWebView — remains
+  unperformed and is the outstanding acceptance item.
 - **Provenance:** map
   [Specify application-wide appearance and DataFusion settings](https://github.com/prisena/prisena/issues/25),
   resolved through
@@ -233,8 +240,13 @@ graduate.
   reset; export/import round-trips including a v1 portable file; startup
   classification parity; the engine adapter's construction-site mapping
   (settings → `SessionConfig`/`RuntimeEnv`, asserted per option);
-  `information_schema` on; `WITH RECURSIVE` rejected under the fixed-off
-  policy; Open Budget commit replacing the policy for the next Open only.
+  `information_schema` on; recursive CTEs disabled under the fixed-off policy;
+  Open Budget commit replacing the policy for the next Open only. Landed as
+  written, with two additions implementation forced: migration is also
+  asserted against a real shipped V1 document rather than only synthetic
+  fixtures, and every admitted Open budget range boundary is asserted to build
+  a policy the runtime accepts, which is what surfaced the range correction
+  above.
 - **Frontend (bun tests):** per-type row rendering; modified-bar/key-presence
   coupling; typed validation messages (floor, range, incoherent-combination);
   search word-matching plus the Modified filter and count badge; guard reveal
@@ -245,14 +257,15 @@ graduate.
   system/light/dark parity; keyboard traversal of the page; narrow-width TOC
   drop.
 
-## 9. Documentation updates at implementation time
+## 9. Documentation updates
 
-README (runtime claims), `docs/PRODUCT_MAP.md` (moving accepted-next to
-implemented), `SECURITY.md` only if the command surface review requires it,
-i18n catalog changes (retiring `appearance.sessionOnly`, adding settings
-copy), and the stale module comment in
-`crates/prisena-core/src/application_settings.rs` noting it is now
-Tauri-composed.
+Done with the implementation: `docs/PRODUCT_MAP.md` records the settings
+surface and the persisted appearance mode; the i18n catalog retired
+`appearance.sessionOnly` and gained the settings copy; the stale module
+comment in `crates/prisena-core/src/application_settings.rs` now describes the
+composed, migrating module. `SECURITY.md` needed no change: the two new
+commands carry no secret material and expose no new filesystem or network
+capability.
 
 ## 10. Implementation order and rollback
 
@@ -268,6 +281,9 @@ with Appearance and Query Engine while the guarded section trails.
 6. Opening & Resources guarded section bound to `OpenBudgetPolicy`
    (native + frontend).
 7. Native acceptance matrix and the documentation sweep.
+
+All seven steps have landed. The remaining acceptance work is the native
+window matrix named in the status line above.
 
 Rollback points: steps 1–2 are inert without the surface; step 3 can revert
 to session state by re-pointing the provider; steps 5–6 revert to the default
