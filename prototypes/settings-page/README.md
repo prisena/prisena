@@ -1,8 +1,15 @@
 # Settings page information architecture — throwaway prototype
 
-Two alternative surfaces for Prisena's application-wide settings page,
-switchable with `?variant=A` or `?variant=B` on the standalone development
-route `/settings-page-prototype.html`.
+Prisena's application-wide settings as a **floating settings window** layered
+over a mock Workbench backdrop (the owner-directed VS Code 2026 presentation:
+a rounded floating card with its own header carrying maximize/restore and
+close controls, over an editor-colored backdrop with transparent title and
+status bars). Two body variants remain switchable with `?variant=A` or
+`?variant=B` on the standalone development route
+`/settings-page-prototype.html`. Floating-card geometry is adapted from
+`src/vs/workbench/browser/media/floatingPanels.css` at Code-OSS 1.132.0
+(4px gutters doubled at window edges, 1px surface border, 8px large corner
+radius).
 
 This is a `PROPOSED · MOCK` artifact for the Wayfinder ticket
 [Prototype the settings page information architecture and disclosure](https://github.com/prisena/prisena/issues/194)
@@ -13,8 +20,10 @@ fixtures, not the shipped `OpenBudgetPolicy` numbers.
 
 - **Owner question:** does the adapted Code-OSS shape (variant A: category TOC
   beside one flat searchable list) earn its keep at Prisena's ten-setting
-  scale, or does the single-column chip layout (variant B) serve better? And
-  is the guarded reveal the right disclosure for Opening & Resources?
+  scale, or does the single-column chip layout (variant B) serve better? Is
+  the guarded reveal the right disclosure for Opening & Resources? And does
+  the floating-window presentation (maximize/restore, close, Esc, ⌘,) read
+  correctly over the Workbench backdrop?
 - **Decision deadline / triggering milestone:** the settings implementation
   charter that follows map #25's assembled specification; the surface choice
   must be confirmed before implementation work begins.
@@ -31,11 +40,16 @@ bun run prototype:settings-page
 Both variants share the same model and rows and demonstrate the decided
 grammar:
 
-- Three domains — Appearance, Query Engine, Opening & Resources — with the
-  Connections stub linking away (Connections keep their own surface, #189).
-- The adapted Code-OSS row: category-prefixed 600-weight title, description,
-  per-type control (enum select, 18px checkbox, 200px validated number input,
-  nullable number with an Unlimited empty state), hover-revealed
+- The floating window: header with icon + "Settings" title and
+  maximize/restore + close controls; Esc closes, ⌘, reopens, and closing
+  reveals the mock Workbench behind, proving the layered presentation.
+- Three domains — Appearance, Query Engine, Opening & Resources — rendered as
+  band-style section headers (the 2026 treatment; row titles carry no
+  category prefix), with the Connections stub linking away (Connections keep
+  their own surface, #189).
+- The adapted Code-OSS row: 600-weight title, description, per-type control
+  (enum select, 18px checkbox, 200px validated number input, nullable number
+  with an Unlimited empty state), hover-revealed
   Reset / Copy ID / Copy JSON actions, and the 2px modified gutter bar.
 - The write rule: committing a value equal to the default unsets the key, so
   "modified" is exactly "present in the document" — watch the mock

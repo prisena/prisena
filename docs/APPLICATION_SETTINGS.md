@@ -160,7 +160,19 @@ evidence interpretable.
 
 ## 6. Surface
 
-Settings opens as a **uniform page Tab** titled "Settings".
+Settings opens as a **floating settings window** layered over the Workbench —
+the owner-directed VS Code 2026 presentation, consistent with Prisena's
+floating-cards direction (ADR-0030). The window is a rounded card
+(floating-card geometry adapted from
+`src/vs/workbench/browser/media/floatingPanels.css` at Code-OSS 1.132.0,
+SHA-256
+`2fef90c59fdad1688868e322f5a7560943d6f6226fac9854f95707a56a6faeba`, a future
+`docs/UPSTREAM_VSCODE.md` manifest input: 4px gutters doubled at window
+edges, 1px surface border, 8px large corner radius, transparent title/status
+bars over an editor-colored backdrop) with its own header — icon plus
+"Settings" title on the left; maximize/restore and close controls on the
+right. It opens floating at `min(1400px, content − gutters)`, maximizes to
+the content area, and closes with the × control or Esc.
 
 - **Entry points:** a Command Center "Open Settings" command (actions group),
   the ⌘, shortcut, and an "All Settings…" footer link in the
@@ -172,13 +184,15 @@ Settings opens as a **uniform page Tab** titled "Settings".
 - **Information architecture:** the adapted Code-OSS two-region shape — one
   header (plain search input, a Modified filter chip, a search-mode count
   badge) above a 200px category TOC (22px rows, category-filter behavior,
-  per-category counts in search mode) beside one flat scrolling list grouped
-  under the three domain headings; 1400px centered column, 24px gutters,
-  12/14/18px row padding. Below 700px the TOC drops and the page becomes a
+  accent-outline selected state, per-category counts in search mode) beside
+  one flat scrolling list grouped under the three domains rendered as
+  band-style section headers; 1400px centered column, 24px gutters,
+  12/14/18px row padding. Below 700px the TOC drops and the body becomes a
   single column. No virtualization — a plain React list serves Prisena's
   setting count; the excluded upstream Tree/Monaco/SplitView runtime is
   re-imagined, not adapted.
-- **Row grammar:** category-prefixed 600-weight title; an Effect Timing badge
+- **Row grammar:** 600-weight title with no category prefix (the section
+  band carries the domain); an Effect Timing badge
   for non-immediate classes (`Next Run`, `Next Open`); description; per-type
   control (enum select 320px with a "(default)"-decorated option, 18px
   checkbox, 200px validated number input, nullable number with an

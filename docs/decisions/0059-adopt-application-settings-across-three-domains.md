@@ -44,8 +44,10 @@ spill, target partitions, batch size, local-only Parquet filter pushdown),
 one Appearance setting (mode), and four cross-format Open Budget limits;
 `information_schema` becomes fixed-on and recursive CTEs fixed-off as
 bundled policy; everything else stays fixed implementation policy, and no
-generic configuration passthrough exists. The surface is a uniform Settings
-page Tab adapting the Code-OSS 1.132 settings-editor grammar within
+generic configuration passthrough exists. The surface is a floating Settings
+window layered over the Workbench backdrop — the VS Code 2026 floating-card
+presentation, with its own maximize/restore and close controls — adapting the
+Code-OSS 1.132 settings-editor grammar and floating-panel geometry within
 ADR-0032's bounded-reuse rules, with Opening & Resources behind a guarded
 reveal. Fixed policy is never a setting; "visual effects" is retired as a
 term; accent stays parked; Connections and localization keep their own

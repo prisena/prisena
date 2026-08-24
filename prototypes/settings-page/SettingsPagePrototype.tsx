@@ -234,6 +234,8 @@ export function SettingsPagePrototype(): ReactNode {
   const [modifiedOnly, setModifiedOnly] = useState(false);
   const [category, setCategory] = useState<CategoryId>("all");
   const [advancedRevealed, setAdvancedRevealed] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(true);
+  const [maximized, setMaximized] = useState(false);
 
   const variantIndex = VARIANTS.findIndex((candidate) => candidate.key === variant);
 
@@ -245,10 +247,18 @@ export function SettingsPagePrototype(): ReactNode {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // ⌘, opens the settings window from anywhere, mirroring the decided entry point.
+      if (event.metaKey && event.key === ",") {
+        event.preventDefault();
+        setSettingsOpen(true);
+        return;
+      }
       if (isEditableTarget(event.target)) {
         return;
       }
-      if (event.key === "ArrowLeft") {
+      if (event.key === "Escape") {
+        setSettingsOpen(false);
+      } else if (event.key === "ArrowLeft") {
         setVariant(VARIANTS[(variantIndex + VARIANTS.length - 1) % VARIANTS.length]!.key);
       } else if (event.key === "ArrowRight") {
         setVariant(VARIANTS[(variantIndex + 1) % VARIANTS.length]!.key);
@@ -394,11 +404,61 @@ export function SettingsPagePrototype(): ReactNode {
 
   return (
     <div className="spp-page" data-spp-theme={themeAttribute}>
-      <div className="spp-tabstrip" role="presentation">
-        <span className="spp-tab">orders.parquet</span>
-        <span className="spp-tab is-active">Settings</span>
+      {/* Mock Workbench shell: transparent title/status strips over the backdrop,
+          per the floating-panels treatment (bars blend into the shell). */}
+      <div className="spp-shell-titlebar" role="presentation">
+        <span className="spp-traffic">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className="spp-command-pill">prisena — Search</span>
       </div>
-      <div className="spp-editor">
+      <div className="spp-shell-content">
+        <div className="spp-backdrop-card" role="presentation" aria-hidden="true">
+          <div className="spp-backdrop-tabs">
+            <span className="spp-tab is-active">orders.parquet</span>
+            <span className="spp-tab">plan · Run 14</span>
+          </div>
+          <div className="spp-backdrop-lines">
+            <i style={{ width: "42%" }} />
+            <i style={{ width: "63%" }} />
+            <i style={{ width: "55%" }} />
+            <i style={{ width: "71%" }} />
+            <i style={{ width: "38%" }} />
+          </div>
+        </div>
+        {settingsOpen ? (
+          <section
+            className={maximized ? "spp-window is-maximized" : "spp-window"}
+            role="dialog"
+            aria-label="Settings"
+          >
+            <header className="spp-window-header">
+              <span className="spp-window-title">
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path
+                    fill="currentColor"
+                    d="M3 4.5h6.05a1.75 1.75 0 0 0 3.4 0H14v-1h-1.55a1.75 1.75 0 0 0-3.4 0H3v1Zm0 8h1.55a1.75 1.75 0 0 0 3.4 0H14v-1H7.95a1.75 1.75 0 0 0-3.4 0H3v1Zm8-4.75a.75.75 0 1 1 0 .01ZM2 8h6.05a1.75 1.75 0 0 0 3.4 0H14v1h-2.55a.76.76 0 0 1 0-.01A1.75 1.75 0 0 0 8.05 9H2V8Z"
+                  />
+                </svg>
+                Settings
+              </span>
+              <span className="spp-window-controls">
+                <button
+                  type="button"
+                  onClick={() => setMaximized((previous) => !previous)}
+                  title={maximized ? "Restore window size" : "Maximize"}
+                  aria-pressed={maximized}
+                >
+                  {maximized ? "⤡" : "⤢"}
+                </button>
+                <button type="button" onClick={() => setSettingsOpen(false)} title="Close (Esc)">
+                  ✕
+                </button>
+              </span>
+            </header>
+            <div className="spp-editor">
         <header className="spp-header">
           <div className="spp-search-row">
             <input
@@ -425,7 +485,7 @@ export function SettingsPagePrototype(): ReactNode {
             ) : null}
           </div>
         </header>
-        <div className={variant === "A" ? "spp-body has-toc" : "spp-body"}>
+        <div className={variant === "A" ? "spp-editor-body has-toc" : "spp-editor-body"}>
           {variant === "A" ? categoryPicker("toc") : categoryPicker("chips")}
           <main className="spp-list" aria-label="Settings">
             {listEmpty ? (
@@ -459,6 +519,21 @@ export function SettingsPagePrototype(): ReactNode {
           </main>
         </div>
       </div>
+          </section>
+        ) : (
+          <div className="spp-reopen">
+            <p>The Settings window is closed.</p>
+            <button type="button" onClick={() => setSettingsOpen(true)}>
+              Open Settings <kbd>⌘,</kbd>
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="spp-shell-statusbar" role="presentation">
+        <span>read-only</span>
+        <span className="spp-shell-spacer" />
+        <span>orders.parquet · Parquet · Revision 7f3a</span>
+      </div>
       <DocumentPanel document={projectDocument(configured, revision)} />
       <PrototypeSwitcher
         current={VARIANTS[variantIndex]!}
@@ -489,9 +564,7 @@ function SettingRow({
   return (
     <article className={configured ? "spp-row is-configured" : "spp-row"} aria-label={setting.key}>
       <div className="spp-row-head">
-        <span className="spp-row-title">
-          <span className="spp-row-category">{domainMeta(setting.domain).label}:</span> {setting.label}
-        </span>
+        <span className="spp-row-title">{setting.label}</span>
         {badge ? <span className="spp-timing">{badge}</span> : null}
         <span className="spp-row-tools" role="toolbar" aria-label={`${setting.label} actions`}>
           <button type="button" onClick={onReset} disabled={!configured} title="Reset to default">
