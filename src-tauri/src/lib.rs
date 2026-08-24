@@ -990,6 +990,8 @@ pub fn run() {
             export_connection_settings,
             import_connection_settings,
             reset_application_settings,
+            connection_runtime::read_application_settings,
+            connection_runtime::apply_application_settings_mutation,
             connection_runtime::apply_connection_mutation,
             connection_runtime::check_connection,
             connection_runtime::discover_buckets,

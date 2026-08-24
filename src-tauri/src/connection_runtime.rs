@@ -6,6 +6,9 @@
 
 use crate::macos_credential_sheet::native_static_credential_presenter;
 use crate::window_runtime::{CallerWorkbench, NativeWindowDirectory};
+use prisena_core::application_preferences::{
+    AppearanceMode, ApplicationSettingsView, OpenBudgetSetting, QueryEngineSetting, SettingsDomain,
+};
 use prisena_core::application_settings::{
     Addressing, ConnectionEndpoint, DamagedSettings, NativeSettings, RecoverableSettings,
     RegionBinding, SettingsRecoveryError, SettingsStartup, TransportSecurity, UnsupportedSettings,
@@ -15,7 +18,8 @@ use prisena_core::connection_registry::{
     ConnectionChangeIntent, ConnectionCheckOutcome, ConnectionMutationOutcome,
     ConnectionRegistrySnapshot, CredentialChangeIntent, CredentialSourceIntent,
     NativeCredentialPresentationError, NativeCredentialStore, NativeCredentialStoreError,
-    NativeCredentialStoreOperation, RegistryDerivedTarget, RevocationOutcome, SessionAccessIntent,
+    NativeCredentialStoreOperation, PreferenceMutation, RegistryDerivedTarget, RevocationOutcome,
+    SessionAccessIntent,
 };
 use prisena_core::remote_access::{
     BucketDiscoveryContinuation, BucketDiscoveryError, BucketDiscoveryErrorCode,
@@ -52,6 +56,7 @@ const MAX_BUCKET_CURSORS_PER_CONNECTION_REVISION: usize = 4;
 const BUCKET_CURSOR_IDLE_LIFETIME: Duration = Duration::from_secs(5 * 60);
 const BUCKET_CURSOR_CHAIN_LIFETIME: Duration = Duration::from_secs(15 * 60);
 const CONNECTION_REGISTRY_CHANGED_EVENT: &str = "prisena://connection-registry/changed";
+const APPLICATION_SETTINGS_CHANGED_EVENT: &str = "prisena://application-settings/changed";
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,6 +79,18 @@ pub(crate) fn emit_connection_registry_changed_from_app<R: Runtime>(
         CONNECTION_REGISTRY_CHANGED_EVENT,
         ConnectionRegistryChangedEvent { document_revision },
     );
+}
+
+/// Routes one durably committed settings state to every Prisena Window. Each
+/// Window then applies it by the setting's Effect Timing Class, so Windows
+/// never diverge on settings state.
+fn emit_application_settings_changed<R: Runtime>(
+    owner_window: &WebviewWindow<R>,
+    view: &ApplicationSettingsView,
+) {
+    let _ = owner_window
+        .app_handle()
+        .emit(APPLICATION_SETTINGS_CHANGED_EVENT, view);
 }
 
 struct BucketCursorRegistry {
@@ -116,6 +133,26 @@ impl ApplicationRegistryState {
             .await
             .map_err(|_| "credentialCleanupFailed".to_owned())?;
         Ok((outcome.document_revision != before).then(|| authority.snapshot()))
+    }
+
+    pub(crate) async fn application_settings_view(
+        &self,
+    ) -> Result<ApplicationSettingsView, String> {
+        let runtime = self.runtime.lock().await;
+        let authority = ready_authority_ref(&runtime)?;
+        Ok(authority.application_settings_view())
+    }
+
+    pub(crate) async fn apply_preference_mutation(
+        &self,
+        expected_document_revision: u64,
+        mutation: PreferenceMutation,
+    ) -> Result<ApplicationSettingsView, String> {
+        let mut runtime = self.runtime.lock().await;
+        let authority = ready_authority(&mut runtime)?;
+        authority
+            .apply_preference_mutation(expected_document_revision, mutation)
+            .map_err(safe_registry_exchange_error)
     }
 
     pub(crate) async fn export_portable_settings(&self) -> Result<PortableSettingsExport, String> {
@@ -766,6 +803,99 @@ fn safe_settings_recovery_error(error: SettingsRecoveryError) -> String {
         }
         _ => "settingsRecoveryFailed".to_owned(),
     }
+}
+
+/// One admitted settings intent. Every exposed setting has its own named
+/// variant, so no unvalidated configuration key can cross the command boundary.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) enum PreferenceMutationRequest {
+    SetAppearanceMode { value: Option<AppearanceMode> },
+    SetMemoryLimitMib { value: Option<u64> },
+    SetDiskSpill { value: Option<bool> },
+    SetTargetPartitions { value: Option<u32> },
+    SetBatchSize { value: Option<u32> },
+    SetParquetPushdownFilters { value: Option<bool> },
+    SetSessionRetainedMib { value: Option<u64> },
+    SetProcessRetainedMib { value: Option<u64> },
+    SetProcessSessions { value: Option<u32> },
+    SetOpenDeadlineSeconds { value: Option<u64> },
+    ResetDomain { domain: SettingsDomain },
+}
+
+impl From<PreferenceMutationRequest> for PreferenceMutation {
+    fn from(request: PreferenceMutationRequest) -> Self {
+        match request {
+            PreferenceMutationRequest::SetAppearanceMode { value } => {
+                Self::SetAppearanceMode { mode: value }
+            }
+            PreferenceMutationRequest::SetMemoryLimitMib { value } => Self::SetQueryEngineSetting {
+                setting: QueryEngineSetting::MemoryLimitMib(value),
+            },
+            PreferenceMutationRequest::SetDiskSpill { value } => Self::SetQueryEngineSetting {
+                setting: QueryEngineSetting::DiskSpill(value),
+            },
+            PreferenceMutationRequest::SetTargetPartitions { value } => {
+                Self::SetQueryEngineSetting {
+                    setting: QueryEngineSetting::TargetPartitions(value),
+                }
+            }
+            PreferenceMutationRequest::SetBatchSize { value } => Self::SetQueryEngineSetting {
+                setting: QueryEngineSetting::BatchSize(value),
+            },
+            PreferenceMutationRequest::SetParquetPushdownFilters { value } => {
+                Self::SetQueryEngineSetting {
+                    setting: QueryEngineSetting::ParquetPushdownFilters(value),
+                }
+            }
+            PreferenceMutationRequest::SetSessionRetainedMib { value } => {
+                Self::SetOpenBudgetSetting {
+                    setting: OpenBudgetSetting::SessionRetainedMib(value),
+                }
+            }
+            PreferenceMutationRequest::SetProcessRetainedMib { value } => {
+                Self::SetOpenBudgetSetting {
+                    setting: OpenBudgetSetting::ProcessRetainedMib(value),
+                }
+            }
+            PreferenceMutationRequest::SetProcessSessions { value } => Self::SetOpenBudgetSetting {
+                setting: OpenBudgetSetting::ProcessSessions(value),
+            },
+            PreferenceMutationRequest::SetOpenDeadlineSeconds { value } => {
+                Self::SetOpenBudgetSetting {
+                    setting: OpenBudgetSetting::OpenDeadlineSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::ResetDomain { domain } => {
+                Self::ResetSettingsDomain { domain }
+            }
+        }
+    }
+}
+
+/// Projects every application-wide setting together with the revision a later
+/// mutation must present.
+#[tauri::command]
+pub(crate) async fn read_application_settings(
+    state: State<'_, ApplicationRegistryState>,
+) -> Result<ApplicationSettingsView, String> {
+    state.application_settings_view().await
+}
+
+/// Commits one typed settings intent against the exact current Settings
+/// Document Revision, then routes the committed state to every Window.
+#[tauri::command]
+pub(crate) async fn apply_application_settings_mutation<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, ApplicationRegistryState>,
+    expected_document_revision: u64,
+    mutation: PreferenceMutationRequest,
+) -> Result<ApplicationSettingsView, String> {
+    let view = state
+        .apply_preference_mutation(expected_document_revision, mutation.into())
+        .await?;
+    emit_application_settings_changed(&owner_window, &view);
+    Ok(view)
 }
 
 #[tauri::command]

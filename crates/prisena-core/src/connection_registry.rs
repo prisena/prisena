@@ -7,6 +7,9 @@
 //! stops at an explicit native handoff boundary until the concrete macOS
 //! AppKit/Security.framework dependency bundle is composed.
 
+use crate::application_preferences::{
+    AppearanceMode, ApplicationSettingsView, OpenBudgetSetting, QueryEngineSetting, SettingsDomain,
+};
 use crate::application_settings::{
     Addressing, ConnectionEndpoint, ConnectionRecord, CredentialBinding, CredentialSource,
     MountedRootRecord, NativeSettings, PortableSettingsError, RegionBinding, SettingsApplyError,
@@ -47,6 +50,17 @@ pub struct ConnectionRegistrySnapshot {
     pub mounted_roots: Vec<MountedRootProjection>,
     pub connection_deletion_tombstone_count: usize,
     pub credential_cleanup_tombstone_count: usize,
+}
+
+/// One typed application-preference intent the settings surface may submit.
+/// There is deliberately no generic key-value passthrough.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum PreferenceMutation {
+    SetAppearanceMode { mode: Option<AppearanceMode> },
+    SetQueryEngineSetting { setting: QueryEngineSetting },
+    SetOpenBudgetSetting { setting: OpenBudgetSetting },
+    ResetSettingsDomain { domain: SettingsDomain },
 }
 
 /// One current Connection without credential material or a reusable client.
@@ -623,6 +637,42 @@ impl ConnectionAuthority {
             connection_deletion_tombstone_count: settings.connection_deletion_tombstone_count(),
             credential_cleanup_tombstone_count: settings.credential_cleanup_tombstone_count(),
         }
+    }
+
+    /// Projects every application-wide setting with its effective value,
+    /// modified flag, registered default, and the current Settings Document
+    /// Revision. This resolves no credential and performs no remote operation.
+    pub fn application_settings_view(&self) -> ApplicationSettingsView {
+        self.settings.snapshot().application_settings_view()
+    }
+
+    /// Applies one typed preference mutation against the exact current Settings
+    /// Document Revision. An out-of-range value is refused rather than clamped,
+    /// and a value equal to its registered default unsets the stored field.
+    pub fn apply_preference_mutation(
+        &mut self,
+        expected_document_revision: u64,
+        mutation: PreferenceMutation,
+    ) -> Result<ApplicationSettingsView, ConnectionAuthorityError> {
+        self.ensure_document_revision(expected_document_revision)?;
+        let mutation = match mutation {
+            PreferenceMutation::SetAppearanceMode { mode } => {
+                SettingsMutation::SetAppearanceMode { mode }
+            }
+            PreferenceMutation::SetQueryEngineSetting { setting } => {
+                SettingsMutation::SetQueryEngineSetting { setting }
+            }
+            PreferenceMutation::SetOpenBudgetSetting { setting } => {
+                SettingsMutation::SetOpenBudgetSetting { setting }
+            }
+            PreferenceMutation::ResetSettingsDomain { domain } => {
+                SettingsMutation::ResetSettingsDomain { domain }
+            }
+        };
+        self.settings
+            .apply(expected_document_revision, mutation)
+            .map_err(ConnectionAuthorityError::Settings)?;
+        Ok(self.settings.snapshot().application_settings_view())
     }
 
     /// Exports only desired Connection and Mounted Root configuration. Every
@@ -3136,5 +3186,162 @@ mod tests {
                 .contains_key(&committed.credential_binding.binding_id),
             "the binding potentially referenced by disk must not be compensated"
         );
+    }
+
+    fn first_run_authority(app_config_directory: &std::path::Path) -> ConnectionAuthority {
+        let settings = match NativeSettings::open(app_config_directory)
+            .expect("open isolated application settings")
+        {
+            SettingsStartup::FirstRun(settings) => settings,
+            _ => panic!("isolated settings must begin at first run"),
+        };
+        ConnectionAuthority::new(settings)
+    }
+
+    #[test]
+    fn the_settings_view_reports_defaults_until_a_field_is_committed() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        let mut authority = first_run_authority(directory.path());
+
+        let view = authority.application_settings_view();
+        assert_eq!(view.document_revision, 0);
+        assert!(!view.query_engine.batch_size.modified);
+        assert_eq!(view.query_engine.batch_size.value, 8_192);
+        assert_eq!(view.query_engine.batch_size.default, 8_192);
+        assert_eq!(view.appearance.mode.value, AppearanceMode::System);
+        assert_eq!(view.open_budget.process_sessions.value, 32);
+
+        let view = authority
+            .apply_preference_mutation(
+                0,
+                PreferenceMutation::SetQueryEngineSetting {
+                    setting: QueryEngineSetting::BatchSize(Some(1_024)),
+                },
+            )
+            .expect("commit one batch size");
+        assert_eq!(view.document_revision, 1);
+        assert!(view.query_engine.batch_size.modified);
+        assert_eq!(view.query_engine.batch_size.value, 1_024);
+        assert_eq!(
+            view.query_engine.batch_size.default, 8_192,
+            "the projected default must stay the registered default"
+        );
+    }
+
+    #[test]
+    fn a_preference_mutation_never_disturbs_connection_records() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        let settings = settings_with_connection(directory.path(), CredentialSource::Anonymous {});
+        let mut authority = ConnectionAuthority::new(settings);
+        let before = authority.snapshot();
+
+        let view = authority
+            .apply_preference_mutation(
+                before.document_revision,
+                PreferenceMutation::SetAppearanceMode {
+                    mode: Some(AppearanceMode::Dark),
+                },
+            )
+            .expect("commit one appearance change");
+
+        let after = authority.snapshot();
+        assert_eq!(after.document_revision, view.document_revision);
+        assert_eq!(after.connections, before.connections);
+        assert_eq!(after.mounted_roots, before.mounted_roots);
+        assert_eq!(view.appearance.mode.value, AppearanceMode::Dark);
+    }
+
+    #[test]
+    fn a_stale_preference_writer_is_refused_with_the_current_revision() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        let mut authority = first_run_authority(directory.path());
+        authority
+            .apply_preference_mutation(
+                0,
+                PreferenceMutation::SetAppearanceMode {
+                    mode: Some(AppearanceMode::Light),
+                },
+            )
+            .expect("commit the first change");
+
+        let error = authority
+            .apply_preference_mutation(
+                0,
+                PreferenceMutation::SetAppearanceMode {
+                    mode: Some(AppearanceMode::Dark),
+                },
+            )
+            .expect_err("a stale writer must be refused");
+        assert!(matches!(
+            error,
+            ConnectionAuthorityError::StaleDocumentRevision {
+                expected: 0,
+                actual: 1
+            }
+        ));
+        assert_eq!(
+            authority.application_settings_view().appearance.mode.value,
+            AppearanceMode::Light
+        );
+    }
+
+    #[test]
+    fn an_out_of_range_preference_is_refused_without_advancing_the_revision() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        let mut authority = first_run_authority(directory.path());
+
+        let error = authority
+            .apply_preference_mutation(
+                0,
+                PreferenceMutation::SetQueryEngineSetting {
+                    setting: QueryEngineSetting::MemoryLimitMib(Some(1)),
+                },
+            )
+            .expect_err("an under-floor memory limit must be refused");
+        assert!(matches!(
+            error,
+            ConnectionAuthorityError::Settings(SettingsApplyError::InvalidPreference(_))
+        ));
+
+        let view = authority.application_settings_view();
+        assert_eq!(view.document_revision, 0);
+        assert!(!view.query_engine.memory_limit_mib.modified);
+        assert_eq!(view.query_engine.memory_limit_mib.value, None);
+    }
+
+    #[test]
+    fn resetting_a_domain_restores_every_registered_default() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        let mut authority = first_run_authority(directory.path());
+        let view = authority
+            .apply_preference_mutation(
+                0,
+                PreferenceMutation::SetOpenBudgetSetting {
+                    setting: OpenBudgetSetting::OpenDeadlineSeconds(Some(15)),
+                },
+            )
+            .expect("commit a deadline");
+        let view = authority
+            .apply_preference_mutation(
+                view.document_revision,
+                PreferenceMutation::SetOpenBudgetSetting {
+                    setting: OpenBudgetSetting::ProcessSessions(Some(4)),
+                },
+            )
+            .expect("commit a session ceiling");
+
+        let view = authority
+            .apply_preference_mutation(
+                view.document_revision,
+                PreferenceMutation::ResetSettingsDomain {
+                    domain: SettingsDomain::OpenBudget,
+                },
+            )
+            .expect("reset the domain");
+
+        assert!(!view.open_budget.open_deadline_seconds.modified);
+        assert!(!view.open_budget.process_sessions.modified);
+        assert_eq!(view.open_budget.open_deadline_seconds.value, 60);
+        assert_eq!(view.open_budget.process_sessions.value, 32);
     }
 }

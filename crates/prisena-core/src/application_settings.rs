@@ -9,8 +9,9 @@
 //! is written at the next commit.
 
 use crate::application_preferences::{
-    AppearanceMode, AppearanceSection, OpenBudgetSection, OpenBudgetSetting,
-    PreferenceValidationError, QueryEngineSection, QueryEngineSetting, SettingsDomain,
+    AppearanceMode, AppearanceSection, ApplicationSettingsView, OpenBudgetSection,
+    OpenBudgetSetting, PreferenceValidationError, QueryEngineSection, QueryEngineSetting,
+    SettingsDomain,
 };
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
 use serde::{Deserialize, Serialize};
@@ -1839,6 +1840,18 @@ impl SettingsSnapshot {
     /// "modified".
     pub const fn open_budget(&self) -> &OpenBudgetSection {
         &self.open_budget
+    }
+
+    /// Projects every application-wide setting with its effective value,
+    /// modified flag, registered default, and the revision a mutation must
+    /// present. This carries no Connection, Mount, or secret material.
+    pub fn application_settings_view(&self) -> ApplicationSettingsView {
+        ApplicationSettingsView {
+            document_revision: self.document_revision,
+            appearance: self.appearance.project(),
+            query_engine: self.query_engine.project(),
+            open_budget: self.open_budget.project(),
+        }
     }
 
     pub const fn document_revision(&self) -> u64 {

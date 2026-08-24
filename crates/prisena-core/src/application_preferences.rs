@@ -42,7 +42,8 @@ const MIN_OPEN_DEADLINE_SECONDS: u64 = 5;
 const MAX_OPEN_DEADLINE_SECONDS: u64 = 120;
 
 /// One admitted group of application-wide settings.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub enum SettingsDomain {
     Appearance,
@@ -158,6 +159,66 @@ pub struct EffectiveOpenBudget {
     pub open_deadline_seconds: u64,
 }
 
+/// One projected setting: the value in effect, whether the document stores it,
+/// and the registered default a reset restores.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingProjection<T> {
+    pub value: T,
+    /// True exactly when the document stores this field.
+    pub modified: bool,
+    pub default: T,
+}
+
+impl<T: Copy + PartialEq> SettingProjection<T> {
+    fn new(stored: Option<T>, default: T) -> Self {
+        Self {
+            value: stored.unwrap_or(default),
+            modified: stored.is_some(),
+            default,
+        }
+    }
+}
+
+/// The Appearance domain as the settings surface sees it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppearanceProjection {
+    pub mode: SettingProjection<AppearanceMode>,
+}
+
+/// The Query Engine domain as the settings surface sees it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryEngineProjection {
+    pub memory_limit_mib: SettingProjection<Option<u64>>,
+    pub disk_spill: SettingProjection<bool>,
+    pub target_partitions: SettingProjection<u32>,
+    pub batch_size: SettingProjection<u32>,
+    pub parquet_pushdown_filters: SettingProjection<bool>,
+}
+
+/// The Opening & Resources domain as the settings surface sees it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenBudgetProjection {
+    pub session_retained_mib: SettingProjection<u64>,
+    pub process_retained_mib: SettingProjection<u64>,
+    pub process_sessions: SettingProjection<u32>,
+    pub open_deadline_seconds: SettingProjection<u64>,
+}
+
+/// Every application-wide setting together with the Settings Document Revision
+/// a later mutation must present. This carries no Connection or secret material.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplicationSettingsView {
+    pub document_revision: u64,
+    pub appearance: AppearanceProjection,
+    pub query_engine: QueryEngineProjection,
+    pub open_budget: OpenBudgetProjection,
+}
+
 impl AppearanceSection {
     /// Reports whether every field is absent, so the section itself can be
     /// dropped from the document instead of persisting as an empty object.
@@ -168,6 +229,12 @@ impl AppearanceSection {
     pub fn effective(&self) -> EffectiveAppearance {
         EffectiveAppearance {
             mode: self.mode.unwrap_or_default(),
+        }
+    }
+
+    pub fn project(&self) -> AppearanceProjection {
+        AppearanceProjection {
+            mode: SettingProjection::new(self.mode, AppearanceMode::default()),
         }
     }
 
@@ -199,6 +266,26 @@ impl QueryEngineSection {
             parquet_pushdown_filters: self
                 .parquet_pushdown_filters
                 .unwrap_or(DEFAULT_PARQUET_PUSHDOWN_FILTERS),
+        }
+    }
+
+    pub fn project(&self) -> QueryEngineProjection {
+        QueryEngineProjection {
+            memory_limit_mib: SettingProjection {
+                value: self.memory_limit_mib,
+                modified: self.memory_limit_mib.is_some(),
+                default: DEFAULT_MEMORY_LIMIT_MIB,
+            },
+            disk_spill: SettingProjection::new(self.disk_spill, DEFAULT_DISK_SPILL),
+            target_partitions: SettingProjection::new(
+                self.target_partitions,
+                DEFAULT_TARGET_PARTITIONS,
+            ),
+            batch_size: SettingProjection::new(self.batch_size, DEFAULT_BATCH_SIZE),
+            parquet_pushdown_filters: SettingProjection::new(
+                self.parquet_pushdown_filters,
+                DEFAULT_PARQUET_PUSHDOWN_FILTERS,
+            ),
         }
     }
 
@@ -286,6 +373,27 @@ impl OpenBudgetSection {
             open_deadline_seconds: self
                 .open_deadline_seconds
                 .unwrap_or(DEFAULT_OPEN_DEADLINE_SECONDS),
+        }
+    }
+
+    pub fn project(&self) -> OpenBudgetProjection {
+        OpenBudgetProjection {
+            session_retained_mib: SettingProjection::new(
+                self.session_retained_mib,
+                DEFAULT_SESSION_RETAINED_MIB,
+            ),
+            process_retained_mib: SettingProjection::new(
+                self.process_retained_mib,
+                DEFAULT_PROCESS_RETAINED_MIB,
+            ),
+            process_sessions: SettingProjection::new(
+                self.process_sessions,
+                DEFAULT_PROCESS_SESSIONS,
+            ),
+            open_deadline_seconds: SettingProjection::new(
+                self.open_deadline_seconds,
+                DEFAULT_OPEN_DEADLINE_SECONDS,
+            ),
         }
     }
 
