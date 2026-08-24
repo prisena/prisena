@@ -1,0 +1,502 @@
+/*
+ * The application settings surface: one floating window over the Workbench.
+ *
+ * Geometry is adapted from the Code-OSS 1.132 settings editor and its Modern UI
+ * floating-panel treatment (see docs/UPSTREAM_VSCODE.md): a 1400px centered
+ * column with 24px gutters, 22px table-of-contents rows, 12/14/18px row
+ * padding, a 2px modified gutter bar, an 18px checkbox, and 200/320px control
+ * widths. Every colour is a Prisena semantic token; accent stays separate from
+ * success, warning, evidence and coverage semantics.
+ */
+
+.settings-window {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(1400px, calc(100% - 112px));
+  height: calc(100% - 40px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-editor);
+  border-radius: var(--radius-outer);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow-popover);
+  color: var(--text-primary);
+  z-index: 40;
+  overflow: hidden;
+}
+
+.settings-window:focus {
+  outline: none;
+}
+
+.settings-window.is-maximized {
+  top: 0;
+  width: calc(100% - 16px);
+  height: calc(100% - 4px);
+}
+
+.settings-window__header {
+  flex: none;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--border-editor);
+}
+
+.settings-window__title {
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.settings-window__controls {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 4px;
+}
+
+.settings-window__controls button {
+  width: 26px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-size-base);
+  cursor: pointer;
+}
+
+.settings-window__controls button:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.settings-window__controls button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.settings-window__empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.settings-editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 0 24px;
+  box-sizing: border-box;
+}
+
+.settings-editor__header {
+  flex: none;
+  margin-top: 11px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-editor__search {
+  flex: 1;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border-action);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.settings-editor__search:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.settings-editor__chip {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border-action);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.settings-editor__chip:hover {
+  background: var(--surface-hover);
+}
+
+.settings-editor__chip.is-selected {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+.settings-editor__count {
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.settings-editor__notice {
+  flex: none;
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border: 1px solid var(--status-danger-border);
+  border-radius: var(--radius-inner);
+  background: var(--status-danger-soft);
+  color: var(--status-danger-fg);
+  font-size: var(--font-size-sm);
+}
+
+.settings-editor__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 16px;
+  margin-top: 14px;
+}
+
+/* Category table of contents: 22px rows, neutral until selected. */
+.settings-toc {
+  width: 200px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-top: 2px;
+}
+
+.settings-toc button {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  height: 22px;
+  line-height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  outline: 1px solid transparent;
+  outline-offset: -1px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.settings-toc button:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.settings-toc button.is-selected {
+  color: var(--text-heading);
+  font-weight: 700;
+  outline-color: var(--accent);
+}
+
+.settings-toc button:focus-visible {
+  outline-color: var(--accent);
+}
+
+.settings-toc__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-toc__tag {
+  margin-left: auto;
+  flex: none;
+  font-size: var(--font-size-2xs);
+  text-transform: uppercase;
+  letter-spacing: .03em;
+  color: var(--text-faint);
+}
+
+.settings-toc__count {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.settings-list {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding-bottom: 24px;
+}
+
+.settings-list__empty {
+  margin-top: 32px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.settings-list__empty button {
+  margin-top: 8px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-action);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.settings-group {
+  margin-bottom: 6px;
+}
+
+.settings-group__title {
+  margin: 14px 0 6px;
+  padding: 7px 12px;
+  border-radius: var(--radius-inner);
+  background: var(--surface-hover);
+  color: var(--text-heading);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+
+.settings-group--connections p {
+  margin: 0;
+  padding: 0 12px;
+  color: var(--text-muted);
+  max-width: 72ch;
+}
+
+/* Setting rows: 12/14/18px padding rhythm with a 2px modified gutter bar. */
+.settings-row {
+  position: relative;
+  padding: 12px 14px 14px 18px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-inner);
+}
+
+.settings-row:hover {
+  background: var(--surface-stripe);
+}
+
+.settings-row:focus-within {
+  border-color: var(--accent);
+}
+
+.settings-row.is-modified::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 15px;
+  bottom: 18px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.settings-row__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.settings-row__title {
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.settings-row__timing {
+  padding: 1px 6px;
+  border: 1px solid var(--border-action);
+  border-radius: var(--radius-control);
+  color: var(--text-muted);
+  font-size: var(--font-size-2xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+}
+
+.settings-row__modified {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.settings-row__tools {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.settings-row:hover .settings-row__tools,
+.settings-row:focus-within .settings-row__tools {
+  opacity: 1;
+}
+
+.settings-row__tools button {
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--border-action);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.settings-row__tools button:hover:enabled {
+  background: var(--surface-hover);
+}
+
+.settings-row__tools button:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.settings-row__description {
+  margin: 2px 0 8px;
+  color: var(--text-secondary);
+  max-width: 72ch;
+}
+
+.settings-row__note {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-style: italic;
+}
+
+/* Controls: 18px checkbox, 320px select, 200px number input. */
+.settings-control--boolean {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.settings-control--boolean input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.settings-control--enum {
+  width: 320px;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border-action);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.settings-control--number {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings-control--number input {
+  width: 200px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border-action);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.settings-control--number input[aria-invalid="true"] {
+  border-color: var(--status-danger-border);
+}
+
+.settings-control--enum:focus-visible,
+.settings-control--number input:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.settings-control__unit {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.settings-control__error {
+  color: var(--status-danger-fg);
+  font-size: var(--font-size-sm);
+}
+
+/* The guarded advanced section keeps risky capacity limits behind a reveal. */
+.settings-guard {
+  max-width: 72ch;
+  padding: 12px 14px;
+  border: 1px solid var(--status-warning-border);
+  border-radius: var(--radius-inner);
+  background: var(--status-warning-soft);
+}
+
+.settings-guard p {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+}
+
+.settings-guard__title {
+  color: var(--text-heading);
+  font-weight: 700;
+}
+
+.settings-guard button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-action);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.settings-guard button:hover {
+  background: var(--surface-hover);
+}
+
+.appearance-popover__footer button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Below the upstream narrow-width threshold the table of contents drops. */
+@media (max-width: 700px) {
+  .settings-toc {
+    display: none;
+  }
+
+  .settings-window {
+    width: calc(100% - 16px);
+  }
+}

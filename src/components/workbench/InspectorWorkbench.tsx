@@ -48,6 +48,8 @@ import {
 import { AppChrome } from "./AppChrome";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { AppearanceMenu } from "../overlays/AppearanceMenu";
+import { SettingsWindow } from "../settings/SettingsWindow";
+import { isSettingsShortcut } from "../settings/settingsShortcut";
 import {
   WorkbenchPaneProjectionProvider,
   WorkbenchProjectionProvider,
@@ -317,6 +319,16 @@ function InspectorWorkbenchLayout({
   const activeRunResult = activeTabTools.activeTabKind === "run"
     ? activeTabTools.runResult
     : null;
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!isSettingsShortcut(event)) return;
+      event.preventDefault();
+      setSettingsOpen(true);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   const previousRunningSessionId = useRef(runningSessionId);
   useEffect(() => {
     const previous = previousRunningSessionId.current;
@@ -381,10 +393,13 @@ function InspectorWorkbenchLayout({
               projection={dockProjection}
               onTransition={applyDockTransition}
             />
-            <AppearanceMenu />
+            <AppearanceMenu onOpenSettings={() => setSettingsOpen(true)} />
           </>
         )}
       />
+      {settingsOpen ? (
+        <SettingsWindow onClose={() => setSettingsOpen(false)} />
+      ) : null}
       <OpenConnectionQuickPickContext.Provider value={openFromConnection}>
         <WorkspaceEntryDragContext.Provider value={dragProjection}>
           <WorkbenchDockHost
