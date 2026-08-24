@@ -11,10 +11,18 @@ import type {
   WorkspaceSplitNode,
 } from "../types";
 import {
+  addressedAvroBlock,
+  addressedAvroSubjectKey,
+  addressedOrcStream,
+  addressedOrcSubjectKey,
   addressedParquetPage,
   addressedParquetSubjectKey,
   inspectionRouteKey,
   normalizeFileTabRoute,
+  avroRoute,
+  csvRoute,
+  orcRoute,
+  paimonRoute,
   parquetRoute,
 } from "./inspectionRoute";
 import {
@@ -45,6 +53,11 @@ import {
   type InspectorWorkspaceState,
 } from "./workspaceState";
 import type { InspectorWorkspaceAction } from "./workspaceActions";
+import {
+  createPaimonCurrentRevisionState,
+  retainPaimonOutlinePage,
+  samePaimonAccountPageRequest,
+} from "./paimonCurrentRevisionState";
 import {
   addWorkspaceRoot,
   failWorkspaceEntryLoad,
@@ -283,6 +296,496 @@ export function inspectorWorkspaceReducer(
         ...session,
         queryDraft: action.sql,
       }));
+    case "orc/schema-loaded":
+      return updateSession(state, action.sessionId, (session) => ({
+        ...session,
+        error: null,
+        errorCategory: null,
+        metadata: { ...formatMetadataForSubject(session.metadata, action.subjectKey), orcSchema: action.page },
+      }));
+    case "orc/stripes-loaded":
+      return updateSession(state, action.sessionId, (session) => ({
+        ...session,
+        error: null,
+        errorCategory: null,
+        metadata: { ...formatMetadataForSubject(session.metadata, action.subjectKey), orcStripes: action.page },
+      }));
+    case "orc/columns-loaded":
+      return updateSession(state, action.sessionId, (session) => ({
+        ...session,
+        error: null,
+        errorCategory: null,
+        metadata: {
+          ...formatMetadataForSubject(session.metadata, action.subjectKey),
+          orcColumns: {
+            ...formatMetadataForSubject(session.metadata, action.subjectKey).orcColumns,
+            [action.stripe]: action.page,
+          },
+        },
+      }));
+    case "orc/streams-loaded":
+      return updateSession(state, action.sessionId, (session) => ({
+        ...session,
+        error: null,
+        errorCategory: null,
+        metadata: {
+          ...formatMetadataForSubject(session.metadata, action.subjectKey),
+          orcStreams: {
+            ...formatMetadataForSubject(session.metadata, action.subjectKey).orcStreams,
+            [action.key]: action.page,
+          },
+        },
+      }));
+    case "orc/metadata-failed":
+      return updateSession(state, action.sessionId, (session) => ({
+        ...session,
+        error: action.error,
+        errorCategory: "metadata",
+      }));
+    case "orc/stream-detail-started":
+      if (!orcStreamDetailRouteMatches(
+        state,
+        action.sessionId,
+        action.tabId,
+        action.subjectKey,
+        action.stripe,
+        action.stream,
+      )) return state;
+      return updateSession(state, action.sessionId, (session) => {
+        const metadata = formatMetadataForSubject(session.metadata, action.subjectKey);
+        return {
+          ...session,
+          error: null,
+          errorCategory: null,
+          metadata: {
+            ...metadata,
+            orcStreamDetail: {
+              requestId: action.requestId,
+              subjectKey: action.subjectKey,
+              stripe: action.stripe,
+              stream: action.stream,
+              offset: action.offset,
+              limit: action.limit,
+              data: null,
+              loading: true,
+              error: null,
+            },
+          },
+        };
+      });
+    case "orc/stream-detail-loaded":
+      if (!orcPendingRouteMatches(state, action)) return state;
+      return updateSession(state, action.sessionId, (session) => (
+        session.metadata.orcStreamDetail?.requestId === action.requestId
+          && session.metadata.orcStreamDetail.subjectKey === action.subjectKey
+          && action.detail.stream.stripeOrdinal
+            === session.metadata.orcStreamDetail.stripe
+          && action.detail.stream.streamOrdinal
+            === session.metadata.orcStreamDetail.stream
+          && action.detail.storageEntries.offset
+            === Math.min(
+              session.metadata.orcStreamDetail.offset,
+              action.detail.storageEntries.total,
+            )
+          && action.detail.storageEntries.limit
+            === session.metadata.orcStreamDetail.limit
+          ? {
+              ...session,
+              error: null,
+              errorCategory: null,
+              metadata: {
+                ...session.metadata,
+                orcStreamDetails: {
+                  ...session.metadata.orcStreamDetails,
+                  [action.key]: action.detail,
+                },
+                orcStreamDetail: {
+                  ...session.metadata.orcStreamDetail,
+                  data: action.detail,
+                  loading: false,
+                  error: null,
+                },
+              },
+            }
+          : session
+      ));
+    case "orc/stream-detail-failed":
+      if (!orcStreamDetailRouteMatches(
+        state,
+        action.sessionId,
+        action.tabId,
+        action.subjectKey,
+        action.stripe,
+        action.stream,
+      )) return state;
+      return updateSession(state, action.sessionId, (session) => (
+        session.metadata.orcStreamDetail?.requestId === action.requestId
+          && session.metadata.orcStreamDetail.subjectKey === action.subjectKey
+          ? {
+              ...session,
+              metadata: {
+                ...session.metadata,
+                orcStreamDetail: {
+                  ...session.metadata.orcStreamDetail,
+                  data: null,
+                  loading: false,
+                  error: action.error,
+                },
+              },
+            }
+          : session
+      ));
+    case "orc/stream-detail-dismissed":
+      if (!orcStreamDetailRouteMatches(
+        state,
+        action.sessionId,
+        action.tabId,
+        action.subjectKey,
+        action.stripe,
+        action.stream,
+      )) return state;
+      return updateSession(state, action.sessionId, (session) => (
+        session.metadata.orcStreamDetail?.subjectKey === action.subjectKey
+          && session.metadata.orcStreamDetail.stripe === action.stripe
+          && session.metadata.orcStreamDetail.stream === action.stream
+          ? {
+              ...session,
+              metadata: {
+                ...session.metadata,
+                orcStreamDetail: null,
+              },
+            }
+          : session
+      ));
+    case "avro/structure-loaded":
+      return updateSession(state, action.sessionId, (session) => ({
+        ...session,
+        error: null,
+        errorCategory: null,
+        metadata: {
+          ...formatMetadataForSubject(session.metadata, action.subjectKey),
+          avroHeader: action.header,
+          avroSchema: action.schema,
+          avroBlocks: action.blocks,
+        },
+      }));
+    case "avro/schema-loaded":
+      return updateSession(state, action.sessionId, (session) => ({
+        ...session,
+        error: null,
+        errorCategory: null,
+        metadata: {
+          ...formatMetadataForSubject(session.metadata, action.subjectKey),
+          avroSchema: action.page,
+        },
+      }));
+    case "avro/blocks-loaded":
+      return updateSession(state, action.sessionId, (session) => ({
+        ...session,
+        error: null,
+        errorCategory: null,
+        metadata: {
+          ...formatMetadataForSubject(session.metadata, action.subjectKey),
+          avroBlocks: action.page,
+        },
+      }));
+    case "avro/block-detail-started":
+      if (!avroBlockDetailRouteMatches(
+        state,
+        action.sessionId,
+        action.tabId,
+        action.subjectKey,
+        action.block,
+      )) return state;
+      return updateSession(state, action.sessionId, (session) => {
+        const metadata = formatMetadataForSubject(session.metadata, action.subjectKey);
+        return {
+          ...session,
+          error: null,
+          errorCategory: null,
+          metadata: {
+            ...metadata,
+            avroBlockDetail: {
+              requestId: action.requestId,
+              subjectKey: action.subjectKey,
+              block: action.block,
+              data: null,
+              loading: true,
+              error: null,
+            },
+          },
+        };
+      });
+    case "avro/block-detail-loaded":
+      if (!avroPendingRouteMatches(state, action)) return state;
+      return updateSession(state, action.sessionId, (session) => (
+        session.metadata.avroBlockDetail?.requestId === action.requestId
+          && session.metadata.avroBlockDetail.subjectKey === action.subjectKey
+          && session.metadata.avroBlockDetail.block === action.block
+          && action.detail.block.ordinal === action.block
+          ? {
+              ...session,
+              error: null,
+              errorCategory: null,
+              metadata: {
+                ...session.metadata,
+                avroBlockDetails: {
+                  ...session.metadata.avroBlockDetails,
+                  [action.block]: action.detail,
+                },
+                avroBlockDetail: {
+                  ...session.metadata.avroBlockDetail,
+                  data: action.detail,
+                  loading: false,
+                  error: null,
+                },
+              },
+            }
+          : session
+      ));
+    case "avro/block-detail-failed":
+      if (!avroBlockDetailRouteMatches(
+        state,
+        action.sessionId,
+        action.tabId,
+        action.subjectKey,
+        action.block,
+      )) return state;
+      return updateSession(state, action.sessionId, (session) => (
+        session.metadata.avroBlockDetail?.requestId === action.requestId
+          && session.metadata.avroBlockDetail.subjectKey === action.subjectKey
+          && session.metadata.avroBlockDetail.block === action.block
+          ? {
+              ...session,
+              metadata: {
+                ...session.metadata,
+                avroBlockDetail: {
+                  ...session.metadata.avroBlockDetail,
+                  data: null,
+                  loading: false,
+                  error: action.error,
+                },
+              },
+            }
+          : session
+      ));
+    case "paimon-current/root-started":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+        ) return session;
+        return {
+          ...session,
+          paimonCurrentRevision: {
+            ...session.paimonCurrentRevision,
+            rootPending: {
+              requestId: action.requestId,
+              targetRevision: action.targetRevision,
+            },
+            rootError: null,
+          },
+        };
+      });
+    case "paimon-current/root-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = session.paimonCurrentRevision.rootPending;
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+          || pending?.requestId !== action.requestId
+          || pending.targetRevision !== action.targetRevision
+          || action.root.targetRevision.sourceRevision !== action.targetRevision
+        ) return session;
+        return {
+          ...session,
+          paimonCurrentRevision: {
+            ...session.paimonCurrentRevision,
+            root: action.root,
+            rootPending: null,
+            rootError: null,
+          },
+        };
+      });
+    case "paimon-current/root-failed":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = session.paimonCurrentRevision.rootPending;
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+          || pending?.requestId !== action.requestId
+          || pending.targetRevision !== action.targetRevision
+        ) return session;
+        return {
+          ...session,
+          paimonCurrentRevision: {
+            ...session.paimonCurrentRevision,
+            rootPending: null,
+            rootError: action.error,
+          },
+        };
+      });
+    case "paimon-current/page-started":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+        ) return session;
+        const pending = {
+          requestId: action.requestId,
+          targetRevision: action.targetRevision,
+          request: action.request,
+        };
+        return {
+          ...session,
+          paimonCurrentRevision: action.owner === "route"
+            ? {
+                ...session.paimonCurrentRevision,
+                routePage: {
+                  ...session.paimonCurrentRevision.routePage,
+                  pending,
+                  error: null,
+                },
+              }
+            : {
+                ...session.paimonCurrentRevision,
+                outlinePending: pending,
+                outlineError: null,
+              },
+        };
+      });
+    case "paimon-current/page-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = action.owner === "route"
+          ? session.paimonCurrentRevision.routePage.pending
+          : session.paimonCurrentRevision.outlinePending;
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+          || pending?.requestId !== action.requestId
+          || pending.targetRevision !== action.targetRevision
+          || !samePaimonAccountPageRequest(pending.request, action.request)
+        ) return session;
+        return {
+          ...session,
+          paimonCurrentRevision: action.owner === "route"
+            ? {
+                ...session.paimonCurrentRevision,
+                routePage: {
+                  committed: action.page,
+                  pending: null,
+                  error: null,
+                },
+              }
+            : {
+                ...session.paimonCurrentRevision,
+                outlinePages: retainPaimonOutlinePage(
+                  session.paimonCurrentRevision.outlinePages,
+                  action.request,
+                  action.page,
+                ),
+                outlinePending: null,
+                outlineError: null,
+              },
+        };
+      });
+    case "paimon-current/page-failed":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = action.owner === "route"
+          ? session.paimonCurrentRevision.routePage.pending
+          : session.paimonCurrentRevision.outlinePending;
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+          || pending?.requestId !== action.requestId
+          || pending.targetRevision !== action.targetRevision
+          || !samePaimonAccountPageRequest(pending.request, action.request)
+        ) return session;
+        return {
+          ...session,
+          paimonCurrentRevision: action.owner === "route"
+            ? {
+                ...session.paimonCurrentRevision,
+                routePage: {
+                  ...session.paimonCurrentRevision.routePage,
+                  pending: null,
+                  error: action.error,
+                },
+              }
+            : {
+                ...session.paimonCurrentRevision,
+                outlinePending: null,
+                outlineError: action.error,
+              },
+        };
+      });
+    case "paimon-current/retained-text-started":
+      return updateSession(state, action.sessionId, (session) => {
+        const root = session.paimonCurrentRevision.root;
+        const summary = action.kind === "snapshotJson"
+          ? root?.targetRevision.snapshotValue
+          : root?.targetRevision.schemaValue;
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+          || summary?.retainedValueReference !== action.retainedValueReference
+        ) return session;
+        return {
+          ...session,
+          paimonCurrentRevision: {
+            ...session.paimonCurrentRevision,
+            retainedText: {
+              ...session.paimonCurrentRevision.retainedText,
+              [action.kind]: {
+                ...session.paimonCurrentRevision.retainedText[action.kind],
+                pending: {
+                  requestId: action.requestId,
+                  targetRevision: action.targetRevision,
+                  retainedValueReference: action.retainedValueReference,
+                },
+                error: null,
+              },
+            },
+          },
+        };
+      });
+    case "paimon-current/retained-text-loaded":
+    case "paimon-current/retained-text-failed":
+      return updateSession(state, action.sessionId, (session) => {
+        const root = session.paimonCurrentRevision.root;
+        const summary = action.kind === "snapshotJson"
+          ? root?.targetRevision.snapshotValue
+          : root?.targetRevision.schemaValue;
+        const slot = session.paimonCurrentRevision.retainedText[action.kind];
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest !== null
+          || summary?.retainedValueReference !== action.retainedValueReference
+          || slot.pending?.requestId !== action.requestId
+          || slot.pending.targetRevision !== action.targetRevision
+          || slot.pending.retainedValueReference !== action.retainedValueReference
+        ) return session;
+        return {
+          ...session,
+          paimonCurrentRevision: {
+            ...session.paimonCurrentRevision,
+            retainedText: {
+              ...session.paimonCurrentRevision.retainedText,
+              [action.kind]: action.type === "paimon-current/retained-text-loaded"
+                ? { committed: action.text, pending: null, error: null }
+                : { ...slot, pending: null, error: action.error },
+            },
+          },
+        };
+      });
     case "session/set-scroll":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
@@ -999,7 +1502,18 @@ function openSession(
   const copiedFileTab = copied ? preferredFileTabForSession(state, copied.id) : null;
   const candidateRoute = action.session.route
     ?? copiedFileTab?.route
-    ?? { root: "file", file: parquetRoute({ page: "overview" }) };
+    ?? {
+      root: "file",
+      file: action.session.overview.targetKind === "paimonTable"
+        ? paimonRoute({ page: "overview" })
+        : action.session.overview.targetKind === "orcFile"
+          ? orcRoute({ page: "overview" })
+          : action.session.overview.targetKind === "avroFile"
+            ? avroRoute({ page: "overview" })
+            : action.session.overview.targetKind === "csvFile"
+              ? csvRoute({ page: "overview" })
+          : parquetRoute({ page: "overview" }),
+    };
   const metadata = cloneMetadata(action.session.metadata ?? emptyMetadata());
   if (
     action.session.overview.targetKind === "parquetFile"
@@ -1014,6 +1528,7 @@ function openSession(
       ?? latestRun?.sql
       ?? defaultQueryForOverview(action.session.overview),
     latestRun,
+    paimonCurrentRevision: createPaimonCurrentRevisionState(),
     pendingMetadata: null,
     pendingOutlineColumn: null,
     pendingOutlinePage: null,
@@ -1604,12 +2119,64 @@ function cloneMetadata(
         { ...page, items: page.items.map((item) => ({ ...item })), warnings: [...page.warnings] },
       ]),
     ),
+    orcSchema: metadata.orcSchema
+      ? { ...metadata.orcSchema, items: metadata.orcSchema.items.map((item) => ({ ...item })) }
+      : null,
+    orcStripes: metadata.orcStripes
+      ? { ...metadata.orcStripes, items: metadata.orcStripes.items.map((item) => ({ ...item })) }
+      : null,
+    orcColumns: Object.fromEntries(Object.entries(metadata.orcColumns ?? {}).map(([key, page]) => [
+      key,
+      { ...page, items: page.items.map((item) => ({ ...item })) },
+    ])),
+    orcStreams: Object.fromEntries(Object.entries(metadata.orcStreams ?? {}).map(([key, page]) => [
+      key,
+      { ...page, items: page.items.map((item) => ({ ...item })) },
+    ])),
+    orcStreamDetails: { ...(metadata.orcStreamDetails ?? {}) },
+    orcStreamDetail: metadata.orcStreamDetail
+      ? { ...metadata.orcStreamDetail }
+      : null,
+    avroHeader: metadata.avroHeader ? { ...metadata.avroHeader } : null,
+    avroSchema: metadata.avroSchema
+      ? { ...metadata.avroSchema, items: metadata.avroSchema.items.map((item) => ({ ...item })) }
+      : null,
+    avroBlocks: metadata.avroBlocks
+      ? { ...metadata.avroBlocks, items: metadata.avroBlocks.items.map((item) => ({ ...item })) }
+      : null,
+    avroBlockDetails: { ...metadata.avroBlockDetails },
+    avroBlockDetail: metadata.avroBlockDetail
+      ? { ...metadata.avroBlockDetail }
+      : null,
+  };
+}
+
+function formatMetadataForSubject(
+  metadata: InspectionSessionMetadataState,
+  subjectKey: string,
+): InspectionSessionMetadataState {
+  if (metadata.formatSubjectKey === subjectKey) return metadata;
+  return {
+    ...metadata,
+    formatSubjectKey: subjectKey,
+    orcSchema: null,
+    orcStripes: null,
+    orcColumns: {},
+    orcStreams: {},
+    orcStreamDetails: {},
+    orcStreamDetail: null,
+    avroHeader: null,
+    avroSchema: null,
+    avroBlocks: null,
+    avroBlockDetails: {},
+    avroBlockDetail: null,
   };
 }
 
 function emptyMetadata(): InspectionSessionMetadataState {
   return {
     parquetSubjectKey: null,
+    formatSubjectKey: null,
     rowGroups: [],
     rowGroupOffset: 0,
     rowGroupLimit: DEFAULT_PAGE_SIZE,
@@ -1620,7 +2187,79 @@ function emptyMetadata(): InspectionSessionMetadataState {
     outlinePages: {},
     manifests: null,
     manifestEntries: {},
+    orcSchema: null,
+    orcStripes: null,
+    orcColumns: {},
+    orcStreams: {},
+    orcStreamDetails: {},
+    orcStreamDetail: null,
+    avroHeader: null,
+    avroSchema: null,
+    avroBlocks: null,
+    avroBlockDetails: {},
+    avroBlockDetail: null,
   };
+}
+
+function orcStreamDetailRouteMatches(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+  tabId: string,
+  subjectKey: string,
+  stripe: number,
+  stream: number,
+): boolean {
+  const tab = state.tabs[tabId];
+  if (tab?.kind !== "file" || tab.sessionId !== sessionId) return false;
+  const addressed = addressedOrcStream(tab.route);
+  return addressedOrcSubjectKey(tab.route) === subjectKey
+    && addressed?.stripe === stripe
+    && addressed.stream === stream;
+}
+
+function orcPendingRouteMatches(
+  state: InspectorWorkspaceState,
+  action: Extract<InspectorWorkspaceAction, { type: "orc/stream-detail-loaded" }>,
+): boolean {
+  const pending = state.sessions[action.sessionId]?.metadata.orcStreamDetail;
+  return Boolean(pending)
+    && orcStreamDetailRouteMatches(
+      state,
+      action.sessionId,
+      action.tabId,
+      action.subjectKey,
+      pending!.stripe,
+      pending!.stream,
+    );
+}
+
+function avroBlockDetailRouteMatches(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+  tabId: string,
+  subjectKey: string,
+  block: number,
+): boolean {
+  const tab = state.tabs[tabId];
+  return tab?.kind === "file"
+    && tab.sessionId === sessionId
+    && addressedAvroSubjectKey(tab.route) === subjectKey
+    && addressedAvroBlock(tab.route) === block;
+}
+
+function avroPendingRouteMatches(
+  state: InspectorWorkspaceState,
+  action: Extract<InspectorWorkspaceAction, { type: "avro/block-detail-loaded" }>,
+): boolean {
+  const pending = state.sessions[action.sessionId]?.metadata.avroBlockDetail;
+  return Boolean(pending)
+    && avroBlockDetailRouteMatches(
+      state,
+      action.sessionId,
+      action.tabId,
+      action.subjectKey,
+      pending!.block,
+    );
 }
 
 function pageRequestMatchesRoute(
@@ -1685,6 +2324,25 @@ function startSessionClose(
     pendingMetadata: null,
     pendingOutlineColumn: null,
     pendingOutlinePage: null,
+    paimonCurrentRevision: {
+      ...current.paimonCurrentRevision,
+      rootPending: null,
+      routePage: {
+        ...current.paimonCurrentRevision.routePage,
+        pending: null,
+      },
+      outlinePending: null,
+      retainedText: {
+        snapshotJson: {
+          ...current.paimonCurrentRevision.retainedText.snapshotJson,
+          pending: null,
+        },
+        schemaJson: {
+          ...current.paimonCurrentRevision.retainedText.schemaJson,
+          pending: null,
+        },
+      },
+    },
     closeRequest: { requestId: action.requestId, tabId: action.tabId },
     error: null,
     errorCategory: null,

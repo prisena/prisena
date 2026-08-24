@@ -61,6 +61,9 @@
 .workbench-tab > button:first-child { min-width: 0; height: 100%; display: flex; align-items: center; gap: 4px; padding: 0 4px; color: inherit; background: transparent; text-align: left; touch-action: none; }
 .workbench-tab__icon { width: 17px; flex: 0 0 17px; color: var(--text-faint); font:  11px "SFMono-Regular", Menlo, monospace; text-align: center; }
 .workbench-tab__icon .workbench-icon--parquet { color: var(--icon-parquet); }
+.workbench-tab__icon .workbench-icon--orc,
+.workbench-tab__icon .workbench-icon--avro,
+.workbench-tab__icon .workbench-icon--csv { color: var(--icon-parquet); }
 .workbench-tab__icon .workbench-icon--paimon { color: var(--icon-paimon); }
 .workbench-tab__name { min-width: 0; flex: 1; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .workbench-tab.is-active .workbench-tab__name { font-weight: 700; }

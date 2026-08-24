@@ -304,8 +304,10 @@ export function ContainmentNotice({
  */
 export function PaimonSnapshotPanel({
   overview,
+  retainedJson,
 }: {
   overview: PaimonTableOverview;
+  retainedJson?: RetainedJsonPresentation;
 }) {
   const { formats, t } = useI18n();
   if (overview.snapshotId === undefined) {
@@ -382,7 +384,8 @@ export function PaimonSnapshotPanel({
         title={t("paimon.snapshotFile")}
         subtitle={t("paimon.snapshotFileSubtitle")}
         ariaLabel={t("paimon.snapshotJsonLabel")}
-        json={overview.snapshotJson}
+        json={retainedJson ? retainedJson.text ?? undefined : overview.snapshotJson}
+        retained={retainedJson}
         unavailable={t("paimon.snapshotJsonUnavailable")}
       />
     </div>
@@ -494,18 +497,38 @@ function RawJsonPanel({
   ariaLabel,
   json,
   unavailable,
+  retained,
 }: {
   title: string;
   subtitle: string;
   ariaLabel: string;
   json: string | undefined;
   unavailable: string;
+  retained?: RetainedJsonPresentation;
 }) {
   const { formats, t } = useI18n();
   if (!json) {
     return (
       <Panel title={title} subtitle={subtitle} surface="metadata">
-        <p className="muted">{unavailable}</p>
+        {retained?.preview && (
+          <pre className="raw-evidence" aria-label={ariaLabel}>{retained.preview}</pre>
+        )}
+        <div
+          className="retained-json-status"
+          role={retained?.error ? "alert" : "status"}
+          aria-busy={retained?.pending}
+        >
+          <p className="muted">
+            {retained?.pending
+              ? t("paimon.retainedJsonLoading")
+              : retained?.error ?? unavailable}
+          </p>
+          {!retained?.pending && retained?.onRetry && (
+            <button type="button" onClick={retained.onRetry}>
+              {t("paimon.retryRetainedProjection")}
+            </button>
+          )}
+        </div>
       </Panel>
     );
   }
@@ -541,8 +564,10 @@ function RawJsonPanel({
  */
 export function PaimonSchemaTable({
   overview,
+  retainedJson,
 }: {
   overview: PaimonTableOverview;
+  retainedJson?: RetainedJsonPresentation;
 }) {
   const { formats, t } = useI18n();
   return (
@@ -639,11 +664,20 @@ export function PaimonSchemaTable({
       title={t("paimon.schemaFile")}
       subtitle={t("paimon.schemaFileSubtitle")}
       ariaLabel={t("paimon.schemaJsonLabel")}
-      json={overview.schemaJson}
+      json={retainedJson ? retainedJson.text ?? undefined : overview.schemaJson}
+      retained={retainedJson}
       unavailable={t("paimon.schemaJsonUnavailable")}
     />
     </div>
   );
+}
+
+export interface RetainedJsonPresentation {
+  text: string | null;
+  preview: string | null;
+  pending: boolean;
+  error: string | null;
+  onRetry?(): void;
 }
 
 export function PaimonManifestTable({
@@ -971,6 +1005,7 @@ function DrillInState({
 }) {
   const { t } = useI18n();
   if (entry.drillIn.status === "available") {
+    const fileReference = entry.drillIn.fileReference;
     return (
       <div className="drill-in-state is-available">
         <Tag tone="positive">{t("paimon.drillInAvailable")}</Tag>
@@ -978,9 +1013,11 @@ function DrillInState({
         <button
           type="button"
           className="ghost-button"
-          onClick={() => void actions.openDataFileAsTarget(entry)}
+          onClick={() => void actions.openDataFileAsTarget(fileReference)}
         >
-          {t("paimon.openAsStandalone")}
+          {t("paimon.openAsStandaloneFormat", {
+            format: entry.fileFormat.toUpperCase(),
+          })}
         </button>
         <p className="muted">{t("paimon.openAsStandaloneDetail")}</p>
       </div>

@@ -18,6 +18,9 @@ import type { FileOverview } from "../../types";
  */
 const iconByTargetKind: Record<FileOverview["targetKind"], WorkbenchIconName> = {
   parquetFile: "parquet",
+  orcFile: "orc",
+  avroFile: "avro",
+  csvFile: "csv",
   paimonTable: "paimon",
 };
 

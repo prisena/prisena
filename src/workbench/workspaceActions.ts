@@ -1,9 +1,22 @@
 import type {
+  AvroBlock,
+  AvroBlockDetail,
+  AvroHeaderEvidence,
+  AvroSchemaNode,
   ColumnChunkPage,
   InspectionRoute,
   InspectorErrorCategory,
+  OrcColumn,
+  OrcPage,
+  OrcSchemaNode,
+  OrcStream,
+  OrcStreamDetail,
+  OrcStripe,
   PaimonManifestEntryPage,
   PaimonManifestPage,
+  PaimonAccountPage,
+  PaimonAccountPageRequest,
+  PaimonCurrentRevisionRoot,
   PaneId,
   ParquetDataPreview,
   ParquetPageDetail,
@@ -122,6 +135,181 @@ export type InspectorWorkspaceAction =
   | { type: "tab/activate"; paneId: PaneId; tabId: string }
   | { type: "tab/navigate"; sourceTabId: string; route: InspectionRoute }
   | { type: "session/set-query-draft"; sessionId: string; sql: string }
+  | { type: "orc/schema-loaded"; sessionId: string; subjectKey: string; page: OrcPage<OrcSchemaNode> }
+  | { type: "orc/stripes-loaded"; sessionId: string; subjectKey: string; page: OrcPage<OrcStripe> }
+  | {
+      type: "orc/columns-loaded";
+      sessionId: string;
+      subjectKey: string;
+      stripe: number;
+      page: OrcPage<OrcColumn>;
+    }
+  | {
+      type: "orc/streams-loaded";
+      sessionId: string;
+      subjectKey: string;
+      key: string;
+      page: OrcPage<OrcStream>;
+    }
+  | { type: "orc/metadata-failed"; sessionId: string; error: string }
+  | {
+      type: "avro/structure-loaded";
+      sessionId: string;
+      subjectKey: string;
+      header: AvroHeaderEvidence;
+      schema: OrcPage<AvroSchemaNode>;
+      blocks: OrcPage<AvroBlock>;
+    }
+  | {
+      type: "avro/schema-loaded";
+      sessionId: string;
+      subjectKey: string;
+      page: OrcPage<AvroSchemaNode>;
+    }
+  | {
+      type: "avro/blocks-loaded";
+      sessionId: string;
+      subjectKey: string;
+      page: OrcPage<AvroBlock>;
+    }
+  | {
+      type: "avro/block-detail-started";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      subjectKey: string;
+      block: number;
+    }
+  | {
+      type: "avro/block-detail-loaded";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      subjectKey: string;
+      block: number;
+      detail: AvroBlockDetail;
+    }
+  | {
+      type: "avro/block-detail-failed";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      subjectKey: string;
+      block: number;
+      error: string;
+    }
+  | {
+      type: "orc/stream-detail-started";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      subjectKey: string;
+      stripe: number;
+      stream: number;
+      offset: number;
+      limit: number;
+    }
+  | {
+      type: "orc/stream-detail-loaded";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      subjectKey: string;
+      key: string;
+      detail: OrcStreamDetail;
+    }
+  | {
+      type: "orc/stream-detail-failed";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      subjectKey: string;
+      stripe: number;
+      stream: number;
+      offset: number;
+      limit: number;
+      error: string;
+    }
+  | {
+      type: "orc/stream-detail-dismissed";
+      sessionId: string;
+      tabId: string;
+      subjectKey: string;
+      stripe: number;
+      stream: number;
+    }
+  | {
+      type: "paimon-current/root-started";
+      sessionId: string;
+      targetRevision: string;
+      requestId: string;
+    }
+  | {
+      type: "paimon-current/root-loaded";
+      sessionId: string;
+      targetRevision: string;
+      requestId: string;
+      root: PaimonCurrentRevisionRoot;
+    }
+  | {
+      type: "paimon-current/root-failed";
+      sessionId: string;
+      targetRevision: string;
+      requestId: string;
+      error: string;
+    }
+  | {
+      type: "paimon-current/page-started";
+      sessionId: string;
+      targetRevision: string;
+      owner: "route" | "outline";
+      requestId: string;
+      request: PaimonAccountPageRequest;
+    }
+  | {
+      type: "paimon-current/page-loaded";
+      sessionId: string;
+      targetRevision: string;
+      owner: "route" | "outline";
+      requestId: string;
+      request: PaimonAccountPageRequest;
+      page: PaimonAccountPage;
+    }
+  | {
+      type: "paimon-current/page-failed";
+      sessionId: string;
+      targetRevision: string;
+      owner: "route" | "outline";
+      requestId: string;
+      request: PaimonAccountPageRequest;
+      error: string;
+    }
+  | {
+      type: "paimon-current/retained-text-started";
+      sessionId: string;
+      targetRevision: string;
+      kind: "snapshotJson" | "schemaJson";
+      retainedValueReference: string;
+      requestId: string;
+    }
+  | {
+      type: "paimon-current/retained-text-loaded";
+      sessionId: string;
+      targetRevision: string;
+      kind: "snapshotJson" | "schemaJson";
+      retainedValueReference: string;
+      requestId: string;
+      text: string;
+    }
+  | {
+      type: "paimon-current/retained-text-failed";
+      sessionId: string;
+      targetRevision: string;
+      kind: "snapshotJson" | "schemaJson";
+      retainedValueReference: string;
+      requestId: string;
+      error: string;
+    }
   | {
       type: "session/set-scroll";
       sessionId: string;

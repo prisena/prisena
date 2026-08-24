@@ -1,13 +1,22 @@
 import { useMemo, useRef, type RefObject } from "react";
 import { inspectorApi } from "../api";
 import { errorMessage } from "../shared/errors";
-import type { InspectionRoute, ParquetPreviewScope } from "../types";
+import type {
+  InspectionRoute,
+  PaimonAccountPageRequest,
+  ParquetPreviewScope,
+} from "../types";
 import {
   addressedFileReference,
   addressedParquetPage,
   inspectionRouteKey,
+  paimonAccountRequestForRoute,
   parquetRoutePage,
 } from "./inspectionRoute";
+import {
+  PAIMON_ACCOUNT_PAGE_LIMIT,
+  samePaimonAccountPageRequest,
+} from "./paimonCurrentRevisionState";
 import { createMetadataRequestCoordinator } from "./metadataRequestCoordinator";
 import {
   parquetPageCollectionKey,
@@ -25,6 +34,8 @@ import {
 
 /** Matches the backend's own manifest and entry page defaults. */
 const MANIFEST_PAGE_SIZE = 100;
+const ORC_STRUCTURE_PAGE_SIZE = 100;
+const AVRO_STRUCTURE_PAGE_SIZE = 100;
 
 function metadataRequestKey(
   ...parts: readonly (string | number | undefined)[]
@@ -116,6 +127,401 @@ function createInspectionSessionIOCallbacks({
   metadataRequests,
   sequences,
 }: InspectionSessionIOCallbackDependencies) {
+
+  const loadPaimonCurrentRevisionRoot = (sessionId: string) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "paimonTable") return Promise.resolve();
+    const targetRevision = session.overview.sourceRevision;
+    const key = metadataRequestKey("paimonCurrentRoot", sessionId, targetRevision);
+    return metadataRequests.run(
+      `${sessionId}:paimon-current-root`,
+      key,
+      () => {
+        const current = getSessionState(workspaceRef.current, sessionId)
+          ?.paimonCurrentRevision.rootPending;
+        return current?.targetRevision === targetRevision;
+      },
+      async () => {
+        sequences.metadata += 1;
+        const requestId = `paimon-current-root-${sequences.metadata}`;
+        if (!dispatch({
+          type: "paimon-current/root-started",
+          sessionId,
+          targetRevision,
+          requestId,
+        })) return;
+        try {
+          const root = await inspectorApi.getPaimonCurrentRevisionAccount(sessionId);
+          dispatch({
+            type: "paimon-current/root-loaded",
+            sessionId,
+            targetRevision,
+            requestId,
+            root,
+          });
+        } catch (error) {
+          dispatch({
+            type: "paimon-current/root-failed",
+            sessionId,
+            targetRevision,
+            requestId,
+            error: errorMessage(error),
+          });
+        }
+      },
+    );
+  };
+
+  const loadPaimonAccountPage = (
+    sessionId: string,
+    request: PaimonAccountPageRequest,
+    owner: "route" | "outline" = "route",
+  ) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "paimonTable") return Promise.resolve();
+    const targetRevision = session.overview.sourceRevision;
+    const key = metadataRequestKey("paimonCurrentPage", owner, request.kind,
+      JSON.stringify(request.parent),
+      request.offset, request.limit);
+    return metadataRequests.run(
+      `${sessionId}:paimon-current-${owner}`,
+      key,
+      () => {
+        const account = getSessionState(workspaceRef.current, sessionId)
+          ?.paimonCurrentRevision;
+        const current = owner === "route"
+          ? account?.routePage.pending
+          : account?.outlinePending;
+        return current?.targetRevision === targetRevision
+          && JSON.stringify(current.request) === JSON.stringify(request);
+      },
+      async () => {
+        sequences.metadata += 1;
+        const requestId = `paimon-current-page-${sequences.metadata}`;
+        if (!dispatch({
+          type: "paimon-current/page-started",
+          sessionId,
+          targetRevision,
+          owner,
+          requestId,
+          request,
+        })) return;
+        try {
+          const page = await inspectorApi.getPaimonAccountPage(sessionId, request);
+          dispatch({
+            type: "paimon-current/page-loaded",
+            sessionId,
+            targetRevision,
+            owner,
+            requestId,
+            request,
+            page,
+          });
+        } catch (error) {
+          dispatch({
+            type: "paimon-current/page-failed",
+            sessionId,
+            targetRevision,
+            owner,
+            requestId,
+            request,
+            error: errorMessage(error),
+          });
+        }
+      },
+    );
+  };
+
+  const loadPaimonCurrentRevisionText = (
+    sessionId: string,
+    kind: "snapshotJson" | "schemaJson",
+  ) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "paimonTable") return Promise.resolve();
+    const root = session.paimonCurrentRevision.root;
+    const summary = kind === "snapshotJson"
+      ? root?.targetRevision.snapshotValue
+      : root?.targetRevision.schemaValue;
+    if (!summary) return Promise.resolve();
+    const retained = session.paimonCurrentRevision.retainedText[kind];
+    if (retained.committed !== null) return Promise.resolve();
+    const targetRevision = session.overview.sourceRevision;
+    const key = metadataRequestKey(
+      "paimonCurrentRetainedText",
+      sessionId,
+      targetRevision,
+      kind,
+      summary.retainedValueReference,
+    );
+    return metadataRequests.run(
+      `${sessionId}:paimon-current-${kind}`,
+      key,
+      () => {
+        const pending = getSessionState(workspaceRef.current, sessionId)
+          ?.paimonCurrentRevision.retainedText[kind].pending;
+        return pending?.targetRevision === targetRevision
+          && pending.retainedValueReference === summary.retainedValueReference;
+      },
+      async () => {
+        sequences.metadata += 1;
+        const requestId = `paimon-current-text-${sequences.metadata}`;
+        if (!dispatch({
+          type: "paimon-current/retained-text-started",
+          sessionId,
+          targetRevision,
+          kind,
+          retainedValueReference: summary.retainedValueReference,
+          requestId,
+        })) return;
+        try {
+          const chunks: Uint8Array[] = [];
+          let offset = 0;
+          while (offset < summary.totalBytes) {
+            const current = getSessionState(workspaceRef.current, sessionId);
+            const currentRoot = current?.paimonCurrentRevision.root;
+            const currentSummary = kind === "snapshotJson"
+              ? currentRoot?.targetRevision.snapshotValue
+              : currentRoot?.targetRevision.schemaValue;
+            if (
+              current?.closeRequest
+              || currentSummary?.retainedValueReference
+                !== summary.retainedValueReference
+            ) throw new Error("Retained text request became stale");
+            const window = await inspectorApi.getPaimonRetainedValue(
+              sessionId,
+              summary.retainedValueReference,
+              offset,
+              0,
+            );
+            if (
+              window.kind !== kind
+              || window.reference !== summary.retainedValueReference
+              || window.total !== summary.totalBytes
+              || window.offset !== offset
+            ) throw new Error("Retained text window does not match its root summary");
+            const bytes = decodeBase64Bytes(window.bytesBase64);
+            if (
+              bytes.length === 0
+              || bytes.length > window.limit
+              || offset + bytes.length > summary.totalBytes
+            ) throw new Error("Retained text window made invalid progress");
+            chunks.push(bytes);
+            offset += bytes.length;
+          }
+          const bytes = concatenateBytes(chunks, summary.totalBytes);
+          const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+          dispatch({
+            type: "paimon-current/retained-text-loaded",
+            sessionId,
+            targetRevision,
+            kind,
+            retainedValueReference: summary.retainedValueReference,
+            requestId,
+            text,
+          });
+        } catch (error) {
+          dispatch({
+            type: "paimon-current/retained-text-failed",
+            sessionId,
+            targetRevision,
+            kind,
+            retainedValueReference: summary.retainedValueReference,
+            requestId,
+            error: errorMessage(error),
+          });
+        }
+      },
+    );
+  };
+
+  const findPaimonDataFileIdentityPageBy = async (
+    sessionId: string,
+    matches: (item: import("../types").PaimonDataFileIdentityItem) => boolean,
+  ) => {
+    let offset = 0;
+    let total = Number.POSITIVE_INFINITY;
+    while (offset < total) {
+      const session = getSessionState(workspaceRef.current, sessionId);
+      if (session?.overview.targetKind !== "paimonTable" || session.closeRequest) return null;
+      const request: PaimonAccountPageRequest = {
+        kind: "dataFileIdentities",
+        parent: null,
+        offset,
+        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      };
+      await loadPaimonAccountPage(sessionId, request);
+      const slot = getSessionState(workspaceRef.current, sessionId)
+        ?.paimonCurrentRevision.routePage;
+      const page = slot?.committed;
+      if (
+        !page
+        || page.kind !== "dataFileIdentities"
+        || !samePaimonAccountPageRequest({
+          kind: page.kind,
+          parent: page.parent,
+          offset: page.offset,
+          limit: page.limit,
+        }, request)
+      ) {
+        return null;
+      }
+      const item = page.items.find(matches);
+      if (item) return { request, item };
+      total = page.total;
+      const nextOffset = page.offset + page.limit;
+      if (nextOffset <= offset) return null;
+      offset = nextOffset;
+    }
+    return null;
+  };
+
+  const findPaimonDataFileIdentityPage = (
+    sessionId: string,
+    dataFileIdentityReference: string,
+  ) => findPaimonDataFileIdentityPageBy(
+    sessionId,
+    (candidate) => candidate.dataFileIdentityReference === dataFileIdentityReference,
+  );
+
+  const findPaimonDataFileIdentityByFileReference = (
+    sessionId: string,
+    fileReference: string,
+  ) => findPaimonDataFileIdentityPageBy(
+    sessionId,
+    (candidate) => candidate.fileReference === fileReference,
+  );
+
+  const loadOrcSchemaPage = async (
+    sessionId: string,
+    offset: number,
+    fileReference?: string,
+  ) => {
+    try {
+      const page = await inspectorApi.getOrcSchema(
+        sessionId,
+        offset,
+        ORC_STRUCTURE_PAGE_SIZE,
+        fileReference,
+      );
+      const current = getSessionState(workspaceRef.current, sessionId);
+      if (!current || current.closeRequest) return;
+      if (fileReference) {
+        const stillAddressed = Object.values(workspaceRef.current.tabs).some((tab) => (
+          tab.kind === "file"
+          && tab.sessionId === sessionId
+          && addressedFileReference(tab.route) === fileReference
+        ));
+        if (!stillAddressed) return;
+      }
+      dispatch({
+        type: "orc/schema-loaded",
+        sessionId,
+        subjectKey: parquetSubjectKey(fileReference),
+        page,
+      });
+    } catch (error) {
+      dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+    }
+  };
+
+  const loadOrcStripePage = async (
+    sessionId: string,
+    offset: number,
+    fileReference?: string,
+  ) => {
+    try {
+      const page = await inspectorApi.getOrcStripes(
+        sessionId,
+        offset,
+        ORC_STRUCTURE_PAGE_SIZE,
+        fileReference,
+      );
+      const current = getSessionState(workspaceRef.current, sessionId);
+      if (!current || current.closeRequest) return;
+      if (fileReference) {
+        const stillAddressed = Object.values(workspaceRef.current.tabs).some((tab) => (
+          tab.kind === "file"
+          && tab.sessionId === sessionId
+          && addressedFileReference(tab.route) === fileReference
+        ));
+        if (!stillAddressed) return;
+      }
+      dispatch({
+        type: "orc/stripes-loaded",
+        sessionId,
+        subjectKey: parquetSubjectKey(fileReference),
+        page,
+      });
+    } catch (error) {
+      dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+    }
+  };
+
+  const loadAvroSchemaPage = async (
+    sessionId: string,
+    offset: number,
+    fileReference?: string,
+  ) => {
+    try {
+      const page = await inspectorApi.getAvroSchema(
+        sessionId,
+        offset,
+        AVRO_STRUCTURE_PAGE_SIZE,
+        fileReference,
+      );
+      const current = getSessionState(workspaceRef.current, sessionId);
+      if (!current || current.closeRequest) return;
+      if (fileReference) {
+        const stillAddressed = Object.values(workspaceRef.current.tabs).some((tab) => (
+          tab.kind === "file"
+          && tab.sessionId === sessionId
+          && addressedFileReference(tab.route) === fileReference
+        ));
+        if (!stillAddressed) return;
+      }
+      dispatch({
+        type: "avro/schema-loaded",
+        sessionId,
+        subjectKey: parquetSubjectKey(fileReference),
+        page,
+      });
+    } catch (error) {
+      dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+    }
+  };
+
+  const loadAvroBlockPage = async (
+    sessionId: string,
+    offset: number,
+    fileReference?: string,
+  ) => {
+    try {
+      const page = await inspectorApi.getAvroBlocks(
+        sessionId,
+        offset,
+        AVRO_STRUCTURE_PAGE_SIZE,
+        fileReference,
+      );
+      const current = getSessionState(workspaceRef.current, sessionId);
+      if (!current || current.closeRequest) return;
+      if (fileReference) {
+        const stillAddressed = Object.values(workspaceRef.current.tabs).some((tab) => (
+          tab.kind === "file"
+          && tab.sessionId === sessionId
+          && addressedFileReference(tab.route) === fileReference
+        ));
+        if (!stillAddressed) return;
+      }
+      dispatch({
+        type: "avro/blocks-loaded",
+        sessionId,
+        subjectKey: parquetSubjectKey(fileReference),
+        page,
+      });
+    } catch (error) {
+      dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+    }
+  };
 
   const loadRowGroupPage = (
     sessionId: string,
@@ -568,6 +974,7 @@ function createInspectionSessionIOCallbacks({
     // whole-file scope there means Physical File Rows, which are labelled as
     // such rather than presented as the table's rows.
     const route = getTabState(workspaceRef.current, tabId)?.route;
+    const targetKind = getSessionState(workspaceRef.current, sessionId)?.overview.targetKind;
     const fileReference = route ? addressedFileReference(route) : undefined;
     const scopeKey = parquetPreviewScopeKey(scope, fileReference);
     sequences.preview += 1;
@@ -583,20 +990,45 @@ function createInspectionSessionIOCallbacks({
       limit: INLINE_PREVIEW_PAGE_SIZE,
     })) return;
     try {
-      const data = fileReference && scope.kind === "file"
-        ? await inspectorApi.previewPaimonFileRows(
-          sessionId,
-          fileReference,
-          offset,
-          INLINE_PREVIEW_PAGE_SIZE,
-        )
-        : await inspectorApi.previewParquetData(
-          sessionId,
-          scope,
-          offset,
-          INLINE_PREVIEW_PAGE_SIZE,
-          fileReference,
-        );
+      const paimonPhysical = route?.root === "file"
+        && route.file.kind === "paimonTable"
+        && route.file.page.page === "data-file"
+        ? route.file.page.physical
+        : null;
+      const data = targetKind === "orcFile" || paimonPhysical?.kind === "orcFile"
+        ? await inspectorApi.previewOrcData(
+            sessionId,
+            offset,
+            INLINE_PREVIEW_PAGE_SIZE,
+            fileReference,
+          )
+        : targetKind === "avroFile" || paimonPhysical?.kind === "avroFile"
+          ? await inspectorApi.previewAvroData(
+              sessionId,
+              offset,
+              INLINE_PREVIEW_PAGE_SIZE,
+              fileReference,
+            )
+          : targetKind === "csvFile"
+            ? await inspectorApi.previewCsvData(
+                sessionId,
+                offset,
+                INLINE_PREVIEW_PAGE_SIZE,
+              )
+            : fileReference && scope.kind === "file"
+              ? await inspectorApi.previewPaimonFileRows(
+                  sessionId,
+                  fileReference,
+                  offset,
+                  INLINE_PREVIEW_PAGE_SIZE,
+                )
+              : await inspectorApi.previewParquetData(
+                  sessionId,
+                  scope,
+                  offset,
+                  INLINE_PREVIEW_PAGE_SIZE,
+                  fileReference,
+                );
       dispatch({
         type: "preview/loaded",
         sessionId,
@@ -731,6 +1163,174 @@ function createInspectionSessionIOCallbacks({
   ) => {
     if (route.root !== "file") return;
     if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
+    const standaloneFormatSubjectKey = "session";
+    if (route.file.kind === "avroFile") {
+      try {
+        const [header, schema, blocks] = await Promise.all([
+          inspectorApi.getAvroHeader(sessionId),
+          inspectorApi.getAvroSchema(sessionId, 0, 100),
+          inspectorApi.getAvroBlocks(sessionId, 0, 100),
+        ]);
+        dispatch({
+          type: "avro/structure-loaded",
+          sessionId,
+          subjectKey: standaloneFormatSubjectKey,
+          header,
+          schema,
+          blocks,
+        });
+      } catch (error) {
+        dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+      }
+      return;
+    }
+    if (route.file.kind === "orcFile") {
+      const page = route.file.page;
+      try {
+        if (page.page === "schema") {
+          await loadOrcSchemaPage(sessionId, 0);
+        } else if (page.page === "stripes") {
+          await loadOrcStripePage(sessionId, 0);
+        } else if (page.page === "stripe") {
+          const [columns, streams] = await Promise.all([
+            inspectorApi.getOrcStripeColumns(sessionId, page.stripe, 0, 100),
+            inspectorApi.getOrcStreams(sessionId, page.stripe, undefined, 0, 100),
+          ]);
+          dispatch({ type: "orc/columns-loaded", sessionId, subjectKey: standaloneFormatSubjectKey, stripe: page.stripe, page: columns });
+          dispatch({ type: "orc/streams-loaded", sessionId, subjectKey: standaloneFormatSubjectKey, key: `${page.stripe}:all`, page: streams });
+        } else if (page.page === "column") {
+          const streams = await inspectorApi.getOrcStreams(
+            sessionId,
+            page.stripe,
+            page.column,
+            0,
+            100,
+          );
+          dispatch({
+            type: "orc/streams-loaded",
+            sessionId,
+            subjectKey: standaloneFormatSubjectKey,
+            key: `${page.stripe}:${page.column}`,
+            page: streams,
+          });
+        } else if (page.page === "stream" || page.page === "stream-stored-payload") {
+          const streams = await inspectorApi.getOrcStreams(
+            sessionId,
+            page.stripe,
+            undefined,
+            0,
+            ORC_STRUCTURE_PAGE_SIZE,
+          );
+          dispatch({
+            type: "orc/streams-loaded",
+            sessionId,
+            subjectKey: standaloneFormatSubjectKey,
+            key: `${page.stripe}:all`,
+            page: streams,
+          });
+        }
+      } catch (error) {
+        dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+      }
+      return;
+    }
+    const paimonPage = route.file.kind === "paimonTable" ? route.file.page : null;
+    if (paimonPage) {
+      if (paimonPage.page === "snapshot" || paimonPage.page === "schema") {
+        if (!getSessionState(workspaceRef.current, sessionId)?.paimonCurrentRevision.root) {
+          await loadPaimonCurrentRevisionRoot(sessionId);
+        }
+        await loadPaimonCurrentRevisionText(
+          sessionId,
+          paimonPage.page === "snapshot" ? "snapshotJson" : "schemaJson",
+        );
+        return;
+      }
+      const current = getSessionState(workspaceRef.current, sessionId)
+        ?.paimonCurrentRevision.routePage.committed;
+      const requested = paimonAccountRequestForRoute(route);
+      const currentRequest = current && {
+        kind: current.kind,
+        parent: current.parent,
+        offset: current.offset,
+        limit: current.limit,
+      };
+      const accountRequest = requested
+        && (!currentRequest || !samePaimonAccountPageRequest(currentRequest, requested))
+        ? requested
+        : null;
+      if (accountRequest) await loadPaimonAccountPage(sessionId, accountRequest);
+      if (paimonPage.page !== "data-file") return;
+      if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
+      const fileReference = paimonPage.fileReference ?? undefined;
+      const physical = paimonPage.physical;
+      if (fileReference && physical?.kind === "avroFile") {
+        try {
+          const [header, schema, blocks] = await Promise.all([
+            inspectorApi.getAvroHeader(sessionId, fileReference),
+            inspectorApi.getAvroSchema(sessionId, 0, 100, fileReference),
+            inspectorApi.getAvroBlocks(sessionId, 0, 100, fileReference),
+          ]);
+          if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
+          dispatch({
+            type: "avro/structure-loaded",
+            sessionId,
+            subjectKey: parquetSubjectKey(fileReference),
+            header,
+            schema,
+            blocks,
+          });
+        } catch (error) {
+          dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+        }
+        return;
+      }
+      if (fileReference && physical?.kind === "orcFile") {
+        const page = physical.page;
+        const subjectKey = parquetSubjectKey(fileReference);
+        try {
+          if (page.page === "overview" || page.page === "schema") {
+            await loadOrcSchemaPage(sessionId, 0, fileReference);
+          }
+          if (page.page === "overview" || page.page === "stripes") {
+            await loadOrcStripePage(sessionId, 0, fileReference);
+          } else if (page.page === "stripe") {
+            const [columns, streams] = await Promise.all([
+              inspectorApi.getOrcStripeColumns(sessionId, page.stripe, 0, 100, fileReference),
+              inspectorApi.getOrcStreams(sessionId, page.stripe, undefined, 0, 100, fileReference),
+            ]);
+            if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
+            dispatch({ type: "orc/columns-loaded", sessionId, subjectKey, stripe: page.stripe, page: columns });
+            dispatch({ type: "orc/streams-loaded", sessionId, subjectKey, key: `${page.stripe}:all`, page: streams });
+          } else if (page.page === "column") {
+            const streams = await inspectorApi.getOrcStreams(
+              sessionId,
+              page.stripe,
+              page.column,
+              0,
+              100,
+              fileReference,
+            );
+            if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
+            dispatch({ type: "orc/streams-loaded", sessionId, subjectKey, key: `${page.stripe}:${page.column}`, page: streams });
+          } else if (page.page === "stream" || page.page === "stream-stored-payload") {
+            const streams = await inspectorApi.getOrcStreams(
+              sessionId,
+              page.stripe,
+              undefined,
+              0,
+              100,
+              fileReference,
+            );
+            if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
+            dispatch({ type: "orc/streams-loaded", sessionId, subjectKey, key: `${page.stripe}:all`, page: streams });
+          }
+        } catch (error) {
+          dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+        }
+        return;
+      }
+    }
     // The levels a Paimon Route addresses inside a data file need the same
     // windows filled as a standalone file's do; only the reference differs.
     const fileRoute = addressedParquetPage(route);
@@ -841,15 +1441,19 @@ function createInspectionSessionIOCallbacks({
     const targetKind = getSessionState(workspaceRef.current, sessionId)
       ?.overview.targetKind;
     if (targetKind === "paimonTable") {
-      await loadManifestPage(sessionId, 0);
-      const page = route.root === "file" && route.file.kind === "paimonTable"
-        ? route.file.page
-        : null;
-      if (page && (page.page === "manifest" || page.page === "data-file")) {
-        await loadManifestEntryPage(sessionId, page.manifest, 0);
-      }
+      await loadPaimonCurrentRevisionRoot(sessionId);
+      await ensureRouteData(sessionId, route);
       return;
     }
+    if (targetKind === "orcFile") {
+      await ensureRouteData(sessionId, route);
+      return;
+    }
+    if (targetKind === "avroFile") {
+      await ensureRouteData(sessionId, route);
+      return;
+    }
+    if (targetKind === "csvFile") return;
     const filePage = route.root === "file" ? parquetRoutePage(route.file) : null;
     const rowGroup = filePage
       && (
@@ -899,6 +1503,141 @@ function createInspectionSessionIOCallbacks({
     }
   };
 
+  const introspectOrcStream = async (
+    sessionId: string,
+    tabId: string,
+    stripe: number,
+    stream: number,
+    fileReference?: string,
+    offset = 0,
+  ) => {
+    const subjectKey = parquetSubjectKey(fileReference);
+    const key = `${stripe}:${stream}`;
+    const requestId = `orc-stream-detail-${++sequences.metadata}`;
+    const retained = getSessionState(workspaceRef.current, sessionId)?.metadata;
+    const retainedDetail = retained?.formatSubjectKey === subjectKey
+      && retained.orcStreamDetails[key]?.storageEntries.offset === offset
+      ? retained.orcStreamDetails[key]
+      : undefined;
+    const started = dispatch({
+      type: "orc/stream-detail-started",
+      sessionId,
+      tabId,
+      requestId,
+      subjectKey,
+      stripe,
+      stream,
+      offset,
+      limit: ORC_STRUCTURE_PAGE_SIZE,
+    });
+    if (!started) return;
+    if (retainedDetail) {
+      dispatch({
+        type: "orc/stream-detail-loaded",
+        sessionId,
+        tabId,
+        requestId,
+        subjectKey,
+        key,
+        detail: retainedDetail,
+      });
+      return;
+    }
+    try {
+      const detail = await inspectorApi.introspectOrcStream(
+        sessionId,
+        stripe,
+        stream,
+        fileReference,
+        offset,
+        ORC_STRUCTURE_PAGE_SIZE,
+      );
+      dispatch({
+        type: "orc/stream-detail-loaded",
+        sessionId,
+        tabId,
+        requestId,
+        subjectKey,
+        key,
+        detail,
+      });
+    } catch (error) {
+      dispatch({
+        type: "orc/stream-detail-failed",
+        sessionId,
+        tabId,
+        requestId,
+        subjectKey,
+        stripe,
+        stream,
+        offset,
+        limit: ORC_STRUCTURE_PAGE_SIZE,
+        error: errorMessage(error),
+      });
+    }
+  };
+
+  const introspectAvroBlock = async (
+    sessionId: string,
+    tabId: string,
+    block: number,
+    fileReference?: string,
+  ) => {
+    const subjectKey = parquetSubjectKey(fileReference);
+    const requestId = `avro-block-detail-${++sequences.metadata}`;
+    const retained = getSessionState(workspaceRef.current, sessionId)?.metadata;
+    const retainedDetail = retained?.formatSubjectKey === subjectKey
+      ? retained.avroBlockDetails[block]
+      : undefined;
+    const started = dispatch({
+      type: "avro/block-detail-started",
+      sessionId,
+      tabId,
+      requestId,
+      subjectKey,
+      block,
+    });
+    if (!started) return;
+    if (retainedDetail) {
+      dispatch({
+        type: "avro/block-detail-loaded",
+        sessionId,
+        tabId,
+        requestId,
+        subjectKey,
+        block,
+        detail: retainedDetail,
+      });
+      return;
+    }
+    try {
+      const detail = await inspectorApi.introspectAvroBlock(
+        sessionId,
+        block,
+        fileReference,
+      );
+      dispatch({
+        type: "avro/block-detail-loaded",
+        sessionId,
+        tabId,
+        requestId,
+        subjectKey,
+        block,
+        detail,
+      });
+    } catch (error) {
+      dispatch({
+        type: "avro/block-detail-failed",
+        sessionId,
+        tabId,
+        requestId,
+        subjectKey,
+        block,
+        error: errorMessage(error),
+      });
+    }
+  };
+
   return {
     loadRowGroupPage,
     loadColumnChunkPage,
@@ -908,6 +1647,39 @@ function createInspectionSessionIOCallbacks({
     ensureRouteData,
     loadManifestPage,
     loadManifestEntryPage,
+    loadPaimonCurrentRevisionRoot,
+    loadPaimonAccountPage,
+    findPaimonDataFileIdentityPage,
+    findPaimonDataFileIdentityByFileReference,
+    loadPaimonCurrentRevisionText,
+    loadOrcSchemaPage,
+    loadOrcStripePage,
+    loadAvroSchemaPage,
+    loadAvroBlockPage,
+    loadOrcRoute: ensureRouteData,
     initializeSession,
+    introspectOrcStream,
+    introspectAvroBlock,
   };
+}
+
+function decodeBase64Bytes(value: string): Uint8Array {
+  let binary: string;
+  try {
+    binary = atob(value);
+  } catch {
+    throw new Error("Retained text window returned invalid base64");
+  }
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+function concatenateBytes(chunks: readonly Uint8Array[], total: number): Uint8Array {
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.length;
+  }
+  if (offset !== total) throw new Error("Retained text windows did not cover the full value");
+  return combined;
 }

@@ -1,13 +1,14 @@
 # Connection-based S3-compatible remote reading
 
-- **Status:** Implemented through guarded remote Parquet and remote Paimon
-  append-only/Parquet-backed gates plus pinned Silo; broader provider/adversarial
-  coverage, remaining native checks, distribution signing, and final delivered-
-  artifact acceptance remain open.
-- **Date:** 2026-08-17
+- **Status:** Implemented prototype paths for guarded remote Parquet, ORC,
+  Avro, CSV, and Paimon; the latest real-Silo rerun stopped at bounded public
+  attestation timeouts before container creation. Broader provider/adversarial,
+  real-Silo, native, signing, and final delivered-artifact acceptance remain
+  open.
+- **Date:** 2026-08-24
 - **Scope:** named Connections, application-wide Mounted Root Specifications,
   zero-or-one local or remote path per native Window, direct native read-only
-  S3 access, parity with the currently implemented Parquet/Paimon Session
+  S3 access, parity with the currently implemented file/Paimon Session
   behavior, deterministic and Silo integration gates, and final-package
   exclusion.
 - **Non-claim:** the implementation is not a release-supported remote
@@ -49,14 +50,15 @@ wording with the source Session's same still-live Connection Revision.
 
 The accepted first-slice design covers AWS Regional endpoints and explicit
 custom S3-compatible endpoints. The current implementation supports direct
-read-only Workspace discovery, standalone Parquet, Preview, Page Introspect,
-Stored payload, Open Latest Revision, and the fixed read-only DataFusion table
-`data`. Remote Paimon table inspection, retained Manifest evidence, nested
-Parquet Preview/Page Detail, guarded Query, and Open Latest now use the same
-Session seam. The current accepted automated remote-Paimon evidence covers the
-checked-in append-only Parquet-backed table. The injected-Operator matrix also
-covers PK merge, deletion vectors, schema evolution, ORC Query, and separate
-Parquet Targets; broader provider/native behavior remains a cutover gate.
+read-only Workspace discovery and standalone Parquet, ORC, Avro OCF, and
+`csv-standard-v1` Targets with format-native retained structure, bounded
+Preview/Introspect where applicable, Open Latest Revision, and the fixed
+read-only DataFusion table `data`. Remote Paimon table inspection retains the
+validated object closure plus Parquet/ORC/Avro child arenas and uses the same
+Session seam for nested Preview, Query, and independent-target Open. The
+deterministic injected-Operator matrix covers append-only, PK merge, deletion
+vectors, schema evolution, and format children; broader provider/native and
+fresh real-Silo behavior remain cutover gates.
 
 It adds no write, catalog, generic cloud SDK, arbitrary object URL, full-object
 staging fallback, persistent data cache, saved Session, cross-device settings
@@ -82,7 +84,7 @@ prisena-core
        WindowDirectory -------- WindowWorkbench / Session composition
                                       |              |
                                       v              v
-                             prisena-parquet     prisena-paimon
+                       prisena-parquet/orc/avro/csv     prisena-paimon
                                       \              /
                                        v            v
                                        prisena-query

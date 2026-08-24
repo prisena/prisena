@@ -3,6 +3,9 @@ members = [
     "crates/prisena-capture",
     "crates/prisena-core",
     "crates/prisena-model",
+    "crates/prisena-orc",
+    "crates/prisena-avro",
+    "crates/prisena-csv",
     "crates/prisena-paimon",
     "crates/prisena-parquet",
     "crates/prisena-query",
@@ -19,6 +22,10 @@ exclude = ["spikes"]
 datafusion = "54.1.0"
 object_store = { version = "=0.13.2", default-features = false, features = ["aws"] }
 opendal = { package = "opendal-core", version = "=0.58.1" }
+orc-rust = { git = "https://github.com/hhhizzz/orc-rust.git", rev = "78b735f292490e999164deda48afdcdeb129a92c" }
+arrow-avro = { git = "https://github.com/hhhizzz/arrow-rs.git", rev = "279ffecee" }
+arrow-array = "58.4.0"
+arrow-schema = "58.4.0"
 # Remote Paimon needs the caller-owned Operator and catalog-free table hooks
 # already merged on the community main line after 0.3. Keep both crates on one
 # immutable community revision until those hooks ship in a published release.

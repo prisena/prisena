@@ -45,7 +45,7 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 use std::ops::Range;
@@ -58,27 +58,32 @@ use tokio::time::{Instant as TokioInstant, sleep, timeout};
 use url::Url;
 
 use prisena_capture::{CaptureFailure, CaptureReservation, CaptureRuntime, ResourceDelta};
-use prisena_model::{ParquetOpenBudget, make_scoped_id};
+pub use prisena_model::RemoteReadBudgetPolicy;
+use prisena_model::{
+    PaimonRemoteClosureBudget, ParquetOpenBudget, RemoteOperationBudget, RemoteTransportBudget,
+    make_scoped_id,
+};
 use prisena_parquet::{
     ParquetOverview, ParquetRandomAccess, ParquetRangeFuture, ParquetSubject,
     RemoteParquetOverviewProvenance, inspect_parquet_file_from_random_access,
     inspect_parquet_overview_from_random_access,
 };
 
-const POLICY_VERSION: u32 = 1;
 const MAX_RANGE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_PAIMON_INPUT_READ_BYTES: u64 = 64 * 1024 * 1024;
-const MAX_UNIQUE_OPEN_OBJECTS: u64 = 2_048;
+#[cfg(test)]
 const CLIENT_ACTIVE_ATTEMPTS: usize = 8;
-const CLIENT_PENDING_ATTEMPTS: usize = 16;
-const PROCESS_ACTIVE_ATTEMPTS: usize = 32;
-const PROCESS_PENDING_ATTEMPTS: usize = 64;
+#[cfg(test)]
 const CLIENT_BUFFER_BYTES: usize = 64 * 1024 * 1024;
-const PROCESS_BUFFER_BYTES: usize = 128 * 1024 * 1024;
+#[cfg(test)]
 const CACHE_BLOCK_BYTES: u64 = 1024 * 1024;
+#[cfg(test)]
 const PROCESS_CACHE_BYTES: u64 = 128 * 1024 * 1024;
+#[cfg(test)]
 const PROCESS_CACHE_ENTRIES: usize = 4_096;
+#[cfg(test)]
 const REVISION_CACHE_BYTES: u64 = 32 * 1024 * 1024;
+#[cfg(test)]
 const REVISION_CACHE_ENTRIES: usize = 1_024;
 const MAX_BUCKET_DISCOVERY_BODY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_BUCKET_DISCOVERY_PAGE_WIRE_BYTES: u64 = 24 * 1024 * 1024;
@@ -124,6 +129,8 @@ static CACHE_REVISION_LIFETIME_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 static CONNECTION_ADMISSIONS: OnceLock<Mutex<HashMap<String, Weak<ConnectionAdmission>>>> =
     OnceLock::new();
 static PROCESS_LEGACY_SNAPSHOT_POOL: OnceLock<Arc<LegacySnapshotPool>> = OnceLock::new();
+static PROCESS_FINAL_FREEZE_RESERVATIONS: AtomicU64 = AtomicU64::new(0);
+static PROCESS_TRANSPORT_POLICY: OnceLock<RemoteTransportBudget> = OnceLock::new();
 
 type RemoteSleepFuture = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
 
@@ -182,115 +189,99 @@ fn system_remote_runtime() -> Arc<dyn RemoteExecutionRuntime> {
     Arc::new(SystemRemoteExecutionRuntime::new())
 }
 
-/// The immutable network limits frozen for one remote operation.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RemoteReadBudgetPolicy {
-    version: u32,
-    connect_timeout: Duration,
-    control_attempt_timeout: Duration,
-    range_attempt_timeout: Duration,
-    retry_window: Duration,
-    attempts_per_request: u8,
-    max_range_bytes: u64,
-    operation_limits: OperationLimitSet,
-}
-
-impl Default for RemoteReadBudgetPolicy {
-    fn default() -> Self {
-        Self {
-            version: POLICY_VERSION,
-            connect_timeout: Duration::from_secs(5),
-            control_attempt_timeout: Duration::from_secs(15),
-            range_attempt_timeout: Duration::from_secs(30),
-            retry_window: Duration::from_secs(15),
-            attempts_per_request: 3,
-            max_range_bytes: MAX_RANGE_BYTES,
-            operation_limits: OperationLimitSet::default(),
-        }
+fn policy_is_valid(policy: &RemoteReadBudgetPolicy) -> bool {
+    if policy.validate().is_err() || u8::try_from(policy.attempts_per_request).is_err() {
+        return false;
     }
-}
-
-impl RemoteReadBudgetPolicy {
-    pub fn version(&self) -> u32 {
-        self.version
+    let defaults = RemoteReadBudgetPolicy::default();
+    if policy == &defaults {
+        return true;
     }
-
-    fn is_valid(&self) -> bool {
-        let is_default = self.version == POLICY_VERSION
-            && self.connect_timeout == Duration::from_secs(5)
-            && self.control_attempt_timeout == Duration::from_secs(15)
-            && self.range_attempt_timeout == Duration::from_secs(30)
-            && self.retry_window == Duration::from_secs(15)
-            && self.attempts_per_request == 3
-            && self.max_range_bytes == MAX_RANGE_BYTES
-            && self.operation_limits == OperationLimitSet::default();
-        if is_default {
+    #[cfg(test)]
+    {
+        let mut control_override = defaults.clone();
+        control_override.control_attempt_timeout_millis = policy.control_attempt_timeout_millis;
+        control_override.retry_window_millis = policy.retry_window_millis;
+        control_override.attempts_per_request = policy.attempts_per_request;
+        if policy == &control_override
+            && policy.attempts_per_request == 1
+            && policy.control_attempt_timeout_millis <= 15_000
+            && policy.control_attempt_timeout_millis > 0
+            && policy.retry_window_millis == policy.control_attempt_timeout_millis
+        {
             return true;
         }
-        #[cfg(test)]
+
+        let mut range_override = defaults.clone();
+        range_override.range_attempt_timeout_millis = policy.range_attempt_timeout_millis;
+        range_override.retry_window_millis = policy.retry_window_millis;
+        range_override.attempts_per_request = policy.attempts_per_request;
+        if policy == &range_override
+            && policy.attempts_per_request == 1
+            && policy.range_attempt_timeout_millis <= 30_000
+            && policy.range_attempt_timeout_millis > 0
+            && policy.retry_window_millis == policy.range_attempt_timeout_millis
         {
-            let control_timeout_override = self.version == POLICY_VERSION
-                && self.connect_timeout == Duration::from_secs(5)
-                && !self.control_attempt_timeout.is_zero()
-                && self.control_attempt_timeout <= Duration::from_secs(15)
-                && self.range_attempt_timeout == Duration::from_secs(30)
-                && self.retry_window == self.control_attempt_timeout
-                && self.attempts_per_request == 1
-                && self.max_range_bytes == MAX_RANGE_BYTES
-                && self.operation_limits == OperationLimitSet::default();
-            let range_timeout_override = self.version == POLICY_VERSION
-                && self.connect_timeout == Duration::from_secs(5)
-                && self.control_attempt_timeout == Duration::from_secs(15)
-                && !self.range_attempt_timeout.is_zero()
-                && self.range_attempt_timeout <= Duration::from_secs(30)
-                && self.retry_window == self.range_attempt_timeout
-                && self.attempts_per_request == 1
-                && self.max_range_bytes == MAX_RANGE_BYTES
-                && self.operation_limits == OperationLimitSet::default();
-            let query_limit_override = self.version == POLICY_VERSION
-                && self.connect_timeout == Duration::from_secs(5)
-                && self.control_attempt_timeout == Duration::from_secs(15)
-                && self.range_attempt_timeout == Duration::from_secs(30)
-                && self.retry_window == Duration::from_secs(15)
-                && self.attempts_per_request == 3
-                && self.max_range_bytes == MAX_RANGE_BYTES
-                && self.operation_limits.has_valid_query_test_override();
-            control_timeout_override || range_timeout_override || query_limit_override
+            return true;
         }
-        #[cfg(not(test))]
-        false
-    }
 
-    #[cfg(test)]
-    fn for_control_attempt_timeout_test(timeout: Duration) -> Self {
-        Self {
-            control_attempt_timeout: timeout,
-            retry_window: timeout,
-            attempts_per_request: 1,
-            ..Self::default()
-        }
+        let mut query_override = defaults.clone();
+        query_override.operations.query = policy.operations.query.clone();
+        query_override.sanitized_error_body_bytes = policy.sanitized_error_body_bytes;
+        policy == &query_override
+            && operation_limits(policy, RemoteReadPurpose::Query).is_positive_and_no_larger_than(
+                operation_limits(&defaults, RemoteReadPurpose::Query),
+            )
     }
+    #[cfg(not(test))]
+    false
+}
 
-    #[cfg(test)]
-    fn for_range_attempt_timeout_test(timeout: Duration) -> Self {
-        Self {
-            range_attempt_timeout: timeout,
-            retry_window: timeout,
-            attempts_per_request: 1,
-            ..Self::default()
-        }
-    }
+fn policy_duration(millis: u64) -> Duration {
+    Duration::from_millis(millis)
+}
 
-    #[cfg(test)]
-    fn for_query_limits_test(query: OperationLimits) -> Self {
-        Self {
-            operation_limits: OperationLimitSet {
-                query,
-                ..OperationLimitSet::default()
-            },
-            ..Self::default()
-        }
-    }
+fn policy_attempts_per_request(policy: &RemoteReadBudgetPolicy) -> u8 {
+    u8::try_from(policy.attempts_per_request)
+        .expect("validated Remote Read attempts per request fit u8")
+}
+
+#[cfg(test)]
+fn policy_for_control_attempt_timeout_test(timeout: Duration) -> RemoteReadBudgetPolicy {
+    let mut policy = RemoteReadBudgetPolicy::default();
+    let millis = u64::try_from(timeout.as_millis()).expect("test timeout fits u64");
+    policy.control_attempt_timeout_millis = millis;
+    policy.retry_window_millis = millis;
+    policy.attempts_per_request = 1;
+    policy
+}
+
+#[cfg(test)]
+fn policy_for_range_attempt_timeout_test(timeout: Duration) -> RemoteReadBudgetPolicy {
+    let mut policy = RemoteReadBudgetPolicy::default();
+    let millis = u64::try_from(timeout.as_millis()).expect("test timeout fits u64");
+    policy.range_attempt_timeout_millis = millis;
+    policy.retry_window_millis = millis;
+    policy.attempts_per_request = 1;
+    policy
+}
+
+#[cfg(test)]
+fn policy_for_query_limits_test(query: OperationLimits) -> RemoteReadBudgetPolicy {
+    let mut policy = RemoteReadBudgetPolicy::default();
+    policy.operations.query = RemoteOperationBudget {
+        deadline_millis: u64::try_from(query.duration.as_millis())
+            .expect("test query deadline fits u64"),
+        logical_requests: query.logical_requests,
+        http_attempts: query.attempts,
+        source_bytes: query.source_bytes.min(query.wire_bytes),
+        wire_body_bytes: query.wire_bytes,
+        unique_objects: query.unique_objects,
+        list_pages: query.list_pages,
+        list_items: query.list_items,
+    };
+    policy.sanitized_error_body_bytes = policy.sanitized_error_body_bytes.min(query.wire_bytes);
+    policy
 }
 
 /// Selects the aggregate budget for a logically independent operation.
@@ -298,6 +289,7 @@ impl RemoteReadBudgetPolicy {
 #[serde(rename_all = "camelCase")]
 pub enum RemoteReadPurpose {
     ParquetOpen,
+    FileOpen,
     PaimonOpen,
     LiveRead,
     Query,
@@ -307,6 +299,7 @@ pub enum RemoteReadPurpose {
 #[serde(rename_all = "camelCase")]
 pub enum RemoteReadSummaryOperation {
     ParquetOpen,
+    FileOpen,
     PaimonOpen,
     LiveRead,
     Query,
@@ -319,6 +312,7 @@ impl From<RemoteReadPurpose> for RemoteReadSummaryOperation {
     fn from(purpose: RemoteReadPurpose) -> Self {
         match purpose {
             RemoteReadPurpose::ParquetOpen => Self::ParquetOpen,
+            RemoteReadPurpose::FileOpen => Self::FileOpen,
             RemoteReadPurpose::PaimonOpen => Self::PaimonOpen,
             RemoteReadPurpose::LiveRead => Self::LiveRead,
             RemoteReadPurpose::Query => Self::Query,
@@ -360,6 +354,7 @@ pub enum RemoteAccessErrorCode {
     SourceByteLimit,
     WireByteLimit,
     UniqueObjectLimit,
+    RetainedClosureLimit,
     ConcurrencyLimit,
     Canceled,
     CredentialExpired,
@@ -866,6 +861,14 @@ pub struct RemoteReadOperation {
     /// cancellation; only the internal physical fetch temporarily disables
     /// the leader's caller-local signal.
     honor_caller_cancellation: bool,
+    admission_class: RemoteReadAdmissionClass,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RemoteReadAdmissionClass {
+    Ordinary,
+    Optional,
+    RequiredFreeze,
 }
 
 /// An opaque object identity qualified once and guarded on every later read.
@@ -910,12 +913,23 @@ pub(crate) struct PaimonTableCapture {
     operation: RemoteReadOperation,
 }
 
+/// One transactional optional expansion of the Open-time object closure. It
+/// shares the parent operation ledger, so discarded requests remain charged;
+/// dropping the stage removes only observations introduced by that stage.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) struct PaimonOptionalClosureStage {
+    capture: PaimonTableCapture,
+    stage_id: u64,
+    resolved: bool,
+}
+
 /// The exact object revisions admitted by one successful remote Paimon Open.
 /// Unknown paths fail closed after `freeze`; later operations may only choose a
 /// fresh purpose budget over these already-bound objects.
 #[derive(Clone)]
 pub(crate) struct PaimonTableClosure {
     objects: Arc<PaimonTableObjectSet>,
+    optional_discarded: Option<RemoteAccessErrorCode>,
 }
 
 struct PaimonTableObjectSet {
@@ -923,12 +937,19 @@ struct PaimonTableObjectSet {
     table_prefix: String,
     source_name: String,
     source_path: String,
+    closure_budget: PaimonRemoteClosureBudget,
+    final_validation_reserve: Duration,
     state: Mutex<PaimonTableObjectState>,
+    #[cfg_attr(not(test), allow(dead_code))]
+    next_optional_stage: AtomicU64,
+    optional_stages: Mutex<BTreeMap<u64, PaimonOptionalStageState>>,
+    optional_committed_paths: Mutex<BTreeSet<String>>,
+    optional_stage_changed: Notify,
 }
 
 enum PaimonTableObjectState {
     Capturing(BTreeMap<String, PaimonCapturedObject>),
-    Frozen(Arc<BTreeMap<String, PaimonCapturedObject>>),
+    Frozen(Arc<PaimonFrozenClosure>),
 }
 
 #[derive(Clone)]
@@ -937,9 +958,51 @@ enum PaimonCapturedObject {
     Missing,
 }
 
+/// Exact, secret-free retained-resource vector for one frozen Paimon object
+/// closure. Positive and negative observations are deliberately separate: an
+/// absence is revision evidence and consumes retained representation even
+/// though it can never become a readable object handle.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct PaimonClosureRetainedAudit {
+    pub(crate) positive_object_revisions: u64,
+    pub(crate) negative_absence_observations: u64,
+    pub(crate) members: u64,
+    pub(crate) retained_bytes: u64,
+}
+
+/// The immutable lookup representation installed at freeze. Capture may use a
+/// mutable map, but a published closure owns one sorted boxed record slice so
+/// its fixed records and owned payloads can be remeasured without estimating
+/// allocator-specific tree nodes.
+struct PaimonFrozenClosure {
+    records: Box<[PaimonFrozenClosureRecord]>,
+    audit: PaimonClosureRetainedAudit,
+}
+
+struct PaimonFrozenClosureRecord {
+    relative_path: Box<str>,
+    observation: PaimonCapturedObject,
+}
+
+struct PaimonOptionalStageState {
+    paths: BTreeSet<String>,
+    in_flight: u64,
+    accepting: bool,
+    rollback_pending: bool,
+}
+
+struct PaimonOptionalReadGuard {
+    objects: Arc<PaimonTableObjectSet>,
+    stage_id: u64,
+}
+
 #[derive(Clone)]
 enum PaimonOpendalMode {
-    Capture(PaimonTableCapture),
+    Capture {
+        capture: PaimonTableCapture,
+        operation: RemoteReadOperation,
+        optional_stage: Option<u64>,
+    },
     Frozen {
         closure: PaimonTableClosure,
         operation: RemoteReadOperation,
@@ -971,6 +1034,183 @@ impl fmt::Debug for PaimonOpendalService {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("PaimonOpendalService([read-only])")
     }
+}
+
+impl PaimonFrozenClosure {
+    fn from_captured(
+        captured: BTreeMap<String, PaimonCapturedObject>,
+        owner: &PaimonTableObjectSet,
+        budget: &PaimonRemoteClosureBudget,
+    ) -> Result<Self, RemoteAccessError> {
+        let mut records = Vec::with_capacity(captured.len());
+        for (relative_path, observation) in captured {
+            records.push(PaimonFrozenClosureRecord {
+                relative_path: relative_path.into_boxed_str(),
+                observation,
+            });
+        }
+        let records = records.into_boxed_slice();
+        let audit = Self::measure_records(owner, &records)?;
+        validate_closure_audit(audit, budget)?;
+        Ok(Self { records, audit })
+    }
+
+    fn remeasure(
+        &self,
+        owner: &PaimonTableObjectSet,
+    ) -> Result<PaimonClosureRetainedAudit, RemoteAccessError> {
+        Self::measure_records(owner, &self.records)
+    }
+
+    fn measure_records(
+        owner: &PaimonTableObjectSet,
+        records: &[PaimonFrozenClosureRecord],
+    ) -> Result<PaimonClosureRetainedAudit, RemoteAccessError> {
+        Self::measure_observations(
+            owner,
+            records.len(),
+            records
+                .iter()
+                .map(|record| (record.relative_path.as_ref(), &record.observation)),
+        )
+    }
+
+    fn measure_captured(
+        owner: &PaimonTableObjectSet,
+        captured: &BTreeMap<String, PaimonCapturedObject>,
+    ) -> Result<PaimonClosureRetainedAudit, RemoteAccessError> {
+        Self::measure_observations(
+            owner,
+            captured.len(),
+            captured
+                .iter()
+                .map(|(relative_path, observation)| (relative_path.as_str(), observation)),
+        )
+    }
+
+    fn measure_observations<'a>(
+        owner: &PaimonTableObjectSet,
+        member_count: usize,
+        observations: impl Iterator<Item = (&'a str, &'a PaimonCapturedObject)>,
+    ) -> Result<PaimonClosureRetainedAudit, RemoteAccessError> {
+        let mut retained_bytes = u64::try_from(
+            std::mem::size_of::<Self>()
+                .checked_add(std::mem::size_of::<PaimonTableClosure>())
+                .and_then(|value| value.checked_add(std::mem::size_of::<PaimonTableObjectSet>()))
+                .and_then(|value| {
+                    value.checked_add(
+                        std::mem::size_of::<PaimonFrozenClosureRecord>()
+                            .checked_mul(member_count)?,
+                    )
+                })
+                .ok_or_else(|| {
+                    RemoteAccessError::new(RemoteAccessErrorCode::RetainedClosureLimit)
+                })?,
+        )
+        .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::RetainedClosureLimit))?;
+        retained_bytes = checked_closure_bytes(retained_bytes, owner.table_prefix.capacity())?;
+        retained_bytes = checked_closure_bytes(retained_bytes, owner.source_name.capacity())?;
+        retained_bytes = checked_closure_bytes(retained_bytes, owner.source_path.capacity())?;
+        retained_bytes = retained_bytes
+            .checked_add(owner.scope.lease.retained_binding_bytes())
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::RetainedClosureLimit))?;
+
+        let mut positive_object_revisions = 0_u64;
+        let mut negative_absence_observations = 0_u64;
+        for (relative_path, observation) in observations {
+            retained_bytes = checked_closure_bytes(retained_bytes, relative_path.len())?;
+            match observation {
+                PaimonCapturedObject::Present(object) => {
+                    positive_object_revisions =
+                        positive_object_revisions.checked_add(1).ok_or_else(|| {
+                            RemoteAccessError::new(RemoteAccessErrorCode::RetainedClosureLimit)
+                        })?;
+                    retained_bytes = checked_closure_bytes(
+                        retained_bytes,
+                        object_retained_payload_bytes(object)?,
+                    )?;
+                }
+                PaimonCapturedObject::Missing => {
+                    negative_absence_observations = negative_absence_observations
+                        .checked_add(1)
+                        .ok_or_else(|| {
+                            RemoteAccessError::new(RemoteAccessErrorCode::RetainedClosureLimit)
+                        })?;
+                }
+            }
+        }
+        let members = positive_object_revisions
+            .checked_add(negative_absence_observations)
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::RetainedClosureLimit))?;
+        Ok(PaimonClosureRetainedAudit {
+            positive_object_revisions,
+            negative_absence_observations,
+            members,
+            retained_bytes,
+        })
+    }
+
+    fn get(&self, relative_path: &str) -> Option<&PaimonCapturedObject> {
+        self.records
+            .binary_search_by(|record| record.relative_path.as_ref().cmp(relative_path))
+            .ok()
+            .map(|index| &self.records[index].observation)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (&str, &PaimonCapturedObject)> {
+        self.records
+            .iter()
+            .map(|record| (record.relative_path.as_ref(), &record.observation))
+    }
+
+    fn values(&self) -> impl Iterator<Item = &PaimonCapturedObject> {
+        self.records.iter().map(|record| &record.observation)
+    }
+
+    fn len(&self) -> usize {
+        self.records.len()
+    }
+}
+
+fn validate_closure_audit(
+    audit: PaimonClosureRetainedAudit,
+    budget: &PaimonRemoteClosureBudget,
+) -> Result<(), RemoteAccessError> {
+    if audit.positive_object_revisions > budget.positive_object_revisions
+        || audit.negative_absence_observations > budget.negative_observations
+        || audit.members > budget.closure_members
+        || audit.retained_bytes > budget.retained_bytes
+    {
+        Err(RemoteAccessError::new(
+            RemoteAccessErrorCode::RetainedClosureLimit,
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn checked_closure_bytes(current: u64, added: usize) -> Result<u64, RemoteAccessError> {
+    current
+        .checked_add(
+            u64::try_from(added)
+                .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::RetainedClosureLimit))?,
+        )
+        .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::RetainedClosureLimit))
+}
+
+fn object_retained_payload_bytes(object: &BoundS3Object) -> Result<usize, RemoteAccessError> {
+    let mut bytes = object.path.as_ref().len();
+    let revision_bytes = match &object.revision {
+        ObjectRevision::VersionQualified { version, etag, .. } => {
+            version.capacity().checked_add(etag.capacity())
+        }
+        ObjectRevision::EtagConditioned { etag, .. } => Some(etag.capacity()),
+    }
+    .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::RetainedClosureLimit))?;
+    bytes = bytes
+        .checked_add(revision_bytes)
+        .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::RetainedClosureLimit))?;
+    Ok(bytes)
 }
 
 impl PaimonTableObjectSet {
@@ -1013,10 +1253,26 @@ impl PaimonTableObjectSet {
         }
     }
 
+    fn promote_required_observation(&self, relative_path: &str) -> Result<(), RemoteAccessError> {
+        let mut stages = self
+            .optional_stages
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+        for stage in stages.values_mut() {
+            stage.paths.remove(relative_path);
+        }
+        self.optional_committed_paths
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?
+            .remove(relative_path);
+        Ok(())
+    }
+
     fn retain_observation(
         &self,
         relative_path: &str,
         observed: PaimonCapturedObject,
+        optional_stage: Option<u64>,
     ) -> Result<PaimonCapturedObject, RemoteAccessError> {
         let mut state = self
             .state
@@ -1028,9 +1284,33 @@ impl PaimonTableObjectSet {
                     if !paimon_captured_object_matches(existing, &observed) {
                         return Err(RemoteAccessError::new(RemoteAccessErrorCode::ObjectChanged));
                     }
+                    if optional_stage.is_none() {
+                        let mut stages = self
+                            .optional_stages
+                            .lock()
+                            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+                        for stage in stages.values_mut() {
+                            stage.paths.remove(relative_path);
+                        }
+                        self.optional_committed_paths
+                            .lock()
+                            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?
+                            .remove(relative_path);
+                    }
                     return Ok(existing.clone());
                 }
                 objects.insert(relative_path.to_owned(), observed.clone());
+                if let Some(stage_id) = optional_stage {
+                    self.optional_stages
+                        .lock()
+                        .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?
+                        .get_mut(&stage_id)
+                        .ok_or_else(|| {
+                            RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy)
+                        })?
+                        .paths
+                        .insert(relative_path.to_owned());
+                }
                 Ok(observed)
             }
             PaimonTableObjectState::Frozen(objects) => objects
@@ -1039,6 +1319,131 @@ impl PaimonTableObjectSet {
                 .cloned()
                 .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidObjectKey)),
         }
+    }
+
+    fn begin_optional_read(
+        self: &Arc<Self>,
+        stage_id: u64,
+    ) -> Result<PaimonOptionalReadGuard, RemoteAccessError> {
+        let mut stages = self
+            .optional_stages
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+        let stage = stages
+            .get_mut(&stage_id)
+            .filter(|stage| stage.accepting)
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy))?;
+        stage.in_flight = stage
+            .in_flight
+            .checked_add(1)
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::ConcurrencyLimit))?;
+        Ok(PaimonOptionalReadGuard {
+            objects: Arc::clone(self),
+            stage_id,
+        })
+    }
+
+    fn request_optional_rollback(&self, stage_id: u64) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        let Ok(mut stages) = self.optional_stages.lock() else {
+            return;
+        };
+        let Some(stage) = stages.get_mut(&stage_id) else {
+            return;
+        };
+        stage.accepting = false;
+        stage.rollback_pending = true;
+        if stage.in_flight != 0 {
+            return;
+        }
+        let staged_paths = stages
+            .remove(&stage_id)
+            .expect("the rollback stage remains registered")
+            .paths;
+        if let PaimonTableObjectState::Capturing(objects) = &mut *state {
+            for relative_path in staged_paths {
+                objects.remove(&relative_path);
+            }
+        }
+        drop(stages);
+        drop(state);
+        self.optional_stage_changed.notify_waiters();
+    }
+
+    fn finish_optional_read(&self, stage_id: u64) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        let Ok(mut stages) = self.optional_stages.lock() else {
+            return;
+        };
+        let Some(stage) = stages.get_mut(&stage_id) else {
+            return;
+        };
+        stage.in_flight = stage.in_flight.saturating_sub(1);
+        if stage.in_flight == 0 && stage.rollback_pending {
+            let staged_paths = stages
+                .remove(&stage_id)
+                .expect("the drained rollback stage remains registered")
+                .paths;
+            if let PaimonTableObjectState::Capturing(objects) = &mut *state {
+                for relative_path in staged_paths {
+                    objects.remove(&relative_path);
+                }
+            }
+        }
+        drop(stages);
+        drop(state);
+        self.optional_stage_changed.notify_waiters();
+    }
+
+    fn validate_capturing_closure(&self) -> Result<PaimonClosureRetainedAudit, RemoteAccessError> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+        let PaimonTableObjectState::Capturing(objects) = &*state else {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::RevisionGuardUnavailable,
+            ));
+        };
+        let audit = PaimonFrozenClosure::measure_captured(self, objects)?;
+        validate_closure_audit(audit, &self.closure_budget)?;
+        Ok(audit)
+    }
+
+    fn required_member_count(&self) -> Result<u64, RemoteAccessError> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+        let PaimonTableObjectState::Capturing(objects) = &*state else {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::RevisionGuardUnavailable,
+            ));
+        };
+        let stages = self
+            .optional_stages
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+        let committed = self
+            .optional_committed_paths
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+        let optional = stages
+            .values()
+            .flat_map(|stage| stage.paths.iter())
+            .chain(committed.iter())
+            .collect::<BTreeSet<_>>();
+        u64::try_from(
+            objects
+                .keys()
+                .filter(|path| !optional.contains(path))
+                .count(),
+        )
+        .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::RetainedClosureLimit))
     }
 
     fn frozen_object(&self, relative_path: &str) -> Result<BoundS3Object, RemoteAccessError> {
@@ -1063,9 +1468,7 @@ impl PaimonTableObjectSet {
         }
     }
 
-    fn frozen_objects(
-        &self,
-    ) -> Result<Arc<BTreeMap<String, PaimonCapturedObject>>, RemoteAccessError> {
+    fn frozen_objects(&self) -> Result<Arc<PaimonFrozenClosure>, RemoteAccessError> {
         let state = self
             .state
             .lock()
@@ -1076,6 +1479,12 @@ impl PaimonTableObjectSet {
                 RemoteAccessErrorCode::RevisionGuardUnavailable,
             )),
         }
+    }
+}
+
+impl Drop for PaimonOptionalReadGuard {
+    fn drop(&mut self) {
+        self.objects.finish_optional_read(self.stage_id);
     }
 }
 
@@ -1094,7 +1503,106 @@ fn paimon_captured_object_matches(
 
 impl PaimonTableCapture {
     pub(crate) fn operator(&self) -> OpendalOperator {
-        paimon_operator(PaimonOpendalMode::Capture(self.clone()))
+        paimon_operator(PaimonOpendalMode::Capture {
+            capture: self.clone(),
+            operation: self.operation.clone(),
+            optional_stage: None,
+        })
+    }
+
+    /// Resolves one manifest-selected physical data file through the same
+    /// Paimon Open ledger and captures its exact object revision into the
+    /// required closure. The caller receives no bucket, endpoint, credential,
+    /// or arbitrary-key capability.
+    pub(crate) async fn external_format_source(
+        &self,
+        relative_path: &str,
+    ) -> Result<(BoundS3Object, RemoteReadOperation, String), RemoteAccessError> {
+        let object = self
+            .resolve_object(&self.operation, relative_path, None)
+            .await?;
+        let mount_relative_key = if self.objects.table_prefix.is_empty() {
+            relative_path.to_owned()
+        } else {
+            format!(
+                "{}/{}",
+                self.objects.table_prefix.trim_end_matches('/'),
+                relative_path
+            )
+        };
+        Ok((object, self.operation.clone(), mount_relative_key))
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn begin_optional_closure_stage(
+        &self,
+    ) -> Result<PaimonOptionalClosureStage, RemoteAccessError> {
+        self.ensure_final_freeze_reservation()?;
+        let mut stages = self
+            .objects
+            .optional_stages
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+        if !stages.is_empty() {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::ConcurrencyLimit,
+            ));
+        }
+        let stage_id = self
+            .objects
+            .next_optional_stage
+            .fetch_add(1, Ordering::Relaxed)
+            .checked_add(1)
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::ProtocolViolation))?;
+        stages.insert(
+            stage_id,
+            PaimonOptionalStageState {
+                paths: BTreeSet::new(),
+                in_flight: 0,
+                accepting: true,
+                rollback_pending: false,
+            },
+        );
+        Ok(PaimonOptionalClosureStage {
+            capture: self.clone(),
+            stage_id,
+            resolved: false,
+        })
+    }
+
+    fn ensure_final_freeze_reservation(&self) -> Result<(), RemoteAccessError> {
+        let members = self.objects.required_member_count()?;
+        let logical_requests = members;
+        let http_attempts = members
+            .checked_mul(self.objects.scope.policy.attempts_per_request)
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::AttemptLimit))?;
+        let wire_body_bytes = http_attempts
+            .checked_mul(self.objects.scope.policy.sanitized_error_body_bytes)
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::WireByteLimit))?;
+        let budget = &self.operation.budget;
+        self.operation
+            .reserve_final_freeze(FinalFreezeLedgerReservation {
+                logical_requests,
+                attempts: http_attempts,
+                wire_bytes: wire_body_bytes,
+            })?;
+        let open_runtime = budget
+            .open_capture_runtime
+            .as_ref()
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy))?;
+        let progress = open_runtime.progress();
+        let remaining_millis = open_runtime
+            .limits()
+            .deadline_millis
+            .saturating_sub(progress.elapsed_millis);
+        if remaining_millis
+            <= u64::try_from(self.objects.final_validation_reserve.as_millis()).unwrap_or(u64::MAX)
+        {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::OperationExpired,
+            ));
+        }
+        Ok(())
     }
 
     pub(crate) fn progress_handle(&self) -> RemoteReadProgressHandle {
@@ -1123,9 +1631,14 @@ impl PaimonTableCapture {
 
     async fn resolve_object(
         &self,
+        operation: &RemoteReadOperation,
         relative_path: &str,
+        optional_stage: Option<u64>,
     ) -> Result<BoundS3Object, RemoteAccessError> {
         if let Some(object) = self.objects.captured(relative_path)? {
+            if optional_stage.is_none() {
+                self.objects.promote_required_observation(relative_path)?;
+            }
             return match object {
                 PaimonCapturedObject::Present(object) => Ok(object),
                 PaimonCapturedObject::Missing => Err(RemoteAccessError::new(
@@ -1134,30 +1647,44 @@ impl PaimonTableCapture {
             };
         }
         let key = self.objects.object_key(relative_path)?;
-        match self.operation.observe_inner(&key).await {
-            Ok(observed) => match self
-                .objects
-                .retain_observation(relative_path, PaimonCapturedObject::Present(observed))?
-            {
+        match operation.observe_inner(&key).await {
+            Ok(observed) => match self.objects.retain_observation(
+                relative_path,
+                PaimonCapturedObject::Present(observed),
+                optional_stage,
+            )? {
                 PaimonCapturedObject::Present(object) => Ok(object),
                 PaimonCapturedObject::Missing => {
                     Err(RemoteAccessError::new(RemoteAccessErrorCode::ObjectChanged))
                 }
             },
             Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {
-                self.objects
-                    .retain_observation(relative_path, PaimonCapturedObject::Missing)?;
+                self.objects.retain_observation(
+                    relative_path,
+                    PaimonCapturedObject::Missing,
+                    optional_stage,
+                )?;
                 Err(error)
             }
             Err(error) => {
-                self.operation.budget.record_error(error.code());
+                operation.budget.record_error(error.code());
                 Err(error)
             }
         }
     }
 
     pub(crate) async fn freeze(self) -> Result<PaimonTableClosure, RemoteAccessError> {
-        let captured = {
+        if !self
+            .objects
+            .optional_stages
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?
+            .is_empty()
+        {
+            return Err(RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy));
+        }
+        self.ensure_final_freeze_reservation()?;
+        let mut captured = {
             let state = self
                 .objects
                 .state
@@ -1179,14 +1706,96 @@ impl PaimonTableCapture {
                 }
             }
         };
-        for (relative_path, object) in &captured {
+        let optional_committed = self
+            .objects
+            .optional_committed_paths
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?
+            .clone();
+        // A committed optional section is part of the same frozen closure. It
+        // consumes only the unreserved optional ledger allowance, but it must
+        // still be revalidated at the final freeze boundary before required
+        // validation consumes its protected reserve.
+        let optional_operation = self
+            .operation
+            .with_admission_class(RemoteReadAdmissionClass::Optional);
+        let mut optional_discarded = None;
+        for relative_path in &optional_committed {
+            let object = captured
+                .get(relative_path)
+                .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::ObjectChanged))?;
             match object {
                 PaimonCapturedObject::Present(object) => {
-                    self.operation.validate_current_revision(object).await?;
+                    if let Err(error) = optional_operation.validate_current_revision(object).await {
+                        if matches!(
+                            error.code(),
+                            RemoteAccessErrorCode::Canceled
+                                | RemoteAccessErrorCode::OperationExpired
+                        ) {
+                            return Err(error);
+                        }
+                        optional_discarded = Some(error.code());
+                        break;
+                    }
                 }
                 PaimonCapturedObject::Missing => {
                     let key = self.objects.object_key(relative_path)?;
-                    match self.operation.observe_inner(&key).await {
+                    match optional_operation.observe_inner(&key).await {
+                        Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {}
+                        Ok(_) => {
+                            optional_discarded = Some(RemoteAccessErrorCode::ObjectChanged);
+                            break;
+                        }
+                        Err(error)
+                            if matches!(
+                                error.code(),
+                                RemoteAccessErrorCode::Canceled
+                                    | RemoteAccessErrorCode::OperationExpired
+                            ) =>
+                        {
+                            return Err(error);
+                        }
+                        Err(error) => {
+                            optional_discarded = Some(error.code());
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if optional_discarded.is_some() {
+            for path in &optional_committed {
+                captured.remove(path);
+            }
+            let mut state = self
+                .objects
+                .state
+                .lock()
+                .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+            let PaimonTableObjectState::Capturing(objects) = &mut *state else {
+                return Err(RemoteAccessError::new(
+                    RemoteAccessErrorCode::ProtocolViolation,
+                ));
+            };
+            for path in &optional_committed {
+                objects.remove(path);
+            }
+        }
+        let _required_freeze = self.operation.budget.begin_required_freeze()?;
+        let required_operation = self
+            .operation
+            .with_admission_class(RemoteReadAdmissionClass::RequiredFreeze);
+        for (relative_path, object) in &captured {
+            if optional_committed.contains(relative_path) {
+                continue;
+            }
+            match object {
+                PaimonCapturedObject::Present(object) => {
+                    required_operation.validate_current_revision(object).await?;
+                }
+                PaimonCapturedObject::Missing => {
+                    let key = self.objects.object_key(relative_path)?;
+                    match required_operation.observe_inner(&key).await {
                         Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {}
                         Ok(_) => {
                             return Err(RemoteAccessError::new(
@@ -1198,7 +1807,16 @@ impl PaimonTableCapture {
                 }
             }
         }
-        let frozen = Arc::new(captured);
+        self.objects
+            .optional_committed_paths
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?
+            .clear();
+        let frozen = Arc::new(PaimonFrozenClosure::from_captured(
+            captured,
+            &self.objects,
+            &self.objects.closure_budget,
+        )?);
         {
             let mut state = self
                 .objects
@@ -1223,11 +1841,107 @@ impl PaimonTableCapture {
         }
         Ok(PaimonTableClosure {
             objects: self.objects,
+            optional_discarded,
         })
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
+impl PaimonOptionalClosureStage {
+    pub(crate) fn operator(&self) -> OpendalOperator {
+        paimon_operator(PaimonOpendalMode::Capture {
+            capture: self.capture.clone(),
+            operation: self
+                .capture
+                .operation
+                .with_admission_class(RemoteReadAdmissionClass::Optional),
+            optional_stage: Some(self.stage_id),
+        })
+    }
+
+    pub(crate) async fn commit(mut self) -> Result<(), RemoteAccessError> {
+        {
+            let mut stages = self
+                .capture
+                .objects
+                .optional_stages
+                .lock()
+                .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+            let stage = stages
+                .get_mut(&self.stage_id)
+                .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy))?;
+            stage.accepting = false;
+        }
+        loop {
+            let changed = self.capture.objects.optional_stage_changed.notified();
+            let drained = self
+                .capture
+                .objects
+                .optional_stages
+                .lock()
+                .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?
+                .get(&self.stage_id)
+                .is_some_and(|stage| stage.in_flight == 0);
+            if drained {
+                break;
+            }
+            changed.await;
+        }
+        if let Err(error) = self.capture.objects.validate_capturing_closure() {
+            self.capture
+                .objects
+                .request_optional_rollback(self.stage_id);
+            self.resolved = true;
+            return Err(error);
+        }
+        if let Err(error) = self.capture.ensure_final_freeze_reservation() {
+            self.capture
+                .objects
+                .request_optional_rollback(self.stage_id);
+            self.resolved = true;
+            return Err(error);
+        }
+        {
+            let mut stages = self
+                .capture
+                .objects
+                .optional_stages
+                .lock()
+                .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+            let mut committed = self
+                .capture
+                .objects
+                .optional_committed_paths
+                .lock()
+                .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+            let staged_paths = stages
+                .remove(&self.stage_id)
+                .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy))?
+                .paths;
+            committed.extend(staged_paths);
+        }
+        self.resolved = true;
+        Ok(())
+    }
+}
+
+impl Drop for PaimonOptionalClosureStage {
+    fn drop(&mut self) {
+        if self.resolved {
+            return;
+        }
+        self.capture
+            .objects
+            .request_optional_rollback(self.stage_id);
+    }
+}
+
 impl PaimonTableClosure {
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn optional_discarded(&self) -> Option<RemoteAccessErrorCode> {
+        self.optional_discarded
+    }
+
     #[cfg(test)]
     pub(crate) fn operator(
         &self,
@@ -1298,15 +2012,16 @@ impl PaimonTableClosure {
         Ok(())
     }
 
-    pub(crate) fn object_count(&self) -> Result<u64, RemoteAccessError> {
-        u64::try_from(
-            self.objects
-                .frozen_objects()?
-                .values()
-                .filter(|object| matches!(object, PaimonCapturedObject::Present(_)))
-                .count(),
-        )
-        .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::UniqueObjectLimit))
+    pub(crate) fn retained_audit(&self) -> Result<PaimonClosureRetainedAudit, RemoteAccessError> {
+        let frozen = self.objects.frozen_objects()?;
+        let measured = frozen.remeasure(&self.objects)?;
+        if measured != frozen.audit {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::ProtocolViolation,
+            ));
+        }
+        validate_closure_audit(measured, &self.objects.closure_budget)?;
+        Ok(measured)
     }
 
     pub(crate) fn scope(&self) -> S3ObjectScope {
@@ -1380,14 +2095,25 @@ impl PaimonOpendalMode {
         relative_path: &str,
     ) -> Result<BoundS3Object, RemoteAccessError> {
         match self {
-            Self::Capture(capture) => capture.resolve_object(relative_path).await,
+            Self::Capture {
+                capture,
+                operation,
+                optional_stage,
+            } => {
+                let _guard = optional_stage
+                    .map(|stage_id| capture.objects.begin_optional_read(stage_id))
+                    .transpose()?;
+                capture
+                    .resolve_object(operation, relative_path, *optional_stage)
+                    .await
+            }
             Self::Frozen { closure, .. } => closure.objects.frozen_object(relative_path),
         }
     }
 
     fn operation(&self) -> &RemoteReadOperation {
         match self {
-            Self::Capture(capture) => &capture.operation,
+            Self::Capture { operation, .. } => operation,
             Self::Frozen { operation, .. } => operation,
         }
     }
@@ -1439,6 +2165,7 @@ fn paimon_opendal_error(error: RemoteAccessError) -> OpendalError {
         | RemoteAccessErrorCode::SourceByteLimit
         | RemoteAccessErrorCode::WireByteLimit
         | RemoteAccessErrorCode::UniqueObjectLimit
+        | RemoteAccessErrorCode::RetainedClosureLimit
         | RemoteAccessErrorCode::ConcurrencyLimit => OpendalErrorKind::RateLimited,
         _ => OpendalErrorKind::Unexpected,
     };
@@ -1636,8 +2363,9 @@ impl oio::Read for PaimonOpendalReader {
         })?;
         let mut assembled = BytesMut::with_capacity(capacity);
         let mut cursor = start;
+        let maximum_range_bytes = self.mode.operation().scope.policy.maximum_range_bytes;
         while cursor < end {
-            let chunk_end = cursor.saturating_add(MAX_RANGE_BYTES).min(end);
+            let chunk_end = cursor.saturating_add(maximum_range_bytes).min(end);
             let bytes = self
                 .mode
                 .operation()
@@ -1692,15 +2420,35 @@ struct ConnectionAdmission {
     active_attempts: Arc<Semaphore>,
     pending_attempts: Arc<Semaphore>,
     buffer_bytes: Arc<Semaphore>,
+    final_freeze_reservations: AtomicU64,
+    active_attempt_limit: usize,
+    pending_attempt_limit: usize,
+    buffer_byte_limit: usize,
 }
 
 impl ConnectionAdmission {
-    fn new() -> Self {
+    fn new(policy: &RemoteTransportBudget) -> Self {
+        let active_attempt_limit = usize::try_from(policy.client_active_attempts)
+            .expect("validated client active-attempt limit fits usize");
+        let pending_attempt_limit = usize::try_from(policy.client_pending_attempts)
+            .expect("validated client pending-attempt limit fits usize");
+        let buffer_byte_limit = usize::try_from(policy.client_buffer_bytes)
+            .expect("validated client buffer-byte limit fits usize");
         Self {
-            active_attempts: Arc::new(Semaphore::new(CLIENT_ACTIVE_ATTEMPTS)),
-            pending_attempts: Arc::new(Semaphore::new(CLIENT_PENDING_ATTEMPTS)),
-            buffer_bytes: Arc::new(Semaphore::new(CLIENT_BUFFER_BYTES)),
+            active_attempts: Arc::new(Semaphore::new(active_attempt_limit)),
+            pending_attempts: Arc::new(Semaphore::new(pending_attempt_limit)),
+            buffer_bytes: Arc::new(Semaphore::new(buffer_byte_limit)),
+            final_freeze_reservations: AtomicU64::new(0),
+            active_attempt_limit,
+            pending_attempt_limit,
+            buffer_byte_limit,
         }
+    }
+
+    fn matches(&self, policy: &RemoteTransportBudget) -> bool {
+        self.active_attempt_limit == policy.client_active_attempts as usize
+            && self.pending_attempt_limit == policy.client_pending_attempts as usize
+            && self.buffer_byte_limit == policy.client_buffer_bytes as usize
     }
 }
 
@@ -1969,6 +2717,55 @@ struct OperationBudget {
     last_error: Mutex<Option<RemoteAccessErrorCode>>,
     cancellation: Option<RemoteReadCancellation>,
     open_capture_runtime: Option<CaptureRuntime>,
+    final_freeze_reservation: Mutex<Option<FinalFreezeLedgerReservation>>,
+    required_freeze_active: AtomicBool,
+    final_freeze_admission: Mutex<Option<Arc<ConnectionAdmission>>>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct FinalFreezeLedgerReservation {
+    logical_requests: u64,
+    attempts: u64,
+    wire_bytes: u64,
+}
+
+struct RequiredFreezeGuard {
+    budget: Arc<OperationBudget>,
+}
+
+impl Drop for RequiredFreezeGuard {
+    fn drop(&mut self) {
+        self.budget
+            .required_freeze_active
+            .store(false, Ordering::Release);
+        release_final_freeze_admission(&self.budget);
+    }
+}
+
+impl Drop for OperationBudget {
+    fn drop(&mut self) {
+        if let Ok(admission) = self.final_freeze_admission.get_mut()
+            && let Some(admission) = admission.take()
+        {
+            admission
+                .final_freeze_reservations
+                .fetch_sub(1, Ordering::AcqRel);
+            PROCESS_FINAL_FREEZE_RESERVATIONS.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+}
+
+fn release_final_freeze_admission(budget: &OperationBudget) {
+    let Ok(mut retained) = budget.final_freeze_admission.lock() else {
+        return;
+    };
+    let Some(admission) = retained.take() else {
+        return;
+    };
+    admission
+        .final_freeze_reservations
+        .fetch_sub(1, Ordering::AcqRel);
+    PROCESS_FINAL_FREEZE_RESERVATIONS.fetch_sub(1, Ordering::AcqRel);
 }
 
 #[derive(Clone, Eq, Hash, PartialEq)]
@@ -2065,23 +2862,46 @@ struct OperationLimits {
     list_items: Option<u64>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct OperationLimitSet {
-    parquet_open: OperationLimits,
-    paimon_open: OperationLimits,
-    live_read: OperationLimits,
-    query: OperationLimits,
-}
-
 struct AttemptPermits {
     _client: OwnedSemaphorePermit,
     _process: OwnedSemaphorePermit,
+}
+
+fn one_attempt_permit(
+    mut permits: OwnedSemaphorePermit,
+    preserved_one: bool,
+) -> OwnedSemaphorePermit {
+    if preserved_one {
+        let admitted = permits
+            .split(1)
+            .expect("a preserved final-freeze lane acquired two permits");
+        drop(permits);
+        admitted
+    } else {
+        permits
+    }
 }
 
 struct BufferPermits {
     _client: OwnedSemaphorePermit,
     _process: OwnedSemaphorePermit,
     _open_capture: Option<CaptureReservation>,
+}
+
+fn actual_buffer_permit(
+    mut permits: OwnedSemaphorePermit,
+    actual: u32,
+    preserved_lane: bool,
+) -> OwnedSemaphorePermit {
+    if preserved_lane {
+        let admitted = permits
+            .split(actual as usize)
+            .expect("a preserved response lane acquired actual plus reserve bytes");
+        drop(permits);
+        admitted
+    } else {
+        permits
+    }
 }
 
 struct GuardedParquetReader<'a> {
@@ -2129,9 +2949,10 @@ impl S3ConnectionClient {
         runtime: Arc<dyn RemoteExecutionRuntime>,
         http: Option<HttpClient>,
     ) -> Result<Self, RemoteAccessError> {
-        if !policy.is_valid() {
+        if !policy_is_valid(&policy) {
             return Err(RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy));
         }
+        install_process_transport_policy(&policy.transport);
         lease.authorize_request().map_err(map_lease_error)?;
         let material = lease.remote_material();
         let cache_namespace = cache_namespace(&material)?;
@@ -2144,7 +2965,7 @@ impl S3ConnectionClient {
             }
             None => build_store(&material, &policy)?,
         };
-        let admission = connection_admission(&material.connection_id);
+        let admission = connection_admission(&material.connection_id, &policy.transport);
         Ok(Self {
             inner: Arc::new(LeaseBoundS3 {
                 lease,
@@ -2234,14 +3055,31 @@ impl S3ObjectScope {
             budget: Arc::new(OperationBudget::new_with_cancellation(
                 RemoteReadPurpose::ParquetOpen,
                 Arc::clone(&self.inner.runtime),
-                self.inner
-                    .policy
-                    .operation_limits
-                    .for_purpose(RemoteReadPurpose::ParquetOpen),
+                operation_limits(&self.inner.policy, RemoteReadPurpose::ParquetOpen),
                 Some(cancellation),
                 Some(capture_runtime),
             )),
             honor_caller_cancellation: true,
+            admission_class: RemoteReadAdmissionClass::Ordinary,
+        }
+    }
+
+    pub(crate) fn begin_format_open_read(
+        &self,
+        cancellation: RemoteReadCancellation,
+        capture_runtime: CaptureRuntime,
+    ) -> RemoteReadOperation {
+        RemoteReadOperation {
+            scope: Arc::clone(&self.inner),
+            budget: Arc::new(OperationBudget::new_with_cancellation(
+                RemoteReadPurpose::FileOpen,
+                Arc::clone(&self.inner.runtime),
+                operation_limits(&self.inner.policy, RemoteReadPurpose::FileOpen),
+                Some(cancellation),
+                Some(capture_runtime),
+            )),
+            honor_caller_cancellation: true,
+            admission_class: RemoteReadAdmissionClass::Ordinary,
         }
     }
 
@@ -2250,6 +3088,8 @@ impl S3ObjectScope {
         table_relative_prefix: &str,
         cancellation: RemoteReadCancellation,
         capture_runtime: CaptureRuntime,
+        closure_budget: PaimonRemoteClosureBudget,
+        final_validation_reserve_millis: u64,
     ) -> Result<PaimonTableCapture, RemoteAccessError> {
         let absolute_prefix =
             contained_directory_prefix(&self.inner.prefix, table_relative_prefix)?;
@@ -2277,14 +3117,12 @@ impl S3ObjectScope {
             budget: Arc::new(OperationBudget::new_with_cancellation(
                 RemoteReadPurpose::PaimonOpen,
                 Arc::clone(&self.inner.runtime),
-                self.inner
-                    .policy
-                    .operation_limits
-                    .for_purpose(RemoteReadPurpose::PaimonOpen),
+                operation_limits(&self.inner.policy, RemoteReadPurpose::PaimonOpen),
                 Some(cancellation),
                 Some(capture_runtime),
             )),
             honor_caller_cancellation: true,
+            admission_class: RemoteReadAdmissionClass::Ordinary,
         };
         Ok(PaimonTableCapture {
             objects: Arc::new(PaimonTableObjectSet {
@@ -2292,7 +3130,13 @@ impl S3ObjectScope {
                 table_prefix: table_relative_prefix.to_owned(),
                 source_name,
                 source_path,
+                closure_budget,
+                final_validation_reserve: Duration::from_millis(final_validation_reserve_millis),
                 state: Mutex::new(PaimonTableObjectState::Capturing(BTreeMap::new())),
+                next_optional_stage: AtomicU64::new(0),
+                optional_stages: Mutex::new(BTreeMap::new()),
+                optional_committed_paths: Mutex::new(BTreeSet::new()),
+                optional_stage_changed: Notify::new(),
             }),
             operation,
         })
@@ -2308,11 +3152,12 @@ impl S3ObjectScope {
             budget: Arc::new(OperationBudget::new_with_cancellation(
                 purpose,
                 Arc::clone(&self.inner.runtime),
-                self.inner.policy.operation_limits.for_purpose(purpose),
+                operation_limits(&self.inner.policy, purpose),
                 cancellation,
                 None,
             )),
             honor_caller_cancellation: true,
+            admission_class: RemoteReadAdmissionClass::Ordinary,
         }
     }
 
@@ -2413,6 +3258,73 @@ impl S3ObjectScope {
             .await?;
         operation.validate_current_revision(&object).await?;
         Ok(head.as_ref() == b"PAR1" && tail.as_ref() == b"PAR1")
+    }
+
+    pub(crate) async fn is_orc_file(&self, relative_key: &str) -> Result<bool, RemoteAccessError> {
+        if !relative_key
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("orc"))
+        {
+            return Ok(false);
+        }
+        let operation = self.begin_read(RemoteReadPurpose::LiveRead);
+        let object = match operation.observe(relative_key).await {
+            Ok(object) => object,
+            Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        };
+        if object.len() < 4 {
+            return Ok(false);
+        }
+        let head = operation.read_range(&object, 0..3).await?;
+        let postscript_length = operation
+            .read_range(&object, object.len() - 1..object.len())
+            .await?[0];
+        operation.validate_current_revision(&object).await?;
+        Ok(head.as_ref() == b"ORC" && postscript_length != 0)
+    }
+
+    pub(crate) async fn is_avro_file(&self, relative_key: &str) -> Result<bool, RemoteAccessError> {
+        if !relative_key
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("avro"))
+        {
+            return Ok(false);
+        }
+        let operation = self.begin_read(RemoteReadPurpose::LiveRead);
+        let object = match operation.observe(relative_key).await {
+            Ok(object) => object,
+            Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        };
+        if object.len() < 21 {
+            return Ok(false);
+        }
+        let head = operation.read_range(&object, 0..4).await?;
+        operation.validate_current_revision(&object).await?;
+        Ok(head.as_ref() == b"Obj\x01")
+    }
+
+    pub(crate) async fn is_csv_file(&self, relative_key: &str) -> Result<bool, RemoteAccessError> {
+        if !relative_key
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("csv"))
+        {
+            return Ok(false);
+        }
+        let operation = self.begin_read(RemoteReadPurpose::LiveRead);
+        match operation.observe(relative_key).await {
+            Ok(object) => {
+                operation.validate_current_revision(&object).await?;
+                Ok(true)
+            }
+            Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     /// Checks only the mounted bucket through one bounded HeadBucket logical
@@ -2592,7 +3504,7 @@ impl RemoteDirectoryTask {
                     return Err(RemoteAccessError::new(RemoteAccessErrorCode::Revoked));
                 }
                 result = timeout(
-                    self.owner.policy.control_attempt_timeout,
+                    policy_duration(self.owner.policy.control_attempt_timeout_millis),
                     self.owner.http.execute(request),
                 ) => result,
             };
@@ -2763,10 +3675,7 @@ impl RemoteDirectoryTask {
             .checked_sub(self.owner.runtime.elapsed_since(self.started))
             .filter(|remaining| !remaining.is_zero())
             .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::OperationExpired))?;
-        let attempt_remaining = self
-            .owner
-            .policy
-            .control_attempt_timeout
+        let attempt_remaining = policy_duration(self.owner.policy.control_attempt_timeout_millis)
             .checked_sub(attempt_started.elapsed())
             .filter(|remaining| !remaining.is_zero())
             .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::OperationExpired))?;
@@ -2816,7 +3725,7 @@ impl RemoteDirectoryTask {
         let Some(retry_kind) = retry_kind else {
             return Ok(false);
         };
-        if request_attempt >= self.owner.policy.attempts_per_request {
+        if request_attempt >= policy_attempts_per_request(&self.owner.policy) {
             return Ok(false);
         }
         self.owner
@@ -2834,7 +3743,7 @@ impl RemoteDirectoryTask {
             .runtime
             .elapsed_since(retry_started)
             .saturating_add(delay)
-            > self.owner.policy.retry_window
+            > policy_duration(self.owner.policy.retry_window_millis)
             || self
                 .owner
                 .runtime
@@ -2926,7 +3835,7 @@ impl MountedRootCheckTask {
                     return Err(RemoteAccessError::new(RemoteAccessErrorCode::Revoked));
                 }
                 result = timeout(
-                    self.owner.policy.control_attempt_timeout,
+                    policy_duration(self.owner.policy.control_attempt_timeout_millis),
                     self.owner.http.execute(request),
                 ) => result,
             };
@@ -3103,10 +4012,7 @@ impl MountedRootCheckTask {
     }
 
     fn response_wait(&self, attempt_started: TokioInstant) -> Result<Duration, RemoteAccessError> {
-        let attempt_remaining = self
-            .owner
-            .policy
-            .control_attempt_timeout
+        let attempt_remaining = policy_duration(self.owner.policy.control_attempt_timeout_millis)
             .checked_sub(attempt_started.elapsed())
             .filter(|remaining| !remaining.is_zero())
             .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::OperationExpired))?;
@@ -3123,7 +4029,7 @@ impl MountedRootCheckTask {
         let Some(retry_kind) = retry_kind else {
             return Ok(false);
         };
-        if request_attempt >= self.owner.policy.attempts_per_request {
+        if request_attempt >= policy_attempts_per_request(&self.owner.policy) {
             return Ok(false);
         }
         self.owner
@@ -3141,7 +4047,7 @@ impl MountedRootCheckTask {
             .runtime
             .elapsed_since(retry_started)
             .saturating_add(delay)
-            >= self.owner.policy.retry_window
+            >= policy_duration(self.owner.policy.retry_window_millis)
             || self
                 .owner
                 .runtime
@@ -3221,7 +4127,7 @@ impl MountedRootCheckTask {
                 Some(RemoteAccessErrorCode::WireByteLimit)
             );
         RemoteReadSummary {
-            policy_version: self.owner.policy.version,
+            policy_version: self.owner.policy.policy_version,
             operation: RemoteReadSummaryOperation::MountedRootCheck,
             outcome,
             logical_requests: self.logical_requests.load(Ordering::Acquire),
@@ -3272,11 +4178,12 @@ impl S3BucketDiscoveryClient {
         runtime: Arc<dyn RemoteExecutionRuntime>,
         http: Option<HttpClient>,
     ) -> Result<Self, BucketDiscoveryError> {
-        if !policy.is_valid() {
+        if !policy_is_valid(&policy) {
             return Err(BucketDiscoveryError::new(
                 BucketDiscoveryErrorCode::InvalidRequest,
             ));
         }
+        install_process_transport_policy(&policy.transport);
         lease
             .authorize_request()
             .map_err(map_discovery_lease_error)?;
@@ -3288,7 +4195,7 @@ impl S3BucketDiscoveryClient {
         let addressing = material.addressing;
         let aws_region_resolution_allowed =
             matches!(&material.endpoint, ConnectionEndpoint::AwsRegional { .. });
-        let admission = connection_admission(&material.connection_id);
+        let admission = connection_admission(&material.connection_id, &policy.transport);
         let snapshot_revision = ConnectionRevisionKey {
             connection_id: material.connection_id.clone(),
             connection_revision: material.connection_revision.clone(),
@@ -3441,7 +4348,7 @@ impl BucketRegionResolutionTask {
                     return Err(BucketDiscoveryError::new(BucketDiscoveryErrorCode::Revoked));
                 }
                 result = timeout(
-                    self.owner.policy.control_attempt_timeout,
+                    policy_duration(self.owner.policy.control_attempt_timeout_millis),
                     self.owner.http.execute(request),
                 ) => result,
             };
@@ -3645,10 +4552,7 @@ impl BucketRegionResolutionTask {
         &self,
         attempt_started: TokioInstant,
     ) -> Result<Duration, BucketDiscoveryError> {
-        let attempt_remaining = self
-            .owner
-            .policy
-            .control_attempt_timeout
+        let attempt_remaining = policy_duration(self.owner.policy.control_attempt_timeout_millis)
             .checked_sub(attempt_started.elapsed())
             .filter(|remaining| !remaining.is_zero())
             .ok_or_else(|| BucketDiscoveryError::new(BucketDiscoveryErrorCode::Timeout))?;
@@ -3665,7 +4569,7 @@ impl BucketRegionResolutionTask {
         let Some(retry_kind) = retry_kind else {
             return Ok(false);
         };
-        if request_attempt >= self.owner.policy.attempts_per_request {
+        if request_attempt >= policy_attempts_per_request(&self.owner.policy) {
             return Ok(false);
         }
         self.owner
@@ -3683,7 +4587,7 @@ impl BucketRegionResolutionTask {
             .runtime
             .elapsed_since(retry_started)
             .saturating_add(delay)
-            >= self.owner.policy.retry_window
+            >= policy_duration(self.owner.policy.retry_window_millis)
             || self
                 .owner
                 .runtime
@@ -3769,7 +4673,7 @@ impl BucketRegionResolutionTask {
                 Some(BucketDiscoveryErrorCode::ResponseTooLarge)
             );
         RemoteReadSummary {
-            policy_version: self.owner.policy.version,
+            policy_version: self.owner.policy.policy_version,
             operation: RemoteReadSummaryOperation::BucketRegionResolution,
             outcome,
             logical_requests: self.logical_requests.load(Ordering::Acquire),
@@ -4112,7 +5016,7 @@ impl BucketDiscoveryTask {
             .load(Ordering::Acquire)
             .saturating_sub(accounting.attempts_before);
         RemoteReadSummary {
-            policy_version: self.owner.policy.version(),
+            policy_version: self.owner.policy.policy_version,
             operation: RemoteReadSummaryOperation::BucketDiscovery,
             outcome,
             logical_requests: u64::from(accounting.logical_request_admitted),
@@ -4182,7 +5086,7 @@ impl BucketDiscoveryTask {
                     return Err(BucketDiscoveryError::new(BucketDiscoveryErrorCode::Revoked));
                 }
                 result = timeout(
-                    self.owner.policy.control_attempt_timeout,
+                    policy_duration(self.owner.policy.control_attempt_timeout_millis),
                     self.owner.http.execute(request),
                 ) => result,
             };
@@ -4403,7 +5307,7 @@ impl BucketDiscoveryTask {
         let Some(retry_kind) = retry_kind else {
             return Ok(false);
         };
-        if request_attempt >= self.owner.policy.attempts_per_request {
+        if request_attempt >= policy_attempts_per_request(&self.owner.policy) {
             return Ok(false);
         }
         self.owner
@@ -4421,7 +5325,7 @@ impl BucketDiscoveryTask {
             .runtime
             .elapsed_since(retry_started)
             .saturating_add(delay)
-            > self.owner.policy.retry_window
+            > policy_duration(self.owner.policy.retry_window_millis)
             || self
                 .owner
                 .runtime
@@ -4543,10 +5447,7 @@ impl BucketDiscoveryTask {
             .checked_sub(self.owner.runtime.elapsed_since(page_started))
             .filter(|remaining| !remaining.is_zero())
             .ok_or_else(|| BucketDiscoveryError::new(BucketDiscoveryErrorCode::OperationExpired))?;
-        let attempt_remaining = self
-            .owner
-            .policy
-            .control_attempt_timeout
+        let attempt_remaining = policy_duration(self.owner.policy.control_attempt_timeout_millis)
             .checked_sub(attempt_started.elapsed())
             .filter(|remaining| !remaining.is_zero())
             .ok_or_else(|| BucketDiscoveryError::new(BucketDiscoveryErrorCode::Timeout))?;
@@ -4559,6 +5460,43 @@ impl BucketDiscoveryTask {
 }
 
 impl RemoteReadOperation {
+    fn with_admission_class(&self, admission_class: RemoteReadAdmissionClass) -> Self {
+        let mut operation = self.clone();
+        operation.admission_class = admission_class;
+        operation
+    }
+
+    fn reserve_final_freeze(
+        &self,
+        requested: FinalFreezeLedgerReservation,
+    ) -> Result<(), RemoteAccessError> {
+        let installed = {
+            let mut admission = self
+                .budget
+                .final_freeze_admission
+                .lock()
+                .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+            if admission.is_none() {
+                self.scope
+                    .admission
+                    .final_freeze_reservations
+                    .fetch_add(1, Ordering::AcqRel);
+                PROCESS_FINAL_FREEZE_RESERVATIONS.fetch_add(1, Ordering::AcqRel);
+                *admission = Some(Arc::clone(&self.scope.admission));
+                true
+            } else {
+                false
+            }
+        };
+        if let Err(error) = self.budget.reserve_final_freeze(requested) {
+            if installed {
+                release_final_freeze_admission(&self.budget);
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub async fn observe(&self, relative_key: &str) -> Result<BoundS3Object, RemoteAccessError> {
         let outcome = self.observe_inner(relative_key).await;
         if let Err(error) = &outcome {
@@ -4569,7 +5507,7 @@ impl RemoteReadOperation {
 
     async fn observe_inner(&self, relative_key: &str) -> Result<BoundS3Object, RemoteAccessError> {
         let path = contained_path(&self.scope.prefix, relative_key)?;
-        self.budget.charge_logical_request()?;
+        self.budget.charge_logical_request(self.admission_class)?;
         self.budget.admit_object(&path)?;
         let meta = self.execute_object_head(&path, None).await?;
         let revision = ObjectRevision::from_observation(meta)?;
@@ -4766,7 +5704,8 @@ impl RemoteReadOperation {
                 break;
             }
             let observed = chunk.len().min(remaining);
-            self.budget.charge_wire_bytes(chunk.len() as u64)?;
+            self.budget
+                .charge_wire_bytes(chunk.len() as u64, self.admission_class)?;
             body.extend_from_slice(&chunk[..observed]);
             if observed < chunk.len() || body.len() == MAX_SANITIZED_ERROR_BODY_BYTES {
                 break;
@@ -4781,10 +5720,7 @@ impl RemoteReadOperation {
         attempt_started: TokioInstant,
     ) -> Result<(Duration, RemoteAccessErrorCode), RemoteAccessError> {
         let operation_remaining = self.remaining()?;
-        let attempt_remaining = self
-            .scope
-            .policy
-            .control_attempt_timeout
+        let attempt_remaining = policy_duration(self.scope.policy.control_attempt_timeout_millis)
             .checked_sub(attempt_started.elapsed())
             .filter(|remaining| !remaining.is_zero())
             .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::EndpointUnavailable))?;
@@ -4825,7 +5761,7 @@ impl RemoteReadOperation {
             .checked_sub(range.start)
             .filter(|length| *length != 0)
             .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidRange))?;
-        if length > self.scope.policy.max_range_bytes {
+        if length > self.scope.policy.maximum_range_bytes {
             return Err(RemoteAccessError::new(RemoteAccessErrorCode::RangeTooLarge));
         }
         if range.end > object.revision.size() {
@@ -4833,7 +5769,7 @@ impl RemoteReadOperation {
         }
         self.authorize_request()?;
         self.budget.admit_object(&object.path)?;
-        self.budget.charge_logical_request()?;
+        self.budget.charge_logical_request(self.admission_class)?;
 
         let capacity = usize::try_from(length)
             .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::InvalidRange))?;
@@ -5247,7 +6183,7 @@ impl RemoteReadOperation {
             };
             let chunk = chunk.map_err(GuardedRangeAttemptError::Http)?;
             self.budget
-                .charge_wire_bytes(chunk.len() as u64)
+                .charge_wire_bytes(chunk.len() as u64, self.admission_class)
                 .map_err(|error| GuardedRangeAttemptError::Terminal(error.code()))?;
             if body.len().saturating_add(chunk.len()) > expected {
                 return Err(GuardedRangeAttemptError::Terminal(
@@ -5306,7 +6242,7 @@ impl RemoteReadOperation {
             }
             let observed = chunk.len().min(remaining);
             self.budget
-                .charge_wire_bytes(chunk.len() as u64)
+                .charge_wire_bytes(chunk.len() as u64, self.admission_class)
                 .map_err(|error| GuardedRangeAttemptError::Terminal(error.code()))?;
             body.extend_from_slice(&chunk[..observed]);
             if observed < chunk.len() || body.len() == MAX_SANITIZED_ERROR_BODY_BYTES {
@@ -5321,10 +6257,7 @@ impl RemoteReadOperation {
         attempt_started: TokioInstant,
     ) -> Result<(Duration, RemoteAccessErrorCode), RemoteAccessError> {
         let operation_remaining = self.remaining()?;
-        let attempt_remaining = self
-            .scope
-            .policy
-            .range_attempt_timeout
+        let attempt_remaining = policy_duration(self.scope.policy.range_attempt_timeout_millis)
             .checked_sub(attempt_started.elapsed())
             .filter(|remaining| !remaining.is_zero())
             .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::EndpointUnavailable))?;
@@ -5488,7 +6421,7 @@ impl RemoteReadOperation {
             ));
         }
         self.budget.admit_object(&object.path)?;
-        self.budget.charge_logical_request()?;
+        self.budget.charge_logical_request(self.admission_class)?;
         self.execute_object_head(&object.path, Some(&object.revision))
             .await
             .map(|_| ())
@@ -5520,19 +6453,21 @@ impl RemoteReadOperation {
     /// object-store scope.
     pub fn progress_handle(&self) -> RemoteReadProgressHandle {
         RemoteReadProgressHandle {
-            policy_version: self.scope.policy.version(),
+            policy_version: self.scope.policy.policy_version,
             budget: Arc::clone(&self.budget),
         }
     }
 
     pub fn successful_summary(&self) -> RemoteReadSummary {
-        self.budget
-            .summary(self.scope.policy.version(), RemoteReadOutcome::Succeeded)
+        self.budget.summary(
+            self.scope.policy.policy_version,
+            RemoteReadOutcome::Succeeded,
+        )
     }
 
     pub fn failed_summary(&self) -> RemoteReadSummary {
         self.budget
-            .summary(self.scope.policy.version(), RemoteReadOutcome::Failed)
+            .summary(self.scope.policy.policy_version, RemoteReadOutcome::Failed)
     }
 
     pub fn last_error_code(&self) -> Option<RemoteAccessErrorCode> {
@@ -5544,6 +6479,7 @@ impl RemoteReadOperation {
     }
 
     fn check_caller_cancellation(&self) -> Result<(), RemoteAccessError> {
+        self.budget.check_admission_class(self.admission_class)?;
         if self.honor_caller_cancellation {
             self.budget.check_cancellation()
         } else {
@@ -5583,7 +6519,7 @@ impl RemoteReadOperation {
     fn before_attempt(&self) -> Result<(), RemoteAccessError> {
         self.check_time()?;
         self.authorize_request()?;
-        self.budget.charge_attempt()
+        self.budget.charge_attempt(self.admission_class)
     }
 
     async fn should_retry(
@@ -5596,7 +6532,7 @@ impl RemoteReadOperation {
         let Some(retry_kind) = retry_kind else {
             return Ok(false);
         };
-        if request_attempt >= self.scope.policy.attempts_per_request {
+        if request_attempt >= policy_attempts_per_request(&self.scope.policy) {
             return Ok(false);
         }
         self.authorize_request()?;
@@ -5611,7 +6547,7 @@ impl RemoteReadOperation {
             .runtime
             .elapsed_since(retry_started)
             .saturating_add(delay)
-            > self.scope.policy.retry_window
+            > policy_duration(self.scope.policy.retry_window_millis)
         {
             return Ok(false);
         }
@@ -5634,11 +6570,22 @@ impl RemoteReadOperation {
     }
 
     async fn acquire_attempt_permits(&self) -> Result<AttemptPermits, RemoteAccessError> {
+        let preserve_client = self.admission_class != RemoteReadAdmissionClass::RequiredFreeze
+            && self
+                .scope
+                .admission
+                .final_freeze_reservations
+                .load(Ordering::Acquire)
+                > 0;
+        let preserve_process = self.admission_class != RemoteReadAdmissionClass::RequiredFreeze
+            && PROCESS_FINAL_FREEZE_RESERVATIONS.load(Ordering::Acquire) > 0;
+        let client_permits = if preserve_client { 2 } else { 1 };
+        let process_permits = if preserve_process { 2 } else { 1 };
         let client_pending = Arc::clone(&self.scope.admission.pending_attempts)
-            .try_acquire_owned()
+            .try_acquire_many_owned(client_permits)
             .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::ConcurrencyLimit))?;
         let process_pending = Arc::clone(process_pending())
-            .try_acquire_owned()
+            .try_acquire_many_owned(process_permits)
             .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::ConcurrencyLimit))?;
         let remaining = self.remaining()?;
         let client = tokio::select! {
@@ -5651,7 +6598,8 @@ impl RemoteReadOperation {
             }
             result = timeout(
                 remaining,
-                Arc::clone(&self.scope.admission.active_attempts).acquire_owned(),
+                Arc::clone(&self.scope.admission.active_attempts)
+                    .acquire_many_owned(client_permits),
             ) => result,
         }
         .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::OperationExpired))?
@@ -5665,12 +6613,17 @@ impl RemoteReadOperation {
             _ = self.scope.lease.wait_for_revocation() => {
                 return Err(RemoteAccessError::new(RemoteAccessErrorCode::Revoked));
             }
-            result = timeout(remaining, Arc::clone(process_active()).acquire_owned()) => result,
+            result = timeout(
+                remaining,
+                Arc::clone(process_active()).acquire_many_owned(process_permits),
+            ) => result,
         }
         .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::OperationExpired))?
         .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::ConcurrencyLimit))?;
-        drop(client_pending);
-        drop(process_pending);
+        let client = one_attempt_permit(client, preserve_client);
+        let process = one_attempt_permit(process, preserve_process);
+        drop(one_attempt_permit(client_pending, preserve_client));
+        drop(one_attempt_permit(process_pending, preserve_process));
         Ok(AttemptPermits {
             _client: client,
             _process: process,
@@ -5705,6 +6658,23 @@ impl RemoteReadOperation {
     ) -> Result<BufferPermits, RemoteAccessError> {
         let permits = u32::try_from(bytes)
             .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::RangeTooLarge))?;
+        let preserve_client = self.admission_class != RemoteReadAdmissionClass::RequiredFreeze
+            && self
+                .scope
+                .admission
+                .final_freeze_reservations
+                .load(Ordering::Acquire)
+                > 0;
+        let preserve_process = self.admission_class != RemoteReadAdmissionClass::RequiredFreeze
+            && PROCESS_FINAL_FREEZE_RESERVATIONS.load(Ordering::Acquire) > 0;
+        let response_lane = u32::try_from(self.scope.policy.sanitized_error_body_bytes)
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy))?;
+        let client_permits = permits
+            .checked_add(if preserve_client { response_lane } else { 0 })
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::ConcurrencyLimit))?;
+        let process_permits = permits
+            .checked_add(if preserve_process { response_lane } else { 0 })
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::ConcurrencyLimit))?;
         let remaining = self.remaining()?;
         let client = tokio::select! {
             biased;
@@ -5716,7 +6686,8 @@ impl RemoteReadOperation {
             }
             result = timeout(
                 remaining,
-                Arc::clone(&self.scope.admission.buffer_bytes).acquire_many_owned(permits),
+                Arc::clone(&self.scope.admission.buffer_bytes)
+                    .acquire_many_owned(client_permits),
             ) => result,
         }
         .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::OperationExpired))?
@@ -5732,20 +6703,29 @@ impl RemoteReadOperation {
             }
             result = timeout(
                 remaining,
-                Arc::clone(process_buffer()).acquire_many_owned(permits),
+                Arc::clone(process_buffer()).acquire_many_owned(process_permits),
             ) => result,
         }
         .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::OperationExpired))?
         .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::ConcurrencyLimit))?;
         Ok(BufferPermits {
-            _client: client,
-            _process: process,
+            _client: actual_buffer_permit(client, permits, preserve_client),
+            _process: actual_buffer_permit(process, permits, preserve_process),
             _open_capture: open_capture,
         })
     }
 }
 
 impl BoundS3Object {
+    pub(crate) fn source_name(&self, fallback: &str) -> String {
+        self.path.filename().unwrap_or(fallback).to_owned()
+    }
+
+    pub(crate) fn modified_at(&self) -> String {
+        self.revision
+            .last_modified()
+            .to_rfc3339_opts(SecondsFormat::Millis, true)
+    }
     pub(crate) fn same_revision_as(&self, other: &Self) -> bool {
         self.path == other.path
             && self.revision == other.revision
@@ -5776,11 +6756,12 @@ impl BoundS3Object {
             budget: Arc::new(OperationBudget::new_with_cancellation(
                 purpose,
                 Arc::clone(&self.owner.runtime),
-                self.owner.policy.operation_limits.for_purpose(purpose),
+                operation_limits(&self.owner.policy, purpose),
                 cancellation,
                 None,
             )),
             honor_caller_cancellation: true,
+            admission_class: RemoteReadAdmissionClass::Ordinary,
         }
     }
 
@@ -6103,10 +7084,11 @@ impl RangeCache {
 
     fn insert(&mut self, key: RangeCacheKey, bytes: Bytes) -> CacheAdmission {
         let block_bytes = bytes.len() as u64;
+        let policy = process_transport_policy();
         if block_bytes == 0
-            || block_bytes > CACHE_BLOCK_BYTES
-            || block_bytes > PROCESS_CACHE_BYTES
-            || block_bytes > REVISION_CACHE_BYTES
+            || block_bytes > policy.cache_block_bytes
+            || block_bytes > policy.process_cache_bytes
+            || block_bytes > policy.revision_cache_bytes
         {
             return CacheAdmission {
                 inserted: false,
@@ -6130,10 +7112,10 @@ impl RangeCache {
                 .get(&revision)
                 .copied()
                 .unwrap_or_default();
-            let revision_over = revision_usage.entries >= REVISION_CACHE_ENTRIES
-                || revision_usage.bytes.saturating_add(block_bytes) > REVISION_CACHE_BYTES;
-            let process_over = self.entries.len() >= PROCESS_CACHE_ENTRIES
-                || self.bytes.saturating_add(block_bytes) > PROCESS_CACHE_BYTES;
+            let revision_over = revision_usage.entries >= policy.revision_cache_entries as usize
+                || revision_usage.bytes.saturating_add(block_bytes) > policy.revision_cache_bytes;
+            let process_over = self.entries.len() >= policy.process_cache_entries as usize
+                || self.bytes.saturating_add(block_bytes) > policy.process_cache_bytes;
             if !revision_over && !process_over {
                 break;
             }
@@ -6258,6 +7240,9 @@ impl OperationBudget {
             last_error: Mutex::new(None),
             cancellation,
             open_capture_runtime,
+            final_freeze_reservation: Mutex::new(None),
+            required_freeze_active: AtomicBool::new(false),
+            final_freeze_admission: Mutex::new(None),
         }
     }
 
@@ -6286,6 +7271,123 @@ impl OperationBudget {
         }
     }
 
+    fn check_admission_class(
+        &self,
+        admission_class: RemoteReadAdmissionClass,
+    ) -> Result<(), RemoteAccessError> {
+        let required_active = self.required_freeze_active.load(Ordering::Acquire);
+        if (required_active && admission_class != RemoteReadAdmissionClass::RequiredFreeze)
+            || (!required_active && admission_class == RemoteReadAdmissionClass::RequiredFreeze)
+        {
+            Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::ConcurrencyLimit,
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn reserve_final_freeze(
+        &self,
+        requested: FinalFreezeLedgerReservation,
+    ) -> Result<(), RemoteAccessError> {
+        let mut reservation = self
+            .final_freeze_reservation
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+        let merged = match *reservation {
+            Some(existing) => FinalFreezeLedgerReservation {
+                logical_requests: existing.logical_requests.max(requested.logical_requests),
+                attempts: existing.attempts.max(requested.attempts),
+                wire_bytes: existing.wire_bytes.max(requested.wire_bytes),
+            },
+            None => requested,
+        };
+        for (observed, reserved, limit, code) in [
+            (
+                self.logical_requests.load(Ordering::Acquire),
+                merged.logical_requests,
+                self.limits.logical_requests,
+                RemoteAccessErrorCode::LogicalRequestLimit,
+            ),
+            (
+                self.attempts.load(Ordering::Acquire),
+                merged.attempts,
+                self.limits.attempts,
+                RemoteAccessErrorCode::AttemptLimit,
+            ),
+            (
+                self.wire_bytes.load(Ordering::Acquire),
+                merged.wire_bytes,
+                self.limits.wire_bytes,
+                RemoteAccessErrorCode::WireByteLimit,
+            ),
+        ] {
+            if observed
+                .checked_add(reserved)
+                .is_none_or(|attempted| attempted > limit)
+            {
+                return Err(RemoteAccessError::new(code));
+            }
+        }
+        *reservation = Some(merged);
+        Ok(())
+    }
+
+    fn begin_required_freeze(self: &Arc<Self>) -> Result<RequiredFreezeGuard, RemoteAccessError> {
+        let mut reservation = self
+            .final_freeze_reservation
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+        if reservation.is_none() {
+            return Err(RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy));
+        }
+        if self
+            .required_freeze_active
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::ConcurrencyLimit,
+            ));
+        }
+        // The reservation mutex is the transition lock shared with every
+        // ledger charge. Publish required-active before consuming the reserve,
+        // so an ordinary request can observe neither "no reserve" nor
+        // "required inactive" in the transition.
+        let _reserved = reservation
+            .take()
+            .expect("the reservation was checked while holding its transition lock");
+        Ok(RequiredFreezeGuard {
+            budget: Arc::clone(self),
+        })
+    }
+
+    fn charge_with_final_freeze_reservation(
+        &self,
+        counter: &AtomicU64,
+        amount: u64,
+        axis: fn(FinalFreezeLedgerReservation) -> u64,
+        limit: u64,
+        admission_class: RemoteReadAdmissionClass,
+        code: RemoteAccessErrorCode,
+    ) -> Result<(), RemoteAccessError> {
+        let reservation = self
+            .final_freeze_reservation
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+        self.check_admission_class(admission_class)?;
+        let reserved = if admission_class == RemoteReadAdmissionClass::RequiredFreeze {
+            0
+        } else {
+            reservation.map(axis).unwrap_or(0)
+        };
+        let effective_limit = limit
+            .checked_sub(reserved)
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy))?;
+        charge(counter, amount, effective_limit, code)
+    }
+
     async fn canceled(&self) {
         match &self.cancellation {
             Some(cancellation) => cancellation.canceled().await,
@@ -6293,11 +7395,16 @@ impl OperationBudget {
         }
     }
 
-    fn charge_logical_request(&self) -> Result<(), RemoteAccessError> {
-        charge(
+    fn charge_logical_request(
+        &self,
+        admission_class: RemoteReadAdmissionClass,
+    ) -> Result<(), RemoteAccessError> {
+        self.charge_with_final_freeze_reservation(
             &self.logical_requests,
             1,
+            |reservation| reservation.logical_requests,
             self.limits.logical_requests,
+            admission_class,
             RemoteAccessErrorCode::LogicalRequestLimit,
         )
     }
@@ -6355,20 +7462,31 @@ impl OperationBudget {
             .expect("remote operation error lock poisoned") = Some(code);
     }
 
-    fn charge_attempt(&self) -> Result<(), RemoteAccessError> {
-        charge(
+    fn charge_attempt(
+        &self,
+        admission_class: RemoteReadAdmissionClass,
+    ) -> Result<(), RemoteAccessError> {
+        self.charge_with_final_freeze_reservation(
             &self.attempts,
             1,
+            |reservation| reservation.attempts,
             self.limits.attempts,
+            admission_class,
             RemoteAccessErrorCode::AttemptLimit,
         )
     }
 
-    fn charge_wire_bytes(&self, bytes: u64) -> Result<(), RemoteAccessError> {
-        charge(
+    fn charge_wire_bytes(
+        &self,
+        bytes: u64,
+        admission_class: RemoteReadAdmissionClass,
+    ) -> Result<(), RemoteAccessError> {
+        self.charge_with_final_freeze_reservation(
             &self.wire_bytes,
             bytes,
+            |reservation| reservation.wire_bytes,
             self.limits.wire_bytes,
+            admission_class,
             RemoteAccessErrorCode::WireByteLimit,
         )
     }
@@ -6504,49 +7622,9 @@ fn remote_limiting_axis(error: Option<RemoteAccessErrorCode>) -> Option<RemoteRe
 }
 
 impl OperationLimits {
+    #[cfg(test)]
     fn for_purpose(purpose: RemoteReadPurpose) -> Self {
-        match purpose {
-            RemoteReadPurpose::ParquetOpen => Self {
-                duration: Duration::from_secs(60),
-                logical_requests: 8_192,
-                attempts: 12_288,
-                source_bytes: 512 * 1024 * 1024,
-                wire_bytes: 768 * 1024 * 1024,
-                unique_objects: MAX_UNIQUE_OPEN_OBJECTS,
-                list_pages: Some(MAX_OBJECT_LIST_SERVICE_PAGES),
-                list_items: Some(32_768),
-            },
-            RemoteReadPurpose::PaimonOpen => Self {
-                duration: Duration::from_secs(5 * 60),
-                logical_requests: 20_000,
-                attempts: 30_000,
-                source_bytes: 2 * 1024 * 1024 * 1024,
-                wire_bytes: 3 * 1024 * 1024 * 1024,
-                unique_objects: MAX_UNIQUE_OPEN_OBJECTS,
-                list_pages: Some(MAX_OBJECT_LIST_SERVICE_PAGES),
-                list_items: Some(32_768),
-            },
-            RemoteReadPurpose::LiveRead => Self {
-                duration: Duration::from_secs(60),
-                logical_requests: 2_048,
-                attempts: 3_072,
-                source_bytes: 256 * 1024 * 1024,
-                wire_bytes: 384 * 1024 * 1024,
-                unique_objects: MAX_UNIQUE_OPEN_OBJECTS,
-                list_pages: None,
-                list_items: None,
-            },
-            RemoteReadPurpose::Query => Self {
-                duration: Duration::from_secs(5 * 60),
-                logical_requests: 20_000,
-                attempts: 30_000,
-                source_bytes: 2 * 1024 * 1024 * 1024,
-                wire_bytes: 3 * 1024 * 1024 * 1024,
-                unique_objects: MAX_UNIQUE_OPEN_OBJECTS,
-                list_pages: None,
-                list_items: None,
-            },
-        }
+        operation_limits(&RemoteReadBudgetPolicy::default(), purpose)
     }
 
     #[cfg(test)]
@@ -6568,35 +7646,33 @@ impl OperationLimits {
     }
 }
 
-impl Default for OperationLimitSet {
-    fn default() -> Self {
-        Self {
-            parquet_open: OperationLimits::for_purpose(RemoteReadPurpose::ParquetOpen),
-            paimon_open: OperationLimits::for_purpose(RemoteReadPurpose::PaimonOpen),
-            live_read: OperationLimits::for_purpose(RemoteReadPurpose::LiveRead),
-            query: OperationLimits::for_purpose(RemoteReadPurpose::Query),
-        }
+fn operation_budget(
+    policy: &RemoteReadBudgetPolicy,
+    purpose: RemoteReadPurpose,
+) -> &RemoteOperationBudget {
+    match purpose {
+        RemoteReadPurpose::ParquetOpen => &policy.operations.parquet_open,
+        RemoteReadPurpose::FileOpen => &policy.operations.parquet_open,
+        RemoteReadPurpose::PaimonOpen => &policy.operations.paimon_open,
+        RemoteReadPurpose::LiveRead => &policy.operations.live_read,
+        RemoteReadPurpose::Query => &policy.operations.query,
     }
 }
 
-impl OperationLimitSet {
-    fn for_purpose(self, purpose: RemoteReadPurpose) -> OperationLimits {
-        match purpose {
-            RemoteReadPurpose::ParquetOpen => self.parquet_open,
-            RemoteReadPurpose::PaimonOpen => self.paimon_open,
-            RemoteReadPurpose::LiveRead => self.live_read,
-            RemoteReadPurpose::Query => self.query,
-        }
-    }
-
-    #[cfg(test)]
-    fn has_valid_query_test_override(self) -> bool {
-        let default = Self::default();
-        self.parquet_open == default.parquet_open
-            && self.paimon_open == default.paimon_open
-            && self.live_read == default.live_read
-            && self.query != default.query
-            && self.query.is_positive_and_no_larger_than(default.query)
+fn operation_limits(
+    policy: &RemoteReadBudgetPolicy,
+    purpose: RemoteReadPurpose,
+) -> OperationLimits {
+    let budget = operation_budget(policy, purpose);
+    OperationLimits {
+        duration: policy_duration(budget.deadline_millis),
+        logical_requests: budget.logical_requests,
+        attempts: budget.http_attempts,
+        source_bytes: budget.source_bytes,
+        wire_bytes: budget.wire_body_bytes,
+        unique_objects: budget.unique_objects,
+        list_pages: budget.list_pages,
+        list_items: budget.list_items,
     }
 }
 
@@ -6610,10 +7686,10 @@ fn build_store(
     let reqwest_client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
-        .connect_timeout(policy.connect_timeout)
-        .timeout(policy.range_attempt_timeout)
+        .connect_timeout(policy_duration(policy.connect_timeout_millis))
+        .timeout(policy_duration(policy.range_attempt_timeout_millis))
         .pool_idle_timeout(Duration::from_secs(90))
-        .pool_max_idle_per_host(CLIENT_ACTIVE_ATTEMPTS)
+        .pool_max_idle_per_host(policy.transport.client_active_attempts as usize)
         .http1_only()
         .https_only(!allow_http)
         .no_gzip()
@@ -6641,10 +7717,10 @@ fn build_store_with_http(
     let client_options = ClientOptions::new()
         .with_allow_http(allow_http)
         .with_allow_invalid_certificates(false)
-        .with_connect_timeout(policy.connect_timeout)
-        .with_timeout(policy.range_attempt_timeout)
+        .with_connect_timeout(policy_duration(policy.connect_timeout_millis))
+        .with_timeout(policy_duration(policy.range_attempt_timeout_millis))
         .with_pool_idle_timeout(Duration::from_secs(90))
-        .with_pool_max_idle_per_host(CLIENT_ACTIVE_ATTEMPTS)
+        .with_pool_max_idle_per_host(policy.transport.client_active_attempts as usize)
         .with_http1_only()
         .with_default_headers(default_headers);
     let (region, endpoint) = endpoint_configuration(material)?;
@@ -6684,7 +7760,7 @@ fn build_store_with_http(
         })
         .with_retry(RetryConfig {
             max_retries: 0,
-            retry_timeout: policy.retry_window,
+            retry_timeout: policy_duration(policy.retry_window_millis),
             ..RetryConfig::default()
         });
     if let Some(endpoint) = endpoint {
@@ -6746,10 +7822,10 @@ fn build_discovery_transport(
     let reqwest_client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
-        .connect_timeout(policy.connect_timeout)
-        .timeout(policy.control_attempt_timeout)
+        .connect_timeout(policy_duration(policy.connect_timeout_millis))
+        .timeout(policy_duration(policy.control_attempt_timeout_millis))
         .pool_idle_timeout(Duration::from_secs(90))
-        .pool_max_idle_per_host(CLIENT_ACTIVE_ATTEMPTS)
+        .pool_max_idle_per_host(policy.transport.client_active_attempts as usize)
         .http1_only()
         .https_only(!allow_http)
         .no_gzip()
@@ -7956,10 +9032,11 @@ fn aligned_cache_blocks(
     if range.start >= range.end || range.end > object_size {
         return Err(RemoteAccessError::new(RemoteAccessErrorCode::InvalidRange));
     }
-    let mut start = (range.start / CACHE_BLOCK_BYTES) * CACHE_BLOCK_BYTES;
+    let cache_block_bytes = process_transport_policy().cache_block_bytes;
+    let mut start = (range.start / cache_block_bytes) * cache_block_bytes;
     let mut blocks = Vec::new();
     while start < range.end {
-        let end = start.saturating_add(CACHE_BLOCK_BYTES).min(object_size);
+        let end = start.saturating_add(cache_block_bytes).min(object_size);
         if end <= start {
             return Err(RemoteAccessError::new(RemoteAccessErrorCode::InvalidRange));
         }
@@ -8043,21 +9120,31 @@ fn map_capture_failure(error: CaptureFailure) -> RemoteAccessError {
         | CaptureFailure::ArithmeticOverflow { .. }
         | CaptureFailure::WorkerFailed { .. }
         | CaptureFailure::NotDrained { .. }
-        | CaptureFailure::RetainedAuditMismatch { .. } => RemoteAccessErrorCode::ProtocolViolation,
+        | CaptureFailure::RetainedAuditMismatch { .. }
+        | CaptureFailure::PaimonRetainedAuditMismatch { .. } => {
+            RemoteAccessErrorCode::ProtocolViolation
+        }
     })
 }
 
-fn connection_admission(connection_id: &str) -> Arc<ConnectionAdmission> {
+fn connection_admission(
+    connection_id: &str,
+    policy: &RemoteTransportBudget,
+) -> Arc<ConnectionAdmission> {
     let mut admissions = CONNECTION_ADMISSIONS
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()
         .expect("stable Connection admission registry lock poisoned");
     admissions.retain(|_, admission| admission.strong_count() > 0);
     if let Some(admission) = admissions.get(connection_id).and_then(Weak::upgrade) {
+        assert!(
+            admission.matches(policy),
+            "one stable Connection identity cannot change its frozen admission limits"
+        );
         return admission;
     }
 
-    let admission = Arc::new(ConnectionAdmission::new());
+    let admission = Arc::new(ConnectionAdmission::new(policy));
     admissions.insert(connection_id.to_owned(), Arc::downgrade(&admission));
     admission
 }
@@ -8097,16 +9184,44 @@ fn legacy_snapshot_retained_bytes(
     Ok(bytes)
 }
 
+fn install_process_transport_policy(policy: &RemoteTransportBudget) {
+    if let Some(existing) = PROCESS_TRANSPORT_POLICY.get() {
+        assert_eq!(
+            existing, policy,
+            "one process cannot change frozen Remote Read transport admission"
+        );
+    } else {
+        let _ = PROCESS_TRANSPORT_POLICY.set(policy.clone());
+    }
+}
+
+fn process_transport_policy() -> &'static RemoteTransportBudget {
+    PROCESS_TRANSPORT_POLICY.get_or_init(|| RemoteReadBudgetPolicy::default().transport)
+}
+
 fn process_active() -> &'static Arc<Semaphore> {
-    PROCESS_ACTIVE.get_or_init(|| Arc::new(Semaphore::new(PROCESS_ACTIVE_ATTEMPTS)))
+    PROCESS_ACTIVE.get_or_init(|| {
+        Arc::new(Semaphore::new(
+            process_transport_policy().process_active_attempts as usize,
+        ))
+    })
 }
 
 fn process_pending() -> &'static Arc<Semaphore> {
-    PROCESS_PENDING.get_or_init(|| Arc::new(Semaphore::new(PROCESS_PENDING_ATTEMPTS)))
+    PROCESS_PENDING.get_or_init(|| {
+        Arc::new(Semaphore::new(
+            process_transport_policy().process_pending_attempts as usize,
+        ))
+    })
 }
 
 fn process_buffer() -> &'static Arc<Semaphore> {
-    PROCESS_BUFFER.get_or_init(|| Arc::new(Semaphore::new(PROCESS_BUFFER_BYTES)))
+    PROCESS_BUFFER.get_or_init(|| {
+        Arc::new(Semaphore::new(
+            usize::try_from(process_transport_policy().process_buffer_bytes)
+                .expect("validated process buffer bytes fit usize"),
+        ))
+    })
 }
 
 fn process_range_cache() -> &'static Mutex<RangeCache> {
@@ -8252,6 +9367,115 @@ mod tests {
     use std::task::{Context, Poll};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    #[test]
+    fn remote_transport_adapter_uses_the_model_owned_v2_defaults() {
+        let policy = RemoteReadBudgetPolicy::default();
+        assert!(policy_is_valid(&policy));
+        assert_eq!(policy.policy_version, 2);
+        assert_eq!(policy.maximum_range_bytes, MAX_RANGE_BYTES);
+        assert_eq!(
+            policy.transport.client_active_attempts as usize,
+            CLIENT_ACTIVE_ATTEMPTS
+        );
+        assert_eq!(
+            policy.transport.client_buffer_bytes as usize,
+            CLIENT_BUFFER_BYTES
+        );
+        assert_eq!(policy.transport.cache_block_bytes, CACHE_BLOCK_BYTES);
+        assert_eq!(policy.transport.process_cache_bytes, PROCESS_CACHE_BYTES);
+        assert_eq!(
+            policy.transport.process_cache_entries as usize,
+            PROCESS_CACHE_ENTRIES
+        );
+        assert_eq!(policy.transport.revision_cache_bytes, REVISION_CACHE_BYTES);
+        assert_eq!(
+            policy.transport.revision_cache_entries as usize,
+            REVISION_CACHE_ENTRIES
+        );
+        assert_eq!(
+            operation_limits(&policy, RemoteReadPurpose::PaimonOpen),
+            OperationLimits {
+                duration: Duration::from_secs(5 * 60),
+                logical_requests: 20_000,
+                attempts: 30_000,
+                source_bytes: 2 * 1024 * 1024 * 1024,
+                wire_bytes: 3 * 1024 * 1024 * 1024,
+                unique_objects: 2_048,
+                list_pages: Some(64),
+                list_items: Some(32_768),
+            }
+        );
+    }
+
+    #[test]
+    fn final_freeze_ledger_reservation_is_atomic_and_consumed_only_by_required_work() {
+        let budget = Arc::new(OperationBudget::new_with_cancellation(
+            RemoteReadPurpose::PaimonOpen,
+            Arc::new(DeterministicRemoteRuntime::new([])),
+            OperationLimits {
+                duration: Duration::from_secs(60),
+                logical_requests: 5,
+                attempts: 10,
+                source_bytes: 1,
+                wire_bytes: 100,
+                unique_objects: 8,
+                list_pages: None,
+                list_items: None,
+            },
+            None,
+            None,
+        ));
+        budget
+            .reserve_final_freeze(FinalFreezeLedgerReservation {
+                logical_requests: 2,
+                attempts: 4,
+                wire_bytes: 40,
+            })
+            .expect("reserve required final freeze");
+        for _ in 0..3 {
+            budget
+                .charge_logical_request(RemoteReadAdmissionClass::Optional)
+                .expect("optional work fits only the net ledger");
+        }
+        assert!(matches!(
+            budget.charge_logical_request(RemoteReadAdmissionClass::Optional),
+            Err(RemoteAccessError {
+                code: RemoteAccessErrorCode::LogicalRequestLimit,
+                ..
+            })
+        ));
+        for _ in 0..6 {
+            budget
+                .charge_attempt(RemoteReadAdmissionClass::Optional)
+                .expect("optional attempts fit net ledger");
+        }
+        budget
+            .charge_wire_bytes(60, RemoteReadAdmissionClass::Optional)
+            .expect("optional body fits net ledger");
+
+        let _required = budget
+            .begin_required_freeze()
+            .expect("consume the earmarked ledger");
+        assert!(
+            budget
+                .charge_logical_request(RemoteReadAdmissionClass::Optional)
+                .is_err()
+        );
+        for _ in 0..2 {
+            budget
+                .charge_logical_request(RemoteReadAdmissionClass::RequiredFreeze)
+                .expect("required logical reservation remains available");
+        }
+        for _ in 0..4 {
+            budget
+                .charge_attempt(RemoteReadAdmissionClass::RequiredFreeze)
+                .expect("required attempt reservation remains available");
+        }
+        budget
+            .charge_wire_bytes(40, RemoteReadAdmissionClass::RequiredFreeze)
+            .expect("required wire reservation remains available");
+    }
 
     struct DeterministicRemoteRuntime {
         now_millis: AtomicU64,
@@ -10779,7 +12003,7 @@ mod tests {
             Arc::new(DeterministicRemoteRuntime::new([]));
         let client = S3ConnectionClient::from_lease_with_runtime_and_http(
             lease,
-            RemoteReadBudgetPolicy::for_control_attempt_timeout_test(Duration::from_millis(100)),
+            policy_for_control_attempt_timeout_test(Duration::from_millis(100)),
             runtime,
             Some(service.client()),
         )
@@ -11651,7 +12875,7 @@ mod tests {
             Arc::new(DeterministicRemoteRuntime::new([]));
         let client = S3ConnectionClient::from_lease_with_runtime(
             lease,
-            RemoteReadBudgetPolicy::for_control_attempt_timeout_test(Duration::from_millis(50)),
+            policy_for_control_attempt_timeout_test(Duration::from_millis(50)),
             runtime,
         )
         .expect("construct short-timeout directory client");
@@ -11683,7 +12907,7 @@ mod tests {
             Arc::new(DeterministicRemoteRuntime::new([]));
         let client = S3BucketDiscoveryClient::from_lease_with_runtime(
             lease,
-            RemoteReadBudgetPolicy::for_control_attempt_timeout_test(Duration::from_millis(50)),
+            policy_for_control_attempt_timeout_test(Duration::from_millis(50)),
             runtime,
         )
         .expect("construct short-timeout discovery client");
@@ -11707,7 +12931,7 @@ mod tests {
             Arc::new(DeterministicRemoteRuntime::new([]));
         let client = S3ConnectionClient::from_lease_with_runtime_and_http(
             lease,
-            RemoteReadBudgetPolicy::for_range_attempt_timeout_test(Duration::from_millis(50)),
+            policy_for_range_attempt_timeout_test(Duration::from_millis(50)),
             runtime,
             Some(service.client()),
         )
@@ -11751,7 +12975,7 @@ mod tests {
             Arc::new(DeterministicRemoteRuntime::new([]));
         let client = S3BucketDiscoveryClient::from_lease_with_runtime(
             lease,
-            RemoteReadBudgetPolicy::for_control_attempt_timeout_test(Duration::from_millis(50)),
+            policy_for_control_attempt_timeout_test(Duration::from_millis(50)),
             runtime,
         )
         .expect("construct short-timeout discovery client");
@@ -12006,12 +13230,12 @@ mod tests {
         fn new() -> Self {
             let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("../../test-data/prisena-demo.parquet");
+            Self::with_object(std::fs::read(path).expect("read checked-in Query fixture"))
+        }
+
+        fn with_object(object: Vec<u8>) -> Self {
             Self {
-                object: Arc::new(
-                    std::fs::read(path)
-                        .expect("read checked-in Query fixture")
-                        .into(),
-                ),
+                object: Arc::new(object.into()),
                 mode: Arc::new(AtomicU8::new(QueryHttpMode::Normal as u8)),
                 calls: Arc::new(AtomicUsize::new(0)),
                 active: Arc::new(AtomicUsize::new(0)),
@@ -12099,6 +13323,99 @@ mod tests {
         (directory, workbench, client, session_id)
     }
 
+    async fn open_remote_format_test_session(
+        object: Vec<u8>,
+        relative_key: &str,
+        format: crate::RemoteStandaloneFormat,
+    ) -> (
+        tempfile::TempDir,
+        QueryHttpService,
+        crate::Workbench,
+        String,
+    ) {
+        let service = QueryHttpService::with_object(object);
+        let (directory, lease) = test_access_lease("http://query-storage.example.test:9443").await;
+        let client = S3ConnectionClient::from_lease_with_runtime_and_http(
+            lease,
+            RemoteReadBudgetPolicy::default(),
+            system_remote_runtime(),
+            Some(service.client()),
+        )
+        .expect("construct remote format client");
+        let workbench = crate::Workbench::default();
+        let overview = crate::open_remote_format_file_with_scope(
+            &workbench,
+            client.mounted_scope(),
+            relative_key.to_owned(),
+            format,
+        )
+        .await
+        .unwrap_or_else(|error| panic!("publish remote format Session: {error}"));
+        let session_id = overview.session_id().to_owned();
+        (directory, service, workbench, session_id)
+    }
+
+    #[tokio::test]
+    async fn remote_orc_avro_and_csv_use_guarded_open_preview_and_query_paths() {
+        let orc = std::fs::read(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+                "../../test-data/paimon/orc_append/bucket-0/data-c6910f02-789c-4d3c-98c7-426799cf1fec-0.orc",
+            ),
+        )
+        .expect("ORC fixture");
+        let (_directory, _service, workbench, session_id) =
+            open_remote_format_test_session(orc, "sample.orc", crate::RemoteStandaloneFormat::Orc)
+                .await;
+        let preview = crate::preview_orc_data(&workbench, session_id.clone(), None, 0, 10)
+            .await
+            .expect("remote ORC Preview");
+        assert!(preview.evidence.total_rows > 0);
+        assert_eq!(
+            preview.remote_read_summary.as_ref().unwrap().operation,
+            RemoteReadSummaryOperation::LiveRead
+        );
+        let run = crate::run_query(&workbench, &session_id, "SELECT * FROM data".to_owned(), 10)
+            .await
+            .expect("remote ORC Query");
+        assert!(run.total_rows > 0);
+
+        let avro = std::fs::read(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+                "../../test-data/paimon/avro_append/bucket-0/data-2e266fb3-7fcd-4f01-82c9-4e8cfeb446a2-0.avro",
+            ),
+        )
+        .expect("Avro fixture");
+        let (_directory, _service, workbench, session_id) = open_remote_format_test_session(
+            avro,
+            "sample.avro",
+            crate::RemoteStandaloneFormat::Avro,
+        )
+        .await;
+        let preview = crate::preview_avro_data(&workbench, session_id.clone(), None, 0, 10)
+            .await
+            .expect("remote Avro Preview");
+        assert_eq!(preview.evidence.total_rows, 1);
+        let run = crate::run_query(&workbench, &session_id, "SELECT * FROM data".to_owned(), 10)
+            .await
+            .expect("remote Avro Query");
+        assert_eq!(run.total_rows, 1);
+
+        let (_directory, _service, workbench, session_id) = open_remote_format_test_session(
+            b"id,name\n1,Ada\n2,\n".to_vec(),
+            "sample.csv",
+            crate::RemoteStandaloneFormat::Csv,
+        )
+        .await;
+        let preview = crate::preview_csv_data(&workbench, session_id.clone(), 0, 10)
+            .await
+            .expect("remote CSV Preview");
+        assert_eq!(preview.evidence.total_rows, 2);
+        let run = crate::run_query(&workbench, &session_id, "SELECT * FROM data".to_owned(), 10)
+            .await
+            .expect("remote CSV Query");
+        assert_eq!(run.total_rows, 2);
+    }
+
     fn purge_query_fixture_cache(client: &S3ConnectionClient) {
         process_range_cache()
             .lock()
@@ -12154,7 +13471,7 @@ mod tests {
         let request_runtime: Arc<dyn RemoteExecutionRuntime> =
             Arc::new(DeterministicRemoteRuntime::new([]));
         let (_directory, workbench, _client, session_id) = open_query_test_session(
-            RemoteReadBudgetPolicy::for_query_limits_test(OperationLimits {
+            policy_for_query_limits_test(OperationLimits {
                 logical_requests: 1,
                 ..default_query
             }),
@@ -12174,7 +13491,7 @@ mod tests {
         let source_runtime: Arc<dyn RemoteExecutionRuntime> =
             Arc::new(DeterministicRemoteRuntime::new([]));
         let (_directory, workbench, _client, session_id) = open_query_test_session(
-            RemoteReadBudgetPolicy::for_query_limits_test(OperationLimits {
+            policy_for_query_limits_test(OperationLimits {
                 source_bytes: 1,
                 ..default_query
             }),
@@ -12194,7 +13511,7 @@ mod tests {
         let wire_runtime: Arc<dyn RemoteExecutionRuntime> =
             Arc::new(DeterministicRemoteRuntime::new([]));
         let (_directory, workbench, client, session_id) = open_query_test_session(
-            RemoteReadBudgetPolicy::for_query_limits_test(OperationLimits {
+            policy_for_query_limits_test(OperationLimits {
                 wire_bytes: 1,
                 ..default_query
             }),
@@ -12214,7 +13531,7 @@ mod tests {
         let deadline_service = QueryHttpService::new();
         let deadline_runtime = system_remote_runtime();
         let (_directory, workbench, client, session_id) = open_query_test_session(
-            RemoteReadBudgetPolicy::for_query_limits_test(query_limits(
+            policy_for_query_limits_test(query_limits(
                 Duration::from_millis(50),
                 default_query.logical_requests,
                 default_query.source_bytes,
@@ -12494,6 +13811,7 @@ mod tests {
         objects: Arc<BTreeMap<String, Bytes>>,
         requests: Arc<Mutex<Vec<PaimonFixtureRequest>>>,
         generation: Arc<AtomicU8>,
+        replaced_paths: Arc<Mutex<BTreeSet<String>>>,
         rooted_at_mount: bool,
     }
 
@@ -12561,7 +13879,13 @@ mod tests {
                     .body(Bytes::new().into())
                     .expect("construct missing Paimon fixture response"));
             };
-            let generation = self.generation.load(Ordering::Acquire);
+            let generation = self.generation.load(Ordering::Acquire)
+                + u8::from(
+                    self.replaced_paths
+                        .lock()
+                        .expect("Paimon fixture replaced-path lock")
+                        .contains(&path),
+                );
             let version = format!("paimon-fixture-version-{generation}");
             let etag = format!("\"paimon-fixture-etag-{generation}\"");
             let common = |builder: http::response::Builder| {
@@ -12602,6 +13926,10 @@ mod tests {
 
     impl PaimonFixtureHttpService {
         fn from_checked_in_table() -> Self {
+            Self::from_checked_in_table_named("append_only")
+        }
+
+        fn from_checked_in_table_named(table: &str) -> Self {
             fn visit(
                 root: &std::path::Path,
                 directory: &std::path::Path,
@@ -12627,7 +13955,8 @@ mod tests {
             }
 
             let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../test-data/paimon/append_only");
+                .join("../../test-data/paimon")
+                .join(table);
             let mut objects = BTreeMap::new();
             visit(&root, &root, &mut objects);
             objects.insert(
@@ -12638,6 +13967,7 @@ mod tests {
                 objects: Arc::new(objects),
                 requests: Arc::new(Mutex::new(Vec::new())),
                 generation: Arc::new(AtomicU8::new(0)),
+                replaced_paths: Arc::new(Mutex::new(BTreeSet::new())),
                 rooted_at_mount: false,
             }
         }
@@ -12656,6 +13986,7 @@ mod tests {
                 objects: Arc::new(objects),
                 requests: Arc::new(Mutex::new(Vec::new())),
                 generation: Arc::new(AtomicU8::new(0)),
+                replaced_paths: Arc::new(Mutex::new(BTreeSet::new())),
                 rooted_at_mount: true,
             }
         }
@@ -12673,6 +14004,13 @@ mod tests {
 
         fn replace_all_revisions(&self) {
             self.generation.fetch_add(1, Ordering::AcqRel);
+        }
+
+        fn replace_path_revision(&self, path: &str) {
+            self.replaced_paths
+                .lock()
+                .expect("Paimon fixture replaced-path lock")
+                .insert(path.to_owned());
         }
     }
 
@@ -12766,6 +14104,13 @@ mod tests {
                 "remote-table",
                 RemoteReadCancellation::default(),
                 capture_runtime,
+                prisena_model::OpenBudgetPolicy::default()
+                    .paimon
+                    .remote_closure,
+                prisena_model::OpenBudgetPolicy::default()
+                    .paimon
+                    .history
+                    .final_validation_reserve_millis,
             )
             .expect("construct contained Paimon table capture");
 
@@ -12787,6 +14132,84 @@ mod tests {
             9 * 1024 * 1024
         );
         assert_eq!(query_paimon_operator(capture_operator).await, 5);
+        let draining_stage = capture
+            .begin_optional_closure_stage()
+            .expect("begin drain-tested optional closure transaction");
+        assert_eq!(
+            capture
+                .objects
+                .scope
+                .admission
+                .final_freeze_reservations
+                .load(Ordering::Acquire),
+            1,
+            "the Connection scheduler must keep one final-freeze lane eligible"
+        );
+        let in_flight = capture
+            .objects
+            .begin_optional_read(draining_stage.stage_id)
+            .expect("admit one optional in-flight read");
+        let draining_commit = tokio::spawn(async move { draining_stage.commit().await });
+        tokio::task::yield_now().await;
+        assert!(
+            !draining_commit.is_finished(),
+            "optional commit must wait for every admitted source read"
+        );
+        drop(in_flight);
+        draining_commit
+            .await
+            .expect("drain-tested commit task")
+            .expect("drained optional closure commits");
+        let committed_optional = capture
+            .begin_optional_closure_stage()
+            .expect("begin committed optional closure transaction");
+        let committed_optional_io = paimon::io::FileIOBuilder::new("file")
+            .with_fs_operator(committed_optional.operator())
+            .build()
+            .expect("construct committed optional FileIO");
+        assert!(
+            committed_optional_io
+                .new_input("file:/optional-history-committed-missing")
+                .expect("construct committed optional missing input")
+                .read()
+                .await
+                .is_err()
+        );
+        assert!(
+            !committed_optional_io
+                .new_input("file:/snapshot/snapshot-1")
+                .expect("construct committed optional historical root")
+                .read()
+                .await
+                .expect("capture committed optional historical root")
+                .is_empty()
+        );
+        committed_optional
+            .commit()
+            .await
+            .expect("commit optional closure transaction");
+        service.replace_path_revision("/warehouse/tables/remote-table/snapshot/snapshot-1");
+        let requests_before_optional = service.requests().len();
+        {
+            let optional = capture
+                .begin_optional_closure_stage()
+                .expect("begin optional closure transaction");
+            let optional_io = paimon::io::FileIOBuilder::new("file")
+                .with_fs_operator(optional.operator())
+                .build()
+                .expect("construct optional FileIO");
+            assert!(
+                optional_io
+                    .new_input("file:/optional-history-missing")
+                    .expect("construct optional missing input")
+                    .read()
+                    .await
+                    .is_err()
+            );
+            // Drop is the transactional rollback. The shared request ledger is
+            // deliberately monotonic and is asserted below.
+        }
+        assert!(service.requests().len() > requests_before_optional);
         let open_summary = capture.successful_summary();
         assert_eq!(
             open_summary.operation,
@@ -12796,7 +14219,60 @@ mod tests {
             .freeze()
             .await
             .expect("validate and freeze exact Paimon object revisions");
-        assert_eq!(closure.object_count().expect("count frozen objects"), 12);
+        assert_eq!(
+            closure.optional_discarded(),
+            Some(RemoteAccessErrorCode::ObjectChanged),
+            "one changed member terminally discards the complete optional section"
+        );
+        assert_eq!(
+            closure
+                .objects
+                .scope
+                .admission
+                .final_freeze_reservations
+                .load(Ordering::Acquire),
+            0,
+            "required freeze releases its scheduler priority reservation"
+        );
+        let retained = closure
+            .retained_audit()
+            .expect("audit the complete frozen closure");
+        assert_eq!(retained.positive_object_revisions, 12);
+        assert!(
+            retained.negative_absence_observations > 0,
+            "the exact closure must retain the dependency's negative root observations"
+        );
+        assert_eq!(
+            retained.members,
+            retained.positive_object_revisions + retained.negative_absence_observations,
+        );
+        assert!(retained.retained_bytes > 0);
+        assert!(
+            closure
+                .objects
+                .frozen_objects()
+                .expect("inspect discarded committed optional closure")
+                .get("optional-history-committed-missing")
+                .is_none(),
+            "a failed optional section publishes neither stable nor changed members"
+        );
+        assert!(
+            closure
+                .objects
+                .frozen_objects()
+                .expect("inspect discarded historical root")
+                .get("snapshot/snapshot-1")
+                .is_none()
+        );
+        assert!(
+            closure
+                .objects
+                .frozen_objects()
+                .expect("inspect frozen test closure")
+                .get("optional-history-missing")
+                .is_none(),
+            "discarded optional closure observations must not publish"
+        );
         let source = closure
             .source_access_projection("main@snapshot-2·schema-0".to_owned())
             .expect("project one composite table Revision");
@@ -12865,6 +14341,102 @@ mod tests {
                 .iter()
                 .all(|(_, path, _)| { path.starts_with("/warehouse/tables/remote-table/") })
         );
+    }
+
+    #[test]
+    fn frozen_paimon_closure_rejects_the_negative_member_limit_plus_one() {
+        let mut budget = prisena_model::OpenBudgetPolicy::default()
+            .paimon
+            .remote_closure;
+        budget.positive_object_revisions = 8;
+        budget.negative_observations = 2;
+        budget.closure_members = 8;
+        let error = validate_closure_audit(
+            PaimonClosureRetainedAudit {
+                positive_object_revisions: 0,
+                negative_absence_observations: 3,
+                members: 3,
+                retained_bytes: 1,
+            },
+            &budget,
+        )
+        .expect_err("negative closure limit +1 must fail");
+        assert_eq!(error.code(), RemoteAccessErrorCode::RetainedClosureLimit);
+    }
+
+    #[tokio::test]
+    async fn optional_closure_overflow_rolls_back_without_rolling_back_its_remote_ledger() {
+        let service = PaimonFixtureHttpService::from_checked_in_table();
+        let (_directory, lease) =
+            test_access_lease("http://paimon-optional-limit.example.test:9443").await;
+        let client = S3ConnectionClient::from_lease_with_runtime_and_http(
+            lease,
+            RemoteReadBudgetPolicy::default(),
+            Arc::new(DeterministicRemoteRuntime::new([])),
+            Some(service.client()),
+        )
+        .expect("construct optional-limit client");
+        let policy = prisena_model::OpenBudgetPolicy::default();
+        let capture_runtime = CaptureRuntime::new_with_paimon(
+            policy.policy_version.clone(),
+            prisena_capture::CaptureLimits {
+                retained_bytes: policy.common.session_retained_bytes,
+                accounted_high_water_bytes: policy.common.attempt_accounted_high_water_bytes,
+                metadata_source_read_bytes: policy.common.metadata_source_read_bytes,
+                witnessed_subjects: policy.common.witnessed_subjects,
+                provider_paths: policy.common.provider_paths,
+                opaque_handles: policy.common.opaque_handles,
+                deadline_millis: policy.common.deadline_millis,
+                max_blocking_tasks: policy.common.max_blocking_tasks,
+                max_open_subjects: policy.common.max_open_subjects,
+            },
+            prisena_capture::PaimonCaptureLimits::from_open_policy(&policy),
+        )
+        .expect("construct optional-limit capture runtime");
+        let mut closure_budget = policy.paimon.remote_closure.clone();
+        closure_budget.negative_observations = 0;
+        let capture = client
+            .mounted_scope()
+            .begin_paimon_table_capture(
+                "remote-table",
+                RemoteReadCancellation::default(),
+                capture_runtime,
+                closure_budget,
+                policy.paimon.history.final_validation_reserve_millis,
+            )
+            .expect("construct optional-limit table capture");
+        let stage = capture
+            .begin_optional_closure_stage()
+            .expect("begin optional-limit stage");
+        let io = paimon::io::FileIOBuilder::new("file")
+            .with_fs_operator(stage.operator())
+            .build()
+            .expect("construct optional-limit FileIO");
+        assert!(
+            io.new_input("file:/optional-overflow-missing")
+                .expect("construct optional overflow input")
+                .read()
+                .await
+                .is_err()
+        );
+        let error = stage
+            .commit()
+            .await
+            .expect_err("negative limit overflow must discard the optional stage");
+        assert_eq!(error.code(), RemoteAccessErrorCode::RetainedClosureLimit);
+        assert!(matches!(
+            &*capture.objects.state.lock().expect("capture state lock"),
+            PaimonTableObjectState::Capturing(objects) if objects.is_empty()
+        ));
+        assert!(
+            capture
+                .objects
+                .optional_stages
+                .lock()
+                .expect("optional stage lock")
+                .is_empty()
+        );
+        assert!(capture.successful_summary().logical_requests > 0);
     }
 
     #[tokio::test]
@@ -12998,6 +14570,126 @@ mod tests {
         assert_eq!(error["code"], "objectChanged");
         assert_eq!(error["availabilityEffect"], "sessionLiveReadsUnavailable");
         assert_eq!(error["nextAction"], "openLatestRevision");
+    }
+
+    #[tokio::test]
+    async fn remote_paimon_open_captures_orc_and_avro_children_in_its_validated_closure() {
+        for (table, target_kind) in [("orc_append", "orcFile"), ("avro_append", "avroFile")] {
+            let service = PaimonFixtureHttpService::from_checked_in_table_named(table);
+            let (_directory, lease) =
+                test_access_lease("http://paimon-format-child.example.test:9443").await;
+            let runtime: Arc<dyn RemoteExecutionRuntime> =
+                Arc::new(DeterministicRemoteRuntime::new([]));
+            let client = S3ConnectionClient::from_lease_with_runtime_and_http(
+                lease,
+                RemoteReadBudgetPolicy::default(),
+                runtime,
+                Some(service.client()),
+            )
+            .expect("construct remote Paimon format-child client");
+            let state = crate::Workbench::default();
+            let overview = crate::open_remote_paimon_table_with_scope(
+                &state,
+                client.mounted_scope(),
+                "remote-table".to_owned(),
+            )
+            .await
+            .expect("publish one remote Paimon format-child Session");
+            let session = crate::paimon_session(&state, overview.session_id())
+                .await
+                .expect("resolve remote Paimon format-child Session");
+            let manifests = serde_json::to_value(session.manifests_page(0, 500))
+                .expect("serialize format-child manifests");
+            let mut child_reference = None::<String>;
+            for manifest in manifests["items"].as_array().expect("manifest items") {
+                let Some(manifest_reference) = manifest["reference"].as_str() else {
+                    continue;
+                };
+                let entries = serde_json::to_value(
+                    session
+                        .manifest_entries_page(manifest_reference, 0, 500)
+                        .expect("page format-child manifest entries"),
+                )
+                .expect("serialize format-child manifest entries");
+                child_reference = entries["items"].as_array().and_then(|items| {
+                    items.iter().find_map(|entry| {
+                        entry["drillIn"]["fileReference"]
+                            .as_str()
+                            .map(str::to_owned)
+                    })
+                });
+                if child_reference.is_some() {
+                    break;
+                }
+            }
+            let child_reference = child_reference.expect("format child has a File Reference");
+            match table {
+                "orc_append" => {
+                    let stripes = crate::get_orc_stripes(
+                        &state,
+                        overview.session_id().to_owned(),
+                        Some(child_reference.clone()),
+                        0,
+                        100,
+                    )
+                    .await
+                    .expect("project remote Paimon-owned ORC structure");
+                    assert_eq!(stripes.total, 1);
+                    let preview = crate::preview_orc_data(
+                        &state,
+                        overview.session_id().to_owned(),
+                        Some(child_reference.clone()),
+                        0,
+                        10,
+                    )
+                    .await
+                    .expect("preview remote Paimon-owned ORC rows");
+                    assert!(preview.evidence.total_rows > 0);
+                    assert_eq!(
+                        preview.remote_read_summary.unwrap().operation,
+                        RemoteReadSummaryOperation::LiveRead
+                    );
+                }
+                "avro_append" => {
+                    let blocks = crate::get_avro_blocks(
+                        &state,
+                        overview.session_id().to_owned(),
+                        Some(child_reference.clone()),
+                        0,
+                        100,
+                    )
+                    .await
+                    .expect("project remote Paimon-owned Avro structure");
+                    assert!(blocks.total > 0);
+                    let preview = crate::preview_avro_data(
+                        &state,
+                        overview.session_id().to_owned(),
+                        Some(child_reference.clone()),
+                        0,
+                        10,
+                    )
+                    .await
+                    .expect("preview remote Paimon-owned Avro rows");
+                    assert!(preview.evidence.total_rows > 0);
+                    assert_eq!(
+                        preview.remote_read_summary.unwrap().operation,
+                        RemoteReadSummaryOperation::LiveRead
+                    );
+                }
+                _ => unreachable!(),
+            }
+            let child = crate::open_paimon_data_file_as_target(
+                &state,
+                overview.session_id().to_owned(),
+                child_reference,
+            )
+            .await
+            .expect("open closure-bound format child as an independent target");
+            assert_eq!(
+                serde_json::to_value(child).unwrap()["targetKind"],
+                target_kind
+            );
+        }
     }
 
     #[tokio::test]

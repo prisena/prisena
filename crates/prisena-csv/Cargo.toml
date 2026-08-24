@@ -1,0 +1,20 @@
+[package]
+name = "prisena-csv"
+version = "0.1.0"
+description = "Fixed csv-standard-v1 interpretation and streaming Arrow reader"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.94"
+
+[dependencies]
+arrow-array = { workspace = true }
+arrow-schema = { workspace = true }
+csv = "1"
+prisena-capture = { path = "../prisena-capture" }
+prisena-model = { path = "../prisena-model" }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["fs"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
