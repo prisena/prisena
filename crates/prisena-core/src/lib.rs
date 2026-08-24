@@ -18,6 +18,7 @@ use tokio::sync::{Mutex, RwLock};
 
 const TABLE_NAME: &str = "data";
 
+pub mod application_preferences;
 pub mod application_settings;
 pub mod connection_registry;
 pub mod remote_access;

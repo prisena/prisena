@@ -1,12 +1,17 @@
 //! Application-wide, non-secret settings ownership.
 //!
-//! These tracers recognize first run, hold one process-lifetime settings lock,
-//! classify the fixed mirrors, and strictly validate V1's Connection, Mount,
-//! and tombstone records. Typed Connection, Mount, and cleanup mutations use
-//! one optimistic-concurrency and atomic current-mirror commit boundary. The
-//! module is deliberately not composed into the Tauri lifecycle or a
-//! Connection Authority yet.
+//! This module recognizes first run, holds one process-lifetime settings lock,
+//! classifies the fixed mirrors, and strictly validates the document's
+//! Connection, Mount, and tombstone records together with its three preference
+//! sections. Typed Connection, Mount, cleanup, and preference mutations use one
+//! optimistic-concurrency and atomic current-mirror commit boundary. A V1
+//! document migrates to V2 by structural addition when it is read; the V2 shape
+//! is written at the next commit.
 
+use crate::application_preferences::{
+    AppearanceMode, AppearanceSection, OpenBudgetSection, OpenBudgetSetting,
+    PreferenceValidationError, QueryEngineSection, QueryEngineSetting, SettingsDomain,
+};
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -25,7 +30,8 @@ const UNREADABLE_FILE_PREFIX: &str = "application-settings.unreadable.";
 const MAX_SETTINGS_BYTES: u64 = 8 * 1024 * 1024;
 pub const PORTABLE_SETTINGS_MAX_BYTES: u64 = MAX_SETTINGS_BYTES;
 const SETTINGS_FORMAT: &str = "prisena.application-settings";
-const CURRENT_SCHEMA_VERSION: u64 = 1;
+const CURRENT_SCHEMA_VERSION: u64 = 2;
+const LEGACY_SCHEMA_VERSION: u64 = 1;
 const PORTABLE_SETTINGS_FORMAT: &str = "prisena.portable-connection-settings";
 const PORTABLE_SETTINGS_SCHEMA_VERSION: u64 = 1;
 const MAX_CONNECTIONS: usize = 256;
@@ -147,6 +153,14 @@ pub enum SettingsMutation {
         connection_id: String,
         keychain_binding_id: String,
     },
+    /// Assigns the shell appearance. `None` restores the registered default.
+    SetAppearanceMode { mode: Option<AppearanceMode> },
+    /// Assigns one Query Engine field. A default value unsets the field.
+    SetQueryEngineSetting { setting: QueryEngineSetting },
+    /// Assigns one Opening & Resources field. A default value unsets the field.
+    SetOpenBudgetSetting { setting: OpenBudgetSetting },
+    /// Restores every field of one Settings Domain to its registered default.
+    ResetSettingsDomain { domain: SettingsDomain },
 }
 
 /// The durable result of applying one settings mutation.
@@ -160,8 +174,14 @@ pub struct MutationReceipt {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum SettingsApplyError {
-    StaleDocumentRevision { expected: u64, actual: u64 },
+    StaleDocumentRevision {
+        expected: u64,
+        actual: u64,
+    },
     InvalidMutation,
+    /// One preference value fell outside the registered schema. The rejected
+    /// value is never clamped into range.
+    InvalidPreference(PreferenceValidationError),
     DocumentRevisionExhausted,
     Io(io::Error),
     CommitIndeterminate(io::Error),
@@ -215,7 +235,10 @@ struct SettingsDocumentProbe {
     schema_version: u64,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+/// The legacy document shape, retained only to read a V1 mirror. It admits no
+/// preference section, so a mirror that claims V1 while carrying one was not
+/// written by any released build and is preserved as damaged rather than read.
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SettingsDocumentV1 {
     format: String,
@@ -225,6 +248,46 @@ struct SettingsDocumentV1 {
     mounted_roots: Vec<MountedRootRecord>,
     connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
     credential_cleanup_tombstones: Vec<CredentialCleanupTombstoneV1>,
+}
+
+/// The current document shape. It adds the three preference sections to V1 by
+/// structural addition; an absent section carries no field and means every
+/// registered default.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SettingsDocumentV2 {
+    format: String,
+    schema_version: u64,
+    document_revision: u64,
+    connections: Vec<ConnectionRecord>,
+    mounted_roots: Vec<MountedRootRecord>,
+    connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
+    credential_cleanup_tombstones: Vec<CredentialCleanupTombstoneV1>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    appearance: Option<AppearanceSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    query_engine: Option<QueryEngineSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    open_budget: Option<OpenBudgetSection>,
+}
+
+impl SettingsDocumentV1 {
+    /// Migrates one read V1 document by structural addition. The migration is
+    /// lossless and transforms no existing record.
+    fn migrate(self) -> SettingsDocumentV2 {
+        SettingsDocumentV2 {
+            format: self.format,
+            schema_version: CURRENT_SCHEMA_VERSION,
+            document_revision: self.document_revision,
+            connections: self.connections,
+            mounted_roots: self.mounted_roots,
+            connection_deletion_tombstones: self.connection_deletion_tombstones,
+            credential_cleanup_tombstones: self.credential_cleanup_tombstones,
+            appearance: None,
+            query_engine: None,
+            open_budget: None,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -362,6 +425,9 @@ pub struct SettingsSnapshot {
     mounted_roots: Vec<MountedRootRecord>,
     connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
     credential_cleanup_tombstones: Vec<CredentialCleanupTombstoneV1>,
+    appearance: AppearanceSection,
+    query_engine: QueryEngineSection,
+    open_budget: OpenBudgetSection,
 }
 
 impl NativeSettings {
@@ -641,6 +707,7 @@ impl fmt::Display for SettingsApplyError {
                 "stale application settings revision: expected {expected}, actual {actual}"
             ),
             Self::InvalidMutation => formatter.write_str("invalid application settings mutation"),
+            Self::InvalidPreference(error) => write!(formatter, "{error}"),
             Self::DocumentRevisionExhausted => {
                 formatter.write_str("application settings document revision is exhausted")
             }
@@ -656,6 +723,7 @@ impl std::error::Error for SettingsApplyError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io(error) | Self::CommitIndeterminate(error) => Some(error),
+            Self::InvalidPreference(error) => Some(error),
             Self::StaleDocumentRevision { .. }
             | Self::InvalidMutation
             | Self::DocumentRevisionExhausted => None,
@@ -821,7 +889,7 @@ fn quarantine_unreadable_primary(app_config_directory: &File) -> io::Result<()> 
 }
 
 fn apply_settings_mutation(
-    document: &mut SettingsDocumentV1,
+    document: &mut SettingsDocumentV2,
     mutation: SettingsMutation,
 ) -> Result<bool, SettingsApplyError> {
     match mutation {
@@ -1117,6 +1185,41 @@ fn apply_settings_mutation(
             }
             Ok(true)
         }
+        SettingsMutation::SetAppearanceMode { mode } => {
+            let mut section = document.appearance.clone().unwrap_or_default();
+            let changed = section.set_mode(mode);
+            document.appearance = Some(section);
+            prune_empty_preference_sections(document);
+            Ok(changed)
+        }
+        SettingsMutation::SetQueryEngineSetting { setting } => {
+            let mut section = document.query_engine.clone().unwrap_or_default();
+            let changed = section.set(setting);
+            section
+                .validate()
+                .map_err(SettingsApplyError::InvalidPreference)?;
+            document.query_engine = Some(section);
+            prune_empty_preference_sections(document);
+            Ok(changed)
+        }
+        SettingsMutation::SetOpenBudgetSetting { setting } => {
+            let mut section = document.open_budget.clone().unwrap_or_default();
+            let changed = section.set(setting);
+            section
+                .validate()
+                .map_err(SettingsApplyError::InvalidPreference)?;
+            document.open_budget = Some(section);
+            prune_empty_preference_sections(document);
+            Ok(changed)
+        }
+        SettingsMutation::ResetSettingsDomain { domain } => {
+            let changed = match domain {
+                SettingsDomain::Appearance => document.appearance.take().is_some(),
+                SettingsDomain::QueryEngine => document.query_engine.take().is_some(),
+                SettingsDomain::OpenBudget => document.open_budget.take().is_some(),
+            };
+            Ok(changed)
+        }
     }
 }
 
@@ -1301,11 +1404,23 @@ fn classify_settings_mirror(mirror: &mut File) -> io::Result<SettingsMirrorClass
     if probe.schema_version > CURRENT_SCHEMA_VERSION {
         return Ok(SettingsMirrorClassification::Future(probe.schema_version));
     }
-    if probe.schema_version != CURRENT_SCHEMA_VERSION {
-        return Ok(SettingsMirrorClassification::Damaged);
-    }
-    let Ok(document) = serde_json::from_slice::<SettingsDocumentV1>(&bytes) else {
-        return Ok(SettingsMirrorClassification::Damaged);
+    let document = match probe.schema_version {
+        CURRENT_SCHEMA_VERSION => {
+            let Ok(document) = serde_json::from_slice::<SettingsDocumentV2>(&bytes) else {
+                return Ok(SettingsMirrorClassification::Damaged);
+            };
+            document
+        }
+        LEGACY_SCHEMA_VERSION => {
+            let Ok(document) = serde_json::from_slice::<SettingsDocumentV1>(&bytes) else {
+                return Ok(SettingsMirrorClassification::Damaged);
+            };
+            if document.schema_version != LEGACY_SCHEMA_VERSION {
+                return Ok(SettingsMirrorClassification::Damaged);
+            }
+            document.migrate()
+        }
+        _ => return Ok(SettingsMirrorClassification::Damaged),
     };
     if document.format != SETTINGS_FORMAT || document.schema_version != CURRENT_SCHEMA_VERSION {
         return Ok(SettingsMirrorClassification::Damaged);
@@ -1318,7 +1433,10 @@ fn classify_settings_mirror(mirror: &mut File) -> io::Result<SettingsMirrorClass
     ))
 }
 
-fn is_valid_settings_document(document: &SettingsDocumentV1) -> bool {
+fn is_valid_settings_document(document: &SettingsDocumentV2) -> bool {
+    if !are_valid_preference_sections(document) {
+        return false;
+    }
     if document.connections.len() > MAX_CONNECTIONS
         || document.mounted_roots.len() > MAX_MOUNTED_ROOTS
         || document
@@ -1397,6 +1515,48 @@ fn is_valid_settings_document(document: &SettingsDocumentV1) -> bool {
     }
 
     true
+}
+
+/// Rejects any preference section whose stored fields fall outside the
+/// registered schema. Absent sections are always valid.
+fn are_valid_preference_sections(document: &SettingsDocumentV2) -> bool {
+    if let Some(query_engine) = &document.query_engine
+        && query_engine.validate().is_err()
+    {
+        return false;
+    }
+    if let Some(open_budget) = &document.open_budget
+        && open_budget.validate().is_err()
+    {
+        return false;
+    }
+    true
+}
+
+/// Drops a section that carries no field, so an emptied section never persists
+/// as a redundant empty object.
+fn prune_empty_preference_sections(document: &mut SettingsDocumentV2) {
+    if document
+        .appearance
+        .as_ref()
+        .is_some_and(AppearanceSection::is_default)
+    {
+        document.appearance = None;
+    }
+    if document
+        .query_engine
+        .as_ref()
+        .is_some_and(QueryEngineSection::is_default)
+    {
+        document.query_engine = None;
+    }
+    if document
+        .open_budget
+        .as_ref()
+        .is_some_and(OpenBudgetSection::is_default)
+    {
+        document.open_budget = None;
+    }
 }
 
 fn is_valid_portable_settings_document(document: &PortableSettingsDocumentV1) -> bool {
@@ -1624,28 +1784,34 @@ fn acquire_lifetime_lock(app_config_directory: &File) -> io::Result<Option<File>
 }
 
 impl SettingsSnapshot {
-    const fn empty() -> Self {
+    fn empty() -> Self {
         Self {
             document_revision: 0,
             connections: Vec::new(),
             mounted_roots: Vec::new(),
             connection_deletion_tombstones: Vec::new(),
             credential_cleanup_tombstones: Vec::new(),
+            appearance: AppearanceSection::default(),
+            query_engine: QueryEngineSection::default(),
+            open_budget: OpenBudgetSection::default(),
         }
     }
 
-    fn from_document(document: SettingsDocumentV1) -> Self {
+    fn from_document(document: SettingsDocumentV2) -> Self {
         Self {
             document_revision: document.document_revision,
             connections: document.connections,
             mounted_roots: document.mounted_roots,
             connection_deletion_tombstones: document.connection_deletion_tombstones,
             credential_cleanup_tombstones: document.credential_cleanup_tombstones,
+            appearance: document.appearance.unwrap_or_default(),
+            query_engine: document.query_engine.unwrap_or_default(),
+            open_budget: document.open_budget.unwrap_or_default(),
         }
     }
 
-    fn into_document(self) -> SettingsDocumentV1 {
-        SettingsDocumentV1 {
+    fn into_document(self) -> SettingsDocumentV2 {
+        SettingsDocumentV2 {
             format: SETTINGS_FORMAT.to_owned(),
             schema_version: CURRENT_SCHEMA_VERSION,
             document_revision: self.document_revision,
@@ -1653,7 +1819,26 @@ impl SettingsSnapshot {
             mounted_roots: self.mounted_roots,
             connection_deletion_tombstones: self.connection_deletion_tombstones,
             credential_cleanup_tombstones: self.credential_cleanup_tombstones,
+            appearance: Some(self.appearance).filter(|section| !section.is_default()),
+            query_engine: Some(self.query_engine).filter(|section| !section.is_default()),
+            open_budget: Some(self.open_budget).filter(|section| !section.is_default()),
         }
+    }
+
+    /// The stored Appearance section, where a present field means "modified".
+    pub const fn appearance(&self) -> &AppearanceSection {
+        &self.appearance
+    }
+
+    /// The stored Query Engine section, where a present field means "modified".
+    pub const fn query_engine(&self) -> &QueryEngineSection {
+        &self.query_engine
+    }
+
+    /// The stored Opening & Resources section, where a present field means
+    /// "modified".
+    pub const fn open_budget(&self) -> &OpenBudgetSection {
+        &self.open_budget
     }
 
     pub const fn document_revision(&self) -> u64 {
@@ -1850,5 +2035,262 @@ mod tests {
             )
             .expect("a pre-commit failure must remain retryable");
         assert_eq!(receipt.document_revision(), 19);
+    }
+
+    fn open_ready(directory: &Path) -> NativeSettings {
+        match NativeSettings::open(directory).expect("open the settings directory") {
+            SettingsStartup::Ready(settings) => settings,
+            SettingsStartup::FirstRun(settings) => settings,
+            other => panic!("expected a readable document, got {other:?}"),
+        }
+    }
+
+    fn primary_json(directory: &Path) -> serde_json::Value {
+        let bytes = std::fs::read(directory.join(PRIMARY_FILE_NAME)).expect("read the primary");
+        serde_json::from_slice(&bytes).expect("the primary parses as JSON")
+    }
+
+    const LEGACY_DOCUMENT: &str = r#"{
+      "format": "prisena.application-settings",
+      "schemaVersion": 1,
+      "documentRevision": 4,
+      "connections": [],
+      "mountedRoots": [],
+      "connectionDeletionTombstones": [],
+      "credentialCleanupTombstones": []
+    }"#;
+
+    #[test]
+    fn a_legacy_document_migrates_by_structural_addition_and_writes_v2() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        std::fs::write(directory.path().join(PRIMARY_FILE_NAME), LEGACY_DOCUMENT)
+            .expect("commit a legacy document");
+
+        let mut settings = open_ready(directory.path());
+        assert_eq!(settings.snapshot().document_revision(), 4);
+        assert!(settings.snapshot().appearance().is_default());
+        assert!(settings.snapshot().query_engine().is_default());
+        assert!(settings.snapshot().open_budget().is_default());
+        assert_eq!(
+            primary_json(directory.path())["schemaVersion"],
+            1,
+            "reading alone must not rewrite the committed mirror"
+        );
+
+        settings
+            .apply(
+                4,
+                SettingsMutation::SetAppearanceMode {
+                    mode: Some(AppearanceMode::Dark),
+                },
+            )
+            .expect("commit one appearance change");
+        let committed = primary_json(directory.path());
+        assert_eq!(committed["schemaVersion"], 2);
+        assert_eq!(committed["documentRevision"], 5);
+        assert_eq!(committed["appearance"]["mode"], "dark");
+    }
+
+    #[test]
+    fn a_legacy_document_carrying_v2_sections_is_preserved_as_damaged() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        std::fs::write(
+            directory.path().join(PRIMARY_FILE_NAME),
+            r#"{
+              "format": "prisena.application-settings",
+              "schemaVersion": 1,
+              "documentRevision": 4,
+              "connections": [],
+              "mountedRoots": [],
+              "connectionDeletionTombstones": [],
+              "credentialCleanupTombstones": [],
+              "appearance": {"mode": "dark"}
+            }"#,
+        )
+        .expect("commit an internally inconsistent document");
+
+        assert!(matches!(
+            NativeSettings::open(directory.path()).expect("classify the mirror"),
+            SettingsStartup::Damaged(_)
+        ));
+        assert!(
+            directory.path().join(PRIMARY_FILE_NAME).exists(),
+            "a damaged mirror is preserved rather than replaced"
+        );
+    }
+
+    #[test]
+    fn a_future_document_is_still_refused_rather_than_downgraded() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        std::fs::write(
+            directory.path().join(PRIMARY_FILE_NAME),
+            LEGACY_DOCUMENT.replace("\"schemaVersion\": 1", "\"schemaVersion\": 3"),
+        )
+        .expect("commit a future document");
+
+        match NativeSettings::open(directory.path()).expect("classify the mirror") {
+            SettingsStartup::UnsupportedVersion(unsupported) => {
+                assert_eq!(unsupported.schema_version(), 3);
+            }
+            other => panic!("expected an unsupported version, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn committing_a_default_value_unsets_the_key_and_drops_the_section() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        let mut settings = open_ready(directory.path());
+
+        let receipt = settings
+            .apply(
+                0,
+                SettingsMutation::SetQueryEngineSetting {
+                    setting: QueryEngineSetting::BatchSize(Some(4_096)),
+                },
+            )
+            .expect("commit a non-default batch size");
+        assert_eq!(
+            primary_json(directory.path())["queryEngine"]["batchSize"],
+            4_096
+        );
+
+        settings
+            .apply(
+                receipt.document_revision(),
+                SettingsMutation::SetQueryEngineSetting {
+                    setting: QueryEngineSetting::BatchSize(Some(8_192)),
+                },
+            )
+            .expect("commit the registered default");
+        let committed = primary_json(directory.path());
+        assert!(
+            committed.get("queryEngine").is_none(),
+            "an emptied section must not persist as a redundant object"
+        );
+    }
+
+    #[test]
+    fn an_out_of_range_preference_is_rejected_and_commits_nothing() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        let mut settings = open_ready(directory.path());
+
+        let error = settings
+            .apply(
+                0,
+                SettingsMutation::SetOpenBudgetSetting {
+                    setting: OpenBudgetSetting::OpenDeadlineSeconds(Some(1)),
+                },
+            )
+            .expect_err("an out-of-range deadline must be refused");
+        assert!(matches!(error, SettingsApplyError::InvalidPreference(_)));
+        assert_eq!(
+            settings.snapshot().document_revision(),
+            0,
+            "a rejected mutation must not advance the document revision"
+        );
+        assert!(settings.snapshot().open_budget().is_default());
+    }
+
+    #[test]
+    fn a_stale_revision_is_rejected_before_any_preference_is_applied() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        let mut settings = open_ready(directory.path());
+        settings
+            .apply(
+                0,
+                SettingsMutation::SetAppearanceMode {
+                    mode: Some(AppearanceMode::Light),
+                },
+            )
+            .expect("commit the first change");
+
+        let error = settings
+            .apply(
+                0,
+                SettingsMutation::SetAppearanceMode {
+                    mode: Some(AppearanceMode::Dark),
+                },
+            )
+            .expect_err("a stale writer must be refused");
+        assert!(matches!(
+            error,
+            SettingsApplyError::StaleDocumentRevision {
+                expected: 0,
+                actual: 1
+            }
+        ));
+        assert_eq!(
+            settings.snapshot().appearance().effective().mode,
+            AppearanceMode::Light
+        );
+    }
+
+    #[test]
+    fn resetting_a_domain_clears_only_its_own_section() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        let mut settings = open_ready(directory.path());
+        let mut revision = settings
+            .apply(
+                0,
+                SettingsMutation::SetAppearanceMode {
+                    mode: Some(AppearanceMode::Dark),
+                },
+            )
+            .expect("commit an appearance change")
+            .document_revision();
+        revision = settings
+            .apply(
+                revision,
+                SettingsMutation::SetQueryEngineSetting {
+                    setting: QueryEngineSetting::TargetPartitions(Some(4)),
+                },
+            )
+            .expect("commit a query engine change")
+            .document_revision();
+
+        settings
+            .apply(
+                revision,
+                SettingsMutation::ResetSettingsDomain {
+                    domain: SettingsDomain::QueryEngine,
+                },
+            )
+            .expect("reset one domain");
+
+        let committed = primary_json(directory.path());
+        assert!(committed.get("queryEngine").is_none());
+        assert_eq!(committed["appearance"]["mode"], "dark");
+        assert!(settings.snapshot().query_engine().is_default());
+        assert_eq!(
+            settings.snapshot().appearance().effective().mode,
+            AppearanceMode::Dark
+        );
+    }
+
+    #[test]
+    fn preferences_survive_a_reload_from_the_committed_mirror() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        let mut settings = open_ready(directory.path());
+        let revision = settings
+            .apply(
+                0,
+                SettingsMutation::SetOpenBudgetSetting {
+                    setting: OpenBudgetSetting::ProcessSessions(Some(8)),
+                },
+            )
+            .expect("commit a budget change")
+            .document_revision();
+        drop(settings);
+
+        let reloaded = open_ready(directory.path());
+        assert_eq!(reloaded.snapshot().document_revision(), revision);
+        assert_eq!(
+            reloaded
+                .snapshot()
+                .open_budget()
+                .effective()
+                .process_sessions,
+            8
+        );
     }
 }
