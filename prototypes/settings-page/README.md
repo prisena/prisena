@@ -31,11 +31,25 @@ fixtures, not the shipped `OpenBudgetPolicy` numbers.
   surface passes its native acceptance, keeping the assembled specification
   and ticket record as the durable evidence.
 
-Run it with:
+Run it in the browser with:
 
 ```bash
 bun run prototype:settings-page
 ```
+
+To feel it inside the real macOS window (native overlay title bar and traffic
+lights; `?desktop=1` hides the mock ones), run the throwaway Tauri overlay —
+it points the dev window at this route and changes no production
+configuration:
+
+```bash
+bun run icon   # once per fresh worktree; needs Xcode 26.4+
+bun run tauri dev --config prototypes/settings-page/tauri-desktop-preview.conf.json
+```
+
+It serves this worktree's frontend on port 1425 (the port must be free or
+already serving this worktree). The desktop preview still exercises only the
+mock — no Tauri command is called.
 
 Both variants share the same model and rows and demonstrate the decided
 grammar:

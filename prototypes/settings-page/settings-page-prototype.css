@@ -114,6 +114,11 @@ body.spp-body {
   background: var(--spp-active);
 }
 
+/* Inside the native window the real traffic lights render over this corner. */
+.spp-page.is-desktop .spp-traffic {
+  visibility: hidden;
+}
+
 .spp-command-pill {
   margin: 0 auto;
   width: min(38vw, 600px);

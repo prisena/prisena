@@ -174,6 +174,10 @@ function readVariant(): VariantKey {
   return raw === "B" ? "B" : "A";
 }
 
+// `?desktop=1` marks a run inside the native Tauri window (overlay title bar):
+// the real macOS traffic lights render there, so the mock ones step aside.
+const DESKTOP_HOST = new URLSearchParams(window.location.search).has("desktop");
+
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
@@ -403,7 +407,10 @@ export function SettingsPagePrototype(): ReactNode {
   const listEmpty = visible.length === 0 && guardHiddenMatches === 0;
 
   return (
-    <div className="spp-page" data-spp-theme={themeAttribute}>
+    <div
+      className={DESKTOP_HOST ? "spp-page is-desktop" : "spp-page"}
+      data-spp-theme={themeAttribute}
+    >
       {/* Mock Workbench shell: transparent title/status strips over the backdrop,
           per the floating-panels treatment (bars blend into the shell). */}
       <div className="spp-shell-titlebar" role="presentation">
