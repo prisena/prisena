@@ -2,8 +2,12 @@ import { Fragment, type MouseEvent } from "react";
 import { useI18n } from "../../i18n";
 import { pageWindow } from "../../shared/paging";
 import type {
+  AvroInspectorActions,
+  CsvInspectorActions,
   InspectionPreviewState,
-  InspectorActions,
+  OrcInspectorActions,
+  ParquetInspectorActions,
+  PaimonInspectorActions,
   InspectorUiState,
   ParquetPage,
   ParquetPagePage,
@@ -44,7 +48,7 @@ export function ParquetPageTable({
   page: ParquetPagePage | undefined;
   selectedOrdinal?: number | null;
   ui: InspectorUiState;
-  actions: InspectorActions;
+  actions: ParquetInspectorActions | PaimonInspectorActions;
   height?: ViewportHeight;
   scrollTop?: number;
   onScrollTopChange?(scrollTop: number): void;
@@ -232,7 +236,7 @@ export function ParquetInlinePreview({
   showMetadataColumns = true,
 }: {
   state: InspectionPreviewState;
-  actions: InspectorActions;
+  actions: ParquetInspectorActions | PaimonInspectorActions | OrcInspectorActions | AvroInspectorActions | CsvInspectorActions;
   height?: ViewportHeight;
   showRowGroupColumn?: boolean;
   showMetadataColumns?: boolean;
@@ -452,8 +456,9 @@ function PreviewStructuralColumnLabel({
 function openRowGroupMetadata(
   event: MouseEvent<HTMLButtonElement>,
   rowGroup: number,
-  actions: InspectorActions,
+  actions: ParquetInspectorActions | PaimonInspectorActions | OrcInspectorActions | AvroInspectorActions | CsvInspectorActions,
 ) {
+  if (!("selectRowGroup" in actions)) return;
   const scrollOwner = event.currentTarget.closest<HTMLElement>(".session-page-scroll");
   actions.dismissPreview();
   void actions.selectRowGroup(rowGroup);

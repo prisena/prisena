@@ -75,7 +75,7 @@ enter the document. "Modified" is exactly "key present in the document".
 | `openBudget.sessionRetainedMib` | integer | shipped policy default (256) | 192..=512 | nextOpen | guarded section |
 | `openBudget.processRetainedMib` | integer | shipped policy default (1024) | 192..=4096 and ≥ `sessionRetainedMib` | nextOpen | guarded section |
 | `openBudget.processSessions` | integer | shipped policy default | 1..=64 | nextOpen | guarded section |
-| `openBudget.openDeadlineSeconds` | integer | shipped policy default | 5..=120 | nextOpen | guarded section |
+| `openBudget.openDeadlineSeconds` | integer | shipped policy default (60) | 25..=120 | nextOpen | guarded section |
 
 - The four Opening & Resources settings map onto `OpenBudgetPolicy`
   (`common.session_retained_bytes`, `process.retained_bytes`,
@@ -90,7 +90,12 @@ enter the document. "Modified" is exactly "key present in the document".
   `sessionRetainedMib` is admissible only in 192..=512. The originally
   specified 16..=1024 would have let the surface accept values the policy then
   refuses. Widening it would require exposing the per-format caps too, which
-  stays out of scope.
+  stays out of scope. The same boundary assertion caught a second case when
+  the ORC/Avro/CSV slice landed on `main`: the Paimon history capture deadline
+  and its final-validation reserve must both fit inside the Open deadline, so
+  `openDeadlineSeconds` starts at 25 rather than the originally specified 5.
+  Any future policy change that narrows an admissible range fails that test
+  rather than reaching a user.
 - Validation is **typed rejection, never clamping**: an invalid mutation fails
   with a message naming the constraint. Incoherent combinations (a process
   retained limit below the session retained limit) reject; merely-ineffective

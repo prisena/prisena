@@ -12,6 +12,7 @@
     "prototype:workbench-projection": "vite --open '/workbench-projection-prototype.html?variant=A'",
     "prototype:workbench-tabs": "vite --open '/workbench-tab-management-prototype.html?variant=B'",
     "prototype:docking-workbench": "vite --open '/docking-workbench-prototype.html?variant=A'",
+    "prototype:paimon-deep": "vite --open '/paimon-deep-inspection-prototype.html?variant=A'",
     "prototype:icon-glass": "vite --open '/icon-glass-prototype.html'",
     "prototype:settings-page": "vite --open '/settings-page-prototype.html?variant=A'",
     "build": "tsc -b && vite build",

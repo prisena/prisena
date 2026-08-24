@@ -11,7 +11,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
+use datafusion::arrow::datatypes::SchemaRef;
+use datafusion::arrow::util::display::array_value_to_string;
 use datafusion::prelude::{ParquetReadOptions, SQLOptions};
+use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::{Mutex, RwLock};
@@ -20,10 +23,15 @@ const TABLE_NAME: &str = "data";
 
 pub mod application_preferences;
 pub mod application_settings;
+mod avro_query;
 pub mod connection_registry;
+mod csv_query;
 pub mod open_budget_config;
+mod orc_query;
+mod paimon_lifecycle;
 pub mod query_engine_config;
 pub mod remote_access;
+mod remote_format_io;
 mod remote_parquet_query;
 pub mod workspace_root;
 
@@ -36,6 +44,7 @@ pub mod model {
 
 pub mod paimon_table {
     pub use prisena_paimon::{
+        PaimonAccountPage, PaimonAccountPageRequest, PaimonCurrentRevisionRoot,
         PaimonManifestEntryPage, PaimonManifestPage, PaimonOverview, PaimonRetainedValueWindow,
     };
 }
@@ -47,22 +56,64 @@ pub mod parquet_inspection {
     };
 }
 
+pub mod orc_inspection {
+    pub use crate::{OrcDataPreview, OrcStoredSample};
+    pub use prisena_orc::{
+        OrcBloomEntryEvidence, OrcColumnEvidence, OrcOverview, OrcPage, OrcRowIndexEntryEvidence,
+        OrcSchemaNode, OrcStreamDetail, OrcStreamEvidence, OrcStripeEvidence,
+    };
+}
+
+pub mod avro_inspection {
+    pub use crate::AvroDataPreview;
+    pub use prisena_avro::{
+        AvroBlockDetail, AvroBlockEvidence, AvroHeaderEvidence, AvroMetadataEntry, AvroOverview,
+        AvroPage, AvroSchemaNode,
+    };
+}
+
+pub mod csv_inspection {
+    pub use prisena_csv::{CsvOverview, CsvReadContract};
+}
+
 pub mod execution_run {
     pub use prisena_query::{ArrowBatchSummary, PlanEvidence, ResultColumn};
 }
 
+pub use paimon_lifecycle::{
+    OrderedRevisionRelationshipReference, PaimonRunCapacityAxis, PaimonRunCapacityPhase,
+    PaimonRunEvidenceLeaseReference, QueryScanAccountAvailability, QueryScanNotImplementedReason,
+};
+
+use prisena_avro::{
+    AvroBlockDetail, AvroBlockEvidence, AvroHeaderEvidence, AvroOverview, AvroPage, AvroSchemaNode,
+    AvroSubject, LocalAvroInput, checked_arrow_reader as checked_avro_reader,
+    checked_arrow_reader_from_bufread as checked_avro_reader_from_bufread,
+    introspect_avro_block as read_avro_block_detail, stage_avro_open,
+};
 use prisena_capture::{
-    CaptureCheckpoint, CaptureLimits, CapturePhase, CaptureProgress, CaptureRuntime, ResourceDelta,
-    RetainedAccount, RetainedAudit,
+    CaptureCheckpoint, CaptureLimits, CapturePhase, CaptureProgress, CaptureRuntime,
+    PaimonCaptureLimits, ResourceDelta, RetainedAccount, RetainedAudit,
+};
+use prisena_csv::{
+    CsvOverview, CsvSubject, checked_arrow_reader as checked_csv_reader, csv_bom, stage_csv_open,
+    stage_csv_reader,
 };
 pub use prisena_model::CommandResult;
 use prisena_model::{
-    FileStamp, OpenBudgetPolicy, ParquetOpenBudget, elapsed_millis, file_stamp, make_scoped_id,
-    source_revision, truncate_chars,
+    FileStamp, OpenBudgetPolicy, PaimonResourceVector, ParquetOpenBudget, elapsed_millis,
+    file_stamp, make_scoped_id, page_bounds, source_revision, truncate_chars,
+};
+use prisena_orc::{
+    LocalOrcInput, OrcColumnEvidence, OrcOpenPolicy, OrcOverview, OrcPage, OrcSchemaNode,
+    OrcStreamDetail, OrcStreamDetailRequest, OrcStreamEvidence, OrcStripeEvidence, OrcSubject,
+    checked_arrow_reader, introspect_orc_stream, stage_orc_open,
 };
 use prisena_paimon::{
-    PaimonManifestEntryPage, PaimonManifestPage, PaimonOverview, PaimonRetainedValueWindow,
-    PaimonSession, open_paimon_table_with_policy, open_remote_paimon_table_with_policy,
+    PaimonAccountPage, PaimonAccountPageRequest, PaimonCurrentRevisionRoot,
+    PaimonExternalDataFormat, PaimonManifestEntryPage, PaimonManifestPage, PaimonOverview,
+    PaimonRetainedValueWindow, PaimonSession, open_paimon_table_with_capture,
+    open_remote_paimon_table_with_capture,
 };
 use prisena_parquet::{
     ColumnChunkPage, ParquetDataPreview, ParquetOverview, ParquetPageDetail, ParquetPagePage,
@@ -80,6 +131,7 @@ use remote_access::{
     RemoteReadProgress, RemoteReadProgressHandle, RemoteReadPurpose, RemoteReadSummary,
     RemoteSourceAccessProjection, S3ConnectionClient, S3ObjectScope,
 };
+use remote_format_io::{RemoteBlockingReader, RemoteRangeInput};
 
 use workspace_root::{
     LocalWorkspaceRoot, PickLocalWorkspaceRootResponse, PreparedLocalWorkspaceRoot,
@@ -279,8 +331,12 @@ async fn begin_open_attempt(
 ) -> CommandResult<OpenAttempt> {
     validate_open_request_id(&open_request_id)?;
     policy.validate()?;
-    let runtime = CaptureRuntime::new(policy.policy_version.clone(), capture_limits(&policy))
-        .map_err(|error| error.to_string())?;
+    let runtime = CaptureRuntime::new_with_paimon(
+        policy.policy_version.clone(),
+        capture_limits(&policy),
+        PaimonCaptureLimits::from_open_policy(&policy),
+    )
+    .map_err(|error| error.to_string())?;
     let remote_cancellation = RemoteReadCancellation::default();
     let remote_progress = Arc::new(std::sync::Mutex::new(None));
     let mut current = state.open_attempt.lock().await;
@@ -620,6 +676,96 @@ pub(crate) struct ParquetSession {
 }
 
 #[derive(Clone)]
+struct OrcSession {
+    subject: OrcSubject,
+    overview: OrcFileOverview,
+    source: FormatFileSessionSource,
+    schema: SchemaRef,
+    query_limits: CaptureLimits,
+    open_policy: OrcOpenPolicy,
+}
+
+#[derive(Clone)]
+struct AvroSession {
+    subject: AvroSubject,
+    overview: AvroFileOverview,
+    source: FormatFileSessionSource,
+    schema: SchemaRef,
+    policy: prisena_model::AvroOpenBudget,
+    query_limits: CaptureLimits,
+}
+
+#[derive(Clone)]
+struct CsvSession {
+    subject: CsvSubject,
+    overview: CsvFileOverview,
+    source: FormatFileSessionSource,
+}
+
+#[derive(Clone)]
+enum FormatFileSessionSource {
+    Local {
+        path: PathBuf,
+        stamp: FileStamp,
+    },
+    Remote {
+        scope: S3ObjectScope,
+        relative_key: String,
+        object: BoundS3Object,
+        cancellation: RemoteReadCancellation,
+        live_read_failure: Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>,
+        open_summary: Box<RemoteReadSummary>,
+    },
+}
+
+impl FormatFileSessionSource {
+    fn source_access(&self, source_revision: String) -> SourceAccess {
+        match self {
+            Self::Local { .. } => SourceAccess::Local,
+            Self::Remote { scope, object, .. } => SourceAccess::Remote {
+                access: scope
+                    .source_access_projection(object, source_revision)
+                    .expect("a published remote format Session retains its bound object"),
+            },
+        }
+    }
+
+    fn open_summary(&self) -> Option<RemoteReadSummary> {
+        match self {
+            Self::Local { .. } => None,
+            Self::Remote { open_summary, .. } => Some(open_summary.as_ref().clone()),
+        }
+    }
+
+    fn cancel(&self) {
+        if let Self::Remote { cancellation, .. } = self {
+            cancellation.cancel();
+        }
+    }
+
+    fn local_path(&self) -> CommandResult<PathBuf> {
+        match self {
+            Self::Local { path, .. } => Ok(path.clone()),
+            Self::Remote { .. } => {
+                Err("Remote Open Latest requires a fresh Session-bound Access Lease".to_owned())
+            }
+        }
+    }
+
+    fn reacquire_intent(&self) -> Option<SessionAccessIntent> {
+        match self {
+            Self::Local { .. } => None,
+            Self::Remote { scope, .. } => Some(scope.session_reacquire_intent()),
+        }
+    }
+
+    fn matches_local(&self, path: &std::path::Path, stamp: FileStamp) -> bool {
+        matches!(self, Self::Local { path: current, stamp: current_stamp }
+            if current == path && *current_stamp == stamp)
+    }
+}
+
+#[derive(Clone)]
 enum ParquetSessionSource {
     Local,
     Remote {
@@ -635,6 +781,24 @@ enum ParquetSessionSource {
 struct PaimonInspectionSession {
     format: Arc<PaimonSession>,
     source: PaimonSessionSource,
+    orc_children: BTreeMap<String, Arc<OrcSession>>,
+    avro_children: BTreeMap<String, Arc<AvroSession>>,
+}
+
+impl PaimonInspectionSession {
+    fn ensure_external_child_live(&self, file_reference: &str) -> CommandResult<()> {
+        match &self.source {
+            PaimonSessionSource::Local => self.format.ensure_child_live(file_reference),
+            PaimonSessionSource::Remote {
+                live_read_failure, ..
+            } => reject_latched_remote_format_failure(
+                RemoteSessionOperation::Preview,
+                file_reference,
+                live_read_failure,
+            )
+            .map_err(|error| error.to_string()),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -655,6 +819,9 @@ enum PaimonSessionSource {
 #[derive(Clone)]
 enum InspectionSession {
     Parquet(Box<ParquetSession>),
+    Orc(Arc<OrcSession>),
+    Avro(Arc<AvroSession>),
+    Csv(Arc<CsvSession>),
     Paimon(Arc<PaimonInspectionSession>),
 }
 
@@ -662,6 +829,27 @@ impl InspectionSession {
     fn overview(&self) -> FileOverview {
         match self {
             Self::Parquet(session) => session.overview.clone(),
+            Self::Orc(session) => FileOverview::OrcFile {
+                overview: Box::new(session.overview.clone()),
+                source_access: session
+                    .source
+                    .source_access(session.overview.source_revision.clone()),
+                remote_read_summary: session.source.open_summary(),
+            },
+            Self::Avro(session) => FileOverview::AvroFile {
+                overview: Box::new(session.overview.clone()),
+                source_access: session
+                    .source
+                    .source_access(session.overview.source_revision.clone()),
+                remote_read_summary: session.source.open_summary(),
+            },
+            Self::Csv(session) => FileOverview::CsvFile {
+                overview: Box::new(session.overview.clone()),
+                source_access: session
+                    .source
+                    .source_access(session.overview.source_revision.clone()),
+                remote_read_summary: session.source.open_summary(),
+            },
             Self::Paimon(session) => FileOverview::PaimonTable {
                 overview: Box::new(session.format.overview().clone()),
                 source_access: match &session.source {
@@ -687,7 +875,32 @@ impl InspectionSession {
     fn session_id(&self) -> &str {
         match self {
             Self::Parquet(session) => session.overview.session_id(),
+            Self::Orc(session) => &session.overview.session_id,
+            Self::Avro(session) => &session.overview.session_id,
+            Self::Csv(session) => &session.overview.session_id,
             Self::Paimon(session) => &session.format.overview().session_id,
+        }
+    }
+
+    fn paimon_resource_vector(&self) -> CommandResult<PaimonResourceVector> {
+        match self {
+            Self::Parquet(_) => Ok(PaimonResourceVector::default()),
+            Self::Orc(_) => Ok(PaimonResourceVector::default()),
+            Self::Avro(_) => Ok(PaimonResourceVector::default()),
+            Self::Csv(_) => Ok(PaimonResourceVector::default()),
+            Self::Paimon(session) => {
+                let mut resources = session.format.retained_resource_vector();
+                if let PaimonSessionSource::Remote { closure, .. } = &session.source {
+                    let closure = closure
+                        .retained_audit()
+                        .map_err(|error| error.to_string())?;
+                    resources.remote_closure_retained_bytes = closure.retained_bytes;
+                    resources.positive_object_revisions = closure.positive_object_revisions;
+                    resources.negative_observations = closure.negative_absence_observations;
+                    resources.closure_members = closure.members;
+                }
+                Ok(resources)
+            }
         }
     }
 
@@ -698,6 +911,9 @@ impl InspectionSession {
                     cancellation.cancel();
                 }
             }
+            Self::Orc(session) => session.source.cancel(),
+            Self::Avro(session) => session.source.cancel(),
+            Self::Csv(session) => session.source.cancel(),
             Self::Paimon(session) => {
                 if let PaimonSessionSource::Remote { cancellation, .. } = &session.source {
                     cancellation.cancel();
@@ -713,6 +929,15 @@ impl InspectionSession {
     fn parquet_subject(&self, file_reference: Option<&str>) -> CommandResult<ParquetSubject> {
         match (self, file_reference) {
             (Self::Parquet(session), None) => Ok(session.subject.clone()),
+            (Self::Orc(_), _) => {
+                Err("This session is an ORC file, so it has no Parquet structure".to_string())
+            }
+            (Self::Avro(_), _) => {
+                Err("This session is an Avro file, so it has no Parquet structure".to_string())
+            }
+            (Self::Csv(_), _) => {
+                Err("This session is a CSV file, so it has no Parquet structure".to_string())
+            }
             (Self::Parquet(_), Some(_)) => Err(
                 "This session is a single Parquet file, so it has no addressable file references"
                     .to_string(),
@@ -767,6 +992,27 @@ pub enum FileOverview {
         #[serde(skip_serializing_if = "Option::is_none")]
         remote_read_summary: Option<RemoteReadSummary>,
     },
+    OrcFile {
+        #[serde(flatten)]
+        overview: Box<OrcFileOverview>,
+        source_access: SourceAccess,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        remote_read_summary: Option<RemoteReadSummary>,
+    },
+    AvroFile {
+        #[serde(flatten)]
+        overview: Box<AvroFileOverview>,
+        source_access: SourceAccess,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        remote_read_summary: Option<RemoteReadSummary>,
+    },
+    CsvFile {
+        #[serde(flatten)]
+        overview: Box<CsvFileOverview>,
+        source_access: SourceAccess,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        remote_read_summary: Option<RemoteReadSummary>,
+    },
     PaimonTable {
         #[serde(flatten)]
         overview: Box<PaimonOverview>,
@@ -774,6 +1020,80 @@ pub enum FileOverview {
         #[serde(skip_serializing_if = "Option::is_none")]
         remote_read_summary: Option<RemoteReadSummary>,
     },
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrcFileOverview {
+    pub session_id: String,
+    pub source_name: String,
+    pub source_path: String,
+    pub source_revision: String,
+    pub modified_at: String,
+    #[serde(flatten)]
+    pub format: OrcOverview,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AvroFileOverview {
+    pub session_id: String,
+    pub source_name: String,
+    pub source_path: String,
+    pub source_revision: String,
+    pub modified_at: String,
+    #[serde(flatten)]
+    pub format: AvroOverview,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CsvFileOverview {
+    pub session_id: String,
+    pub source_name: String,
+    pub source_path: String,
+    pub source_revision: String,
+    pub modified_at: String,
+    #[serde(flatten)]
+    pub format: CsvOverview,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AvroDataPreview {
+    offset: usize,
+    limit: usize,
+    total_rows: u64,
+    columns: Vec<OrcPreviewColumn>,
+    rows: Vec<Vec<Value>>,
+    warnings: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrcPreviewColumn {
+    name: String,
+    #[serde(rename = "type")]
+    data_type: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrcDataPreview {
+    offset: usize,
+    limit: usize,
+    total_rows: u64,
+    columns: Vec<OrcPreviewColumn>,
+    rows: Vec<Vec<Value>>,
+    warnings: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrcStoredSample {
+    stored_sample_base64: String,
+    sampled_bytes: usize,
+    sample_truncated: bool,
 }
 
 /// Safe local/remote provenance common to Session and immutable Run evidence.
@@ -791,6 +1111,9 @@ impl FileOverview {
     pub fn session_id(&self) -> &str {
         match self {
             Self::ParquetFile { overview, .. } => &overview.session_id,
+            Self::OrcFile { overview, .. } => &overview.session_id,
+            Self::AvroFile { overview, .. } => &overview.session_id,
+            Self::CsvFile { overview, .. } => &overview.session_id,
             Self::PaimonTable { overview, .. } => &overview.session_id,
         }
     }
@@ -799,6 +1122,9 @@ impl FileOverview {
     pub fn source_path(&self) -> &str {
         match self {
             Self::ParquetFile { overview, .. } => &overview.source_path,
+            Self::OrcFile { overview, .. } => &overview.source_path,
+            Self::AvroFile { overview, .. } => &overview.source_path,
+            Self::CsvFile { overview, .. } => &overview.source_path,
             Self::PaimonTable { overview, .. } => &overview.source_path,
         }
     }
@@ -806,15 +1132,20 @@ impl FileOverview {
     pub fn source_revision(&self) -> &str {
         match self {
             Self::ParquetFile { overview, .. } => &overview.source_revision,
+            Self::OrcFile { overview, .. } => &overview.source_revision,
+            Self::AvroFile { overview, .. } => &overview.source_revision,
+            Self::CsvFile { overview, .. } => &overview.source_revision,
             Self::PaimonTable { overview, .. } => &overview.source_revision,
         }
     }
 
     pub fn source_access(&self) -> &SourceAccess {
         match self {
-            Self::ParquetFile { source_access, .. } | Self::PaimonTable { source_access, .. } => {
-                source_access
-            }
+            Self::ParquetFile { source_access, .. }
+            | Self::OrcFile { source_access, .. }
+            | Self::AvroFile { source_access, .. }
+            | Self::CsvFile { source_access, .. }
+            | Self::PaimonTable { source_access, .. } => source_access,
         }
     }
 }
@@ -831,6 +1162,24 @@ impl FileOverview {
 pub enum RunTargetBinding {
     #[serde(rename_all = "camelCase")]
     ParquetFile {
+        source_name: String,
+        source_revision: String,
+        source_access: SourceAccess,
+    },
+    #[serde(rename_all = "camelCase")]
+    OrcFile {
+        source_name: String,
+        source_revision: String,
+        source_access: SourceAccess,
+    },
+    #[serde(rename_all = "camelCase")]
+    AvroFile {
+        source_name: String,
+        source_revision: String,
+        source_access: SourceAccess,
+    },
+    #[serde(rename_all = "camelCase")]
+    CsvFile {
         source_name: String,
         source_revision: String,
         source_access: SourceAccess,
@@ -860,6 +1209,7 @@ pub struct QueryResult {
     total_rows: u64,
     total_batches: usize,
     batches: Vec<ArrowBatchSummary>,
+    query_scan_account_availability: QueryScanAccountAvailability,
     #[serde(skip_serializing_if = "Option::is_none")]
     remote_read_summary: Option<RemoteReadSummary>,
 }
@@ -880,6 +1230,31 @@ pub struct ParquetLiveReadResult<T> {
     evidence: T,
     #[serde(skip_serializing_if = "Option::is_none")]
     remote_read_summary: Option<RemoteReadSummary>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FormatLiveReadResult<T> {
+    #[serde(flatten)]
+    evidence: T,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    remote_read_summary: Option<RemoteReadSummary>,
+}
+
+impl<T> FormatLiveReadResult<T> {
+    fn local(evidence: T) -> Self {
+        Self {
+            evidence,
+            remote_read_summary: None,
+        }
+    }
+
+    fn remote(evidence: T, summary: RemoteReadSummary) -> Self {
+        Self {
+            evidence,
+            remote_read_summary: Some(summary),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -1023,6 +1398,93 @@ pub async fn open_parquet_file_with_request(
     settle_open_result(state, &attempt, result).await
 }
 
+/// Open one already-authorized local ORC file as a new immutable Inspection
+/// Session. The leaf captures format-native metadata; the kernel owns path,
+/// Revision, admission, publication, and later live-read validation.
+pub async fn open_orc_file(state: &Workbench, path: PathBuf) -> CommandResult<FileOverview> {
+    let open_request_id = next_internal_open_request_id(state);
+    open_orc_file_with_request(state, path, open_request_id).await
+}
+
+pub async fn open_orc_file_with_request(
+    state: &Workbench,
+    path: PathBuf,
+    open_request_id: String,
+) -> CommandResult<FileOverview> {
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let (session, audit) =
+            stage_orc_session(path, session_number, &attempt.policy, &attempt.runtime).await?;
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Orc(Arc::new(session)),
+            audit,
+        )
+        .await
+    }
+    .await;
+    settle_open_result(state, &attempt, result).await
+}
+
+pub async fn open_avro_file(state: &Workbench, path: PathBuf) -> CommandResult<FileOverview> {
+    let open_request_id = next_internal_open_request_id(state);
+    open_avro_file_with_request(state, path, open_request_id).await
+}
+
+pub async fn open_avro_file_with_request(
+    state: &Workbench,
+    path: PathBuf,
+    open_request_id: String,
+) -> CommandResult<FileOverview> {
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let (session, audit) =
+            stage_avro_session(path, session_number, &attempt.policy, &attempt.runtime).await?;
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Avro(Arc::new(session)),
+            audit,
+        )
+        .await
+    }
+    .await;
+    settle_open_result(state, &attempt, result).await
+}
+
+pub async fn open_csv_file(state: &Workbench, path: PathBuf) -> CommandResult<FileOverview> {
+    let open_request_id = next_internal_open_request_id(state);
+    open_csv_file_with_request(state, path, open_request_id).await
+}
+
+pub async fn open_csv_file_with_request(
+    state: &Workbench,
+    path: PathBuf,
+    open_request_id: String,
+) -> CommandResult<FileOverview> {
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let (session, audit) =
+            stage_csv_session(path, session_number, &attempt.policy, &attempt.runtime).await?;
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Csv(Arc::new(session)),
+            audit,
+        )
+        .await
+    }
+    .await;
+    settle_open_result(state, &attempt, result).await
+}
+
 /// Open one native-authorized S3 object through the existing Parquet Session
 /// seam. The caller must obtain `lease` from `ConnectionAuthority`; this
 /// function is not a shell command and accepts no credential or endpoint.
@@ -1146,6 +1608,38 @@ pub(crate) async fn open_remote_paimon_table_with_scope(
     settle_open_result(state, &attempt, result).await
 }
 
+#[cfg(test)]
+pub(crate) async fn open_remote_format_file_with_scope(
+    state: &Workbench,
+    scope: S3ObjectScope,
+    relative_key: String,
+    format: RemoteStandaloneFormat,
+) -> CommandResult<FileOverview> {
+    let open_request_id = next_internal_open_request_id(state);
+    let policy = state.open_budget_policy().await;
+    let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+    let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let result = async {
+        let (session, audit) =
+            stage_remote_format_session_with_typed_error(RemoteFormatStageRequest {
+                scope,
+                relative_key,
+                session_number,
+                format,
+                policy: &attempt.policy,
+                runtime: &attempt.runtime,
+                cancellation: attempt.remote_cancellation.clone(),
+                remote_progress: &attempt.remote_progress,
+                error_scope: "pending-open".to_owned(),
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+        publish_open(state, &attempt, session, audit).await
+    }
+    .await;
+    settle_open_result(state, &attempt, result).await
+}
+
 /// The picker entry point. `activate_workspace_entry` in `workspace_root.rs`
 /// is the other: it opens a table candidate the Explorer's own discovery
 /// already classified (ADR-0021's amendment).
@@ -1173,10 +1667,7 @@ pub async fn open_paimon_table_directory_with_request(
         publish_open(
             state,
             &attempt,
-            InspectionSession::Paimon(Arc::new(PaimonInspectionSession {
-                format: Arc::new(session),
-                source: PaimonSessionSource::Local,
-            })),
+            InspectionSession::Paimon(Arc::new(session)),
             audit,
         )
         .await
@@ -1232,6 +1723,36 @@ pub async fn open_latest_revision_with_request(
                 };
                 (InspectionSession::Parquet(Box::new(reloaded)), audit)
             }
+            InspectionSession::Orc(session) => {
+                let (reloaded, audit) = stage_orc_session(
+                    session.source.local_path()?,
+                    session_number,
+                    &attempt.policy,
+                    &attempt.runtime,
+                )
+                .await?;
+                (InspectionSession::Orc(Arc::new(reloaded)), audit)
+            }
+            InspectionSession::Avro(session) => {
+                let (reloaded, audit) = stage_avro_session(
+                    session.source.local_path()?,
+                    session_number,
+                    &attempt.policy,
+                    &attempt.runtime,
+                )
+                .await?;
+                (InspectionSession::Avro(Arc::new(reloaded)), audit)
+            }
+            InspectionSession::Csv(session) => {
+                let (reloaded, audit) = stage_csv_session(
+                    session.source.local_path()?,
+                    session_number,
+                    &attempt.policy,
+                    &attempt.runtime,
+                )
+                .await?;
+                (InspectionSession::Csv(Arc::new(reloaded)), audit)
+            }
             InspectionSession::Paimon(session) => {
                 // Re-resolving the latest snapshot walks and pins again, so the new
                 // Session's evidence and its Revision label describe the same commit.
@@ -1248,13 +1769,7 @@ pub async fn open_latest_revision_with_request(
                     &attempt.runtime,
                 )
                 .await?;
-                (
-                    InspectionSession::Paimon(Arc::new(PaimonInspectionSession {
-                        format: Arc::new(opened),
-                        source: PaimonSessionSource::Local,
-                    })),
-                    audit,
-                )
+                (InspectionSession::Paimon(Arc::new(opened)), audit)
             }
         };
         publish_open(state, &attempt, opened, audit).await
@@ -1277,6 +1792,9 @@ pub async fn remote_session_access_intent(
             ParquetSessionSource::Remote { scope, .. } => Some(scope.session_reacquire_intent()),
             ParquetSessionSource::Local => None,
         },
+        InspectionSession::Orc(session) => session.source.reacquire_intent(),
+        InspectionSession::Avro(session) => session.source.reacquire_intent(),
+        InspectionSession::Csv(session) => session.source.reacquire_intent(),
         InspectionSession::Paimon(session) => match &session.source {
             PaimonSessionSource::Remote { closure, .. } => {
                 Some(closure.scope().session_reacquire_intent())
@@ -1290,6 +1808,47 @@ pub async fn remote_session_access_intent(
 /// reacquired credential Generation. The fresh lease must still project the
 /// retained Session's Connection Revision and Mounted Root binding; mutable
 /// current Mount state is never consulted or adopted.
+enum RemoteLatestSource {
+    Parquet {
+        scope: S3ObjectScope,
+        relative_key: String,
+    },
+    Paimon {
+        scope: S3ObjectScope,
+        table_relative_prefix: String,
+    },
+    Format {
+        scope: S3ObjectScope,
+        relative_key: String,
+        format: RemoteStandaloneFormat,
+    },
+}
+
+fn remote_latest_format_source(
+    source: FormatFileSessionSource,
+    format: RemoteStandaloneFormat,
+    operation: RemoteSessionOperation,
+    error_scope: &str,
+) -> Result<RemoteLatestSource, SessionCommandError> {
+    match source {
+        FormatFileSessionSource::Remote {
+            scope,
+            relative_key,
+            ..
+        } => Ok(RemoteLatestSource::Format {
+            scope,
+            relative_key,
+            format,
+        }),
+        FormatFileSessionSource::Local { .. } => Err(remote_operation_error(
+            operation,
+            error_scope.to_owned(),
+            RemoteOperationErrorCode::InvalidScope,
+            None,
+        )),
+    }
+}
+
 pub async fn open_latest_remote_revision(
     state: &Workbench,
     session_id: &str,
@@ -1334,16 +1893,6 @@ pub async fn open_latest_remote_revision_with_typed_error(
             None,
         )
     })?;
-    enum RemoteLatestSource {
-        Parquet {
-            scope: S3ObjectScope,
-            relative_key: String,
-        },
-        Paimon {
-            scope: S3ObjectScope,
-            table_relative_prefix: String,
-        },
-    }
     let retained = match source {
         InspectionSession::Parquet(session) => match session.source {
             ParquetSessionSource::Remote {
@@ -1363,6 +1912,24 @@ pub async fn open_latest_remote_revision_with_typed_error(
                 ));
             }
         },
+        InspectionSession::Orc(session) => remote_latest_format_source(
+            session.source.clone(),
+            RemoteStandaloneFormat::Orc,
+            operation,
+            &error_scope,
+        )?,
+        InspectionSession::Avro(session) => remote_latest_format_source(
+            session.source.clone(),
+            RemoteStandaloneFormat::Avro,
+            operation,
+            &error_scope,
+        )?,
+        InspectionSession::Csv(session) => remote_latest_format_source(
+            session.source.clone(),
+            RemoteStandaloneFormat::Csv,
+            operation,
+            &error_scope,
+        )?,
         InspectionSession::Paimon(session) => match &session.source {
             PaimonSessionSource::Remote {
                 table_relative_prefix,
@@ -1389,9 +1956,9 @@ pub async fn open_latest_remote_revision_with_typed_error(
         })?;
     let fresh_scope = client.mounted_scope();
     let retained_scope = match &retained {
-        RemoteLatestSource::Parquet { scope, .. } | RemoteLatestSource::Paimon { scope, .. } => {
-            scope
-        }
+        RemoteLatestSource::Parquet { scope, .. }
+        | RemoteLatestSource::Paimon { scope, .. }
+        | RemoteLatestSource::Format { scope, .. } => scope,
     };
     if !retained_scope.same_binding(&fresh_scope) {
         return Err(remote_operation_error(
@@ -1449,6 +2016,24 @@ pub async fn open_latest_remote_revision_with_typed_error(
                     })
                     .await?;
                 (InspectionSession::Paimon(Arc::new(opened)), audit)
+            }
+            RemoteLatestSource::Format {
+                relative_key,
+                format,
+                ..
+            } => {
+                stage_remote_format_session_with_typed_error(RemoteFormatStageRequest {
+                    scope: fresh_scope,
+                    relative_key,
+                    session_number,
+                    format,
+                    policy: &attempt.policy,
+                    runtime: &attempt.runtime,
+                    cancellation: attempt.remote_cancellation.clone(),
+                    remote_progress: &attempt.remote_progress,
+                    error_scope: error_scope.clone(),
+                })
+                .await?
             }
         };
         publish_open(state, &attempt, opened, audit)
@@ -1534,6 +2119,698 @@ pub async fn close_inspection_session(state: &Workbench, session_id: &str) -> bo
     }
     accounts.remove(session_id);
     removed.is_some()
+}
+
+pub async fn get_orc_schema(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<OrcPage<OrcSchemaNode>> {
+    Ok(orc_target(state, &session_id, file_reference.as_deref())
+        .await?
+        .session
+        .subject
+        .schema_page(offset, limit))
+}
+
+pub async fn get_orc_stripes(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<OrcPage<OrcStripeEvidence>> {
+    Ok(orc_target(state, &session_id, file_reference.as_deref())
+        .await?
+        .session
+        .subject
+        .stripes_page(offset, limit))
+}
+
+pub async fn get_orc_stripe_columns(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    stripe_ordinal: usize,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<OrcPage<OrcColumnEvidence>> {
+    Ok(orc_target(state, &session_id, file_reference.as_deref())
+        .await?
+        .session
+        .subject
+        .columns_page(stripe_ordinal, offset, limit))
+}
+
+pub async fn get_orc_streams(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    stripe_ordinal: usize,
+    column_id: Option<u32>,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<OrcPage<OrcStreamEvidence>> {
+    Ok(orc_target(state, &session_id, file_reference.as_deref())
+        .await?
+        .session
+        .subject
+        .streams_page(stripe_ordinal, column_id, offset, limit))
+}
+
+pub async fn introspect_orc_stream_detail(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    stripe_ordinal: usize,
+    stream_ordinal: usize,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<FormatLiveReadResult<OrcStreamDetail>> {
+    let target = orc_target(state, &session_id, file_reference.as_deref()).await?;
+    target.validate_live()?;
+    let session = &target.session;
+    let runtime = CaptureRuntime::new("orc-stream-detail-v1", session.query_limits.clone())
+        .map_err(|error| error.to_string())?;
+    let request = OrcStreamDetailRequest {
+        stripe_ordinal,
+        stream_ordinal,
+        offset,
+        limit,
+    };
+    let result = match &session.source {
+        FormatFileSessionSource::Local { path, .. } => {
+            let file = tokio::fs::File::open(path)
+                .await
+                .map_err(|error| format!("Could not open bound ORC Stream source: {error}"))?;
+            FormatLiveReadResult::local(
+                introspect_orc_stream(
+                    &session.subject,
+                    LocalOrcInput::new(file),
+                    request,
+                    session.open_policy,
+                    &runtime,
+                )
+                .await?,
+            )
+        }
+        FormatFileSessionSource::Remote {
+            object,
+            cancellation,
+            live_read_failure,
+            ..
+        } => {
+            let operation = object
+                .begin_read_with_cancellation(RemoteReadPurpose::LiveRead, cancellation.clone());
+            let detail = introspect_orc_stream(
+                &session.subject,
+                RemoteRangeInput::new(object.clone(), operation.clone()),
+                request,
+                session.open_policy,
+                &runtime,
+            )
+            .await
+            .inspect_err(|_| {
+                if let Some(code) = operation.last_error_code() {
+                    apply_remote_format_failure(live_read_failure, code);
+                }
+            })?;
+            operation
+                .validate_current_revision(object)
+                .await
+                .map_err(|error| {
+                    apply_remote_format_failure(live_read_failure, error.code());
+                    error.to_string()
+                })?;
+            FormatLiveReadResult::remote(detail, operation.successful_summary())
+        }
+    };
+    target.validate_live()?;
+    Ok(result)
+}
+
+pub async fn get_orc_row_index_entries(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    stripe_ordinal: usize,
+    stream_ordinal: usize,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<FormatLiveReadResult<OrcPage<prisena_orc::OrcRowIndexEntryEvidence>>> {
+    let detail = introspect_orc_stream_detail(
+        state,
+        session_id,
+        file_reference,
+        stripe_ordinal,
+        stream_ordinal,
+        offset,
+        limit,
+    )
+    .await?;
+    Ok(FormatLiveReadResult {
+        evidence: detail.evidence.row_index_entries,
+        remote_read_summary: detail.remote_read_summary,
+    })
+}
+
+pub async fn get_orc_bloom_entries(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    stripe_ordinal: usize,
+    stream_ordinal: usize,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<FormatLiveReadResult<OrcPage<prisena_orc::OrcBloomEntryEvidence>>> {
+    let detail = introspect_orc_stream_detail(
+        state,
+        session_id,
+        file_reference,
+        stripe_ordinal,
+        stream_ordinal,
+        offset,
+        limit,
+    )
+    .await?;
+    Ok(FormatLiveReadResult {
+        evidence: detail.evidence.bloom_entries,
+        remote_read_summary: detail.remote_read_summary,
+    })
+}
+
+pub async fn get_orc_retained_value(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    stripe_ordinal: usize,
+    stream_ordinal: usize,
+) -> CommandResult<FormatLiveReadResult<OrcStoredSample>> {
+    let detail = introspect_orc_stream_detail(
+        state,
+        session_id,
+        file_reference,
+        stripe_ordinal,
+        stream_ordinal,
+        0,
+        1,
+    )
+    .await?;
+    Ok(FormatLiveReadResult {
+        evidence: OrcStoredSample {
+            stored_sample_base64: detail.evidence.stored_sample_base64,
+            sampled_bytes: detail.evidence.sampled_bytes,
+            sample_truncated: detail.evidence.sample_truncated,
+        },
+        remote_read_summary: detail.remote_read_summary,
+    })
+}
+
+pub async fn preview_orc_data(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<FormatLiveReadResult<OrcDataPreview>> {
+    let target = orc_target(state, &session_id, file_reference.as_deref()).await?;
+    target.validate_live()?;
+    let session = &target.session;
+    let total_rows = session.subject.overview().rows;
+    let total = usize::try_from(total_rows).unwrap_or(usize::MAX);
+    let (start, end, effective_limit) = page_bounds(total, offset, limit);
+    let runtime = CaptureRuntime::new("orc-preview-v1", session.query_limits.clone())
+        .map_err(|error| error.to_string())?;
+    let preview = match &session.source {
+        FormatFileSessionSource::Local { path, .. } => {
+            let file = tokio::fs::File::open(path)
+                .await
+                .map_err(|error| format!("Could not open bound ORC Preview source: {error}"))?;
+            FormatLiveReadResult::local(
+                preview_orc_input(
+                    &session.subject,
+                    LocalOrcInput::new(file),
+                    runtime,
+                    start,
+                    end,
+                    effective_limit,
+                    total_rows,
+                )
+                .await?,
+            )
+        }
+        FormatFileSessionSource::Remote {
+            object,
+            cancellation,
+            live_read_failure,
+            ..
+        } => {
+            let operation = object
+                .begin_read_with_cancellation(RemoteReadPurpose::LiveRead, cancellation.clone());
+            let preview = preview_orc_input(
+                &session.subject,
+                RemoteRangeInput::new(object.clone(), operation.clone()),
+                runtime,
+                start,
+                end,
+                effective_limit,
+                total_rows,
+            )
+            .await
+            .inspect_err(|_| {
+                if let Some(code) = operation.last_error_code() {
+                    apply_remote_format_failure(live_read_failure, code);
+                }
+            })?;
+            operation
+                .validate_current_revision(object)
+                .await
+                .map_err(|error| {
+                    apply_remote_format_failure(live_read_failure, error.code());
+                    error.to_string()
+                })?;
+            FormatLiveReadResult::remote(preview, operation.successful_summary())
+        }
+    };
+    target.validate_live()?;
+    Ok(preview)
+}
+
+async fn preview_orc_input<I: prisena_orc::OrcInput + 'static>(
+    subject: &OrcSubject,
+    input: I,
+    runtime: CaptureRuntime,
+    start: usize,
+    end: usize,
+    effective_limit: usize,
+    total_rows: u64,
+) -> CommandResult<OrcDataPreview> {
+    let mut reader = checked_arrow_reader(subject, input, runtime).await?;
+    let columns = reader
+        .schema()
+        .fields()
+        .iter()
+        .map(|field| OrcPreviewColumn {
+            name: field.name().clone(),
+            data_type: field.data_type().to_string(),
+        })
+        .collect();
+    let mut rows = Vec::with_capacity(end.saturating_sub(start));
+    let mut absolute = 0_usize;
+    'batches: while let Some(batch) = reader.next().await {
+        let batch = batch.map_err(|error| error.to_string())?;
+        for row_index in 0..batch.num_rows() {
+            if absolute >= end {
+                break 'batches;
+            }
+            if absolute >= start {
+                let row = batch
+                    .columns()
+                    .iter()
+                    .map(|column| {
+                        if column.is_null(row_index) {
+                            Ok(Value::Null)
+                        } else {
+                            array_value_to_string(column.as_ref(), row_index)
+                                .map(|value| Value::String(truncate_chars(value, 512)))
+                                .map_err(|error| {
+                                    format!("Could not format ORC Preview value: {error}")
+                                })
+                        }
+                    })
+                    .collect::<CommandResult<Vec<_>>>()?;
+                rows.push(row);
+            }
+            absolute = absolute.saturating_add(1);
+        }
+    }
+    Ok(OrcDataPreview {
+        offset: start,
+        limit: effective_limit,
+        total_rows,
+        columns,
+        rows,
+        warnings: Vec::new(),
+    })
+}
+
+pub async fn get_avro_header(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+) -> CommandResult<AvroHeaderEvidence> {
+    Ok(avro_target(state, &session_id, file_reference.as_deref())
+        .await?
+        .session
+        .subject
+        .header())
+}
+
+pub async fn get_avro_schema(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<AvroPage<AvroSchemaNode>> {
+    Ok(avro_target(state, &session_id, file_reference.as_deref())
+        .await?
+        .session
+        .subject
+        .schema_page(offset, limit))
+}
+
+pub async fn get_avro_blocks(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<AvroPage<AvroBlockEvidence>> {
+    Ok(avro_target(state, &session_id, file_reference.as_deref())
+        .await?
+        .session
+        .subject
+        .blocks_page(offset, limit))
+}
+
+pub async fn get_avro_retained_value(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+) -> CommandResult<String> {
+    Ok(avro_target(state, &session_id, file_reference.as_deref())
+        .await?
+        .session
+        .subject
+        .writer_schema_json()
+        .to_owned())
+}
+
+pub async fn introspect_avro_block(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    block_ordinal: usize,
+) -> CommandResult<FormatLiveReadResult<AvroBlockDetail>> {
+    let target = avro_target(state, &session_id, file_reference.as_deref()).await?;
+    target.validate_live()?;
+    let session = &target.session;
+    let runtime = CaptureRuntime::new("avro-block-detail-v1", session.query_limits.clone())
+        .map_err(|error| error.to_string())?;
+    let detail = match &session.source {
+        FormatFileSessionSource::Local { path, .. } => {
+            let file = tokio::fs::File::open(path)
+                .await
+                .map_err(|error| format!("Could not open bound Avro Block source: {error}"))?;
+            FormatLiveReadResult::local(
+                read_avro_block_detail(
+                    &session.subject,
+                    LocalAvroInput::new(file),
+                    block_ordinal,
+                    &runtime,
+                )
+                .await?,
+            )
+        }
+        FormatFileSessionSource::Remote {
+            object,
+            cancellation,
+            live_read_failure,
+            ..
+        } => {
+            let operation = object
+                .begin_read_with_cancellation(RemoteReadPurpose::LiveRead, cancellation.clone());
+            let detail = read_avro_block_detail(
+                &session.subject,
+                RemoteRangeInput::new(object.clone(), operation.clone()),
+                block_ordinal,
+                &runtime,
+            )
+            .await
+            .inspect_err(|_| {
+                if let Some(code) = operation.last_error_code() {
+                    apply_remote_format_failure(live_read_failure, code);
+                }
+            })?;
+            operation
+                .validate_current_revision(object)
+                .await
+                .map_err(|error| {
+                    apply_remote_format_failure(live_read_failure, error.code());
+                    error.to_string()
+                })?;
+            FormatLiveReadResult::remote(detail, operation.successful_summary())
+        }
+    };
+    target.validate_live()?;
+    Ok(detail)
+}
+
+pub async fn preview_avro_data(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<FormatLiveReadResult<AvroDataPreview>> {
+    let target = avro_target(state, &session_id, file_reference.as_deref()).await?;
+    target.validate_live()?;
+    let session = &target.session;
+    let total_rows = session.subject.overview().object_count;
+    let total = usize::try_from(total_rows).unwrap_or(usize::MAX);
+    let (start, end, effective_limit) = page_bounds(total, offset, limit);
+    let policy = session.policy.clone();
+    let source = session.source.clone();
+    let preview_schema = Arc::clone(&session.schema);
+    let preview = tokio::task::spawn_blocking(move || match source {
+        FormatFileSessionSource::Local { path, .. } => {
+            let reader = checked_avro_reader(&path, &policy)?;
+            collect_avro_preview(
+                reader,
+                Arc::clone(&preview_schema),
+                start,
+                end,
+                effective_limit,
+                total_rows,
+            )
+            .map(|preview| (preview, None))
+        }
+        FormatFileSessionSource::Remote {
+            object,
+            cancellation,
+            live_read_failure,
+            ..
+        } => {
+            let operation =
+                object.begin_read_with_cancellation(RemoteReadPurpose::LiveRead, cancellation);
+            let handle = tokio::runtime::Handle::current();
+            let reader = checked_avro_reader_from_bufread(
+                RemoteBlockingReader::new(object.clone(), operation.clone(), handle.clone()),
+                &policy,
+            )?;
+            let preview = collect_avro_preview(
+                reader,
+                Arc::clone(&preview_schema),
+                start,
+                end,
+                effective_limit,
+                total_rows,
+            )?;
+            handle
+                .block_on(operation.validate_current_revision(&object))
+                .map_err(|error| {
+                    apply_remote_format_failure(&live_read_failure, error.code());
+                    error.to_string()
+                })?;
+            Ok((preview, Some(operation.successful_summary())))
+        }
+    })
+    .await
+    .map_err(|error| format!("Avro Preview worker failed: {error}"))??;
+    target.validate_live()?;
+    Ok(FormatLiveReadResult {
+        evidence: preview.0,
+        remote_read_summary: preview.1,
+    })
+}
+
+fn collect_avro_preview<I>(
+    reader: I,
+    schema_ref: SchemaRef,
+    start: usize,
+    end: usize,
+    effective_limit: usize,
+    total_rows: u64,
+) -> CommandResult<AvroDataPreview>
+where
+    I: Iterator<
+        Item = Result<
+            datafusion::arrow::record_batch::RecordBatch,
+            datafusion::arrow::error::ArrowError,
+        >,
+    >,
+{
+    let columns = schema_ref
+        .fields()
+        .iter()
+        .map(|field| OrcPreviewColumn {
+            name: field.name().clone(),
+            data_type: field.data_type().to_string(),
+        })
+        .collect();
+    let mut absolute = 0_usize;
+    let mut rows = Vec::with_capacity(end.saturating_sub(start));
+    'batches: for batch in reader {
+        let batch = batch.map_err(|error| error.to_string())?;
+        for row_index in 0..batch.num_rows() {
+            if absolute >= end {
+                break 'batches;
+            }
+            if absolute >= start {
+                rows.push(
+                    batch
+                        .columns()
+                        .iter()
+                        .map(|column| {
+                            if column.is_null(row_index) {
+                                Ok(Value::Null)
+                            } else {
+                                array_value_to_string(column.as_ref(), row_index)
+                                    .map(|value| Value::String(truncate_chars(value, 512)))
+                                    .map_err(|error| error.to_string())
+                            }
+                        })
+                        .collect::<CommandResult<Vec<_>>>()?,
+                );
+            }
+            absolute = absolute.saturating_add(1);
+        }
+    }
+    Ok(AvroDataPreview {
+        offset: start,
+        limit: effective_limit,
+        total_rows,
+        columns,
+        rows,
+        warnings: Vec::new(),
+    })
+}
+
+pub async fn get_csv_contract(
+    state: &Workbench,
+    session_id: String,
+) -> CommandResult<prisena_csv::CsvReadContract> {
+    Ok(csv_session(state, &session_id)
+        .await?
+        .subject
+        .overview()
+        .contract
+        .clone())
+}
+
+pub async fn preview_csv_data(
+    state: &Workbench,
+    session_id: String,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<FormatLiveReadResult<AvroDataPreview>> {
+    let session = csv_session(state, &session_id).await?;
+    ensure_csv_unchanged(&session)?;
+    let total_rows = session.subject.overview().row_count;
+    let total = usize::try_from(total_rows).unwrap_or(usize::MAX);
+    let (start, end, effective_limit) = page_bounds(total, offset, limit);
+    let subject = session.subject.clone();
+    let source = session.source.clone();
+    let preview = tokio::task::spawn_blocking(move || {
+        let (reader, final_guard) = match source {
+            FormatFileSessionSource::Local { path, .. } => {
+                (checked_csv_reader(&path, &subject, 1024)?, None)
+            }
+            FormatFileSessionSource::Remote {
+                object,
+                cancellation,
+                live_read_failure,
+                ..
+            } => {
+                let operation =
+                    object.begin_read_with_cancellation(RemoteReadPurpose::LiveRead, cancellation);
+                let handle = tokio::runtime::Handle::current();
+                let bom_offset = u64::from(subject.overview().bom == "present") * 3;
+                let input =
+                    RemoteBlockingReader::new(object.clone(), operation.clone(), handle.clone())
+                        .with_offset(bom_offset);
+                (
+                    prisena_csv::checked_arrow_reader_from_read(Box::new(input), &subject, 1024)?,
+                    Some((handle, operation, object, live_read_failure)),
+                )
+            }
+        };
+        let columns = subject
+            .schema()
+            .fields()
+            .iter()
+            .map(|field| OrcPreviewColumn {
+                name: field.name().clone(),
+                data_type: field.data_type().to_string(),
+            })
+            .collect();
+        let mut absolute = 0_usize;
+        let mut rows = Vec::with_capacity(end.saturating_sub(start));
+        'batches: for batch in reader {
+            let batch = batch?;
+            for row_index in 0..batch.num_rows() {
+                if absolute >= end {
+                    break 'batches;
+                }
+                if absolute >= start {
+                    rows.push(
+                        batch
+                            .columns()
+                            .iter()
+                            .map(|column| {
+                                array_value_to_string(column.as_ref(), row_index)
+                                    .map(|value| Value::String(truncate_chars(value, 512)))
+                                    .map_err(|error| error.to_string())
+                            })
+                            .collect::<CommandResult<Vec<_>>>()?,
+                    );
+                }
+                absolute = absolute.saturating_add(1);
+            }
+        }
+        let remote_read_summary = if let Some((handle, operation, object, failure)) = final_guard {
+            handle
+                .block_on(operation.validate_current_revision(&object))
+                .map_err(|error| {
+                    apply_remote_format_failure(&failure, error.code());
+                    error.to_string()
+                })?;
+            Some(operation.successful_summary())
+        } else {
+            None
+        };
+        Ok::<_, String>((
+            AvroDataPreview {
+                offset: start,
+                limit: effective_limit,
+                total_rows,
+                columns,
+                rows,
+                warnings: Vec::new(),
+            },
+            remote_read_summary,
+        ))
+    })
+    .await
+    .map_err(|error| format!("CSV Preview worker failed: {error}"))??;
+    ensure_csv_unchanged(&session)?;
+    Ok(FormatLiveReadResult {
+        evidence: preview.0,
+        remote_read_summary: preview.1,
+    })
 }
 
 pub async fn get_row_groups(
@@ -1770,7 +3047,7 @@ pub async fn preview_parquet_data_with_typed_error(
         .map_err(SessionCommandError::Local)
 }
 
-/// Open one of a Paimon table's data files as its own standalone Parquet Target.
+/// Open one of a Paimon table's data files as its own standalone format-native Target.
 ///
 /// The standalone Target and the file reached inside the table are distinct
 /// Inspection Targets with independent Sessions and no asserted relationship
@@ -1792,6 +3069,74 @@ pub async fn open_paimon_data_file_as_target_with_request(
     file_reference: String,
     open_request_id: String,
 ) -> CommandResult<FileOverview> {
+    let parent_session = match inspection_session(state, &session_id).await? {
+        InspectionSession::Paimon(parent) => parent,
+        _ => {
+            return Err(format!(
+                "Inspection session `{session_id}` is not a Paimon table"
+            ));
+        }
+    };
+    let parent = Arc::clone(&parent_session.format);
+    if let Ok(external) = parent.external_data_file(&file_reference) {
+        parent_session.ensure_external_child_live(&file_reference)?;
+        let policy = state.open_budget_policy().await;
+        let attempt = begin_open_attempt(state, open_request_id, policy).await?;
+        let session_number = state.session_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+        let result = async {
+            let (opened, audit) = match &parent_session.source {
+                PaimonSessionSource::Local => match external.format {
+                    PaimonExternalDataFormat::Orc => {
+                        let (opened, audit) = stage_orc_session(
+                            external.path,
+                            session_number,
+                            &attempt.policy,
+                            &attempt.runtime,
+                        )
+                        .await?;
+                        (InspectionSession::Orc(Arc::new(opened)), audit)
+                    }
+                    PaimonExternalDataFormat::Avro => {
+                        let (opened, audit) = stage_avro_session(
+                            external.path,
+                            session_number,
+                            &attempt.policy,
+                            &attempt.runtime,
+                        )
+                        .await?;
+                        (InspectionSession::Avro(Arc::new(opened)), audit)
+                    }
+                },
+                PaimonSessionSource::Remote {
+                    table_relative_prefix,
+                    closure,
+                    ..
+                } => {
+                    let relative_path = parent.remote_file_path(&file_reference)?;
+                    let mount_relative_key = if table_relative_prefix.is_empty() {
+                        relative_path.clone()
+                    } else {
+                        format!("{table_relative_prefix}/{relative_path}")
+                    };
+                    stage_remote_paimon_child_as_format(
+                        closure.clone(),
+                        relative_path,
+                        mount_relative_key,
+                        external.format,
+                        session_number,
+                        &attempt.policy,
+                        &attempt.runtime,
+                        RemoteReadCancellation::default(),
+                    )
+                    .await?
+                }
+            };
+            parent_session.ensure_external_child_live(&file_reference)?;
+            publish_open(state, &attempt, opened, audit).await
+        }
+        .await;
+        return settle_open_result(state, &attempt, result).await;
+    }
     let live = live_parquet_read(state, &session_id, Some(&file_reference)).await?;
     let policy = state.open_budget_policy().await;
     let attempt = begin_open_attempt(state, open_request_id, policy).await?;
@@ -1863,6 +3208,28 @@ pub async fn get_paimon_manifests(
 ) -> CommandResult<PaimonManifestPage> {
     let session = paimon_session(state, &session_id).await?;
     Ok(session.manifests_page(offset, limit))
+}
+
+/// Fixed-size, zero-source-I/O explanation root for this Session's bound
+/// Paimon Revision. Core resolves lifecycle ownership; the format module owns
+/// every field and reference in the projection.
+pub async fn get_paimon_current_revision_account(
+    state: &Workbench,
+    session_id: String,
+) -> CommandResult<PaimonCurrentRevisionRoot> {
+    let session = paimon_session(state, &session_id).await?;
+    Ok(session.current_revision_root())
+}
+
+/// One bounded retained Current Revision collection page. This never reopens a
+/// Manifest or data source and accepts no path-like authority.
+pub async fn get_paimon_account_page(
+    state: &Workbench,
+    session_id: String,
+    request: PaimonAccountPageRequest,
+) -> CommandResult<PaimonAccountPage> {
+    let session = paimon_session(state, &session_id).await?;
+    session.current_account_page(request)
 }
 
 pub async fn get_paimon_manifest_entries(
@@ -2020,6 +3387,7 @@ pub async fn run_query_with_settings(
     let context = query_engine_config::build_session_context(query_engine)
         .map_err(|error| SessionCommandError::Local(error.to_string()))?;
     let mut remote_query_guard = None;
+    let mut remote_format_query_guard = None;
     let mut remote_paimon_query_guard = None;
     // Taken where the target is registered, so the Run records the Revision it
     // actually read rather than whatever the Session says later.
@@ -2029,6 +3397,33 @@ pub async fn run_query_with_settings(
             source_access,
             ..
         } => RunTargetBinding::ParquetFile {
+            source_name: overview.source_name.clone(),
+            source_revision: overview.source_revision.clone(),
+            source_access,
+        },
+        FileOverview::OrcFile {
+            overview,
+            source_access,
+            ..
+        } => RunTargetBinding::OrcFile {
+            source_name: overview.source_name.clone(),
+            source_revision: overview.source_revision.clone(),
+            source_access,
+        },
+        FileOverview::AvroFile {
+            overview,
+            source_access,
+            ..
+        } => RunTargetBinding::AvroFile {
+            source_name: overview.source_name.clone(),
+            source_revision: overview.source_revision.clone(),
+            source_access,
+        },
+        FileOverview::CsvFile {
+            overview,
+            source_access,
+            ..
+        } => RunTargetBinding::CsvFile {
             source_name: overview.source_name.clone(),
             source_revision: overview.source_revision.clone(),
             source_access,
@@ -2051,6 +3446,15 @@ pub async fn run_query_with_settings(
             schema_id: overview.schema_id,
             source_access,
         },
+    };
+    let query_scan_account_availability = match &target_binding {
+        RunTargetBinding::ParquetFile { .. }
+        | RunTargetBinding::OrcFile { .. }
+        | RunTargetBinding::AvroFile { .. } => QueryScanAccountAvailability::no_paimon_scan(),
+        RunTargetBinding::CsvFile { .. } => QueryScanAccountAvailability::no_paimon_scan(),
+        RunTargetBinding::PaimonTable { .. } => {
+            QueryScanAccountAvailability::dependency_observer_unavailable()
+        }
     };
     match &session {
         InspectionSession::Parquet(parquet) => match &parquet.source {
@@ -2115,6 +3519,138 @@ pub async fn run_query_with_settings(
                     Some((operation, object.clone(), Arc::clone(live_read_failure)));
             }
         },
+        InspectionSession::Orc(orc) => {
+            let provider = match &orc.source {
+                FormatFileSessionSource::Local { path, .. } => {
+                    ensure_orc_unchanged(orc).map_err(SessionCommandError::Local)?;
+                    orc_query::table_provider(
+                        Arc::clone(&orc.schema),
+                        orc.subject.clone(),
+                        path.clone(),
+                        orc.query_limits.clone(),
+                    )
+                }
+                FormatFileSessionSource::Remote {
+                    object,
+                    cancellation,
+                    live_read_failure,
+                    ..
+                } => {
+                    reject_latched_remote_format_failure(
+                        operation_kind,
+                        &operation_scope,
+                        live_read_failure,
+                    )?;
+                    let operation = object.begin_read_with_cancellation(
+                        RemoteReadPurpose::Query,
+                        cancellation.clone(),
+                    );
+                    let provider = orc_query::remote_table_provider(
+                        Arc::clone(&orc.schema),
+                        orc.subject.clone(),
+                        object.clone(),
+                        operation.clone(),
+                        orc.query_limits.clone(),
+                    );
+                    remote_format_query_guard =
+                        Some((operation, object.clone(), Arc::clone(live_read_failure)));
+                    provider
+                }
+            }
+            .map_err(SessionCommandError::Local)?;
+            context
+                .register_table(TABLE_NAME, provider)
+                .map_err(|error| {
+                    SessionCommandError::Local(format!(
+                        "Could not register selected ORC file as `{TABLE_NAME}`: {error}"
+                    ))
+                })?;
+        }
+        InspectionSession::Avro(avro) => {
+            let provider = match &avro.source {
+                FormatFileSessionSource::Local { path, .. } => {
+                    ensure_avro_unchanged(avro).map_err(SessionCommandError::Local)?;
+                    avro_query::table_provider(
+                        Arc::clone(&avro.schema),
+                        path.clone(),
+                        avro.policy.clone(),
+                    )
+                }
+                FormatFileSessionSource::Remote {
+                    object,
+                    cancellation,
+                    live_read_failure,
+                    ..
+                } => {
+                    reject_latched_remote_format_failure(
+                        operation_kind,
+                        &operation_scope,
+                        live_read_failure,
+                    )?;
+                    let operation = object.begin_read_with_cancellation(
+                        RemoteReadPurpose::Query,
+                        cancellation.clone(),
+                    );
+                    let provider = avro_query::remote_table_provider(
+                        Arc::clone(&avro.schema),
+                        object.clone(),
+                        operation.clone(),
+                        avro.policy.clone(),
+                    );
+                    remote_format_query_guard =
+                        Some((operation, object.clone(), Arc::clone(live_read_failure)));
+                    provider
+                }
+            }
+            .map_err(SessionCommandError::Local)?;
+            context
+                .register_table(TABLE_NAME, provider)
+                .map_err(|error| {
+                    SessionCommandError::Local(format!(
+                        "Could not register selected Avro file as `{TABLE_NAME}`: {error}"
+                    ))
+                })?;
+        }
+        InspectionSession::Csv(csv) => {
+            let provider = match &csv.source {
+                FormatFileSessionSource::Local { path, .. } => {
+                    ensure_csv_unchanged(csv).map_err(SessionCommandError::Local)?;
+                    csv_query::table_provider(csv.subject.clone(), path.clone())
+                }
+                FormatFileSessionSource::Remote {
+                    object,
+                    cancellation,
+                    live_read_failure,
+                    ..
+                } => {
+                    reject_latched_remote_format_failure(
+                        operation_kind,
+                        &operation_scope,
+                        live_read_failure,
+                    )?;
+                    let operation = object.begin_read_with_cancellation(
+                        RemoteReadPurpose::Query,
+                        cancellation.clone(),
+                    );
+                    let provider = csv_query::remote_table_provider(
+                        csv.subject.clone(),
+                        object.clone(),
+                        operation.clone(),
+                    );
+                    remote_format_query_guard =
+                        Some((operation, object.clone(), Arc::clone(live_read_failure)));
+                    provider
+                }
+            }
+            .map_err(SessionCommandError::Local)?;
+            context
+                .register_table(TABLE_NAME, provider)
+                .map_err(|error| {
+                    SessionCommandError::Local(format!(
+                        "Could not register selected CSV file as `{TABLE_NAME}`: {error}"
+                    ))
+                })?;
+        }
         InspectionSession::Paimon(paimon) => {
             let pinned = match &paimon.source {
                 PaimonSessionSource::Local => {
@@ -2243,6 +3779,13 @@ pub async fn run_query_with_settings(
                     RemoteOperationErrorCode::QueryFailed,
                     Some(operation.failed_summary()),
                 )
+            } else if let Some((operation, _, _)) = &remote_format_query_guard {
+                remote_operation_error(
+                    operation_kind,
+                    operation_scope.clone(),
+                    RemoteOperationErrorCode::QueryFailed,
+                    Some(operation.failed_summary()),
+                )
             } else if let Some((_, operation, _)) = &remote_paimon_query_guard {
                 remote_operation_error(
                     operation_kind,
@@ -2299,6 +3842,23 @@ pub async fn run_query_with_settings(
                         Some(operation.failed_summary()),
                     ));
                 }
+                if let Some((operation, _, failure)) = &remote_format_query_guard {
+                    if let Some(code) = operation.last_error_code() {
+                        apply_remote_format_failure(failure, code);
+                        return Err(remote_operation_error_from_access(
+                            operation_kind,
+                            operation_scope.clone(),
+                            code,
+                            Some(operation.failed_summary()),
+                        ));
+                    }
+                    return Err(remote_operation_error(
+                        operation_kind,
+                        operation_scope.clone(),
+                        RemoteOperationErrorCode::QueryFailed,
+                        Some(operation.failed_summary()),
+                    ));
+                }
                 return Err(SessionCommandError::Local(error));
             }
         };
@@ -2331,6 +3891,36 @@ pub async fn run_query_with_settings(
                 }
             }
         },
+        InspectionSession::Orc(orc) => {
+            validate_format_query_source(
+                &orc.source,
+                &remote_format_query_guard,
+                operation_kind,
+                &operation_scope,
+                || ensure_orc_unchanged(orc),
+            )
+            .await?;
+        }
+        InspectionSession::Avro(avro) => {
+            validate_format_query_source(
+                &avro.source,
+                &remote_format_query_guard,
+                operation_kind,
+                &operation_scope,
+                || ensure_avro_unchanged(avro),
+            )
+            .await?;
+        }
+        InspectionSession::Csv(csv) => {
+            validate_format_query_source(
+                &csv.source,
+                &remote_format_query_guard,
+                operation_kind,
+                &operation_scope,
+                || ensure_csv_unchanged(csv),
+            )
+            .await?;
+        }
         InspectionSession::Paimon(paimon) => match &paimon.source {
             PaimonSessionSource::Local => {
                 paimon
@@ -2369,6 +3959,11 @@ pub async fn run_query_with_settings(
         .as_ref()
         .map(|(operation, _, _)| operation.successful_summary())
         .or_else(|| {
+            remote_format_query_guard
+                .as_ref()
+                .map(|(operation, _, _)| operation.successful_summary())
+        })
+        .or_else(|| {
             remote_paimon_query_guard
                 .as_ref()
                 .map(|(_, operation, _)| operation.successful_summary())
@@ -2385,6 +3980,7 @@ pub async fn run_query_with_settings(
         total_rows: output.total_rows,
         total_batches: output.total_batches,
         batches: output.batches,
+        query_scan_account_availability,
         remote_read_summary,
     })
 }
@@ -2403,9 +3999,10 @@ async fn publish_open(
             total_units: Some(1),
         })
         .map_err(|error| error.to_string())?;
+    let paimon_resources = session.paimon_resource_vector()?;
     let account = attempt
         .runtime
-        .seal(audit)
+        .seal_with_paimon(audit, paimon_resources)
         .map_err(|error| error.to_string())?;
     let overview = session.overview();
     let session_id = session.session_id().to_string();
@@ -2510,6 +4107,124 @@ async fn paimon_session(state: &Workbench, session_id: &str) -> CommandResult<Ar
         InspectionSession::Paimon(session) => Ok(Arc::clone(&session.format)),
         InspectionSession::Parquet(_) => Err(format!(
             "Inspection session `{session_id}` is not a Paimon table"
+        )),
+        InspectionSession::Orc(_) => Err(format!(
+            "Inspection session `{session_id}` is not a Paimon table"
+        )),
+        InspectionSession::Avro(_) => Err(format!(
+            "Inspection session `{session_id}` is not a Paimon table"
+        )),
+        InspectionSession::Csv(_) => Err(format!(
+            "Inspection session `{session_id}` is not a Paimon table"
+        )),
+    }
+}
+
+struct OrcTarget {
+    session: Arc<OrcSession>,
+    paimon: Option<(Arc<PaimonInspectionSession>, String)>,
+}
+
+impl OrcTarget {
+    fn validate_live(&self) -> CommandResult<()> {
+        if let Some((parent, reference)) = &self.paimon {
+            parent.ensure_external_child_live(reference)
+        } else {
+            ensure_orc_unchanged(&self.session)
+        }
+    }
+}
+
+async fn orc_target(
+    state: &Workbench,
+    session_id: &str,
+    file_reference: Option<&str>,
+) -> CommandResult<OrcTarget> {
+    match (inspection_session(state, session_id).await?, file_reference) {
+        (InspectionSession::Orc(session), None) => Ok(OrcTarget {
+            session,
+            paimon: None,
+        }),
+        (InspectionSession::Paimon(parent), Some(reference)) => {
+            let session = parent.orc_children.get(reference).cloned().ok_or_else(|| {
+                "That File Reference is not a retained ORC child of this Paimon Session".to_owned()
+            })?;
+            Ok(OrcTarget {
+                session,
+                paimon: Some((parent, reference.to_owned())),
+            })
+        }
+        (InspectionSession::Orc(_), Some(_)) => {
+            Err("A standalone ORC Session accepts no File Reference".to_owned())
+        }
+        (InspectionSession::Paimon(_), None) => {
+            Err("A Paimon ORC operation requires its File Reference".to_owned())
+        }
+        _ => Err(format!(
+            "Inspection session `{session_id}` has no ORC target"
+        )),
+    }
+}
+
+struct AvroTarget {
+    session: Arc<AvroSession>,
+    paimon: Option<(Arc<PaimonInspectionSession>, String)>,
+}
+
+impl AvroTarget {
+    fn validate_live(&self) -> CommandResult<()> {
+        if let Some((parent, reference)) = &self.paimon {
+            parent.ensure_external_child_live(reference)
+        } else {
+            ensure_avro_unchanged(&self.session)
+        }
+    }
+}
+
+async fn avro_target(
+    state: &Workbench,
+    session_id: &str,
+    file_reference: Option<&str>,
+) -> CommandResult<AvroTarget> {
+    match (inspection_session(state, session_id).await?, file_reference) {
+        (InspectionSession::Avro(session), None) => Ok(AvroTarget {
+            session,
+            paimon: None,
+        }),
+        (InspectionSession::Paimon(parent), Some(reference)) => {
+            let session = parent
+                .avro_children
+                .get(reference)
+                .cloned()
+                .ok_or_else(|| {
+                    "That File Reference is not a retained Avro child of this Paimon Session"
+                        .to_owned()
+                })?;
+            Ok(AvroTarget {
+                session,
+                paimon: Some((parent, reference.to_owned())),
+            })
+        }
+        (InspectionSession::Avro(_), Some(_)) => {
+            Err("A standalone Avro Session accepts no File Reference".to_owned())
+        }
+        (InspectionSession::Paimon(_), None) => {
+            Err("A Paimon Avro operation requires its File Reference".to_owned())
+        }
+        _ => Err(format!(
+            "Inspection session `{session_id}` has no Avro target"
+        )),
+    }
+}
+
+async fn csv_session(state: &Workbench, session_id: &str) -> CommandResult<Arc<CsvSession>> {
+    match inspection_session(state, session_id).await? {
+        InspectionSession::Csv(session) => Ok(session),
+        InspectionSession::Parquet(_)
+        | InspectionSession::Orc(_)
+        | InspectionSession::Avro(_)
+        | InspectionSession::Paimon(_) => Err(format!(
+            "Inspection session `{session_id}` is not a CSV file"
         )),
     }
 }
@@ -2632,6 +4347,7 @@ fn remote_operation_error_from_access(
         RemoteAccessErrorCode::UniqueObjectLimit => {
             RemoteOperationErrorCode::RemoteObjectBudgetExceeded
         }
+        RemoteAccessErrorCode::RetainedClosureLimit => RemoteOperationErrorCode::AdmissionFailed,
         RemoteAccessErrorCode::CredentialExpired => RemoteOperationErrorCode::CredentialExpired,
         RemoteAccessErrorCode::Revoked => RemoteOperationErrorCode::Revoked,
         RemoteAccessErrorCode::RevisionGuardUnavailable => {
@@ -2794,6 +4510,80 @@ fn apply_remote_live_read_failure(
     }
 }
 
+fn reject_latched_remote_format_failure(
+    operation: RemoteSessionOperation,
+    scope: &str,
+    retained_failure: &Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>,
+) -> Result<(), SessionCommandError> {
+    if let Some(code) = *retained_failure
+        .lock()
+        .expect("remote format Live Read failure lock poisoned")
+    {
+        Err(remote_operation_error_from_access(
+            operation,
+            scope.to_owned(),
+            code,
+            None,
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn apply_remote_format_failure(
+    retained_failure: &Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>,
+    code: RemoteAccessErrorCode,
+) {
+    if remote_failure_disables_live_reads(code) {
+        let mut retained = retained_failure
+            .lock()
+            .expect("remote format Live Read failure lock poisoned");
+        if retained.is_none() {
+            *retained = Some(code);
+        }
+    }
+}
+
+type RemoteFormatOperationGuard = (
+    remote_access::RemoteReadOperation,
+    BoundS3Object,
+    Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>,
+);
+
+async fn validate_format_query_source(
+    source: &FormatFileSessionSource,
+    guard: &Option<RemoteFormatOperationGuard>,
+    operation_kind: RemoteSessionOperation,
+    operation_scope: &str,
+    validate_local: impl FnOnce() -> CommandResult<()>,
+) -> Result<(), SessionCommandError> {
+    match source {
+        FormatFileSessionSource::Local { .. } => {
+            validate_local().map_err(SessionCommandError::Local)
+        }
+        FormatFileSessionSource::Remote { .. } => {
+            let (operation, object, failure) = guard.as_ref().ok_or_else(|| {
+                remote_operation_error(
+                    operation_kind,
+                    operation_scope.to_owned(),
+                    RemoteOperationErrorCode::AdmissionFailed,
+                    None,
+                )
+            })?;
+            if let Err(error) = operation.validate_current_revision(object).await {
+                apply_remote_format_failure(failure, error.code());
+                return Err(remote_operation_error_from_access(
+                    operation_kind,
+                    operation_scope.to_owned(),
+                    error.code(),
+                    Some(operation.failed_summary()),
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
 fn apply_remote_paimon_live_read_failure(
     session: &PaimonSession,
     retained_failure: &Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>,
@@ -2952,6 +4742,398 @@ fn load_parquet(
         },
         source: ParquetSessionSource::Local,
     })
+}
+
+async fn stage_orc_session(
+    path: PathBuf,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+) -> CommandResult<(OrcSession, RetainedAudit)> {
+    policy.validate()?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingMetadata,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let subject_permit = runtime
+        .open_subject()
+        .await
+        .map_err(|error| error.to_string())?;
+    let canonical = tokio::fs::canonicalize(&path)
+        .await
+        .map_err(|error| format!("Could not resolve ORC file path: {error}"))?;
+    let file = tokio::fs::File::open(&canonical)
+        .await
+        .map_err(|error| format!("Could not open ORC file: {error}"))?;
+    let metadata = file
+        .metadata()
+        .await
+        .map_err(|error| format!("Could not inspect ORC file: {error}"))?;
+    if !metadata.is_file() {
+        return Err("The selected ORC target is not a regular file".to_owned());
+    }
+    let stamp = file_stamp(&metadata)?;
+    let session_id = make_scoped_id("session", session_number);
+    let orc_policy = OrcOpenPolicy::from_budget(&policy.orc)?;
+    let staged = stage_orc_open(LocalOrcInput::new(file), &session_id, orc_policy, runtime).await?;
+    let schema_file = tokio::fs::File::open(&canonical)
+        .await
+        .map_err(|error| format!("Could not reopen ORC file for checked schema: {error}"))?;
+    let schema = checked_arrow_reader(
+        &staged.subject,
+        LocalOrcInput::new(schema_file),
+        runtime.clone(),
+    )
+    .await?
+    .schema();
+    drop(subject_permit);
+
+    let after = tokio::fs::metadata(&canonical)
+        .await
+        .map_err(|error| format!("Could not revalidate ORC file: {error}"))?;
+    if file_stamp(&after)? != stamp {
+        return Err("The ORC file changed while its Structure was opening".to_owned());
+    }
+    if staged.retained_audit.retained_bytes > policy.orc.subject_retained_bytes {
+        return Err(format!(
+            "Open budget exceeded for ORC subject retained bytes: attempted {}, limit {}",
+            staged.retained_audit.retained_bytes, policy.orc.subject_retained_bytes
+        ));
+    }
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::FinalValidation,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|error| error.to_string())?;
+
+    let source_name = canonical
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| canonical.display().to_string());
+    let source_path = canonical.display().to_string();
+    let source_revision = source_revision(&canonical, stamp);
+    let modified_at = metadata
+        .modified()
+        .map(chrono::DateTime::<chrono::Utc>::from)
+        .map(|value| value.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+        .map_err(|error| format!("Could not read ORC modification time: {error}"))?;
+    let overview = OrcFileOverview {
+        session_id,
+        source_name,
+        source_path,
+        source_revision,
+        modified_at,
+        format: staged.subject.overview().clone(),
+    };
+    let audit = RetainedAudit {
+        retained_bytes: staged.retained_audit.retained_bytes,
+        witnessed_subjects: 1,
+        provider_paths: 1,
+        opaque_handles: 0,
+    };
+    let reservation = runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(audit.retained_bytes)
+                .witnessed_subjects(audit.witnessed_subjects)
+                .provider_paths(audit.provider_paths),
+        )
+        .map_err(|error| error.to_string())?;
+    reservation.commit().map_err(|error| error.to_string())?;
+    Ok((
+        OrcSession {
+            subject: staged.subject,
+            overview,
+            source: FormatFileSessionSource::Local {
+                path: canonical,
+                stamp,
+            },
+            schema,
+            query_limits: capture_limits(policy),
+            open_policy: orc_policy,
+        },
+        audit,
+    ))
+}
+
+async fn stage_avro_session(
+    path: PathBuf,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+) -> CommandResult<(AvroSession, RetainedAudit)> {
+    policy.validate()?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingMetadata,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let permit = runtime
+        .open_subject()
+        .await
+        .map_err(|error| error.to_string())?;
+    let canonical = tokio::fs::canonicalize(&path)
+        .await
+        .map_err(|error| format!("Could not resolve Avro file path: {error}"))?;
+    let file = tokio::fs::File::open(&canonical)
+        .await
+        .map_err(|error| format!("Could not open Avro file: {error}"))?;
+    let metadata = file
+        .metadata()
+        .await
+        .map_err(|error| format!("Could not inspect Avro file: {error}"))?;
+    if !metadata.is_file() {
+        return Err("The selected Avro target is not a regular file".to_owned());
+    }
+    let stamp = file_stamp(&metadata)?;
+    let session_id = make_scoped_id("session", session_number);
+    let staged = stage_avro_open(
+        LocalAvroInput::new(file),
+        &session_id,
+        &policy.avro,
+        runtime,
+    )
+    .await?;
+    let schema_path = canonical.clone();
+    let avro_policy = policy.avro.clone();
+    let schema = runtime
+        .run_blocking(move || {
+            checked_avro_reader(&schema_path, &avro_policy).map(|reader| reader.schema())
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    drop(permit);
+    let after = tokio::fs::metadata(&canonical)
+        .await
+        .map_err(|error| format!("Could not revalidate Avro file: {error}"))?;
+    if file_stamp(&after)? != stamp {
+        return Err("The Avro file changed while its Structure was opening".to_owned());
+    }
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::FinalValidation,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|error| error.to_string())?;
+    let source_name = canonical
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| canonical.display().to_string());
+    let overview = AvroFileOverview {
+        session_id,
+        source_name,
+        source_path: canonical.display().to_string(),
+        source_revision: source_revision(&canonical, stamp),
+        modified_at: metadata
+            .modified()
+            .map(chrono::DateTime::<chrono::Utc>::from)
+            .map(|value| value.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+            .map_err(|error| format!("Could not read Avro modification time: {error}"))?,
+        format: staged.subject.overview().clone(),
+    };
+    let audit = RetainedAudit {
+        retained_bytes: staged.subject.retained_bytes(),
+        witnessed_subjects: 1,
+        provider_paths: 1,
+        opaque_handles: 0,
+    };
+    runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(audit.retained_bytes)
+                .witnessed_subjects(1)
+                .provider_paths(1),
+        )
+        .map_err(|error| error.to_string())?
+        .commit()
+        .map_err(|error| error.to_string())?;
+    Ok((
+        AvroSession {
+            subject: staged.subject,
+            overview,
+            source: FormatFileSessionSource::Local {
+                path: canonical,
+                stamp,
+            },
+            schema,
+            policy: policy.avro.clone(),
+            query_limits: capture_limits(policy),
+        },
+        audit,
+    ))
+}
+
+async fn stage_csv_session(
+    path: PathBuf,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+) -> CommandResult<(CsvSession, RetainedAudit)> {
+    policy.validate()?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingMetadata,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let permit = runtime
+        .open_subject()
+        .await
+        .map_err(|error| error.to_string())?;
+    let canonical = tokio::fs::canonicalize(&path)
+        .await
+        .map_err(|error| format!("Could not resolve CSV path: {error}"))?;
+    let metadata = tokio::fs::metadata(&canonical)
+        .await
+        .map_err(|error| format!("Could not inspect CSV file: {error}"))?;
+    if !metadata.is_file() {
+        return Err("The selected CSV target is not a regular file".to_owned());
+    }
+    let stamp = file_stamp(&metadata)?;
+    let staged = stage_csv_open(&canonical, &policy.csv, runtime).await?;
+    drop(permit);
+    if file_stamp(
+        &tokio::fs::metadata(&canonical)
+            .await
+            .map_err(|error| error.to_string())?,
+    )? != stamp
+    {
+        return Err("The CSV file changed while its Read Contract was opening".to_owned());
+    }
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::FinalValidation,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|error| error.to_string())?;
+    let overview = CsvFileOverview {
+        session_id: make_scoped_id("session", session_number),
+        source_name: canonical
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| canonical.display().to_string()),
+        source_path: canonical.display().to_string(),
+        source_revision: source_revision(&canonical, stamp),
+        modified_at: metadata
+            .modified()
+            .map(chrono::DateTime::<chrono::Utc>::from)
+            .map(|value| value.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+            .map_err(|error| error.to_string())?,
+        format: staged.subject.overview().clone(),
+    };
+    let audit = RetainedAudit {
+        retained_bytes: staged.subject.retained_bytes(),
+        witnessed_subjects: 1,
+        provider_paths: 1,
+        opaque_handles: 0,
+    };
+    runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(audit.retained_bytes)
+                .witnessed_subjects(1)
+                .provider_paths(1),
+        )
+        .map_err(|error| error.to_string())?
+        .commit()
+        .map_err(|error| error.to_string())?;
+    Ok((
+        CsvSession {
+            subject: staged.subject,
+            overview,
+            source: FormatFileSessionSource::Local {
+                path: canonical,
+                stamp,
+            },
+        },
+        audit,
+    ))
+}
+
+fn ensure_orc_unchanged(session: &OrcSession) -> CommandResult<()> {
+    let FormatFileSessionSource::Local { path, stamp } = &session.source else {
+        return match &session.source {
+            FormatFileSessionSource::Remote {
+                live_read_failure, ..
+            } => match *live_read_failure
+                .lock()
+                .expect("remote ORC failure lock poisoned")
+            {
+                Some(code) => Err(format!("Remote ORC live reads are unavailable: {code:?}")),
+                None => Ok(()),
+            },
+            FormatFileSessionSource::Local { .. } => unreachable!(),
+        };
+    };
+    let metadata = std::fs::symlink_metadata(path)
+        .map_err(|error| format!("Could not revalidate ORC file: {error}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("The ORC source is no longer the opened regular file".to_owned());
+    }
+    if file_stamp(&metadata)? != *stamp {
+        return Err("The ORC source changed after this Session opened".to_owned());
+    }
+    Ok(())
+}
+
+fn ensure_avro_unchanged(session: &AvroSession) -> CommandResult<()> {
+    let FormatFileSessionSource::Local { path, stamp } = &session.source else {
+        return match &session.source {
+            FormatFileSessionSource::Remote {
+                live_read_failure, ..
+            } => match *live_read_failure
+                .lock()
+                .expect("remote Avro failure lock poisoned")
+            {
+                Some(code) => Err(format!("Remote Avro live reads are unavailable: {code:?}")),
+                None => Ok(()),
+            },
+            FormatFileSessionSource::Local { .. } => unreachable!(),
+        };
+    };
+    let metadata = std::fs::symlink_metadata(path)
+        .map_err(|error| format!("Could not revalidate Avro file: {error}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("The Avro source is no longer the opened regular file".to_owned());
+    }
+    if file_stamp(&metadata)? != *stamp {
+        return Err("The Avro source changed after this Session opened".to_owned());
+    }
+    Ok(())
+}
+
+fn ensure_csv_unchanged(session: &CsvSession) -> CommandResult<()> {
+    let FormatFileSessionSource::Local { path, stamp } = &session.source else {
+        return match &session.source {
+            FormatFileSessionSource::Remote {
+                live_read_failure, ..
+            } => match *live_read_failure
+                .lock()
+                .expect("remote CSV failure lock poisoned")
+            {
+                Some(code) => Err(format!("Remote CSV live reads are unavailable: {code:?}")),
+                None => Ok(()),
+            },
+            FormatFileSessionSource::Local { .. } => unreachable!(),
+        };
+    };
+    let metadata = std::fs::symlink_metadata(path)
+        .map_err(|error| format!("Could not revalidate CSV file: {error}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() || file_stamp(&metadata)? != *stamp
+    {
+        return Err("The CSV source changed after this Session opened".to_owned());
+    }
+    Ok(())
 }
 
 async fn stage_parquet_session(
@@ -3233,6 +5415,405 @@ async fn stage_remote_parquet_session_with_typed_error(
     ))
 }
 
+#[derive(Clone, Copy)]
+enum RemoteStandaloneFormat {
+    Orc,
+    Avro,
+    Csv,
+}
+
+struct RemoteFormatStageRequest<'a> {
+    scope: S3ObjectScope,
+    relative_key: String,
+    session_number: u64,
+    format: RemoteStandaloneFormat,
+    policy: &'a OpenBudgetPolicy,
+    runtime: &'a CaptureRuntime,
+    cancellation: RemoteReadCancellation,
+    remote_progress: &'a Arc<std::sync::Mutex<Option<RemoteReadProgressHandle>>>,
+    error_scope: String,
+}
+
+async fn stage_remote_format_session_with_typed_error(
+    request: RemoteFormatStageRequest<'_>,
+) -> Result<(InspectionSession, RetainedAudit), SessionCommandError> {
+    let operation_kind = RemoteSessionOperation::Open;
+    request.policy.validate().map_err(|_| {
+        remote_operation_error(
+            operation_kind,
+            request.error_scope.clone(),
+            RemoteOperationErrorCode::AdmissionFailed,
+            None,
+        )
+    })?;
+    request
+        .runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::BindingRevision,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                request.error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                None,
+            )
+        })?;
+    let permit = request.runtime.open_subject().await.map_err(|_| {
+        remote_operation_error(
+            operation_kind,
+            request.error_scope.clone(),
+            RemoteOperationErrorCode::AdmissionFailed,
+            None,
+        )
+    })?;
+    let operation = request
+        .scope
+        .begin_format_open_read(request.cancellation.clone(), request.runtime.clone());
+    *request
+        .remote_progress
+        .lock()
+        .expect("remote format Open progress lock poisoned") = Some(operation.progress_handle());
+    let object = operation
+        .observe(&request.relative_key)
+        .await
+        .map_err(|error| {
+            remote_operation_error_from_access(
+                operation_kind,
+                request.error_scope.clone(),
+                error.code(),
+                Some(operation.failed_summary()),
+            )
+        })?;
+    request
+        .runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingMetadata,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                request.error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(operation.failed_summary()),
+            )
+        })?;
+    let session_id = make_scoped_id("session", request.session_number);
+    let source_name = object.source_name(match request.format {
+        RemoteStandaloneFormat::Orc => "remote.orc",
+        RemoteStandaloneFormat::Avro => "remote.avro",
+        RemoteStandaloneFormat::Csv => "remote.csv",
+    });
+    let source_path = format!("Mounted object · {source_name}");
+    let source_revision = make_scoped_id("remote-revision", request.session_number);
+    let modified_at = object.modified_at();
+
+    let (mut session, retained) = match request.format {
+        RemoteStandaloneFormat::Orc => {
+            let input = RemoteRangeInput::new(object.clone(), operation.clone());
+            let staged = stage_orc_open(
+                input,
+                &session_id,
+                OrcOpenPolicy::from_budget(&request.policy.orc)
+                    .map_err(SessionCommandError::Local)?,
+                request.runtime,
+            )
+            .await
+            .map_err(|_| {
+                remote_operation_error(
+                    operation_kind,
+                    request.error_scope.clone(),
+                    RemoteOperationErrorCode::FormatFailure,
+                    Some(operation.failed_summary()),
+                )
+            })?;
+            let schema = checked_arrow_reader(
+                &staged.subject,
+                RemoteRangeInput::new(object.clone(), operation.clone()),
+                request.runtime.clone(),
+            )
+            .await
+            .map_err(|_| {
+                remote_operation_error(
+                    operation_kind,
+                    request.error_scope.clone(),
+                    RemoteOperationErrorCode::FormatFailure,
+                    Some(operation.failed_summary()),
+                )
+            })?
+            .schema();
+            let retained = staged.subject.retained_bytes();
+            let overview = OrcFileOverview {
+                session_id,
+                source_name,
+                source_path,
+                source_revision,
+                modified_at,
+                format: staged.subject.overview().clone(),
+            };
+            (
+                InspectionSession::Orc(Arc::new(OrcSession {
+                    subject: staged.subject,
+                    overview,
+                    source: FormatFileSessionSource::Remote {
+                        scope: request.scope.clone(),
+                        relative_key: request.relative_key.clone(),
+                        object: object.clone(),
+                        cancellation: request.cancellation.clone(),
+                        live_read_failure: Arc::new(std::sync::Mutex::new(None)),
+                        open_summary: Box::new(operation.successful_summary()),
+                    },
+                    schema,
+                    query_limits: capture_limits(request.policy),
+                    open_policy: OrcOpenPolicy::from_budget(&request.policy.orc)
+                        .map_err(SessionCommandError::Local)?,
+                })),
+                retained,
+            )
+        }
+        RemoteStandaloneFormat::Avro => {
+            let staged = stage_avro_open(
+                RemoteRangeInput::new(object.clone(), operation.clone()),
+                &session_id,
+                &request.policy.avro,
+                request.runtime,
+            )
+            .await
+            .map_err(|_| {
+                remote_operation_error(
+                    operation_kind,
+                    request.error_scope.clone(),
+                    RemoteOperationErrorCode::FormatFailure,
+                    Some(operation.failed_summary()),
+                )
+            })?;
+            let blocking_operation = operation.clone();
+            let blocking_object = object.clone();
+            let avro_policy = request.policy.avro.clone();
+            let handle = tokio::runtime::Handle::current();
+            let schema = request
+                .runtime
+                .run_blocking(move || {
+                    checked_avro_reader_from_bufread(
+                        RemoteBlockingReader::new(blocking_object, blocking_operation, handle),
+                        &avro_policy,
+                    )
+                    .map(|reader| reader.schema())
+                })
+                .await
+                .map_err(|_| {
+                    remote_operation_error(
+                        operation_kind,
+                        request.error_scope.clone(),
+                        RemoteOperationErrorCode::FormatFailure,
+                        Some(operation.failed_summary()),
+                    )
+                })?;
+            let retained = staged.subject.retained_bytes();
+            let overview = AvroFileOverview {
+                session_id,
+                source_name,
+                source_path,
+                source_revision,
+                modified_at,
+                format: staged.subject.overview().clone(),
+            };
+            (
+                InspectionSession::Avro(Arc::new(AvroSession {
+                    subject: staged.subject,
+                    overview,
+                    source: FormatFileSessionSource::Remote {
+                        scope: request.scope.clone(),
+                        relative_key: request.relative_key.clone(),
+                        object: object.clone(),
+                        cancellation: request.cancellation.clone(),
+                        live_read_failure: Arc::new(std::sync::Mutex::new(None)),
+                        open_summary: Box::new(operation.successful_summary()),
+                    },
+                    schema,
+                    policy: request.policy.avro.clone(),
+                    query_limits: capture_limits(request.policy),
+                })),
+                retained,
+            )
+        }
+        RemoteStandaloneFormat::Csv => {
+            if object.len() > request.policy.csv.source_bytes {
+                return Err(remote_operation_error(
+                    operation_kind,
+                    request.error_scope,
+                    RemoteOperationErrorCode::AdmissionFailed,
+                    Some(operation.failed_summary()),
+                ));
+            }
+            let working_bytes = object.len().min(1024 * 1024);
+            let working = request
+                .runtime
+                .reserve(ResourceDelta::default().working_bytes(working_bytes))
+                .map_err(|_| {
+                    remote_operation_error(
+                        operation_kind,
+                        request.error_scope.clone(),
+                        RemoteOperationErrorCode::AdmissionFailed,
+                        Some(operation.failed_summary()),
+                    )
+                })?;
+            let prefix_end = object.len().min(4);
+            let prefix = operation
+                .read_range(&object, 0..prefix_end)
+                .await
+                .map_err(|error| {
+                    remote_operation_error_from_access(
+                        operation_kind,
+                        request.error_scope.clone(),
+                        error.code(),
+                        Some(operation.failed_summary()),
+                    )
+                })?;
+            let (offset, bom) = csv_bom(&prefix).map_err(|_| {
+                remote_operation_error(
+                    operation_kind,
+                    request.error_scope.clone(),
+                    RemoteOperationErrorCode::FormatFailure,
+                    Some(operation.failed_summary()),
+                )
+            })?;
+            let blocking_object = object.clone();
+            let blocking_operation = operation.clone();
+            let handle = tokio::runtime::Handle::current();
+            let reader = RemoteBlockingReader::new(blocking_object, blocking_operation, handle)
+                .with_offset(offset);
+            let staged = stage_csv_reader(
+                reader,
+                object.len(),
+                bom,
+                &request.policy.csv,
+                request.runtime,
+            )
+            .await
+            .map_err(|_| {
+                remote_operation_error(
+                    operation_kind,
+                    request.error_scope.clone(),
+                    RemoteOperationErrorCode::FormatFailure,
+                    Some(operation.failed_summary()),
+                )
+            })?;
+            drop(working);
+            let retained = staged.subject.retained_bytes();
+            let overview = CsvFileOverview {
+                session_id,
+                source_name,
+                source_path,
+                source_revision,
+                modified_at,
+                format: staged.subject.overview().clone(),
+            };
+            (
+                InspectionSession::Csv(Arc::new(CsvSession {
+                    subject: staged.subject,
+                    overview,
+                    source: FormatFileSessionSource::Remote {
+                        scope: request.scope.clone(),
+                        relative_key: request.relative_key.clone(),
+                        object: object.clone(),
+                        cancellation: request.cancellation.clone(),
+                        live_read_failure: Arc::new(std::sync::Mutex::new(None)),
+                        open_summary: Box::new(operation.successful_summary()),
+                    },
+                })),
+                retained,
+            )
+        }
+    };
+    operation
+        .validate_current_revision(&object)
+        .await
+        .map_err(|error| {
+            remote_operation_error_from_access(
+                operation_kind,
+                request.error_scope.clone(),
+                error.code(),
+                Some(operation.failed_summary()),
+            )
+        })?;
+    let final_summary = operation.successful_summary();
+    let source = match &mut session {
+        InspectionSession::Orc(session) => {
+            &mut Arc::get_mut(session)
+                .expect("new ORC Session is not shared before publication")
+                .source
+        }
+        InspectionSession::Avro(session) => {
+            &mut Arc::get_mut(session)
+                .expect("new Avro Session is not shared before publication")
+                .source
+        }
+        InspectionSession::Csv(session) => {
+            &mut Arc::get_mut(session)
+                .expect("new CSV Session is not shared before publication")
+                .source
+        }
+        _ => unreachable!("remote format stage created a non-format Session"),
+    };
+    if let FormatFileSessionSource::Remote { open_summary, .. } = source {
+        **open_summary = final_summary;
+    }
+    drop(permit);
+    request
+        .runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::FinalValidation,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                request.error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(operation.failed_summary()),
+            )
+        })?;
+    let audit = RetainedAudit {
+        retained_bytes: retained,
+        witnessed_subjects: 1,
+        provider_paths: 1,
+        opaque_handles: 1,
+    };
+    request
+        .runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(retained)
+                .witnessed_subjects(1)
+                .provider_paths(1)
+                .opaque_handles(1),
+        )
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                request.error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(operation.failed_summary()),
+            )
+        })?
+        .commit()
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                request.error_scope,
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(operation.failed_summary()),
+            )
+        })?;
+    Ok((session, audit))
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn stage_remote_paimon_child_as_parquet(
     closure: PaimonTableClosure,
@@ -3334,12 +5915,17 @@ async fn stage_remote_paimon_child_as_parquet(
     ))
 }
 
-async fn stage_paimon_session(
-    table_dir: PathBuf,
+#[allow(clippy::too_many_arguments)]
+async fn stage_remote_paimon_child_as_format(
+    closure: PaimonTableClosure,
+    table_relative_path: String,
+    mount_relative_key: String,
+    format: PaimonExternalDataFormat,
     session_number: u64,
     policy: &OpenBudgetPolicy,
     runtime: &CaptureRuntime,
-) -> CommandResult<(PaimonSession, RetainedAudit)> {
+    cancellation: RemoteReadCancellation,
+) -> CommandResult<(InspectionSession, RetainedAudit)> {
     policy.validate()?;
     runtime
         .checkpoint(CaptureCheckpoint {
@@ -3352,8 +5938,343 @@ async fn stage_paimon_session(
         .open_subject()
         .await
         .map_err(|error| error.to_string())?;
-    let session = open_paimon_table_with_policy(table_dir, session_number, policy).await?;
+    let object = closure
+        .bound_object(&table_relative_path)
+        .map_err(|error| error.to_string())?;
+    let scope = closure.scope();
+    let operation = scope.begin_format_open_read(cancellation.clone(), runtime.clone());
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::CapturingMetadata,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let session_id = make_scoped_id("session", session_number);
+    let source_name = object.source_name(match format {
+        PaimonExternalDataFormat::Orc => "remote.orc",
+        PaimonExternalDataFormat::Avro => "remote.avro",
+    });
+    let source_path = format!("Mounted object · {source_name}");
+    let source_revision = make_scoped_id("remote-revision", session_number);
+    let modified_at = object.modified_at();
+    let (mut session, retained) = match format {
+        PaimonExternalDataFormat::Orc => {
+            let open_policy = OrcOpenPolicy::from_budget(&policy.orc)?;
+            let staged = stage_orc_open(
+                RemoteRangeInput::new(object.clone(), operation.clone()),
+                &session_id,
+                open_policy,
+                runtime,
+            )
+            .await?;
+            let schema = checked_arrow_reader(
+                &staged.subject,
+                RemoteRangeInput::new(object.clone(), operation.clone()),
+                runtime.clone(),
+            )
+            .await?
+            .schema();
+            let retained = staged.subject.retained_bytes();
+            (
+                InspectionSession::Orc(Arc::new(OrcSession {
+                    overview: OrcFileOverview {
+                        session_id,
+                        source_name,
+                        source_path,
+                        source_revision,
+                        modified_at,
+                        format: staged.subject.overview().clone(),
+                    },
+                    subject: staged.subject,
+                    source: FormatFileSessionSource::Remote {
+                        scope,
+                        relative_key: mount_relative_key,
+                        object: object.clone(),
+                        cancellation,
+                        live_read_failure: Arc::new(std::sync::Mutex::new(None)),
+                        open_summary: Box::new(operation.successful_summary()),
+                    },
+                    schema,
+                    query_limits: capture_limits(policy),
+                    open_policy,
+                })),
+                retained,
+            )
+        }
+        PaimonExternalDataFormat::Avro => {
+            let staged = stage_avro_open(
+                RemoteRangeInput::new(object.clone(), operation.clone()),
+                &session_id,
+                &policy.avro,
+                runtime,
+            )
+            .await?;
+            let blocking_object = object.clone();
+            let blocking_operation = operation.clone();
+            let avro_policy = policy.avro.clone();
+            let handle = tokio::runtime::Handle::current();
+            let schema = runtime
+                .run_blocking(move || {
+                    checked_avro_reader_from_bufread(
+                        RemoteBlockingReader::new(blocking_object, blocking_operation, handle),
+                        &avro_policy,
+                    )
+                    .map(|reader| reader.schema())
+                })
+                .await
+                .map_err(|error| error.to_string())?;
+            let retained = staged.subject.retained_bytes();
+            (
+                InspectionSession::Avro(Arc::new(AvroSession {
+                    overview: AvroFileOverview {
+                        session_id,
+                        source_name,
+                        source_path,
+                        source_revision,
+                        modified_at,
+                        format: staged.subject.overview().clone(),
+                    },
+                    subject: staged.subject,
+                    source: FormatFileSessionSource::Remote {
+                        scope,
+                        relative_key: mount_relative_key,
+                        object: object.clone(),
+                        cancellation,
+                        live_read_failure: Arc::new(std::sync::Mutex::new(None)),
+                        open_summary: Box::new(operation.successful_summary()),
+                    },
+                    schema,
+                    policy: policy.avro.clone(),
+                    query_limits: capture_limits(policy),
+                })),
+                retained,
+            )
+        }
+    };
+    operation
+        .validate_current_revision(&object)
+        .await
+        .map_err(|error| error.to_string())?;
+    let open_summary = operation.successful_summary();
+    let source = match &mut session {
+        InspectionSession::Orc(session) => {
+            &mut Arc::get_mut(session)
+                .expect("new ORC child Session is not shared before publication")
+                .source
+        }
+        InspectionSession::Avro(session) => {
+            &mut Arc::get_mut(session)
+                .expect("new Avro child Session is not shared before publication")
+                .source
+        }
+        _ => unreachable!("external Paimon child is ORC or Avro"),
+    };
+    if let FormatFileSessionSource::Remote {
+        open_summary: current,
+        ..
+    } = source
+    {
+        **current = open_summary;
+    }
     drop(subject_permit);
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::FinalValidation,
+            completed_units: 1,
+            total_units: Some(1),
+        })
+        .map_err(|error| error.to_string())?;
+    let audit = RetainedAudit {
+        retained_bytes: retained,
+        witnessed_subjects: 1,
+        provider_paths: 1,
+        opaque_handles: 1,
+    };
+    runtime
+        .reserve(
+            ResourceDelta::default()
+                .retained_bytes(retained)
+                .witnessed_subjects(1)
+                .provider_paths(1)
+                .opaque_handles(1),
+        )
+        .map_err(|error| error.to_string())?
+        .commit()
+        .map_err(|error| error.to_string())?;
+    Ok((session, audit))
+}
+
+#[derive(Default)]
+struct PaimonPhysicalFamilyAdmission {
+    orc_normalized_records: u64,
+    orc_user_metadata_entries: u64,
+    orc_string_bytes: u64,
+    avro_blocks: u64,
+    avro_schema_nodes: u64,
+    avro_metadata_entries: u64,
+    avro_string_bytes: u64,
+}
+
+impl PaimonPhysicalFamilyAdmission {
+    fn admit_orc(
+        &mut self,
+        subject: &OrcSubject,
+        policy: &prisena_model::PaimonPhysicalStructureBudget,
+    ) -> CommandResult<()> {
+        let overview = subject.overview();
+        let records = u64::try_from(overview.normalized_records)
+            .map_err(|_| "Paimon ORC normalized-record count overflow".to_owned())?;
+        let metadata = u64::try_from(overview.user_metadata_entries)
+            .map_err(|_| "Paimon ORC metadata-entry count overflow".to_owned())?;
+        if records > policy.orc.normalized_records_per_subject
+            || u64::try_from(overview.type_count).unwrap_or(u64::MAX)
+                > policy.orc.logical_type_nodes_per_subject
+            || metadata > policy.orc.user_metadata_entries_per_subject
+            || overview.owned_string_bytes > policy.orc.string_bytes_per_subject
+        {
+            return Err("Paimon ORC subject exceeds its physical-structure policy".to_owned());
+        }
+        self.orc_normalized_records = self
+            .orc_normalized_records
+            .checked_add(records)
+            .ok_or_else(|| "Paimon ORC family count overflow".to_owned())?;
+        self.orc_user_metadata_entries = self
+            .orc_user_metadata_entries
+            .checked_add(metadata)
+            .ok_or_else(|| "Paimon ORC family count overflow".to_owned())?;
+        self.orc_string_bytes = self
+            .orc_string_bytes
+            .checked_add(overview.owned_string_bytes)
+            .ok_or_else(|| "Paimon ORC family byte count overflow".to_owned())?;
+        if self.orc_normalized_records > policy.orc.normalized_records
+            || self.orc_user_metadata_entries > policy.orc.user_metadata_entries_per_family
+            || self.orc_string_bytes > policy.orc.string_bytes_per_family
+        {
+            return Err("Paimon ORC family exceeds its physical-structure policy".to_owned());
+        }
+        Ok(())
+    }
+
+    fn admit_avro(
+        &mut self,
+        subject: &AvroSubject,
+        policy: &prisena_model::PaimonPhysicalStructureBudget,
+    ) -> CommandResult<()> {
+        let overview = subject.overview();
+        let blocks = u64::try_from(overview.block_count)
+            .map_err(|_| "Paimon Avro Block count overflow".to_owned())?;
+        let schema = u64::try_from(overview.schema_node_count)
+            .map_err(|_| "Paimon Avro Schema-node count overflow".to_owned())?;
+        let metadata = u64::try_from(overview.metadata_entry_count)
+            .map_err(|_| "Paimon Avro metadata-entry count overflow".to_owned())?;
+        if blocks > policy.avro.blocks_per_subject
+            || schema > policy.avro.schema_nodes_per_subject
+            || metadata > policy.avro.metadata_entries_per_subject
+            || overview.owned_string_bytes > policy.avro.string_bytes_per_subject
+        {
+            return Err("Paimon Avro subject exceeds its physical-structure policy".to_owned());
+        }
+        self.avro_blocks = self
+            .avro_blocks
+            .checked_add(blocks)
+            .ok_or_else(|| "Paimon Avro family count overflow".to_owned())?;
+        self.avro_schema_nodes = self
+            .avro_schema_nodes
+            .checked_add(schema)
+            .ok_or_else(|| "Paimon Avro family count overflow".to_owned())?;
+        self.avro_metadata_entries = self
+            .avro_metadata_entries
+            .checked_add(metadata)
+            .ok_or_else(|| "Paimon Avro family count overflow".to_owned())?;
+        self.avro_string_bytes = self
+            .avro_string_bytes
+            .checked_add(overview.owned_string_bytes)
+            .ok_or_else(|| "Paimon Avro family byte count overflow".to_owned())?;
+        if self.avro_blocks > policy.avro.blocks
+            || self.avro_schema_nodes > policy.avro.schema_nodes_per_family
+            || self.avro_metadata_entries > policy.avro.metadata_entries_per_family
+            || self.avro_string_bytes > policy.avro.string_bytes_per_family
+        {
+            return Err("Paimon Avro family exceeds its physical-structure policy".to_owned());
+        }
+        Ok(())
+    }
+}
+
+async fn stage_paimon_session(
+    table_dir: PathBuf,
+    session_number: u64,
+    policy: &OpenBudgetPolicy,
+    runtime: &CaptureRuntime,
+) -> CommandResult<(PaimonInspectionSession, RetainedAudit)> {
+    policy.validate()?;
+    runtime
+        .checkpoint(CaptureCheckpoint {
+            phase: CapturePhase::BindingRevision,
+            completed_units: 0,
+            total_units: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let subject_permit = runtime
+        .open_subject()
+        .await
+        .map_err(|error| error.to_string())?;
+    let session =
+        open_paimon_table_with_capture(table_dir, session_number, policy, runtime).await?;
+    drop(subject_permit);
+
+    let mut orc_children = BTreeMap::new();
+    let mut avro_children = BTreeMap::new();
+    let mut external_retained_bytes = 0_u64;
+    let mut external_witnessed_subjects = 0_u64;
+    let mut physical_admission = PaimonPhysicalFamilyAdmission::default();
+    let mut external_provider_paths = 0_u64;
+    for (ordinal, (reference, external)) in session.external_data_files().into_iter().enumerate() {
+        let child_sequence = session_number
+            .checked_mul(100_000)
+            .and_then(|value| value.checked_add(u64::try_from(ordinal).ok()?))
+            .ok_or_else(|| "Paimon external child sequence overflowed".to_owned())?;
+        let (retained, witnessed, paths) = match external.format {
+            PaimonExternalDataFormat::Orc => {
+                let (child, audit) =
+                    stage_orc_session(external.path, child_sequence, policy, runtime).await?;
+                physical_admission.admit_orc(&child.subject, &policy.paimon.physical_structure)?;
+                orc_children.insert(reference, Arc::new(child));
+                (
+                    audit.retained_bytes,
+                    audit.witnessed_subjects,
+                    audit.provider_paths,
+                )
+            }
+            PaimonExternalDataFormat::Avro => {
+                let (child, audit) =
+                    stage_avro_session(external.path, child_sequence, policy, runtime).await?;
+                physical_admission.admit_avro(&child.subject, &policy.paimon.physical_structure)?;
+                avro_children.insert(reference, Arc::new(child));
+                (
+                    audit.retained_bytes,
+                    audit.witnessed_subjects,
+                    audit.provider_paths,
+                )
+            }
+        };
+        external_retained_bytes = external_retained_bytes
+            .checked_add(retained)
+            .ok_or_else(|| "Paimon external child retained bytes overflowed".to_owned())?;
+        external_witnessed_subjects = external_witnessed_subjects
+            .checked_add(witnessed)
+            .ok_or_else(|| "Paimon external child subject count overflowed".to_owned())?;
+        external_provider_paths = external_provider_paths
+            .checked_add(paths)
+            .ok_or_else(|| "Paimon external child path count overflowed".to_owned())?;
+    }
+    if external_retained_bytes > policy.paimon.physical_structure.retained_bytes {
+        return Err(format!(
+            "Paimon external child structure needs {external_retained_bytes} retained bytes, limit {}",
+            policy.paimon.physical_structure.retained_bytes
+        ));
+    }
 
     runtime
         .checkpoint(CaptureCheckpoint {
@@ -3373,22 +6294,58 @@ async fn stage_paimon_session(
         })
         .map_err(|error| error.to_string())?;
     let audit = RetainedAudit {
-        retained_bytes: session.retained_bytes(),
-        witnessed_subjects: session.witnessed_subjects(),
-        provider_paths: session.provider_paths(),
+        retained_bytes: session
+            .retained_bytes()
+            .checked_add(external_retained_bytes)
+            .ok_or_else(|| "Paimon retained audit overflowed".to_owned())?,
+        witnessed_subjects: session
+            .witnessed_subjects()
+            .checked_add(external_witnessed_subjects)
+            .ok_or_else(|| "Paimon witnessed subject audit overflowed".to_owned())?,
+        provider_paths: session
+            .provider_paths()
+            .checked_add(external_provider_paths)
+            .ok_or_else(|| "Paimon provider path audit overflowed".to_owned())?,
         opaque_handles: session.opaque_handles(),
     };
+    let paimon_resources = session.retained_resource_vector();
+    let current_revision_bytes = paimon_resources.current_revision_retained_bytes;
+    let base_retained_bytes = session
+        .retained_bytes()
+        .checked_sub(current_revision_bytes)
+        .ok_or_else(|| "Current Revision retained bytes exceed the Session audit".to_owned())?;
+    let base_paimon_resources = paimon_resources
+        .checked_sub(PaimonResourceVector {
+            current_revision_retained_bytes: current_revision_bytes,
+            data_file_identity_references: paimon_resources.data_file_identity_references,
+            partition_identities: paimon_resources.partition_identities,
+            bucket_coordinates: paimon_resources.bucket_coordinates,
+            index_entry_occurrences: paimon_resources.index_entry_occurrences,
+            deletion_vector_declarations: paimon_resources.deletion_vector_declarations,
+            artifact_references: paimon_resources.artifact_references,
+            ..PaimonResourceVector::default()
+        })
+        .map_err(|axis| format!("Current Revision resource subtraction failed for {axis:?}"))?;
     let reservation = runtime
         .reserve(
             ResourceDelta::default()
-                .retained_bytes(audit.retained_bytes)
-                .witnessed_subjects(audit.witnessed_subjects)
-                .provider_paths(audit.provider_paths)
-                .opaque_handles(audit.opaque_handles),
+                .retained_bytes(base_retained_bytes)
+                .witnessed_subjects(session.witnessed_subjects())
+                .provider_paths(session.provider_paths())
+                .opaque_handles(audit.opaque_handles)
+                .paimon(base_paimon_resources),
         )
         .map_err(|error| error.to_string())?;
     reservation.commit().map_err(|error| error.to_string())?;
-    Ok((session, audit))
+    Ok((
+        PaimonInspectionSession {
+            format: Arc::new(session),
+            source: PaimonSessionSource::Local,
+            orc_children,
+            avro_children,
+        },
+        audit,
+    ))
 }
 
 struct RemotePaimonStageRequest<'a> {
@@ -3451,6 +6408,8 @@ async fn stage_remote_paimon_session_with_typed_error(
             &table_relative_prefix,
             cancellation.clone(),
             runtime.clone(),
+            policy.paimon.remote_closure.clone(),
+            policy.paimon.history.final_validation_reserve_millis,
         )
         .map_err(|error| {
             remote_operation_error_from_access(
@@ -3477,12 +6436,13 @@ async fn stage_remote_paimon_session_with_typed_error(
                 Some(capture.failed_summary()),
             )
         })?;
-    let session = open_remote_paimon_table_with_policy(
+    let session = open_remote_paimon_table_with_capture(
         capture.operator(),
         capture.source_name().to_owned(),
         capture.source_path().to_owned(),
         session_number,
         policy,
+        runtime,
     )
     .await
     .map_err(|_| {
@@ -3502,6 +6462,234 @@ async fn stage_remote_paimon_session_with_typed_error(
             )
         }
     })?;
+    let live_read_failure = Arc::new(std::sync::Mutex::new(None));
+    let mut orc_children = BTreeMap::new();
+    let mut avro_children = BTreeMap::new();
+    let mut external_retained_bytes = 0_u64;
+    let mut external_witnessed_subjects = 0_u64;
+    let mut physical_admission = PaimonPhysicalFamilyAdmission::default();
+    for (ordinal, (reference, external)) in session.external_data_files().into_iter().enumerate() {
+        let relative_path = session.remote_file_path(&reference).map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::NotInValidatedClosure,
+                Some(capture.failed_summary()),
+            )
+        })?;
+        let (object, operation, mount_relative_key) = capture
+            .external_format_source(&relative_path)
+            .await
+            .map_err(|error| {
+                remote_operation_error_from_access(
+                    operation_kind,
+                    error_scope.clone(),
+                    error.code(),
+                    Some(capture.failed_summary()),
+                )
+            })?;
+        let child_sequence = session_number
+            .checked_mul(100_000)
+            .and_then(|value| value.checked_add(u64::try_from(ordinal).ok()?))
+            .ok_or_else(|| {
+                remote_operation_error(
+                    operation_kind,
+                    error_scope.clone(),
+                    RemoteOperationErrorCode::AdmissionFailed,
+                    Some(capture.failed_summary()),
+                )
+            })?;
+        let child_session_id = make_scoped_id("session", child_sequence);
+        let source_name = object.source_name(match external.format {
+            PaimonExternalDataFormat::Orc => "remote.orc",
+            PaimonExternalDataFormat::Avro => "remote.avro",
+        });
+        let source_path = format!("Mounted object · {source_name}");
+        let source_revision = make_scoped_id("remote-revision", child_sequence);
+        let modified_at = object.modified_at();
+        let retained = match external.format {
+            PaimonExternalDataFormat::Orc => {
+                let open_policy = OrcOpenPolicy::from_budget(&policy.orc).map_err(|_| {
+                    remote_operation_error(
+                        operation_kind,
+                        error_scope.clone(),
+                        RemoteOperationErrorCode::AdmissionFailed,
+                        Some(capture.failed_summary()),
+                    )
+                })?;
+                let staged = stage_orc_open(
+                    RemoteRangeInput::new(object.clone(), operation.clone()),
+                    &child_session_id,
+                    open_policy,
+                    runtime,
+                )
+                .await
+                .map_err(|_| {
+                    remote_operation_error(
+                        operation_kind,
+                        error_scope.clone(),
+                        RemoteOperationErrorCode::FormatFailure,
+                        Some(capture.failed_summary()),
+                    )
+                })?;
+                let schema = checked_arrow_reader(
+                    &staged.subject,
+                    RemoteRangeInput::new(object.clone(), operation.clone()),
+                    runtime.clone(),
+                )
+                .await
+                .map_err(|_| {
+                    remote_operation_error(
+                        operation_kind,
+                        error_scope.clone(),
+                        RemoteOperationErrorCode::FormatFailure,
+                        Some(capture.failed_summary()),
+                    )
+                })?
+                .schema();
+                physical_admission
+                    .admit_orc(&staged.subject, &policy.paimon.physical_structure)
+                    .map_err(|_| {
+                        remote_operation_error(
+                            operation_kind,
+                            error_scope.clone(),
+                            RemoteOperationErrorCode::AdmissionFailed,
+                            Some(capture.failed_summary()),
+                        )
+                    })?;
+                let retained = staged.subject.retained_bytes();
+                orc_children.insert(
+                    reference,
+                    Arc::new(OrcSession {
+                        overview: OrcFileOverview {
+                            session_id: child_session_id,
+                            source_name,
+                            source_path,
+                            source_revision,
+                            modified_at,
+                            format: staged.subject.overview().clone(),
+                        },
+                        subject: staged.subject,
+                        source: FormatFileSessionSource::Remote {
+                            scope: scope.clone(),
+                            relative_key: mount_relative_key,
+                            object,
+                            cancellation: cancellation.clone(),
+                            live_read_failure: Arc::clone(&live_read_failure),
+                            open_summary: Box::new(capture.successful_summary()),
+                        },
+                        schema,
+                        query_limits: capture_limits(policy),
+                        open_policy,
+                    }),
+                );
+                retained
+            }
+            PaimonExternalDataFormat::Avro => {
+                let staged = stage_avro_open(
+                    RemoteRangeInput::new(object.clone(), operation.clone()),
+                    &child_session_id,
+                    &policy.avro,
+                    runtime,
+                )
+                .await
+                .map_err(|_| {
+                    remote_operation_error(
+                        operation_kind,
+                        error_scope.clone(),
+                        RemoteOperationErrorCode::FormatFailure,
+                        Some(capture.failed_summary()),
+                    )
+                })?;
+                let blocking_object = object.clone();
+                let blocking_operation = operation.clone();
+                let avro_policy = policy.avro.clone();
+                let handle = tokio::runtime::Handle::current();
+                let schema = runtime
+                    .run_blocking(move || {
+                        checked_avro_reader_from_bufread(
+                            RemoteBlockingReader::new(blocking_object, blocking_operation, handle),
+                            &avro_policy,
+                        )
+                        .map(|reader| reader.schema())
+                    })
+                    .await
+                    .map_err(|_| {
+                        remote_operation_error(
+                            operation_kind,
+                            error_scope.clone(),
+                            RemoteOperationErrorCode::FormatFailure,
+                            Some(capture.failed_summary()),
+                        )
+                    })?;
+                physical_admission
+                    .admit_avro(&staged.subject, &policy.paimon.physical_structure)
+                    .map_err(|_| {
+                        remote_operation_error(
+                            operation_kind,
+                            error_scope.clone(),
+                            RemoteOperationErrorCode::AdmissionFailed,
+                            Some(capture.failed_summary()),
+                        )
+                    })?;
+                let retained = staged.subject.retained_bytes();
+                avro_children.insert(
+                    reference,
+                    Arc::new(AvroSession {
+                        overview: AvroFileOverview {
+                            session_id: child_session_id,
+                            source_name,
+                            source_path,
+                            source_revision,
+                            modified_at,
+                            format: staged.subject.overview().clone(),
+                        },
+                        subject: staged.subject,
+                        source: FormatFileSessionSource::Remote {
+                            scope: scope.clone(),
+                            relative_key: mount_relative_key,
+                            object,
+                            cancellation: cancellation.clone(),
+                            live_read_failure: Arc::clone(&live_read_failure),
+                            open_summary: Box::new(capture.successful_summary()),
+                        },
+                        schema,
+                        policy: policy.avro.clone(),
+                        query_limits: capture_limits(policy),
+                    }),
+                );
+                retained
+            }
+        };
+        external_retained_bytes =
+            external_retained_bytes
+                .checked_add(retained)
+                .ok_or_else(|| {
+                    remote_operation_error(
+                        operation_kind,
+                        error_scope.clone(),
+                        RemoteOperationErrorCode::AdmissionFailed,
+                        Some(capture.failed_summary()),
+                    )
+                })?;
+        external_witnessed_subjects =
+            external_witnessed_subjects.checked_add(1).ok_or_else(|| {
+                remote_operation_error(
+                    operation_kind,
+                    error_scope.clone(),
+                    RemoteOperationErrorCode::AdmissionFailed,
+                    Some(capture.failed_summary()),
+                )
+            })?;
+        if external_retained_bytes > policy.paimon.physical_structure.retained_bytes {
+            return Err(remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(capture.failed_summary()),
+            ));
+        }
+    }
     runtime
         .checkpoint(CaptureCheckpoint {
             phase: CapturePhase::CapturingChildren,
@@ -3525,6 +6713,27 @@ async fn stage_remote_paimon_session_with_typed_error(
         )
     })?;
     let open_summary = capture.successful_summary();
+    for child in orc_children.values_mut() {
+        let child = Arc::get_mut(child).expect("staged ORC child is not shared before publication");
+        if let FormatFileSessionSource::Remote {
+            open_summary: child_summary,
+            ..
+        } = &mut child.source
+        {
+            **child_summary = open_summary.clone();
+        }
+    }
+    for child in avro_children.values_mut() {
+        let child =
+            Arc::get_mut(child).expect("staged Avro child is not shared before publication");
+        if let FormatFileSessionSource::Remote {
+            open_summary: child_summary,
+            ..
+        } = &mut child.source
+        {
+            **child_summary = open_summary.clone();
+        }
+    }
     drop(subject_permit);
     runtime
         .charge_metadata_source_read(session.metadata_source_read_bytes())
@@ -3550,7 +6759,7 @@ async fn stage_remote_paimon_session_with_typed_error(
                 Some(open_summary.clone()),
             )
         })?;
-    let opaque_handles = closure.object_count().map_err(|error| {
+    let closure_audit = closure.retained_audit().map_err(|error| {
         remote_operation_error_from_access(
             operation_kind,
             error_scope.clone(),
@@ -3558,19 +6767,78 @@ async fn stage_remote_paimon_session_with_typed_error(
             Some(open_summary.clone()),
         )
     })?;
+    let retained_bytes = session
+        .retained_bytes()
+        .checked_add(closure_audit.retained_bytes)
+        .and_then(|value| value.checked_add(external_retained_bytes))
+        .ok_or_else(|| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(open_summary.clone()),
+            )
+        })?;
     let audit = RetainedAudit {
-        retained_bytes: session.retained_bytes(),
-        witnessed_subjects: session.witnessed_subjects(),
+        retained_bytes,
+        witnessed_subjects: closure_audit
+            .members
+            .checked_add(external_witnessed_subjects)
+            .ok_or_else(|| {
+                remote_operation_error(
+                    operation_kind,
+                    error_scope.clone(),
+                    RemoteOperationErrorCode::AdmissionFailed,
+                    Some(open_summary.clone()),
+                )
+            })?,
         provider_paths: session.provider_paths(),
-        opaque_handles,
+        opaque_handles: session.opaque_handles(),
     };
+    let mut paimon_resources = session.retained_resource_vector();
+    paimon_resources.remote_closure_retained_bytes = closure_audit.retained_bytes;
+    paimon_resources.positive_object_revisions = closure_audit.positive_object_revisions;
+    paimon_resources.negative_observations = closure_audit.negative_absence_observations;
+    paimon_resources.closure_members = closure_audit.members;
+    let current_revision_resources = PaimonResourceVector {
+        current_revision_retained_bytes: paimon_resources.current_revision_retained_bytes,
+        data_file_identity_references: paimon_resources.data_file_identity_references,
+        partition_identities: paimon_resources.partition_identities,
+        bucket_coordinates: paimon_resources.bucket_coordinates,
+        index_entry_occurrences: paimon_resources.index_entry_occurrences,
+        deletion_vector_declarations: paimon_resources.deletion_vector_declarations,
+        artifact_references: paimon_resources.artifact_references,
+        ..PaimonResourceVector::default()
+    };
+    let remaining_paimon_resources = paimon_resources
+        .checked_sub(current_revision_resources)
+        .map_err(|_| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(open_summary.clone()),
+            )
+        })?;
+    let remaining_retained_bytes = audit
+        .retained_bytes
+        .checked_sub(current_revision_resources.current_revision_retained_bytes)
+        .ok_or_else(|| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(open_summary.clone()),
+            )
+        })?;
     let reservation = runtime
         .reserve(
             ResourceDelta::default()
-                .retained_bytes(audit.retained_bytes)
+                .retained_bytes(remaining_retained_bytes)
                 .witnessed_subjects(audit.witnessed_subjects)
                 .provider_paths(audit.provider_paths)
-                .opaque_handles(audit.opaque_handles),
+                .opaque_handles(audit.opaque_handles)
+                .paimon(remaining_paimon_resources),
         )
         .map_err(|_| {
             remote_operation_error(
@@ -3595,9 +6863,11 @@ async fn stage_remote_paimon_session_with_typed_error(
                 table_relative_prefix,
                 closure,
                 cancellation,
-                live_read_failure: Arc::new(std::sync::Mutex::new(None)),
+                live_read_failure,
                 open_summary: Box::new(open_summary),
             },
+            orc_children,
+            avro_children,
         },
         audit,
     ))
@@ -3804,6 +7074,21 @@ mod tests {
             ..OpenBudgetPolicy::default()
         };
         paimon_policy.paimon.manifest_entries = 1;
+        paimon_policy
+            .paimon
+            .current_revision
+            .data_file_identity_references = 1;
+        paimon_policy.paimon.current_revision.partition_identities = 1;
+        paimon_policy.paimon.current_revision.bucket_coordinates = 1;
+        paimon_policy
+            .paimon
+            .current_revision
+            .index_entry_occurrences = 1;
+        paimon_policy
+            .paimon
+            .current_revision
+            .deletion_vector_declarations = 1;
+        paimon_policy.paimon.current_revision.artifact_references = 1;
         let paimon_state = Workbench::with_open_budget_policy(paimon_policy)
             .expect("one-entry policy should be valid");
         let paimon_error = expect_error(
@@ -4073,14 +7358,16 @@ mod tests {
         assert_eq!(json["totalRecordCount"], 5);
         assert!(json["manifestCount"].as_u64().unwrap() > 0);
         assert!(json["dataFileCount"].as_u64().unwrap() > 0);
+        assert!(json.get("snapshotJson").is_none());
+        assert!(json.get("schemaJson").is_none());
+        let current = serde_json::to_value(session.current_revision_root())
+            .expect("Current Revision root should serialize");
         assert!(
-            json["snapshotJson"]
+            current["targetRevision"]["snapshotValue"]["previewUtf8"]
                 .as_str()
-                .unwrap()
-                .contains("\"id\" : 2"),
-            "the snapshot file's own text is the authoritative raw evidence"
+                .is_some_and(|value| value.contains("\"id\""))
         );
-        assert!(json["schemaJson"].is_string());
+        assert!(current["targetRevision"]["schemaValue"]["retainedValueReference"].is_string());
         assert_eq!(json["containment"]["status"], "clean");
         assert_eq!(json["query"]["status"], "enabled");
         assert!(json.get("source_revision").is_none());
@@ -4241,7 +7528,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_orc_backed_table_queries_while_its_data_file_stays_undrillable() {
+    async fn an_orc_backed_table_queries_and_opens_its_child_as_an_orc_target() {
         let state = Workbench::default();
         let overview = insert_paimon_session(&state, "orc_append").await;
 
@@ -4263,14 +7550,71 @@ mod tests {
         let entries = manifest_entries_of(&session, &manifests);
         let json = serde_json::to_value(&entries).expect("entries should serialize");
         let drill_in = &json[0]["drillIn"];
-        assert_eq!(drill_in["status"], "notImplemented");
-        assert!(
-            drill_in["reason"]
-                .as_str()
-                .unwrap()
-                .contains("not implemented in this slice"),
-            "ORC drill-in is a product cut, never an unsupported format: {drill_in}"
-        );
+        assert_eq!(drill_in["status"], "available");
+        let file_reference = drill_in["fileReference"].as_str().unwrap().to_owned();
+        let nested = get_orc_stripes(
+            &state,
+            overview.session_id().to_owned(),
+            Some(file_reference.clone()),
+            0,
+            100,
+        )
+        .await
+        .expect("Paimon-owned ORC structure should project through its File Reference");
+        assert_eq!(nested.total, 1);
+        let nested_preview = preview_orc_data(
+            &state,
+            overview.session_id().to_owned(),
+            Some(file_reference.clone()),
+            0,
+            10,
+        )
+        .await
+        .expect("Paimon-owned ORC Preview should use the exact child witness");
+        assert!(nested_preview.evidence.total_rows > 0);
+        let child = open_paimon_data_file_as_target(
+            &state,
+            overview.session_id().to_owned(),
+            file_reference,
+        )
+        .await
+        .expect("walk-minted ORC File Reference should open an independent ORC target");
+        assert!(matches!(child, FileOverview::OrcFile { .. }));
+    }
+
+    #[tokio::test]
+    async fn an_avro_backed_table_opens_its_child_as_an_avro_target() {
+        let state = Workbench::default();
+        let overview = insert_paimon_session(&state, "avro_append").await;
+        let session = paimon_session(&state, overview.session_id()).await.unwrap();
+        let manifests = session.manifests_page(0, 100);
+        let entries = manifest_entries_of(&session, &manifests);
+        let available = entries
+            .iter()
+            .find(|entry| entry["drillIn"]["status"] == "available")
+            .expect("active Avro child should expose a File Reference");
+        let file_reference = available["drillIn"]["fileReference"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let nested = get_avro_blocks(
+            &state,
+            overview.session_id().to_owned(),
+            Some(file_reference.clone()),
+            0,
+            100,
+        )
+        .await
+        .expect("Paimon-owned Avro Block directory should project through its File Reference");
+        assert_eq!(nested.total, 1);
+        let child = open_paimon_data_file_as_target(
+            &state,
+            overview.session_id().to_owned(),
+            file_reference,
+        )
+        .await
+        .expect("walk-minted Avro File Reference should open an independent Avro target");
+        assert!(matches!(child, FileOverview::AvroFile { .. }));
     }
 
     fn manifest_entries_of(
@@ -4682,6 +8026,14 @@ mod tests {
         assert_eq!(binding["branch"], "main");
         assert_eq!(binding["snapshotId"], 2);
         assert_eq!(binding["schemaId"], 0);
+        assert_eq!(
+            json["queryScanAccountAvailability"],
+            serde_json::json!({
+                "status": "notImplemented",
+                "reason": "samePassObserverUnavailable",
+                "dependencyRevision": "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8",
+            })
+        );
     }
 
     #[tokio::test]
@@ -4866,5 +8218,185 @@ mod tests {
             items.len()
         );
         assert!(overview_json["indexFileCount"].as_u64().unwrap() > 0);
+    }
+
+    fn orc_fixture() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+            "../../test-data/paimon/orc_append/bucket-0/data-c6910f02-789c-4d3c-98c7-426799cf1fec-0.orc",
+        )
+    }
+
+    #[tokio::test]
+    async fn standalone_orc_open_projects_retained_native_structure() {
+        let state = Workbench::default();
+        let overview = open_orc_file(&state, orc_fixture())
+            .await
+            .expect("real Paimon ORC child should open independently");
+        let FileOverview::OrcFile { overview, .. } = overview else {
+            panic!("ORC Open must publish an ORC target");
+        };
+        assert_eq!(overview.format.stripe_count, 1);
+        assert!(overview.format.rows > 0);
+        let schema = get_orc_schema(&state, overview.session_id.clone(), None, 0, 100)
+            .await
+            .expect("retained ORC schema");
+        assert_eq!(schema.total, overview.format.type_count);
+        let streams = get_orc_streams(&state, overview.session_id, None, 0, None, 0, 500)
+            .await
+            .expect("retained ORC streams");
+        assert_eq!(streams.total, overview.format.stream_count);
+        assert!(streams.items.iter().any(|stream| stream.kind == "DATA"));
+    }
+
+    #[tokio::test]
+    async fn standalone_orc_query_streams_checked_batches_into_datafusion() {
+        let state = Workbench::default();
+        let overview = open_orc_file(&state, orc_fixture())
+            .await
+            .expect("real Paimon ORC child should open independently");
+        let result = run_query(
+            &state,
+            overview.session_id(),
+            "SELECT COUNT(*) AS rows FROM data".to_owned(),
+            10,
+        )
+        .await
+        .expect("checked ORC reader should execute through the format-blind Run seam");
+        assert_eq!(result.total_rows, 1);
+        assert_eq!(result.total_batches, 1);
+    }
+
+    #[tokio::test]
+    async fn standalone_orc_preview_and_stream_introspection_are_bounded_live_reads() {
+        let state = Workbench::default();
+        let overview = open_orc_file(&state, orc_fixture())
+            .await
+            .expect("real ORC fixture");
+        let session_id = overview.session_id().to_owned();
+        let preview = preview_orc_data(&state, session_id.clone(), None, 1, 1)
+            .await
+            .expect("bounded ORC preview");
+        assert_eq!(preview.evidence.offset, 1);
+        assert_eq!(preview.evidence.limit, 1);
+        assert_eq!(preview.evidence.rows.len(), 1);
+        assert!(!preview.evidence.columns.is_empty());
+
+        let streams = get_orc_streams(&state, session_id.clone(), None, 0, None, 0, 500)
+            .await
+            .expect("retained Stream inventory");
+        let row_index = streams
+            .items
+            .iter()
+            .find(|stream| stream.kind == "ROW_INDEX")
+            .expect("fixture has a Row Index stream");
+        let detail = introspect_orc_stream_detail(
+            &state,
+            session_id,
+            None,
+            row_index.stripe_ordinal,
+            row_index.stream_ordinal,
+            0,
+            1,
+        )
+        .await
+        .expect("explicit Stream introspection");
+        assert_eq!(detail.evidence.stream.kind, "ROW_INDEX");
+        assert_eq!(detail.evidence.row_index_entries.items.len(), 1);
+        assert!(detail.evidence.sampled_bytes <= 64);
+        assert!(detail.evidence.bloom_entries.items.is_empty());
+    }
+
+    #[tokio::test]
+    async fn standalone_orc_open_respects_typed_subject_retention_budget() {
+        let mut policy = OpenBudgetPolicy::default();
+        policy.orc.subject_retained_bytes = 1;
+        let state = Workbench::with_open_budget_policy(policy).expect("valid narrow ORC policy");
+        let error = match open_orc_file(&state, orc_fixture()).await {
+            Err(error) => error,
+            Ok(_) => panic!("one byte cannot admit the retained ORC subject"),
+        };
+        assert!(error.contains("ORC subject retained bytes"), "{error}");
+    }
+
+    fn avro_fixture() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+            "../../test-data/paimon/avro_append/bucket-0/data-2e266fb3-7fcd-4f01-82c9-4e8cfeb446a2-0.avro",
+        )
+    }
+
+    #[tokio::test]
+    async fn standalone_avro_open_preview_and_query_use_the_checked_ocf_path() {
+        let state = Workbench::default();
+        let overview = open_avro_file(&state, avro_fixture())
+            .await
+            .expect("real Paimon Avro child should open independently");
+        let FileOverview::AvroFile { overview, .. } = overview else {
+            panic!("Avro Open must publish an Avro target");
+        };
+        assert_eq!(overview.format.block_count, 1);
+        assert_eq!(overview.format.object_count, 1);
+        let blocks = get_avro_blocks(&state, overview.session_id.clone(), None, 0, 100)
+            .await
+            .expect("retained Block directory");
+        assert_eq!(blocks.total, 1);
+        assert!(
+            serde_json::to_value(&blocks).unwrap()["items"][0]
+                .get("storedSampleBase64")
+                .is_none(),
+            "Open-retained Block framing must not retain a payload sample"
+        );
+        let detail = introspect_avro_block(&state, overview.session_id.clone(), None, 0)
+            .await
+            .expect("explicit bounded Avro Block introspection");
+        assert!(detail.evidence.sampled_bytes <= 64);
+        assert!(!detail.evidence.stored_sample_base64.is_empty());
+        let preview = preview_avro_data(&state, overview.session_id.clone(), None, 0, 1)
+            .await
+            .expect("bounded Avro preview");
+        assert_eq!(preview.evidence.rows.len(), 1);
+        let run = run_query(
+            &state,
+            &overview.session_id,
+            "SELECT * FROM data".to_owned(),
+            10,
+        )
+        .await
+        .expect("checked Avro stream should execute through DataFusion");
+        assert_eq!(run.total_rows, 1);
+    }
+
+    #[tokio::test]
+    async fn csv_standard_v1_open_preview_and_query_share_the_frozen_contract() {
+        let temp = tempfile::NamedTempFile::new().expect("temporary CSV");
+        std::fs::write(temp.path(), "id,name\n1,Ada\n2,\n").expect("CSV fixture");
+        let state = Workbench::default();
+        let overview = open_csv_file(&state, temp.path().to_path_buf())
+            .await
+            .expect("csv-standard-v1 Open");
+        let FileOverview::CsvFile { overview, .. } = overview else {
+            panic!("CSV Open must publish a CSV target");
+        };
+        assert_eq!(overview.format.contract.contract_id, "csv-standard-v1");
+        assert_eq!(overview.format.row_count, 2);
+        let preview = preview_csv_data(&state, overview.session_id.clone(), 1, 1)
+            .await
+            .expect("bounded CSV preview");
+        assert_eq!(
+            preview.evidence.rows,
+            vec![vec![
+                Value::String("2".to_owned()),
+                Value::String(String::new())
+            ]]
+        );
+        let run = run_query(
+            &state,
+            &overview.session_id,
+            "SELECT id, name FROM data ORDER BY id".to_owned(),
+            10,
+        )
+        .await
+        .expect("streaming CSV query");
+        assert_eq!(run.total_rows, 2);
+        assert_eq!(run.rows[1][1], Value::String(String::new()));
     }
 }

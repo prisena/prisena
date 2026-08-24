@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::RwLock;
@@ -18,13 +19,14 @@ use crate::remote_access::{
 };
 
 use super::{
-    CommandResult, FileOverview, FileStamp, InspectionSession, RemoteOperationErrorCode,
-    RemotePaimonStageRequest, RemoteParquetStageRequest, RemoteSessionOperation,
-    SessionCommandError, Workbench, begin_open_attempt, file_stamp, make_scoped_id,
-    next_internal_open_request_id, publish_open, remote_operation_error,
-    remote_operation_error_from_access, settle_open_result, source_revision, stage_paimon_session,
-    stage_parquet_session, stage_remote_paimon_session_with_typed_error,
-    stage_remote_parquet_session_with_typed_error,
+    CommandResult, FileOverview, FileStamp, InspectionSession, RemoteFormatStageRequest,
+    RemoteOperationErrorCode, RemotePaimonStageRequest, RemoteParquetStageRequest,
+    RemoteSessionOperation, RemoteStandaloneFormat, SessionCommandError, Workbench,
+    begin_open_attempt, file_stamp, make_scoped_id, next_internal_open_request_id, publish_open,
+    remote_operation_error, remote_operation_error_from_access, settle_open_result,
+    source_revision, stage_avro_session, stage_csv_session, stage_orc_session,
+    stage_paimon_session, stage_parquet_session, stage_remote_format_session_with_typed_error,
+    stage_remote_paimon_session_with_typed_error, stage_remote_parquet_session_with_typed_error,
 };
 
 pub const DEFAULT_WORKSPACE_PAGE_LIMIT: usize = 100;
@@ -271,6 +273,9 @@ enum WorkspaceStructuralKind {
 #[serde(rename_all = "camelCase")]
 enum WorkspaceCandidateKind {
     Parquet,
+    Orc,
+    Avro,
+    Csv,
     Paimon,
 }
 
@@ -306,6 +311,9 @@ enum WorkspaceEntryKind {
     /// the table, while a separate control still discloses its contents.
     PaimonTableCandidate,
     ParquetCandidate,
+    OrcCandidate,
+    AvroCandidate,
+    CsvCandidate,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -1146,6 +1154,15 @@ pub(super) async fn recognize_workspace_entries_inner(
             WorkspaceEntryRecognition::Candidate {
                 target_kind: WorkspaceCandidateKind::Parquet,
             } => WorkspaceEntryKind::ParquetCandidate,
+            WorkspaceEntryRecognition::Candidate {
+                target_kind: WorkspaceCandidateKind::Orc,
+            } => WorkspaceEntryKind::OrcCandidate,
+            WorkspaceEntryRecognition::Candidate {
+                target_kind: WorkspaceCandidateKind::Avro,
+            } => WorkspaceEntryKind::AvroCandidate,
+            WorkspaceEntryRecognition::Candidate {
+                target_kind: WorkspaceCandidateKind::Csv,
+            } => WorkspaceEntryKind::CsvCandidate,
             WorkspaceEntryRecognition::Checking
             | WorkspaceEntryRecognition::NotTarget
             | WorkspaceEntryRecognition::Unavailable { .. } => WorkspaceEntryKind::Directory,
@@ -1228,10 +1245,9 @@ async fn recognize_workspace_entry(
                     .is_paimon_table(&relative_path)
                     .await
                     .map(|candidate| candidate.then_some(WorkspaceCandidateKind::Paimon)),
-                WorkspaceStructuralKind::File => scope
-                    .is_parquet_file(&relative_path)
-                    .await
-                    .map(|candidate| candidate.then_some(WorkspaceCandidateKind::Parquet)),
+                WorkspaceStructuralKind::File => {
+                    recognize_remote_file(&scope, &relative_path).await
+                }
             };
             match result {
                 Ok(Some(target_kind)) => WorkspaceEntryRecognition::Candidate { target_kind },
@@ -1244,6 +1260,24 @@ async fn recognize_workspace_entry(
         }
     };
     (plan.ordinal, plan.entry_id, recognition)
+}
+
+async fn recognize_remote_file(
+    scope: &S3ObjectScope,
+    relative_path: &str,
+) -> Result<Option<WorkspaceCandidateKind>, crate::remote_access::RemoteAccessError> {
+    if scope.is_orc_file(relative_path).await? {
+        Ok(Some(WorkspaceCandidateKind::Orc))
+    } else if scope.is_avro_file(relative_path).await? {
+        Ok(Some(WorkspaceCandidateKind::Avro))
+    } else if scope.is_csv_file(relative_path).await? {
+        Ok(Some(WorkspaceCandidateKind::Csv))
+    } else {
+        scope
+            .is_parquet_file(relative_path)
+            .await
+            .map(|candidate| candidate.then_some(WorkspaceCandidateKind::Parquet))
+    }
 }
 
 fn remote_recognition_error_code(
@@ -1278,12 +1312,21 @@ fn recognize_local_workspace_entry(
             }
         }
         WorkspaceStructuralKind::File => {
-            if !is_parquet_candidate(path) {
-                return WorkspaceEntryRecognition::NotTarget;
-            }
-            match parquet_magic_matches(path) {
+            let (candidate, probe): (WorkspaceCandidateKind, fn(&Path) -> std::io::Result<bool>) =
+                if is_parquet_candidate(path) {
+                    (WorkspaceCandidateKind::Parquet, parquet_magic_matches)
+                } else if is_orc_candidate(path) {
+                    (WorkspaceCandidateKind::Orc, orc_magic_matches)
+                } else if is_avro_candidate(path) {
+                    (WorkspaceCandidateKind::Avro, avro_magic_matches)
+                } else if is_csv_candidate(path) {
+                    (WorkspaceCandidateKind::Csv, csv_candidate_matches)
+                } else {
+                    return WorkspaceEntryRecognition::NotTarget;
+                };
+            match probe(path) {
                 Ok(true) => WorkspaceEntryRecognition::Candidate {
-                    target_kind: WorkspaceCandidateKind::Parquet,
+                    target_kind: candidate,
                 },
                 Ok(false) => WorkspaceEntryRecognition::NotTarget,
                 Err(_) => WorkspaceEntryRecognition::Unavailable {
@@ -1309,6 +1352,33 @@ fn parquet_magic_matches(path: &Path) -> std::io::Result<bool> {
     file.seek(SeekFrom::End(-4))?;
     file.read_exact(&mut tail)?;
     Ok(&head == b"PAR1" && &tail == b"PAR1")
+}
+
+fn orc_magic_matches(path: &Path) -> std::io::Result<bool> {
+    use std::io::Read;
+
+    let mut file = fs::File::open(path)?;
+    let mut head = [0_u8; 3];
+    if file.metadata()?.len() < 4 {
+        return Ok(false);
+    }
+    file.read_exact(&mut head)?;
+    Ok(&head == b"ORC")
+}
+
+fn avro_magic_matches(path: &Path) -> std::io::Result<bool> {
+    use std::io::Read;
+    let mut file = fs::File::open(path)?;
+    let mut head = [0_u8; 4];
+    if file.metadata()?.len() < 21 {
+        return Ok(false);
+    }
+    file.read_exact(&mut head)?;
+    Ok(&head == b"Obj\x01")
+}
+
+fn csv_candidate_matches(path: &Path) -> std::io::Result<bool> {
+    Ok(path.metadata()?.is_file())
 }
 
 pub(super) async fn activate_workspace_entry_inner(
@@ -1338,7 +1408,19 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
         return activate_paimon_table(state, snapshot, mode, open_request_id).await;
     }
     if matches!(&snapshot.source, EntrySnapshotSource::Remote { .. }) {
-        return activate_remote_parquet(state, snapshot, mode, open_request_id).await;
+        return match snapshot.kind {
+            WorkspaceEntryKind::ParquetCandidate => {
+                activate_remote_parquet(state, snapshot, mode, open_request_id).await
+            }
+            WorkspaceEntryKind::OrcCandidate
+            | WorkspaceEntryKind::AvroCandidate
+            | WorkspaceEntryKind::CsvCandidate => {
+                activate_remote_format_with_typed_error(state, snapshot, mode, open_request_id)
+                    .await
+                    .map_err(|error| error.to_string())
+            }
+            _ => Err("The remote Workspace entry is not an inspectable file".to_owned()),
+        };
     }
     let entry_path = match &snapshot.source {
         EntrySnapshotSource::Local { entry_path, .. } => entry_path.clone(),
@@ -1361,6 +1443,15 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
                 InspectionSession::Parquet(parquet) => parquet
                     .subject
                     .matches_revision(&validated.path, validated.stamp),
+                InspectionSession::Orc(orc) => {
+                    orc.source.matches_local(&validated.path, validated.stamp)
+                }
+                InspectionSession::Avro(avro) => {
+                    avro.source.matches_local(&validated.path, validated.stamp)
+                }
+                InspectionSession::Csv(csv) => {
+                    csv.source.matches_local(&validated.path, validated.stamp)
+                }
                 // A Paimon table Session that happens to contain this file is a
                 // different Inspection Target, not this one (ADR-0021).
                 InspectionSession::Paimon(_) => false,
@@ -1385,27 +1476,61 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         + 1;
     let result = async {
-        let (current, audit) = stage_parquet_session(
-            path,
-            session_number,
-            &attempt.policy,
-            &attempt.runtime,
-        )
-        .await?;
+        let (opened, audit, opened_path) = match snapshot.kind {
+            WorkspaceEntryKind::ParquetCandidate => {
+                let (current, audit) = stage_parquet_session(
+                    path,
+                    session_number,
+                    &attempt.policy,
+                    &attempt.runtime,
+                )
+                .await?;
+                let opened_path = current.subject.path().to_path_buf();
+                (InspectionSession::Parquet(Box::new(current)), audit, opened_path)
+            }
+            WorkspaceEntryKind::OrcCandidate => {
+                let (current, audit) = stage_orc_session(
+                    path,
+                    session_number,
+                    &attempt.policy,
+                    &attempt.runtime,
+                )
+                .await?;
+                let opened_path = current.source.local_path()?;
+                (InspectionSession::Orc(Arc::new(current)), audit, opened_path)
+            }
+            WorkspaceEntryKind::AvroCandidate => {
+                let (current, audit) = stage_avro_session(
+                    path,
+                    session_number,
+                    &attempt.policy,
+                    &attempt.runtime,
+                )
+                .await?;
+                let opened_path = current.source.local_path()?;
+                (InspectionSession::Avro(Arc::new(current)), audit, opened_path)
+            }
+            WorkspaceEntryKind::CsvCandidate => {
+                let (current, audit) = stage_csv_session(
+                    path,
+                    session_number,
+                    &attempt.policy,
+                    &attempt.runtime,
+                )
+                .await?;
+                let opened_path = current.source.local_path()?;
+                (InspectionSession::Csv(Arc::new(current)), audit, opened_path)
+            }
+            _ => return Err("The Workspace file is not an inspectable candidate".to_owned()),
+        };
         ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
-        if current.subject.path() != entry_path {
+        if opened_path != entry_path {
             return Err(
                 "The Workspace file resolved to a different location while it was being opened. Try again."
                     .to_string(),
             );
         }
-        publish_open(
-            state,
-            &attempt,
-            InspectionSession::Parquet(Box::new(current)),
-            audit,
-        )
-        .await
+        publish_open(state, &attempt, opened, audit).await
     }
     .await;
     let overview = settle_open_result(state, &attempt, result).await?;
@@ -1432,8 +1557,24 @@ pub(super) async fn activate_workspace_entry_inner_with_typed_error(
             return activate_remote_paimon_with_typed_error(state, snapshot, mode, open_request_id)
                 .await;
         }
-        return activate_remote_parquet_with_typed_error(state, snapshot, mode, open_request_id)
-            .await;
+        return match snapshot.kind {
+            WorkspaceEntryKind::ParquetCandidate => {
+                activate_remote_parquet_with_typed_error(state, snapshot, mode, open_request_id)
+                    .await
+            }
+            WorkspaceEntryKind::OrcCandidate
+            | WorkspaceEntryKind::AvroCandidate
+            | WorkspaceEntryKind::CsvCandidate => {
+                activate_remote_format_with_typed_error(state, snapshot, mode, open_request_id)
+                    .await
+            }
+            _ => Err(remote_operation_error(
+                RemoteSessionOperation::Open,
+                snapshot.entry_id,
+                RemoteOperationErrorCode::InvalidScope,
+                None,
+            )),
+        };
     }
     activate_workspace_entry_inner_with_request(state, root_id, entry_id, mode, open_request_id)
         .await
@@ -1449,6 +1590,147 @@ async fn activate_remote_parquet(
     activate_remote_parquet_with_typed_error(state, snapshot, mode, open_request_id)
         .await
         .map_err(|error| error.to_string())
+}
+
+async fn activate_remote_format_with_typed_error(
+    state: &Workbench,
+    snapshot: EntrySnapshot,
+    mode: WorkspaceActivationMode,
+    open_request_id: Option<String>,
+) -> Result<WorkspaceEntryActivation, SessionCommandError> {
+    let operation_kind = RemoteSessionOperation::Open;
+    let operation_scope = snapshot.entry_id.clone();
+    let format = match snapshot.kind {
+        WorkspaceEntryKind::OrcCandidate => RemoteStandaloneFormat::Orc,
+        WorkspaceEntryKind::AvroCandidate => RemoteStandaloneFormat::Avro,
+        WorkspaceEntryKind::CsvCandidate => RemoteStandaloneFormat::Csv,
+        _ => {
+            return Err(remote_operation_error(
+                operation_kind,
+                operation_scope,
+                RemoteOperationErrorCode::InvalidScope,
+                None,
+            ));
+        }
+    };
+    let (scope, relative_path) = match &snapshot.source {
+        EntrySnapshotSource::Remote {
+            scope,
+            relative_path,
+        } => (scope.clone(), relative_path.clone()),
+        EntrySnapshotSource::Local { .. } => {
+            return Err(remote_operation_error(
+                operation_kind,
+                operation_scope,
+                RemoteOperationErrorCode::InvalidScope,
+                None,
+            ));
+        }
+    };
+    if matches!(mode, WorkspaceActivationMode::FocusOrOpen) {
+        let observation = scope.begin_read(crate::remote_access::RemoteReadPurpose::LiveRead);
+        let observed = observation.observe(&relative_path).await.map_err(|error| {
+            remote_operation_error_from_access(
+                operation_kind,
+                operation_scope.clone(),
+                error.code(),
+                Some(observation.failed_summary()),
+            )
+        })?;
+        ensure_snapshot_current(&state.workspace_roots, &snapshot)
+            .await
+            .map_err(SessionCommandError::Local)?;
+        let existing = state
+            .sessions
+            .read()
+            .await
+            .iter()
+            .filter_map(|(session_id, session)| {
+                let (matches_format, overview_revision, source) = match session {
+                    InspectionSession::Orc(session) => (
+                        matches!(format, RemoteStandaloneFormat::Orc),
+                        session.overview.source_revision.as_str(),
+                        &session.source,
+                    ),
+                    InspectionSession::Avro(session) => (
+                        matches!(format, RemoteStandaloneFormat::Avro),
+                        session.overview.source_revision.as_str(),
+                        &session.source,
+                    ),
+                    InspectionSession::Csv(session) => (
+                        matches!(format, RemoteStandaloneFormat::Csv),
+                        session.overview.source_revision.as_str(),
+                        &session.source,
+                    ),
+                    _ => return None,
+                };
+                let super::FormatFileSessionSource::Remote {
+                    scope: session_scope,
+                    relative_key,
+                    object,
+                    ..
+                } = source
+                else {
+                    return None;
+                };
+                (matches_format
+                    && relative_key == &relative_path
+                    && scope.same_binding(session_scope)
+                    && observed.same_revision_as(object))
+                .then(|| (session_id.clone(), overview_revision.to_owned()))
+            })
+            .collect::<Vec<_>>();
+        if let Some((_, source_revision)) = existing.first().cloned() {
+            return Ok(WorkspaceEntryActivation::Existing {
+                session_ids: existing.into_iter().map(|(id, _)| id).collect(),
+                source_revision,
+            });
+        }
+    }
+    let policy = state.open_budget_policy().await;
+    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let attempt = begin_open_attempt(state, request_id, policy)
+        .await
+        .map_err(SessionCommandError::Local)?;
+    let session_number = state
+        .session_sequence
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        + 1;
+    let result = async {
+        let (opened, audit) =
+            stage_remote_format_session_with_typed_error(RemoteFormatStageRequest {
+                scope,
+                relative_key: relative_path,
+                session_number,
+                format,
+                policy: &attempt.policy,
+                runtime: &attempt.runtime,
+                cancellation: attempt.remote_cancellation.clone(),
+                remote_progress: &attempt.remote_progress,
+                error_scope: operation_scope.clone(),
+            })
+            .await?;
+        ensure_snapshot_current(&state.workspace_roots, &snapshot)
+            .await
+            .map_err(SessionCommandError::Local)?;
+        publish_open(state, &attempt, opened, audit)
+            .await
+            .map_err(SessionCommandError::Local)
+    }
+    .await;
+    match result {
+        Ok(overview) => settle_open_result(state, &attempt, Ok(overview))
+            .await
+            .map(|overview| WorkspaceEntryActivation::Opened {
+                overview: Box::new(overview),
+            })
+            .map_err(SessionCommandError::Local),
+        Err(error) => {
+            let _ =
+                settle_open_result::<FileOverview>(state, &attempt, Err(error.to_string())).await;
+            Err(error)
+        }
+    }
 }
 
 async fn activate_remote_parquet_with_typed_error(
@@ -1526,6 +1808,9 @@ async fn activate_remote_parquet_with_typed_error(
                     _ => None,
                 },
                 InspectionSession::Paimon(_) => None,
+                InspectionSession::Orc(_) => None,
+                InspectionSession::Avro(_) => None,
+                InspectionSession::Csv(_) => None,
             })
             .collect::<Vec<_>>();
         if let Some((_, source_revision)) = existing.first().cloned() {
@@ -1690,6 +1975,9 @@ async fn activate_remote_paimon_with_typed_error(
                     _ => None,
                 },
                 InspectionSession::Parquet(_) => None,
+                InspectionSession::Orc(_) => None,
+                InspectionSession::Avro(_) => None,
+                InspectionSession::Csv(_) => None,
             })
             .collect::<Vec<_>>();
         if let Some((_, source_revision)) = existing.first().cloned() {
@@ -1857,7 +2145,7 @@ async fn activate_paimon_table(
         )
         .await?;
         ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
-        if opened.table_dir() != table_dir {
+        if opened.format.table_dir() != table_dir {
             return Err(
                 "The Workspace table resolved to a different location while it was being opened. Try again."
                     .to_string(),
@@ -1866,10 +2154,7 @@ async fn activate_paimon_table(
         publish_open(
             state,
             &attempt,
-            InspectionSession::Paimon(std::sync::Arc::new(super::PaimonInspectionSession {
-                format: std::sync::Arc::new(opened),
-                source: super::PaimonSessionSource::Local,
-            })),
+            InspectionSession::Paimon(std::sync::Arc::new(opened)),
             audit,
         )
         .await
@@ -2118,8 +2403,15 @@ fn validate_workspace_file(snapshot: &EntrySnapshot) -> CommandResult<ValidatedW
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return Err("The Workspace entry is no longer a regular file".to_string());
     }
-    if !is_parquet_candidate(entry_path) {
-        return Err("The Workspace entry is no longer a .parquet or .pq candidate".to_string());
+    let expected_candidate = match snapshot.kind {
+        WorkspaceEntryKind::ParquetCandidate => is_parquet_candidate(entry_path),
+        WorkspaceEntryKind::OrcCandidate => is_orc_candidate(entry_path),
+        WorkspaceEntryKind::AvroCandidate => is_avro_candidate(entry_path),
+        WorkspaceEntryKind::CsvCandidate => is_csv_candidate(entry_path),
+        _ => false,
+    };
+    if !expected_candidate {
+        return Err("The Workspace entry is no longer a recognized file candidate".to_string());
     }
     let canonical = entry_path
         .canonicalize()
@@ -2732,6 +3024,15 @@ async fn entry_snapshot(
         WorkspaceEntryRecognition::Candidate {
             target_kind: WorkspaceCandidateKind::Parquet,
         } => WorkspaceEntryKind::ParquetCandidate,
+        WorkspaceEntryRecognition::Candidate {
+            target_kind: WorkspaceCandidateKind::Orc,
+        } => WorkspaceEntryKind::OrcCandidate,
+        WorkspaceEntryRecognition::Candidate {
+            target_kind: WorkspaceCandidateKind::Avro,
+        } => WorkspaceEntryKind::AvroCandidate,
+        WorkspaceEntryRecognition::Candidate {
+            target_kind: WorkspaceCandidateKind::Csv,
+        } => WorkspaceEntryKind::CsvCandidate,
         WorkspaceEntryRecognition::Checking => {
             return Err(format!(
                 "Workspace entry `{entry_id}` is still being recognized. Try again when its status settles."
@@ -2911,6 +3212,24 @@ fn is_parquet_candidate(path: &Path) -> bool {
         .is_some_and(|extension| {
             extension.eq_ignore_ascii_case("parquet") || extension.eq_ignore_ascii_case("pq")
         })
+}
+
+fn is_orc_candidate(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("orc"))
+}
+
+fn is_avro_candidate(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("avro"))
+}
+
+fn is_csv_candidate(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("csv"))
 }
 
 #[cfg(test)]

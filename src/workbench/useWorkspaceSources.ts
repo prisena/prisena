@@ -8,6 +8,9 @@ import type {
   WorkspaceEntryActivationOptions,
 } from "../types";
 import {
+  avroRoute,
+  csvRoute,
+  orcRoute,
   paimonRoute,
   parquetRoute,
   routeForLatestRevision,
@@ -448,10 +451,76 @@ export function useWorkspaceSources({
     }
   }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
 
-  /**
-   * Open a table's data file as its own standalone Parquet Target. The two
-   * Targets are independent; nothing is asserted about their relationship.
-   */
+  const openOrc = useCallback(async () => {
+    const targetPaneId = fixedPaneId(
+      workspaceRef.current,
+      workspaceRef.current.activePaneId,
+    );
+    const openRequestId = startTrackedOpen();
+    if (!openRequestId) return;
+    try {
+      const picked = await inspectorApi.pickOrc(openRequestId);
+      if (picked.canceled || !picked.file) {
+        dispatch({ type: "workspace/open-cancelled" });
+        return;
+      }
+      const route = overviewRoute(picked.file);
+      dispatch({
+        type: "session/opened",
+        placement: { kind: "pane", paneId: targetPaneId },
+        session: { overview: picked.file, openedAt: new Date().toISOString(), route },
+      });
+      void initializeSession(picked.file.sessionId, route);
+    } catch (error) {
+      await finishTrackedOpenFailure(openRequestId, error);
+    }
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
+
+  const openAvro = useCallback(async () => {
+    const targetPaneId = fixedPaneId(workspaceRef.current, workspaceRef.current.activePaneId);
+    const openRequestId = startTrackedOpen();
+    if (!openRequestId) return;
+    try {
+      const picked = await inspectorApi.pickAvro(openRequestId);
+      if (picked.canceled || !picked.file) {
+        dispatch({ type: "workspace/open-cancelled" });
+        return;
+      }
+      const route = overviewRoute(picked.file);
+      dispatch({
+        type: "session/opened",
+        placement: { kind: "pane", paneId: targetPaneId },
+        session: { overview: picked.file, openedAt: new Date().toISOString(), route },
+      });
+      void initializeSession(picked.file.sessionId, route);
+    } catch (error) {
+      await finishTrackedOpenFailure(openRequestId, error);
+    }
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
+
+  const openCsv = useCallback(async () => {
+    const targetPaneId = fixedPaneId(workspaceRef.current, workspaceRef.current.activePaneId);
+    const openRequestId = startTrackedOpen();
+    if (!openRequestId) return;
+    try {
+      const picked = await inspectorApi.pickCsv(openRequestId);
+      if (picked.canceled || !picked.file) {
+        dispatch({ type: "workspace/open-cancelled" });
+        return;
+      }
+      const route = overviewRoute(picked.file);
+      dispatch({
+        type: "session/opened",
+        placement: { kind: "pane", paneId: targetPaneId },
+        session: { overview: picked.file, openedAt: new Date().toISOString(), route },
+      });
+      void initializeSession(picked.file.sessionId, route);
+    } catch (error) {
+      await finishTrackedOpenFailure(openRequestId, error);
+    }
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
+
+  /** Open a table data file through its walk-minted format-specific Target. */
   const openDataFileAsTarget = useCallback(async (
     sessionId: string,
     fileReference: string,
@@ -468,10 +537,7 @@ export function useWorkspaceSources({
         fileReference,
         openRequestId,
       );
-      const route: InspectionRoute = {
-        root: "file",
-        file: parquetRoute({ page: "overview" }),
-      };
+      const route = overviewRoute(overview);
       dispatch({
         type: "session/opened",
         placement: { kind: "pane", paneId: targetPaneId },
@@ -587,6 +653,9 @@ export function useWorkspaceSources({
     removeWorkspaceRoot,
     activateWorkspaceEntry,
     openFile,
+    openOrc,
+    openAvro,
+    openCsv,
     openPaimonTable,
     openDataFileAsTarget,
     openLatestRevision,
@@ -600,7 +669,13 @@ function overviewRoute(overview: FileOverview): InspectionRoute {
     root: "file",
     file: overview.targetKind === "paimonTable"
       ? paimonRoute({ page: "overview" })
-      : parquetRoute({ page: "overview" }),
+      : overview.targetKind === "orcFile"
+        ? orcRoute({ page: "overview" })
+        : overview.targetKind === "avroFile"
+          ? avroRoute({ page: "overview" })
+          : overview.targetKind === "csvFile"
+            ? csvRoute({ page: "overview" })
+        : parquetRoute({ page: "overview" }),
   };
 }
 

@@ -23,7 +23,17 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
+use prisena_core::avro_inspection::{
+    AvroBlockDetail, AvroBlockEvidence, AvroDataPreview, AvroHeaderEvidence, AvroPage,
+    AvroSchemaNode,
+};
+use prisena_core::csv_inspection::CsvReadContract;
+use prisena_core::orc_inspection::{
+    OrcBloomEntryEvidence, OrcColumnEvidence, OrcDataPreview, OrcPage, OrcRowIndexEntryEvidence,
+    OrcSchemaNode, OrcStoredSample, OrcStreamDetail, OrcStreamEvidence, OrcStripeEvidence,
+};
 use prisena_core::paimon_table::{
+    PaimonAccountPage, PaimonAccountPageRequest, PaimonCurrentRevisionRoot,
     PaimonManifestEntryPage, PaimonManifestPage, PaimonRetainedValueWindow,
 };
 use prisena_core::parquet_inspection::{
@@ -35,8 +45,8 @@ use prisena_core::workspace_root::{
     WorkspaceEntryRecognitionBatch,
 };
 use prisena_core::{
-    CommandResult, FileOverview, OpenAttemptSnapshot, OpenFileResponse, ParquetLiveReadResult,
-    QueryResult, SessionCommandError,
+    CommandResult, FileOverview, FormatLiveReadResult, OpenAttemptSnapshot, OpenFileResponse,
+    ParquetLiveReadResult, QueryResult, SessionCommandError,
 };
 use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewWindow};
@@ -535,6 +545,101 @@ async fn pick_parquet<R: Runtime>(
     Ok(OpenFileResponse::opened(overview))
 }
 
+#[tauri::command]
+async fn pick_orc<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    open_request_id: Option<String>,
+) -> CommandResult<OpenFileResponse> {
+    let app = owner_window.app_handle().clone();
+    let workbench = state.workbench_for(&owner_window);
+    let picked = pick_path(
+        move || {
+            app.dialog()
+                .file()
+                .set_title("Open an ORC file")
+                .add_filter("Apache ORC", &["orc"])
+                .blocking_pick_file()
+        },
+        "ORC picker worker",
+        "The selected item is not a local filesystem path",
+    )
+    .await?;
+    let Some(path) = picked else {
+        return Ok(OpenFileResponse::canceled());
+    };
+    let overview = match open_request_id {
+        Some(open_request_id) => {
+            prisena_core::open_orc_file_with_request(&workbench, path, open_request_id).await?
+        }
+        None => prisena_core::open_orc_file(&workbench, path).await?,
+    };
+    Ok(OpenFileResponse::opened(overview))
+}
+
+#[tauri::command]
+async fn pick_avro<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    open_request_id: Option<String>,
+) -> CommandResult<OpenFileResponse> {
+    let app = owner_window.app_handle().clone();
+    let workbench = state.workbench_for(&owner_window);
+    let picked = pick_path(
+        move || {
+            let dialog = app.dialog().file().set_title("Open an Avro OCF file");
+            #[cfg(not(target_os = "macos"))]
+            let dialog = dialog.add_filter("Apache Avro OCF", &["avro"]);
+            dialog.blocking_pick_file()
+        },
+        "Avro picker worker",
+        "The selected item is not a local filesystem path",
+    )
+    .await?;
+    let Some(path) = picked else {
+        return Ok(OpenFileResponse::canceled());
+    };
+    let overview = match open_request_id {
+        Some(open_request_id) => {
+            prisena_core::open_avro_file_with_request(&workbench, path, open_request_id).await?
+        }
+        None => prisena_core::open_avro_file(&workbench, path).await?,
+    };
+    Ok(OpenFileResponse::opened(overview))
+}
+
+#[tauri::command]
+async fn pick_csv<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    open_request_id: Option<String>,
+) -> CommandResult<OpenFileResponse> {
+    let app = owner_window.app_handle().clone();
+    let workbench = state.workbench_for(&owner_window);
+    let picked = pick_path(
+        move || {
+            app.dialog()
+                .file()
+                .set_title("Open a CSV file with csv-standard-v1")
+                .add_filter("CSV", &["csv"])
+                .blocking_pick_file()
+        },
+        "CSV picker worker",
+        "The selected item is not a local filesystem path",
+    )
+    .await?;
+    let Some(path) = picked else {
+        return Ok(OpenFileResponse::canceled());
+    };
+    let overview = match open_request_id {
+        Some(open_request_id) => {
+            prisena_core::open_csv_file_with_request(&workbench, path, open_request_id).await?
+        }
+        None => prisena_core::open_csv_file(&workbench, path).await?,
+    };
+    Ok(OpenFileResponse::opened(overview))
+}
+
 /// The picker entry point. `activate_workspace_entry` is the other: it opens a
 /// table candidate the Explorer's own discovery already classified (ADR-0021's
 /// amendment).
@@ -668,6 +773,245 @@ async fn get_row_groups<R: Runtime>(
 }
 
 #[tauri::command]
+async fn get_orc_schema(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<OrcPage<OrcSchemaNode>> {
+    prisena_core::get_orc_schema(caller.inner(), session_id, file_reference, offset, limit).await
+}
+
+#[tauri::command]
+async fn get_orc_stripes(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<OrcPage<OrcStripeEvidence>> {
+    prisena_core::get_orc_stripes(caller.inner(), session_id, file_reference, offset, limit).await
+}
+
+#[tauri::command]
+async fn get_orc_stripe_columns(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+    stripe_ordinal: usize,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<OrcPage<OrcColumnEvidence>> {
+    prisena_core::get_orc_stripe_columns(
+        caller.inner(),
+        session_id,
+        file_reference,
+        stripe_ordinal,
+        offset,
+        limit,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn get_orc_streams(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+    stripe_ordinal: usize,
+    column_id: Option<u32>,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<OrcPage<OrcStreamEvidence>> {
+    prisena_core::get_orc_streams(
+        caller.inner(),
+        session_id,
+        file_reference,
+        stripe_ordinal,
+        column_id,
+        offset,
+        limit,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn introspect_orc_stream(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+    stripe_ordinal: usize,
+    stream_ordinal: usize,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<FormatLiveReadResult<OrcStreamDetail>> {
+    prisena_core::introspect_orc_stream_detail(
+        caller.inner(),
+        session_id,
+        file_reference,
+        stripe_ordinal,
+        stream_ordinal,
+        offset,
+        limit,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn get_orc_row_index_entries(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+    stripe_ordinal: usize,
+    stream_ordinal: usize,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<FormatLiveReadResult<OrcPage<OrcRowIndexEntryEvidence>>> {
+    prisena_core::get_orc_row_index_entries(
+        caller.inner(),
+        session_id,
+        file_reference,
+        stripe_ordinal,
+        stream_ordinal,
+        offset,
+        limit,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn get_orc_bloom_entries(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+    stripe_ordinal: usize,
+    stream_ordinal: usize,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<FormatLiveReadResult<OrcPage<OrcBloomEntryEvidence>>> {
+    prisena_core::get_orc_bloom_entries(
+        caller.inner(),
+        session_id,
+        file_reference,
+        stripe_ordinal,
+        stream_ordinal,
+        offset,
+        limit,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn get_orc_retained_value(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+    stripe_ordinal: usize,
+    stream_ordinal: usize,
+) -> CommandResult<FormatLiveReadResult<OrcStoredSample>> {
+    prisena_core::get_orc_retained_value(
+        caller.inner(),
+        session_id,
+        file_reference,
+        stripe_ordinal,
+        stream_ordinal,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn preview_orc_data(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<FormatLiveReadResult<OrcDataPreview>> {
+    prisena_core::preview_orc_data(caller.inner(), session_id, file_reference, offset, limit).await
+}
+
+#[tauri::command]
+async fn get_avro_header(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+) -> CommandResult<AvroHeaderEvidence> {
+    prisena_core::get_avro_header(caller.inner(), session_id, file_reference).await
+}
+
+#[tauri::command]
+async fn get_avro_schema(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<AvroPage<AvroSchemaNode>> {
+    prisena_core::get_avro_schema(caller.inner(), session_id, file_reference, offset, limit).await
+}
+
+#[tauri::command]
+async fn get_avro_blocks(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<AvroPage<AvroBlockEvidence>> {
+    prisena_core::get_avro_blocks(caller.inner(), session_id, file_reference, offset, limit).await
+}
+
+#[tauri::command]
+async fn get_avro_retained_value(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+) -> CommandResult<String> {
+    prisena_core::get_avro_retained_value(caller.inner(), session_id, file_reference).await
+}
+
+#[tauri::command]
+async fn preview_avro_data(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<FormatLiveReadResult<AvroDataPreview>> {
+    prisena_core::preview_avro_data(caller.inner(), session_id, file_reference, offset, limit).await
+}
+
+#[tauri::command]
+async fn introspect_avro_block(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+    block_ordinal: usize,
+) -> CommandResult<FormatLiveReadResult<AvroBlockDetail>> {
+    prisena_core::introspect_avro_block(caller.inner(), session_id, file_reference, block_ordinal)
+        .await
+}
+
+#[tauri::command]
+async fn get_csv_contract(
+    caller: CallerWorkbench,
+    session_id: String,
+) -> CommandResult<CsvReadContract> {
+    prisena_core::get_csv_contract(caller.inner(), session_id).await
+}
+
+#[tauri::command]
+async fn preview_csv_data(
+    caller: CallerWorkbench,
+    session_id: String,
+    offset: usize,
+    limit: usize,
+) -> CommandResult<FormatLiveReadResult<AvroDataPreview>> {
+    prisena_core::preview_csv_data(caller.inner(), session_id, offset, limit).await
+}
+
+#[tauri::command]
 async fn get_column_chunks<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, NativeWindowDirectory>,
@@ -794,6 +1138,27 @@ async fn get_paimon_manifests<R: Runtime>(
 ) -> CommandResult<PaimonManifestPage> {
     let workbench = state.workbench_for(&owner_window);
     prisena_core::get_paimon_manifests(&workbench, session_id, offset, limit).await
+}
+
+#[tauri::command]
+async fn get_paimon_current_revision_account<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    session_id: String,
+) -> CommandResult<PaimonCurrentRevisionRoot> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_paimon_current_revision_account(&workbench, session_id).await
+}
+
+#[tauri::command]
+async fn get_paimon_account_page<R: Runtime>(
+    owner_window: WebviewWindow<R>,
+    state: State<'_, NativeWindowDirectory>,
+    session_id: String,
+    request: PaimonAccountPageRequest,
+) -> CommandResult<PaimonAccountPage> {
+    let workbench = state.workbench_for(&owner_window);
+    prisena_core::get_paimon_account_page(&workbench, session_id, request).await
 }
 
 #[tauri::command]
@@ -976,16 +1341,38 @@ pub fn run() {
             remove_workspace_root,
             close_workspace_path,
             pick_parquet,
+            pick_orc,
+            pick_avro,
+            pick_csv,
             pick_paimon_table,
             open_latest_revision,
             get_open_attempt,
             cancel_open_attempt,
             close_inspection_session,
+            get_orc_schema,
+            get_orc_stripes,
+            get_orc_stripe_columns,
+            get_orc_streams,
+            get_orc_row_index_entries,
+            get_orc_bloom_entries,
+            get_orc_retained_value,
+            preview_orc_data,
+            introspect_orc_stream,
+            get_avro_header,
+            get_avro_schema,
+            get_avro_blocks,
+            get_avro_retained_value,
+            preview_avro_data,
+            introspect_avro_block,
+            get_csv_contract,
+            preview_csv_data,
             get_row_groups,
             get_column_chunks,
             get_parquet_pages,
             get_parquet_page_detail,
             preview_parquet_data,
+            get_paimon_current_revision_account,
+            get_paimon_account_page,
             get_paimon_manifests,
             get_paimon_manifest_entries,
             get_paimon_retained_value,
@@ -1761,6 +2148,8 @@ mod tests {
             .manage(connection_runtime::unavailable_application_registry_for_test())
             .invoke_handler(tauri::generate_handler![
                 get_paimon_manifests,
+                get_paimon_current_revision_account,
+                get_paimon_account_page,
                 get_paimon_manifest_entries,
                 get_paimon_retained_value,
                 preview_paimon_file_rows,
@@ -1789,6 +2178,38 @@ mod tests {
                 .deserialize::<serde_json::Value>()
                 .unwrap_or_else(|error| panic!("{cmd} should deserialize: {error}"))
         };
+
+        let current = call(
+            "get_paimon_current_revision_account",
+            json!({ "sessionId": session_id }),
+        );
+        assert_eq!(current["accountSchemaVersion"], 1);
+        assert_eq!(current["policyVersion"], "open-budget-v2");
+        assert_eq!(current["origin"]["kind"], "native");
+        assert_eq!(current["targetRevision"]["snapshotId"], "8");
+        assert!(current.get("account_schema_version").is_none());
+
+        let identities = call(
+            "get_paimon_account_page",
+            json!({
+                "sessionId": session_id,
+                "request": {
+                    "kind": "dataFileIdentities",
+                    "offset": 0,
+                    "limit": 100
+                }
+            }),
+        );
+        assert_eq!(identities["kind"], "dataFileIdentities");
+        assert_eq!(identities["status"], "available");
+        assert!(identities["total"].as_u64().unwrap() > 0);
+        let safe = identities.to_string();
+        for forbidden in ["sourcePath", "objectKey", "versionId", "etag", "range"] {
+            assert!(
+                !safe.contains(forbidden),
+                "forbidden locator field {forbidden}: {safe}"
+            );
+        }
 
         let manifests = call(
             "get_paimon_manifests",

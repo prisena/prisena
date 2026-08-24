@@ -9,6 +9,7 @@ interface WindowConfig {
 
 interface TauriConfig {
   identifier?: string;
+  build?: { beforeDevCommand?: string; beforeBuildCommand?: string };
   app?: { windows?: WindowConfig[] };
   bundle?: {
     targets?: string[];
@@ -73,5 +74,10 @@ describe("macOS window chrome", () => {
     ]) {
       expect(serializedInputs.toLowerCase()).not.toContain(forbidden);
     }
+  });
+
+  test("compiles the tracked Icon Composer source before every dev launch", () => {
+    expect(config.build?.beforeDevCommand).toBe("bun run icon && bun run dev");
+    expect(config.build?.beforeBuildCommand).toBe("bun run icon && bun run build");
   });
 });

@@ -33,8 +33,16 @@ A native-only continuation for one exact Workspace Root generation, directory li
 _Avoid_: page number, object key marker, Structure Cursor
 
 **Entry Recognition**:
-The process-local discovery hint that refines one Workspace Entry from `checking` to a format `candidate`, `notTarget`, or typed `unavailable` outcome. It never proves that Open will succeed, never becomes Session evidence, and is discarded with its Root generation or directory listing epoch.
+The process-local discovery hint that refines one Workspace Entry from `checking` to a format candidate such as Parquet, Paimon, ORC, Avro, or CSV, a `notTarget` outcome, or a typed `unavailable` outcome. It never proves that Open will succeed, never becomes Session evidence, and is discarded with its Root generation or directory listing epoch.
 _Avoid_: Open Attempt, Structure Availability, Live Read Availability, file validation
+
+**Activation Observation**:
+The Root-bound, non-authoritative current-Revision observation used only by ordinary `focusOrOpen`: one temporary local descriptor/witness or one guarded remote HEAD under the Root's exact discovery Access Lease. An exact match may focus an existing Inspection Session; otherwise the observation is discarded before a new authoritative Open acquires its own source binding.
+_Avoid_: Entry Recognition, Open Attempt, Inspection Session source binding
+
+**ORC Entry Recognition**:
+The bounded process-local discovery hint for a `.orc` Workspace Entry, based only on the suffix and fixed leading-magic, Postscript-length, and Postscript evidence. Either legal ORC magic position may identify a coherent candidate. It grants no source authority, Target Revision, source binding, Session evidence, or promise that Open succeeds.
+_Avoid_: ORC validation, ORC Open, recognized Revision
 
 **Connection**:
 A named, reusable access context for one remote service. It binds that service's location and security policy to a Credential Binding, but owns no mounted discovery scope, Inspection Target, Inspection Session, Target Revision, or evidence.
@@ -153,7 +161,7 @@ One Pane's ordered collection of File Tabs and Run Tabs together with its active
 _Avoid_: Open Sessions, source list, Pane Assignment, Page Tab Group
 
 **File Tab**:
-The stable Pane-local work item for one revision-bound Inspection Session. It owns one mutable File-or-Query Route and one replaceable, route-local Preview; navigating through Overview, Schema, Row Groups, Column Chunks, or physical Pages changes this Route in place and never creates another Tab.
+The stable Pane-local work item for one revision-bound Inspection Session. It owns one mutable format-native File-or-Query Route and one replaceable, route-local Preview; navigating within that Target's native Structure changes this Route in place and never creates another Tab.
 _Avoid_: structure Page Tab, route Tab, Inspection Session
 
 **Preview**:
@@ -169,16 +177,96 @@ A fixed-budget structural evidence snapshot bound to one exact revision-scoped p
 _Avoid_: Preview, raw file access, complete Page export, logical rows
 
 **Introspect**:
-The explicit action on one exact physical Page that admits its matching Page Detail, expands that evidence inline on the current Page, and reveals Physical entries beside Preview. It does not change the File-or-Query Route and is neither a destination nor a Preview mode.
-_Avoid_: Page Introspect Route, Page Detail Tab, eager Page load
+The explicit action on one exact format-native physical subject that admits its matching bounded Detail, expands structural evidence inline on the current Route, and may reveal matching Physical entries beside Preview. Parquet Pages, ORC Streams, and Avro Data Blocks remain distinct Introspect subject kinds; CSV has no Introspect subject. The action does not change the File-or-Query Route and is neither a destination nor a Preview mode.
+_Avoid_: Introspect Route, Detail Tab, eager physical load
 
 **Physical entries**:
-The contextual Tool View for the bounded decoded level/value positions contained in the active Page Detail. It has a lifecycle separate from Preview and does not imply a logical row, Dictionary index, unique value identity, or per-entry encoded byte offset or span.
-_Avoid_: Preview mode, logical rows, Dictionary IDs, encoded row bytes
+The contextual presentation identity for bounded format-native physical entries committed by the active subject's matching Detail. Its content is a discriminated native variant: Parquet presents decoded Page positions, while ORC presents stored Stream chunks or an uncompressed extent; Avro and CSV have no first-version variant and are `notApplicable`. It has a lifecycle separate from Preview and introduces no shared entry evidence model.
+_Avoid_: Preview mode, universal physical entry, logical rows
 
 **Stored payload**:
-The typed Editor child directly beneath one physical Page that renders Page Detail's already-retained 64-byte on-disk payload prefix as a read-only Hex + ASCII page. It creates no additional native read and never accepts or claims a file offset, codec-decoded section, or complete Page coverage.
-_Avoid_: child of Introspect, hex editor, complete Page dump, file range, raw file access
+The typed Editor child directly beneath one exact physical subject that renders its matching Detail's already-retained bounded on-disk prefix as read-only Hex + ASCII. Parquet Page, ORC Stream, and Avro Data Block samples keep their own provenance; CSV has no Stored payload subject. Entering the child creates no additional native read and never accepts or claims a caller-supplied file offset, codec-decoded section, or complete-subject coverage.
+_Avoid_: child of Introspect, hex editor, complete payload dump, arbitrary file range, raw file access
+
+**ORC Stripe**:
+One native row-containing ORC storage unit with its own index and data Streams plus one Stripe Footer. It is not a Parquet Row Group.
+_Avoid_: Row Group, partition, generic data unit
+
+**ORC Column**:
+One Stripe-local physical evidence group for an ORC column ID, relating its Encoding, ordered Streams, Statistics, and optional index evidence. It is not a Parquet Column Chunk and need not occupy one contiguous byte extent.
+_Avoid_: Column Chunk, logical field, contiguous column range
+
+**ORC Stream**:
+One physically ordered Stripe-Footer descriptor and its checked stored extent, owned by an ORC Stripe and associated with one ORC column ID when the format declares one. It is not a Parquet Page or a transport Range.
+_Avoid_: Page, decoded column, S3 Range
+
+**ORC Stream Detail**:
+The bounded, revision-admitted result of Introspect on one exact ORC Stream, containing an on-disk sample and storage-framing evidence but no logical rows or decoded values.
+_Avoid_: Page Detail, Stream dump, decoded Stream
+
+**ORC Storage Chunk**:
+One retained compression-framing entry, or the single uncompressed extent, within an ORC Stream. It is addressed relative to that Stream and is neither a Page, decoded value group, nor transport Range.
+_Avoid_: ORC Page, value block, S3 Range
+
+**ORC Wire Evidence**:
+The separately retained exact stored bytes and exact post-decompression protobuf payload for one bounded ORC metadata or index section, together with their source-relative structural provenance. Re-encoded protobuf and normalized evidence are not ORC Wire Evidence.
+_Avoid_: raw metadata, reconstructed bytes, byte snapshot
+
+**ORC Structure Parser**:
+The format-owned validation and normalization that turns bounded ORC Wire Evidence into one coherent Open-time Structure Snapshot and private ORC Decode Preflight. It performs no data-Stream or logical-row decoding and owns no source authority.
+_Avoid_: row decoder, universal format parser, source reader
+
+**ORC Decode Preflight**:
+The format-native, fail-closed validation of one exact ORC subject's raw enums, type graph, codec or encryption mode, and checked Stripe and Stream ranges required before any row decoder may start. It grants no source authority and is not evidence that decoder allocation is bounded.
+_Avoid_: Access Lease, decoder budget, Structure Availability
+
+**Avro Header Wire Evidence**:
+The exact retained Object Container File Header framing and provenance: magic, encoded metadata-map blocks and ordered entries, zero terminator, and sync marker. It is not a decoded map or reconstructed Header.
+_Avoid_: Avro metadata map, normalized Header, re-encoded metadata
+
+**Avro Writer Schema**:
+The exact Schema declared by one OCF `avro.schema` entry together with its validated named graph. It is distinct from a user- or Paimon-supplied reader Schema.
+_Avoid_: reader Schema, Arrow Schema, table Schema
+
+**Avro Field Occurrence**:
+One concrete field position in an Avro Writer Schema occurrence graph and the addressable subject of Field Preview. It is distinct from the named type definition the occurrence may reference.
+_Avoid_: Schema definition, field name, JSON path
+
+**Avro Data Block**:
+One physically ordered OCF count, stored-size, payload, and sync-marker unit. It is not a Row Group, Page, Stripe, Stream, partition, or Arrow batch.
+_Avoid_: Avro Page, generic block, scan partition
+
+**Avro Block Detail**:
+The bounded Live result of Introspect on one exact Avro Data Block, containing
+its retained framing identity plus one at-most-64-byte stored payload sample.
+Codec remains Header evidence; a checksum or decoded-size value is shown only
+when that exact codec and checked reader produce it, never inferred. It owns no
+record-position table and is not retained by Open.
+_Avoid_: Block dump, decoded rows, Physical entries
+
+**Avro Decode Preflight**:
+The format-native, fail-closed qualification of one exact Avro subject's checked Header and Block framing, Writer Schema, codec, and writer-field projection before logical decoding may begin. It grants no source authority, allocation reservation, Structure availability, or row-truth claim.
+_Avoid_: reader Schema, Access Lease, decoder budget, Query result
+
+**CSV Read Contract**:
+The immutable, versioned application interpretation bound by one CSV Session and reused unchanged by Open, Preview, and Query. It fixes encoding, framing, header, Schema, width, and empty-field meaning; it is not metadata declared by CSV.
+_Avoid_: CSV options, detected dialect, inferred file metadata
+
+**CSV Record stream**:
+The source-ordered sequential organization of CSV records under one CSV Read Contract. It owns no retained record children, record Routes, or byte-offset index.
+_Avoid_: Record Index, CSV Block, line collection
+
+**CSV Sample Coverage**:
+The bounded leading-record and source-byte evidence retained by CSV Open, including stop reason, EOF, and observed external newline style. It contains no sampled values and makes no validity claim about an unseen suffix.
+_Avoid_: validated file, sample rows, inferred Schema
+
+**CSV Preview Cursor**:
+One opaque, process-local continuation minted at a validated complete-record boundary for a CSV Preview lineage. It is Live operation state, not Structure evidence or a caller-visible byte offset.
+_Avoid_: record offset, page number, Structure Cursor
+
+**Decoder Safety Ceiling**:
+A non-adjustable upper limit enforced inside a format decoder on source-controlled decoded output or work before or during allocation. It is distinct from an adjustable Open or Live Read Budget, a Retained Account, and a process-RSS guarantee.
+_Avoid_: user setting, Retained Account, RSS limit
 
 **Page-local position**:
 An ordinal within one Page's decoded level/value stream. It does not imply a logical row, an application value identity, an original encoded value, or an independently addressable encoded byte range; encoded provenance remains stream- or section-scoped.
@@ -189,12 +277,28 @@ The zero-based Page-local occurrence order among decoded positions whose levels 
 _Avoid_: Dictionary ID, dictionary index, unique value ordinal, byte offset
 
 **Run Tab**:
-The stable Pane-local work item for one successful Execution Run. It retains that Run's immutable frontend evidence snapshot and owns one mutable Run Route through Summary, Plans, Results, or Arrow; a later successful query creates another Run Tab and never rewrites this one.
+The stable Pane-local work item for one successful Execution Run. It retains that Run's immutable frontend evidence snapshot and owns one mutable Run Route through Summary, Plans, Query Scan Account when available, Results, or Arrow; a later successful query creates another Run Tab and never rewrites this one.
 _Avoid_: Latest Run pointer, Query editor Tab, route Tab
 
 **Inspection Session**:
-One independently opened Inspection Target bound once to one Target Revision. A remote Session also owns the immutable access lease for the exact Connection Revision and resolved target location captured at Open, without consulting its discovery Mount again; a later Connection edit does not rebind it, while explicit revocation of that Revision or deletion of the Connection forbids later remote I/O without discarding retained evidence. It owns retained inspection evidence, one SQL draft, and the Latest successful Run pointer but no durable presentation Route. Its File Tab and any retained Run Tabs may reference it until the final Tab closes.
+One independently opened Inspection Target bound once to one Target Revision. A remote Session also owns the immutable access lease for the exact Connection Revision and resolved target location captured at Open, without consulting its discovery Mount again; a later Connection edit does not rebind it, while explicit revocation of that Revision or deletion of the Connection forbids later remote I/O without discarding retained evidence. It composes source and Purpose-bound Read Operation ownership beside, never inside, the format's pure retained inspection subject. It owns retained inspection evidence, one SQL draft, and the Latest successful Run pointer but no durable presentation Route. Its File Tab and any retained Run Tabs may reference it until the final Tab closes.
 _Avoid_: Inspection Document, Execution Run, shared source session
+
+**Purpose-bound Read Operation**:
+One core-owned, non-serializable Live Source Read authority for an exact Inspection Session, Target Revision, purpose, budget, cancellation or revocation state, and final admission. It may mint several fresh format-native readers that share one operation ledger for a Run, but grants no reusable source authority to a provider or retained evidence.
+_Avoid_: reader session, source factory, query handle
+
+**Standalone ORC Source Binding**:
+The core-owned association from one standalone ORC Inspection Session to either its canonical local Revision Witness or its guarded remote Object Revision, exact Connection Revision, and retained Access Lease. It remains beside the pure ORC Inspection Subject; a fresh Preview, Stream Introspect, or Run operation reuses this exact binding and does not silently adopt a newer source or Connection Revision.
+_Avoid_: ORC subject, path handle, object URL
+
+**ORC Inspection Subject**:
+The pure immutable ORC-native evidence and Decode Preflight retained by one Inspection Session for one Target Revision. It owns no path, reader, Access Lease, Live Read Availability, or publication authority.
+_Avoid_: ORC file handle, ORC Session, source object
+
+**Avro Inspection Subject**:
+The pure immutable Avro Header Wire Evidence, Writer Schema, Data-Block directory, lookup, and decode-preflight evidence retained for one Target Revision. It owns no source, reader, Access Lease, mutable availability, or publication authority.
+_Avoid_: Avro reader, Avro Session, source object
 
 **Open-time Structure Snapshot**:
 The complete, revision-bound structural outcome captured while an Inspection Session opens. Every reachable node in the supported Structure Views has retained evidence or an explicit Structure Availability such as `unavailable` or `notImplemented`; none remains unloaded for a later source read. Later bounded structure navigation and paging project this retained outcome without rereading the source. It is not a byte snapshot and excludes later payload or row evidence such as Preview, Page Detail and its Stored payload or decoded positions, and Execution Runs.
@@ -208,20 +312,40 @@ _Avoid_: Open Session, background job, open queue item
 The versioned capacity policy frozen by one Open Attempt and used to decide whether its complete Open-time Structure Snapshot may be captured and admitted. Its adjustable limits are distinct from fixed parser-safety and bounded-projection protocol rules.
 _Avoid_: hard-coded format limit, Retained Account, RSS limit, parser safety rule
 
+**Live Read Budget**:
+The versioned adjustable capacity policy frozen by one exact Purpose-bound Read Operation. It can be stricter than a Decoder Safety Ceiling but cannot raise one, grant source authority, alter already committed evidence, or become a process-RSS claim.
+_Avoid_: Open Budget Policy, Access Lease, decoder safety, query memory pool
+
+**Run Evidence Budget Policy**:
+The versioned capacity policy frozen when one Execution Run is accepted and used only to bound its optional Query Scan Account and the process-wide retained Account pool. It grants no source authority and is neither DataFusion execution memory nor the Open Budget Policy.
+_Avoid_: query memory limit, Open Budget Policy, Run timeout, Session retention
+
+**Physical Detail Budget Policy**:
+The versioned capacity policy frozen for one explicit Physical Artifact Detail request, bounding its source work, decoder high-water, response, paging, concurrency, and replaceable candidate. It does not enlarge or lazily complete the Open-time Structure Snapshot.
+_Avoid_: Open Budget Policy, artifact byte range, Preview budget, parser safety rule
+
 **Session Publication Point**:
 The one boundary at which a complete, coherent, and admitted Open-time Structure Snapshot becomes an Inspection Session. Before it an Open Attempt owns no Session and cannot publish partial evidence; after it source drift may change Live Read Availability but never the retained structure snapshot.
 _Avoid_: partial registration, first visible metadata page, UI completion
 
 **Retained Account**:
-The audited representation-accounted resource ownership carried by one published Inspection Session until its final close. It measures the retained native snapshot contract rather than allocator overhead, operating-system cache, WebView memory, or process RSS.
+The audited representation-accounted resource ownership carried by one published Inspection Session until its final close. Shared backing buffers and unique Paimon Physical Children are charged once at their real owner rather than once per view, slice, occurrence, or File Reference. It measures the retained native snapshot contract rather than allocator overhead, operating-system cache, WebView memory, or process RSS.
 _Avoid_: RSS, heap profile, Open Budget Policy, query memory
 
+**Operation Resource Account**:
+The transaction-local, atomically reserved high-water and cumulative resource ledger owned by one Open Attempt or Purpose-bound Read Operation until its readers, transport work, decoder workers, and provisional evidence drain. It is not a published Session Retained Account or process-RSS measurement.
+_Avoid_: Retained Account, memory profile, reader cache
+
 **Structure Availability**:
-The terminal open-time disposition of one structural subject or optional evidence item. `available` means its evidence was captured; `unavailable` means supported capture was attempted but failed; `notImplemented` marks a deliberate product cut; `rejected` marks a containment or authorization failure; `inactive` marks a Paimon occurrence netted out by table semantics; `conflict` marks contradictory identity or artifact claims; and `notRetained` records optional evidence deliberately omitted with a reason. A successful Inspection Session contains no unloaded or retry-pending structural subject; a failure that prevents a coherent or admitted snapshot rejects the Session instead.
+The terminal open-time disposition of one structural subject or optional evidence item. `available` means its complete admitted evidence was captured; `notPresent` is the canonical valid-absence outcome; `notRetained` records proved-present optional evidence deliberately omitted with its owner, extent, reason, and limiting axis; `malformed` marks present but locally invalid optional evidence whose required owner remains independently coherent; `unsupportedKind` preserves an independently bounded unknown raw kind without defaulting or interpretation; `unavailable` means supported capture was attempted but failed for another represented reason; `notImplemented` marks a known native construct deliberately not interpreted; `rejected` marks a containment or authorization failure; `inactive` marks a Paimon occurrence netted out by table semantics; and `conflict` marks contradictory identity or artifact claims. A successful Inspection Session contains no unloaded or retry-pending structural subject; a failure that prevents a coherent or admitted snapshot rejects the Session instead.
 _Avoid_: Loading state, Live Source Read availability, retry queue
 
+**Evidence Trust**:
+The independent qualification of whether available native evidence may support one named derived use: trusted, untrusted with a reason, or not applicable. It never changes Structure Availability; for example, a legacy Bloom may be available yet untrusted for pruning.
+_Avoid_: Structure Availability, supported boolean, evidence presence
+
 **Live Source Read**:
-A post-open operation that must access an Inspection Target's current source bytes rather than only project retained evidence. Preview, acquiring Page Detail and its Stored payload sample, Execution Runs, and opening a nested file as a separate Inspection Target are Live Source Reads; rendering already committed evidence, structure navigation, and metadata paging are not. A Live Source Read may become unavailable when the bound source bytes change or disappear without invalidating the retained structure snapshot.
+A post-open operation that must access an Inspection Target's current source bytes rather than only project retained evidence. Preview, acquiring format-native Detail and its Stored payload sample, Execution Runs, and opening a nested file as a separate Inspection Target are Live Source Reads; rendering already committed evidence, structure navigation, and metadata paging are not. A Live Source Read may become unavailable when the bound source bytes change or disappear without invalidating the retained structure snapshot.
 _Avoid_: metadata paging, structure navigation, byte snapshot
 
 **Live Read Availability**:
@@ -240,28 +364,132 @@ _Avoid_: Active file, selected tab, inferred catalog entry
 A typed, resolved subject of inspection, rooted at either one file or one self-describing directory. An Inspection Session, rather than the Target itself, binds one observed Target Revision.
 _Avoid_: File, source
 
+**File Format Target**:
+An Inspection Target rooted at one file and interpreted through that file format's native structure and evidence semantics. Parquet, ORC, Avro, and CSV are distinct File Format Target kinds; sharing Workspace capabilities never makes their physical structures interchangeable.
+_Avoid_: Generic file, universal file structure, Table Format Target
+
+**Format Capability Parity**:
+The requirement that distinct Inspection Target kinds support the same Workspace lifecycle and evidence interactions wherever each has an honest format-native counterpart. It preserves native structure and reports a missing counterpart explicitly rather than renaming one format's object as another's.
+_Avoid_: Structural isomorphism, universal structure hierarchy, feature checkbox parity
+
 **Table Format Target**:
 An Inspection Target whose resolved subject is a self-describing table directory, one whose own metadata defines its member files, partitioning, schema history, and committed revisions. The table is the subject; a file reached beneath it is not thereby the same Target as that file opened on its own.
 _Avoid_: Directory-backed dataset, Workspace Root, folder
 
+**Current Revision Account**:
+The complete, provenance-bearing explanation of one Paimon Inspection Session's bound Target Revision: its selected Snapshot and Schema, Manifest and index ledgers, active-file and layout state, and section coverage. “Current” means current for that immutable Revision, never latest after Open.
+_Avoid_: latest table state, mutable table status, Query scan account
+
+**Revision Change Account**:
+A coverage-bearing difference derived from two independently admitted Current Revision Accounts by stable field IDs and exact format-native comparison keys; process-local references and source ordinals never align Revisions. It is not history selection, a logical row changelog, compaction lineage, or a cross-Session Comparison relationship.
+_Avoid_: table history, row diff, compaction graph, Comparison
+
+**Paimon History Inventory**:
+The optional, complete-or-terminal Open-retained evidence of branch names and one selected branch's observed Snapshot, Schema, and tag roots through a fixed head coverage. It is selector evidence, not a collection of Current Revision Accounts or a source of post-Open reads.
+_Avoid_: table history cache, Revision list, lazy history, Current Revision Account
+
+**History Inventory Identity**:
+The opaque identity and generation of one Paimon History Inventory, scoped jointly to its owning Session, complete Target Revision, frozen policy version, selected branch, and observed head. An equal inventory captured by another Session has a different identity.
+_Avoid_: branch name, Snapshot ID, Session ID, History Selector Reference
+
+**History Selector Reference**:
+One opaque, process-local, Session- and History-Inventory-scoped address for a retained latest-branch, exact-Snapshot, or tag selection. It can start one new Open Attempt through the source Session's retained target authority but grants no read to the owning Session and is never selector text or a source path.
+_Avoid_: branch name, tag name, Snapshot path, source-read capability
+
+**Paimon Ordered Revision Relationship**:
+The proven same-table, same-branch order between two independently admitted Paimon Inspection Sessions, established through one retained History Inventory and independent selection validation. It authorizes a Revision Change Account but owns no synchronized presentation, shared lifetime, source access, or general Comparison semantics.
+_Avoid_: Comparison, Session pair, Snapshot ID ordering, linked Tabs
+
+**Query Scan Account**:
+The immutable, coverage-bearing explanation owned by one successful Execution Run for the exact Paimon scans in its final physical plan. It distinguishes pushed input, metadata planning, observed reads, and runtime pruning or index evidence, and is neither a Structure route nor a Plan Artifact.
+_Avoid_: Current Revision Account, query log, parsed plan text, scan cache
+
+**Query Scan Account Availability**:
+The successful Run's exhaustive Query Scan outcome: `noPaimonScan`, dependency-bound `notImplemented`, `available` with one sealed Account, or budget-driven `notRetained`. Only `available` can carry a Paimon Run Evidence Lease; producer unavailability belongs inside that Account, while a failed query publishes no Run or availability.
+_Avoid_: query status, Run failure, Plan completeness, Session availability
+
+**Paimon Run Evidence Lease**:
+The Window-owned native lifetime and process charge for one available Query Scan Account whose sole frontend owner is its still-open Run Tab. It is neither a native Run, Run history, Session Latest Run, nor generic evidence registry entry.
+_Avoid_: Execution Run, Run Tab, native Run registry, Session lifetime
+
+**Paimon Scan Instance**:
+One actual Paimon provider scan occurrence in a successful Run's final exact physical plan, bound to that scan's exact Target Binding Reference. Repeated scans of the same Target remain distinct instances.
+_Avoid_: table name, Plan label, Target Binding, candidate scan
+
+**Paimon Active-file Account**:
+The revision-bound result of resolving every admitted ordinary base/delta Manifest Entry Occurrence under the exact selected Paimon reader semantics, classifying each Paimon Data File Identity as active, inactive, or intrinsic conflict. Provider cross-checks never change that membership; child Structure Availability, provider readability, physical file existence, and logical table rows remain separate.
+_Avoid_: live file listing, drill-in availability, table rows, provider plan
+
+**Paimon Changelog Account**:
+The revision-bound ledger of changelog Manifest occurrences, shared Artifacts, Entry Occurrences, and physical counts declared by one selected Snapshot. It proves produced changelog artifacts, not a synthesized logical change stream or absence of logical change.
+_Avoid_: row changelog, logical diff, ordinary active-file set
+
+**Paimon Index Account**:
+The revision-bound ledger of every selected Index Manifest Entry Occurrence together with the ADD occurrences visible to the exact pinned provider. It describes persisted index presence and declared coverage, not index use, pruning, or result completeness.
+_Avoid_: active index count, index hit, Query scan evidence
+
+**Paimon Partition Identity**:
+One revision-scoped partition value identified by the selected Schema's ordered partition field IDs and types together with its exact retained BinaryRow. Typed values are a decoder-derived projection; a directory spelling or remote object prefix is not the identity.
+_Avoid_: partition path, object prefix, display label
+
+**Paimon Bucket Coordinate**:
+One revision-scoped physical grouping combining a Paimon Partition Identity, bucket mode, actual bucket ID, and the file-written total bucket count. It is not a logical partition, a bucket count, query parallelism, or a cross-Revision identity.
+_Avoid_: bucket ID alone, partition, task slot
+
 **Paimon Manifest Artifact**:
-One decoded manifest file belonging to a pinned Paimon snapshot, distinct from each manifest-list occurrence that references it. Repeated occurrences preserve their own role and provenance while referring to the same artifact evidence.
+One decoder-labelled manifest file belonging to a pinned Paimon Snapshot, distinct from each Manifest-list occurrence that references it. Repeated occurrences share one Artifact within a Revision; across Revisions, same Artifact requires the same table and branch, equal format-native file name, and comparable equal exact artifact witnesses rather than name alone or a content-digest claim.
 _Avoid_: Manifest occurrence, manifest entry, data file
 
 **Manifest Occurrence Reference**:
-One opaque, process-local, Session- and Revision-scoped reference to one manifest-list occurrence. Repeated occurrences keep distinct references even when they share one Paimon Manifest Artifact.
+One opaque, process-local, Session- and Revision-scoped reference to one source ordinal in one Snapshot-declared base, delta, or changelog Manifest List. Repeated occurrences keep distinct references even when they share one Paimon Manifest Artifact, and neither the reference nor ordinal aligns occurrences across Revisions.
 _Avoid_: Manifest file name, Manifest Artifact identity, File Reference
 
 **Paimon Manifest Entry Occurrence**:
-One position in one Paimon Manifest Artifact recording an ADD or DELETE claim about a Paimon Data File Identity. Occurrences remain evidence when they duplicate or net out and do not themselves become active files or File References.
+One source ordinal in one Paimon Manifest Artifact recording an ADD or DELETE claim about a Paimon Data File Identity. Occurrences remain independent evidence when they duplicate or net out and do not themselves become membership outcomes, active files, or File References.
 _Avoid_: Active data file, File Reference, physical file
 
 **Paimon Data File Identity**:
-The format-native identity used within one pinned Paimon snapshot to determine which ADD and DELETE occurrences refer to the same data file: partition, bucket, level, file name, extra files, embedded index, and external path. It is distinct from a filesystem path, a Manifest Entry occurrence, and a File Reference.
+The format-native identity used within one pinned Paimon Snapshot to determine which ADD and DELETE occurrences refer to the same data file: partition, bucket, level, file name, extra files, embedded index, and external path. Membership, statistics, location, occurrence, and source authority remain separate; after excluding occurrence provenance and ordinal, any difference among complete normalized decoder-native non-identity DataFileMeta for that identity is intrinsic conflict with no reconciliation or last-wins rule.
 _Avoid_: File name, canonical path, File Reference
 
+**Paimon Physical Child**:
+The typed physical-format outcome retained for one unique active Paimon Data File Identity inside a Paimon Inspection Session. A supported Parquet, ORC, or Avro child owns one leaf Structure outcome and may receive one File Reference; CSV is not a Paimon physical family. The child remains table-owned evidence and is not a child Session, standalone Target, table row set, or runtime format plugin.
+_Avoid_: child Session, generic file node, leaf table, format plugin
+
+**Paimon Data File Identity Reference**:
+One opaque, process-local, Session- and Revision-scoped evidence address for one contained retained Paimon Data File Identity, shared by all its occurrences regardless of active, inactive, or conflict outcome. It grants no source read or drill-in authority, remains distinct from a File Reference, and never serves as a cross-Revision alignment key.
+_Avoid_: File Reference, file path, object key, Manifest Entry reference
+
+**Paimon Index Entry Occurrence**:
+One source ordinal in the selected Snapshot's Index Manifest recording an ADD or DELETE claim with partition, bucket, native index type, and complete index-file metadata. Cross-Revision alignment uses the exact normalized decoder-native entry multiset under a comparable Index Manifest Artifact key, never its ordinal or opaque reference; provider-visible ADD proves presence or declared coverage, not use.
+_Avoid_: Active index, index hit, file-format index, Manifest Entry occurrence
+
+**Deletion Vector Declaration**:
+One Paimon Index Entry Occurrence's declared association from an index-file range to a data-file name, with offset, length, optional cardinality, and an exact Paimon Data File Identity only when independently resolved; it is metadata, not decoded positions, logical keys, or observed filtering. Cross-Revision declarations compare only inside parent Index Entry multisets already aligned by complete normalized decoder-native value, including all index-file metadata and exact multiplicity, then by full Data File Identity and exact range-tuple multiplicity; a declared name alone is weak or ambiguous, and opaque references never align it.
+_Avoid_: deleted rows, delete changelog, manifest DELETE, decoded deletion vector
+
+**Paimon Artifact Reference**:
+One opaque, process-local, Session- and Revision-scoped capability reference for a contained physical Paimon subject that is not an active ordinary data-file identity, such as a changelog child, index file, sidecar, or declared deletion-vector payload. It grants only the typed artifact operation that minted it and is never a path, object key, offset, range, or generic byte-read handle.
+_Avoid_: File Reference, Retained Value Reference, artifact path, byte-range handle
+
+**Family Admission Gate**:
+The fixed clean, worst-legal, malformed, scale, accounting, timing, and local/contained-remote matrix that atomically activates one physical artifact family's selected capability cells under a predetermined policy. Failure leaves the family `notImplemented`; optimizing and rerunning the unchanged gate requires no new product decision.
+_Avoid_: feature flag, smoke test, benchmark target, partial support
+
+**Physical Artifact Detail**:
+One explicit, replaceable, bounded Live Source Read of typed physical evidence for a retained artifact or structural child. It neither lazily completes the Open-time Structure Snapshot nor becomes Preview, table Query, or arbitrary raw-byte access.
+_Avoid_: Structure navigation, Preview, Page Detail, byte viewer
+
+**Physical Changelog Rows**:
+The bounded rows physically stored by one admitted changelog child, preserving producer row kinds and system columns. They are not a synthesized logical history, ordinary Physical File Rows, or table Query results.
+_Avoid_: row diff, audit log, table rows, Physical File Rows
+
+**Dedicated Column Values**:
+The bounded values or array elements physically stored in one admitted Paimon dedicated-column artifact and addressed by its retained row-position relationship. They are not independent table rows, logical null synthesis, or a generic Blob payload.
+_Avoid_: table rows, Blob download, Physical File Rows, arbitrary bytes
+
 **File Reference**:
-One opaque, process-local, Session- and Revision-scoped reference for one unique active Paimon Data File Identity. Every active ADD occurrence for that identity shares the reference; DELETE, inactive, rejected, and deliberately non-drillable occurrences have none. It addresses the file subject and its captured Structure Availability within the table Inspection Session, including a terminal `unavailable` outcome when supported Parquet capture fails; it does not promise readable source bytes. It is neither a filesystem path nor a Manifest Entry occurrence.
+One opaque, process-local, Session- and Revision-scoped capability reference for one unique active Paimon Data File Identity whose nested file subject was admitted. When minted, every active ADD occurrence for that identity shares it; DELETE, inactive, rejected, conflicting, and deliberately non-drillable identities have none. It addresses the file subject and its captured Structure Availability within the table Inspection Session, including a terminal `unavailable` outcome when supported capture fails; it does not promise readable source bytes. It is neither a filesystem path, a Paimon Data File Identity Reference, nor a Manifest Entry occurrence.
 _Avoid_: File path, Manifest Entry reference, Retained Value Reference, standalone Target identity
 
 **Retained Value Reference**:
@@ -281,7 +509,7 @@ The exact native read identity of one remote object within a Connection Revision
 _Avoid_: checksum, content hash, Target Revision, latest object
 
 **Validated Object Closure**:
-The complete Target-Revision-bound set of positive Object Revisions and negative absence observations admitted while one remote Paimon table opens under one Connection Revision, bucket, and table prefix. Only present members may participate in whole-table query or receive a File Reference; a path observed absent remains absent for that Session even if a later object appears there.
+The complete Target-Revision-bound set of positive Object Revisions and negative absence observations admitted while one remote Paimon table opens under one Connection Revision, bucket, and table prefix. Only present members may participate in whole-table query or receive a File Reference; a positive ORC or Avro member may supply retained child capture and its strict whole-table reader bridge, but no leaf receives discovery or mutation authority. A path observed absent remains absent for that Session even if a later object appears there.
 _Avoid_: bucket listing, folder sandbox, discovery Mount, latest table state
 
 **File-or-Query Route**:
@@ -289,7 +517,7 @@ One File Tab's current presentation path through either its Session's format-nat
 _Avoid_: structure Tab, Global destination, Node Reference, visit history
 
 **Run Route**:
-One Run Tab's current presentation path through Summary, Plans, Results, or Arrow Batch evidence for that Tab's exact Execution Run snapshot.
+One Run Tab's current presentation path through Summary, Plans, optional Query Scan Account, Results, or Arrow Batch evidence for that Tab's exact Execution Run snapshot.
 _Avoid_: Latest Run pointer, File Route, Run history
 
 **Structural Breadcrumb**:
@@ -317,12 +545,12 @@ A read-only Tool View projection of exact typed state already available for the 
 _Avoid_: Event log, terminal output, telemetry, evidence owner
 
 **Preview Tool View**:
-The File-Tab-only read-only projection of that Tab's single logical-row Preview slot, including its honest empty or unavailable state. It owns no Page Detail, physical entries, query, Execution Run, Results evidence, or Editor Route and never falls back to Latest Run.
+The File-Tab-only read-only projection of that Tab's single logical-row Preview slot, including its honest empty or unavailable state. It owns no format-native Detail, Physical entries, query, Execution Run, Results evidence, or Editor Route and never falls back to Latest Run.
 _Avoid_: combined Results Tool, Run result, Preview owner
 
 **Physical entries Tool View**:
-The File-Tab-only projection of bounded decoded positions from the matching Page Detail started by Introspect. It is contextual to that exact Page and separate from Preview. Preview and Physical entries share application-session presentation preferences for the metadata rail's visibility and width and for whether their tables include structural/provenance metadata columns. Hiding table metadata columns does not hide, resize, or remove the rail; hiding the rail leaves a restore action in the Tool's current region.
-_Avoid_: Preview mode, Page Detail owner, logical rows
+The File-Tab-only Tool identity that projects the explicit native variant of bounded entries from matching Detail started by Introspect: decoded positions for a Parquet Page or stored chunks/extents for an ORC Stream. It is contextual to that exact physical subject and separate from Preview. Preview and Physical entries share application-session presentation preferences for the metadata rail's visibility and width and for whether their tables include structural/provenance metadata columns. Hiding table metadata columns does not hide, resize, or remove the rail; hiding the rail leaves a restore action in the Tool's current region.
+_Avoid_: Preview mode, Detail owner, universal entry model, logical rows
 
 **Run Result Tool View**:
 The Run-Tab-only read-only projection of the active Run Tab's exact immutable Results. It owns no query, Execution Run, Results evidence, or Editor Route and never resolves through a File Tab's Latest Run pointer.
@@ -545,5 +773,5 @@ The evidenced organization of stored data, encodings, indexes, streams, ranges, 
 _Avoid_: Logical schema, field model
 
 **Physical File Rows**:
-The rows as one data file stores them, before any table-level merge, delete-marker application, deletion-vector masking, or schema-evolution mapping, and including whatever system columns the format writes. They are evidence about that file, not the rows of the target that contains it.
+The rows as one Parquet, ORC, or Avro data file stores them, before any table-level merge, delete-marker application, deletion-vector masking, or schema-evolution mapping, and including whatever system columns the format writes. They are evidence about that file, not the rows of the Paimon target that contains it; standalone CSV rows have no Paimon ancestry.
 _Avoid_: Table rows, current data, query results

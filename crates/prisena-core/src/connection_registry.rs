@@ -144,6 +144,49 @@ pub struct AccessLease {
     credential_now: CredentialNow,
 }
 
+impl AccessLease {
+    /// Representation bytes retained by a concrete data-plane owner for this
+    /// exact Connection Revision and Mount binding. Credential payloads and the
+    /// shared revocation gate are owned and accounted by their native authority,
+    /// so this counts only this lease's fixed record and uniquely owned binding
+    /// strings.
+    pub(crate) fn retained_binding_bytes(&self) -> u64 {
+        let mut bytes = std::mem::size_of::<Self>();
+        bytes = bytes
+            .saturating_add(self._connection._connection_id.capacity())
+            .saturating_add(self._connection._display_name.capacity())
+            .saturating_add(self._connection._connection_revision.capacity())
+            .saturating_add(self._connection._credential_binding_id.capacity())
+            .saturating_add(self._target._mount_id.capacity())
+            .saturating_add(self._target._bucket.capacity())
+            .saturating_add(self._target._prefix.capacity());
+        bytes = match &self._connection._endpoint {
+            ConnectionEndpoint::AwsRegional { region } => bytes.saturating_add(region.capacity()),
+            ConnectionEndpoint::Custom {
+                base_url,
+                signing_region,
+                default_bucket_region,
+            } => bytes
+                .saturating_add(base_url.capacity())
+                .saturating_add(signing_region.capacity())
+                .saturating_add(default_bucket_region.capacity()),
+        };
+        bytes = match &self._connection._credential_source {
+            CredentialSource::SharedStaticProfile { profile_name } => {
+                bytes.saturating_add(profile_name.capacity())
+            }
+            CredentialSource::KeychainStatic {}
+            | CredentialSource::EnvironmentOnly {}
+            | CredentialSource::Anonymous {} => bytes,
+        };
+        bytes = match &self._target._region_binding {
+            RegionBinding::Fixed { region } => bytes.saturating_add(region.capacity()),
+            RegionBinding::ConnectionDefault => bytes,
+        };
+        u64::try_from(bytes).unwrap_or(u64::MAX)
+    }
+}
+
 /// One exact-Revision capability for the optional account-level Bucket
 /// Discovery operation. It intentionally carries no Mounted Root target and
 /// cannot be converted into a data-plane object scope.
@@ -3330,7 +3373,7 @@ mod tests {
             .apply_preference_mutation(
                 0,
                 PreferenceMutation::SetOpenBudgetSetting {
-                    setting: OpenBudgetSetting::OpenDeadlineSeconds(Some(15)),
+                    setting: OpenBudgetSetting::OpenDeadlineSeconds(Some(45)),
                 },
             )
             .expect("commit a deadline");

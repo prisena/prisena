@@ -1,8 +1,13 @@
 import type {
+  AvroFileRoute,
+  CsvFileRoute,
   FileOverview,
   FileRoute,
   FileTabRoute,
   InspectionRoute,
+  OrcFileRoute,
+  PaimonAccountPageRequest,
+  PaimonDataFileIdentityItem,
   PaimonTableRoute,
   ParquetFileRoute,
   QueryResult,
@@ -22,6 +27,126 @@ export function parquetRoutePage(route: FileRoute): ParquetFileRoute | null {
 /** Wraps a Paimon page as a Paimon-kind File Route. */
 export function paimonRoute(page: PaimonTableRoute): FileRoute {
   return { kind: "paimonTable", page };
+}
+
+export function orcRoute(page: OrcFileRoute): FileRoute {
+  return { kind: "orcFile", page };
+}
+
+export function avroRoute(page: AvroFileRoute): FileRoute {
+  return { kind: "avroFile", page };
+}
+
+export function avroRoutePage(route: FileRoute): AvroFileRoute | null {
+  return route.kind === "avroFile" ? route.page : null;
+}
+
+/** Standalone or Paimon-owned Avro-native page, without format normalization. */
+export function addressedAvroPage(
+  route: InspectionRoute,
+): AvroFileRoute | null {
+  if (route.root !== "file") return null;
+  if (route.file.kind === "avroFile") return route.file.page;
+  const page = route.file.page;
+  return page.page === "data-file" && page.physical?.kind === "avroFile"
+    ? page.physical.page
+    : null;
+}
+
+/** Data Block identity shared by its ordinary and Stored payload Routes. */
+export function addressedAvroBlock(route: InspectionRoute): number | null {
+  const page = addressedAvroPage(route);
+  return page?.page === "block" || page?.page === "block-stored-payload"
+    ? page.block
+    : null;
+}
+
+export function addressedAvroSubjectKey(route: InspectionRoute): string | null {
+  if (!addressedAvroPage(route) || route.root !== "file") return null;
+  if (route.file.kind === "avroFile") return "session";
+  const fileReference = addressedFileReference(route);
+  return fileReference === undefined ? null : `file:${fileReference}`;
+}
+
+export function csvRoute(page: CsvFileRoute): FileRoute {
+  return { kind: "csvFile", page };
+}
+
+export function csvRoutePage(route: FileRoute): CsvFileRoute | null {
+  return route.kind === "csvFile" ? route.page : null;
+}
+
+export function orcRoutePage(route: FileRoute): OrcFileRoute | null {
+  return route.kind === "orcFile" ? route.page : null;
+}
+
+/**
+ * The ORC-native page addressed by a standalone ORC Target or a Paimon-owned
+ * ORC physical child. No other format is normalized into this hierarchy.
+ */
+export function addressedOrcPage(
+  route: InspectionRoute,
+): OrcFileRoute | null {
+  if (route.root !== "file") return null;
+  if (route.file.kind === "orcFile") return route.file.page;
+  const page = route.file.page;
+  return page.page === "data-file" && page.physical?.kind === "orcFile"
+    ? page.physical.page
+    : null;
+}
+
+/** Stream identity shared by its ordinary Route and Stored payload child. */
+export function addressedOrcStream(
+  route: InspectionRoute,
+): { stripe: number; stream: number } | null {
+  const page = addressedOrcPage(route);
+  if (page?.page !== "stream" && page?.page !== "stream-stored-payload") {
+    return null;
+  }
+  return { stripe: page.stripe, stream: page.stream };
+}
+
+/** Identifies the exact standalone or walk-minted subject owning ORC Detail. */
+export function addressedOrcSubjectKey(
+  route: InspectionRoute,
+): string | null {
+  if (!addressedOrcPage(route)) return null;
+  if (route.root !== "file") return null;
+  if (route.file.kind === "orcFile") return "session";
+  const fileReference = addressedFileReference(route);
+  return fileReference === undefined ? null : `file:${fileReference}`;
+}
+
+/**
+ * The one format-aware entry route for a retained Paimon Data File Identity.
+ *
+ * Identity projections, Outline, Breadcrumb re-entry, and imperative reveal
+ * all cross this seam so none of them can silently fall back to Parquet or
+ * expose a physical child whose Open-time structure is terminal.
+ */
+export function routeForPaimonDataFileIdentity(
+  item: PaimonDataFileIdentityItem,
+  accountRequest?: PaimonAccountPageRequest,
+): InspectionRoute {
+  const physical = item.fileReference
+    && item.structureAvailability.status === "available"
+    ? item.fileFormat === "orc"
+      ? { kind: "orcFile" as const, page: { page: "stripes" as const } }
+      : item.fileFormat === "avro"
+        ? { kind: "avroFile" as const, page: { page: "header" as const } }
+        : null
+    : null;
+  return {
+    root: "file",
+    file: paimonRoute({
+      page: "data-file",
+      dataFileIdentityReference: item.dataFileIdentityReference,
+      fileReference: item.fileReference,
+      within: null,
+      physical,
+      accountRequest,
+    }),
+  };
 }
 
 /** The Paimon page inside a File Route, or null when the Route is Parquet-kind. */
@@ -91,14 +216,91 @@ export function addressedParquetSubjectKey(
 function paimonRouteKey(page: PaimonTableRoute): string {
   switch (page.page) {
     case "manifest":
-      return `file/manifests/${page.manifest}`;
+      return page.manifestOccurrenceReference
+        ? `file/current-revision/manifests/${page.manifestOccurrenceReference}`
+        : `file/manifests/${page.manifest}`;
+    case "manifest-entry":
+      return `file/current-revision/manifest-entries/${page.manifestEntryReference}`;
     case "data-file": {
-      const base = `file/manifests/${page.manifest}/entries/${page.entry}`;
+      const base = `file/current-revision/data-files/${page.dataFileIdentityReference}`;
+      if (page.physical?.kind === "orcFile") {
+        return `${base}/orc/${orcPageKey(page.physical.page)}`;
+      }
+      if (page.physical?.kind === "avroFile") {
+        return `${base}/avro/${avroPageKey(page.physical.page)}`;
+      }
       if (!page.within) return base;
       return `${base}/${parquetPageKey(page.within)}`;
     }
+    case "data-files":
+      return "file/current-revision/data-files";
+    case "layout":
+      return [
+        "file/current-revision/layout",
+        page.partitionReference,
+        page.bucketReference,
+      ].filter(Boolean).join("/");
+    case "changelog":
+      return page.manifestEntryReference
+        ? `file/current-revision/changelog/${page.manifestEntryReference}`
+        : "file/current-revision/changelog";
+    case "index":
+      return page.indexEntryReference
+        ? `file/current-revision/indexes/${page.indexEntryReference}`
+        : "file/current-revision/indexes";
+    case "deletion-vector":
+      return `file/current-revision/deletion-vectors/${page.declarationReference}`;
     default:
       return `file/${page.page}`;
+  }
+}
+
+/**
+ * The bounded retained page needed to restore one Paimon Route. A hint is not
+ * identity and grants no source authority; the returned page must still contain
+ * the Route's opaque reference before presentation admits it.
+ */
+export function paimonAccountRequestForRoute(
+  route: InspectionRoute,
+): PaimonAccountPageRequest | null {
+  if (route.root !== "file" || route.file.kind !== "paimonTable") return null;
+  const page = route.file.page;
+  if ("accountRequest" in page && page.accountRequest) return page.accountRequest;
+  switch (page.page) {
+    case "data-files":
+    case "data-file":
+      return { kind: "dataFileIdentities", parent: null, offset: 0, limit: 100 };
+    case "manifests":
+      return { kind: "manifestOccurrences", parent: null, offset: 0, limit: 100 };
+    case "manifest":
+      return { kind: "manifestArtifacts", parent: null, offset: 0, limit: 100 };
+    case "layout":
+      return page.partitionReference
+        ? {
+            kind: "bucketCoordinates",
+            parent: { kind: "partition", partitionReference: page.partitionReference },
+            offset: 0,
+            limit: 100,
+          }
+        : { kind: "partitions", parent: null, offset: 0, limit: 100 };
+    case "changelog":
+      return { kind: "changelogEntries", parent: null, offset: 0, limit: 100 };
+    case "index":
+      return page.indexEntryReference
+        ? {
+            kind: "deletionVectors",
+            parent: { kind: "indexEntry", indexEntryReference: page.indexEntryReference },
+            offset: 0,
+            limit: 100,
+          }
+        : { kind: "indexEntries", parent: null, offset: 0, limit: 100 };
+    case "manifest-entry":
+    case "deletion-vector":
+    case "overview":
+    case "snapshot":
+    case "schema":
+    case "current-revision":
+      return null;
   }
 }
 
@@ -117,6 +319,29 @@ function parquetPageKey(page: ParquetFileRoute): string {
     default:
       return page.page;
   }
+}
+
+function orcPageKey(page: OrcFileRoute): string {
+  switch (page.page) {
+    case "stripe":
+      return `stripes/${page.stripe}`;
+    case "column":
+      return `stripes/${page.stripe}/columns/${page.column}`;
+    case "stream":
+      return `stripes/${page.stripe}/streams/${page.stream}`;
+    case "stream-stored-payload":
+      return `stripes/${page.stripe}/streams/${page.stream}/stored-payload`;
+    default:
+      return page.page;
+  }
+}
+
+function avroPageKey(page: AvroFileRoute): string {
+  if (page.page === "block") return `blocks/${page.block}`;
+  if (page.page === "block-stored-payload") {
+    return `blocks/${page.block}/stored-payload`;
+  }
+  return page.page;
 }
 
 /**
@@ -148,6 +373,22 @@ export function inspectionRouteKey(route: InspectionRoute): string {
   if (route.root === "run") return `run/${route.page}`;
   const paimonPage = paimonRoutePage(route.file);
   if (paimonPage) return paimonRouteKey(paimonPage);
+  const orcPage = orcRoutePage(route.file);
+  if (orcPage) {
+    switch (orcPage.page) {
+      case "stripe": return `file/stripes/${orcPage.stripe}`;
+      case "column": return `file/stripes/${orcPage.stripe}/columns/${orcPage.column}`;
+      case "stream": return `file/stripes/${orcPage.stripe}/streams/${orcPage.stream}`;
+      case "stream-stored-payload": return `file/stripes/${orcPage.stripe}/streams/${orcPage.stream}/stored-payload`;
+      default: return `file/${orcPage.page}`;
+    }
+  }
+  const avroPage = avroRoutePage(route.file);
+  if (avroPage) {
+    return `file/${avroPageKey(avroPage)}`;
+  }
+  const csvPage = csvRoutePage(route.file);
+  if (csvPage) return `file/${csvPage.page}`;
   const filePage = parquetRoutePage(route.file);
   if (!filePage) return `file/${route.file.kind}`;
   return `file/${parquetPageKey(filePage)}`;
@@ -164,7 +405,34 @@ export function normalizeInspectionRoute(
   // Parquet levels are validated when the data file is opened, not here, because
   // the counts that would validate them belong to the data file rather than to
   // the table.
-  if (overview.targetKind !== "parquetFile") {
+  if (overview.targetKind === "orcFile") {
+    if (route.root !== "file" || route.file.kind !== "orcFile") {
+      return { root: "file", file: orcRoute({ page: "overview" }) };
+    }
+    const page = route.file.page;
+    if ((page.page === "stripe" || page.page === "column" || page.page === "stream" || page.page === "stream-stored-payload")
+      && !validOrdinal(page.stripe, overview.stripeCount)) {
+      return { root: "file", file: orcRoute({ page: "stripes" }) };
+    }
+    return route;
+  }
+  if (overview.targetKind === "avroFile") {
+    if (route.root !== "file" || route.file.kind !== "avroFile") {
+      return { root: "file", file: avroRoute({ page: "overview" }) };
+    }
+    const page = route.file.page;
+    if ((page.page === "block" || page.page === "block-stored-payload")
+      && !validOrdinal(page.block, overview.blockCount)) {
+      return { root: "file", file: avroRoute({ page: "blocks" }) };
+    }
+    return route;
+  }
+  if (overview.targetKind === "csvFile") {
+    return route.root === "file" && route.file.kind === "csvFile"
+      ? route
+      : { root: "file", file: csvRoute({ page: "overview" }) };
+  }
+  if (overview.targetKind === "paimonTable") {
     return normalizePaimonRoute(route, overview);
   }
   const filePage = parquetRoutePage(route.file);
@@ -246,13 +514,52 @@ export function routeForLatestRevision(
     sourceRoute.root === "file"
     && sourceRoute.file.kind === "paimonTable"
     && (sourceRoute.file.page.page === "manifest"
+      || sourceRoute.file.page.page === "manifest-entry"
       || sourceRoute.file.page.page === "data-file")
   ) {
+    const page = sourceRoute.file.page;
+    const fallback = page.page === "manifest" && page.manifestOccurrenceReference
+      ? { page: "manifests" as const }
+      : page.page === "manifest-entry" || (page.page === "data-file"
+          && page.dataFileIdentityReference)
+        ? { page: "current-revision" as const }
+        : { page: "overview" as const };
     return normalizeInspectionRoute(
-      { root: "file", file: paimonRoute({ page: "overview" }) },
+      { root: "file", file: paimonRoute(fallback) },
       overview,
       null,
     );
+  }
+  if (sourceRoute.root === "file" && sourceRoute.file.kind === "paimonTable") {
+    const page = sourceRoute.file.page;
+    if (page.page === "layout" && (page.partitionReference || page.bucketReference)) {
+      return normalizeInspectionRoute(
+        { root: "file", file: paimonRoute({ page: "layout" }) },
+        overview,
+        null,
+      );
+    }
+    if (page.page === "changelog" && page.manifestEntryReference) {
+      return normalizeInspectionRoute(
+        { root: "file", file: paimonRoute({ page: "changelog" }) },
+        overview,
+        null,
+      );
+    }
+    if (page.page === "index" && page.indexEntryReference) {
+      return normalizeInspectionRoute(
+        { root: "file", file: paimonRoute({ page: "index" }) },
+        overview,
+        null,
+      );
+    }
+    if (page.page === "deletion-vector") {
+      return normalizeInspectionRoute(
+        { root: "file", file: paimonRoute({ page: "index" }) },
+        overview,
+        null,
+      );
+    }
   }
   const sourceFilePage = sourceRoute.root === "file"
     ? parquetRoutePage(sourceRoute.file)
@@ -288,13 +595,22 @@ function normalizePaimonRoute(
   const hasSnapshot = overview.snapshotId !== undefined;
   switch (page.page) {
     case "snapshot":
+    case "current-revision":
     case "manifests":
       return hasSnapshot
         ? route
         : { root: "file", file: paimonRoute({ page: "overview" }) };
     case "manifest":
+    case "manifest-entry":
     case "data-file":
-      return hasSnapshot && page.manifest.length > 0
+      return hasSnapshot
+        ? route
+        : { root: "file", file: paimonRoute({ page: "overview" }) };
+    case "layout":
+    case "changelog":
+    case "index":
+    case "deletion-vector":
+      return hasSnapshot
         ? route
         : { root: "file", file: paimonRoute({ page: "overview" }) };
     default:

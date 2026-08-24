@@ -140,6 +140,10 @@ Unchanged from ADR-0047 and reproduced here because it is easy to erode:
 - `src-tauri/icons/` stays **entirely ignored**. No un-ignored subpath.
 - `bun run icon` compiles only — run `actool` against the tracked document, copy
   `Assets.car` and `AppIcon.icns` into `src-tauri/icons/`.
+- `beforeDevCommand` and `beforeBuildCommand` both run `bun run icon` before
+  starting Vite/build work. A clean worktree therefore recreates the ignored
+  resources before Tauri codegen embeds the development `.icns` or the bundler
+  copies release resources. ADR-0072 records this lifecycle fix.
 - `bundle.icon` lists the `.icns` alone.
 - `--minimum-deployment-target` is `26.0`.
 

@@ -101,8 +101,8 @@ mod tests {
     #[test]
     fn every_admitted_range_boundary_produces_a_valid_policy() {
         use crate::application_preferences::{
-            MAX_PROCESS_RETAINED_MIB, MAX_SESSION_RETAINED_MIB, MIN_PROCESS_RETAINED_MIB,
-            MIN_SESSION_RETAINED_MIB,
+            MAX_OPEN_DEADLINE_SECONDS, MAX_PROCESS_RETAINED_MIB, MAX_SESSION_RETAINED_MIB,
+            MIN_OPEN_DEADLINE_SECONDS, MIN_PROCESS_RETAINED_MIB, MIN_SESSION_RETAINED_MIB,
         };
 
         for settings in [
@@ -110,13 +110,13 @@ mod tests {
                 session_retained_mib: MIN_SESSION_RETAINED_MIB,
                 process_retained_mib: MIN_PROCESS_RETAINED_MIB,
                 process_sessions: 1,
-                open_deadline_seconds: 5,
+                open_deadline_seconds: MIN_OPEN_DEADLINE_SECONDS,
             },
             EffectiveOpenBudget {
                 session_retained_mib: MAX_SESSION_RETAINED_MIB,
                 process_retained_mib: MAX_PROCESS_RETAINED_MIB,
                 process_sessions: 64,
-                open_deadline_seconds: 120,
+                open_deadline_seconds: MAX_OPEN_DEADLINE_SECONDS,
             },
         ] {
             assert!(

@@ -1,10 +1,14 @@
 import type {
+  InspectionOrcStreamDetailState,
   InspectionPageDetailState,
   InspectionPreviewState,
   InspectionSessionBinding,
+  OrcStream,
   ParquetPage,
 } from "../../types";
 import {
+  addressedOrcStream,
+  addressedOrcSubjectKey,
   addressedPhysicalPage,
   addressedParquetSubjectKey,
 } from "../../workbench/inspectionRoute";
@@ -36,6 +40,23 @@ export interface ActivePageDetailContext {
   readonly detailState: InspectionPageDetailState;
 }
 
+export interface ActiveOrcStreamDetailContext {
+  readonly kind: "orcStreamDetail";
+  readonly sessionId: string;
+  readonly tabId: string;
+  readonly sourceName: string;
+  readonly sourceRevision: string;
+  readonly subjectKey: string;
+  readonly stripe: number;
+  readonly stream: number;
+  readonly streamEvidence: OrcStream | null;
+  readonly detailState: InspectionOrcStreamDetailState;
+}
+
+export type ActivePhysicalEntriesContext =
+  | ActivePageDetailContext
+  | ActiveOrcStreamDetailContext;
+
 export type ActiveTabToolsProjection =
   | {
       readonly activeTabKind: "none";
@@ -48,7 +69,7 @@ export type ActiveTabToolsProjection =
       readonly activeTabKind: "file";
       readonly availableViews: readonly WorkbenchViewId[];
       readonly preview: ActivePreviewContext | null;
-      readonly physicalEntries: ActivePageDetailContext | null;
+      readonly physicalEntries: ActivePhysicalEntriesContext | null;
       readonly runResult: null;
     }
   | {
@@ -95,7 +116,7 @@ export function projectActiveTabTools(
     };
   }
   if (session.tab.kind === "file") {
-    const physicalEntries = projectActivePageDetailContext(session);
+    const physicalEntries = projectActivePhysicalEntriesContext(session);
     return {
       activeTabKind: "file",
       availableViews: physicalEntries
@@ -116,6 +137,18 @@ export function projectActiveTabTools(
 }
 
 /**
+ * Projects the exact format-native Detail that may feed Physical entries.
+ * The discriminated result prevents ORC storage framing from acquiring a
+ * universal Page-entry model.
+ */
+export function projectActivePhysicalEntriesContext(
+  session: InspectionSessionBinding | null,
+): ActivePhysicalEntriesContext | null {
+  return projectActivePageDetailContext(session)
+    ?? projectActiveOrcStreamDetailContext(session);
+}
+
+/**
  * Projects only retained/loading/error Page Detail for the exact active Page.
  * Mere Page navigation is deliberately insufficient to admit the Tool View.
  */
@@ -126,6 +159,11 @@ export function projectActivePageDetailContext(
   const routePage = addressedPhysicalPage(session.route);
   const subjectKey = addressedParquetSubjectKey(session.route);
   if (!routePage || !subjectKey) return null;
+  if (
+    session.data.targetKind === "orcFile"
+    || session.data.targetKind === "avroFile"
+    || session.data.targetKind === "csvFile"
+  ) return null;
   const levels = session.data.targetKind === "parquetFile"
     ? session.data
     : session.data.nested;
@@ -149,6 +187,52 @@ export function projectActivePageDetailContext(
     sourceRevision: session.tab.sourceRevision,
     subjectKey,
     page,
+    detailState,
+  };
+}
+
+/**
+ * Admits ORC Physical entries only after explicit Introspect has started for
+ * the exact active standalone or Paimon-owned Stream subject.
+ */
+export function projectActiveOrcStreamDetailContext(
+  session: InspectionSessionBinding | null,
+): ActiveOrcStreamDetailContext | null {
+  if (session?.tab.kind !== "file") return null;
+  const addressed = addressedOrcStream(session.route);
+  const subjectKey = addressedOrcSubjectKey(session.route);
+  if (!addressed || !subjectKey) return null;
+  const data = session.data.targetKind === "orcFile"
+    ? session.data
+    : session.data.targetKind === "paimonTable"
+      ? session.data.nestedOrc
+      : null;
+  const detailState = data?.streamDetail;
+  if (
+    !data
+    || !detailState
+    || detailState.subjectKey !== subjectKey
+    || detailState.stripe !== addressed.stripe
+    || detailState.stream !== addressed.stream
+  ) return null;
+  const streamEvidence = detailState.data?.stream
+    ?? Object.values(data.streams)
+      .flatMap((page) => page.items)
+      .find((stream) => (
+        stream.stripeOrdinal === addressed.stripe
+        && stream.streamOrdinal === addressed.stream
+      ))
+    ?? null;
+  return {
+    kind: "orcStreamDetail",
+    sessionId: session.tab.sessionId,
+    tabId: session.tab.tabId,
+    sourceName: session.tab.sourceName,
+    sourceRevision: session.tab.sourceRevision,
+    subjectKey,
+    stripe: addressed.stripe,
+    stream: addressed.stream,
+    streamEvidence,
     detailState,
   };
 }

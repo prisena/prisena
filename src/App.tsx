@@ -9,11 +9,17 @@ import {
 } from "./mockData";
 import { errorMessage } from "./shared/errors";
 import type {
+  AvroBlock,
+  AvroFileRoute,
   ColumnChunk,
   InspectionRoute,
   InspectorActions,
   InspectorData,
   InspectorWorkspaceActions,
+  OrcColumn,
+  OrcFileRoute,
+  OrcStream,
+  OrcStripe,
   PaimonManifestEntry,
   ParquetFileRoute,
   ParquetPage,
@@ -28,9 +34,15 @@ import {
 } from "./components/sql-editor/LazyCodeMirrorEditor";
 import {
   addressedFileReference,
+  addressedOrcStream,
+  addressedOrcSubjectKey,
   addressedParquetPage,
+  avroRoute,
+  csvRoute,
+  orcRoute,
   paimonRoute,
   parquetRoute,
+  routeForPaimonDataFileIdentity,
   routeToParquetLevel,
 } from "./workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "./workbench/previewScope";
@@ -118,9 +130,20 @@ export function App() {
     loadParquetPageDetail,
     loadManifestPage,
     loadManifestEntryPage,
+    loadPaimonCurrentRevisionRoot,
+    loadPaimonAccountPage,
+    findPaimonDataFileIdentityPage,
+    findPaimonDataFileIdentityByFileReference,
+    loadPaimonCurrentRevisionText,
+    loadOrcSchemaPage,
+    loadOrcStripePage,
+    loadAvroSchemaPage,
+    loadAvroBlockPage,
     loadPreview,
     ensureRouteData,
     initializeSession,
+    introspectOrcStream,
+    introspectAvroBlock,
   } = useInspectionSessionIO({
     workspaceRef,
     dispatch,
@@ -133,6 +156,9 @@ export function App() {
     removeWorkspaceRoot,
     activateWorkspaceEntry,
     openFile,
+    openOrc,
+    openAvro,
+    openCsv,
     openPaimonTable,
     openDataFileAsTarget,
     openLatestRevision,
@@ -257,6 +283,21 @@ export function App() {
       const route = routeOf();
       return route ? addressedFileReference(route) : undefined;
     };
+    const dismissCurrentOrcStreamDetail = () => {
+      const route = routeOf();
+      if (!route) return;
+      const stream = addressedOrcStream(route);
+      const subjectKey = addressedOrcSubjectKey(route);
+      if (!stream || !subjectKey) return;
+      dispatch({
+        type: "orc/stream-detail-dismissed",
+        sessionId,
+        tabId,
+        subjectKey,
+        stripe: stream.stripe,
+        stream: stream.stream,
+      });
+    };
     const shared = {
     selectSection(section: SectionKey) {
       selectSection(tabId, section);
@@ -333,16 +374,124 @@ export function App() {
     if (targetKind === "parquetFile") {
       return { targetKind, pickFile: openFile, ...shared };
     }
+    if (targetKind === "orcFile") {
+      return {
+        targetKind,
+        ...shared,
+        loadSchemaPage(offset: number) {
+          return loadOrcSchemaPage(sessionId, offset);
+        },
+        loadStripePage(offset: number) {
+          return loadOrcStripePage(sessionId, offset);
+        },
+        selectStripe(stripe: OrcStripe) {
+          navigate(tabId, {
+            root: "file",
+            file: orcRoute({ page: "stripe", stripe: stripe.ordinal }),
+          });
+          return Promise.resolve();
+        },
+        selectOrcColumn(column: OrcColumn) {
+          navigate(tabId, {
+            root: "file",
+            file: orcRoute({
+              page: "column",
+              stripe: column.stripeOrdinal,
+              column: column.columnId,
+            }),
+          });
+          return Promise.resolve();
+        },
+        selectOrcStream(stream: OrcStream) {
+          navigate(tabId, {
+            root: "file",
+            file: orcRoute({
+              page: "stream",
+              stripe: stream.stripeOrdinal,
+              stream: stream.streamOrdinal,
+            }),
+          });
+        },
+        introspectOrcStream(stripe: number, stream: number, offset = 0) {
+          return introspectOrcStream(sessionId, tabId, stripe, stream, undefined, offset);
+        },
+        dismissOrcStreamDetail: dismissCurrentOrcStreamDetail,
+      };
+    }
+    if (targetKind === "avroFile") {
+      return {
+        targetKind,
+        ...shared,
+        loadAvroSchemaPage(offset: number) {
+          return loadAvroSchemaPage(sessionId, offset);
+        },
+        loadAvroBlockPage(offset: number) {
+          return loadAvroBlockPage(sessionId, offset);
+        },
+        selectAvroBlock(block: AvroBlock) {
+          navigate(tabId, {
+            root: "file",
+            file: avroRoute({ page: "block", block: block.ordinal }),
+          });
+        },
+        introspectAvroBlock(block: number) {
+          return introspectAvroBlock(sessionId, tabId, block);
+        },
+      };
+    }
+    if (targetKind === "csvFile") {
+      return {
+        targetKind,
+        ...shared,
+      };
+    }
+    const navigatePaimonPhysical = (
+      physical:
+        | { kind: "orcFile"; page: OrcFileRoute }
+        | { kind: "avroFile"; page: AvroFileRoute },
+    ) => {
+      const route = routeOf();
+      if (
+        route?.root !== "file"
+        || route.file.kind !== "paimonTable"
+        || route.file.page.page !== "data-file"
+      ) return;
+      navigate(tabId, {
+        root: "file",
+        file: paimonRoute({ ...route.file.page, within: null, physical }),
+      });
+    };
     return {
       targetKind,
       ...shared,
+      loadCurrentRevisionRoot() {
+        return loadPaimonCurrentRevisionRoot(sessionId);
+      },
+      loadCurrentRevisionPage(request, owner = "route") {
+        return loadPaimonAccountPage(sessionId, request, owner);
+      },
+      async revealDataFileIdentity(dataFileIdentityReference) {
+        const found = await findPaimonDataFileIdentityPage(
+          sessionId,
+          dataFileIdentityReference,
+        );
+        if (!found) return;
+        const route = routeForPaimonDataFileIdentity(found.item, found.request);
+        navigate(tabId, route);
+        if (found.item.fileReference && found.item.fileFormat === "parquet") {
+          await loadRowGroupPage(sessionId, 0, found.item.fileReference);
+        }
+      },
+      loadCurrentRevisionText(kind) {
+        return loadPaimonCurrentRevisionText(sessionId, kind);
+      },
       loadManifestPage(offset: number) {
         return loadManifestPage(sessionId, offset);
       },
       async selectManifest(manifest: string) {
         navigate(tabId, {
           root: "file",
-          file: paimonRoute({ page: "manifest", manifest }),
+          file: paimonRoute({ page: "manifests" }),
         });
         await loadManifestEntryPage(sessionId, manifest, 0);
       },
@@ -350,33 +499,109 @@ export function App() {
         return loadManifestEntryPage(sessionId, manifest, offset);
       },
       async selectDataFile(manifest: string, entry: PaimonManifestEntry) {
-        // Only a walk-minted reference reaches the Route, so a rejected or
-        // not-implemented entry opens its metadata and nothing more.
-        const fileReference = entry.drillIn.status === "available"
-          ? entry.drillIn.fileReference
-          : null;
-        navigate(tabId, {
-          root: "file",
-          file: paimonRoute({
-            page: "data-file",
-            manifest,
-            entry: entry.ordinal,
-            fileReference,
-            within: null,
-          }),
-        });
-        if (fileReference) await loadRowGroupPage(sessionId, 0, fileReference);
+        void manifest;
+        if (entry.drillIn.status !== "available") {
+          navigate(tabId, {
+            root: "file",
+            file: paimonRoute({ page: "current-revision" }),
+          });
+          return;
+        }
+        const found = await findPaimonDataFileIdentityByFileReference(
+          sessionId,
+          entry.drillIn.fileReference,
+        );
+        if (!found) return;
+        const route = routeForPaimonDataFileIdentity(found.item, found.request);
+        navigate(tabId, route);
+        if (found.item.fileFormat === "parquet") {
+          await loadRowGroupPage(sessionId, 0, entry.drillIn.fileReference);
+        }
       },
-      openDataFileAsTarget(entry: PaimonManifestEntry) {
-        return entry.drillIn.status === "available"
-          ? openDataFileAsTarget(sessionId, entry.drillIn.fileReference)
+      loadSchemaPage(offset: number) {
+        const fileReference = reference();
+        return fileReference
+          ? loadOrcSchemaPage(sessionId, offset, fileReference)
           : Promise.resolve();
+      },
+      loadStripePage(offset: number) {
+        const fileReference = reference();
+        return fileReference
+          ? loadOrcStripePage(sessionId, offset, fileReference)
+          : Promise.resolve();
+      },
+      selectStripe(stripe: OrcStripe) {
+        navigatePaimonPhysical({
+          kind: "orcFile",
+          page: { page: "stripe", stripe: stripe.ordinal },
+        });
+        return Promise.resolve();
+      },
+      selectOrcColumn(column: OrcColumn) {
+        navigatePaimonPhysical({
+          kind: "orcFile",
+          page: {
+            page: "column",
+            stripe: column.stripeOrdinal,
+            column: column.columnId,
+          },
+        });
+        return Promise.resolve();
+      },
+      selectOrcStream(stream: OrcStream) {
+        navigatePaimonPhysical({
+          kind: "orcFile",
+          page: {
+            page: "stream",
+            stripe: stream.stripeOrdinal,
+            stream: stream.streamOrdinal,
+          },
+        });
+      },
+      introspectOrcStream(stripe: number, stream: number, offset = 0) {
+        return introspectOrcStream(sessionId, tabId, stripe, stream, reference(), offset);
+      },
+      dismissOrcStreamDetail: dismissCurrentOrcStreamDetail,
+      selectAvroBlock(block: AvroBlock) {
+        navigatePaimonPhysical({
+          kind: "avroFile",
+          page: { page: "block", block: block.ordinal },
+        });
+      },
+      loadAvroSchemaPage(offset: number) {
+        const fileReference = reference();
+        return fileReference
+          ? loadAvroSchemaPage(sessionId, offset, fileReference)
+          : Promise.resolve();
+      },
+      loadAvroBlockPage(offset: number) {
+        const fileReference = reference();
+        return fileReference
+          ? loadAvroBlockPage(sessionId, offset, fileReference)
+          : Promise.resolve();
+      },
+      introspectAvroBlock(block: number) {
+        return introspectAvroBlock(sessionId, tabId, block, reference());
+      },
+      openDataFileAsTarget(fileReference: string) {
+        return openDataFileAsTarget(sessionId, fileReference);
       },
     };
   }, [
+    introspectAvroBlock,
+    introspectOrcStream,
     loadColumnChunkPage,
     loadManifestEntryPage,
     loadManifestPage,
+    loadPaimonAccountPage,
+    findPaimonDataFileIdentityPage,
+    findPaimonDataFileIdentityByFileReference,
+    loadPaimonCurrentRevisionRoot,
+    loadOrcSchemaPage,
+    loadOrcStripePage,
+    loadAvroSchemaPage,
+    loadAvroBlockPage,
+    loadPaimonCurrentRevisionText,
     loadParquetPagePage,
     loadParquetPageDetail,
     loadPreview,
@@ -406,6 +631,9 @@ export function App() {
   );
   const workspaceActions = useMemo<InspectorWorkspaceActions>(() => ({
     openFile,
+    openOrc,
+    openAvro,
+    openCsv,
     openPaimonTable,
     pickWorkspaceRoot,
     loadWorkspaceEntries,
@@ -453,6 +681,9 @@ export function App() {
     loadWorkspaceEntries,
     navigate,
     openFile,
+    openOrc,
+    openAvro,
+    openCsv,
     openPaimonTable,
     openLatestRevision,
     openMountedRoot,
@@ -489,6 +720,7 @@ function paimonRouteForSection(section: SectionKey): InspectionRoute {
     case "manifests":
     case "row-groups":
     case "columns":
+    case "stripes":
       return { root: "file", file: paimonRoute({ page: "manifests" }) };
     default:
       return { root: "file", file: paimonRoute({ page: "overview" }) };
@@ -506,6 +738,28 @@ function routeForSection(
   // target, which is the failure this whole seam exists to prevent.
   if (session.overview.targetKind === "paimonTable") {
     return paimonRouteForSection(section);
+  }
+  if (session.overview.targetKind === "orcFile") {
+    if (section === "schema") {
+      return { root: "file", file: orcRoute({ page: "schema" }) };
+    }
+    if (section === "stripes" || section === "row-groups" || section === "columns") {
+      return { root: "file", file: orcRoute({ page: "stripes" }) };
+    }
+    return { root: "file", file: orcRoute({ page: "overview" }) };
+  }
+  if (session.overview.targetKind === "avroFile") {
+    if (section === "schema") return { root: "file", file: avroRoute({ page: "schema" }) };
+    if (section === "row-groups" || section === "columns") {
+      return { root: "file", file: avroRoute({ page: "blocks" }) };
+    }
+    return { root: "file", file: avroRoute({ page: "overview" }) };
+  }
+  if (session.overview.targetKind === "csvFile") {
+    return {
+      root: "file",
+      file: csvRoute({ page: section === "overview" ? "overview" : "contract" }),
+    };
   }
   switch (section) {
     case "overview":
@@ -530,6 +784,8 @@ function routeForSection(
         file: parquetRoute({ page: "row-group", rowGroup: current }),
       };
     }
+    case "stripes":
+      return { root: "file", file: parquetRoute({ page: "overview" }) };
     case "plan":
       return { root: "run", page: "plans" };
     case "results":

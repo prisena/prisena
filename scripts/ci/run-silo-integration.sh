@@ -29,6 +29,26 @@ retry_command() {
   done
 }
 
+bounded_command() {
+  local timeout_seconds=$1
+  shift
+  perl -e '
+    my $seconds = shift @ARGV;
+    my $pid = fork();
+    die "fork failed\n" unless defined $pid;
+    if ($pid == 0) { exec @ARGV; die "exec failed\n"; }
+    $SIG{ALRM} = sub {
+      kill "TERM", $pid;
+      waitpid($pid, 0);
+      exit 124;
+    };
+    alarm $seconds;
+    waitpid($pid, 0);
+    alarm 0;
+    exit($? == -1 ? 1 : $? >> 8);
+  ' "$timeout_seconds" "$@"
+}
+
 pin_value() {
   local key=$1
   awk -F ' = ' -v key="$key" '$1 == key { value=$2; gsub(/^"|"$/, "", value); print value; exit }' "$PIN_FILE"
@@ -45,7 +65,7 @@ require_pin() {
   printf '%s' "$value"
 }
 
-for command in awk cargo curl docker gh jq openssl; do
+for command in awk cargo curl docker gh jq openssl perl; do
   require_command "$command"
 done
 
@@ -152,18 +172,18 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 echo "Verifying Silo supply-chain pin $RELEASE_TAG"
-retry_command gh attestation verify \
+retry_command bounded_command 60 gh attestation verify \
   "oci://index.docker.io/pgsty/silo@$IMAGE_INDEX_DIGEST" \
   --repo pgsty/silo >/dev/null
 
-retry_command docker pull "$IMAGE_REFERENCE" >/dev/null
+retry_command bounded_command 120 docker pull "$IMAGE_REFERENCE" >/dev/null
 if ! docker image inspect "$IMAGE_REFERENCE" --format '{{range .RepoDigests}}{{println .}}{{end}}' \
   | grep -Fx "$NORMALIZED_IMAGE_REFERENCE" >/dev/null; then
   echo "pulled image does not retain the expected index digest" >&2
   exit 1
 fi
 
-MANIFEST=$(retry_command docker manifest inspect "$IMAGE_REFERENCE")
+MANIFEST=$(retry_command bounded_command 60 docker manifest inspect "$IMAGE_REFERENCE")
 RESOLVED_ARCHITECTURE=$(docker image inspect "$IMAGE_REFERENCE" --format '{{.Architecture}}')
 case "$RESOLVED_ARCHITECTURE" in
   amd64) EXPECTED_CHILD_DIGEST=$AMD64_DIGEST ;;
@@ -181,7 +201,7 @@ if [[ "$ACTUAL_CHILD_DIGEST" != "$EXPECTED_CHILD_DIGEST" ]]; then
   exit 1
 fi
 
-retry_command docker pull "$IMAGE_REPOSITORY@$EXPECTED_CHILD_DIGEST" >/dev/null
+retry_command bounded_command 120 docker pull "$IMAGE_REPOSITORY@$EXPECTED_CHILD_DIGEST" >/dev/null
 NORMALIZED_CHILD_REFERENCE="$NORMALIZED_IMAGE_REPOSITORY@$EXPECTED_CHILD_DIGEST"
 if ! docker image inspect "$IMAGE_REPOSITORY@$EXPECTED_CHILD_DIGEST" \
   --format '{{range .RepoDigests}}{{println .}}{{end}}' \

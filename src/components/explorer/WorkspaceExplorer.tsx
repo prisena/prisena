@@ -1295,9 +1295,23 @@ function ExplorerFileEntry({
 }) {
   const { t } = useI18n();
   const openable = entry.recognition.status === "candidate"
-    && entry.recognition.targetKind === "parquet"
+    && (
+      entry.recognition.targetKind === "parquet"
+      || entry.recognition.targetKind === "orc"
+      || entry.recognition.targetKind === "avro"
+      || entry.recognition.targetKind === "csv"
+    )
     && !stale;
   const shortcutHelpId = useId();
+  const formatIcon = entry.recognition.status === "candidate"
+    ? entry.recognition.targetKind === "orc"
+      ? "orc"
+      : entry.recognition.targetKind === "avro"
+        ? "avro"
+        : entry.recognition.targetKind === "csv"
+          ? "csv"
+          : "parquet"
+    : "dataFile";
   const handleShortcut = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== "Enter") return;
     if (event.shiftKey) {
@@ -1341,7 +1355,7 @@ function ExplorerFileEntry({
         onFocus={onFocus}
       >
         <span className="workspace-explorer-entry__spacer" aria-hidden="true" />
-        <WorkbenchIcon name="parquet" />
+        <WorkbenchIcon name={formatIcon} />
         <span className="workspace-explorer-entry__label">
           <span className="workspace-explorer-entry__name" data-explorer-row-extent="">{entry.name}</span>
           {isOpen && !isActive && (

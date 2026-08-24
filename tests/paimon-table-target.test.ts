@@ -86,6 +86,7 @@ const dataFileRoute = (
   root: "file",
   file: paimonRoute({
     page: "data-file",
+    dataFileIdentityReference: "id-1",
     manifest: "mf-1",
     entry: 0,
     fileReference: "df-0",
@@ -105,7 +106,7 @@ describe("Paimon route identity", () => {
     expect(standalone).not.toBe(nested);
     // Distinct keys are what keep scroll memory and in-flight metadata windows
     // from bleeding between two different subjects.
-    expect(nested).toContain("mf-1");
+    expect(nested).toContain("id-1");
   });
 
   test("each Paimon page has its own key", () => {
@@ -470,17 +471,23 @@ describe("requesting an inline preview", () => {
 });
 
 describe("Open Latest Revision", () => {
-  test("drops a manifest Route rather than pointing it at a different object", () => {
+  test("drops revision-scoped routes to their nearest retained parent", () => {
     const rebound = paimonOverview({ snapshotId: 5, sourceRevision: "main@snapshot-5·schema-0" });
-    for (const route of [
-      { root: "file", file: paimonRoute({ page: "manifest", manifest: "mf-1" }) },
+    const legacyManifest = {
+      root: "file",
+      file: paimonRoute({ page: "manifest", manifest: "mf-1" }),
+    } as InspectionRoute;
+    expect(routeForLatestRevision(legacyManifest, rebound)).toEqual({
+      root: "file",
+      file: paimonRoute({ page: "overview" }),
+    });
+    expect(routeForLatestRevision(
       dataFileRoute({ page: "row-group", rowGroup: 0 }),
-    ] as InspectionRoute[]) {
-      expect(routeForLatestRevision(route, rebound)).toEqual({
-        root: "file",
-        file: paimonRoute({ page: "overview" }),
-      });
-    }
+      rebound,
+    )).toEqual({
+      root: "file",
+      file: paimonRoute({ page: "current-revision" }),
+    });
   });
 
   test("keeps a Route that describes the table rather than one snapshot's manifests", () => {

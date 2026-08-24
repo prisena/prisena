@@ -70,7 +70,7 @@
 - **Implemented next, not release-accepted:** ADR-0053 through ADR-0056 and
   [`S3_REMOTE_READING.md`](S3_REMOTE_READING.md) specify named Connections,
   native Keychain capabilities, one path per native Window, guarded direct
-  read-only S3 adapters, complete Parquet/Paimon Session parity, and the
+  read-only S3 adapters, complete file/Paimon Session parity, and the
   Silo/native/shipping gates. The Tauri-composed settings/authority foundation
   now covers owner-only descriptor-relative fixed-child access, lifetime
   locking, explicit startup classification, and strict typed V1 Connection,
@@ -84,22 +84,25 @@
   now isolates Root/Session/Open state, enforces zero/one path per Window, and
   shares only query Run admission. Connections, bounded Bucket Discovery,
   manual Mount, and one remote Root per native Window are composed. The native
-  guarded S3 path passes the current Rust workspace gate plus the
-  pinned Silo lane for complete remote Parquet Sessions, revision-keyed caching,
+  guarded S3 path passes the current Rust workspace gate for complete remote
+  file Sessions, revision-keyed caching,
   guarded live reads, private DataFusion Query, safe summaries, typed errors,
   and fresh-lease Open Latest. Remote Paimon now passes its append-only
   table-rooted closure, retained structure, nested Preview, Query,
-  replacement-failure, Workspace recognition, and pinned-Silo restart gates.
-  Broader provider/adversarial coverage, the remaining signed native gates, and
+  replacement-failure and Workspace recognition gates. The latest real Silo
+  rerun stopped at bounded public attestation timeouts before container
+  creation and is not a pass. Broader provider/adversarial coverage, real-Silo,
+  the remaining signed native gates, and
   signed/notarized artifact acceptance keep the supported product claim
   local-only.
-- **Last updated:** 2026-08-17
-- **Scope:** macOS, bounded local-directory discovery, local Parquet files, a
+- **Last updated:** 2026-08-24
+- **Scope:** macOS, bounded local-directory discovery, local Parquet, ORC, Avro
+  OCF, and `csv-standard-v1` files, a
   local Apache Paimon table directory opened through the picker or discovered
   and activated from the Explorer, in-memory revision-bound Inspection
   Sessions, physical Page inspection with bounded inline data preview, and a
   recursive directional main-window Split Tree, plus the implemented but not
-  release-accepted S3-compatible remote Parquet/Paimon vertical slices
+  release-accepted S3-compatible remote file/Paimon vertical slices
 
 This document is the canonical product and information-architecture map. It
 distinguishes implemented behavior from candidate and explicitly deferred work.
@@ -268,10 +271,10 @@ native WKWebView/macOS acceptance remain pending.
 
 ## Product promise
 
-Help a DataFusion, Arrow, Parquet, or Apache Paimon developer answer three
+Help a DataFusion, Arrow, analytical-file-format, or Apache Paimon developer answer three
 questions without switching between command-line tools:
 
-1. What structure and metadata does this Parquet file or Paimon table declare?
+1. What format-native structure and metadata does this file or Paimon table declare?
 2. What did DataFusion plan and execute for this SQL?
 3. What bounded Arrow output evidence did the completed query produce?
 
@@ -440,7 +443,7 @@ A native folder picker
 opens one user-authorized local-directory Root at a time;
 opening another folder replaces it. Opaque process-local references identify
 the Root, entries, and continuation cursors; bounded pages discover
-directories, regular `.parquet` or `.pq` candidates, and directories a
+directories; regular Parquet, ORC, Avro, and CSV candidates; and directories a
 Paimon-table probe classifies as table candidates. Directory expansion loads
 on demand. A Root refresh starts a new discovery generation and invalidates
 its previous entries and cursors; closing the Root removes discovery state
@@ -503,17 +506,21 @@ rather than route levels:
 | File | Manifests / Manifest | Which file changes does one manifest record? | Paged entries: ADD or DELETE kind, partition, bucket, level, row count, delete row count, sequence range, schema ID |
 | File | Manifest / Data file | What does one data file declare? | Every `DataFileMeta` field: min and max key, key and value statistics, sequence range, level, creation time, delete row count, embedded index, external path |
 | File | Data file / Parquet levels | How is this Parquet file organised? | The existing Row Groups, Column Chunk, and Page routes, unchanged |
+| File | Data file / ORC levels | How is this ORC file organised? | The retained format-native Schema, Stripes, Columns, Streams, and explicit Stream Introspect evidence |
+| File | Data file / Avro levels | How is this Avro OCF file organised? | The retained Header, Writer Schema, Data Blocks, and explicit Block Introspect evidence |
 | Query | Query | What read-only SQL should run? | Unchanged from the Parquet path |
 
 A Parquet-backed data file nests the existing Row Group, Column Chunk, and
 Page routes rather than restating them, so drilling into one from inside a
 table keeps the Route pointing at that table's data file; the same file may
 also be opened as its own standalone Parquet Target with an independent
-Session. An ORC- or Avro-backed data file shows its full `DataFileMeta` but
-reports drill-in and inline preview as not implemented in this slice — a
-deliberate cut, not an unsupported format, since the table itself still
-queries. Inline preview at a data file shows **Physical File Rows**, labelled
-as such and pointing at Query for the table's actual rows.
+Session. Active ORC- and Avro-backed data files receive the same kind of
+walk-minted capability but retain and project their own native hierarchy rather
+than Parquet levels. They support bounded inline Preview and may open as
+independent ORC or Avro Targets. Inline preview at a data file shows **Physical
+File Rows**, labelled as such and pointing at Query for the table's actual
+rows. ADR-0066's complete family release gate remains separate from this
+implemented prototype capability under ADR-0071.
 
 Exactly one shared Tab Outline projects the globally active File or Run Tab.
 It owns no route or evidence and is collapsed by default. For a Parquet File
@@ -718,8 +725,12 @@ its execution. Neither Tabs nor Run snapshots persist across process restart.
 
 ### Implemented inspection and evidence capabilities in `0.1.0`
 
-- Native macOS file picker for `.parquet` and `.pq`.
+- Native macOS pickers for Parquet (`.parquet` / `.pq`), ORC (`.orc`), Avro OCF
+  (`.avro`), and `csv-standard-v1` (`.csv`).
 - Real Parquet footer parsing and nested schema display.
+- Format-native ORC Schema/Stripe/Stream inspection with bounded explicit
+  Stream Introspect, Avro OCF Header/Writer-Schema/Block inspection with
+  bounded explicit Block Introspect, and the strict CSV V1 Read Contract.
 - Paged Row Group, Column Chunk, and physical Page metadata. Page evidence keeps
   the physical ordinal separate from the optional data-page ordinal and labels
   the evidence source for any derived row range.
@@ -895,9 +906,10 @@ Status above has not separately covered this slice:
   schema mapping, including Paimon system columns — labelled as such and
   pointing at Query for the table's rows; system columns never appear in query
   results;
-- an ORC-backed table that queries normally while its data file's internal
-  structure is not implemented in this slice for drill-in or preview, a
-  deliberate product cut rather than an unsupported format;
+- ORC- and Avro-backed active files whose walk-minted File References project
+  native Stripe/Stream or Header/Block structure, bounded Preview, and an
+  independent format-target action without translating either format into
+  Parquet levels;
 - open-time containment: the validated walk that produces this structure also
   allowlists every manifest-list, manifest, and data/changelog/deletion-vector/
   index file name the pinned snapshot can cause to be read, before the name is
@@ -911,24 +923,25 @@ Status above has not separately covered this slice:
   Parquet structure commands (`get_row_groups`, `get_column_chunks`,
   `get_parquet_pages`, `preview_parquet_data`, `get_parquet_page_detail`) serve drill-in unchanged instead
   of duplicating them;
-- new commands `pick_paimon_table`, `get_paimon_manifests`,
-  `get_paimon_manifest_entries`, `preview_paimon_file_rows`, and
-  `open_paimon_data_file_as_target`;
+- the Paimon Current Revision, Manifest, retained-value, physical-preview, and
+  independent-target command families, with format-specific ORC/Avro commands
+  consuming only a walk-minted File Reference;
 - tracked fixtures under `test-data/paimon/`: `append_only`, `pk_mor`, `pk_dv`,
   `orc_append`, and `schema_evo`, plus three adversarial tables and their
   generator, exercising the containment rejection paths against hostile
   tables rather than only asserting them; and
 - a documented asymmetry with the Parquet Session: a concurrent writer
   committing new Paimon snapshots does not invalidate an open Paimon Session,
-  while source drift can block later live reads in either format. Paimon and
-  nested Parquet structure remain available from the complete Open-time arena
+  while source drift can block later live reads for either standalone files or
+  tables. Paimon and nested format-native child structure remain available
+  from the complete Open-time arena
   without checking the Snapshot, Manifest, or data-file paths again. Query
   validates the retained provider-readable witness inventory before and after
   execution and discards a Run on detected drift;
 - snapshot-first exact-Schema binding, complete Manifest native-value retention,
   active ADD/DELETE merge semantics, identity-shared File References, and
-  Open-time capture of every unique active Parquet child's complete admitted
-  structure; and
+  Open-time capture of every unique active Parquet, ORC, or Avro child's
+  complete admitted format-native structure; and
 - one non-queued foreground Open Attempt with progress/cancellation/drain,
   atomic Session plus Retained Account publication, and versioned policy-based
   per-Session/process admission. Policy replacement applies to future Opens and
@@ -936,7 +949,7 @@ Status above has not separately covered this slice:
   [docs/APPLICATION_SETTINGS.md](APPLICATION_SETTINGS.md)).
 
 Paimon catalogs, writes, branch and tag
-selection, historical snapshots, snapshot-history browsing, ORC/Avro drill-in,
+selection, historical snapshots, snapshot-history browsing,
 table-index binary content, and a partition- or bucket-oriented Structure View
 remain out of scope for this slice; see Explicitly deferred below. Explorer
 auto-detection of table directories was in this list originally and shipped
@@ -974,9 +987,10 @@ The repository intentionally does not implement these capabilities yet:
   travel; the bound Revision is always the latest `main`-branch snapshot;
 - Paimon table-index and data-file-index binary content, and a partition- or
   bucket-oriented Structure View;
-- drill-in and inline preview for ORC- and Avro-backed Paimon data files. This
-  is a deliberate cut for this slice, not an unsupported format: an ORC-backed
-  table queries normally;
+- release acceptance for ORC- and Avro-backed Paimon physical inspection;
+  local-prototype and deterministic contained-S3 structure/Preview are
+  implemented under ADR-0071, while ADR-0066's complete scale, adversarial,
+  timing, real-Silo, native, signing, and artifact matrix remains pending;
 - general remote-file or remote-metrics ingestion outside the implemented,
   non-release-accepted S3-compatible Parquet/Paimon Connection/Session slice;
 - detached native editor windows, persisted Workspace layout, persisted Tabs,
@@ -1124,7 +1138,7 @@ separately in `CONTEXT.md`, ADR-0011, ADR-0013, and ADR-0014.
 | Run Route | Run-Tab-local hierarchy beneath Summary, Plans, Results, or Arrow |
 | Structural Breadcrumb | Clickable rendering of the active Tab Route's ancestors |
 | Table Format Target | An Inspection Target whose resolved subject is a self-describing table directory; currently Apache Paimon only. The table, not a file reached beneath it, is the subject |
-| Target Revision | Scheme-qualified identity of the exact observed target state, never a content digest: canonical path, size, and mtime for a Parquet file; table directory, branch, snapshot ID, and schema ID for a Paimon table |
+| Target Revision | Scheme-qualified identity of the exact observed target state, never a content digest: canonical path, size, and mtime for a standalone file target; table directory, branch, snapshot ID, and schema ID for a Paimon table |
 | Latest Run | One Session's most recent successful Execution Run; failed attempts do not replace it |
 | Execution Run | The immutable evidence from one independent query execution, bound to its Session's exact Revision |
 | Results | One Execution Run's logical output evidence: output schema, authoritative totals, and explicitly bounded retained rows; never a File Preview or Tool owner |

@@ -245,7 +245,9 @@ export const SETTING_RANGES = {
   sessionRetainedMib: { min: 192, max: 512 },
   processRetainedMib: { min: 192, max: 4096 },
   processSessions: { min: 1, max: 64 },
-  openDeadlineSeconds: { min: 5, max: 120 },
+  // The Paimon history capture deadline and its final-validation reserve must
+  // both fit inside the Open deadline, which puts the floor at 25s.
+  openDeadlineSeconds: { min: 25, max: 120 },
 } as const satisfies Record<string, { min: number; max: number | null }>;
 
 function validateMockValue(

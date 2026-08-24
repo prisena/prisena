@@ -1,0 +1,26 @@
+# ADR-0070: Keep format extension static and Session-shaped
+
+- **Status:** Accepted and implemented on 2026-08-24
+- **Supersedes:** no prior format semantics; refines ADR-0026
+
+## Decision
+
+New formats enter through explicit leaf Modules and closed exhaustive Session
+unions, not a runtime registry or universal Structure tree. Shared callers own
+only Session lifecycle, Revision validation, Open admission, Query serialization,
+and immutable Run publication. Each leaf owns its source-neutral parser,
+format-native arena, paging, Preview semantics, and checked batch reader.
+
+The frontend mirrors that boundary with discriminated `FileOverview`, Route,
+Inspector Data, and Actions arms. Navigation and presentation share the
+Workbench host but never rename ORC Stripes, Avro Blocks, or the CSV Read
+Contract into Parquet levels. Adding a format requires one explicit compile-time
+arm at the core and frontend hosts; deletion removes the leaf without a dynamic
+registration or downcast path.
+
+The command delta is fixed at ORC +10, Avro +7, and CSV +3 over the 40-command
+post-Paimon baseline, for 60 registered commands. Local and mounted Workspace
+recognition support `.orc`, `.avro`, and `.csv`. Contained-S3 adapters reuse
+the same closed Session arms with core-owned source bindings and purpose
+ledgers rather than falling through the Parquet adapter. They remain
+prototype-only until the remote shipping gates pass.

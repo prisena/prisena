@@ -8,9 +8,13 @@ import type { FileOverview, SchemaField } from "./types";
  * table's.
  */
 export function defaultQueryForOverview(overview: FileOverview): string {
-  return overview.targetKind === "parquetFile"
-    ? defaultQueryForSchema(overview.schema)
-    : defaultQueryForColumns(overview.fields.map((field) => field.name));
+  if (overview.targetKind === "parquetFile") return defaultQueryForSchema(overview.schema);
+  if (overview.targetKind === "paimonTable") {
+    return defaultQueryForColumns(overview.fields.map((field) => field.name));
+  }
+  if (overview.targetKind === "avroFile") return "SELECT\n  *\nFROM data";
+  if (overview.targetKind === "csvFile") return defaultQueryForColumns(overview.fields);
+  return "SELECT\n  *\nFROM data";
 }
 
 /** Build the first editable query from the logical top-level Parquet schema. */

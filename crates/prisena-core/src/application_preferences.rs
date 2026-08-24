@@ -42,8 +42,11 @@ pub const MIN_PROCESS_RETAINED_MIB: u64 = 192;
 pub const MAX_PROCESS_RETAINED_MIB: u64 = 4_096;
 const MIN_PROCESS_SESSIONS: u32 = 1;
 const MAX_PROCESS_SESSIONS: u32 = 64;
-const MIN_OPEN_DEADLINE_SECONDS: u64 = 5;
-const MAX_OPEN_DEADLINE_SECONDS: u64 = 120;
+// The Paimon history capture deadline (15s) must fit inside the Open deadline
+// alongside its final-validation reserve (10s), so anything under 25s is a
+// value the policy refuses.
+pub const MIN_OPEN_DEADLINE_SECONDS: u64 = 25;
+pub const MAX_OPEN_DEADLINE_SECONDS: u64 = 120;
 
 /// One admitted group of application-wide settings.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
