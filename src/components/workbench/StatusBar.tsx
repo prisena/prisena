@@ -20,6 +20,15 @@ export function StatusBar({
   browserPreview: boolean;
 }) {
   const { t, formats } = useI18n();
+  const formatIcon = overview?.targetKind === "paimonTable"
+    ? "paimon"
+    : overview?.targetKind === "orcFile"
+      ? "orc"
+      : overview?.targetKind === "avroFile"
+        ? "avro"
+        : overview?.targetKind === "csvFile"
+          ? "csv"
+          : "parquet";
   return (
     <footer className="status-bar" aria-label={t("shell.statusBar")}>
       <div className="status-bar__group status-bar__group--left">
@@ -29,11 +38,11 @@ export function StatusBar({
               <span
                 className={cx(
                   "status-bar__kind",
-                  overview.targetKind === "paimonTable" ? "is-paimon" : "is-parquet",
+                  overview.targetKind === "paimonTable" ? "is-paimon" : "is-file-format",
                 )}
                 aria-hidden="true"
               >
-                <WorkbenchIcon name={overview.targetKind === "paimonTable" ? "paimon" : "parquet"} />
+                <WorkbenchIcon name={formatIcon} />
               </span>
               <span className="truncate">{overview.sourceName}</span>
             </span>

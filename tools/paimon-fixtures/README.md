@@ -118,6 +118,23 @@ as ORC normalized records or Avro OCF blocks: a production family decoder must
 measure the exact physical population and the fixed admission harness must
 select or regenerate a candidate before it can count toward ADR-0066.
 
+The generator also accepts the following explicit calibration inputs; every
+non-default value is part of the fixture identity and must be recorded with the
+result rather than treated as an ambient tuning knob:
+
+- `PAIMON_SCALE_FORMATS=orc` or `avro`;
+- `PAIMON_SCALE_TARGET_FILE_SIZE`, `PAIMON_SCALE_FILE_BLOCK_SIZE`, and
+  `PAIMON_SCALE_RANGE_PARTITIONS`;
+- `PAIMON_SCALE_WRITE_BATCH_SIZE`; and
+- ORC-only `PAIMON_SCALE_ORC_EXTRA_FIELDS`, `PAIMON_ORC_STRIPE_ROW_COUNT`,
+  and `PAIMON_ORC_ROW_INDEX_STRIDE`.
+
+`cargo run -p prisena-core --example measure_physical_scale -- TABLE_DIR...`
+measures candidates through the production leaf parsers. The observed exact
+Avro three-point layout, exact ORC 1,000-record layout, tree digests, retained
+bytes, and remaining ORC gate boundary are recorded in
+[`orc-avro-physical-scale-measurement.md`](../../docs/research/orc-avro-physical-scale-measurement.md).
+
 `generate-physical-adversaries.py` derives deterministic standalone malformed
 parser inputs from one reviewed ORC or Avro child:
 

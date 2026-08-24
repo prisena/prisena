@@ -14,6 +14,7 @@ import {
   PAIMON_DEPENDENCY_REVISION,
   phaseOneCapabilityDisposition,
 } from "./paimonDecode";
+import { mockPaimonOrcFileReference } from "./formatBrowserFixtures";
 
 function arenaFor(sessionId: string) {
   return sessionId.replace(/[^A-Za-z0-9._-]/g, "-") || "browser";
@@ -28,7 +29,8 @@ export function browserPaimonOwnsFileReference(
   overview: PaimonTableOverview,
   fileReference: string,
 ): boolean {
-  return fileReference === ref("file", arenaFor(overview.sessionId), 0);
+  return fileReference === ref("file", arenaFor(overview.sessionId), 0)
+    || fileReference === mockPaimonOrcFileReference;
 }
 
 function provenance(
@@ -109,6 +111,10 @@ export function browserPaimonRetainedText(
     [ref("retained-value", arena, 8), {
       kind: "manifestEntryJson",
       value: "{\"kind\":\"DELETE\",\"mock\":true}",
+    }],
+    [ref("retained-value", arena, 9), {
+      kind: "manifestEntryJson",
+      value: "{\"kind\":\"ADD\",\"format\":\"orc\",\"mock\":true}",
     }],
   ]);
   const value = retained.get(retainedValueReference);
@@ -207,8 +213,10 @@ export function browserPaimonAccountPageWire(
   const artifact1 = ref("manifest-artifact", arena, 1);
   const entry0 = ref("manifest-entry", arena, 0);
   const entry1 = ref("manifest-entry", arena, 1);
+  const entry2 = ref("manifest-entry", arena, 2);
   const identity0 = ref("data-file-identity", arena, 0);
   const identity1 = ref("data-file-identity", arena, 1);
+  const identity2 = ref("data-file-identity", arena, 2);
   const partition0 = ref("partition", arena, 0);
   const partition1 = ref("partition", arena, 1);
   const bucket0 = ref("bucket-coordinate", arena, 0);
@@ -297,6 +305,19 @@ export function browserPaimonAccountPageWire(
       fileFormat: "parquet",
       retainedValueReference: ref("retained-value", arena, 8),
       provenance: decoder([entry1, identity1]),
+    }, {
+      itemKind: "manifestEntry",
+      manifestEntryReference: entry2,
+      manifestArtifactReference: artifact0,
+      sourceOrdinal: 1,
+      role: "base",
+      kind: "add",
+      dataFileIdentityReference: identity2,
+      membership: "active",
+      fileName: "bucket-0/data-browser-orc-0.orc",
+      fileFormat: "orc",
+      retainedValueReference: ref("retained-value", arena, 9),
+      provenance: decoder([entry2, identity2]),
     }],
     dataFileIdentities: [{
       itemKind: "dataFileIdentity",
@@ -372,6 +393,49 @@ export function browserPaimonAccountPageWire(
       fileMetadataProvenance: decoder([entry1]),
       providerReadabilityProvenance: provenance("providerDerived"),
       structureProvenance: derived([identity1]),
+    }, {
+      itemKind: "dataFileIdentity",
+      dataFileIdentityReference: identity2,
+      manifestEntryReferences: [entry2],
+      membership: "active",
+      metadataStatus: "available",
+      fileName: "bucket-0/data-browser-orc-0.orc",
+      fileFormat: "orc",
+      fileReference: mockPaimonOrcFileReference,
+      partitionReference: partition0,
+      bucketCoordinateReference: bucket0,
+      level: 0,
+      fileSize: "345",
+      physicalRecords: "2",
+      deleteRecords: "0",
+      minSequenceNumber: "2",
+      maxSequenceNumber: "2",
+      writeSchemaId: "1",
+      statistics: {
+        status: "available",
+        writeSchemaId: "1",
+        rawRetainedValueReference: ref("retained-value", arena, 9),
+        typedFieldCount: 1,
+        typedFields: [{
+          fieldId: 1,
+          fieldName: "id",
+          fieldType: "BIGINT",
+          minValue: "1",
+          maxValue: "2",
+          nullCount: "0",
+        }],
+        provenance: decoder(),
+      },
+      providerReadability: "readable",
+      structureAvailability: {
+        status: "available",
+        fileReference: mockPaimonOrcFileReference,
+      },
+      provenance: derived([entry2, identity2]),
+      membershipProvenance: derived([entry2, identity2]),
+      fileMetadataProvenance: decoder([entry2]),
+      providerReadabilityProvenance: provenance("providerDerived"),
+      structureProvenance: derived([identity2]),
     }],
     partitions: [{
       itemKind: "partition",

@@ -29,10 +29,12 @@ export function ByteSampleView({
   evidence,
   onBack,
   returnFocusId,
+  backLabel,
 }: {
   evidence: ByteSampleEvidence;
   onBack(): void;
   returnFocusId?: string;
+  backLabel?: string;
 }) {
   const { formats, t } = useI18n();
   const bytes = parseHexBytes(evidence.hex).slice(0, evidence.retainedBytes);
@@ -79,7 +81,7 @@ export function ByteSampleView({
           onClick={backToPageDetail}
         >
           <span aria-hidden="true">‹</span>
-          {t("pages.byteViewerBack")}
+          {backLabel ?? t("pages.byteViewerBack")}
         </button>
         <div className="byte-sample-view__heading">
           <span>{layerLabel}</span>

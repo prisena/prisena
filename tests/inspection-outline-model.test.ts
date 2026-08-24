@@ -52,6 +52,10 @@ const labels: InspectionNavigationLabels = {
   page: (ordinal, kind) => `Page #${ordinal}${kind ? ` ${kind}` : ""}`,
   pageRange: (start, end) => `Pages ${start}-${end}`,
   storedPayload: "Stored payload",
+  orcStripes: "Stripes",
+  orcStripe: (value) => `Stripe ${value}`,
+  orcColumn: (value) => `Column ${value}`,
+  orcStream: (value) => `Stream ${value}`,
   loading: "Loading",
   snapshot: "Snapshot",
   manifests: "Manifests",
@@ -508,7 +512,7 @@ describe("Paimon Inspection Outline projection", () => {
     expect(rows.some((row) => row.id.startsWith("manifest-page:"))).toBe(false);
   });
 
-  test("projects every loaded entry with its walk-minted typed Route", () => {
+  test("keeps legacy Manifest entries action-only until identity evidence is loaded", () => {
     const entries = makeMockPaimonEntries("mf-0");
     const rows = projectInspectionOutline(
       paimonSession({
@@ -537,26 +541,12 @@ describe("Paimon Inspection Outline projection", () => {
     expect(dataFiles).toHaveLength(entries.length);
     expect(dataFiles.every((row) => row.depth === 3)).toBe(true);
     expect(rows.some((row) => row.id.startsWith("entry-page:"))).toBe(false);
-    expect(dataFiles[0].route).toEqual({
-      root: "file",
-      file: {
-        kind: "paimonTable",
-        page: {
-          page: "data-file",
-          manifest: "mf-0",
-          entry: entries[0].ordinal,
-          fileReference: entries[0].drillIn.status === "available"
-            ? entries[0].drillIn.fileReference
-            : null,
-          within: null,
-        },
-      },
+    expect(dataFiles.every((row) => row.route === null)).toBe(true);
+    expect(dataFiles[0].activation).toEqual({
+      kind: "dataFile",
+      manifest: "mf-0",
+      entry: entries[0].ordinal,
     });
-    expect(dataFiles.at(-1)?.route?.root === "file"
-      && dataFiles.at(-1)?.route?.file.kind === "paimonTable"
-      && dataFiles.at(-1)?.route?.file.page.page === "data-file"
-      ? dataFiles.at(-1)?.route?.file.page.fileReference
-      : "not-a-data-file").toBeNull();
   });
 
   test("loads an unloaded single entry page from its Manifest disclosure", async () => {
@@ -567,6 +557,7 @@ describe("Paimon Inspection Outline projection", () => {
         kind: "paimonTable",
         page: {
           page: "data-file",
+          dataFileIdentityReference: "id-2",
           manifest: manifest.reference,
           entry: 2,
           fileReference: "df-2",
@@ -683,6 +674,7 @@ describe("Paimon Inspection Outline projection", () => {
         kind: "paimonTable",
         page: {
           page: "data-file",
+          dataFileIdentityReference: "id-current",
           manifest: "mf-current",
           entry: 742,
           fileReference: "df-current",
@@ -712,6 +704,7 @@ describe("Paimon Inspection Outline projection", () => {
         kind: "paimonTable",
         page: {
           page: "data-file",
+          dataFileIdentityReference: "id-current",
           manifest: "mf-current",
           entry: 742,
           fileReference: "df-current",
@@ -880,6 +873,7 @@ describe("paged Paimon Outline addresses", () => {
         kind: "paimonTable",
         page: {
           page: "data-file",
+          dataFileIdentityReference: "id-242",
           manifest: manifest.reference,
           entry: 242,
           fileReference: "df-242",
@@ -940,6 +934,7 @@ describe("paged Paimon Outline addresses", () => {
         kind: "paimonTable",
         page: {
           page: "data-file",
+          dataFileIdentityReference: "id-142",
           manifest: manifest.reference,
           entry: 142,
           fileReference: "df-142",
@@ -1294,6 +1289,7 @@ describe("Outline disclosure ownership and accessibility", () => {
         kind: "paimonTable",
         page: {
           page: "data-file",
+          dataFileIdentityReference: "id-1",
           manifest: manifest.reference,
           entry: 1,
           fileReference: "df-1",
@@ -1345,6 +1341,7 @@ describe("Outline disclosure ownership and accessibility", () => {
         kind: "paimonTable",
         page: {
           page: "data-file",
+          dataFileIdentityReference: "id-current",
           manifest: "mf-current",
           entry: 742,
           fileReference: "df-current",

@@ -1,4 +1,5 @@
-import { useI18n } from "../../i18n";
+import { useI18n, type MessageKey } from "../../i18n";
+import type { TargetKind } from "../../types";
 import { inspectionRouteKey } from "../../workbench/inspectionRoute";
 import {
   useWorkbenchLayout,
@@ -53,9 +54,7 @@ export function ActiveEvidenceView() {
         <EvidenceFact label={t("evidence.source")} value={session.tab.sourceName} />
         <EvidenceFact
           label={t("evidence.target")}
-          value={session.tab.targetKind === "paimonTable"
-            ? t("evidence.targetPaimon")
-            : t("evidence.targetParquet")}
+          value={t(evidenceTargetLabelKey(session.tab.targetKind))}
         />
         <EvidenceFact label={t("evidence.revision")} value={session.tab.sourceRevision} code />
         <EvidenceFact label={t("evidence.route")} value={route?.label ?? routeKey} />
@@ -83,6 +82,16 @@ export function ActiveEvidenceView() {
       <footer>{t("evidence.projectionNotice")}</footer>
     </div>
   );
+}
+
+export function evidenceTargetLabelKey(targetKind: TargetKind): MessageKey {
+  switch (targetKind) {
+    case "parquetFile": return "evidence.targetParquet";
+    case "orcFile": return "evidence.targetOrc";
+    case "avroFile": return "evidence.targetAvro";
+    case "csvFile": return "evidence.targetCsv";
+    case "paimonTable": return "evidence.targetPaimon";
+  }
 }
 
 function EvidenceFact({

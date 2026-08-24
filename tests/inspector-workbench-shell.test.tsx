@@ -3,10 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   InspectorWorkbench,
 } from "../src/components/workbench/InspectorWorkbench";
-import {
-  browserPaimonAccountPage,
-  browserPaimonCurrentRevisionRoot,
-} from "../src/api/paimonBrowserFixtures";
 import { nextWorkbenchTabIndex } from "../src/components/workbench/PaneNavigation";
 import { I18nProvider } from "../src/i18n";
 import {
@@ -19,6 +15,10 @@ import {
   mockRowGroups,
 } from "../src/mockData";
 import { ThemeProvider } from "../src/theme";
+import {
+  browserPaimonAccountPage,
+  browserPaimonCurrentRevisionRoot,
+} from "../src/api/paimonBrowserFixtures";
 import type {
   InspectionRoute,
   InspectionSessionBinding,
@@ -40,7 +40,12 @@ import type {
   WorkspaceRootBinding,
   WorkspaceSplitNode,
 } from "../src/types";
-import { paimonRoute, parquetRoute, parquetRoutePage } from "../src/workbench/inspectionRoute";
+import {
+  paimonAccountRequestForRoute,
+  paimonRoute,
+  parquetRoute,
+  parquetRoutePage,
+} from "../src/workbench/inspectionRoute";
 import { paimonAccountPageKey } from "../src/workbench/paimonCurrentRevisionState";
 
 Object.defineProperty(globalThis, "window", {
@@ -104,7 +109,7 @@ describe("Inspector Workbench shell", () => {
 
     expect(markup).toContain("Explore table structure");
     expect(markup).toContain(
-      "Open a Parquet file or Paimon table directly, or add a local or mounted S3 path for bounded discovery.",
+      "Open Parquet, ORC, Avro, CSV, or a Paimon table directly, or add a local or mounted S3 path for bounded discovery.",
     );
     expect(markup).toContain("Open local target");
     expect(markup).toContain("Open workspace");
@@ -2235,7 +2240,7 @@ describe("Paimon table breadcrumbs", () => {
     expect(breadcrumbs).not.toContain("Manifests");
   });
 
-  test("names the manifest and the data file on the way down, not just their IDs", () => {
+  test("names the Current Revision identity path and data file, not opaque IDs", () => {
     const markup = renderWorkbench(
       [pane("pane-1", paimonSession(
         "session-paimon",
@@ -2243,6 +2248,7 @@ describe("Paimon table breadcrumbs", () => {
           root: "file",
           file: paimonRoute({
             page: "data-file",
+            dataFileIdentityReference: "id-1",
             manifest: "mf-1",
             entry: 0,
             fileReference: "df-0",
@@ -2253,11 +2259,9 @@ describe("Paimon table breadcrumbs", () => {
       { kind: "pane", paneId: "pane-1" },
     );
     const breadcrumbs = extractBreadcrumbs(markup);
-    expect(breadcrumbs).toContain("Manifests");
-    // A raw internal reference like "mf-1" is not evidence a reader can act
-    // on; the breadcrumb must show the manifest's actual file name.
-    expect(breadcrumbs).toContain("manifest-abc-0");
-    expect(breadcrumbs).not.toContain(">mf-1<");
+    expect(breadcrumbs).toContain("Current Revision");
+    expect(breadcrumbs).toContain("Data files");
+    expect(breadcrumbs).not.toContain(">id-1<");
     expect(breadcrumbs).toContain("data-abc-0.parquet");
     expect(breadcrumbs).toContain("is-tone-manifest");
     expect(breadcrumbs).toContain("is-tone-data-file");
@@ -2271,6 +2275,7 @@ describe("Paimon table breadcrumbs", () => {
           root: "file",
           file: paimonRoute({
             page: "data-file",
+            dataFileIdentityReference: "id-1",
             manifest: "mf-1",
             entry: 0,
             fileReference: "df-0",
@@ -2289,6 +2294,62 @@ describe("Paimon table breadcrumbs", () => {
     expect(breadcrumbs).toContain("Row Group #3");
     expect(breadcrumbs).toContain("is-tone-row-group");
     expect(breadcrumbs).toContain('aria-current="page"');
+  });
+
+  test("keeps ORC Stripe and Stream terms native inside a Paimon data file", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        {
+          root: "file",
+          file: paimonRoute({
+            page: "data-file",
+            dataFileIdentityReference: "id-1",
+            fileReference: "df-orc-0",
+            within: null,
+            physical: {
+              kind: "orcFile",
+              page: { page: "stream", stripe: 2, stream: 7 },
+            },
+          }),
+        },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain("Stripes");
+    expect(breadcrumbs).toContain("Stripe 2");
+    expect(breadcrumbs).toContain("Column 1");
+    expect(breadcrumbs).toContain("Stream 7");
+    expect(markup).toContain("Preview data");
+    expect(markup).toContain('data-data-action="introspect"');
+    expect(markup).toContain("Introspect");
+    expect(markup).toContain("Identity and storage evidence for Stream 7");
+    expect(markup).toContain("Inspect bytes");
+    expect(markup).not.toContain("ORC Row Groups");
+
+    const stored = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        {
+          root: "file",
+          file: paimonRoute({
+            page: "data-file",
+            dataFileIdentityReference: "id-1",
+            fileReference: "df-orc-0",
+            within: null,
+            physical: {
+              kind: "orcFile",
+              page: { page: "stream-stored-payload", stripe: 2, stream: 7 },
+            },
+          }),
+        },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    expect(extractBreadcrumbs(stored)).toContain("Stored payload");
+    expect(stored).toContain("Back to Stream");
+    expect(stored).not.toContain('data-data-action="introspect"');
   });
 });
 
@@ -2323,6 +2384,7 @@ describe("route height mode", () => {
   test("stacks a data file's detail above its collection, then follows the nested level", () => {
     const dataFile = {
       page: "data-file" as const,
+      dataFileIdentityReference: "id-1",
       manifest: "mf-1",
       entry: 0,
       fileReference: "df-0",
@@ -2366,7 +2428,14 @@ describe("the Preview data control across every route", () => {
     ["snapshot", { root: "file", file: paimonRoute({ page: "snapshot" }) }],
     ["schema", { root: "file", file: paimonRoute({ page: "schema" }) }],
     ["manifests", { root: "file", file: paimonRoute({ page: "manifests" }) }],
-    ["manifest", { root: "file", file: paimonRoute({ page: "manifest", manifest: "mf-1" }) }],
+    ["manifest", {
+      root: "file",
+      file: paimonRoute({
+        page: "manifest",
+        manifest: "mf-1",
+        manifestOccurrenceReference: "mo-1",
+      }),
+    }],
   ];
 
   test("is absent wherever this page's own data cannot be read", () => {
@@ -2383,6 +2452,7 @@ describe("the Preview data control across every route", () => {
       root: "file",
       file: paimonRoute({
         page: "data-file",
+        dataFileIdentityReference: "id-1",
         manifest: "mf-1",
         entry: 0,
         fileReference: "df-0",
@@ -2401,6 +2471,7 @@ describe("the Preview data control across every route", () => {
       root: "file",
       file: paimonRoute({
         page: "data-file",
+        dataFileIdentityReference: "id-2",
         manifest: "mf-1",
         entry: 1,
         fileReference: null,
@@ -2555,7 +2626,7 @@ describe("Paimon session outline", () => {
     expect(outline).not.toContain(">Row Groups</button>");
   });
 
-  test("descends to the manifest and data file the Route has reached", () => {
+  test("descends through Current Revision to the data file identity reached", () => {
     const markup = renderWorkbench(
       [pane("pane-1", paimonSession(
         "session-paimon",
@@ -2563,6 +2634,7 @@ describe("Paimon session outline", () => {
           root: "file",
           file: paimonRoute({
             page: "data-file",
+            dataFileIdentityReference: "id-1",
             manifest: "mf-1",
             entry: 0,
             fileReference: "df-0",
@@ -2575,7 +2647,8 @@ describe("Paimon session outline", () => {
     const outline = markup.match(
       /<nav[^>]*class="inspection-session-outline[\s\S]*?<\/nav>/,
     )?.[0];
-    expect(outline).toContain("manifest-abc-0");
+    expect(outline).toContain("Current Revision");
+    expect(outline).toContain("Data files");
     expect(outline).toContain("data-abc-0.parquet");
   });
 
@@ -2661,6 +2734,10 @@ const paimonOverview: PaimonTableOverview = {
 
 const paimonActions: PaimonInspectorActions = {
   targetKind: "paimonTable",
+  async loadCurrentRevisionRoot() {},
+  async loadCurrentRevisionPage() {},
+  async revealDataFileIdentity() {},
+  async loadCurrentRevisionText() {},
   selectSection() {},
   async loadRowGroupPage() {},
   async selectRowGroup() {},
@@ -2678,6 +2755,17 @@ const paimonActions: PaimonInspectorActions = {
   async selectManifest() {},
   async loadManifestEntryPage() {},
   async selectDataFile() {},
+  async loadSchemaPage() {},
+  async loadStripePage() {},
+  async selectStripe() {},
+  async selectOrcColumn() {},
+  selectOrcStream() {},
+  async introspectOrcStream() {},
+  dismissOrcStreamDetail() {},
+  async loadAvroSchemaPage() {},
+  async loadAvroBlockPage() {},
+  selectAvroBlock() {},
+  async introspectAvroBlock() {},
   async openDataFileAsTarget() {},
 };
 
@@ -2759,9 +2847,77 @@ function paimonSession(
       entries: { status: "decoded" },
     },
   };
+  const accountRequest = paimonAccountRequestForRoute(route);
+  let currentRevisionPage = accountRequest
+    ? browserPaimonAccountPage(overview, accountRequest)
+    : null;
+  const routePage = route.root === "file" && route.file.kind === "paimonTable"
+    ? route.file.page
+    : null;
+  if (
+    routePage?.page === "data-file"
+    && currentRevisionPage?.kind === "dataFileIdentities"
+  ) {
+    const legacyEntry = manifestEntries["mf-1"].items[routePage.entry ?? 0]
+      ?? manifestEntries["mf-1"].items[0];
+    const routedOrc = routePage.physical?.kind === "orcFile";
+    const baseIdentity = currentRevisionPage.items[0];
+    currentRevisionPage = {
+      ...currentRevisionPage,
+      total: 1,
+      coverage: {
+        status: "complete",
+        examined: 1,
+        retained: 1,
+        omitted: 0,
+        limit: currentRevisionPage.coverage.limit,
+      },
+      items: [{
+        ...baseIdentity,
+        dataFileIdentityReference: routePage.dataFileIdentityReference,
+        fileName: routedOrc ? "data-def-0.orc" : legacyEntry.fileName,
+        fileFormat: routedOrc ? "orc" : legacyEntry.fileFormat,
+        fileReference: routePage.fileReference,
+        structureAvailability: routePage.fileReference
+          ? { status: "available" }
+          : {
+              status: "notImplemented",
+              basis: "prisenaOwnedPinnedFormat",
+              reason: "productCut",
+            },
+      }],
+    };
+  }
   const data: PaimonInspectorData = {
     targetKind: "paimonTable",
     overview,
+    sessionProjection: {
+      currentRevision: overview.schemaJson === undefined
+        ? null
+        : browserPaimonCurrentRevisionRoot(overview),
+      currentRevisionRootPending: false,
+      currentRevisionRootError: overview.schemaJson === undefined
+        ? "The bound Schema text could not be retained."
+        : null,
+      currentRevisionPage,
+      currentRevisionPagePending: null,
+      currentRevisionPageError: null,
+      outlineAccountPages: {},
+      retainedText: {
+        snapshotJson: {
+          committed: overview.snapshotJson ?? null,
+          pending: false,
+          error: null,
+        },
+        schemaJson: {
+          committed: overview.schemaJson ?? null,
+          pending: false,
+          error: null,
+        },
+      },
+      history: null,
+      nonParquetPhysicalStructure: null,
+    },
     manifests,
     manifestEntries,
     nested: {
@@ -2783,6 +2939,145 @@ function paimonSession(
       columnChunks: {},
       pages: {},
     },
+    nestedOrc: routePage?.page === "data-file"
+      && routePage.physical?.kind === "orcFile"
+      ? {
+          schema: {
+            offset: 0,
+            limit: 100,
+            total: 2,
+            items: [
+              { columnId: 0, kind: "STRUCT", children: [1] },
+              { columnId: 1, fieldName: "id", kind: "INT", children: [] },
+            ],
+          },
+          stripes: {
+            offset: 0,
+            limit: 100,
+            total: 1,
+            items: [{
+              stripeReference: "orc-stripe-2",
+              ordinal: 2,
+              offset: 3,
+              indexBytes: 63,
+              dataBytes: 17,
+              footerBytes: 63,
+              rows: 2,
+              columnCount: 2,
+              streamCount: 1,
+            }],
+          },
+          columns: {
+            2: {
+              offset: 0,
+              limit: 100,
+              total: 1,
+              items: [{
+                columnReference: "orc-column-2-1",
+                stripeOrdinal: 2,
+                columnId: 1,
+                encoding: "DIRECT_V2",
+              }],
+            },
+          },
+          streams: {
+            "2:all": {
+              offset: 0,
+              limit: 100,
+              total: 1,
+              items: [{
+                streamReference: "orc-stream-2-7",
+                stripeOrdinal: 2,
+                streamOrdinal: 7,
+                columnId: 1,
+                kind: "DATA",
+                offset: 66,
+                length: 6,
+                section: "data",
+              }],
+            },
+          },
+          streamDetails: {
+            "2:7": {
+              stream: {
+                streamReference: "orc-stream-2-7",
+                stripeOrdinal: 2,
+                streamOrdinal: 7,
+                columnId: 1,
+                kind: "DATA",
+                offset: 66,
+                length: 6,
+                section: "data",
+              },
+              storedSampleBase64: "T1JD",
+              sampledBytes: 3,
+              sampleTruncated: true,
+              storageEntries: {
+                offset: 0,
+                limit: 100,
+                total: 1,
+                items: [{
+                  ordinal: 0,
+                  kind: "compressedChunk",
+                  streamRelativeOffset: 0,
+                  fileOffset: 66,
+                  headerBytes: 3,
+                  payloadBytes: 3,
+                  storedBytes: 6,
+                }],
+              },
+              rowIndexEntries: { offset: 0, limit: 100, total: 0, items: [] },
+              bloomEntries: { offset: 0, limit: 100, total: 0, items: [] },
+              warnings: [],
+            },
+          },
+          streamDetail: {
+            requestId: "orc-detail-shell",
+            subjectKey: "file:df-orc-0",
+            stripe: 2,
+            stream: 7,
+            offset: 0,
+            limit: 100,
+            data: {
+              stream: {
+                streamReference: "orc-stream-2-7",
+                stripeOrdinal: 2,
+                streamOrdinal: 7,
+                columnId: 1,
+                kind: "DATA",
+                offset: 66,
+                length: 6,
+                section: "data",
+              },
+              storedSampleBase64: "T1JD",
+              sampledBytes: 3,
+              sampleTruncated: true,
+              storageEntries: {
+                offset: 0,
+                limit: 100,
+                total: 1,
+                items: [{
+                  ordinal: 0,
+                  kind: "compressedChunk",
+                  streamRelativeOffset: 0,
+                  fileOffset: 66,
+                  headerBytes: 3,
+                  payloadBytes: 3,
+                  storedBytes: 6,
+                }],
+              },
+              rowIndexEntries: { offset: 0, limit: 100, total: 0, items: [] },
+              bloomEntries: { offset: 0, limit: 100, total: 0, items: [] },
+              warnings: [],
+            },
+            loading: false,
+            error: null,
+          },
+          preview: null,
+          pageDetail: null,
+        }
+      : null,
+    nestedAvro: null,
     preview: null,
     pageDetail: null,
     query: null,

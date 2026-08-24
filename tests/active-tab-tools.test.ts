@@ -4,6 +4,11 @@ import {
   projectActiveTabTools,
 } from "../src/components/workbench/activeTabTools";
 import {
+  mockOrcOverview,
+  mockOrcStreamDetail,
+  mockOrcStreamPage,
+} from "../src/api/formatBrowserFixtures";
+import {
   makeMockParquetPreview,
   makeMockParquetPages,
   mockOverview,
@@ -220,6 +225,109 @@ describe("active Tab Tool availability", () => {
         kind: "pageDetail",
         detailState: { requestId: "detail-1", loading: true },
       },
+    });
+
+  });
+
+  test("admits format-native Physical entries for the exact ORC Stream Introspect subject", () => {
+    const detail = mockOrcStreamDetail(0);
+    const route = {
+      root: "file" as const,
+      file: {
+        kind: "orcFile" as const,
+        page: { page: "stream" as const, stripe: 0, stream: 0 },
+      },
+    };
+    const tab = {
+      ...reference,
+      sessionId: "session-orc",
+      targetKind: "orcFile" as const,
+      sourceName: mockOrcOverview.sourceName,
+      sourcePath: mockOrcOverview.sourcePath,
+      sourceRevision: mockOrcOverview.sourceRevision,
+      fileSize: mockOrcOverview.fileSize,
+      kind: "file" as const,
+      tabId: "file-tab-orc",
+      route,
+    };
+    const active: InspectionSessionBinding = {
+      tab,
+      route,
+      data: {
+        targetKind: "orcFile",
+        overview: mockOrcOverview,
+        schema: null,
+        stripes: null,
+        columns: {},
+        streams: { "0:all": mockOrcStreamPage(undefined, 0, 100) },
+        streamDetails: { "0:0": detail },
+        streamDetail: {
+          requestId: "orc-detail-1",
+          subjectKey: "session",
+          stripe: 0,
+          stream: 0,
+          offset: 0,
+          limit: 100,
+          data: detail,
+          loading: false,
+          error: null,
+        },
+        preview: null,
+        pageDetail: null,
+        query: null,
+      },
+      latestRun: null,
+      ui: { busy: null, error: null, errorCategory: null, queryDraft: "select 1" },
+      actions: {} as InspectionSessionBinding["actions"],
+    };
+
+    expect(projectActiveTabTools(active)).toMatchObject({
+      activeTabKind: "file",
+      availableViews: [
+        "workspaceExplorer",
+        "activeTabOutline",
+        "evidence",
+        "preview",
+        "physicalEntries",
+      ],
+      physicalEntries: {
+        kind: "orcStreamDetail",
+        subjectKey: "session",
+        stripe: 0,
+        stream: 0,
+        detailState: { requestId: "orc-detail-1", loading: false },
+      },
+    });
+
+    active.route = {
+      root: "file",
+      file: {
+        kind: "orcFile",
+        page: { page: "stream-stored-payload", stripe: 0, stream: 0 },
+      },
+    };
+    expect(projectActiveTabTools(active)).toMatchObject({
+      physicalEntries: {
+        kind: "orcStreamDetail",
+        stream: 0,
+      },
+    });
+
+    active.route = {
+      root: "file",
+      file: {
+        kind: "orcFile",
+        page: { page: "stream", stripe: 0, stream: 1 },
+      },
+    };
+    expect(projectActiveTabTools(active)).toMatchObject({
+      availableViews: [
+        "workspaceExplorer",
+        "activeTabOutline",
+        "evidence",
+        "preview",
+      ],
+      physicalEntries: null,
     });
   });
 });

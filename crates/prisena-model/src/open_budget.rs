@@ -17,6 +17,9 @@ pub struct OpenBudgetPolicy {
     pub common: CommonOpenBudget,
     pub process: ProcessOpenBudget,
     pub parquet: ParquetOpenBudget,
+    pub orc: OrcOpenBudget,
+    pub avro: AvroOpenBudget,
+    pub csv: CsvOpenBudget,
     pub paimon: PaimonOpenBudget,
 }
 
@@ -53,6 +56,44 @@ pub struct ParquetOpenBudget {
     pub page_header_bytes: u64,
     pub offset_index_bytes_per_subject: u64,
     pub offset_index_bytes_per_session: u64,
+}
+
+/// Standalone ORC Open limits. Paimon keeps its own aggregate family limits;
+/// one ORC child is still captured through this same per-subject contract.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrcOpenBudget {
+    pub subject_retained_bytes: u64,
+    pub compression_block_bytes: u64,
+    pub types: u64,
+    pub stripes: u64,
+    pub streams_per_stripe: u64,
+    pub stored_section_bytes: u64,
+    pub decoded_section_bytes: u64,
+    pub protobuf_fields: u64,
+    pub protobuf_length_bytes: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AvroOpenBudget {
+    pub subject_retained_bytes: u64,
+    pub header_bytes: u64,
+    pub metadata_entries: u64,
+    pub schema_nodes: u64,
+    pub blocks: u64,
+    pub stored_block_bytes: u64,
+    pub decompressed_block_bytes: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CsvOpenBudget {
+    pub subject_retained_bytes: u64,
+    pub source_bytes: u64,
+    pub header_fields: u64,
+    pub records: u64,
+    pub field_bytes: u64,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -193,6 +234,33 @@ impl Default for OpenBudgetPolicy {
                 offset_index_bytes_per_subject: 16 * MEBIBYTE,
                 offset_index_bytes_per_session: 64 * MEBIBYTE,
             },
+            orc: OrcOpenBudget {
+                subject_retained_bytes: 192 * MEBIBYTE,
+                compression_block_bytes: 128 * MEBIBYTE,
+                types: 65_536,
+                stripes: 100_000,
+                streams_per_stripe: 1_000_000,
+                stored_section_bytes: 128 * MEBIBYTE,
+                decoded_section_bytes: 128 * MEBIBYTE,
+                protobuf_fields: 65_536,
+                protobuf_length_bytes: 128 * MEBIBYTE,
+            },
+            avro: AvroOpenBudget {
+                subject_retained_bytes: 192 * MEBIBYTE,
+                header_bytes: 8 * MEBIBYTE,
+                metadata_entries: 4_096,
+                schema_nodes: 8_192,
+                blocks: 100_000,
+                stored_block_bytes: 128 * MEBIBYTE,
+                decompressed_block_bytes: 128 * MEBIBYTE,
+            },
+            csv: CsvOpenBudget {
+                subject_retained_bytes: 64 * MEBIBYTE,
+                source_bytes: 24 * MEBIBYTE,
+                header_fields: 8_192,
+                records: 1_000_000,
+                field_bytes: MEBIBYTE,
+            },
             paimon: PaimonOpenBudget {
                 snapshot_json_bytes: 8 * MEBIBYTE,
                 schema_json_bytes: 8 * MEBIBYTE,
@@ -328,6 +396,36 @@ impl OpenBudgetPolicy {
                 "parquet.offsetIndexBytesPerSession",
                 self.parquet.offset_index_bytes_per_session,
             ),
+            ("orc.subjectRetainedBytes", self.orc.subject_retained_bytes),
+            (
+                "orc.compressionBlockBytes",
+                self.orc.compression_block_bytes,
+            ),
+            ("orc.types", self.orc.types),
+            ("orc.stripes", self.orc.stripes),
+            ("orc.streamsPerStripe", self.orc.streams_per_stripe),
+            ("orc.storedSectionBytes", self.orc.stored_section_bytes),
+            ("orc.decodedSectionBytes", self.orc.decoded_section_bytes),
+            ("orc.protobufFields", self.orc.protobuf_fields),
+            ("orc.protobufLengthBytes", self.orc.protobuf_length_bytes),
+            (
+                "avro.subjectRetainedBytes",
+                self.avro.subject_retained_bytes,
+            ),
+            ("avro.headerBytes", self.avro.header_bytes),
+            ("avro.metadataEntries", self.avro.metadata_entries),
+            ("avro.schemaNodes", self.avro.schema_nodes),
+            ("avro.blocks", self.avro.blocks),
+            ("avro.storedBlockBytes", self.avro.stored_block_bytes),
+            (
+                "avro.decompressedBlockBytes",
+                self.avro.decompressed_block_bytes,
+            ),
+            ("csv.subjectRetainedBytes", self.csv.subject_retained_bytes),
+            ("csv.sourceBytes", self.csv.source_bytes),
+            ("csv.headerFields", self.csv.header_fields),
+            ("csv.records", self.csv.records),
+            ("csv.fieldBytes", self.csv.field_bytes),
             ("paimon.snapshotJsonBytes", self.paimon.snapshot_json_bytes),
             ("paimon.schemaJsonBytes", self.paimon.schema_json_bytes),
             (
@@ -498,6 +596,31 @@ impl OpenBudgetPolicy {
             return Err(
                 "Parquet subject retained bytes cannot exceed Session retained bytes".to_string(),
             );
+        }
+        if self.orc.subject_retained_bytes > self.common.session_retained_bytes {
+            return Err(
+                "ORC subject retained bytes cannot exceed Session retained bytes".to_string(),
+            );
+        }
+        if self.avro.subject_retained_bytes > self.common.session_retained_bytes {
+            return Err(
+                "Avro subject retained bytes cannot exceed Session retained bytes".to_string(),
+            );
+        }
+        if self.csv.subject_retained_bytes > self.common.session_retained_bytes
+            || self.csv.source_bytes > self.common.metadata_source_read_bytes
+        {
+            return Err("CSV limits exceed the common Open envelope".to_string());
+        }
+        if self.avro.decompressed_block_bytes > self.common.attempt_accounted_high_water_bytes
+            || self.avro.header_bytes > self.common.metadata_source_read_bytes
+        {
+            return Err("Avro byte limits exceed the common Open envelope".to_string());
+        }
+        if self.orc.decoded_section_bytes > self.common.attempt_accounted_high_water_bytes
+            || self.orc.stored_section_bytes > self.common.metadata_source_read_bytes
+        {
+            return Err("ORC section limits exceed the common Open envelope".to_string());
         }
         if self.common.session_retained_bytes > self.common.attempt_accounted_high_water_bytes {
             return Err(

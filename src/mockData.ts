@@ -22,6 +22,12 @@ import type {
   WorkspaceRoot,
 } from "./types";
 import { defaultQueryForSchema } from "./queryDraft";
+import {
+  mockAvroOverview,
+  mockCsvOverview,
+  mockOrcOverview,
+  mockPaimonOrcFileReference,
+} from "./api/formatBrowserFixtures";
 
 export function makeMockPaimonResourceVector(
   overrides: Partial<PaimonResourceVector> = {},
@@ -392,8 +398,9 @@ const MOCK_PAIMON_ENTRIES: Record<string, PaimonManifestEntry[]> = {
     mockPaimonEntry(1, { bucket: 1, level: 5, rowCount: 31_780, fileSize: 1_048_576 }),
     mockPaimonEntry(2, { bucket: 2, level: 0, rowCount: 12_060, fileSize: 655_360, deleteRowCount: 340 }),
     mockPaimonEntry(3, { bucket: 3, level: 0, rowCount: 6_080, fileSize: 327_680 }),
-    // An ORC-backed file: the table queries, but this file's own layout is a
-    // deliberate cut in this slice rather than an unsupported format.
+    // The visual-development adapter does not fabricate native ORC bytes or
+    // structure evidence. Real local and contained-remote Sessions do expose
+    // this child through their walk-minted File Reference.
     mockPaimonEntry(4, {
       bucket: 3,
       level: 0,
@@ -454,7 +461,7 @@ function mockPaimonEntry(
       ? { status: "available", fileReference: `df-${ordinal}${overrides.bucket}` }
       : {
           status: "notImplemented",
-          reason: "Opening this data file's internal structure is not implemented in this slice.",
+          reason: "Browser preview does not fabricate native ORC structure evidence; use a native Session.",
         },
   };
 }
@@ -465,11 +472,14 @@ export function makeMockPaimonEntries(manifest: string): PaimonManifestEntry[] {
 
 /** Every File Reference the mock walk minted, so a forged one still fails. */
 export const mockPaimonFileReferences: ReadonlySet<string> = new Set(
-  Object.values(MOCK_PAIMON_ENTRIES)
-    .flat()
-    .flatMap((entry) => (
-      entry.drillIn.status === "available" ? [entry.drillIn.fileReference] : []
-    )),
+  [
+    ...Object.values(MOCK_PAIMON_ENTRIES)
+      .flat()
+      .flatMap((entry) => (
+        entry.drillIn.status === "available" ? [entry.drillIn.fileReference] : []
+      )),
+    mockPaimonOrcFileReference,
+  ],
 );
 
 export const mockWorkspaceRoot: WorkspaceRoot = {
@@ -507,6 +517,27 @@ export const mockWorkspaceRootEntries: WorkspaceEntry[] = [
     recognition: { status: "notTarget" },
     name: "reference",
     relativeDisplayPath: "reference",
+  },
+  {
+    entryId: "mock-entry-orc-7a10",
+    structuralKind: "file",
+    recognition: { status: "candidate", targetKind: "orc" },
+    name: mockOrcOverview.sourceName,
+    relativeDisplayPath: mockOrcOverview.sourceName,
+  },
+  {
+    entryId: "mock-entry-avro-7a11",
+    structuralKind: "file",
+    recognition: { status: "candidate", targetKind: "avro" },
+    name: mockAvroOverview.sourceName,
+    relativeDisplayPath: mockAvroOverview.sourceName,
+  },
+  {
+    entryId: "mock-entry-csv-7a12",
+    structuralKind: "file",
+    recognition: { status: "candidate", targetKind: "csv" },
+    name: mockCsvOverview.sourceName,
+    relativeDisplayPath: mockCsvOverview.sourceName,
   },
   {
     entryId: "mock-entry-directory-83ea",
@@ -620,6 +651,9 @@ export const mockWorkspaceEntriesByParent: Record<string, WorkspaceEntry[]> = {
 export const mockWorkspaceOverviewByEntry: Record<string, FileOverview> = {
   "mock-entry-candidate-a19f": mockOverview,
   "mock-entry-paimon-4d71": mockPaimonOverview,
+  "mock-entry-orc-7a10": mockOrcOverview,
+  "mock-entry-avro-7a11": mockAvroOverview,
+  "mock-entry-csv-7a12": mockCsvOverview,
   "mock-remote-entry-parquet-01": mockRemoteOverview,
   // Opened from the Explorer, a data file is a standalone Parquet target with
   // no asserted relationship to the table it happens to sit inside.

@@ -230,6 +230,30 @@ export function CommandCenter({
         icon: "parquet",
         run: () => { void workspaceActions.openFile(); },
       }, {
+        id: "action:open-orc",
+        group: "actions",
+        label: t("commandCenter.openOrc"),
+        description: t("commandCenter.nativePickerDescription"),
+        keywords: "open orc file native picker stripe stream",
+        icon: "orc",
+        run: () => { void workspaceActions.openOrc(); },
+      }, {
+        id: "action:open-avro",
+        group: "actions",
+        label: t("commandCenter.openAvro"),
+        description: t("commandCenter.nativePickerDescription"),
+        keywords: "open avro ocf block schema native picker",
+        icon: "avro",
+        run: () => { void workspaceActions.openAvro(); },
+      }, {
+        id: "action:open-csv",
+        group: "actions",
+        label: t("commandCenter.openCsv"),
+        description: t("commandCenter.nativePickerDescription"),
+        keywords: "open csv utf8 header comma native picker",
+        icon: "csv",
+        run: () => { void workspaceActions.openCsv(); },
+      }, {
         id: "action:open-paimon",
         group: "actions",
         label: t("commandCenter.openPaimon"),
@@ -533,6 +557,30 @@ function commandRouteLabel(route: InspectionRoute, t: Translate): string {
       case "page": return t("workspace.outlinePage", { ordinal: route.file.page.parquetPage });
       case "page-stored-payload": return t("pages.byteViewerStoredLayer");
     }
+  }
+  if (route.file.kind === "orcFile") {
+    switch (route.file.page.page) {
+      case "overview": return t("nav.overview");
+      case "schema": return t("nav.schema");
+      case "stripes": return t("orc.stripes");
+      case "stripe": return t("orc.stripeLabel", { stripe: route.file.page.stripe });
+      case "column": return t("orc.columnLabel", { column: route.file.page.column });
+      case "stream": return t("orc.streamLabel", { stream: route.file.page.stream });
+      case "stream-stored-payload": return t("pages.byteViewerStoredLayer");
+    }
+  }
+  if (route.file.kind === "avroFile") {
+    switch (route.file.page.page) {
+      case "overview": return t("nav.overview");
+      case "header": return "Header";
+      case "schema": return t("nav.schema");
+      case "blocks": return "Data Blocks";
+      case "block": return `Block ${route.file.page.block}`;
+      case "block-stored-payload": return t("pages.byteViewerStoredLayer");
+    }
+  }
+  if (route.file.kind === "csvFile") {
+    return route.file.page.page === "overview" ? t("nav.overview") : "Read Contract";
   }
   switch (route.file.page.page) {
     case "overview": return t("nav.overview");

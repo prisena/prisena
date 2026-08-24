@@ -291,6 +291,7 @@ fn policy_for_query_limits_test(query: OperationLimits) -> RemoteReadBudgetPolic
 #[serde(rename_all = "camelCase")]
 pub enum RemoteReadPurpose {
     ParquetOpen,
+    FileOpen,
     PaimonOpen,
     LiveRead,
     Query,
@@ -300,6 +301,7 @@ pub enum RemoteReadPurpose {
 #[serde(rename_all = "camelCase")]
 pub enum RemoteReadSummaryOperation {
     ParquetOpen,
+    FileOpen,
     PaimonOpen,
     LiveRead,
     Query,
@@ -312,6 +314,7 @@ impl From<RemoteReadPurpose> for RemoteReadSummaryOperation {
     fn from(purpose: RemoteReadPurpose) -> Self {
         match purpose {
             RemoteReadPurpose::ParquetOpen => Self::ParquetOpen,
+            RemoteReadPurpose::FileOpen => Self::FileOpen,
             RemoteReadPurpose::PaimonOpen => Self::PaimonOpen,
             RemoteReadPurpose::LiveRead => Self::LiveRead,
             RemoteReadPurpose::Query => Self::Query,
@@ -1656,6 +1659,27 @@ impl PaimonTableCapture {
             operation: self.operation.clone(),
             optional_stage: None,
         })
+    }
+
+    /// Resolves one manifest-selected non-Parquet child through the same
+    /// required Open ledger without exposing arbitrary object access.
+    pub(crate) async fn external_format_source(
+        &self,
+        relative_path: &str,
+    ) -> Result<(BoundS3Object, RemoteReadOperation, String), RemoteAccessError> {
+        let object = self
+            .resolve_object(&self.operation, relative_path, None)
+            .await?;
+        let mount_relative_key = if self.objects.table_prefix.is_empty() {
+            relative_path.to_owned()
+        } else {
+            format!(
+                "{}/{}",
+                self.objects.table_prefix.trim_end_matches('/'),
+                relative_path
+            )
+        };
+        Ok((object, self.operation.clone(), mount_relative_key))
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -3398,6 +3422,25 @@ impl S3ObjectScope {
         }
     }
 
+    pub(crate) fn begin_format_open_read(
+        &self,
+        cancellation: RemoteReadCancellation,
+        capture_runtime: CaptureRuntime,
+    ) -> RemoteReadOperation {
+        RemoteReadOperation {
+            scope: Arc::clone(&self.inner),
+            budget: Arc::new(OperationBudget::new_with_cancellation(
+                RemoteReadPurpose::FileOpen,
+                Arc::clone(&self.inner.runtime),
+                operation_limits(&self.inner.policy, RemoteReadPurpose::FileOpen),
+                Some(cancellation),
+                Some(capture_runtime),
+            )),
+            honor_caller_cancellation: true,
+            admission_class: RemoteReadAdmissionClass::Ordinary,
+        }
+    }
+
     pub(crate) fn begin_paimon_table_capture(
         &self,
         table_relative_prefix: &str,
@@ -3583,6 +3626,73 @@ impl S3ObjectScope {
             .await?;
         operation.validate_current_revision(&object).await?;
         Ok(head.as_ref() == b"PAR1" && tail.as_ref() == b"PAR1")
+    }
+
+    pub(crate) async fn is_orc_file(&self, relative_key: &str) -> Result<bool, RemoteAccessError> {
+        if !relative_key
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("orc"))
+        {
+            return Ok(false);
+        }
+        let operation = self.begin_read(RemoteReadPurpose::LiveRead);
+        let object = match operation.observe(relative_key).await {
+            Ok(object) => object,
+            Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        };
+        if object.len() < 4 {
+            return Ok(false);
+        }
+        let head = operation.read_range(&object, 0..3).await?;
+        let postscript_length = operation
+            .read_range(&object, object.len() - 1..object.len())
+            .await?[0];
+        operation.validate_current_revision(&object).await?;
+        Ok(head.as_ref() == b"ORC" && postscript_length != 0)
+    }
+
+    pub(crate) async fn is_avro_file(&self, relative_key: &str) -> Result<bool, RemoteAccessError> {
+        if !relative_key
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("avro"))
+        {
+            return Ok(false);
+        }
+        let operation = self.begin_read(RemoteReadPurpose::LiveRead);
+        let object = match operation.observe(relative_key).await {
+            Ok(object) => object,
+            Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {
+                return Ok(false);
+            }
+            Err(error) => return Err(error),
+        };
+        if object.len() < 21 {
+            return Ok(false);
+        }
+        let head = operation.read_range(&object, 0..4).await?;
+        operation.validate_current_revision(&object).await?;
+        Ok(head.as_ref() == b"Obj\x01")
+    }
+
+    pub(crate) async fn is_csv_file(&self, relative_key: &str) -> Result<bool, RemoteAccessError> {
+        if !relative_key
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("csv"))
+        {
+            return Ok(false);
+        }
+        let operation = self.begin_read(RemoteReadPurpose::LiveRead);
+        match operation.observe(relative_key).await {
+            Ok(object) => {
+                operation.validate_current_revision(&object).await?;
+                Ok(true)
+            }
+            Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     /// Checks only the mounted bucket through one bounded HeadBucket logical
@@ -6993,6 +7103,15 @@ impl RemoteReadOperation {
 }
 
 impl BoundS3Object {
+    pub(crate) fn source_name(&self, fallback: &str) -> String {
+        self.path.filename().unwrap_or(fallback).to_owned()
+    }
+
+    pub(crate) fn modified_at(&self) -> String {
+        self.revision
+            .last_modified()
+            .to_rfc3339_opts(SecondsFormat::Millis, true)
+    }
     pub(crate) fn same_revision_as(&self, other: &Self) -> bool {
         self.path == other.path
             && self.revision == other.revision
@@ -7947,6 +8066,7 @@ fn operation_budget(
 ) -> &RemoteOperationBudget {
     match purpose {
         RemoteReadPurpose::ParquetOpen => &policy.operations.parquet_open,
+        RemoteReadPurpose::FileOpen => &policy.operations.parquet_open,
         RemoteReadPurpose::PaimonOpen => &policy.operations.paimon_open,
         RemoteReadPurpose::LiveRead => &policy.operations.live_read,
         RemoteReadPurpose::Query => &policy.operations.query,
@@ -13625,12 +13745,12 @@ mod tests {
         fn new() -> Self {
             let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("../../test-data/prisena-demo.parquet");
+            Self::with_object(std::fs::read(path).expect("read checked-in Query fixture"))
+        }
+
+        fn with_object(object: Vec<u8>) -> Self {
             Self {
-                object: Arc::new(
-                    std::fs::read(path)
-                        .expect("read checked-in Query fixture")
-                        .into(),
-                ),
+                object: Arc::new(object.into()),
                 mode: Arc::new(AtomicU8::new(QueryHttpMode::Normal as u8)),
                 calls: Arc::new(AtomicUsize::new(0)),
                 active: Arc::new(AtomicUsize::new(0)),
@@ -13716,6 +13836,99 @@ mod tests {
         });
         let session_id = overview.session_id().to_owned();
         (directory, workbench, client, session_id)
+    }
+
+    async fn open_remote_format_test_session(
+        object: Vec<u8>,
+        relative_key: &str,
+        format: crate::RemoteStandaloneFormat,
+    ) -> (
+        tempfile::TempDir,
+        QueryHttpService,
+        crate::Workbench,
+        String,
+    ) {
+        let service = QueryHttpService::with_object(object);
+        let (directory, lease) = test_access_lease("http://query-storage.example.test:9443").await;
+        let client = S3ConnectionClient::from_lease_with_runtime_and_http(
+            lease,
+            RemoteReadBudgetPolicy::default(),
+            system_remote_runtime(),
+            Some(service.client()),
+        )
+        .expect("construct remote format client");
+        let workbench = crate::Workbench::default();
+        let overview = crate::open_remote_format_file_with_scope(
+            &workbench,
+            client.mounted_scope(),
+            relative_key.to_owned(),
+            format,
+        )
+        .await
+        .unwrap_or_else(|error| panic!("publish remote format Session: {error}"));
+        let session_id = overview.session_id().to_owned();
+        (directory, service, workbench, session_id)
+    }
+
+    #[tokio::test]
+    async fn remote_orc_avro_and_csv_use_guarded_open_preview_and_query_paths() {
+        let orc = std::fs::read(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+                "../../test-data/paimon/orc_append/bucket-0/data-c6910f02-789c-4d3c-98c7-426799cf1fec-0.orc",
+            ),
+        )
+        .expect("ORC fixture");
+        let (_directory, _service, workbench, session_id) =
+            open_remote_format_test_session(orc, "sample.orc", crate::RemoteStandaloneFormat::Orc)
+                .await;
+        let preview = crate::preview_orc_data(&workbench, session_id.clone(), None, 0, 10)
+            .await
+            .expect("remote ORC Preview");
+        assert!(preview.evidence.total_rows > 0);
+        assert_eq!(
+            preview.remote_read_summary.as_ref().unwrap().operation,
+            RemoteReadSummaryOperation::LiveRead
+        );
+        let run = crate::run_query(&workbench, &session_id, "SELECT * FROM data".to_owned(), 10)
+            .await
+            .expect("remote ORC Query");
+        assert!(run.total_rows > 0);
+
+        let avro = std::fs::read(
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+                "../../test-data/paimon/avro_append/bucket-0/data-2e266fb3-7fcd-4f01-82c9-4e8cfeb446a2-0.avro",
+            ),
+        )
+        .expect("Avro fixture");
+        let (_directory, _service, workbench, session_id) = open_remote_format_test_session(
+            avro,
+            "sample.avro",
+            crate::RemoteStandaloneFormat::Avro,
+        )
+        .await;
+        let preview = crate::preview_avro_data(&workbench, session_id.clone(), None, 0, 10)
+            .await
+            .expect("remote Avro Preview");
+        assert_eq!(preview.evidence.total_rows, 1);
+        let run = crate::run_query(&workbench, &session_id, "SELECT * FROM data".to_owned(), 10)
+            .await
+            .expect("remote Avro Query");
+        assert_eq!(run.total_rows, 1);
+
+        let (_directory, _service, workbench, session_id) = open_remote_format_test_session(
+            b"id,name\n1,Ada\n2,\n".to_vec(),
+            "sample.csv",
+            crate::RemoteStandaloneFormat::Csv,
+        )
+        .await;
+        let preview = crate::preview_csv_data(&workbench, session_id.clone(), 0, 10)
+            .await
+            .expect("remote CSV Preview");
+        assert_eq!(preview.evidence.total_rows, 2);
+        let run = crate::run_query(&workbench, &session_id, "SELECT * FROM data".to_owned(), 10)
+            .await
+            .expect("remote CSV Query");
+        assert_eq!(run.total_rows, 2);
     }
 
     fn purge_query_fixture_cache(client: &S3ConnectionClient) {

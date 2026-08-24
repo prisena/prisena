@@ -9,9 +9,13 @@ import type {
   SchemaField,
 } from "../../types";
 import {
+  avroRoute,
+  csvRoute,
+  orcRoute,
   paimonRoute,
   parquetRoute,
   parquetRoutePage,
+  routeForPaimonDataFileIdentity,
 } from "../../workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
@@ -40,6 +44,10 @@ export interface InspectionNavigationLabels {
   page(ordinal: number, kind?: ParquetPage["kind"]): string;
   pageRange(start: number, end: number): string;
   storedPayload: string;
+  orcStripes: string;
+  orcStripe(ordinal: number): string;
+  orcColumn(column: number): string;
+  orcStream(stream: number): string;
   loading: string;
   snapshot: string;
   currentRevision: string;
@@ -102,11 +110,138 @@ export function projectInspectionNavigation(
 
   const file = session.data.targetKind === "paimonTable"
     ? projectPaimonFile(session, labels)
-    : projectParquetFile(session, labels);
+    : session.data.targetKind === "orcFile"
+      ? projectOrcFile(session, labels)
+      : session.data.targetKind === "avroFile"
+        ? projectAvroFile(session, labels)
+        : session.data.targetKind === "csvFile"
+          ? projectCsvFile(labels)
+      : projectParquetFile(session, labels);
   return [
     file,
     leaf("query", labels.query, { root: "query" }),
   ];
+}
+
+function projectCsvFile(labels: InspectionNavigationLabels): InspectionNavigationNode {
+  return {
+    id: "file",
+    label: labels.fileOverview,
+    route: { root: "file", file: csvRoute({ page: "overview" }) },
+    children: [leaf(
+      "csv-contract",
+      "Read Contract",
+      { root: "file", file: csvRoute({ page: "contract" }) },
+    )],
+  };
+}
+
+function projectAvroFile(
+  session: InspectionSessionBinding,
+  labels: InspectionNavigationLabels,
+): InspectionNavigationNode {
+  if (session.data.targetKind !== "avroFile") return projectParquetFile(session, labels);
+  const page = session.route.root === "file" && session.route.file.kind === "avroFile"
+    ? session.route.file.page
+    : null;
+  const block = page?.page === "block" || page?.page === "block-stored-payload"
+    ? page.block
+    : null;
+  const blockChildren = block === null ? [] : [{
+    id: `avro-block:${block}`,
+    label: `Block ${block}`,
+    route: { root: "file" as const, file: avroRoute({ page: "block", block }) },
+    children: page?.page === "block-stored-payload"
+      ? [leaf(
+          `avro-block-stored:${block}`,
+          labels.storedPayload,
+          { root: "file", file: avroRoute(page) },
+        )]
+      : [],
+  }];
+  return {
+    id: "file",
+    label: labels.fileOverview,
+    route: { root: "file", file: avroRoute({ page: "overview" }) },
+    children: [
+      leaf("avro-header", "Header", { root: "file", file: avroRoute({ page: "header" }) }),
+      leaf("schema", labels.schema, { root: "file", file: avroRoute({ page: "schema" }) }),
+      {
+        id: "avro-blocks",
+        label: "Data Blocks",
+        route: { root: "file", file: avroRoute({ page: "blocks" }) },
+        children: blockChildren,
+      },
+    ],
+  };
+}
+
+function projectOrcFile(
+  session: InspectionSessionBinding,
+  labels: InspectionNavigationLabels,
+): InspectionNavigationNode {
+  if (session.data.targetKind !== "orcFile") return projectParquetFile(session, labels);
+  const page = session.route.root === "file" && session.route.file.kind === "orcFile"
+    ? session.route.file.page
+    : null;
+  const stripeChildren: InspectionNavigationNode[] = [];
+  if (page && (page.page === "stripe" || page.page === "column" || page.page === "stream" || page.page === "stream-stored-payload")) {
+    const stream = page.page === "stream" || page.page === "stream-stored-payload"
+      ? Object.values(session.data.streams)
+        .flatMap((window) => window.items)
+        .find((item) => (
+          item.stripeOrdinal === page.stripe
+          && item.streamOrdinal === page.stream
+        ))
+      : undefined;
+    const column = page.page === "column" ? page.column : stream?.columnId;
+    const streamChildren = page.page === "stream" || page.page === "stream-stored-payload"
+      ? [{
+          id: `orc-stream:${page.stripe}:${page.stream}`,
+          label: labels.orcStream(page.stream),
+          route: {
+            root: "file" as const,
+            file: orcRoute({ page: "stream", stripe: page.stripe, stream: page.stream }),
+          },
+          children: page.page === "stream-stored-payload"
+            ? [leaf(
+                `orc-stream-stored:${page.stripe}:${page.stream}`,
+                labels.storedPayload,
+                { root: "file", file: orcRoute(page) },
+              )]
+            : [],
+        }]
+      : [];
+    const columnChildren = column === undefined ? streamChildren : [{
+      id: `orc-column:${page.stripe}:${column}`,
+      label: labels.orcColumn(column),
+      route: {
+        root: "file" as const,
+        file: orcRoute({ page: "column", stripe: page.stripe, column }),
+      },
+      children: streamChildren,
+    }];
+    stripeChildren.push({
+      id: `orc-stripe:${page.stripe}`,
+      label: labels.orcStripe(page.stripe),
+      route: { root: "file", file: orcRoute({ page: "stripe", stripe: page.stripe }) },
+      children: columnChildren,
+    });
+  }
+  return {
+    id: "file",
+    label: labels.fileOverview,
+    route: { root: "file", file: orcRoute({ page: "overview" }) },
+    children: [
+      leaf("schema", labels.schema, { root: "file", file: orcRoute({ page: "schema" }) }),
+      {
+        id: "orc-stripes",
+        label: labels.orcStripes,
+        route: { root: "file", file: orcRoute({ page: "stripes" }) },
+        children: stripeChildren,
+      },
+    ],
+  };
 }
 
 function projectParquetFile(

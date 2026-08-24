@@ -14,6 +14,10 @@ import {
   RemoteSessionCommandError,
   decodePageEnvelope,
   effectiveRequestLimit,
+  normalizeAvroBlock,
+  normalizeAvroBlockDetail,
+  normalizeAvroHeader,
+  normalizeAvroSchemaNode,
   normalizeAwsBucketRegionResolutionResponse,
   normalizeBucketDiscoveryResponse,
   normalizeColumnChunk,
@@ -21,9 +25,16 @@ import {
   normalizeConnectionMutationOutcome,
   normalizeConnectionRegistryRuntime,
   normalizeEntryAvailability,
+  normalizeFormatPreview,
   normalizeManifest,
   normalizeManifestEntry,
   normalizeMountedRootCheckResponse,
+  normalizeOrcColumn,
+  normalizeOrcPage,
+  normalizeOrcSchemaNode,
+  normalizeOrcStream,
+  normalizeOrcStreamDetail,
+  normalizeOrcStripe,
   normalizeOpenAttempt,
   normalizeOverview,
   normalizeParquetPageDetail,
@@ -60,6 +71,22 @@ import {
   browserPaimonOwnsFileReference,
   browserPaimonRetainedText,
 } from "./paimonBrowserFixtures";
+import {
+  mockAvroBlockDetail,
+  mockAvroBlockPage,
+  mockAvroHeader,
+  mockAvroOverview,
+  mockAvroSchemaPage,
+  mockCsvOverview,
+  mockFormatPreview,
+  mockOrcColumnPage,
+  mockOrcOverview,
+  mockOrcSchemaPage,
+  mockOrcStreamDetail,
+  mockOrcStreamPage,
+  mockOrcStripePage,
+  mockPaimonOrcFileReference,
+} from "./formatBrowserFixtures";
 import {
   asCheckingWorkspaceEntry,
   validateMockPreviewScope,
@@ -104,9 +131,18 @@ import {
   mockWorkspaceRootEntries,
 } from "../mockData";
 import type {
+  AvroBlock,
+  AvroBlockDetail,
+  AvroHeaderEvidence,
+  AvroSchemaNode,
   ColumnChunk,
   FileOverview,
   OpenAttemptSnapshot,
+  OrcColumn,
+  OrcPage,
+  OrcSchemaNode,
+  OrcStream,
+  OrcStripe,
   PaimonManifestEntryPage,
   PaimonManifestPage,
   PaimonAccountPage,
@@ -164,6 +200,21 @@ async function invokeRemoteSessionCommand<T>(
     if (envelope) throw new RemoteSessionCommandError(envelope);
     throw error;
   }
+}
+
+function requireBrowserFormatSubject(
+  sessionId: string,
+  targetKind: "orcFile" | "avroFile" | "csvFile",
+  fileReference?: string,
+) {
+  const { overview } = browserSession(sessionId);
+  if (overview.targetKind === targetKind && fileReference === undefined) return;
+  if (
+    overview.targetKind === "paimonTable"
+    && targetKind === "orcFile"
+    && fileReference === mockPaimonOrcFileReference
+  ) return;
+  throw new Error("Browser Mock format subject is not owned by this Session");
 }
 
 export const inspectorApi = {
@@ -826,6 +877,246 @@ export const inspectorApi = {
     };
   },
 
+  async pickOrc(openRequestId: string): Promise<PickResult> {
+    if (!isTauri()) {
+      return mockDelay(
+        { canceled: false, file: freshMockOverview(mockOrcOverview) },
+        180,
+      );
+    }
+    const raw = await invoke<unknown>("pick_orc", { openRequestId });
+    const envelope = record(raw);
+    return {
+      canceled: envelope.canceled === true,
+      file: normalizeOverview(raw),
+    };
+  },
+
+  async pickAvro(openRequestId: string): Promise<PickResult> {
+    if (!isTauri()) {
+      return mockDelay(
+        { canceled: false, file: freshMockOverview(mockAvroOverview) },
+        180,
+      );
+    }
+    const raw = await invoke<unknown>("pick_avro", { openRequestId });
+    const envelope = record(raw);
+    return { canceled: envelope.canceled === true, file: normalizeOverview(raw) };
+  },
+
+  async pickCsv(openRequestId: string): Promise<PickResult> {
+    if (!isTauri()) {
+      return mockDelay(
+        { canceled: false, file: freshMockOverview(mockCsvOverview) },
+        180,
+      );
+    }
+    const raw = await invoke<unknown>("pick_csv", { openRequestId });
+    const envelope = record(raw);
+    return { canceled: envelope.canceled === true, file: normalizeOverview(raw) };
+  },
+
+  async getAvroHeader(sessionId: string, fileReference?: string): Promise<AvroHeaderEvidence> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
+      return mockDelay(mockAvroHeader, 80);
+    }
+    return normalizeAvroHeader(await invoke<unknown>("get_avro_header", { sessionId, fileReference }));
+  },
+
+  async getAvroSchema(sessionId: string, offset = 0, limit = 100, fileReference?: string): Promise<OrcPage<AvroSchemaNode>> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
+      return mockDelay(mockAvroSchemaPage(offset, limit), 80);
+    }
+    return normalizeOrcPage(
+      await invoke<unknown>("get_avro_schema", { sessionId, fileReference, offset, limit }),
+      normalizeAvroSchemaNode,
+    );
+  },
+
+  async getAvroBlocks(sessionId: string, offset = 0, limit = 100, fileReference?: string): Promise<OrcPage<AvroBlock>> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
+      return mockDelay(mockAvroBlockPage(offset, limit), 80);
+    }
+    return normalizeOrcPage(
+      await invoke<unknown>("get_avro_blocks", { sessionId, fileReference, offset, limit }),
+      normalizeAvroBlock,
+    );
+  },
+
+  async introspectAvroBlock(
+    sessionId: string,
+    blockOrdinal: number,
+    fileReference?: string,
+  ): Promise<AvroBlockDetail> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
+      return mockDelay(mockAvroBlockDetail(blockOrdinal), 120);
+    }
+    return normalizeAvroBlockDetail(await invoke<unknown>("introspect_avro_block", {
+      sessionId,
+      fileReference,
+      blockOrdinal,
+    }));
+  },
+
+  async getOrcSchema(
+    sessionId: string,
+    offset = 0,
+    limit = 100,
+    fileReference?: string,
+  ): Promise<OrcPage<OrcSchemaNode>> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
+      return mockDelay(mockOrcSchemaPage(offset, limit), 80);
+    }
+    return normalizeOrcPage(
+      await invoke<unknown>("get_orc_schema", { sessionId, fileReference, offset, limit }),
+      normalizeOrcSchemaNode,
+    );
+  },
+
+  async getOrcStripes(
+    sessionId: string,
+    offset = 0,
+    limit = 100,
+    fileReference?: string,
+  ): Promise<OrcPage<OrcStripe>> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
+      return mockDelay(mockOrcStripePage(offset, limit), 80);
+    }
+    return normalizeOrcPage(
+      await invoke<unknown>("get_orc_stripes", { sessionId, fileReference, offset, limit }),
+      normalizeOrcStripe,
+    );
+  },
+
+  async getOrcStripeColumns(
+    sessionId: string,
+    stripeOrdinal: number,
+    offset = 0,
+    limit = 100,
+    fileReference?: string,
+  ): Promise<OrcPage<OrcColumn>> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
+      if (stripeOrdinal !== 0) throw new Error("Browser Mock ORC Stripe is unknown");
+      return mockDelay(mockOrcColumnPage(offset, limit), 80);
+    }
+    return normalizeOrcPage(
+      await invoke<unknown>("get_orc_stripe_columns", {
+        sessionId,
+        fileReference,
+        stripeOrdinal,
+        offset,
+        limit,
+      }),
+      normalizeOrcColumn,
+    );
+  },
+
+  async getOrcStreams(
+    sessionId: string,
+    stripeOrdinal: number,
+    columnId: number | undefined,
+    offset = 0,
+    limit = 100,
+    fileReference?: string,
+  ): Promise<OrcPage<OrcStream>> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
+      if (stripeOrdinal !== 0) throw new Error("Browser Mock ORC Stripe is unknown");
+      return mockDelay(mockOrcStreamPage(columnId, offset, limit), 80);
+    }
+    return normalizeOrcPage(
+      await invoke<unknown>("get_orc_streams", {
+        sessionId,
+        fileReference,
+        stripeOrdinal,
+        columnId,
+        offset,
+        limit,
+      }),
+      normalizeOrcStream,
+    );
+  },
+
+  async introspectOrcStream(
+    sessionId: string,
+    stripeOrdinal: number,
+    streamOrdinal: number,
+    fileReference?: string,
+    offset = 0,
+    limit = 100,
+  ) {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
+      if (stripeOrdinal !== 0) throw new Error("Browser Mock ORC Stripe is unknown");
+      return mockDelay(mockOrcStreamDetail(streamOrdinal, offset, limit), 120);
+    }
+    return normalizeOrcStreamDetail(await invoke<unknown>("introspect_orc_stream", {
+      sessionId,
+      fileReference,
+      stripeOrdinal,
+      streamOrdinal,
+      offset,
+      limit,
+    }));
+  },
+
+  async previewOrcData(
+    sessionId: string,
+    offset = 0,
+    limit = DEFAULT_PARQUET_PREVIEW_LIMIT,
+    fileReference?: string,
+  ): Promise<ParquetDataPreview> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
+      return mockDelay(mockFormatPreview("orcFile", offset, limit), 120);
+    }
+    return normalizeFormatPreview(
+      await invoke<unknown>("preview_orc_data", { sessionId, fileReference, offset, limit }),
+      offset,
+      limit,
+    );
+  },
+
+  async previewAvroData(
+    sessionId: string,
+    offset = 0,
+    limit = DEFAULT_PARQUET_PREVIEW_LIMIT,
+    fileReference?: string,
+  ): Promise<ParquetDataPreview> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
+      return mockDelay(mockFormatPreview("avroFile", offset, limit), 120);
+    }
+    return normalizeFormatPreview(
+      await invoke<unknown>("preview_avro_data", { sessionId, fileReference, offset, limit }),
+      offset,
+      limit,
+    );
+  },
+
+  async previewCsvData(
+    sessionId: string,
+    offset = 0,
+    limit = DEFAULT_PARQUET_PREVIEW_LIMIT,
+  ): Promise<ParquetDataPreview> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "csvFile");
+      return mockDelay(mockFormatPreview("csvFile", offset, limit), 120);
+    }
+    return normalizeFormatPreview(
+      await invoke<unknown>("preview_csv_data", { sessionId, offset, limit }),
+      offset,
+      limit,
+    );
+  },
+
   /**
    * Explicit picker entry for a Paimon table directory. The browser preview
    * opens an illustrative table instead, labelled the same way every other
@@ -1093,7 +1384,7 @@ export const inspectorApi = {
   },
 
   /**
-   * Open one of a table's data files as its own standalone Parquet Target. The
+   * Open one of a table's data files as its own standalone format-native Target. The
    * two Targets are independent; nothing is asserted about their relationship.
    */
   async openPaimonDataFileAsTarget(
@@ -1111,7 +1402,12 @@ export const inspectorApi = {
           "That file reference was not produced by this session's validated walk",
         );
       }
-      return mockDelay(freshMockOverview(mockOverview, null), 340);
+      return mockDelay(freshMockOverview(
+        fileReference === mockPaimonOrcFileReference
+          ? mockOrcOverview
+          : mockOverview,
+        null,
+      ), 340);
     }
     const overview = normalizeOverview(
       await invoke<unknown>("open_paimon_data_file_as_target", {

@@ -7,9 +7,12 @@ import {
 } from "react";
 import { useI18n } from "../../i18n";
 import type {
+  AvroFileRoute,
   InspectionRoute,
   InspectionPageDetailState,
   InspectionSessionBinding,
+  OrcInspectorData,
+  AvroInspectorData,
   PaimonInspectorActions,
   PaimonInspectorData,
   PaimonDataFileIdentityItem,
@@ -25,7 +28,9 @@ import type {
 import {
   addressedParquetPage,
   addressedParquetSubjectKey,
+  avroRoute,
   inspectionRouteKey,
+  orcRoute,
   paimonAccountRequestForRoute,
   paimonRouteMatchesAccountPage,
   paimonRoute,
@@ -71,6 +76,15 @@ import {
   PaimonSchemaTable,
   PaimonSnapshotPanel,
 } from "../paimon/PaimonStructureViews";
+import {
+  OrcStoredPayloadView,
+  OrcStructureView,
+} from "../orc/OrcStructureViews";
+import {
+  AvroStoredPayloadView,
+  AvroStructureView,
+} from "../avro/AvroStructureViews";
+import { CsvStructureView } from "../csv/CsvStructureViews";
 import {
   PaimonAccountPageView,
   PaimonCurrentRevisionView,
@@ -154,6 +168,9 @@ function routeHeightMode(
   if (route.file.kind === "paimonTable") {
     return paimonRouteHeightMode(route.file.page);
   }
+  if (route.file.kind === "orcFile") return orcRouteHeightMode(route.file.page);
+  if (route.file.kind === "avroFile") return avroRouteHeightMode(route.file.page);
+  if (route.file.kind === "csvFile") return "flow";
   return parquetLevelHeightMode(parquetRoutePage(route.file));
 }
 
@@ -186,9 +203,14 @@ function paimonRouteHeightMode(page: PaimonTableRoute): RouteHeightMode {
       // inspector instead of stretching a short ledger across the Editor.
       return "flow";
     case "data-file":
-      return page.within
-        ? parquetLevelHeightMode(page.within)
-        : "stack-fill";
+      if (page.within) return parquetLevelHeightMode(page.within);
+      if (page.physical?.kind === "orcFile") {
+        return orcRouteHeightMode(page.physical.page);
+      }
+      if (page.physical?.kind === "avroFile") {
+        return avroRouteHeightMode(page.physical.page);
+      }
+      return "stack-fill";
   }
 }
 
@@ -201,6 +223,26 @@ function parquetLevelHeightMode(
     return "stack-fill";
   }
   return "flow";
+}
+
+function orcRouteHeightMode(page: import("../../types").OrcFileRoute): RouteHeightMode {
+  if (page.page === "schema" || page.page === "stripes") return "fill";
+  if (page.page === "stripe" || page.page === "column") return "stack-fill";
+  return "flow";
+}
+
+function orcCollectionHeight(page: import("../../types").OrcFileRoute): ViewportHeight {
+  return page.page === "schema" || page.page === "stripes"
+    ? "fill"
+    : 354;
+}
+
+function avroRouteHeightMode(page: import("../../types").AvroFileRoute): RouteHeightMode {
+  return page.page === "schema" || page.page === "blocks" ? "fill" : "flow";
+}
+
+function avroCollectionHeight(page: import("../../types").AvroFileRoute): ViewportHeight {
+  return page.page === "schema" || page.page === "blocks" ? "fill" : 354;
 }
 
 function SessionRouteView({
@@ -296,7 +338,161 @@ function SessionRouteView({
       />
     );
   }
-  if (data.targetKind !== "parquetFile") return null;
+  if (
+    data.targetKind === "orcFile"
+    && actions.targetKind === "orcFile"
+    && route.file.kind === "orcFile"
+  ) {
+    const orcPage = route.file.page;
+    if (orcPage.page === "stream-stored-payload") {
+      return (
+        <OrcStoredPayloadView
+          data={data}
+          stripe={orcPage.stripe}
+          stream={orcPage.stream}
+          onBack={() => onNavigate({
+            root: "file",
+            file: orcRoute({
+              page: "stream",
+              stripe: orcPage.stripe,
+              stream: orcPage.stream,
+            }),
+          })}
+        />
+      );
+    }
+    return (
+      <StructureRoutePage
+        scope={{ kind: "file" }}
+        previewKind="wholeOrc"
+        ui={ui}
+        actions={actions}
+        introspect={orcPage.page === "stream"
+          ? {
+              kind: "orcStream",
+              busy: Boolean(
+                data.streamDetail?.loading
+                && data.streamDetail.stripe === orcPage.stripe
+                && data.streamDetail.stream === orcPage.stream
+              ),
+              onInvoke: () => void actions.introspectOrcStream(
+                orcPage.stripe,
+                orcPage.stream,
+              ),
+            }
+          : undefined}
+      >
+        <OrcStructureView
+          data={data}
+          actions={actions}
+          route={orcPage}
+          height={orcCollectionHeight(orcPage)}
+          scrollTop={tableScroll}
+          onScrollTopChange={rememberTableScroll}
+          onOpenSchema={() => onNavigate({
+            root: "file",
+            file: orcRoute({ page: "schema" }),
+          })}
+          onOpenStripes={() => onNavigate({
+            root: "file",
+            file: orcRoute({ page: "stripes" }),
+          })}
+          onOpenStoredPayload={orcPage.page === "stream"
+            ? () => onNavigate({
+                root: "file",
+                file: orcRoute({
+                  page: "stream-stored-payload",
+                  stripe: orcPage.stripe,
+                  stream: orcPage.stream,
+                }),
+              })
+            : undefined}
+        />
+      </StructureRoutePage>
+    );
+  }
+  if (
+    data.targetKind === "avroFile"
+    && actions.targetKind === "avroFile"
+    && route.file.kind === "avroFile"
+  ) {
+    const avroPage = route.file.page;
+    if (avroPage.page === "block-stored-payload") {
+      return (
+        <AvroStoredPayloadView
+          data={data}
+          block={avroPage.block}
+          onBack={() => onNavigate({
+            root: "file",
+            file: avroRoute({ page: "block", block: avroPage.block }),
+          })}
+        />
+      );
+    }
+    return (
+      <StructureRoutePage
+        scope={{ kind: "file" }}
+        previewKind="wholeFile"
+        ui={ui}
+        actions={actions}
+        introspect={avroPage.page === "block"
+          ? {
+              kind: "avroBlock",
+              busy: Boolean(
+                data.blockDetail?.loading
+                && data.blockDetail.block === avroPage.block
+              ),
+              onInvoke: () => void actions.introspectAvroBlock(avroPage.block),
+            }
+          : undefined}
+      >
+        <AvroStructureView
+          data={data}
+          actions={actions}
+          route={avroPage}
+          height={avroCollectionHeight(avroPage)}
+          scrollTop={tableScroll}
+          onScrollTopChange={rememberTableScroll}
+          onOpenSchema={() => onNavigate({
+            root: "file",
+            file: avroRoute({ page: "schema" }),
+          })}
+          onOpenBlocks={() => onNavigate({
+            root: "file",
+            file: avroRoute({ page: "blocks" }),
+          })}
+          onOpenStoredPayload={avroPage.page === "block"
+            ? () => onNavigate({
+                root: "file",
+                file: avroRoute({
+                  page: "block-stored-payload",
+                  block: avroPage.block,
+                }),
+              })
+            : undefined}
+          onSchemaPageChange={actions.loadAvroSchemaPage}
+          onBlockPageChange={actions.loadAvroBlockPage}
+        />
+      </StructureRoutePage>
+    );
+  }
+  if (
+    data.targetKind === "csvFile"
+    && actions.targetKind === "csvFile"
+    && route.file.kind === "csvFile"
+  ) {
+    return (
+      <StructureRoutePage
+        scope={{ kind: "file" }}
+        previewKind="wholeFile"
+        ui={ui}
+        actions={actions}
+      >
+        <CsvStructureView data={data} route={route.file.page} />
+      </StructureRoutePage>
+    );
+  }
+  if (data.targetKind !== "parquetFile" || actions.targetKind !== "parquetFile") return null;
   const page = parquetRoutePage(route.file);
   if (!page) return null;
   const overview = data.overview;
@@ -462,12 +658,13 @@ function SessionRouteView({
   // Every Parquet level has readable rows, so the scope is never absent here.
   if (!previewScope) return routeContent;
   return (
-    <ParquetRoutePage
+    <StructureRoutePage
       scope={previewScope}
       ui={ui}
       actions={actions}
       introspect={page.page === "page"
         ? {
+            kind: "parquetPage",
             busy: pageDetailIsLoading(
               data.pageDetail,
               subjectKey,
@@ -484,7 +681,7 @@ function SessionRouteView({
         : undefined}
     >
       {routeContent}
-    </ParquetRoutePage>
+    </StructureRoutePage>
   );
 }
 
@@ -653,7 +850,40 @@ function PaimonRouteView({
         query: data.query,
       }
     : null;
+  const nestedOrc: OrcInspectorData | null = data.nestedOrc
+    ? {
+        targetKind: "orcFile",
+        overview: null,
+        ...data.nestedOrc,
+        query: data.query,
+      }
+    : null;
+  const nestedAvro: AvroInspectorData | null = data.nestedAvro
+    ? {
+        targetKind: "avroFile",
+        overview: null,
+        ...data.nestedAvro,
+        query: data.query,
+      }
+    : null;
   const within = addressedParquetPage(route);
+  const physical = page.physical ?? null;
+  const orcStreamPage = physical?.kind === "orcFile"
+    && physical.page.page === "stream"
+    ? physical.page
+    : null;
+  const orcStoredPayloadPage = physical?.kind === "orcFile"
+    && physical.page.page === "stream-stored-payload"
+    ? physical.page
+    : null;
+  const avroBlockPage = physical?.kind === "avroFile"
+    && physical.page.page === "block"
+    ? physical.page
+    : null;
+  const avroStoredPayloadPage = physical?.kind === "avroFile"
+    && physical.page.page === "block-stored-payload"
+    ? physical.page
+    : null;
   const subjectKey = addressedParquetSubjectKey(route);
   // A data file the walk refused, or one whose format this slice cannot open,
   // has no readable rows, so it gets no preview control rather than one that
@@ -662,7 +892,9 @@ function PaimonRouteView({
   // panel already says why, so the page shows its structure without a control.
   const scope = page.fileReference !== null
     && within?.page !== "page-stored-payload"
-    ? parquetPreviewScopeForFileRoute(within ?? { page: "overview" })
+    ? physical
+      ? { kind: "file" as const }
+      : parquetPreviewScopeForFileRoute(within ?? { page: "overview" })
     : null;
   const content = dataFileRouteContent({
     identity,
@@ -676,6 +908,9 @@ function PaimonRouteView({
       />
     ),
     nested,
+    nestedOrc,
+    nestedAvro,
+    physical,
     within,
     ownerKey: session.tab.tabId,
     subjectKey,
@@ -691,12 +926,18 @@ function PaimonRouteView({
   if (!scope) return content;
 
   return (
-    <ParquetRoutePage
+    <StructureRoutePage
       scope={scope}
+      previewKind={physical?.kind === "orcFile"
+        ? "wholeOrc"
+        : physical?.kind === "avroFile"
+          ? "wholeFile"
+          : "scope"}
       ui={ui}
       actions={actions}
       introspect={within?.page === "page"
         ? {
+            kind: "parquetPage",
             busy: Boolean(nested && subjectKey && pageDetailIsLoading(
               nested.pageDetail,
               subjectKey,
@@ -710,10 +951,34 @@ function PaimonRouteView({
               within.parquetPage,
             ),
           }
-        : undefined}
+          : orcStreamPage
+          ? {
+              kind: "orcStream",
+              busy: Boolean(
+                nestedOrc?.streamDetail?.loading
+                && nestedOrc.streamDetail.stripe === orcStreamPage.stripe
+                && nestedOrc.streamDetail.stream === orcStreamPage.stream
+              ),
+              onInvoke: () => void actions.introspectOrcStream(
+                orcStreamPage.stripe,
+                orcStreamPage.stream,
+              ),
+            }
+          : avroBlockPage
+            ? {
+                kind: "avroBlock",
+                busy: Boolean(
+                  nestedAvro?.blockDetail?.loading
+                  && nestedAvro.blockDetail.block === avroBlockPage.block
+                ),
+                onInvoke: () => void actions.introspectAvroBlock(
+                  avroBlockPage.block,
+                ),
+              }
+          : undefined}
     >
       {content}
-    </ParquetRoutePage>
+    </StructureRoutePage>
   );
 }
 
@@ -722,6 +987,9 @@ function dataFileRouteContent({
   identity,
   rawValueView,
   nested,
+  nestedOrc,
+  nestedAvro,
+  physical,
   within,
   ownerKey,
   subjectKey,
@@ -737,6 +1005,9 @@ function dataFileRouteContent({
   identity: PaimonDataFileIdentityItem;
   rawValueView: ReactNode;
   nested: ParquetInspectorData | null;
+  nestedOrc: OrcInspectorData | null;
+  nestedAvro: AvroInspectorData | null;
+  physical: Extract<PaimonTableRoute, { page: "data-file" }>["physical"];
   within: ParquetFileRoute | null;
   ownerKey: string;
   subjectKey: string | null;
@@ -749,7 +1020,176 @@ function dataFileRouteContent({
   route: InspectionRoute;
   onNavigate(route: InspectionRoute): void;
 }): ReactNode {
+  const currentDataFilePage = route.root === "file"
+    && route.file.kind === "paimonTable"
+    && route.file.page.page === "data-file"
+    ? route.file.page
+    : null;
+  const standaloneReference = identity.structureAvailability.status === "available"
+    ? currentDataFilePage?.fileReference ?? identity.fileReference
+    : null;
+  const identityPanel = (
+    <PaimonDataFileIdentityPanel
+      identity={identity}
+      actions={standaloneReference ? actions : undefined}
+    />
+  );
+  if (physical?.kind === "orcFile") {
+    if (physical.page.page === "stream-stored-payload") {
+      const storedPage = physical.page;
+      if (!currentDataFilePage) return <MissingRoute message={t("route.readingFile")} />;
+      return (
+        <div className="native-detail-page is-table-stack">
+          {identityPanel}
+          <OrcStoredPayloadView
+            data={nestedOrc ?? {
+              targetKind: "orcFile",
+              overview: null,
+              schema: null,
+              stripes: null,
+              columns: {},
+              streams: {},
+              streamDetails: {},
+              streamDetail: null,
+              preview: null,
+              pageDetail: null,
+              query: null,
+            }}
+            stripe={storedPage.stripe}
+            stream={storedPage.stream}
+            onBack={() => onNavigate({
+              root: "file",
+              file: paimonRoute({
+                ...currentDataFilePage,
+                within: null,
+                physical: {
+                  kind: "orcFile",
+                  page: {
+                    page: "stream",
+                    stripe: storedPage.stripe,
+                    stream: storedPage.stream,
+                  },
+                },
+              }),
+            })}
+          />
+        </div>
+      );
+    }
+    const streamPage = physical.page.page === "stream" ? physical.page : null;
+    return (
+      <div className="native-detail-page is-table-stack">
+        {identityPanel}
+        {nestedOrc
+          ? (
+              <OrcStructureView
+                data={nestedOrc}
+                actions={actions}
+                route={physical.page}
+                height={orcCollectionHeight(physical.page)}
+                scrollTop={tableScroll}
+                onScrollTopChange={rememberTableScroll}
+                onOpenStoredPayload={streamPage && currentDataFilePage
+                  ? () => onNavigate({
+                      root: "file",
+                      file: paimonRoute({
+                        ...currentDataFilePage,
+                        within: null,
+                        physical: {
+                          kind: "orcFile",
+                          page: {
+                            page: "stream-stored-payload",
+                            stripe: streamPage.stripe,
+                            stream: streamPage.stream,
+                          },
+                        },
+                      }),
+                    })
+                  : undefined}
+              />
+            )
+          : <MissingRoute message={t("route.readingFile")} />}
+      </div>
+    );
+  }
+  if (physical?.kind === "avroFile") {
+    if (physical.page.page === "block-stored-payload") {
+      if (!currentDataFilePage) return <MissingRoute message={t("route.readingFile")} />;
+      const storedPage = physical.page;
+      return (
+        <div className="native-detail-page is-table-stack">
+          {identityPanel}
+          <AvroStoredPayloadView
+            data={nestedAvro ?? {
+              targetKind: "avroFile",
+              overview: null,
+              header: null,
+              schema: null,
+              blocks: null,
+              blockDetails: {},
+              blockDetail: null,
+              preview: null,
+              pageDetail: null,
+              query: null,
+            }}
+            block={storedPage.block}
+            onBack={() => onNavigate({
+              root: "file",
+              file: paimonRoute({
+                ...currentDataFilePage,
+                within: null,
+                physical: {
+                  kind: "avroFile",
+                  page: { page: "block", block: storedPage.block },
+                },
+              }),
+            })}
+          />
+        </div>
+      );
+    }
+    const blockPage = physical.page.page === "block" ? physical.page : null;
+    const navigateAvroPhysical = (page: AvroFileRoute) => {
+      if (!currentDataFilePage) return;
+      onNavigate({
+        root: "file",
+        file: paimonRoute({
+          ...currentDataFilePage,
+          within: null,
+          physical: { kind: "avroFile", page },
+        }),
+      });
+    };
+    return (
+      <div className="native-detail-page is-table-stack">
+        {identityPanel}
+        {nestedAvro
+          ? (
+              <AvroStructureView
+                data={nestedAvro}
+                actions={actions}
+                route={physical.page}
+                height={avroCollectionHeight(physical.page)}
+                scrollTop={tableScroll}
+                onScrollTopChange={rememberTableScroll}
+                onOpenSchema={() => navigateAvroPhysical({ page: "schema" })}
+                onOpenBlocks={() => navigateAvroPhysical({ page: "blocks" })}
+                onOpenStoredPayload={blockPage
+                  ? () => navigateAvroPhysical({
+                      page: "block-stored-payload",
+                      block: blockPage.block,
+                    })
+                  : undefined}
+                onSchemaPageChange={actions.loadAvroSchemaPage}
+                onBlockPageChange={actions.loadAvroBlockPage}
+              />
+            )
+          : <MissingRoute message={t("route.readingFile")} />}
+      </div>
+    );
+  }
   if (!within || !nested) {
+    if (identity.fileFormat !== "parquet") return identityPanel;
     return (
       <div className="native-detail-page">
         <PaimonDataFileIdentityPanel identity={identity} actions={actions} />
@@ -1049,7 +1489,14 @@ function queryCompletionFields(data: InspectionSessionBinding["data"]): string[]
   if (data.targetKind === "parquetFile") {
     return sqlCompletionFields(data.overview?.schema ?? []);
   }
-  return data.overview?.fields.map((field) => field.name) ?? [];
+  if (data.targetKind === "paimonTable") {
+    return data.overview?.fields.map((field) => field.name) ?? [];
+  }
+  if (data.targetKind === "avroFile") return [];
+  if (data.targetKind === "csvFile") return data.overview?.fields ?? [];
+  return data.schema?.items
+    .map((field) => field.fieldName)
+    .filter((name): name is string => Boolean(name)) ?? [];
 }
 
 /**
@@ -1059,17 +1506,20 @@ function queryCompletionFields(data: InspectionSessionBinding["data"]): string[]
  * with no readable rows renders its content without one rather than offering a
  * dead button or redirecting somewhere else.
  */
-function ParquetRoutePage({
+function StructureRoutePage({
   scope,
+  previewKind = "scope",
   ui,
   actions,
   introspect,
   children,
 }: {
   scope: ParquetPreviewScope;
+  previewKind?: "scope" | "wholeOrc" | "wholeFile";
   ui: InspectionSessionBinding["ui"];
   actions: InspectionSessionBinding["actions"];
   introspect?: {
+    kind: "parquetPage" | "orcStream" | "avroBlock";
     busy: boolean;
     onInvoke(): void;
   };
@@ -1081,10 +1531,28 @@ function ParquetRoutePage({
     <div className="parquet-route-page">
       <div className="parquet-route-page__toolbar">
         <div className="parquet-route-page__copy">
-          <span className="eyebrow">{t(introspect
-            ? "pages.actionsKicker"
-            : "preview.routeKicker")}</span>
-          <p>{t(introspect ? "pages.actionsHelp" : "preview.routeHelp")}</p>
+          <span className="eyebrow">{t(
+            introspect?.kind === "orcStream"
+              ? "orc.streamActionsKicker"
+              : introspect?.kind === "avroBlock"
+                ? "avro.blockActionsKicker"
+                : introspect
+                  ? "pages.actionsKicker"
+                  : "preview.routeKicker",
+          )}</span>
+          <p>{t(
+            introspect?.kind === "orcStream"
+              ? "orc.streamActionsHelp"
+              : introspect?.kind === "avroBlock"
+                ? "avro.blockActionsHelp"
+                : previewKind === "wholeOrc"
+                  ? "orc.previewRouteHelp"
+                  : previewKind === "wholeFile"
+                    ? "preview.wholeFileHelp"
+                    : introspect
+                      ? "pages.actionsHelp"
+                      : "preview.routeHelp",
+          )}</p>
         </div>
         <div className="parquet-route-page__actions">
           <DataActionButton

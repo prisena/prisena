@@ -1,4 +1,9 @@
 import type {
+  AvroBlock,
+  AvroBlockDetail,
+  AvroHeaderEvidence,
+  InspectionAvroBlockDetailState,
+  AvroSchemaNode,
   ColumnChunkPage,
   FileOverview,
   PaimonManifestEntryPage,
@@ -7,6 +12,13 @@ import type {
   InspectionRoute,
   InspectorErrorCategory,
   InspectorData,
+  OrcColumn,
+  OrcPage,
+  OrcSchemaNode,
+  OrcStream,
+  OrcStreamDetail,
+  InspectionOrcStreamDetailState,
+  OrcStripe,
   PaneId,
   ParquetPagePage,
   QueryResult,
@@ -30,6 +42,8 @@ export interface ScrollPosition {
 export interface InspectionSessionMetadataState {
   /** Subject that owns the bounded Parquet windows below. */
   parquetSubjectKey: string | null;
+  /** Subject that owns the bounded ORC/Avro windows below. */
+  formatSubjectKey: string | null;
   rowGroups: RowGroup[];
   rowGroupOffset: number;
   rowGroupLimit: number;
@@ -49,6 +63,17 @@ export interface InspectionSessionMetadataState {
    */
   manifests: PaimonManifestPage | null;
   manifestEntries: Record<string, PaimonManifestEntryPage>;
+  orcSchema: OrcPage<OrcSchemaNode> | null;
+  orcStripes: OrcPage<OrcStripe> | null;
+  orcColumns: Record<number, OrcPage<OrcColumn>>;
+  orcStreams: Record<string, OrcPage<OrcStream>>;
+  orcStreamDetails: Record<string, OrcStreamDetail>;
+  orcStreamDetail: InspectionOrcStreamDetailState | null;
+  avroHeader: AvroHeaderEvidence | null;
+  avroSchema: OrcPage<AvroSchemaNode> | null;
+  avroBlocks: OrcPage<AvroBlock> | null;
+  avroBlockDetails: Record<number, AvroBlockDetail>;
+  avroBlockDetail: InspectionAvroBlockDetailState | null;
 }
 
 /** One non-navigating physical Page inventory request owned by Outline. */

@@ -91,7 +91,20 @@ struct WalkedDataFile {
 #[derive(Clone)]
 enum ParquetCapture {
     Available(ParquetSubject),
+    External(DataFileFormat),
     Unavailable(String),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PaimonExternalDataFormat {
+    Orc,
+    Avro,
+}
+
+#[derive(Clone, Debug)]
+pub struct PaimonExternalDataFile {
+    pub path: PathBuf,
+    pub format: PaimonExternalDataFormat,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -941,6 +954,18 @@ impl PaimonSession {
         })?;
         let subject = match &walked.capture {
             ParquetCapture::Available(subject) => subject,
+            ParquetCapture::External(_) => {
+                let expected = self.walk.child_witnesses.get(&walked.path).ok_or_else(|| {
+                    "The external data file has no retained path witness".to_owned()
+                })?;
+                let observed =
+                    file_stamp(&walked.path.metadata().map_err(|error| error.to_string())?)?;
+                if &observed != expected {
+                    self.query_live_reads_invalid.store(true, Ordering::Release);
+                    return Err(query_live_read_invalid_message());
+                }
+                return Ok(());
+            }
             ParquetCapture::Unavailable(reason) => {
                 return Err(format!(
                     "Data file `{}` has terminal unavailable structure from Open: {reason}",
@@ -1039,11 +1064,59 @@ impl PaimonSession {
 
         match &walked.capture {
             ParquetCapture::Available(subject) => Ok(subject.clone()),
+            ParquetCapture::External(_) => {
+                Err(format!("Data file `{}` is not Parquet", walked.file_name))
+            }
             ParquetCapture::Unavailable(reason) => Err(format!(
                 "Data file `{}` has terminal unavailable structure from Open: {reason}",
                 walked.file_name
             )),
         }
+    }
+
+    pub fn external_data_file(
+        &self,
+        file_reference: &str,
+    ) -> CommandResult<PaimonExternalDataFile> {
+        let walked = self.walk.data_files.get(file_reference).ok_or_else(|| {
+            "That file reference was not produced by this session's validated walk".to_string()
+        })?;
+        let format = match walked.capture {
+            ParquetCapture::External(DataFileFormat::Orc) => PaimonExternalDataFormat::Orc,
+            ParquetCapture::External(DataFileFormat::Avro) => PaimonExternalDataFormat::Avro,
+            ParquetCapture::External(_) => {
+                return Err("That external data-file format is not inspectable".to_owned());
+            }
+            ParquetCapture::Available(_) => return Err("That data file is Parquet".to_owned()),
+            ParquetCapture::Unavailable(ref reason) => return Err(reason.clone()),
+        };
+        Ok(PaimonExternalDataFile {
+            path: walked.path.clone(),
+            format,
+        })
+    }
+
+    pub fn external_data_files(&self) -> Vec<(String, PaimonExternalDataFile)> {
+        self.walk
+            .data_files
+            .iter()
+            .filter_map(|(reference, walked)| {
+                let format = match walked.capture {
+                    ParquetCapture::External(DataFileFormat::Orc) => PaimonExternalDataFormat::Orc,
+                    ParquetCapture::External(DataFileFormat::Avro) => {
+                        PaimonExternalDataFormat::Avro
+                    }
+                    _ => return None,
+                };
+                Some((
+                    reference.clone(),
+                    PaimonExternalDataFile {
+                        path: walked.path.clone(),
+                        format,
+                    },
+                ))
+            })
+            .collect()
     }
 }
 
@@ -1300,6 +1373,7 @@ async fn open_paimon_table_with_optional_capture(
     let child_metadata_bytes = walk.data_files.values().try_fold(0_u64, |total, file| {
         let bytes = match &file.capture {
             ParquetCapture::Available(subject) => subject.metadata_source_read_bytes(),
+            ParquetCapture::External(_) => 0,
             ParquetCapture::Unavailable(_) => 0,
         };
         total
@@ -2400,14 +2474,51 @@ fn capture_active_files(walk: &mut ValidatedWalk, policy: &OpenBudgetPolicy) -> 
         };
 
         if occurrence.format != DataFileFormat::Parquet {
-            if let Err(reason) = retain_path_witness(&mut walk.child_witnesses, &path) {
-                child_failures = child_failures.saturating_add(1);
-                walk.child_capture_failure.get_or_insert_with(|| {
-                    format!(
-                        "An active data file required by the selected snapshot was unavailable during Open: {reason}. Query is disabled."
-                    )
-                });
+            if u64::try_from(walk.data_files.len()).unwrap_or(u64::MAX)
+                >= policy.paimon.file_references
+            {
+                return Err(format!(
+                    "Open budget exceeded for Paimon File References: limit {}",
+                    policy.paimon.file_references
+                ));
             }
+            let reference = walk.mint_reference("file", walk.data_files.len());
+            let capture = match retain_path_witness(&mut walk.child_witnesses, &path) {
+                Ok(())
+                    if matches!(
+                        occurrence.format,
+                        DataFileFormat::Orc | DataFileFormat::Avro
+                    ) =>
+                {
+                    ParquetCapture::External(occurrence.format)
+                }
+                Ok(()) => ParquetCapture::Unavailable(
+                    "This data-file format is not inspectable".to_owned(),
+                ),
+                Err(reason) => {
+                    child_failures = child_failures.saturating_add(1);
+                    ParquetCapture::Unavailable(reason)
+                }
+            };
+            let decision = match &capture {
+                ParquetCapture::External(_) => DrillIn::Available {
+                    file_reference: reference.clone(),
+                },
+                ParquetCapture::Unavailable(reason) => DrillIn::Unavailable {
+                    file_reference: reference.clone(),
+                    reason: reason.clone(),
+                },
+                ParquetCapture::Available(_) => unreachable!("non-Parquet branch"),
+            };
+            walk.data_files.insert(
+                reference,
+                WalkedDataFile {
+                    path,
+                    file_name: occurrence.file_name.clone(),
+                    capture,
+                },
+            );
+            decisions.insert(identity.clone(), decision);
             continue;
         }
 
@@ -2487,6 +2598,7 @@ fn capture_active_files(walk: &mut ValidatedWalk, policy: &OpenBudgetPolicy) -> 
             ParquetCapture::Available(_) => DrillIn::Available {
                 file_reference: reference,
             },
+            ParquetCapture::External(_) => unreachable!("Parquet branch"),
             ParquetCapture::Unavailable(reason) => DrillIn::Unavailable {
                 file_reference: reference,
                 reason: reason.clone(),

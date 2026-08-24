@@ -90,6 +90,16 @@ export function inspectionOutlineRowVisual(
       return { icon: "manifest", tone: "manifest" };
     }
     if (page.page === "data-file") {
+      if (page.physical?.kind === "orcFile") {
+        return page.physical.page.page === "schema"
+          ? { icon: "schema", tone: "schema" }
+          : { icon: "dataFile", tone: "data-file" };
+      }
+      if (page.physical?.kind === "avroFile") {
+        return page.physical.page.page === "schema"
+          ? { icon: "schema", tone: "schema" }
+          : { icon: "dataFile", tone: "data-file" };
+      }
       return page.within
         ? parquetOutlineVisual(page.within.page)
         : { icon: "dataFile", tone: "data-file" };
@@ -110,7 +120,15 @@ export function inspectionOutlineRowVisual(
   if (id.includes("page")) return { icon: "page", tone: "page" };
   if (id.includes("range")) return { icon: "range", tone: "range" };
   return {
-    icon: session.data.targetKind === "paimonTable" ? "paimon" : "parquet",
+    icon: session.data.targetKind === "paimonTable"
+      ? "paimon"
+      : session.data.targetKind === "parquetFile"
+        ? "parquet"
+        : session.data.targetKind === "orcFile"
+          ? "orc"
+          : session.data.targetKind === "avroFile"
+            ? "avro"
+            : "csv",
     tone: "file",
   };
 }
@@ -151,10 +169,9 @@ export function activateInspectionOutlineRow(
   row: InspectionOutlineRow,
   onNavigate: (route: InspectionRoute) => void,
 ): void | Promise<void> {
-  if (!row.route) return;
   const activation = row.activation;
   if (!activation || session.actions.targetKind !== "paimonTable") {
-    onNavigate(row.route);
+    if (row.route) onNavigate(row.route);
     return;
   }
   const currentPage = session.route.root === "file"
@@ -167,7 +184,7 @@ export function activateInspectionOutlineRow(
       && (currentPage.page === "manifest" || currentPage.page === "data-file")
       && currentPage.manifest === activation.manifest
     ) {
-      onNavigate(row.route);
+      if (row.route) onNavigate(row.route);
       return;
     }
     return session.actions.selectManifest(activation.manifest);
@@ -177,7 +194,7 @@ export function activateInspectionOutlineRow(
     && currentPage.manifest === activation.manifest
     && currentPage.entry === activation.entry
   ) {
-    onNavigate(row.route);
+    if (row.route) onNavigate(row.route);
     return;
   }
   const entry = session.data.targetKind === "paimonTable"
@@ -191,7 +208,7 @@ export function activateInspectionOutlineRow(
   // A current Route can remain addressable after its bounded entry page has
   // moved. Preserve that exact typed Route, but never fabricate an entry to
   // drive `selectDataFile`.
-  onNavigate(row.route);
+  if (row.route) onNavigate(row.route);
 }
 
 export function activateInspectionOutlineRowFromKey(
@@ -200,7 +217,7 @@ export function activateInspectionOutlineRowFromKey(
   row: InspectionOutlineRow,
   onNavigate: (route: InspectionRoute) => void,
 ): boolean {
-  if (key !== "Enter" || !row.route) return false;
+  if (key !== "Enter" || (!row.route && !row.activation)) return false;
   void activateInspectionOutlineRow(session, row, onNavigate);
   return true;
 }
@@ -212,6 +229,11 @@ export function loadInspectionOutlineRow(
 ): void | Promise<void> {
   const load: InspectionOutlineLoad | undefined = row.loadOnExpand;
   if (!load) return;
+  if (
+    session.actions.targetKind === "orcFile"
+    || session.actions.targetKind === "avroFile"
+    || session.actions.targetKind === "csvFile"
+  ) return;
   if (load.kind === "parquetColumnChunks") {
     return session.actions.loadColumnChunkPage(
       load.rowGroup,
@@ -421,7 +443,7 @@ export function InspectionSessionOutline({
               "inspection-session-outline__row",
               row.current && "is-current",
               row.placeholder && "is-placeholder",
-              row.route && "is-navigable",
+              (row.route || row.activation) && "is-navigable",
             )}
             role="treeitem"
             tabIndex={effectiveFocusedId === row.id ? 0 : -1}
@@ -432,7 +454,7 @@ export function InspectionSessionOutline({
             onFocus={() => setFocusedId(row.id)}
             onKeyDown={(event) => onTreeKeyDown(event, row, index)}
             onClick={(event) => {
-              if (!row.route) return;
+              if (!row.route && !row.activation) return;
               event.currentTarget.focus();
               void activateInspectionOutlineRow(session, row, onNavigate);
             }}
@@ -467,7 +489,7 @@ export function InspectionSessionOutline({
             >
               <WorkbenchIcon name={visual.icon} />
             </span>
-            {row.route ? (
+            {row.route || row.activation ? (
               <button
                 type="button"
                 tabIndex={-1}

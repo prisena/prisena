@@ -201,6 +201,7 @@ async fn open_remote_paimon_table_with_optional_capture(
     let child_metadata_bytes = walk.data_files.values().try_fold(0_u64, |total, file| {
         let bytes = match &file.capture {
             ParquetCapture::Available(subject) => subject.metadata_source_read_bytes(),
+            ParquetCapture::External(_) => 0,
             ParquetCapture::Unavailable(_) => 0,
         };
         total
@@ -863,10 +864,51 @@ async fn capture_remote_active_files(
         };
         let witness = retain_remote_witness(operator, &mut walk.child_witnesses, &path).await;
         if occurrence.format != DataFileFormat::Parquet {
-            if let Err(reason) = witness {
-                child_failures += 1;
-                walk.child_capture_failure.get_or_insert(reason);
+            if u64::try_from(walk.data_files.len()).unwrap_or(u64::MAX)
+                >= policy.paimon.file_references
+            {
+                return Err(format!(
+                    "Open budget exceeded for Paimon File References: limit {}",
+                    policy.paimon.file_references
+                ));
             }
+            let reference = walk.mint_reference("file", walk.data_files.len());
+            let capture = match witness {
+                Ok(_)
+                    if matches!(
+                        occurrence.format,
+                        DataFileFormat::Orc | DataFileFormat::Avro
+                    ) =>
+                {
+                    ParquetCapture::External(occurrence.format)
+                }
+                Ok(_) => ParquetCapture::Unavailable(
+                    "This remote data-file format is not inspectable".to_owned(),
+                ),
+                Err(reason) => {
+                    child_failures += 1;
+                    ParquetCapture::Unavailable(reason)
+                }
+            };
+            let decision = match &capture {
+                ParquetCapture::External(_) => DrillIn::Available {
+                    file_reference: reference.clone(),
+                },
+                ParquetCapture::Unavailable(reason) => DrillIn::Unavailable {
+                    file_reference: reference.clone(),
+                    reason: reason.clone(),
+                },
+                ParquetCapture::Available(_) => unreachable!("non-Parquet remote branch"),
+            };
+            walk.data_files.insert(
+                reference,
+                WalkedDataFile {
+                    path,
+                    file_name: occurrence.file_name.clone(),
+                    capture,
+                },
+            );
+            decisions.insert(identity.clone(), decision);
             continue;
         }
         if u64::try_from(walk.data_files.len()).unwrap_or(u64::MAX) >= policy.paimon.file_references
@@ -952,6 +994,9 @@ async fn capture_remote_active_files(
         );
         let decision = match &walk.data_files[&reference].capture {
             ParquetCapture::Available(_) => DrillIn::Available {
+                file_reference: reference,
+            },
+            ParquetCapture::External(_) => DrillIn::Available {
                 file_reference: reference,
             },
             ParquetCapture::Unavailable(reason) => DrillIn::Unavailable {

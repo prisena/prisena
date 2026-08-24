@@ -3,6 +3,7 @@ export type SectionKey =
   | "schema"
   | "row-groups"
   | "columns"
+  | "stripes"
   | "snapshot"
   | "manifests"
   | "query"
@@ -33,7 +34,7 @@ export interface SchemaField {
  * describe more than one kind carries it, and consumers switch on it. Never
  * infer a target's kind from which fields happen to be present.
  */
-export type TargetKind = "parquetFile" | "paimonTable";
+export type TargetKind = "parquetFile" | "orcFile" | "avroFile" | "csvFile" | "paimonTable";
 
 export type RemoteGuardStrength = "versionQualified" | "etagConditioned";
 
@@ -53,6 +54,7 @@ export type SourceAccess =
 
 export type RemoteReadOperation =
   | "parquetOpen"
+  | "fileOpen"
   | "paimonOpen"
   | "liveRead"
   | "query"
@@ -190,6 +192,200 @@ export interface ParquetFileOverview extends InspectionTargetIdentity {
   schema: SchemaField[];
 }
 
+export interface OrcFileOverview extends InspectionTargetIdentity {
+  targetKind: "orcFile";
+  rowCount: number;
+  compression: string;
+  compressionBlockSize: number;
+  typeCount: number;
+  stripeCount: number;
+  streamCount: number;
+  rowIndexStreams: number;
+  bloomStreams: number;
+  statisticRecords: number;
+  rowIndexCoverageRecords: number;
+  bloomCoverageRecords: number;
+  normalizedRecords: number;
+  userMetadataEntries: number;
+  ownedStringBytes: number;
+  formatVersion: number[];
+}
+
+export interface AvroFileOverview extends InspectionTargetIdentity {
+  targetKind: "avroFile";
+  headerBytes: number;
+  codec: string;
+  metadataEntryCount: number;
+  schemaNodeCount: number;
+  blockCount: number;
+  objectCount: number;
+  ownedStringBytes: number;
+}
+
+export interface AvroHeaderEvidence {
+  writerSchemaJson: string;
+}
+
+export interface AvroSchemaNode {
+  pointer: string;
+  kind: string;
+  name?: string;
+}
+
+export interface AvroBlock {
+  blockReference: string;
+  ordinal: number;
+  framingOffset: number;
+  payloadOffset: number;
+  storedBytes: number;
+  objectCount: number;
+  syncOffset: number;
+}
+
+export interface AvroBlockDetail {
+  block: AvroBlock;
+  storedSampleBase64: string;
+  sampledBytes: number;
+  sampleTruncated: boolean;
+  remoteReadSummary?: RemoteReadSummary;
+}
+
+export interface InspectionAvroBlockDetailState {
+  requestId: string;
+  subjectKey: string;
+  block: number;
+  data: AvroBlockDetail | null;
+  loading: boolean;
+  error: string | null;
+}
+
+export interface CsvReadContract {
+  contractId: "csv-standard-v1";
+  encoding: string;
+  delimiter: string;
+  quote: string;
+  escape: string;
+  header: string;
+  comments: string;
+  emptyField: string;
+  schema: string;
+}
+
+export interface CsvFileOverview extends InspectionTargetIdentity {
+  targetKind: "csvFile";
+  rowCount: number;
+  columnCount: number;
+  bom: "present" | "absent";
+  recordEnding: "CRLF" | "LF" | "none";
+  contract: CsvReadContract;
+  fields: string[];
+}
+
+export interface OrcSchemaNode {
+  columnId: number;
+  fieldName?: string;
+  kind: string;
+  children: number[];
+  maximumLength?: number;
+  precision?: number;
+  scale?: number;
+}
+
+export interface OrcStripe {
+  stripeReference: string;
+  ordinal: number;
+  offset: number;
+  indexBytes: number;
+  dataBytes: number;
+  footerBytes: number;
+  rows: number;
+  columnCount: number;
+  streamCount: number;
+}
+
+export interface OrcColumn {
+  columnReference: string;
+  stripeOrdinal: number;
+  columnId: number;
+  encoding: string;
+  dictionarySize?: number;
+  bloomEncoding?: number;
+}
+
+export interface OrcStream {
+  streamReference: string;
+  stripeOrdinal: number;
+  streamOrdinal: number;
+  columnId: number;
+  kind: string;
+  offset: number;
+  length: number;
+  section: "index" | "data";
+  retainedEntryCount?: number;
+}
+
+export interface OrcRowIndexEntry {
+  ordinal: number;
+  positions: number[];
+  valueCount?: number;
+  hasNull?: boolean;
+  bytesOnDisk?: number;
+}
+
+export interface OrcBloomEntry {
+  ordinal: number;
+  hashFunctions?: number;
+  bitsetWords: number;
+  utf8BitsetBytes: number;
+}
+
+export type OrcStorageEntryKind =
+  | "uncompressedExtent"
+  | "originalChunk"
+  | "compressedChunk";
+
+export interface OrcStorageEntry {
+  ordinal: number;
+  kind: OrcStorageEntryKind;
+  streamRelativeOffset: number;
+  fileOffset: number;
+  headerBytes: number;
+  payloadBytes: number;
+  storedBytes: number;
+  decodedBytes?: number;
+}
+
+export interface OrcStreamDetail {
+  stream: OrcStream;
+  storedSampleBase64: string;
+  sampledBytes: number;
+  sampleTruncated: boolean;
+  storageEntries: OrcPage<OrcStorageEntry>;
+  rowIndexEntries: OrcPage<OrcRowIndexEntry>;
+  bloomEntries: OrcPage<OrcBloomEntry>;
+  warnings: string[];
+  remoteReadSummary?: RemoteReadSummary;
+}
+
+export interface InspectionOrcStreamDetailState {
+  requestId: string;
+  subjectKey: string;
+  stripe: number;
+  stream: number;
+  offset: number;
+  limit: number;
+  data: OrcStreamDetail | null;
+  loading: boolean;
+  error: string | null;
+}
+
+export interface OrcPage<T> {
+  offset: number;
+  limit: number;
+  total: number;
+  items: T[];
+}
+
 export interface PaimonField {
   id: number;
   name: string;
@@ -256,7 +452,7 @@ export interface PaimonTableOverview extends InspectionTargetIdentity {
   query: QueryAvailability;
 }
 
-export type FileOverview = ParquetFileOverview | PaimonTableOverview;
+export type FileOverview = ParquetFileOverview | OrcFileOverview | AvroFileOverview | CsvFileOverview | PaimonTableOverview;
 
 export type PaimonManifestRole = "base" | "delta" | "changelog" | "index";
 
@@ -1394,6 +1590,24 @@ export type RunTargetBinding =
       sourceAccess?: SourceAccess;
     }
   | {
+      targetKind: "orcFile";
+      sourceName: string;
+      sourceRevision: string;
+      sourceAccess?: SourceAccess;
+    }
+  | {
+      targetKind: "avroFile";
+      sourceName: string;
+      sourceRevision: string;
+      sourceAccess?: SourceAccess;
+    }
+  | {
+      targetKind: "csvFile";
+      sourceName: string;
+      sourceRevision: string;
+      sourceAccess?: SourceAccess;
+    }
+  | {
       targetKind: "paimonTable";
       sourceName: string;
       sourceRevision: string;
@@ -1489,6 +1703,41 @@ export interface ParquetInspectorData extends ParquetLevels {
   query: QueryResult | null;
 }
 
+export interface OrcInspectorData {
+  targetKind: "orcFile";
+  overview: OrcFileOverview | null;
+  schema: OrcPage<OrcSchemaNode> | null;
+  stripes: OrcPage<OrcStripe> | null;
+  columns: Record<number, OrcPage<OrcColumn>>;
+  streams: Record<string, OrcPage<OrcStream>>;
+  streamDetails: Record<string, OrcStreamDetail>;
+  streamDetail: InspectionOrcStreamDetailState | null;
+  preview: InspectionPreviewState | null;
+  pageDetail: null;
+  query: QueryResult | null;
+}
+
+export interface AvroInspectorData {
+  targetKind: "avroFile";
+  overview: AvroFileOverview | null;
+  header: AvroHeaderEvidence | null;
+  schema: OrcPage<AvroSchemaNode> | null;
+  blocks: OrcPage<AvroBlock> | null;
+  blockDetails: Record<number, AvroBlockDetail>;
+  blockDetail: InspectionAvroBlockDetailState | null;
+  preview: InspectionPreviewState | null;
+  pageDetail: null;
+  query: QueryResult | null;
+}
+
+export interface CsvInspectorData {
+  targetKind: "csvFile";
+  overview: CsvFileOverview | null;
+  preview: InspectionPreviewState | null;
+  pageDetail: null;
+  query: QueryResult | null;
+}
+
 export interface PaimonSessionProjection {
   currentRevision: PaimonCurrentRevisionRoot | null;
   currentRevisionRootPending: boolean;
@@ -1525,12 +1774,16 @@ export interface PaimonInspectorData {
   manifestEntries: Record<string, PaimonManifestEntryPage>;
   /** The nested Parquet windows for the data file currently drilled into. */
   nested: ParquetLevels | null;
+  /** One currently addressed Paimon-owned ORC subject's retained native arena. */
+  nestedOrc: Omit<OrcInspectorData, "targetKind" | "overview" | "query"> | null;
+  /** One currently addressed Paimon-owned Avro subject's retained native arena. */
+  nestedAvro: Omit<AvroInspectorData, "targetKind" | "overview" | "query"> | null;
   preview: InspectionPreviewState | null;
   pageDetail: InspectionPageDetailState | null;
   query: QueryResult | null;
 }
 
-export type InspectorData = ParquetInspectorData | PaimonInspectorData;
+export type InspectorData = ParquetInspectorData | OrcInspectorData | AvroInspectorData | CsvInspectorData | PaimonInspectorData;
 
 /** What every target's inspector can do, whatever its kind. */
 export interface SharedInspectorActions {
@@ -1574,6 +1827,29 @@ export interface ParquetInspectorActions
   pickFile(): Promise<void>;
 }
 
+export interface OrcInspectorActions extends SharedInspectorActions {
+  targetKind: "orcFile";
+  loadSchemaPage(offset: number): Promise<void>;
+  loadStripePage(offset: number): Promise<void>;
+  selectStripe(stripe: OrcStripe): Promise<void>;
+  selectOrcColumn(column: OrcColumn): Promise<void>;
+  selectOrcStream(stream: OrcStream): void;
+  introspectOrcStream(stripe: number, stream: number, offset?: number): Promise<void>;
+  dismissOrcStreamDetail(): void;
+}
+
+export interface AvroInspectorActions extends SharedInspectorActions {
+  targetKind: "avroFile";
+  loadAvroSchemaPage(offset: number): Promise<void>;
+  loadAvroBlockPage(offset: number): Promise<void>;
+  selectAvroBlock(block: AvroBlock): void;
+  introspectAvroBlock(block: number): Promise<void>;
+}
+
+export interface CsvInspectorActions extends SharedInspectorActions {
+  targetKind: "csvFile";
+}
+
 export interface PaimonInspectorActions
   extends SharedInspectorActions, ParquetLevelActions {
   targetKind: "paimonTable";
@@ -1591,6 +1867,17 @@ export interface PaimonInspectorActions
   selectManifest(manifest: string): Promise<void>;
   loadManifestEntryPage(manifest: string, offset: number): Promise<void>;
   selectDataFile(manifest: string, entry: PaimonManifestEntry): Promise<void>;
+  loadSchemaPage(offset: number): Promise<void>;
+  loadStripePage(offset: number): Promise<void>;
+  selectStripe(stripe: OrcStripe): Promise<void>;
+  selectOrcColumn(column: OrcColumn): Promise<void>;
+  selectOrcStream(stream: OrcStream): void;
+  introspectOrcStream(stripe: number, stream: number, offset?: number): Promise<void>;
+  dismissOrcStreamDetail(): void;
+  selectAvroBlock(block: AvroBlock): void;
+  loadAvroSchemaPage(offset: number): Promise<void>;
+  loadAvroBlockPage(offset: number): Promise<void>;
+  introspectAvroBlock(block: number): Promise<void>;
   /** Open this data file as its own standalone Parquet Target in a new tab. */
   openDataFileAsTarget(entry: PaimonManifestEntry): Promise<void>;
   /** Open one Current Revision identity through its walk-minted reference. */
@@ -1599,6 +1886,9 @@ export interface PaimonInspectorActions
 
 export type InspectorActions =
   | ParquetInspectorActions
+  | OrcInspectorActions
+  | AvroInspectorActions
+  | CsvInspectorActions
   | PaimonInspectorActions;
 
 export interface InspectorUiState {
@@ -1633,7 +1923,7 @@ export interface WorkspaceRoot {
 }
 
 export type WorkspaceStructuralKind = "directory" | "file";
-export type WorkspaceCandidateKind = "parquet" | "paimon";
+export type WorkspaceCandidateKind = "parquet" | "orc" | "avro" | "csv" | "paimon";
 export type WorkspaceEntryRecognition =
   | { status: "checking" }
   | { status: "candidate"; targetKind: WorkspaceCandidateKind }
@@ -1760,6 +2050,11 @@ export type PaimonTableRoute =
       fileReference: string | null;
       /** Drilling deeper nests the Parquet route rather than restating it. */
       within: ParquetFileRoute | null;
+      /** ORC and Avro keep their format-native hierarchy beside Parquet. */
+      physical?:
+        | { kind: "orcFile"; page: OrcFileRoute }
+        | { kind: "avroFile"; page: AvroFileRoute }
+        | null;
       /** Safe bounded lookup hint; never evidence identity or source authority. */
       accountRequest?: PaimonAccountPageRequest;
     }
@@ -1788,7 +2083,29 @@ export type PaimonTableRoute =
 
 export type FileRoute =
   | { kind: "parquetFile"; page: ParquetFileRoute }
+  | { kind: "orcFile"; page: OrcFileRoute }
+  | { kind: "avroFile"; page: AvroFileRoute }
+  | { kind: "csvFile"; page: CsvFileRoute }
   | { kind: "paimonTable"; page: PaimonTableRoute };
+
+export type OrcFileRoute =
+  | { page: "overview" }
+  | { page: "schema" }
+  | { page: "stripes" }
+  | { page: "stripe"; stripe: number }
+  | { page: "column"; stripe: number; column: number }
+  | { page: "stream"; stripe: number; stream: number }
+  | { page: "stream-stored-payload"; stripe: number; stream: number };
+
+export type AvroFileRoute =
+  | { page: "overview" }
+  | { page: "header" }
+  | { page: "schema" }
+  | { page: "blocks" }
+  | { page: "block"; block: number }
+  | { page: "block-stored-payload"; block: number };
+
+export type CsvFileRoute = { page: "overview" } | { page: "contract" };
 
 export type RunRoutePage =
   | "summary"
@@ -1879,6 +2196,9 @@ export type WorkspaceSplitNode =
 
 export interface InspectorWorkspaceActions {
   openFile(): Promise<void>;
+  openOrc(): Promise<void>;
+  openAvro(): Promise<void>;
+  openCsv(): Promise<void>;
   /** The picker entry point; the Explorer's is `activateWorkspaceEntry`. */
   openPaimonTable(): Promise<void>;
   pickWorkspaceRoot(): Promise<void>;

@@ -8,11 +8,24 @@
  */
 import type {
   ArrowBatchSummary,
+  AvroBlock,
+  AvroBlockDetail,
+  AvroFileOverview,
+  AvroHeaderEvidence,
+  AvroSchemaNode,
   ColumnChunk,
   ContainmentReport,
+  CsvFileOverview,
   FileOverview,
   OpenAttemptPhase,
   OpenAttemptSnapshot,
+  OrcColumn,
+  OrcFileOverview,
+  OrcPage,
+  OrcSchemaNode,
+  OrcStream,
+  OrcStreamDetail,
+  OrcStripe,
   PaimonDrillIn,
   PaimonEntryAvailability,
   PaimonManifest,
@@ -164,6 +177,7 @@ function normalizeRemoteReadSummary(
   const operation = raw.operation;
   if (
     operation !== "parquetOpen"
+    && operation !== "fileOpen"
     && operation !== "paimonOpen"
     && operation !== "liveRead"
     && operation !== "query"
@@ -342,10 +356,327 @@ export function normalizeOverview(value: unknown): FileOverview | null {
   // Route on the discriminator the native layer sends. An absent kind is the
   // browser mock, which only ever describes a Parquet file.
   if (raw.targetKind === "paimonTable") return normalizePaimonOverview(raw);
+  if (raw.targetKind === "orcFile") return normalizeOrcOverview(raw);
+  if (raw.targetKind === "avroFile") return normalizeAvroOverview(raw);
+  if (raw.targetKind === "csvFile") return normalizeCsvOverview(raw);
   if (raw.targetKind !== undefined && raw.targetKind !== "parquetFile") {
     throw new Error("Inspection session returned an unsupported target kind");
   }
   return normalizeParquetOverview(raw);
+}
+
+function normalizeCsvOverview(raw: Record<string, unknown>): CsvFileOverview {
+  const contract = record(raw.contract);
+  const contractId = requiredText(contract.contractId, "contractId");
+  if (contractId !== "csv-standard-v1") throw new Error("CSV returned an unsupported contract");
+  const path = text(raw.sourcePath, "Local CSV");
+  return {
+    targetKind: "csvFile",
+    sessionId: requiredText(raw.sessionId, "sessionId"),
+    sourceName: text(raw.sourceName, path.split("/").pop() ?? "CSV source"),
+    sourcePath: path,
+    sourceRevision: requiredText(raw.sourceRevision, "sourceRevision"),
+    fileSize: number(raw.sourceBytes),
+    modifiedAt: text(raw.modifiedAt),
+    warnings: [],
+    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
+    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
+    rowCount: number(raw.rowCount),
+    columnCount: number(raw.columnCount),
+    bom: raw.bom === "present" ? "present" : "absent",
+    recordEnding: raw.recordEnding === "CRLF" || raw.recordEnding === "LF" ? raw.recordEnding : "none",
+    contract: {
+      contractId,
+      encoding: text(contract.encoding),
+      delimiter: text(contract.delimiter),
+      quote: text(contract.quote),
+      escape: text(contract.escape),
+      header: text(contract.header),
+      comments: text(contract.comments),
+      emptyField: text(contract.emptyField),
+      schema: text(contract.schema),
+    },
+    fields: array(raw.fields).map((field) => text(field)),
+  };
+}
+
+function normalizeAvroOverview(raw: Record<string, unknown>): AvroFileOverview {
+  const path = text(raw.sourcePath, "Local Avro OCF");
+  return {
+    targetKind: "avroFile",
+    sessionId: requiredText(raw.sessionId, "sessionId"),
+    sourceName: text(raw.sourceName, path.split("/").pop() ?? "Avro source"),
+    sourcePath: path,
+    sourceRevision: requiredText(raw.sourceRevision, "sourceRevision"),
+    fileSize: number(raw.sourceBytes),
+    modifiedAt: text(raw.modifiedAt),
+    warnings: array(raw.warnings).map((item) => text(item)).filter(Boolean),
+    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
+    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
+    headerBytes: number(raw.headerBytes),
+    codec: text(raw.codec, "null"),
+    metadataEntryCount: number(raw.metadataEntryCount),
+    schemaNodeCount: number(raw.schemaNodeCount),
+    blockCount: number(raw.blockCount),
+    objectCount: number(raw.objectCount),
+    ownedStringBytes: number(raw.ownedStringBytes),
+  };
+}
+
+export function normalizeAvroHeader(value: unknown): AvroHeaderEvidence {
+  return { writerSchemaJson: text(record(value).writerSchemaJson) };
+}
+
+export function normalizeAvroSchemaNode(value: unknown): AvroSchemaNode {
+  const raw = record(value);
+  return { pointer: text(raw.pointer), kind: text(raw.kind, "unknown"), name: optionalText(raw.name) };
+}
+
+export function normalizeAvroBlock(value: unknown): AvroBlock {
+  const raw = record(value);
+  return {
+    blockReference: requiredText(raw.blockReference, "blockReference"),
+    ordinal: number(raw.ordinal),
+    framingOffset: number(raw.framingOffset),
+    payloadOffset: number(raw.payloadOffset),
+    storedBytes: number(raw.storedBytes),
+    objectCount: number(raw.objectCount),
+    syncOffset: number(raw.syncOffset),
+  };
+}
+
+export function normalizeAvroBlockDetail(value: unknown): AvroBlockDetail {
+  const raw = record(value);
+  return {
+    block: normalizeAvroBlock(raw.block),
+    storedSampleBase64: requiredText(raw.storedSampleBase64, "Avro Block sample"),
+    sampledBytes: requiredNonNegativeInteger(raw.sampledBytes, "Avro Block sampledBytes"),
+    sampleTruncated: raw.sampleTruncated === true,
+    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
+  };
+}
+
+function normalizeOrcOverview(raw: Record<string, unknown>): OrcFileOverview {
+  const path = text(raw.sourcePath, "Local ORC");
+  return {
+    targetKind: "orcFile",
+    sessionId: requiredText(raw.sessionId, "sessionId"),
+    sourceName: text(raw.sourceName, path.split("/").pop() ?? "ORC source"),
+    sourcePath: path,
+    sourceRevision: requiredText(raw.sourceRevision, "sourceRevision"),
+    fileSize: number(raw.sourceBytes),
+    modifiedAt: text(raw.modifiedAt),
+    warnings: array(raw.warnings).map((item) => text(item)).filter(Boolean),
+    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
+    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
+    rowCount: number(raw.rows),
+    compression: text(raw.compression, "UNKNOWN"),
+    compressionBlockSize: number(raw.compressionBlockSize),
+    typeCount: number(raw.typeCount),
+    stripeCount: number(raw.stripeCount),
+    streamCount: number(raw.streamCount),
+    rowIndexStreams: number(raw.rowIndexStreams),
+    bloomStreams: number(raw.bloomStreams),
+    statisticRecords: number(raw.statisticRecords),
+    rowIndexCoverageRecords: number(raw.rowIndexCoverageRecords),
+    bloomCoverageRecords: number(raw.bloomCoverageRecords),
+    normalizedRecords: number(raw.normalizedRecords),
+    userMetadataEntries: number(raw.userMetadataEntries),
+    ownedStringBytes: number(raw.ownedStringBytes),
+    formatVersion: array(raw.formatVersion).map((item) => number(item)),
+  };
+}
+
+export function normalizeOrcSchemaNode(value: unknown): OrcSchemaNode {
+  const raw = record(value);
+  return {
+    columnId: number(raw.columnId),
+    fieldName: optionalText(raw.fieldName),
+    kind: text(raw.kind, "UNKNOWN"),
+    children: array(raw.children).map((item) => number(item)),
+    maximumLength: optionalNumber(raw.maximumLength),
+    precision: optionalNumber(raw.precision),
+    scale: optionalNumber(raw.scale),
+  };
+}
+
+export function normalizeOrcStripe(value: unknown): OrcStripe {
+  const raw = record(value);
+  return {
+    stripeReference: requiredText(raw.stripeReference, "stripeReference"),
+    ordinal: number(raw.ordinal),
+    offset: number(raw.offset),
+    indexBytes: number(raw.indexBytes),
+    dataBytes: number(raw.dataBytes),
+    footerBytes: number(raw.footerBytes),
+    rows: number(raw.rows),
+    columnCount: number(raw.columnCount),
+    streamCount: number(raw.streamCount),
+  };
+}
+
+export function normalizeOrcColumn(value: unknown): OrcColumn {
+  const raw = record(value);
+  return {
+    columnReference: requiredText(raw.columnReference, "columnReference"),
+    stripeOrdinal: number(raw.stripeOrdinal),
+    columnId: number(raw.columnId),
+    encoding: text(raw.encoding, "UNKNOWN"),
+    dictionarySize: optionalNumber(raw.dictionarySize),
+    bloomEncoding: optionalNumber(raw.bloomEncoding),
+  };
+}
+
+export function normalizeOrcStream(value: unknown): OrcStream {
+  const raw = record(value);
+  return {
+    streamReference: requiredText(raw.streamReference, "streamReference"),
+    stripeOrdinal: number(raw.stripeOrdinal),
+    streamOrdinal: number(raw.streamOrdinal),
+    columnId: number(raw.columnId),
+    kind: text(raw.kind, "UNKNOWN"),
+    offset: number(raw.offset),
+    length: number(raw.length),
+    section: raw.section === "index" ? "index" : "data",
+    retainedEntryCount: optionalNumber(raw.retainedEntryCount),
+  };
+}
+
+export function normalizeOrcStreamDetail(value: unknown): OrcStreamDetail {
+  const raw = record(value);
+  const stream = normalizeOrcStream(raw.stream);
+  const storedSampleBase64 = text(raw.storedSampleBase64);
+  const sampledBytes = number(raw.sampledBytes);
+  if (
+    !isNonNegativeInteger(sampledBytes)
+    || sampledBytes > stream.length
+    || decodedBase64Length(storedSampleBase64) !== sampledBytes
+  ) {
+    throw new Error("ORC Stream detail returned an invalid stored sample");
+  }
+  const storageEntries = normalizeOrcPage(
+    raw.storageEntries,
+    (item) => normalizeOrcStorageEntry(item, stream),
+  );
+  validateOrcPageWindow(storageEntries, "storageEntries");
+  return {
+    stream,
+    storedSampleBase64,
+    sampledBytes,
+    sampleTruncated: raw.sampleTruncated === true,
+    storageEntries,
+    rowIndexEntries: normalizeOrcPage(raw.rowIndexEntries, (item) => {
+      const entry = record(item);
+      return {
+        ordinal: number(entry.ordinal),
+        positions: array(entry.positions).map((position) => number(position)),
+        valueCount: optionalNumber(entry.valueCount),
+        hasNull: typeof entry.hasNull === "boolean" ? entry.hasNull : undefined,
+        bytesOnDisk: optionalNumber(entry.bytesOnDisk),
+      };
+    }),
+    bloomEntries: normalizeOrcPage(raw.bloomEntries, (item) => {
+      const entry = record(item);
+      return {
+        ordinal: number(entry.ordinal),
+        hashFunctions: optionalNumber(entry.hashFunctions),
+        bitsetWords: number(entry.bitsetWords),
+        utf8BitsetBytes: number(entry.utf8BitsetBytes),
+      };
+    }),
+    warnings: array(raw.warnings).map((warning) => text(warning)).filter(Boolean),
+    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
+  };
+}
+
+function normalizeOrcStorageEntry(
+  value: unknown,
+  stream: OrcStream,
+): OrcStreamDetail["storageEntries"]["items"][number] {
+  const raw = record(value);
+  const kind = raw.kind;
+  if (
+    kind !== "uncompressedExtent"
+    && kind !== "originalChunk"
+    && kind !== "compressedChunk"
+  ) throw new Error("ORC Stream detail returned an unsupported storage entry kind");
+  const entry: OrcStreamDetail["storageEntries"]["items"][number] = {
+    ordinal: requiredOrcNonNegativeInteger(raw.ordinal, "ordinal"),
+    kind,
+    streamRelativeOffset: requiredOrcNonNegativeInteger(
+      raw.streamRelativeOffset,
+      "streamRelativeOffset",
+    ),
+    fileOffset: requiredOrcNonNegativeInteger(raw.fileOffset, "fileOffset"),
+    headerBytes: requiredOrcNonNegativeInteger(raw.headerBytes, "headerBytes"),
+    payloadBytes: requiredOrcNonNegativeInteger(raw.payloadBytes, "payloadBytes"),
+    storedBytes: requiredOrcNonNegativeInteger(raw.storedBytes, "storedBytes"),
+    decodedBytes: raw.decodedBytes === null || raw.decodedBytes === undefined
+      ? undefined
+      : requiredOrcNonNegativeInteger(raw.decodedBytes, "decodedBytes"),
+  };
+  const expectedStored = entry.headerBytes + entry.payloadBytes;
+  const expectedFileOffset = stream.offset + entry.streamRelativeOffset;
+  const streamEnd = entry.streamRelativeOffset + entry.storedBytes;
+  if (
+    !Number.isSafeInteger(expectedStored)
+    || entry.storedBytes !== expectedStored
+    || !Number.isSafeInteger(expectedFileOffset)
+    || entry.fileOffset !== expectedFileOffset
+    || !Number.isSafeInteger(streamEnd)
+    || streamEnd > stream.length
+    || (kind === "uncompressedExtent" && (
+      entry.ordinal !== 0
+      || entry.streamRelativeOffset !== 0
+      || entry.headerBytes !== 0
+      || entry.storedBytes !== stream.length
+    ))
+    || (kind !== "uncompressedExtent" && entry.headerBytes !== 3)
+    || (kind === "compressedChunk" && entry.decodedBytes !== undefined)
+    || (kind !== "compressedChunk" && entry.decodedBytes !== entry.payloadBytes)
+  ) {
+    throw new Error("ORC Stream detail returned inconsistent storage framing");
+  }
+  return entry;
+}
+
+function validateOrcPageWindow<T>(page: OrcPage<T>, label: string) {
+  if (
+    !isNonNegativeInteger(page.offset)
+    || !isNonNegativeInteger(page.limit)
+    || !isNonNegativeInteger(page.total)
+    || page.offset > page.total
+    || page.items.length > page.limit
+    || page.offset + page.items.length > page.total
+  ) throw new Error(`ORC Stream detail returned an invalid ${label} page`);
+}
+
+function requiredOrcNonNegativeInteger(value: unknown, label: string): number {
+  if (!isNonNegativeInteger(value)) {
+    throw new Error(`ORC Stream detail returned an invalid ${label}`);
+  }
+  return value;
+}
+
+function decodedBase64Length(value: string): number {
+  try {
+    return atob(value).length;
+  } catch {
+    throw new Error("ORC Stream detail returned invalid base64");
+  }
+}
+
+export function normalizeOrcPage<T>(
+  value: unknown,
+  normalizeItem: (item: unknown) => T,
+): OrcPage<T> {
+  const raw = record(value);
+  return {
+    offset: number(raw.offset),
+    limit: number(raw.limit),
+    total: number(raw.total),
+    items: array(raw.items).map(normalizeItem),
+  };
 }
 
 function normalizeParquetOverview(
@@ -629,7 +960,7 @@ function normalizeWorkspaceStructuralKind(value: unknown): WorkspaceStructuralKi
 }
 
 function normalizeWorkspaceCandidateKind(value: unknown): WorkspaceCandidateKind {
-  if (value !== "parquet" && value !== "paimon") {
+  if (value !== "parquet" && value !== "orc" && value !== "avro" && value !== "csv" && value !== "paimon") {
     throw new Error("Workspace entry returned an unsupported target kind");
   }
   return value;
@@ -758,6 +1089,7 @@ function normalizeRemoteReadProgress(value: unknown): RemoteReadProgress | undef
   const operation = raw.operation;
   if (
     operation !== "parquetOpen"
+    && operation !== "fileOpen"
     && operation !== "paimonOpen"
     && operation !== "liveRead"
     && operation !== "query"
@@ -1925,6 +2257,83 @@ export function normalizeParquetPreview(
   };
 }
 
+/** Normalize one format-native whole-file Preview into the shared Tool shape. */
+export function normalizeFormatPreview(
+  value: unknown,
+  expectedOffset: number,
+  requestedLimit: number,
+): ParquetDataPreview {
+  const raw = record(value);
+  const rawColumns = requiredArray(raw.columns, "format preview columns");
+  if (rawColumns.length > MAX_PARQUET_PREVIEW_LEAF_COLUMNS) {
+    throw new Error("Native format preview exceeds its column limit");
+  }
+  const columns = rawColumns.map((candidate) => {
+    const column = record(candidate);
+    return {
+      name: requiredText(column.name, "format preview column name"),
+      type: requiredText(column.type ?? column.dataType, "format preview column type"),
+    };
+  });
+  const rows = requiredArray(raw.rows, "format preview rows").map((candidate) => {
+    const row = requiredArray(candidate, "format preview row").map((cell) => {
+      if (
+        (typeof cell === "string" && [...cell].length <= MAX_PARQUET_PREVIEW_CELL_CHARS)
+        || typeof cell === "number"
+        || typeof cell === "boolean"
+        || cell === null
+      ) return cell;
+      throw new Error("Native format preview returned an invalid cell");
+    });
+    if (row.length !== columns.length) {
+      throw new Error("Native format preview row width does not match its columns");
+    }
+    return row;
+  });
+  const total = requiredNonNegativeInteger(raw.totalRows, "format preview totalRows");
+  const offset = requiredNonNegativeInteger(raw.offset, "format preview offset");
+  const limit = requiredNonNegativeInteger(raw.limit, "format preview limit");
+  const expectedLimit = effectiveRequestLimit(
+    requestedLimit,
+    DEFAULT_PARQUET_PREVIEW_LIMIT,
+    MAX_PARQUET_PREVIEW_LIMIT,
+    "requested format preview limit",
+  );
+  if (
+    offset !== Math.min(
+      requiredNonNegativeInteger(expectedOffset, "requested format preview offset"),
+      total,
+    )
+    || limit !== expectedLimit
+    || rows.length > limit
+    || offset + rows.length > total
+  ) {
+    throw new Error("Native format preview does not match its pagination bounds");
+  }
+  const rawWarnings = requiredArray(raw.warnings, "format preview warnings");
+  if (rawWarnings.length > MAX_PARQUET_WARNINGS) {
+    throw new Error("Native format preview exceeds its warning limit");
+  }
+  return {
+    kind: "rows",
+    evidenceOrigin: "native",
+    semantics: "logicalRows",
+    offset,
+    limit,
+    total,
+    columns,
+    rows,
+    rowGroupOrdinals: rows.map(() => 0),
+    pageOrdinals: rows.map(() => null),
+    pageRowOffsets: rows.map(() => null),
+    capturedLeafColumns: columns.length,
+    totalLeafColumns: columns.length,
+    byteLimited: false,
+    warnings: rawWarnings.map((warning) => requiredText(warning, "format preview warning")),
+    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
+  };
+}
+
 function parquetPreviewSemanticsForScope(
   scope: ParquetPreviewScope,
   throughFileReference: boolean,
@@ -1951,6 +2360,30 @@ function normalizeRunTargetBinding(value: unknown): RunTargetBinding | null {
       branch: text(raw.branch),
       snapshotId: number(raw.snapshotId),
       schemaId: number(raw.schemaId),
+      sourceAccess: normalizeSourceAccess(raw.sourceAccess),
+    };
+  }
+  if (raw.targetKind === "orcFile") {
+    return {
+      targetKind: "orcFile",
+      sourceName,
+      sourceRevision,
+      sourceAccess: normalizeSourceAccess(raw.sourceAccess),
+    };
+  }
+  if (raw.targetKind === "avroFile") {
+    return {
+      targetKind: "avroFile",
+      sourceName,
+      sourceRevision,
+      sourceAccess: normalizeSourceAccess(raw.sourceAccess),
+    };
+  }
+  if (raw.targetKind === "csvFile") {
+    return {
+      targetKind: "csvFile",
+      sourceName,
+      sourceRevision,
       sourceAccess: normalizeSourceAccess(raw.sourceAccess),
     };
   }

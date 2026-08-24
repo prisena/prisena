@@ -15,7 +15,10 @@ import { StorageTypeTag } from "../primitives/StorageSemantics";
 import { Tag } from "../primitives/Tag";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import type { ActivePreviewContext } from "./activeTabTools";
-import type { ActivePageDetailContext } from "./activeTabTools";
+import type {
+  ActiveOrcStreamDetailContext,
+  ActivePageDetailContext,
+} from "./activeTabTools";
 import type { ActiveRunContext } from "./activeRunContext";
 import { ParquetScopeTrail } from "./ParquetScopeTrail";
 
@@ -188,6 +191,84 @@ export function ActivePageDetailContextRail({
   );
 }
 
+export function ActiveOrcStreamDetailContextRail({
+  context,
+  onPageChange,
+  onDismiss,
+}: {
+  context: ActiveOrcStreamDetailContext;
+  onPageChange(offset: number): void;
+  onDismiss(): void;
+}) {
+  const { formats, t } = useI18n();
+  const detail = context.detailState.data;
+  const stream = detail?.stream ?? context.streamEvidence;
+  const entryCount = detail?.storageEntries.total ?? null;
+  const storagePage = detail?.storageEntries;
+  const storageWindow = storagePage ? pageWindow({
+    offset: storagePage.offset,
+    limit: storagePage.limit,
+    total: storagePage.total,
+    itemCount: storagePage.items.length,
+  }) : null;
+  return (
+    <ContextRail
+      ariaLabel={t("orc.physicalEntriesAria")}
+      icon="orc"
+      title={t("orc.physicalEntriesTitle")}
+      sourceName={context.sourceName}
+      dismiss={{ label: t("pages.closePhysicalEntries"), onDismiss }}
+      facts={[
+        {
+          label: t("preview.scope"),
+          value: t("orc.streamScope", {
+            stripe: context.stripe,
+            column: stream?.columnId ?? "—",
+            stream: context.stream,
+          }),
+        },
+        {
+          label: t("orc.kind"),
+          value: stream ? <Tag tone="accent">{stream.kind}</Tag> : "—",
+        },
+        {
+          label: t("orc.section"),
+          value: stream?.section ?? "—",
+        },
+        ...(entryCount === null ? [] : [{
+          label: t("orc.retainedEntries"),
+          value: formats.number(entryCount),
+        }]),
+        {
+          label: t("evidence.revision"),
+          value: <code>{context.sourceRevision}</code>,
+        },
+      ]}
+      badge={detail?.warnings.length
+        ? <Tag tone="warning">{t("orc.warningCount", { count: detail.warnings.length })}</Tag>
+        : undefined}
+      navigation={storagePage && storageWindow ? (
+        <div className="data-tool-view__context-navigation">
+          <Pager
+            offset={storagePage.offset}
+            limit={storagePage.limit}
+            total={storagePage.total}
+            itemCount={storagePage.items.length}
+            previousLabel={t("orc.previousStoragePage")}
+            nextLabel={t("orc.nextStoragePage")}
+            rangeLabel={t("orc.pageRange", {
+              first: formats.number(storageWindow.first),
+              last: formats.number(storageWindow.last),
+              total: formats.number(storagePage.total),
+            })}
+            onPageChange={onPageChange}
+          />
+        </div>
+      ) : undefined}
+    />
+  );
+}
+
 export function ActiveRunResultContextRail({
   context,
 }: {
@@ -290,7 +371,7 @@ function ContextRail({
   badge,
 }: {
   ariaLabel: string;
-  icon: "preview" | "results";
+  icon: "preview" | "results" | "orc";
   title: string;
   sourceName: string;
   facts: ReadonlyArray<{ label: string; value: ReactNode }>;

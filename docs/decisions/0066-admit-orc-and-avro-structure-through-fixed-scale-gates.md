@@ -1,7 +1,8 @@
 # ADR-0066: Admit ORC and Avro structure through fixed scale gates
 
 - **Status:** Accepted design on 2026-08-22; each family remains dormant and
-  `notImplemented` until its complete gate passes
+  `notImplemented` for release claims until its complete gate passes;
+  ADR-0071 separately permits bounded local-prototype exposure
 - **Decision owner:** Repository owner
 - **Amends:** ADR-0064's unresolved requirement for a later policy decision
   after ORC or Avro scale measurement
@@ -15,6 +16,9 @@
   ORC and Avro structure reached through one Paimon Table Format Target. This
   record implements no reader, changes no dependency, adds no standalone ORC
   or Avro Target, and does not accept remote release readiness.
+
+ADR-0071 later separates prototype visibility from release admission. Nothing
+in that amendment weakens or marks this matrix complete.
 
 ## Context
 

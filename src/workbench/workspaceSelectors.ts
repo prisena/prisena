@@ -223,7 +223,9 @@ export function projectSessionState(
   const query = tab.kind === "run" ? tab.run : null;
   const outlineSubjectKey = session.overview.targetKind === "parquetFile"
     ? "session"
-    : addressedParquetSubjectKey(tab.route);
+    : session.overview.targetKind === "paimonTable"
+      ? addressedParquetSubjectKey(tab.route)
+      : null;
   const pendingOutlinePage = session.pendingOutlinePage;
   const outline = outlineSubjectKey !== null
     && session.metadata.parquetSubjectKey === outlineSubjectKey
@@ -244,8 +246,9 @@ export function projectSessionState(
           : null,
       }
     : undefined;
-  const data: InspectorData = session.overview.targetKind === "parquetFile"
-    ? {
+  let data: InspectorData;
+  if (session.overview.targetKind === "parquetFile") {
+    data = {
         targetKind: "parquetFile",
         overview: session.overview,
         rowGroups: session.metadata.rowGroups,
@@ -258,8 +261,44 @@ export function projectSessionState(
         preview,
         pageDetail,
         query,
-      }
-    : {
+      };
+  } else if (session.overview.targetKind === "orcFile") {
+    data = {
+      targetKind: "orcFile",
+      overview: session.overview,
+      schema: session.metadata.orcSchema,
+      stripes: session.metadata.orcStripes,
+      columns: session.metadata.orcColumns,
+      streams: session.metadata.orcStreams,
+      streamDetails: session.metadata.orcStreamDetails,
+      streamDetail: session.metadata.orcStreamDetail,
+      preview,
+      pageDetail: null,
+      query,
+    };
+  } else if (session.overview.targetKind === "avroFile") {
+    data = {
+      targetKind: "avroFile",
+      overview: session.overview,
+      header: session.metadata.avroHeader,
+      schema: session.metadata.avroSchema,
+      blocks: session.metadata.avroBlocks,
+      blockDetails: session.metadata.avroBlockDetails,
+      blockDetail: session.metadata.avroBlockDetail,
+      preview,
+      pageDetail: null,
+      query,
+    };
+  } else if (session.overview.targetKind === "csvFile") {
+    data = {
+      targetKind: "csvFile",
+      overview: session.overview,
+      preview,
+      pageDetail: null,
+      query,
+    };
+  } else {
+    data = {
         targetKind: "paimonTable",
         overview: session.overview,
         sessionProjection: {
@@ -327,10 +366,46 @@ export function projectSessionState(
               }
             : EMPTY_PARQUET_LEVELS
           : null,
+        nestedOrc: tab.route.root === "file"
+          && tab.route.file.kind === "paimonTable"
+          && tab.route.file.page.page === "data-file"
+          && tab.route.file.page.physical?.kind === "orcFile"
+          && addressedFileReference(tab.route)
+          && session.metadata.formatSubjectKey
+            === `file:${addressedFileReference(tab.route)}`
+          ? {
+              schema: session.metadata.orcSchema,
+              stripes: session.metadata.orcStripes,
+              columns: session.metadata.orcColumns,
+              streams: session.metadata.orcStreams,
+              streamDetails: session.metadata.orcStreamDetails,
+              streamDetail: session.metadata.orcStreamDetail,
+              preview,
+              pageDetail: null,
+            }
+          : null,
+        nestedAvro: tab.route.root === "file"
+          && tab.route.file.kind === "paimonTable"
+          && tab.route.file.page.page === "data-file"
+          && tab.route.file.page.physical?.kind === "avroFile"
+          && addressedFileReference(tab.route)
+          && session.metadata.formatSubjectKey
+            === `file:${addressedFileReference(tab.route)}`
+          ? {
+              header: session.metadata.avroHeader,
+              schema: session.metadata.avroSchema,
+              blocks: session.metadata.avroBlocks,
+              blockDetails: session.metadata.avroBlockDetails,
+              blockDetail: session.metadata.avroBlockDetail,
+              preview,
+              pageDetail: null,
+            }
+          : null,
         preview,
         pageDetail,
         query,
       };
+  }
   return {
     tab: projectInspectionTab(tab, session),
     route: tab.route,

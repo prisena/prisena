@@ -293,6 +293,8 @@ function sameInspectorData(
       manifests: leftManifests,
       manifestEntries: leftManifestEntries,
       nested: leftNested,
+      nestedOrc: leftNestedOrc,
+      nestedAvro: leftNestedAvro,
       preview: leftPreview,
       pageDetail: leftPageDetail,
       query: leftQuery,
@@ -305,6 +307,8 @@ function sameInspectorData(
       manifests: rightManifests,
       manifestEntries: rightManifestEntries,
       nested: rightNested,
+      nestedOrc: rightNestedOrc,
+      nestedAvro: rightNestedAvro,
       preview: rightPreview,
       pageDetail: rightPageDetail,
       query: rightQuery,
@@ -350,6 +354,8 @@ function sameInspectorData(
       && leftManifests === rightManifests
       && leftManifestEntries === rightManifestEntries
       && leftNested === rightNested
+      && leftNestedOrc === rightNestedOrc
+      && leftNestedAvro === rightNestedAvro
       && leftPreview === rightPreview
       && leftPageDetail === rightPageDetail
       && leftQuery === rightQuery;

@@ -1,9 +1,9 @@
 # Prisena
 
 Prisena is a local-first macOS data-engineering workbench for examining local
-Parquet files and Apache Paimon table directories, executing read-only SQL
-with Apache DataFusion, and inspecting the resulting plans and Arrow batch
-summaries.
+Parquet, ORC, Avro OCF, and `csv-standard-v1` files plus Apache Paimon table
+directories, executing read-only SQL with Apache DataFusion, and inspecting the
+resulting plans and Arrow batch summaries.
 
 > [!IMPORTANT]
 > This repository is an experimental, single-user prototype. It is not a
@@ -25,7 +25,9 @@ source is the tracked [`AppIcon.icon`](src-tauri/AppIcon.icon/) document: flat,
 full-bleed SVG layers let macOS supply the enclosure and material, while authored
 Default and Dark artwork lets the external Dock/Finder icon follow the system
 appearance. `bun run icon` compiles that source into the ignored bundle
-resources. [ADR-0058](docs/decisions/0058-replace-the-beam-mark-with-a-fanned-glass-stack.md)
+resources; both `tauri dev` and `tauri build` run it before compiling so a clean
+worktree never launches with Tauri's generic development icon.
+[ADR-0058](docs/decisions/0058-replace-the-beam-mark-with-a-fanned-glass-stack.md)
 records the decision and [`docs/APP_ICON_SPEC.md`](docs/APP_ICON_SPEC.md) owns
 the exact geometry and acceptance gate.
 
@@ -41,23 +43,23 @@ and palette crossed over.
 | Area | Current state |
 | --- | --- |
 | Platform | macOS development build |
-| Sources | User-authorized local-directory Workspace Roots discover `.parquet` / `.pq` candidates and Paimon table-directory candidates. The unaccepted remote slice also binds one committed S3-compatible bucket/prefix Mount to a native Window, discovers guarded remote Parquet candidates, and recognizes snapshot-backed Paimon directories on demand; every opened target remains an independent revision-bound Inspection Session |
+| Sources | User-authorized local-directory Workspace Roots discover Parquet (`.parquet` / `.pq`), ORC (`.orc`), Avro OCF (`.avro`), `csv-standard-v1` (`.csv`), and Paimon table-directory candidates. The unaccepted remote slice binds one committed S3-compatible bucket/prefix Mount to a native Window and recognizes the same guarded file targets plus snapshot-backed Paimon directories; every opened target remains an independent revision-bound Inspection Session |
 | Workspace | ADR-0045 uses six fixed Tool projections—Explorer, one shared active-Tab Outline, File-only Evidence and Preview, contextual Physical entries after Introspect, and Run-only Run Result. ADR-0046 lets the Bottom Panel use the current viewport and maximize across every normal Alignment without persisting layout |
 | Open lifecycle | One non-queued foreground Open Attempt captures, finally validates, admits, and atomically publishes a complete Structure Snapshot plus Retained Account; progress/cancellation are bounded, and Open Budget Policy V2 supplies versioned future-settings defaults. Remote operations additionally freeze Remote Read Budget Policy V2 |
 | Parquet inspection | Open retains Footer, nested Schema, every Row Group and Column Chunk, and the complete admitted physical Page inventory; those paged structure routes perform no later source I/O. Bounded logical Preview, explicit-click-only Page Detail, and the direct `Page > Stored payload` depth remain live reads |
-| Paimon inspection | A local table directory selects one latest `main` Snapshot then its exact Schema and publishes one immutable Current Revision Account. It preserves Manifest occurrence/shared-artifact/entry/data-identity layers, exact active/inactive/conflict membership, typed partition/bucket/layout, changelog, Index, DV, statistics, and provider cross-check evidence, and captures every admitted active Parquet child. The Current Revision-to-Page route chain then performs no source reread. The implementation is not yet native/release accepted |
-| DataFusion | Read-only SQL against the fixed table name `data`, backed by a Parquet file or an already-pinned Paimon table snapshot |
+| Paimon inspection | A local table directory selects one latest `main` Snapshot then its exact Schema and publishes one immutable Current Revision Account. It preserves Manifest occurrence/shared-artifact/entry/data-identity layers, exact active/inactive/conflict membership, typed partition/bucket/layout, changelog, Index, DV, statistics, and provider cross-check evidence, and captures every admitted active Parquet, ORC, or Avro child. The Current Revision-to-format-native route chain then performs no source reread. The implementation is not yet native/release accepted |
+| DataFusion | Read-only SQL against the fixed table name `data`, backed by standalone Parquet, ORC, Avro OCF, or `csv-standard-v1`, or by an already-pinned Paimon table snapshot |
 | Plans | Native phases with searchable, foldable, virtualized Map views, bounded Captured Projection path navigation, and a bounded overview rail; qualified captured native-metric Profile sequences; Raw views; and a same-Run Evidence Overview → Twin Canvas Phase Pair |
 | Results | Fully drained execution with authoritative totals and up to 500 retained rows; the Run Result Tool View projects only the active Run Tab's immutable snapshot, while File Tabs never fall back to Latest Run output |
 | Arrow | Total output batch count and up to 64 batch summaries |
 | Persistence | In-memory Roots, Tabs, Sessions, and open Run snapshots only; no persisted Workspace, layout, Revision, or Run history |
-| Implemented, not release-accepted remote slice | Named Connections, non-secret persisted Mounts, Keychain-backed native credentials, optional bounded Bucket Discovery plus manual Mount, and zero/one path per native Window are wired through the Connections Activity and Tauri commands. One guarded `object_store` S3 data plane opens remote Parquet and remote Paimon through the ordinary Root/Session seam under Remote Read Budget Policy V2. Remote Paimon transactionally freezes a table-rooted read-only positive/negative object closure, audits its retained bytes, retains Manifest and Parquet-child structure, and performs guarded Preview/Query/Open Latest without Paimon `storage-s3`. Deterministic PK/DV/schema-evolution/ORC tests and the digest-pinned append-only Silo gate pass. Broader provider/adversarial coverage, signed native macOS/WKWebView acceptance, distribution signing/notarization, and the final delivered-artifact audit remain blocked, so the supported product claim stays local-only. See [Connection-based S3-compatible remote reading](docs/S3_REMOTE_READING.md) |
+| Implemented, not release-accepted remote slice | Named Connections, non-secret persisted Mounts, Keychain-backed native credentials, optional bounded Bucket Discovery plus manual Mount, and zero/one path per native Window are wired through the Connections Activity and Tauri commands. One guarded `object_store` S3 data plane opens remote Parquet, ORC, Avro OCF, `csv-standard-v1`, and remote Paimon through the ordinary Root/Session seam under Remote Read Budget Policy V2. Remote Paimon transactionally freezes a table-rooted read-only positive/negative object closure, audits its retained bytes, retains Manifest plus Parquet/ORC/Avro child structure, and performs guarded Preview/Query/Open Latest without Paimon `storage-s3`. Deterministic PK/DV/schema-evolution/ORC tests and the digest-pinned append-only Silo gate pass. Broader provider/adversarial coverage, signed native macOS/WKWebView acceptance, distribution signing/notarization, and the final delivered-artifact audit remain blocked, so the supported product claim stays local-only. See [Connection-based S3-compatible remote reading](docs/S3_REMOTE_READING.md) |
 | Distribution | `tauri build` produces a local `.app` carrying system-selected Default/Dark icon appearances plus an `icns` fallback; it is neither signed nor notarized |
 
 See [Product Map](docs/PRODUCT_MAP.md) for the complete current/deferred
 capability map and [Architecture](docs/ARCHITECTURE.md) for runtime contracts.
 
-The implemented remote Parquet slice deliberately covers only the S3
+The implemented remote file slice deliberately covers only the S3
 operations Prisena uses and tests. It is not a full-S3 claim. Secrets remain
 native and outside the settings document/WebView; cleartext HTTP is explicit
 and visibly warned; Silo is digest-pinned CI/development infrastructure and
@@ -386,21 +388,22 @@ The prototype tests whether a dense, native-feeling workbench is an effective
 way to move through this investigation path:
 
 ```text
-local Parquet file
-  -> footer and schema
-  -> Row Group, Column Chunk, and physical Page evidence
+local format target
+  -> format-native retained structure
+  -> Parquet Page, ORC Stream, Avro Block, or CSV contract evidence
   -> bounded current-scope data preview where row mapping is trustworthy
   -> DataFusion SQL and plans
   -> limited result preview and Arrow batch evidence
 ```
 
-The Rust backend owns file access, Parquet parsing, DataFusion execution, and
+The Rust backend owns file access, format parsing, DataFusion execution, and
 Arrow arrays. The WebView receives count-bounded metadata pages, a separately
 bounded inline structure preview, row- and cell-bounded Run result previews,
 and count-bounded batch descriptors. Complete schema and plan text also cross
 this interface and do not yet have a total-byte ceiling. A normal browser build
-uses mock data for visual development; only the Tauri application reads real
-files and runs DataFusion.
+uses explicitly labelled Parquet, ORC, Avro, CSV, and Paimon fixtures for
+visual/interaction development; only the Tauri application reads real files
+and runs DataFusion.
 
 ## Requirements
 
@@ -446,12 +449,11 @@ bun run tauri dev
 ## Use the workbench
 
 1. Select **Add Workspace Root** in the Workspace Explorer and authorize a local
-   directory. Expand directories to load bounded pages of `.parquet` and `.pq`
-   candidates. The title-bar **Open…** menu exposes opening a local Parquet
-   file and opening a local Paimon table directory as the currently available
-   local source types; additional formats remain explicitly unavailable in
-   this prototype. The Workspace Explorer's directory discovery surfaces
-   `.parquet` and `.pq` candidates and Paimon table directories. A table
+   directory. Expand directories to load bounded pages of Parquet, ORC, Avro,
+   CSV, and Paimon candidates. The title-bar **Open…** menu exposes separate
+   native pickers for Parquet, ORC, Avro OCF, `csv-standard-v1`, and a local
+   Paimon table directory. The Workspace Explorer surfaces the same recognized
+   targets. A table
    directory's own row opens the table; a separate chevron expands it, so
    browsing its files stays available.
 2. Activate a candidate to focus its already-open exact Revision or create a
@@ -502,8 +504,11 @@ bun run tauri dev
    that one file stores them, before merge, delete markers, deletion vectors,
    and schema mapping, including Paimon system columns — labelled as such and
    pointing at Query for the table's actual rows; system columns never appear
-   in query results. An ORC-backed table queries normally even though its data
-   file reports drill-in and preview as not implemented in this slice. If the
+   in query results. Active ORC- and Avro-backed data files use the same
+   walk-minted File Reference boundary: the Table Tab retains and projects an
+   ORC-native Stripe/Stream hierarchy or an Avro-native Header/Schema/Block
+   hierarchy, exposes bounded Preview and explicit format-native Introspect,
+   and can open the child as an independent format Target when requested. If the
    pinned snapshot's manifests name a file outside the table directory, the
    table still opens and Structure lists the rejected path verbatim, but query
    is disabled for the whole table. Unlike a Parquet Session, a concurrent
@@ -678,7 +683,7 @@ deletion-vector, and schema-evolution fixtures. The structure observer also
 checks all nine clean fixtures, including partitioned-bucket, changelog,
 dynamic-bucket, ORC, and Avro cases.
 The current repeatable working-tree gate passes the production frontend build,
-645 frontend tests across 67 files with 3,505 `expect()` calls, 363 locked Rust
+678 frontend tests across 77 files with 3,688 `expect()` calls, 382 locked Rust
 workspace tests plus three explicit ignored external tests, Rust formatting,
 and Clippy with warnings denied. It covers the Session-keyed and Workspace Root registries, File/Run Tab
 ownership, bounded discovery and activation, Open Latest behavior, Tab
@@ -770,7 +775,7 @@ exists.
   release blocker before treating Root containment as a production guarantee.
 - Directory-backed datasets, lakehouse catalogs, database
   sources, and object-store adapters other than the bounded S3-compatible
-  remote Parquet/Paimon slice are not implemented. That remote slice is not a
+  remote file/Paimon slice are not implemented. That remote slice is not a
   release-supported capability until its remaining gates pass.
 - Paimon uses no catalog and permits no write to an opened table. Local paths
   use the validated filesystem walk; remote tables use one contained injected
@@ -793,10 +798,10 @@ exists.
   guarded `schema/schema-0` probe. A table whose schema directory is missing or
   unreadable browses as an ordinary directory and stays openable through the
   picker.
-- Drill-in and inline preview are not implemented for ORC- and Avro-backed
-  Paimon data files in this slice — a deliberate cut, not an unsupported
-  format, since an ORC-backed table is queryable at the table level. Paimon
-  table-index and data-file-index payload contents are likewise not exposed.
+- Active ORC- and Avro-backed Paimon data files retain their format-native
+  arenas and support drill-in, inline Preview, bounded Introspect where
+  applicable, and independent Target Open. Paimon table-index and
+  data-file-index payload contents are still not exposed.
   Their declarations and typed capability outcomes are evidence in Current
   Revision, not Physical Artifact Detail.
 - Paimon containment is temporal, not physical: opening validates every name

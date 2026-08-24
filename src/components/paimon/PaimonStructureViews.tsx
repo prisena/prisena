@@ -1053,6 +1053,7 @@ function DrillInState({
 }) {
   const { t } = useI18n();
   if (entry.drillIn.status === "available") {
+    const fileReference = entry.drillIn.fileReference;
     return (
       <div className="drill-in-state is-available">
         <Tag tone="positive">{t("paimon.drillInAvailable")}</Tag>
@@ -1060,9 +1061,11 @@ function DrillInState({
         <button
           type="button"
           className="ghost-button"
-          onClick={() => void actions.openDataFileAsTarget(entry)}
+          onClick={() => void actions.openDataFileReferenceAsTarget(fileReference)}
         >
-          {t("paimon.openAsStandalone")}
+          {t("paimon.openAsStandaloneFormat", {
+            format: entry.fileFormat.toUpperCase(),
+          })}
         </button>
         <p className="muted">{t("paimon.openAsStandaloneDetail")}</p>
       </div>

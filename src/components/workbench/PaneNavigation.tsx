@@ -12,9 +12,12 @@ import type {
 } from "../../types";
 import {
   addressedParquetPage,
+  avroRoute,
+  orcRoute,
   paimonRoute,
   parquetRoute,
   parquetRoutePage,
+  routeForPaimonDataFileIdentity,
 } from "../../workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
@@ -347,7 +350,17 @@ type Translate = ReturnType<typeof useI18n>["t"];
 
 function TabGlyph({ tab }: { tab: InspectionTabBinding }) {
   if (tab.kind === "run") return <WorkbenchIcon name="run" />;
-  return <WorkbenchIcon name={tab.targetKind === "paimonTable" ? "paimon" : "parquet"} />;
+  return <WorkbenchIcon name={
+    tab.targetKind === "paimonTable"
+      ? "paimon"
+      : tab.targetKind === "parquetFile"
+        ? "parquet"
+        : tab.targetKind === "orcFile"
+          ? "orc"
+          : tab.targetKind === "avroFile"
+            ? "avro"
+            : "csv"
+  } />;
 }
 
 function SessionNavigation({
@@ -511,7 +524,13 @@ function breadcrumbItems(
     root: "file",
     file: session.data.targetKind === "paimonTable"
       ? paimonRoute({ page: "overview" })
-      : parquetRoute({ page: "overview" }),
+      : session.data.targetKind === "orcFile"
+        ? { kind: "orcFile", page: { page: "overview" } }
+        : session.data.targetKind === "avroFile"
+          ? { kind: "avroFile", page: { page: "overview" } }
+          : session.data.targetKind === "csvFile"
+            ? { kind: "csvFile", page: { page: "overview" } }
+            : parquetRoute({ page: "overview" }),
   };
   const items: BreadcrumbItem[] = [
     { key: "source", label: session.tab.sourceName, tone: "file", route: fileRoot },
@@ -527,6 +546,95 @@ function breadcrumbItems(
 
   if (session.data.targetKind === "paimonTable") {
     return paimonBreadcrumbItems(session, route, items, t);
+  }
+  if (session.data.targetKind === "orcFile") {
+    if (route.file.kind !== "orcFile" || route.file.page.page === "overview") return items;
+    const page = route.file.page;
+    if (page.page === "schema") {
+      return [...items, { key: "schema", label: t("nav.schema"), tone: "schema" }];
+    }
+    const stripe = "stripe" in page ? page.stripe : null;
+    const stream = page.page === "stream" || page.page === "stream-stored-payload"
+      ? Object.values(session.data.streams)
+        .flatMap((window) => window.items)
+        .find((item) => (
+          item.stripeOrdinal === page.stripe
+          && item.streamOrdinal === page.stream
+        ))
+      : undefined;
+    const column = page.page === "column" ? page.column : stream?.columnId;
+    return [
+      ...items,
+      {
+        key: "stripes",
+        label: t("orc.stripes"),
+        tone: "row-group",
+        route: { root: "file", file: orcRoute({ page: "stripes" }) },
+      },
+      ...(stripe === null ? [] : [{
+        key: `stripe-${stripe}`,
+        label: t("orc.stripeLabel", { stripe }),
+        tone: "row-group" as const,
+        route: { root: "file" as const, file: orcRoute({ page: "stripe", stripe }) },
+      }]),
+      ...(column === undefined ? [] : [{
+        key: `column-${column}`,
+        label: t("orc.columnLabel", { column }),
+        tone: "column-chunk" as const,
+        route: {
+          root: "file" as const,
+          file: orcRoute({ page: "column", stripe: stripe ?? 0, column }),
+        },
+      }]),
+      ...(page.page === "stream" || page.page === "stream-stored-payload" ? [{
+        key: `stream-${page.stream}`,
+        label: t("orc.streamLabel", { stream: page.stream }),
+        tone: "page" as const,
+        route: page.page === "stream-stored-payload"
+          ? {
+              root: "file" as const,
+              file: orcRoute({
+                page: "stream",
+                stripe: page.stripe,
+                stream: page.stream,
+              }),
+            }
+          : undefined,
+      }] : []),
+      ...(page.page === "stream-stored-payload" ? [{
+        key: `stream-stored-${page.stream}`,
+        label: t("pages.byteViewerStoredLayer"),
+        tone: "page" as const,
+      }] : []),
+    ];
+  }
+  if (session.data.targetKind === "avroFile") {
+    if (route.file.kind !== "avroFile" || route.file.page.page === "overview") return items;
+    const page = route.file.page;
+    if (page.page === "block-stored-payload") {
+      return [...items, {
+        key: `avro-block-${page.block}`,
+        label: `Block ${page.block}`,
+        tone: "row-group" as const,
+        route: {
+          root: "file" as const,
+          file: avroRoute({ page: "block", block: page.block }),
+        },
+      }, {
+        key: `avro-block-stored-${page.block}`,
+        label: t("pages.byteViewerStoredLayer"),
+        tone: "page" as const,
+      }];
+    }
+    return [...items, {
+      key: page.page,
+      label: page.page === "block" ? `Block ${page.block}` : page.page,
+      tone: page.page === "schema" ? "schema" : "row-group",
+    }];
+  }
+  if (session.data.targetKind === "csvFile") {
+    if (route.file.kind !== "csvFile" || route.file.page.page === "overview") return items;
+    return [...items, { key: "csv-contract", label: "Read Contract", tone: "schema" }];
   }
 
   const file = parquetRoutePage(route.file);
@@ -866,6 +974,108 @@ function paimonBreadcrumbItems(
     tone: "data-file",
     route: dataFileRoute,
   });
+
+  if (page.physical?.kind === "orcFile") {
+    const physicalPage = page.physical.page;
+    const physicalRoute = (
+      next: Extract<typeof page.physical, { kind: "orcFile" }>["page"],
+    ): InspectionRoute => ({
+      root: "file",
+      file: paimonRoute({
+        ...page,
+        within: null,
+        physical: { kind: "orcFile", page: next },
+      }),
+    });
+    if (physicalPage.page === "schema") {
+      return [...items, { key: "orc-schema", label: t("nav.schema"), tone: "schema" }];
+    }
+    const stripe = physicalPage.page === "stripe"
+      || physicalPage.page === "column"
+      || physicalPage.page === "stream"
+      || physicalPage.page === "stream-stored-payload"
+      ? physicalPage.stripe
+      : null;
+    const nested = data.nestedOrc;
+    const stream = physicalPage.page === "stream"
+      || physicalPage.page === "stream-stored-payload"
+      ? Object.values(nested?.streams ?? {})
+        .flatMap((window) => window.items)
+        .find((item) => (
+          item.stripeOrdinal === physicalPage.stripe
+          && item.streamOrdinal === physicalPage.stream
+        ))
+      : undefined;
+    const column = physicalPage.page === "column" ? physicalPage.column : stream?.columnId;
+    return [
+      ...items,
+      {
+        key: "orc-stripes",
+        label: t("orc.stripes"),
+        tone: "row-group",
+        route: physicalRoute({ page: "stripes" }),
+      },
+      ...(stripe === null ? [] : [{
+        key: `orc-stripe-${stripe}`,
+        label: t("orc.stripeLabel", { stripe }),
+        tone: "row-group" as const,
+        route: physicalRoute({ page: "stripe", stripe }),
+      }]),
+      ...(column === undefined ? [] : [{
+        key: `orc-column-${column}`,
+        label: t("orc.columnLabel", { column }),
+        tone: "column-chunk" as const,
+        route: physicalRoute({ page: "column", stripe: stripe ?? 0, column }),
+      }]),
+      ...(physicalPage.page === "stream" || physicalPage.page === "stream-stored-payload" ? [{
+        key: `orc-stream-${physicalPage.stream}`,
+        label: t("orc.streamLabel", { stream: physicalPage.stream }),
+        tone: "page" as const,
+        route: physicalPage.page === "stream-stored-payload"
+          ? physicalRoute({
+              page: "stream",
+              stripe: physicalPage.stripe,
+              stream: physicalPage.stream,
+            })
+          : undefined,
+      }] : []),
+      ...(physicalPage.page === "stream-stored-payload" ? [{
+        key: `orc-stream-stored-${physicalPage.stream}`,
+        label: t("pages.byteViewerStoredLayer"),
+        tone: "page" as const,
+      }] : []),
+    ];
+  }
+  if (page.physical?.kind === "avroFile") {
+    const physicalPage = page.physical.page;
+    const physicalRoute = (
+      next: Extract<typeof page.physical, { kind: "avroFile" }>["page"],
+    ): InspectionRoute => ({
+      root: "file",
+      file: paimonRoute({
+        ...page,
+        within: null,
+        physical: { kind: "avroFile", page: next },
+      }),
+    });
+    if (physicalPage.page === "block-stored-payload") {
+      return [...items, {
+        key: `avro-block-${physicalPage.block}`,
+        label: `Block ${physicalPage.block}`,
+        tone: "row-group" as const,
+        route: physicalRoute({ page: "block", block: physicalPage.block }),
+      }, {
+        key: `avro-block-stored-${physicalPage.block}`,
+        label: t("pages.byteViewerStoredLayer"),
+        tone: "page" as const,
+      }];
+    }
+    return [...items, {
+      key: `avro-${physicalPage.page}`,
+      label: physicalPage.page === "block" ? `Block ${physicalPage.block}` : physicalPage.page,
+      tone: physicalPage.page === "schema" ? "schema" : "row-group",
+    }];
+  }
 
   const within = addressedParquetPage(route);
   if (!within || !data.nested) return items;
