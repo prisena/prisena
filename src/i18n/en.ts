@@ -280,7 +280,7 @@ export const en = {
   "appearance.lightDetail": "Light surfaces",
   "appearance.dark": "Dark",
   "appearance.darkDetail": "Dark surfaces",
-  "appearance.sessionOnly": "Changes apply to this session only.",
+  "appearance.allSettings": "All Settings…",
 
   "surface.metadata": "Metadata",
   "surface.data": "Data",

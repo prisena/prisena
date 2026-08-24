@@ -1,0 +1,273 @@
+import { invoke } from "@tauri-apps/api/core";
+import {
+  listen,
+  type EventCallback,
+  type EventName,
+  type UnlistenFn,
+} from "@tauri-apps/api/event";
+import { isTauri } from "./api";
+
+export const APPLICATION_SETTINGS_CHANGED_EVENT =
+  "prisena://application-settings/changed";
+
+export type AppearanceMode = "system" | "light" | "dark";
+export type SettingsDomain = "appearance" | "queryEngine" | "openBudget";
+
+/**
+ * When a committed change becomes observable. `immediate` lands in every
+ * Window on commit, `nextRun` at the next query Run, `nextOpen` at the next
+ * Open Attempt. There is deliberately no restart class.
+ */
+export type EffectTimingClass = "immediate" | "nextRun" | "nextOpen";
+
+/** One projected setting: the value in effect, whether stored, and its default. */
+export interface SettingProjection<T> {
+  value: T;
+  modified: boolean;
+  default: T;
+}
+
+export interface ApplicationSettingsView {
+  documentRevision: number;
+  appearance: {
+    mode: SettingProjection<AppearanceMode>;
+  };
+  queryEngine: {
+    memoryLimitMib: SettingProjection<number | null>;
+    diskSpill: SettingProjection<boolean>;
+    targetPartitions: SettingProjection<number>;
+    batchSize: SettingProjection<number>;
+    parquetPushdownFilters: SettingProjection<boolean>;
+  };
+  openBudget: {
+    sessionRetainedMib: SettingProjection<number>;
+    processRetainedMib: SettingProjection<number>;
+    processSessions: SettingProjection<number>;
+    openDeadlineSeconds: SettingProjection<number>;
+  };
+}
+
+/**
+ * Every admitted settings intent. Each exposed setting has its own named
+ * variant, so no unvalidated configuration key can reach the native document.
+ */
+export type SettingsMutation =
+  | { kind: "setAppearanceMode"; value: AppearanceMode | null }
+  | { kind: "setMemoryLimitMib"; value: number | null }
+  | { kind: "setDiskSpill"; value: boolean | null }
+  | { kind: "setTargetPartitions"; value: number | null }
+  | { kind: "setBatchSize"; value: number | null }
+  | { kind: "setParquetPushdownFilters"; value: boolean | null }
+  | { kind: "setSessionRetainedMib"; value: number | null }
+  | { kind: "setProcessRetainedMib"; value: number | null }
+  | { kind: "setProcessSessions"; value: number | null }
+  | { kind: "setOpenDeadlineSeconds"; value: number | null }
+  | { kind: "resetDomain"; domain: SettingsDomain };
+
+export const DEFAULT_SETTINGS_VIEW: ApplicationSettingsView = {
+  documentRevision: 0,
+  appearance: {
+    mode: { value: "system", modified: false, default: "system" },
+  },
+  queryEngine: {
+    memoryLimitMib: { value: null, modified: false, default: null },
+    diskSpill: { value: true, modified: false, default: true },
+    targetPartitions: { value: 0, modified: false, default: 0 },
+    batchSize: { value: 8192, modified: false, default: 8192 },
+    parquetPushdownFilters: { value: false, modified: false, default: false },
+  },
+  openBudget: {
+    sessionRetainedMib: { value: 256, modified: false, default: 256 },
+    processRetainedMib: { value: 1024, modified: false, default: 1024 },
+    processSessions: { value: 32, modified: false, default: 32 },
+    openDeadlineSeconds: { value: 60, modified: false, default: 60 },
+  },
+};
+
+/**
+ * A native rejection the settings surface must present rather than swallow. A
+ * stale revision is recoverable by refetching; an invalid value is not.
+ */
+export class SettingsMutationError extends Error {
+  readonly stale: boolean;
+
+  constructor(message: string, stale: boolean) {
+    super(message);
+    this.name = "SettingsMutationError";
+    this.stale = stale;
+  }
+}
+
+// The Browser Mock keeps the same read/mutate/broadcast contract in memory so
+// the surface can be exercised without the native document. It is never
+// evidence that native integration works.
+let mockView: ApplicationSettingsView = cloneView(DEFAULT_SETTINGS_VIEW);
+const mockSubscribers = new Set<(view: ApplicationSettingsView) => void>();
+
+export function resetBrowserMockSettings(): void {
+  mockView = cloneView(DEFAULT_SETTINGS_VIEW);
+}
+
+export async function readApplicationSettings(): Promise<ApplicationSettingsView> {
+  if (!isTauri()) return cloneView(mockView);
+  return invoke<ApplicationSettingsView>("read_application_settings");
+}
+
+export async function applyApplicationSettingsMutation(
+  expectedDocumentRevision: number,
+  mutation: SettingsMutation,
+): Promise<ApplicationSettingsView> {
+  if (!isTauri()) {
+    return applyMockMutation(expectedDocumentRevision, mutation);
+  }
+  try {
+    return await invoke<ApplicationSettingsView>(
+      "apply_application_settings_mutation",
+      { expectedDocumentRevision, mutation },
+    );
+  } catch (error) {
+    const message = typeof error === "string" ? error : String(error);
+    throw new SettingsMutationError(message, message.includes("stale"));
+  }
+}
+
+export type ApplicationSettingsListen = (
+  event: EventName,
+  handler: EventCallback<unknown>,
+) => Promise<UnlistenFn>;
+
+/**
+ * Subscribes to the committed settings state the Application Registry routes to
+ * every Window. Each Window applies it by the setting's Effect Timing Class.
+ */
+export async function connectApplicationSettingsChanges(
+  onChanged: (view: ApplicationSettingsView) => void,
+  listenForEvent: ApplicationSettingsListen = listen,
+): Promise<UnlistenFn> {
+  if (!isTauri()) {
+    mockSubscribers.add(onChanged);
+    return () => {
+      mockSubscribers.delete(onChanged);
+    };
+  }
+  return listenForEvent(APPLICATION_SETTINGS_CHANGED_EVENT, (event) => {
+    const payload = event.payload;
+    if (!payload || typeof payload !== "object") return;
+    const documentRevision = Reflect.get(payload, "documentRevision");
+    if (!Number.isSafeInteger(documentRevision) || documentRevision < 0) return;
+    onChanged(payload as ApplicationSettingsView);
+  });
+}
+
+function cloneView(view: ApplicationSettingsView): ApplicationSettingsView {
+  return structuredClone(view);
+}
+
+function applyMockMutation(
+  expectedDocumentRevision: number,
+  mutation: SettingsMutation,
+): Promise<ApplicationSettingsView> {
+  if (expectedDocumentRevision !== mockView.documentRevision) {
+    return Promise.reject(
+      new SettingsMutationError("staleDocumentRevision", true),
+    );
+  }
+
+  const next = cloneView(mockView);
+  let changed = false;
+
+  if (mutation.kind === "resetDomain") {
+    const domain = next[mutation.domain] as Record<
+      string,
+      SettingProjection<unknown>
+    >;
+    for (const projection of Object.values(domain)) {
+      if (!projection.modified) continue;
+      projection.value = projection.default;
+      projection.modified = false;
+      changed = true;
+    }
+  } else {
+    const target = MOCK_MUTATION_TARGETS[mutation.kind];
+    const domain = next[target.domain] as Record<
+      string,
+      SettingProjection<unknown>
+    >;
+    const projection = domain[target.field]!;
+    const validation = validateMockValue(mutation, next);
+    if (validation) {
+      return Promise.reject(new SettingsMutationError(validation, false));
+    }
+    // The native write rule: a value equal to the default unsets the field.
+    const resolved = mutation.value === null ? projection.default : mutation.value;
+    const modified = mutation.value !== null && mutation.value !== projection.default;
+    changed = projection.value !== resolved || projection.modified !== modified;
+    projection.value = resolved;
+    projection.modified = modified;
+  }
+
+  if (changed) next.documentRevision += 1;
+  mockView = next;
+  const published = cloneView(next);
+  for (const subscriber of mockSubscribers) subscriber(cloneView(next));
+  return Promise.resolve(published);
+}
+
+const MOCK_MUTATION_TARGETS: Record<
+  Exclude<SettingsMutation["kind"], "resetDomain">,
+  { domain: SettingsDomain; field: string }
+> = {
+  setAppearanceMode: { domain: "appearance", field: "mode" },
+  setMemoryLimitMib: { domain: "queryEngine", field: "memoryLimitMib" },
+  setDiskSpill: { domain: "queryEngine", field: "diskSpill" },
+  setTargetPartitions: { domain: "queryEngine", field: "targetPartitions" },
+  setBatchSize: { domain: "queryEngine", field: "batchSize" },
+  setParquetPushdownFilters: {
+    domain: "queryEngine",
+    field: "parquetPushdownFilters",
+  },
+  setSessionRetainedMib: { domain: "openBudget", field: "sessionRetainedMib" },
+  setProcessRetainedMib: { domain: "openBudget", field: "processRetainedMib" },
+  setProcessSessions: { domain: "openBudget", field: "processSessions" },
+  setOpenDeadlineSeconds: { domain: "openBudget", field: "openDeadlineSeconds" },
+};
+
+/** Mirrors the native ranges so the mock rejects rather than clamps. */
+export const SETTING_RANGES = {
+  memoryLimitMib: { min: 256, max: null },
+  targetPartitions: { min: 0, max: 64 },
+  batchSize: { min: 512, max: 65536 },
+  sessionRetainedMib: { min: 16, max: 1024 },
+  processRetainedMib: { min: 64, max: 4096 },
+  processSessions: { min: 1, max: 64 },
+  openDeadlineSeconds: { min: 5, max: 120 },
+} as const satisfies Record<string, { min: number; max: number | null }>;
+
+function validateMockValue(
+  mutation: Exclude<SettingsMutation, { kind: "resetDomain" }>,
+  next: ApplicationSettingsView,
+): string | null {
+  if (typeof mutation.value !== "number") return null;
+  const field = MOCK_MUTATION_TARGETS[mutation.kind].field;
+  const range = Reflect.get(SETTING_RANGES, field) as
+    | { min: number; max: number | null }
+    | undefined;
+  if (!range) return null;
+  if (mutation.value < range.min) return `outOfRange:${field}`;
+  if (range.max !== null && mutation.value > range.max) {
+    return `outOfRange:${field}`;
+  }
+  if (
+    mutation.kind === "setProcessRetainedMib" &&
+    mutation.value < next.openBudget.sessionRetainedMib.value
+  ) {
+    return "incoherent:processRetainedMib";
+  }
+  if (
+    mutation.kind === "setSessionRetainedMib" &&
+    mutation.value > next.openBudget.processRetainedMib.value
+  ) {
+    return "incoherent:processRetainedMib";
+  }
+  return null;
+}
