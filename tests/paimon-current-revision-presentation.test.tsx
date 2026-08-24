@@ -60,7 +60,7 @@ function data(page: PaimonInspectorData["sessionProjection"]["currentRevisionPag
 }
 
 describe("Paimon Current Revision Evidence Spine", () => {
-  test("routes Active files to Data files and lets a Manifest Entry reveal its identity", () => {
+  test("routes Active files to Data files while keeping a Manifest occurrence separate from its identity", () => {
     expect(paimonCurrentRevisionSectionRoute("activeFiles")).toEqual({
       root: "file",
       file: { kind: "paimonTable", page: { page: "data-files" } },
@@ -123,8 +123,100 @@ describe("Paimon Current Revision Evidence Spine", () => {
       candidate.key === entry.manifestEntryReference
     ));
     row?.onActivate?.(revealActions, (route) => navigation.push(route));
+    expect(navigation).toMatchObject([{
+      file: {
+        page: {
+          page: "manifest-entry",
+          manifestEntryReference: entry.manifestEntryReference,
+        },
+      },
+    }]);
+    expect(revealed).toEqual([]);
+
+    row?.actions?.find((action) => action.key === "reveal-identity")
+      ?.onInvoke(revealActions, (route) => navigation.push(route));
     expect(revealed).toEqual([entry.dataFileIdentityReference]);
-    expect(navigation).toEqual([]);
+
+    const occurrenceMarkup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonAccountPageView
+          data={data(page)}
+          actions={revealActions}
+          onNavigate={() => {}}
+          route={{
+            root: "file",
+            file: {
+              kind: "paimonTable",
+              page: {
+                page: "manifest-entry",
+                manifestEntryReference: entry.manifestEntryReference,
+                accountRequest: {
+                  kind: page.kind,
+                  parent: page.parent,
+                  offset: page.offset,
+                  limit: page.limit,
+                },
+              },
+            },
+          }}
+        />
+      </I18nProvider>,
+    );
+    expect(occurrenceMarkup).toContain("Manifest entry occurrence");
+    expect(occurrenceMarkup).toContain("not itself a current data file");
+    expect(occurrenceMarkup).toContain("Reveal current data identity");
+  });
+
+  test("routes an active ORC identity through the format-aware data-file seam", () => {
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const page = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (page.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = page.items.find((item) => (
+      item.fileFormat === "orc" && item.structureAvailability.status === "available"
+    ));
+    if (!identity) throw new Error("active ORC identity");
+    const routes: unknown[] = [];
+
+    rowsForPaimonAccountPage(page).find((row) => (
+      row.key === identity.dataFileIdentityReference
+    ))?.onActivate?.(actions, (route) => routes.push(route));
+
+    expect(routes).toMatchObject([{
+      file: {
+        page: {
+          page: "data-file",
+          dataFileIdentityReference: identity.dataFileIdentityReference,
+          physical: { kind: "orcFile", page: { page: "stripes" } },
+        },
+      },
+    }]);
+
+    const avro = {
+      ...identity,
+      dataFileIdentityReference: "paimon-data-file-identity-avro-route-0" as never,
+      fileName: "bucket-0/data-browser-avro-0.avro",
+      fileFormat: "avro" as const,
+      fileReference: "paimon-file-avro-route-0",
+    };
+    const avroPage = { ...page, items: [avro] };
+    const avroRoutes: unknown[] = [];
+    rowsForPaimonAccountPage(avroPage)[0]?.onActivate?.(
+      actions,
+      (route) => avroRoutes.push(route),
+    );
+    expect(avroRoutes).toMatchObject([{
+      file: {
+        page: {
+          page: "data-file",
+          physical: { kind: "avroFile", page: { page: "header" } },
+        },
+      },
+    }]);
   });
 
   test("shows question, exact binding, provenance, coverage, and causal limits", () => {
@@ -296,6 +388,35 @@ describe("Paimon Current Revision Evidence Spine", () => {
     expect(authorizedMarkup).toContain("Open in new tab");
     expect(authorizedMarkup).toContain("paimon-open-standalone");
     expect(unavailableMarkup).not.toContain("Open in new tab");
+  });
+
+  test("makes membership, child capability, provider readability, and terminal reason explicit", () => {
+    const page = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "dataFileIdentities",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (page.kind !== "dataFileIdentities") throw new Error("wrong page");
+    const active = page.items.find((item) => item.structureAvailability.status === "available");
+    const inactive = page.items.find((item) => item.membership === "inactive");
+    if (!active || !inactive) throw new Error("fixture identities");
+
+    const activeMarkup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonDataFileIdentityPanel identity={active} actions={actions} />
+      </I18nProvider>,
+    );
+    const inactiveMarkup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonDataFileIdentityPanel identity={inactive} actions={actions} />
+      </I18nProvider>,
+    );
+    expect(activeMarkup).toContain("Structure ready");
+    expect(activeMarkup).toContain("Provider readable");
+    expect(inactiveMarkup).toContain("Metadata only");
+    expect(inactiveMarkup).toContain("Inactive in this Revision");
+    expect(inactiveMarkup).toContain("Inactive identities do not receive child read authority");
   });
 
   test("keeps a null typed partition distinct from an empty string", () => {

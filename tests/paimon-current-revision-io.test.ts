@@ -244,6 +244,39 @@ describe("Paimon Current Revision Session I/O", () => {
     }
   });
 
+  test("reports a safe terminal when Source Reveal paging fails", async () => {
+    const overview = { ...mockPaimonOverview, sessionId: "session-current-reveal-failed" };
+    let state = createInspectorWorkspaceState();
+    state = inspectorWorkspaceReducer(state, {
+      type: "session/opened",
+      placement: { kind: "pane", paneId: state.activePaneId },
+      session: {
+        overview,
+        openedAt: "2026-08-23T00:00:00Z",
+        route: { root: "file", file: paimonRoute({ page: "manifests" }) },
+      },
+    });
+    const workspaceRef = { current: state };
+    const dispatch = (action: InspectorWorkspaceAction) => {
+      const next = inspectorWorkspaceReducer(workspaceRef.current, action);
+      if (next === workspaceRef.current) return false;
+      workspaceRef.current = next;
+      return true;
+    };
+    const io = createInspectionSessionIO({ workspaceRef, dispatch });
+    const pageSpy = spyOn(inspectorApi, "getPaimonAccountPage")
+      .mockRejectedValue(new Error("secret/provider/path"));
+
+    try {
+      await expect(io.findPaimonDataFileIdentityPage(
+        overview.sessionId,
+        "paimon-data-file-identity-reveal-failed-0",
+      )).rejects.toThrow("Current Revision data identity page could not be loaded");
+    } finally {
+      pageSpy.mockRestore();
+    }
+  });
+
   test("discards Source Reveal completion after immediate navigation or Session close", async () => {
     const overview = { ...mockPaimonOverview, sessionId: "session-current-stale-reveal" };
     const sourceRoute = { root: "file" as const, file: paimonRoute({ page: "data-files" }) };

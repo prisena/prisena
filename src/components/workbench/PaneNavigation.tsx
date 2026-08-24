@@ -959,15 +959,18 @@ function paimonBreadcrumbItems(
   });
 
   const identityPage = data.sessionProjection?.currentRevisionPage;
-  const entryLabel = identityPage?.kind === "dataFileIdentities"
+  const identity = identityPage?.kind === "dataFileIdentities"
     ? identityPage.items.find((item) => (
         item.dataFileIdentityReference === page.dataFileIdentityReference
-      ))?.fileName
+      ))
     : undefined;
-  const dataFileRoute: InspectionRoute = {
-    root: "file",
-    file: paimonRoute({ ...page, within: null }),
-  };
+  const entryLabel = identity?.fileName;
+  const dataFileRoute: InspectionRoute = identity
+    ? routeForPaimonDataFileIdentity(identity, page.accountRequest)
+    : {
+        root: "file",
+        file: paimonRoute({ ...page, within: null, physical: page.physical ?? null }),
+      };
   items.push({
     key: `data-file:${page.dataFileIdentityReference}`,
     label: entryLabel ?? t("paimon.dataFileTitle"),

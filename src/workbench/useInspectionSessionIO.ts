@@ -358,7 +358,7 @@ function createInspectionSessionIOCallbacks({
       try {
         page = await inspectorApi.getPaimonAccountPage(sessionId, request);
       } catch {
-        return null;
+        throw new Error("Current Revision data identity page could not be loaded.");
       }
       if (!canContinue()) return null;
       const current = getSessionState(workspaceRef.current, sessionId);
@@ -1400,6 +1400,28 @@ function createInspectionSessionIOCallbacks({
           }
         } catch (error) {
           dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+        }
+        return;
+      }
+      const identityPage = getSessionState(workspaceRef.current, sessionId)
+        ?.paimonCurrentRevision.routePage.committed;
+      const identity = identityPage?.kind === "dataFileIdentities"
+        ? identityPage.items.find((item) => (
+            item.dataFileIdentityReference === paimonPage.dataFileIdentityReference
+          ))
+        : undefined;
+      if (
+        fileReference
+        && !physical
+        && identity?.fileFormat === "parquet"
+        && identity.structureAvailability.status === "available"
+      ) {
+        const session = getSessionState(workspaceRef.current, sessionId);
+        if (
+          session?.metadata.parquetSubjectKey !== parquetSubjectKey(fileReference)
+          || session.metadata.rowGroups.length === 0
+        ) {
+          await loadRowGroupPage(sessionId, 0, fileReference);
         }
         return;
       }

@@ -8,17 +8,21 @@ import type {
   PaimonInspectorActions,
   PaimonInspectorData,
   PaimonDataFileIdentityItem,
+  PaimonManifestEntryItem,
 } from "../../types";
 import { useI18n } from "../../i18n";
 import { cx } from "../../shared/classNames";
-import { paimonRoute } from "../../workbench/inspectionRoute";
+import {
+  paimonRoute,
+  routeForPaimonDataFileIdentity,
+} from "../../workbench/inspectionRoute";
 import {
   formatPaimonPartitionValues,
   PAIMON_ACCOUNT_PAGE_LIMIT,
 } from "../../workbench/paimonCurrentRevisionState";
 import { Panel } from "../primitives/Panel";
 import { Pager } from "../table/Pager";
-import { Tag } from "../primitives/Tag";
+import { Tag, type TagTone } from "../primitives/Tag";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { ReadonlyJsonCodeViewer } from "../code/ReadonlyJsonCodeViewer";
 
@@ -190,10 +194,12 @@ export function PaimonAccountPageView({
   data,
   actions,
   onNavigate,
+  route,
 }: {
   data: PaimonInspectorData;
   actions: PaimonInspectorActions;
   onNavigate(route: InspectionRoute): void;
+  route?: InspectionRoute;
 }) {
   const { formats, t } = useI18n();
   const projection = data.sessionProjection;
@@ -216,16 +222,33 @@ export function PaimonAccountPageView({
   const rows = rowsForPaimonAccountPage(page);
   const activeRawReference = projection.currentRevisionRawValue?.reference ?? null;
   const activeRawRow = rows.find((row) => row.rawReference === activeRawReference) ?? null;
+  const selectedManifestEntryReference = route?.root === "file"
+    && route.file.kind === "paimonTable"
+    && route.file.page.page === "manifest-entry"
+    ? route.file.page.manifestEntryReference
+    : null;
+  const selectedManifestEntry = page.kind === "manifestEntries"
+    ? page.items.find((item) => (
+        item.manifestEntryReference === selectedManifestEntryReference
+      )) ?? null
+    : null;
+  const purpose = pagePurpose(page.kind, t);
   return (
     <div className="native-detail-page paimon-account-page">
+      {selectedManifestEntry && (
+        <PaimonManifestEntryOccurrencePanel
+          entry={selectedManifestEntry}
+          actions={actions}
+        />
+      )}
       <Panel
         className="paimon-account-page__ledger"
         title={pageTitle(page, t)}
-        subtitle={t("paimon.accountPageSubtitle", {
+        subtitle={`${purpose ? `${purpose} · ` : ""}${t("paimon.accountPageSubtitle", {
           count: formats.number(page.total),
           status: page.coverage.status,
           origin: page.origin,
-        })}
+        })}`}
         surface="metadata"
         flush
         actions={(
@@ -282,6 +305,15 @@ export function PaimonAccountPageView({
                     <WorkbenchIcon name="navigate" />
                   </button>
                 ) : <strong>{row.evidence}</strong>}
+                {row.badges && row.badges.length > 0 && (
+                  <span className="paimon-account-ledger__badges">
+                    {row.badges.map((badge) => (
+                      <Tag key={`${badge.label}:${badge.tone}`} tone={badge.tone}>
+                        {badge.label}
+                      </Tag>
+                    ))}
+                  </span>
+                )}
               </span>
               <code
                 className="paimon-account-ledger__value"
@@ -304,6 +336,20 @@ export function PaimonAccountPageView({
                 </Tag>
               </span>
               <span className="paimon-account-ledger__actions" role="cell">
+                {row.actions?.map((action) => (
+                  <button
+                    key={action.key}
+                    type="button"
+                    className="paimon-account-ledger__secondary"
+                    disabled={pending !== null}
+                    aria-label={action.label}
+                    title={action.label}
+                    onClick={() => action.onInvoke(actions, onNavigate)}
+                  >
+                    <WorkbenchIcon name="navigate" />
+                    <span>{action.label}</span>
+                  </button>
+                ))}
                 {row.rawReference && (
                   <button
                     type="button"
@@ -348,6 +394,65 @@ export function PaimonAccountPageView({
   );
 }
 
+function PaimonManifestEntryOccurrencePanel({
+  entry,
+  actions,
+}: {
+  entry: PaimonManifestEntryItem;
+  actions: PaimonInspectorActions;
+}) {
+  const { t } = useI18n();
+  return (
+    <Panel
+      title={t("paimon.manifestOccurrenceTitle")}
+      subtitle={t("paimon.manifestOccurrenceSubtitle")}
+      surface="metadata"
+      actions={entry.dataFileIdentityReference && (
+        <button
+          type="button"
+          className="ghost-button paimon-reveal-identity"
+          onClick={() => void actions.revealDataFileIdentity(
+            entry.dataFileIdentityReference!,
+          )}
+        >
+          <WorkbenchIcon name="dataFile" />
+          <span>{t("paimon.revealCurrentIdentity")}</span>
+        </button>
+      )}
+    >
+      <div className="paimon-entry-occurrence__status">
+        <Tag tone="accent">{t("paimon.manifestClaim")}</Tag>
+        <Tag tone={entry.changeKind === "unknown" ? "warning" : "neutral"}>
+          {entry.changeKind}
+        </Tag>
+        {entry.membership && (
+          <Tag tone={membershipTone(entry.membership)}>{entry.membership}</Tag>
+        )}
+      </div>
+      <dl className="paimon-data-identity">
+        <div className="is-wide"><dt>{t("paimon.entryFile")}</dt><dd><code>{entry.fileName}</code></dd></div>
+        <div><dt>{t("paimon.entryFormat")}</dt><dd>{entry.fileFormat}</dd></div>
+        <div><dt>{t("paimon.manifestRole")}</dt><dd>{entry.role}</dd></div>
+        <div><dt>{t("paimon.entryKind")}</dt><dd>{entry.changeKind}</dd></div>
+        <div><dt>{t("paimon.sourceOrdinal")}</dt><dd>{entry.sourceOrdinal}</dd></div>
+        <div><dt>{t("paimon.membership")}</dt><dd>{entry.membership
+          ?? t("paimon.noOrdinaryIdentity")}</dd></div>
+        <div className="is-wide">
+          <dt>{t("paimon.manifestEntryReference")}</dt>
+          <dd><code>{entry.manifestEntryReference}</code></dd>
+        </div>
+        <div className="is-wide">
+          <dt>{t("paimon.dataIdentityReference")}</dt>
+          <dd>{entry.dataFileIdentityReference
+            ? <code>{entry.dataFileIdentityReference}</code>
+            : t("paimon.noOrdinaryIdentity")}</dd>
+        </div>
+      </dl>
+      <p className="paimon-account-limit">{t("paimon.manifestClaimLimit")}</p>
+    </Panel>
+  );
+}
+
 export function PaimonDataFileIdentityPanel({
   identity,
   actions,
@@ -359,10 +464,16 @@ export function PaimonDataFileIdentityPanel({
   const rawStatisticsReference = "rawRetainedValueReference" in identity.statistics
     ? identity.statistics.rawRetainedValueReference
     : null;
-  const canOpenStandalone = Boolean(actions && identity.fileReference);
+  const structure = dataFileStructurePresentation(identity, t);
+  const canOpenStandalone = Boolean(
+    actions
+    && identity.membership === "active"
+    && identity.fileReference
+    && identity.structureAvailability.status === "available",
+  );
   return (
     <Panel
-      title={t("paimon.dataFileTitle")}
+      title={t("paimon.dataFileIdentityTitle")}
       subtitle={t("paimon.dataFileIdentitySubtitle")}
       surface="metadata"
       actions={canOpenStandalone && (
@@ -379,8 +490,32 @@ export function PaimonDataFileIdentityPanel({
         </button>
       )}
     >
+      <div className="paimon-data-identity__status" aria-label={t("paimon.identityStatusAria")}>
+        <div>
+          <span>{t("paimon.revisionMembership")}</span>
+          <Tag tone={membershipTone(identity.membership)}>
+            {t(`paimon.membership.${identity.membership}` as const)}
+          </Tag>
+        </div>
+        <div>
+          <span>{t("paimon.childReadCapability")}</span>
+          <Tag tone={structure.tone}>{structure.label}</Tag>
+          {structure.reason && <small>{structure.reason}</small>}
+        </div>
+        <div>
+          <span>{t("paimon.providerReadability")}</span>
+          <Tag tone={identity.providerReadability === "readable"
+            ? "positive"
+            : identity.providerReadability === "unavailable"
+              ? "warning"
+              : "neutral"}
+          >
+            {t(`paimon.providerReadability.${identity.providerReadability}` as const)}
+          </Tag>
+        </div>
+      </div>
       <dl className="paimon-data-identity">
-        <div><dt>{t("paimon.entryFile")}</dt><dd><code>{identity.fileName}</code></dd></div>
+        <div className="is-wide"><dt>{t("paimon.entryFile")}</dt><dd><code>{identity.fileName}</code></dd></div>
         <div><dt>{t("paimon.membership")}</dt><dd>{identity.membership}</dd></div>
         <div><dt>{t("paimon.entryFormat")}</dt><dd>{identity.fileFormat}</dd></div>
         <div><dt>{t("paimon.entryRows")}</dt><dd>{identity.physicalRecords
@@ -390,13 +525,17 @@ export function PaimonDataFileIdentityPanel({
         <div><dt>{t("paimon.entrySequence")}</dt><dd>{identity.minSequenceNumber === null
           ? t("inspector.notReported")
           : `${identity.minSequenceNumber}–${identity.maxSequenceNumber}`}</dd></div>
-        <div>
+        <div className="is-wide">
           <dt>{t("paimon.dataIdentityReference")}</dt>
           <dd><code>{identity.dataFileIdentityReference}</code></dd>
         </div>
         <div>
           <dt>{t("paimon.dataFileStructure")}</dt>
-          <dd>{identity.structureAvailability.status}</dd>
+          <dd>{structure.label}</dd>
+        </div>
+        <div>
+          <dt>{t("paimon.manifestEntryClaims")}</dt>
+          <dd>{identity.manifestEntryReferences.length}</dd>
         </div>
         <div>
           <dt>{t("paimon.statistics")}</dt>
@@ -407,7 +546,7 @@ export function PaimonDataFileIdentityPanel({
               : ""}</dd>
         </div>
         {rawStatisticsReference && (
-          <div>
+          <div className="is-wide">
             <dt>{t("paimon.statisticsRawReference")}</dt>
             <dd><code>{rawStatisticsReference}</code></dd>
           </div>
@@ -530,10 +669,26 @@ export interface AccountRow {
   value: string;
   provenance: string;
   rawReference?: string;
+  badges?: AccountRowBadge[];
   onActivate?: (
     actions: PaimonInspectorActions,
     onNavigate: (route: InspectionRoute) => void,
   ) => void;
+  actions?: AccountRowAction[];
+}
+
+export interface AccountRowBadge {
+  label: string;
+  tone: TagTone;
+}
+
+export interface AccountRowAction {
+  key: "reveal-identity";
+  label: string;
+  onInvoke(
+    actions: PaimonInspectorActions,
+    onNavigate: (route: InspectionRoute) => void,
+  ): void;
 }
 
 export function rowsForPaimonAccountPage(page: PaimonAccountPage): AccountRow[] {
@@ -595,11 +750,16 @@ export function rowsForPaimonAccountPage(page: PaimonAccountPage): AccountRow[] 
           : ""}`,
         provenance: item.provenance.class,
         rawReference: item.retainedValueReference,
-        onActivate: (actions, navigate) => {
-          if (item.dataFileIdentityReference) {
-            void actions.revealDataFileIdentity(item.dataFileIdentityReference);
-            return;
-          }
+        badges: [
+          { label: "Manifest claim", tone: "accent" as const },
+          { label: item.changeKind, tone: item.changeKind === "unknown"
+            ? "warning" as const
+            : "neutral" as const },
+          ...(item.membership
+            ? [{ label: item.membership, tone: membershipTone(item.membership) }]
+            : []),
+        ],
+        onActivate: (_actions, navigate) => {
           navigate({
             root: "file",
             file: paimonRoute({
@@ -609,28 +769,46 @@ export function rowsForPaimonAccountPage(page: PaimonAccountPage): AccountRow[] 
             }),
           });
         },
+        actions: item.dataFileIdentityReference
+          ? [{
+              key: "reveal-identity" as const,
+              label: "Reveal identity",
+              onInvoke: (actions: PaimonInspectorActions) => {
+                void actions.revealDataFileIdentity(item.dataFileIdentityReference!);
+              },
+            }]
+          : undefined,
       }));
     case "dataFileIdentities":
       return page.items.map((item) => ({
         key: item.dataFileIdentityReference,
         evidence: item.fileName,
-        value: item.physicalRecords === null
-          ? `${item.membership} · metadata conflict`
-          : `${item.membership} · ${item.physicalRecords} physical records`,
+        value: `${item.fileFormat} · ${item.membership} · structure ${item.structureAvailability.status} · provider ${item.providerReadability}${item.physicalRecords === null
+          ? " · metadata conflict"
+          : ` · ${item.physicalRecords} physical records`}`,
         provenance: item.provenance.class,
+        badges: [
+          { label: item.fileFormat, tone: "neutral" as const },
+          { label: item.membership, tone: membershipTone(item.membership) },
+          {
+            label: item.structureAvailability.status === "available"
+              ? "structure ready"
+              : item.structureAvailability.status === "notApplicable"
+                ? "metadata only"
+                : item.structureAvailability.status,
+            tone: item.structureAvailability.status === "available"
+              ? "positive" as const
+              : item.structureAvailability.status === "notApplicable"
+                ? "neutral" as const
+                : "warning" as const,
+          },
+        ],
         rawReference: "rawRetainedValueReference" in item.statistics
           ? item.statistics.rawRetainedValueReference
           : undefined,
-        onActivate: (_actions, navigate) => navigate({
-          root: "file",
-          file: paimonRoute({
-            page: "data-file",
-            dataFileIdentityReference: item.dataFileIdentityReference,
-            fileReference: item.fileReference,
-            within: null,
-            accountRequest,
-          }),
-        }),
+        onActivate: (_actions, navigate) => navigate(
+          routeForPaimonDataFileIdentity(item, accountRequest),
+        ),
       }));
     case "partitions":
       return page.items.map((item) => ({
@@ -730,6 +908,44 @@ export function rowsForPaimonAccountPage(page: PaimonAccountPage): AccountRow[] 
         }),
       }));
   }
+}
+
+function membershipTone(
+  membership: PaimonDataFileIdentityItem["membership"],
+): TagTone {
+  return membership === "active"
+    ? "positive"
+    : membership === "conflict"
+      ? "warning"
+      : "neutral";
+}
+
+function dataFileStructurePresentation(
+  identity: PaimonDataFileIdentityItem,
+  t: ReturnType<typeof useI18n>["t"],
+): { label: string; reason: string | null; tone: TagTone } {
+  const availability = identity.structureAvailability;
+  switch (availability.status) {
+    case "available":
+      return { label: t("paimon.structureReady"), reason: null, tone: "positive" };
+    case "notApplicable":
+      return { label: t("paimon.metadataOnly"), reason: availability.reason, tone: "neutral" };
+    case "unavailable":
+      return { label: t("paimon.structureUnavailable"), reason: availability.reason, tone: "warning" };
+    case "notImplemented":
+      return { label: t("paimon.structureNotImplemented"), reason: availability.reason, tone: "warning" };
+    case "rejected":
+      return { label: t("paimon.structureRejected"), reason: availability.reason, tone: "warning" };
+  }
+}
+
+function pagePurpose(
+  kind: PaimonAccountPage["kind"],
+  t: ReturnType<typeof useI18n>["t"],
+): string | null {
+  if (kind === "manifestEntries") return t("paimon.manifestEntriesPurpose");
+  if (kind === "dataFileIdentities") return t("paimon.dataFileIdentitiesPurpose");
+  return null;
 }
 
 export function paimonCurrentRevisionSectionRoute(

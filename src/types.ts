@@ -924,6 +924,7 @@ export interface PaimonDataFileIdentityItem extends PaimonAccountItemEvidence {
     | { status: "available" }
     | { status: "unavailable"; reason: string }
     | { status: "notImplemented"; basis: CapabilityBasis; reason: string }
+    | { status: "notApplicable"; reason: string }
     | { status: "rejected"; reason: string };
 }
 

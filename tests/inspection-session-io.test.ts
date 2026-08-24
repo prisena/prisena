@@ -5,6 +5,7 @@ import {
   mockAvroOverview,
   mockOrcStreamDetail,
 } from "../src/api/formatBrowserFixtures";
+import { browserPaimonAccountPage } from "../src/api/paimonBrowserFixtures";
 import {
   makeMockColumnChunks,
   makeMockPaimonEntries,
@@ -21,6 +22,7 @@ import {
   orcRoute,
   paimonRoute,
   parquetRoute,
+  routeForPaimonDataFileIdentity,
 } from "../src/workbench/inspectionRoute";
 import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
 import {
@@ -357,6 +359,67 @@ describe("Inspection Session ORC structure paging", () => {
         .toMatchObject({ data: { storageEntries: { offset: 1 } }, loading: false });
     } finally {
       detailSpy.mockRestore();
+    }
+  });
+});
+
+describe("Paimon data-file route hydration", () => {
+  test("loads the retained identity page and first Parquet Row Group window from the route", async () => {
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const identityPage = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (identityPage.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identityPage.items.find((item) => (
+      item.fileFormat === "parquet"
+      && item.structureAvailability.status === "available"
+      && item.fileReference !== null
+    ));
+    if (!identity?.fileReference) throw new Error("active Parquet identity");
+    const route = routeForPaimonDataFileIdentity(identity, request);
+    const harness = createHarness({
+      overview: { ...mockPaimonOverview, sessionId: "session-paimon-io" },
+      openedAt: "2026-08-24T00:00:00Z",
+      route,
+    });
+    const accountCalls: unknown[][] = [];
+    const rowGroupCalls: unknown[][] = [];
+    const accountSpy = spyOn(inspectorApi, "getPaimonAccountPage")
+      .mockImplementation(async (...args) => {
+        accountCalls.push(args);
+        return identityPage;
+      });
+    const rowGroupSpy = spyOn(inspectorApi, "getRowGroups")
+      .mockImplementation(async (...args) => {
+        rowGroupCalls.push(args);
+        return {
+          offset: 0,
+          limit: 100,
+          total: mockRowGroups.length,
+          items: mockRowGroups.slice(0, 1),
+        };
+      });
+
+    try {
+      await harness.io.ensureRouteData("session-paimon-io", route);
+      expect(accountCalls).toEqual([["session-paimon-io", request]]);
+      expect(rowGroupCalls).toEqual([[
+        "session-paimon-io",
+        0,
+        100,
+        identity.fileReference,
+      ]]);
+      expect(harness.state.sessions["session-paimon-io"].metadata)
+        .toMatchObject({
+          parquetSubjectKey: `file:${identity.fileReference}`,
+          rowGroups: [{ ordinal: 0 }],
+        });
+    } finally {
+      accountSpy.mockRestore();
+      rowGroupSpy.mockRestore();
     }
   });
 });

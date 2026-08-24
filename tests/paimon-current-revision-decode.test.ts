@@ -391,4 +391,31 @@ describe("Paimon Current Revision page normalization", () => {
     expect(() => normalizePaimonAccountPage(wrongNamespace, identityRequest, "native"))
       .toThrow("File Reference");
   });
+
+  test("retains inactive identity metadata as not applicable rather than not implemented", () => {
+    const identityRequest: PaimonAccountPageRequest = {
+      kind: "dataFileIdentities",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const wire = browserPaimonAccountPageWire(
+      mockPaimonOverview,
+      identityRequest,
+    ) as { items: Array<Record<string, unknown>> };
+    const inactive = wire.items.find((item) => item.membership === "inactive");
+    if (!inactive) throw new Error("inactive fixture identity");
+    inactive.structureAvailability = {
+      status: "notApplicable",
+      reason: "Inactive identities do not receive child read authority.",
+    };
+
+    const page = normalizePaimonAccountPage(wire, identityRequest, "native");
+    if (page.kind !== "dataFileIdentities") throw new Error("identity page");
+    expect(page.items.find((item) => item.membership === "inactive")
+      ?.structureAvailability).toEqual({
+        status: "notApplicable",
+        reason: "Inactive identities do not receive child read authority.",
+      });
+  });
 });

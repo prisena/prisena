@@ -496,11 +496,25 @@ export function App() {
             dataFileIdentityReference,
             isCurrent,
           );
-          if (!found || !isCurrent()) return;
+          if (!found || !isCurrent()) {
+            if (isCurrent()) {
+              dispatch({
+                type: "workspace/set-error",
+                error: "The Current Revision data identity is not retained in the bounded account.",
+                category: "metadata",
+              });
+            }
+            return;
+          }
           const route = routeForPaimonDataFileIdentity(found.item, found.request);
           navigate(tabId, route);
-          if (found.item.fileReference && found.item.fileFormat === "parquet") {
-            await loadRowGroupPage(sessionId, 0, found.item.fileReference);
+        } catch (error) {
+          if (isCurrent()) {
+            dispatch({
+              type: "workspace/set-error",
+              error: errorMessage(error),
+              category: "metadata",
+            });
           }
         } finally {
           if (paimonRevealByTabRef.current.get(tabId) === requestId) {
@@ -536,14 +550,26 @@ export function App() {
           });
           return;
         }
-        const found = await findPaimonDataFileIdentityByFileReference(
-          sessionId,
-          entry.drillIn.fileReference,
-        );
-        if (!found) return;
-        navigate(tabId, routeForPaimonDataFileIdentity(found.item, found.request));
-        if (found.item.fileFormat === "parquet") {
-          await loadRowGroupPage(sessionId, 0, entry.drillIn.fileReference);
+        try {
+          const found = await findPaimonDataFileIdentityByFileReference(
+            sessionId,
+            entry.drillIn.fileReference,
+          );
+          if (!found) {
+            dispatch({
+              type: "workspace/set-error",
+              error: "The Current Revision data identity is not retained in the bounded account.",
+              category: "metadata",
+            });
+            return;
+          }
+          navigate(tabId, routeForPaimonDataFileIdentity(found.item, found.request));
+        } catch (error) {
+          dispatch({
+            type: "workspace/set-error",
+            error: errorMessage(error),
+            category: "metadata",
+          });
         }
       },
       loadSchemaPage(offset: number) {

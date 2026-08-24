@@ -385,7 +385,7 @@ export function browserPaimonAccountPageWire(
       },
       providerReadability: "notApplicable",
       structureAvailability: {
-        status: "rejected",
+        status: "notApplicable",
         reason: "Inactive identities do not receive child read authority.",
       },
       provenance: derived([entry1, identity1]),

@@ -823,6 +823,7 @@ function PaimonRouteView({
         data={data}
         actions={actions}
         onNavigate={onNavigate}
+        route={route}
       />,
     );
   }

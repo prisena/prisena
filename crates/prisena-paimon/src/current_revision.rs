@@ -124,6 +124,44 @@ pub enum PaimonIdentityMetadataStatus {
     Conflict,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+enum PaimonDataFileStructureAvailability {
+    #[serde(rename_all = "camelCase")]
+    Available { file_reference: String },
+    #[serde(rename_all = "camelCase")]
+    Unavailable {
+        file_reference: String,
+        reason: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    NotImplemented { reason: String },
+    #[serde(rename_all = "camelCase")]
+    NotApplicable { reason: String },
+    #[serde(rename_all = "camelCase")]
+    Rejected { reason: String },
+}
+
+const DATA_FILE_STRUCTURE_UNAVAILABLE_REASON: &str =
+    "Open-time structure capture was unavailable; no child structure is exposed.";
+
+impl From<DrillIn> for PaimonDataFileStructureAvailability {
+    fn from(value: DrillIn) -> Self {
+        match value {
+            DrillIn::Available { file_reference } => Self::Available { file_reference },
+            DrillIn::Unavailable {
+                file_reference,
+                reason: _,
+            } => Self::Unavailable {
+                file_reference,
+                reason: DATA_FILE_STRUCTURE_UNAVAILABLE_REASON.to_owned(),
+            },
+            DrillIn::NotImplemented { reason } => Self::NotImplemented { reason },
+            DrillIn::Rejected { reason } => Self::Rejected { reason },
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(
     tag = "status",
@@ -353,7 +391,7 @@ pub struct PaimonDataFileIdentityAccountItem {
     write_schema_id: Option<String>,
     statistics: Box<PaimonStatisticsDisposition>,
     provider_readability: PaimonProviderReadability,
-    structure_availability: DrillIn,
+    structure_availability: PaimonDataFileStructureAvailability,
     provenance: PaimonEvidenceProvenance,
     membership_provenance: PaimonEvidenceProvenance,
     file_metadata_provenance: PaimonEvidenceProvenance,
@@ -2652,7 +2690,7 @@ fn measure_account_item(
                 total.string(value)?;
             }
             measure_statistics_dynamic(total, &item.statistics)?;
-            measure_drill_in_dynamic(total, &item.structure_availability)?;
+            measure_data_file_structure_availability(total, &item.structure_availability)?;
         }
         PaimonAccountItem::Partition(item) => {
             total.fixed::<PaimonPartitionAccountItem>(1)?;
@@ -2797,6 +2835,27 @@ fn measure_drill_in_dynamic(total: &mut RetainedCounter, drill_in: &DrillIn) -> 
             total.string(reason)
         }
         DrillIn::NotImplemented { reason } | DrillIn::Rejected { reason } => total.string(reason),
+    }
+}
+
+fn measure_data_file_structure_availability(
+    total: &mut RetainedCounter,
+    availability: &PaimonDataFileStructureAvailability,
+) -> Result<(), String> {
+    match availability {
+        PaimonDataFileStructureAvailability::Available { file_reference } => {
+            total.string(file_reference)
+        }
+        PaimonDataFileStructureAvailability::Unavailable {
+            file_reference,
+            reason,
+        } => {
+            total.string(file_reference)?;
+            total.string(reason)
+        }
+        PaimonDataFileStructureAvailability::NotImplemented { reason }
+        | PaimonDataFileStructureAvailability::NotApplicable { reason }
+        | PaimonDataFileStructureAvailability::Rejected { reason } => total.string(reason),
     }
 }
 
@@ -3373,14 +3432,18 @@ fn data_file_identity_items(context: &DataIdentityProjectionContext<'_>) -> Vec<
                 })
                 .flatten();
             let structure_availability = match membership_outcome {
-                PaimonMembershipOutcome::Active => projected.drill_in.clone(),
-                PaimonMembershipOutcome::Inactive => DrillIn::NotImplemented {
-                    reason: "This identity is inactive in the selected Revision and owns no child authority."
-                        .to_owned(),
+                PaimonMembershipOutcome::Active => projected.drill_in.clone().into(),
+                PaimonMembershipOutcome::Inactive => {
+                    PaimonDataFileStructureAvailability::NotApplicable {
+                        reason: "Inactive identities do not receive child read authority."
+                            .to_owned(),
+                    }
                 },
-                PaimonMembershipOutcome::Conflict => DrillIn::Rejected {
-                    reason: "This identity has conflicting retained metadata and owns no child authority."
-                        .to_owned(),
+                PaimonMembershipOutcome::Conflict => {
+                    PaimonDataFileStructureAvailability::Rejected {
+                        reason: "This identity has conflicting retained metadata and owns no child authority."
+                            .to_owned(),
+                    }
                 },
             };
             let metadata_available = membership_outcome != PaimonMembershipOutcome::Conflict;
@@ -4168,5 +4231,18 @@ mod tests {
             "one contiguous account-page slot unexpectedly grew to {} bytes",
             std::mem::size_of::<PaimonAccountItem>()
         );
+    }
+
+    #[test]
+    fn data_file_structure_terminal_never_projects_a_source_path() {
+        let availability = PaimonDataFileStructureAvailability::from(DrillIn::Unavailable {
+            file_reference: "paimon-file-arena-0".to_owned(),
+            reason: "Active child /Users/example/private/data.parquet changed".to_owned(),
+        });
+        let PaimonDataFileStructureAvailability::Unavailable { reason, .. } = availability else {
+            panic!("unavailable drill-in should remain unavailable");
+        };
+        assert_eq!(reason, DATA_FILE_STRUCTURE_UNAVAILABLE_REASON);
+        assert!(!reason.contains("/Users/"));
     }
 }

@@ -914,6 +914,12 @@ function normalizeStructureAvailability(
       reason: string(raw.reason, "structure reason"),
     };
   }
+  if (raw.status === "notApplicable") {
+    return {
+      status: "notApplicable",
+      reason: string(raw.reason, "structure reason"),
+    };
+  }
   throw new Error("Paimon structure availability is unsupported");
 }
 
@@ -1044,6 +1050,14 @@ function normalizeDataFileIdentity(value: unknown): PaimonDataFileIdentityItem {
   );
   if (membershipOutcome !== "active" && fileReference !== null) {
     throw new Error("Paimon non-active identity cannot carry a File Reference");
+  }
+  if (
+    (structureAvailability.status === "notApplicable"
+      && membershipOutcome !== "inactive")
+    || (membershipOutcome === "inactive"
+      && structureAvailability.status !== "notApplicable")
+  ) {
+    throw new Error("Paimon inactive identity requires not-applicable structure");
   }
   if (structureRaw.status === "available" || structureRaw.status === "unavailable") {
     const structureReference = normalizeFileReference(

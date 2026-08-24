@@ -724,6 +724,16 @@ async fn current_revision_separates_entry_claims_identity_membership_and_layout(
     assert!(
         items
             .iter()
+            .filter(|item| item["membership"] == "inactive")
+            .all(
+                |item| item["structureAvailability"]["status"] == "notApplicable"
+                    && item["structureAvailability"]["reason"]
+                        == "Inactive identities do not receive child read authority."
+            )
+    );
+    assert!(
+        items
+            .iter()
             .filter(|item| item["membership"] != "active")
             .all(|item| {
                 item["fileReference"].is_null()

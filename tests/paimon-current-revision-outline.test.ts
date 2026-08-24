@@ -249,6 +249,37 @@ describe("Current Revision Outline projection", () => {
     expect(isStructuralQuickNavigationItem(manifestSection)).toBe(true);
   });
 
+  test("projects active ORC identities with their format-native root route", () => {
+    const identityRequest = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const identities = browserPaimonAccountPage(mockPaimonOverview, identityRequest);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const orc = identities.items.find((item) => (
+      item.fileFormat === "orc" && item.structureAvailability.status === "available"
+    ));
+    if (!orc) throw new Error("active ORC identity");
+    const current = session({ routePage: identities });
+
+    const navigation = projectInspectionNavigation(current, labels);
+    const dataFiles = navigation[0]!.children.find((node) => node.id === "data-files")!;
+    const node = dataFiles.children.find((candidate) => (
+      candidate.id === `account-data-file:${orc.dataFileIdentityReference}`
+    ));
+
+    expect(node?.route).toMatchObject({
+      file: {
+        page: {
+          page: "data-file",
+          physical: { kind: "orcFile", page: { page: "stripes" } },
+        },
+      },
+    });
+  });
+
   test("loads one occurrence's shared Artifact entries without navigating", async () => {
     const occurrenceRequest = {
       kind: "manifestOccurrences" as const,
