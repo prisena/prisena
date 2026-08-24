@@ -22,7 +22,7 @@ exclude = ["spikes"]
 datafusion = "54.1.0"
 object_store = { version = "=0.13.2", default-features = false, features = ["aws"] }
 opendal = { package = "opendal-core", version = "=0.58.1" }
-orc-rust = { git = "https://github.com/hhhizzz/orc-rust.git", rev = "78b735f292490e999164deda48afdcdeb129a92c" }
+orc-rust = { git = "https://github.com/hhhizzz/orc-rust.git", rev = "72e0363b74e1cba85d0368163ff72827d0c0cf7b" }
 arrow-avro = { git = "https://github.com/hhhizzz/arrow-rs.git", rev = "279ffecee" }
 arrow-array = "58.4.0"
 arrow-schema = "58.4.0"
