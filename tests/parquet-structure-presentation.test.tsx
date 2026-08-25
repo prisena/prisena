@@ -335,7 +335,10 @@ describe("Parquet structure presentation", () => {
 
     expect(markup).toContain("window 0–3 of 320");
     expect(markup).toContain("account-card__cut");
-    expect(markup).toContain("showing fewer than the 4 declared — 2 more, open to view");
+    // The missing rows were never retained, so no affordance on this page can
+    // reveal them. The line counts the difference without promising a way to it.
+    expect(markup).toContain("4 on this card · 2 more are not");
+    expect(markup).not.toContain("open to view");
   });
 
   test("says nothing about a cut when the window holds everything it declares", () => {

@@ -18,7 +18,6 @@ import { SqlHighlightedCode } from "../sql-editor/SqlEditor";
 import { AccountCollection } from "../table/AccountCollection";
 import { evidenceColumns } from "../table/columns";
 import type { VirtualColumn } from "../table/VirtualTable";
-import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
 /**
  * The Run pages under the Account Grid (ADR-0075).
@@ -511,6 +510,3 @@ export function queryScanAccountStateKey(query: QueryResult): MessageKey {
     case "available": return "run.queryScanAvailableBadge";
   }
 }
-
-/** Kept so the module owns its own icon import surface. */
-export const RunPageIcon = WorkbenchIcon;

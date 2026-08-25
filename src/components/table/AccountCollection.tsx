@@ -1,4 +1,3 @@
-import { pageWindow } from "../../shared/paging";
 import type { BoundedPage } from "../../types";
 import { useAccountCardFocused } from "../primitives/AccountCard";
 import type { AccountCoverage } from "../primitives/accountEvidence";
@@ -121,37 +120,6 @@ export function pageCoverage(
  */
 export function pageHasRows(page: BoundedPage<unknown> | null): boolean {
   return Boolean(page && page.items.length > 0);
-}
-
-/**
- * The coverage of a listing narrowed from a wider retained window.
- *
- * Filtering a window never produces a complete account of anything: the parts
- * that matched are only the parts that were in hand. This keeps the derived
- * listing bounded by the source window's own total so a narrowed slice cannot
- * present itself as the whole.
- */
-export function derivedCoverage(
-  source: BoundedPage<unknown> | null,
-  derivedCount: number,
-  empty: AccountCoverage,
-): AccountCoverage {
-  if (!source) return { kind: "pending" };
-  if (derivedCount === 0) return empty;
-  const sourceComplete = source.offset === 0 && source.items.length >= source.total;
-  return sourceComplete
-    ? { kind: "complete", retained: derivedCount }
-    : { kind: "window", offset: 0, limit: derivedCount, total: source.total };
-}
-
-/** The window's own reading, for callers that also want it in words. */
-export function collectionRange(page: BoundedPage<unknown> | null) {
-  return pageWindow({
-    offset: page?.offset ?? 0,
-    limit: page?.limit ?? 100,
-    total: page?.total ?? 0,
-    itemCount: page?.items.length ?? 0,
-  });
 }
 
 /** Reads the shared table row height, for callers sizing their own bodies. */

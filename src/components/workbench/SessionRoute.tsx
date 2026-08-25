@@ -65,7 +65,10 @@ import {
   ColumnChunkTable,
   RowGroupTable,
 } from "../parquet/ParquetStructureViews";
-import { ParquetStructureView } from "../parquet/ParquetAccountPages";
+import {
+  ParquetStructureView,
+  type ParquetArenaReads,
+} from "../parquet/ParquetAccountPages";
 import {
   QueryEditor,
 } from "../query/QueryViews";
@@ -443,6 +446,7 @@ function SessionRouteView({
       actions={actions}
       ownerKey={session.tab.tabId}
       subjectKey={subjectKey}
+      reads={parquetArenaReads(ui, actions, page)}
       scrollTop={tableScroll}
       onScrollTopChange={rememberTableScroll}
       onOpenSchema={() => onNavigate({
@@ -1100,6 +1104,7 @@ function dataFileRouteContent({
       actions={actions}
       ownerKey={ownerKey}
       subjectKey={subjectKey ?? identity.dataFileIdentityReference}
+      reads={parquetArenaReads(ui, actions, within)}
       scrollTop={tableScroll}
       onScrollTopChange={rememberTableScroll}
       onOpenSchemaField={(fieldId) => onNavigate(routeToParquetLevel(route, {
@@ -1154,6 +1159,70 @@ function pageDetailIsLoading(
     && state.column === column
     && state.page === page,
   );
+}
+
+/**
+ * What each bounded Parquet arena is actually doing, for the views that must
+ * distinguish a read in flight from a read that failed from a settled absence.
+ *
+ * The Session carries one busy token and one error at a time, so at most one
+ * arena is ever non-settled. Everything else is settled by construction, which
+ * is the honest default: an arena that is not being read and did not fail holds
+ * whatever it holds.
+ */
+function parquetArenaReads(
+  ui: InspectionSessionBinding["ui"],
+  actions: InspectionSessionBinding["actions"],
+  route: ParquetFileRoute | null,
+): ParquetArenaReads {
+  const settled = { kind: "settled" } as const;
+  const reads: ParquetArenaReads = {
+    rowGroups: settled,
+    columnChunks: settled,
+    pages: settled,
+  };
+  const arena = ui.busy === "row-groups"
+    ? "rowGroups" as const
+    : ui.busy === "columns"
+      ? "columnChunks" as const
+      : ui.busy === "pages"
+        ? "pages" as const
+        : null;
+  if (arena) return { ...reads, [arena]: { kind: "reading" } };
+  if (ui.error && ui.errorCategory === "metadata") {
+    // The error names no arena, so it belongs to the one this Route is asking
+    // for. Retrying is re-asking for exactly that window.
+    const failed = {
+      kind: "failed" as const,
+      error: ui.error,
+      retry: () => void retryParquetArena(actions, route),
+    };
+    if (route?.page === "row-groups" || route?.page === "overview") {
+      return { ...reads, rowGroups: failed };
+    }
+    if (route?.page === "row-group") return { ...reads, columnChunks: failed };
+    if (route?.page === "column-chunk") return { ...reads, pages: failed };
+  }
+  return reads;
+}
+
+function retryParquetArena(
+  actions: InspectionSessionBinding["actions"],
+  route: ParquetFileRoute | null,
+): void {
+  if (actions.targetKind !== "parquetFile" && actions.targetKind !== "paimonTable") return;
+  if (!route) return;
+  if (route.page === "row-groups" || route.page === "overview") {
+    void actions.loadRowGroupPage(0);
+    return;
+  }
+  if (route.page === "row-group") {
+    void actions.loadColumnChunkPage(route.rowGroup, 0);
+    return;
+  }
+  if (route.page === "column-chunk") {
+    void actions.loadParquetPagePage(route.rowGroup, route.column, 0);
+  }
 }
 
 /** The column paths a target's query surface exposes, for SQL completion. */

@@ -75,7 +75,13 @@ export type CoverageTone =
 export function coverageTone(coverage: AccountCoverage): CoverageTone {
   switch (coverage.kind) {
     case "complete":
-      return "settled";
+      // `complete` says every retained item is on screen, which is settled only
+      // when the retention IS the whole. A reading drawn from a larger declared
+      // population is bounded however completely it was rendered, and painting
+      // it settled is how "100 of 160 retained" came to look like good news.
+      return coverage.of !== undefined && coverage.of > coverage.retained
+        ? "bounded"
+        : "settled";
     case "window":
       return "bounded";
     case "sample":

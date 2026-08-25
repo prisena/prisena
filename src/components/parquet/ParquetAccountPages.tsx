@@ -22,6 +22,7 @@ import {
 } from "../primitives/AccountGridPage";
 import {
   coverageDeclaredItems,
+  coverageHasEvidence,
   type AccountClaim,
   type AccountCoverage,
 } from "../primitives/accountEvidence";
@@ -695,13 +696,16 @@ function ParquetRowGroupsPage({
         icon="rowGroup"
         tone="row-group"
         title={t("rowGroups.title")}
-        question={page
+        // The declared count belongs to a read that produced rows. Printing
+        // it under a chip that says the read failed, or retained none, states
+        // a population beside a reason that denies it.
+        question={coverageHasEvidence(coverage) && page
           ? t("file.rowGroupSummary", { count: formats.number(page.total) })
           : undefined}
         coverage={coverage}
         cut={collectionCut(coverage, page)}
         actions={retryReadAction(read, t)}
-        provenance="decoderNative"
+        provenance={coverageHasEvidence(coverage) ? "decoderNative" : undefined}
       >
         {/* The ordinal is the only way in, so the table keeps `table`
           * semantics rather than claiming a selectable grid the reader cannot
@@ -848,7 +852,7 @@ function ParquetRowGroupPage({
         coverage={columnsCoverage}
         cut={collectionCut(columnsCoverage, columns)}
         actions={retryReadAction(reads.columnChunks, t)}
-        provenance="decoderNative"
+        provenance={coverageHasEvidence(columnsCoverage) ? "decoderNative" : undefined}
       >
         {pageHasRows(columns) ? (
           <ParquetColumnChunkCollection
@@ -989,7 +993,7 @@ function ParquetColumnChunkPage({
         coverage={pagesCoverage}
         cut={collectionCut(pagesCoverage, pages)}
         actions={retryReadAction(reads.pages, t)}
-        provenance="decoderNative"
+        provenance={coverageHasEvidence(pagesCoverage) ? "decoderNative" : undefined}
       >
         {pageHasRows(pages) ? (
           <ParquetPageCollection
