@@ -24,6 +24,7 @@ use prisena_core::connection_registry::{
 };
 use prisena_core::model::OpenBudgetPolicy;
 use prisena_core::open_budget_config::open_budget_policy;
+use prisena_core::query_engine_config::{EngineOption, engine_option_inventory};
 use prisena_core::remote_access::{
     BucketDiscoveryContinuation, BucketDiscoveryError, BucketDiscoveryErrorCode,
     BucketDiscoveryPage, RemoteAccessErrorCode, RemoteReadBudgetPolicy, RemoteReadSummary,
@@ -906,6 +907,16 @@ pub(crate) async fn read_application_settings(
     state: State<'_, ApplicationRegistryState>,
 ) -> Result<ApplicationSettingsView, String> {
     state.application_settings_view().await
+}
+
+/// Projects the pinned engine's complete configuration for the settings in
+/// effect. This reads the engine; it stores nothing and admits no new key.
+#[tauri::command]
+pub(crate) async fn read_engine_options(
+    state: State<'_, ApplicationRegistryState>,
+) -> Result<Vec<EngineOption>, String> {
+    let settings = state.query_engine_settings().await.unwrap_or_default();
+    engine_option_inventory(settings).map_err(|_| "engineOptionsUnavailable".to_owned())
 }
 
 /// Commits one typed settings intent against the exact current Settings

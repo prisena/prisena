@@ -84,6 +84,90 @@ export const DEFAULT_SETTINGS_VIEW: ApplicationSettingsView = {
   },
 };
 
+/** Why an engine option is shown read-only rather than offered for editing. */
+export type EngineOptionDisposition =
+  | "editable"
+  | "unreachableUnderGuard"
+  | "notConsulted"
+  | "correctnessHazard"
+  | "fixedPolicy";
+
+/**
+ * One engine option exactly as the pinned engine reports it. The description
+ * is DataFusion's own text, so it is evidence rather than Prisena copy and is
+ * never translated.
+ */
+export interface EngineOption {
+  key: string;
+  value: string | null;
+  description: string;
+  disposition: EngineOptionDisposition;
+}
+
+export async function readEngineOptions(): Promise<EngineOption[]> {
+  if (!isTauri()) return BROWSER_MOCK_ENGINE_OPTIONS;
+  return invoke<EngineOption[]>("read_engine_options");
+}
+
+// A representative slice of the pinned engine's inventory, carrying the same
+// shape and the engine's own wording. It is never evidence that the native
+// inventory matches.
+const BROWSER_MOCK_ENGINE_OPTIONS: EngineOption[] = [
+  {
+    key: "datafusion.catalog.information_schema",
+    value: "true",
+    description:
+      "Should DataFusion provide access to `information_schema` virtual tables for displaying schema information",
+    disposition: "notConsulted",
+  },
+  {
+    key: "datafusion.execution.batch_size",
+    value: "8192",
+    description:
+      "Default batch size while creating new batches, it's especially useful for buffer-in-memory batches since creating tiny batches would result in too much metadata memory consumption",
+    disposition: "editable",
+  },
+  {
+    key: "datafusion.execution.enable_recursive_ctes",
+    value: "false",
+    description: "Should DataFusion support recursive CTEs",
+    disposition: "fixedPolicy",
+  },
+  {
+    key: "datafusion.execution.parquet.pushdown_filters",
+    value: "false",
+    description:
+      "(reading) If true, filter expressions are be applied during the parquet decoding operation to reduce the number of rows decoded",
+    disposition: "editable",
+  },
+  {
+    key: "datafusion.execution.parquet.compression",
+    value: "zstd(3)",
+    description: "(writing) Sets default parquet compression codec",
+    disposition: "unreachableUnderGuard",
+  },
+  {
+    key: "datafusion.execution.target_partitions",
+    value: "10",
+    description:
+      "Number of partitions for query execution. Increasing partitions can increase concurrency",
+    disposition: "editable",
+  },
+  {
+    key: "datafusion.optimizer.skip_failed_rules",
+    value: "false",
+    description:
+      "When set to true, the logical plan optimizer will produce warning messages if any optimization rules produce errors and then proceed to the next rule",
+    disposition: "correctnessHazard",
+  },
+  {
+    key: "datafusion.sql_parser.dialect",
+    value: "generic",
+    description: "Configure the SQL dialect used by DataFusion's parser",
+    disposition: "correctnessHazard",
+  },
+];
+
 /**
  * A native rejection the settings surface must present rather than swallow. A
  * stale revision is recoverable by refetching; an invalid value is not.

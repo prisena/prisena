@@ -1424,6 +1424,7 @@ pub fn run() {
             import_connection_settings,
             reset_application_settings,
             connection_runtime::read_application_settings,
+            connection_runtime::read_engine_options,
             connection_runtime::apply_application_settings_mutation,
             connection_runtime::apply_connection_mutation,
             connection_runtime::check_connection,

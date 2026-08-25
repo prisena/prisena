@@ -14,6 +14,7 @@ use datafusion::execution::context::SessionContext;
 use datafusion::execution::disk_manager::{DiskManagerBuilder, DiskManagerMode};
 use datafusion::execution::runtime_env::RuntimeEnvBuilder;
 use datafusion::prelude::SessionConfig;
+use serde::Serialize;
 use std::sync::Arc;
 
 const BYTES_PER_MEBIBYTE: usize = 1024 * 1024;
@@ -63,6 +64,164 @@ pub fn build_session_context(
         config,
         Arc::new(runtime.build()?),
     ))
+}
+
+/// Why an engine option is not offered for editing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum EngineOptionDisposition {
+    /// Exposed as a setting the document can store.
+    Editable,
+    /// Read-only because the read-only SQL guard makes it unreachable.
+    UnreachableUnderGuard,
+    /// Read-only because nothing in Prisena consults it.
+    NotConsulted,
+    /// Read-only because changing it can make a Run report a wrong answer.
+    CorrectnessHazard,
+    /// Read-only because Prisena fixes it as implementation policy.
+    FixedPolicy,
+}
+
+/// One engine option exactly as the pinned engine reports it, together with why
+/// Prisena does or does not let it be edited. The description is the engine's
+/// own text rather than a Prisena restatement.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineOption {
+    pub key: String,
+    pub value: Option<String>,
+    pub description: String,
+    pub disposition: EngineOptionDisposition,
+}
+
+/// Engine keys the settings surface offers for editing. Every other key is
+/// projected read-only, so the closed vocabulary at the command boundary is
+/// unchanged by this inventory.
+const EDITABLE_KEYS: &[&str] = &[
+    "datafusion.execution.batch_size",
+    "datafusion.execution.target_partitions",
+    "datafusion.execution.parquet.pushdown_filters",
+];
+
+/// Options whose value can change what a Run reports rather than how fast it
+/// runs. They are shown for inspection but never offered for editing.
+const CORRECTNESS_HAZARD_KEYS: &[&str] = &[
+    "datafusion.optimizer.skip_failed_rules",
+    "datafusion.execution.skip_physical_aggregate_schema_check",
+    "datafusion.optimizer.enable_physical_uncorrelated_scalar_subquery",
+    "datafusion.execution.enable_ansi_mode",
+    "datafusion.sql_parser.enable_ident_normalization",
+    "datafusion.sql_parser.parse_float_as_decimal",
+    "datafusion.sql_parser.dialect",
+    "datafusion.sql_parser.default_null_ordering",
+    "datafusion.execution.time_zone",
+];
+
+/// Options Prisena never reads: it formats previews itself, builds one context
+/// per Run so every cache is run-scoped, and registers exactly one table.
+const NOT_CONSULTED_PREFIXES: &[&str] = &["datafusion.format.", "datafusion.catalog."];
+const NOT_CONSULTED_KEYS: &[&str] = &[
+    "datafusion.execution.meta_fetch_concurrency",
+    "datafusion.execution.listing_table_ignore_subdirectory",
+    "datafusion.execution.listing_table_factory_infer_partitions",
+    "datafusion.explain.logical_plan_only",
+    "datafusion.explain.physical_plan_only",
+    "datafusion.explain.show_statistics",
+    "datafusion.explain.show_sizes",
+    "datafusion.explain.show_schema",
+    "datafusion.explain.format",
+    "datafusion.explain.tree_maximum_render_width",
+    "datafusion.explain.analyze_level",
+    "datafusion.explain.analyze_categories",
+];
+
+/// Writer-side options the read-only SQL guard makes unreachable.
+const UNREACHABLE_MARKERS: &[&str] = &[
+    "_output_file",
+    "output_files",
+    "keep_partition_by_columns",
+    "objectstore_writer_buffer_size",
+    "split_file_groups_by_statistics",
+];
+
+fn disposition_for(key: &str) -> EngineOptionDisposition {
+    if EDITABLE_KEYS.contains(&key) {
+        return EngineOptionDisposition::Editable;
+    }
+    if CORRECTNESS_HAZARD_KEYS.contains(&key) {
+        return EngineOptionDisposition::CorrectnessHazard;
+    }
+    if NOT_CONSULTED_KEYS.contains(&key)
+        || NOT_CONSULTED_PREFIXES
+            .iter()
+            .any(|prefix| key.starts_with(prefix))
+    {
+        return EngineOptionDisposition::NotConsulted;
+    }
+    if UNREACHABLE_MARKERS
+        .iter()
+        .any(|marker| key.contains(marker))
+        || is_parquet_writer_key(key)
+    {
+        return EngineOptionDisposition::UnreachableUnderGuard;
+    }
+    EngineOptionDisposition::FixedPolicy
+}
+
+/// The Parquet namespace mixes reader and writer options; only the reader half
+/// is reachable, so the writer half is named rather than pattern-guessed.
+fn is_parquet_writer_key(key: &str) -> bool {
+    const WRITER_FIELDS: &[&str] = &[
+        "compression",
+        "dictionary_enabled",
+        "dictionary_page_size_limit",
+        "statistics_enabled",
+        "max_row_group_size",
+        "column_index_truncate_length",
+        "statistics_truncate_length",
+        "data_page_row_count_limit",
+        "encoding",
+        "bloom_filter_on_write",
+        "bloom_filter_fpp",
+        "bloom_filter_ndv",
+        "allow_single_file_parallelism",
+        "maximum_parallel_row_group_writers",
+        "maximum_buffered_record_batches_per_stream",
+        "write_batch_size",
+        "writer_version",
+        "skip_arrow_metadata",
+        "created_by",
+        "data_pagesize_limit",
+        "max_statistics_size",
+        "content_defined_chunking",
+    ];
+    key.strip_prefix("datafusion.execution.parquet.")
+        .is_some_and(|field| WRITER_FIELDS.contains(&field))
+}
+
+/// Projects every configuration option the pinned engine reports for the
+/// settings in effect, so the surface can show the complete engine
+/// configuration rather than only the handful it offers for editing.
+pub fn engine_option_inventory(
+    settings: EffectiveQueryEngine,
+) -> Result<Vec<EngineOption>, DataFusionError> {
+    let context = build_session_context(settings)?;
+    let state = context.state();
+    let mut options: Vec<EngineOption> = state
+        .config()
+        .options()
+        .entries()
+        .into_iter()
+        .map(|entry| EngineOption {
+            disposition: disposition_for(&entry.key),
+            key: entry.key,
+            value: entry.value,
+            description: entry.description.to_owned(),
+        })
+        .collect();
+    options.sort_by(|left, right| left.key.cmp(&right.key));
+    Ok(options)
 }
 
 #[cfg(test)]
@@ -162,6 +321,111 @@ mod tests {
         assert!(
             consumer.try_grow(1024).is_ok(),
             "a bounded pool still admits a reservation inside its limit"
+        );
+    }
+}
+
+#[cfg(test)]
+mod inventory_tests {
+    use super::*;
+    use crate::application_preferences::QueryEngineSection;
+    use std::collections::BTreeMap;
+
+    fn inventory() -> Vec<EngineOption> {
+        engine_option_inventory(QueryEngineSection::default().effective())
+            .expect("build the engine option inventory")
+    }
+
+    #[test]
+    fn the_inventory_reports_the_whole_engine_configuration() {
+        let options = inventory();
+        assert!(
+            options.len() > 100,
+            "the pinned engine exposes far more than a handful of options, got {}",
+            options.len()
+        );
+        assert!(
+            options
+                .iter()
+                .all(|option| option.key.starts_with("datafusion."))
+        );
+        assert!(
+            options.iter().all(|option| !option.description.is_empty()),
+            "every option carries the engine's own description"
+        );
+
+        let mut sorted = options.clone();
+        sorted.sort_by(|left, right| left.key.cmp(&right.key));
+        assert_eq!(options, sorted, "the inventory is presented in key order");
+    }
+
+    #[test]
+    fn every_editable_key_exists_in_the_pinned_engine() {
+        let keys: Vec<String> = inventory().into_iter().map(|option| option.key).collect();
+        for key in EDITABLE_KEYS
+            .iter()
+            .chain(CORRECTNESS_HAZARD_KEYS)
+            .chain(NOT_CONSULTED_KEYS)
+        {
+            assert!(
+                keys.iter().any(|candidate| candidate == key),
+                "`{key}` is classified but the pinned engine does not report it"
+            );
+        }
+    }
+
+    #[test]
+    fn the_editable_keys_are_exactly_the_settings_the_surface_offers() {
+        let editable: Vec<String> = inventory()
+            .into_iter()
+            .filter(|option| option.disposition == EngineOptionDisposition::Editable)
+            .map(|option| option.key)
+            .collect();
+        assert_eq!(
+            editable,
+            vec![
+                "datafusion.execution.batch_size".to_owned(),
+                "datafusion.execution.parquet.pushdown_filters".to_owned(),
+                "datafusion.execution.target_partitions".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_hazard_is_never_offered_for_editing() {
+        for option in inventory() {
+            if CORRECTNESS_HAZARD_KEYS.contains(&option.key.as_str()) {
+                assert_eq!(
+                    option.disposition,
+                    EngineOptionDisposition::CorrectnessHazard
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_inventory_reflects_the_settings_actually_in_effect() {
+        let mut settings = QueryEngineSection::default().effective();
+        settings.batch_size = 1_024;
+        settings.parquet_pushdown_filters = true;
+        let by_key: BTreeMap<String, Option<String>> = engine_option_inventory(settings)
+            .expect("build the inventory")
+            .into_iter()
+            .map(|option| (option.key, option.value))
+            .collect();
+
+        assert_eq!(
+            by_key["datafusion.execution.batch_size"].as_deref(),
+            Some("1024")
+        );
+        assert_eq!(
+            by_key["datafusion.execution.parquet.pushdown_filters"].as_deref(),
+            Some("true")
+        );
+        assert_eq!(
+            by_key["datafusion.catalog.information_schema"].as_deref(),
+            Some("true"),
+            "the bundled fixed policy is visible in the inventory too"
         );
     }
 }

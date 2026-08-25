@@ -101,6 +101,30 @@ enter the document. "Modified" is exactly "key present in the document".
   retained limit below the session retained limit) reject; merely-ineffective
   combinations (`diskSpill` without a memory limit) are UI disclosures.
 
+### 2a. The complete engine inventory
+
+Owner direction (2026-08-24) widened visibility past the editable set: the
+surface shows **every** option the pinned engine reports, read straight from
+`ConfigOptions::entries()` for the settings in effect, with each option's own
+key, effective value and DataFusion description. Each carries why Prisena does
+or does not offer it for editing:
+
+| Disposition | Meaning |
+| --- | --- |
+| `editable` | Owned by a setting in the catalog above |
+| `unreachableUnderGuard` | Writer-side; the read-only SQL guard makes it dead |
+| `notConsulted` | Prisena never reads it — it formats previews itself, builds one context per Run so caches are run-scoped, and registers exactly one table |
+| `correctnessHazard` | Changing it can change what a Run *reports*, not how fast it runs |
+| `fixedPolicy` | Prisena fixes it deliberately |
+
+The inventory is read-only projection: it stores nothing, admits no new key,
+and leaves the command boundary's closed vocabulary unchanged. Correctness
+hazards — `skip_failed_rules`, `skip_physical_aggregate_schema_check`,
+`enable_physical_uncorrelated_scalar_subquery`, `enable_ansi_mode`, the
+identifier/parser options and `time_zone` — stay inspectable but are never
+offered for editing, because a silently wrong answer is a different category
+of failure from a slow one in an evidence-first workbench.
+
 ## 3. Document schema (v2)
 
 `CURRENT_SCHEMA_VERSION` bumps 1 → 2. The document stays strict

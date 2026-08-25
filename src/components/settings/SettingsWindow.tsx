@@ -13,8 +13,11 @@ import {
   applyApplicationSettingsMutation,
   connectApplicationSettingsChanges,
   readApplicationSettings,
+  readEngineOptions,
   SettingsMutationError,
   type ApplicationSettingsView,
+  type EngineOption,
+  type EngineOptionDisposition,
   type SettingsDomain,
 } from "../../applicationSettings";
 import {
@@ -348,6 +351,11 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
                 })
               )}
 
+              {(category === "all" || category === "queryEngine")
+                && !result.searching
+                ? <EngineOptionInventory />
+                : null}
+
               {category === "all" && !result.searching ? (
                 <section
                   className="settings-group settings-group--connections"
@@ -365,6 +373,107 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
       )}
       </section>
     </div>
+  );
+}
+
+const DISPOSITION_LABEL: Record<EngineOptionDisposition, MessageKey> = {
+  editable: "settings.engineOptions.editable",
+  unreachableUnderGuard: "settings.engineOptions.unreachableUnderGuard",
+  notConsulted: "settings.engineOptions.notConsulted",
+  correctnessHazard: "settings.engineOptions.correctnessHazard",
+  fixedPolicy: "settings.engineOptions.fixedPolicy",
+};
+
+/**
+ * The engine's complete configuration, read straight from the pinned engine.
+ * Values and descriptions here are engine evidence, so they are shown verbatim
+ * and never translated. Only the options the settings above own are editable;
+ * the rest carry the reason they are not.
+ */
+function EngineOptionInventory() {
+  const { t } = useI18n();
+  const [options, setOptions] = useState<EngineOption[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [filter, setFilter] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    readEngineOptions()
+      .then((next) => {
+        if (active) setOptions(next);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const matched = useMemo(() => {
+    if (!options) return [];
+    const query = filter.trim().toLowerCase();
+    if (!query) return options;
+    return options.filter((option) =>
+      `${option.key} ${option.value ?? ""} ${option.description}`
+        .toLowerCase()
+        .includes(query));
+  }, [filter, options]);
+
+  if (failed) {
+    return (
+      <section className="settings-group" aria-label={t("settings.engineOptions.title")}>
+        <h2 className="settings-group__title">{t("settings.engineOptions.title")}</h2>
+        <p className="settings-engine__note">{t("settings.engineOptions.unavailable")}</p>
+      </section>
+    );
+  }
+  if (!options) return null;
+
+  return (
+    <section className="settings-group" aria-label={t("settings.engineOptions.title")}>
+      <h2 className="settings-group__title">{t("settings.engineOptions.title")}</h2>
+      <details className="settings-engine">
+        <summary>
+          {t("settings.engineOptions.summary", { count: options.length })}
+        </summary>
+        <p className="settings-engine__note">{t("settings.engineOptions.body")}</p>
+        <input
+          type="search"
+          className="settings-engine__filter"
+          aria-label={t("settings.engineOptions.filter")}
+          placeholder={t("settings.engineOptions.filter")}
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+        />
+        {matched.length === 0 ? (
+          <p className="settings-engine__note">{t("settings.engineOptions.noMatch")}</p>
+        ) : (
+          <ul className="settings-engine__list">
+            {matched.map((option) => (
+              <li key={option.key} className="settings-engine__option">
+                <div className="settings-engine__head">
+                  <code className="settings-engine__key">{option.key}</code>
+                  <code className="settings-engine__value">
+                    {option.value ?? t("common.nullValue")}
+                  </code>
+                  <span
+                    className={cx(
+                      "settings-engine__disposition",
+                      option.disposition === "correctnessHazard" && "is-hazard",
+                      option.disposition === "editable" && "is-editable",
+                    )}
+                  >
+                    {t(DISPOSITION_LABEL[option.disposition])}
+                  </span>
+                </div>
+                <p className="settings-engine__description">{option.description}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
+    </section>
   );
 }
 

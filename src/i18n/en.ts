@@ -363,6 +363,18 @@ export const en = {
   "settings.error.atLeast": "Must be at least {min}.",
   "settings.error.between": "Must be between {min} and {max}.",
 
+  "settings.engineOptions.title": "All engine options",
+  "settings.engineOptions.summary": "{count} options reported by the query engine",
+  "settings.engineOptions.body": "Every configuration option the pinned engine reports, with its effective value and its own description. Options outside the settings above are shown for inspection only.",
+  "settings.engineOptions.unavailable": "The engine configuration could not be read.",
+  "settings.engineOptions.filter": "Filter engine options",
+  "settings.engineOptions.noMatch": "No engine options match.",
+  "settings.engineOptions.editable": "Editable above",
+  "settings.engineOptions.unreachableUnderGuard": "Unreachable under read-only SQL",
+  "settings.engineOptions.notConsulted": "Not consulted by Prisena",
+  "settings.engineOptions.correctnessHazard": "Can change reported results",
+  "settings.engineOptions.fixedPolicy": "Fixed implementation policy",
+
   "settings.connections.title": "Connections",
   "settings.connections.body": "Connection registry settings stay with the Connections activity.",
 
