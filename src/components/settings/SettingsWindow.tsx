@@ -420,6 +420,9 @@ function SettingRow({
     >
       <div className="settings-row__head">
         <span className="settings-row__title">{t(descriptor.label)}</span>
+        {descriptor.engineKey ? (
+          <code className="settings-row__key">{descriptor.engineKey}</code>
+        ) : null}
         {badge ? (
           <span className="settings-row__timing" title={t(badge.title)}>
             {t(badge.label)}

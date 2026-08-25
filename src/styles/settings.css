@@ -421,6 +421,14 @@
   color: var(--text-heading);
 }
 
+/* The engine's own configuration key, kept quiet beside the title so a value
+   here can be matched against DataFusion's documentation and against
+   `information_schema.df_settings`. The global rule gives `code` the mono face. */
+.settings-row__key {
+  color: var(--text-faint);
+  font-size: var(--font-size-2xs);
+}
+
 /*
  * Setting indicators follow the upstream badge: a soft filled label in italics
  * with no border, no uppercase and no tracking. An outlined, capitalised chip

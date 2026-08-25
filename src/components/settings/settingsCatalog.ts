@@ -38,6 +38,13 @@ export type ControlSpec =
 export interface SettingDescriptor {
   /** The stable setting identifier, also shown by Copy ID. */
   id: string;
+  /**
+   * The pinned engine's own configuration key, shown so a value here can be
+   * matched against DataFusion's documentation and against
+   * `information_schema.df_settings`. Absent where a setting selects engine
+   * machinery that has no configuration key of its own.
+   */
+  engineKey?: string;
   domain: SettingsDomain;
   label: MessageKey;
   description: MessageKey;
@@ -93,6 +100,7 @@ export const SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
   },
   {
     id: "queryEngine.memoryLimitMib",
+    engineKey: "datafusion.runtime.memory_limit",
     domain: "queryEngine",
     label: "settings.queryEngine.memoryLimit",
     description: "settings.queryEngine.memoryLimitDescription",
@@ -123,6 +131,7 @@ export const SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
   },
   {
     id: "queryEngine.targetPartitions",
+    engineKey: "datafusion.execution.target_partitions",
     domain: "queryEngine",
     label: "settings.queryEngine.targetPartitions",
     description: "settings.queryEngine.targetPartitionsDescription",
@@ -141,6 +150,7 @@ export const SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
   },
   {
     id: "queryEngine.batchSize",
+    engineKey: "datafusion.execution.batch_size",
     domain: "queryEngine",
     label: "settings.queryEngine.batchSize",
     description: "settings.queryEngine.batchSizeDescription",
@@ -159,6 +169,7 @@ export const SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
   },
   {
     id: "queryEngine.parquetPushdownFilters",
+    engineKey: "datafusion.execution.parquet.pushdown_filters",
     domain: "queryEngine",
     label: "settings.queryEngine.parquetPushdown",
     description: "settings.queryEngine.parquetPushdownDescription",
