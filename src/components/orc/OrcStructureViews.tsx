@@ -644,12 +644,16 @@ function OrcStripePage({
         // A window still opening has no retained count to state; saying zero
         // would report an empty Stripe rather than an unfinished read.
         question={columns
-          ? t("orc.columnsForStripe", { stripe, count: formats.number(columns.total) })
+          ? t("orc.columnsForStripe", {
+              stripe,
+              count: formats.number(evidence.columnCount),
+            })
           : t("orc.columnsSubtitle")}
-        coverage={retainedListingCoverage(columns, {
-          kind: "notRetained",
-          reason: t("orc.stripeColumnsNotRetained"),
-        })}
+        coverage={retainedListingCoverage(
+          columns,
+          { kind: "notRetained", reason: t("orc.stripeColumnsNotRetained") },
+          evidence.columnCount,
+        )}
         provenance="decoderNative"
       >
         {pageHasRows(columns)
@@ -663,12 +667,16 @@ function OrcStripePage({
         tone="page"
         title={t("orc.streamsTitle")}
         question={streams
-          ? t("orc.streamsForStripe", { stripe, count: formats.number(streams.total) })
+          ? t("orc.streamsForStripe", {
+              stripe,
+              count: formats.number(evidence.streamCount),
+            })
           : t("orc.streamsSubtitle")}
-        coverage={retainedListingCoverage(streams, {
-          kind: "notRetained",
-          reason: t("orc.stripeStreamsNotRetained"),
-        })}
+        coverage={retainedListingCoverage(
+          streams,
+          { kind: "notRetained", reason: t("orc.stripeStreamsNotRetained") },
+          evidence.streamCount,
+        )}
         provenance="decoderNative"
       >
         {pageHasRows(streams) ? (
@@ -737,7 +745,9 @@ function OrcColumnPage({
   // stays bounded by the window it was drawn from. The Column's own retained
   // window, like the Stripe's, has no action that moves it.
   const streamsCoverage = exact
-    ? retainedListingCoverage(exact, carriesNoStreams)
+    // Unlike a Stripe, an ORC Column declares no Stream count of its own, so
+    // the retained window's total is the only population there is to state.
+    ? retainedListingCoverage(exact, carriesNoStreams, exact.total)
     : derivedCoverage(withinStripe, derived?.items.length ?? 0, carriesNoStreams);
 
   return (
@@ -1190,7 +1200,7 @@ function OrcStorageCollection({
       page={page}
       columns={columns}
       rowKey={(entry) => entry.ordinal}
-      emptyLabel={t("orc.storageEntriesEmpty")}
+      emptyLabel={t("orc.storageFramingInventoryEmpty")}
       previousLabel={t("orc.previousStoragePage")}
       nextLabel={t("orc.nextStoragePage")}
       onPageChange={onPageChange}
@@ -1318,19 +1328,25 @@ function rendersWindow(coverage: AccountCoverage): boolean {
  * and ORC exposes no action that moves either window — so declaring them a
  * `window` would offer a movement the page cannot make and leave the Pager
  * permanently disabled beneath it. What is true is that every retained item is
- * on screen, drawn from the larger population the Stripe Footer declared, and
- * `of` is exactly that reading.
+ * on screen out of a larger population.
+ *
+ * `declared` is that population as the Stripe Footer itself states it, and it
+ * is the only honest denominator here: the retained window's own total is a
+ * property of the read, not of the Stripe. Without it the page would print the
+ * Footer's count on one card and the window's on another and call both the
+ * Stripe's Streams.
  */
 function retainedListingCoverage(
   page: BoundedPage<unknown> | null,
   empty: AccountCoverage,
+  declared: number,
 ): AccountCoverage {
   if (!page) return { kind: "pending" };
   if (page.total === 0 || page.items.length === 0) return empty;
   if (page.offset > 0) return pageCoverage(page, empty);
-  return page.items.length >= page.total
-    ? { kind: "complete", retained: page.total }
-    : { kind: "complete", retained: page.items.length, of: page.total };
+  return page.items.length >= declared
+    ? { kind: "complete", retained: declared }
+    : { kind: "complete", retained: page.items.length, of: declared };
 }
 
 function findStream(

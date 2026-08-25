@@ -464,3 +464,17 @@
   display: flex;
   justify-content: flex-end;
 }
+
+/* ---- read-state announcements ------------------------------------------- */
+
+/*
+ * A failed or in-flight read announces itself in a live region beside the card
+ * it belongs to. It borrows the warning surface but not its shape: the
+ * standalone rule styles a <details>, and this is a div of a heading and its
+ * detail lines, which would otherwise run together on one line.
+ */
+.evidence-warnings.is-standalone[role="alert"],
+.evidence-warnings.is-standalone[role="status"] {
+  display: grid;
+  gap: var(--space-1);
+}

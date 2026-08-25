@@ -790,7 +790,6 @@ export const en = {
   "orc.storedLayout": "Stored layout",
   "orc.storedLayoutSubtitle": "Index, data and Stripe Footer extents",
   "orc.childDirectory": "Child directory",
-  "orc.childDirectorySubtitle": "Physical Columns and ordered Streams",
   "orc.columnsTitle": "ORC Columns",
   "orc.columnsAria": "ORC Stripe Columns",
   "orc.columnsEmpty": "No ORC Columns were retained for this Stripe.",
@@ -831,7 +830,6 @@ export const en = {
   "orc.streamLedger": "Identity and storage evidence for Stream {stream}",
   "orc.streamIdentity": "Stream {stream}",
   "orc.streamIdentitySubtitle": "Stripe {stripe} ordered Stream descriptor",
-  "orc.streamStorageSubtitle": "Exact checked stored extent",
   "orc.streamActions": "ORC Stream actions",
   "orc.streamActionsKicker": "STREAM ACTIONS",
   "orc.streamActionsHelp": "Introspect this exact Stream to read bounded postings and payload evidence.",
@@ -871,7 +869,12 @@ export const en = {
   "orc.storageEntriesTitle": "ORC Stream storage framing",
   "orc.storageEntriesSubtitle": "{first}–{last} of {total} exact stored entries",
   "orc.storageEntriesAria": "ORC Stream storage framing entries",
-  "orc.storageEntriesEmpty": "This Introspect window holds none of the retained storage framing entries.",
+  // The Tool and the Account Grid card show the same entries from different
+  // vantage points, so they cannot share one empty reading: the Tool states
+  // that nothing was retained, the card states that this window holds none of
+  // what was.
+  "orc.storageEntriesEmpty": "No storage framing entries were retained for this Stream window.",
+  "orc.storageFramingInventoryEmpty": "This Introspect window holds none of the retained storage framing entries.",
   "orc.storageFramingInventory": "Stored framing inventory",
   "orc.storageFramingInventorySubtitle": "What this Introspect framed; exact positions open in the Physical entries Tool",
   "orc.storageFramingInventoryAria": "ORC Stream stored framing inventory",

@@ -412,20 +412,6 @@ function SessionRouteView({
         previewKind="wholeOrc"
         ui={ui}
         actions={actions}
-        introspect={orcPage.page === "stream"
-          ? {
-              kind: "orcStream",
-              busy: Boolean(
-                data.streamDetail?.loading
-                && data.streamDetail.stripe === orcPage.stripe
-                && data.streamDetail.stream === orcPage.stream
-              ),
-              onInvoke: () => void actions.introspectOrcStream(
-                orcPage.stripe,
-                orcPage.stream,
-              ),
-            }
-          : undefined}
       >
         <OrcStructureView
           data={data}
@@ -479,16 +465,6 @@ function SessionRouteView({
         previewKind="wholeFile"
         ui={ui}
         actions={actions}
-        introspect={avroPage.page === "block"
-          ? {
-              kind: "avroBlock",
-              busy: Boolean(
-                data.blockDetail?.loading
-                && data.blockDetail.block === avroPage.block
-              ),
-              onInvoke: () => void actions.introspectAvroBlock(avroPage.block),
-            }
-          : undefined}
       >
         <AvroStructureView
           data={data}
@@ -982,30 +958,6 @@ function PaimonRouteView({
               within.parquetPage,
             ),
           }
-          : orcStreamPage
-          ? {
-              kind: "orcStream",
-              busy: Boolean(
-                nestedOrc?.streamDetail?.loading
-                && nestedOrc.streamDetail.stripe === orcStreamPage.stripe
-                && nestedOrc.streamDetail.stream === orcStreamPage.stream
-              ),
-              onInvoke: () => void actions.introspectOrcStream(
-                orcStreamPage.stripe,
-                orcStreamPage.stream,
-              ),
-            }
-          : avroBlockPage
-            ? {
-                kind: "avroBlock",
-                busy: Boolean(
-                  nestedAvro?.blockDetail?.loading
-                  && nestedAvro.blockDetail.block === avroBlockPage.block
-                ),
-                onInvoke: () => void actions.introspectAvroBlock(
-                  avroBlockPage.block,
-                ),
-              }
           : undefined}
     >
       {content}

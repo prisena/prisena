@@ -336,9 +336,12 @@ describe("ORC structure presentation", () => {
     expect(markup).toContain("ORC Streams");
     expect(cardCount(markup)).toBe(4);
     // Each collection states its own bound rather than sharing one route
-    // height with the ledger stacked above it.
+    // height with the ledger stacked above it, and both denominate against the
+    // Stripe Footer's declared counts rather than against their own window —
+    // otherwise the identity card and the listing cards would print two
+    // different numbers and call both the Stripe's Streams.
     expect(markup).toContain("complete · 3");
-    expect(markup).toContain("complete · 2");
+    expect(markup).toContain("2 of 6 retained");
     expect(markup).not.toContain("is-dual-table-stack");
     expect(markup).not.toContain("native-detail-page");
   });
@@ -372,8 +375,11 @@ describe("ORC structure presentation", () => {
     // ORC exposes no action that moves this window, so declaring one would
     // promise a movement under a permanently disabled Pager. Every retained
     // Column is on screen; the declared population is the whole it came from.
-    expect(columns).toContain("2 of 5 retained");
+    expect(columns).toContain("2 of 3 retained");
     expect(columns).not.toContain("window 0–1 of 5");
+    // The retained window's own total is a property of the read, not of the
+    // Stripe, so it is never the denominator on screen.
+    expect(columns).not.toContain("of 5 retained");
   });
 
   test("names the Stripe's summed extent as its own derivation", () => {
@@ -630,7 +636,9 @@ describe("ORC structure presentation", () => {
     // One subtitle on two cards made the Columns account answer the Streams
     // account's question and the other way round.
     expect(card(markup, "ORC Columns")).toContain("Stripe 0 · 3 declared Columns");
-    expect(card(markup, "ORC Streams")).toContain("Stripe 0 · 2 declared Streams");
+    // "Declared" means the Stripe Footer declared it — 6 — not the 2 this read
+    // happened to retain.
+    expect(card(markup, "ORC Streams")).toContain("Stripe 0 · 6 declared Streams");
     expect(markup).not.toContain("Physical Columns and ordered Streams");
   });
 

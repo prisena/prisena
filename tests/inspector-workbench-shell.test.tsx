@@ -2672,8 +2672,11 @@ describe("Paimon table breadcrumbs", () => {
     expect(breadcrumbs).toContain("Column 1");
     expect(breadcrumbs).toContain("Stream 7");
     expect(markup).toContain("Preview data");
-    expect(markup).toContain('data-data-action="introspect"');
-    expect(markup).toContain("Introspect");
+    // Introspect is the Stream page's own single control now, not a second
+    // toolbar copy of the same operation — and this fixture's Stream detail is
+    // already admitted, so there is nothing left for it to admit. What must
+    // still be here is the evidence that admission produced.
+    expect(markup).not.toContain('data-data-action="introspect"');
     expect(markup).toContain("Identity and storage evidence for Stream 7");
     expect(markup).toContain("Inspect bytes");
     expect(markup).not.toContain("ORC Row Groups");
