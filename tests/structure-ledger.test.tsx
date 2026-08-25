@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { PaimonSnapshotPanel } from "../src/components/paimon/PaimonStructureViews";
+import { StructureLedger } from "../src/components/primitives/StructureLedger";
 import {
-  PaimonDataFilePanel,
-  PaimonSnapshotPanel,
-} from "../src/components/paimon/PaimonStructureViews";
-import { evidenceMagnitude } from "../src/components/primitives/structureEvidence";
+  evidenceMagnitude,
+  type EvidenceGroup,
+} from "../src/components/primitives/structureEvidence";
 import { I18nProvider } from "../src/i18n";
 import { makeMockPaimonEntries, mockPaimonOverview } from "../src/mockData";
-import type { PaimonInspectorActions } from "../src/types";
+import type { PaimonManifestEntry } from "../src/types";
 
 /** The one mock entry that reports deletes, so shares have something to mark. */
 const entry = makeMockPaimonEntries("mf-0")[2];
@@ -115,6 +116,13 @@ describe("Paimon snapshot ledger", () => {
   });
 });
 
+/**
+ * A data file's declarations are the richest mix of readings the ledger has to
+ * render — parts of a whole, ordinals that are parts of nothing, and a share
+ * too small to state — so they stay the fixture for its marking rules. The
+ * groups are built here rather than imported: the page that once carried them
+ * was a dead parallel surface, and the marking rules outlive it.
+ */
 describe("Paimon data file ledger", () => {
   test("groups the entry's declarations and its key evidence", () => {
     const markup = renderDataFile();
@@ -154,7 +162,7 @@ describe("Paimon data file ledger", () => {
   test("keeps the thousands separators the definition list had", () => {
     const markup = renderDataFile();
 
-    expect(rowMarkup(markup, "Sequence range")).toContain("2,000 – 2,999");
+    expect(rowMarkup(markup, "Rows")).toContain("12,060");
   });
 
   test("leaves an ordinal unmarked, because it is a share of nothing", () => {
@@ -167,46 +175,87 @@ describe("Paimon data file ledger", () => {
     }
   });
 
-  test("keeps the drill-in action outside the ledger", () => {
-    const markup = renderDataFile();
+  test("spells an absent declaration as absence rather than as zero", () => {
+    const markup = renderDataFile({ ...entry, partitionBytes: 0 });
+    const partition = rowMarkup(markup, "Partition BinaryRow");
 
-    expect(markup).toContain("drill-in-state");
-    expect(markup.indexOf("drill-in-state")).toBeGreaterThan(markup.indexOf("structure-ledger"));
-  });
-
-  test("presents an unavailable file layout as one compact capability row", () => {
-    const markup = renderDataFile({
-      ...entry,
-      fileFormat: "orc",
-      drillIn: {
-        status: "notImplemented",
-        reason: "Opening this ORC file's structure is outside this slice.",
-      },
-    });
-
-    expect(markup).toContain('class="paimon-data-file__structure"');
-    expect(markup).toContain('class="drill-in-state is-unavailable"');
-    expect(markup).toContain("Not implemented in this slice");
-    expect(markup).toContain("Opening this ORC file&#x27;s structure is outside this slice.");
+    expect(partition).toContain("structure-ledger__missing");
+    expect(partition).toContain("Unpartitioned");
+    expect(partition).not.toContain("structure-ledger__mark");
   });
 });
 
 function renderDataFile(subject = entry) {
   return renderToStaticMarkup(
     <I18nProvider>
-      <PaimonDataFilePanel entry={subject} actions={renderOnlyActions} />
+      <StructureLedger
+        label={`Declarations for data file ${subject.fileName}`}
+        groups={dataFileGroups(subject)}
+      />
     </I18nProvider>,
   );
 }
 
-/**
- * Static markup never fires a handler, so a render test only needs the action
- * members to exist. A Proxy supplies them without pinning the full interface,
- * which would make this test fail for reasons that have nothing to do with it.
- */
-const renderOnlyActions = new Proxy({}, {
-  get: () => async () => undefined,
-}) as unknown as PaimonInspectorActions;
+function dataFileGroups(entry: PaimonManifestEntry): EvidenceGroup[] {
+  return [
+    {
+      id: "paimon-data-file",
+      icon: "dataFile",
+      tone: "data",
+      title: "Data file",
+      subtitle: "Every field this manifest entry declares",
+      rows: [
+        { term: "Data file", rank: "lead", value: { kind: "code", value: entry.fileName } },
+        { term: "Format", value: { kind: "chips", values: [entry.fileFormat] } },
+        { term: "Size", value: { kind: "bytes", value: entry.fileSize } },
+        { term: "Rows", value: { kind: "count", value: entry.rowCount } },
+        {
+          term: "Delete rows",
+          value: entry.deleteRowCount === undefined
+            ? { kind: "missing", label: "Not reported" }
+            : { kind: "count", value: entry.deleteRowCount, of: entry.rowCount },
+        },
+        { term: "Level", rank: "trace", value: { kind: "count", value: entry.level } },
+        { term: "Bucket", rank: "trace", value: { kind: "count", value: entry.bucket } },
+        { term: "Schema ID", rank: "trace", value: { kind: "count", value: entry.schemaId } },
+      ],
+    },
+    {
+      id: "paimon-data-file-keys",
+      icon: "schema",
+      tone: "schema",
+      title: "Keys and indexes",
+      subtitle: "Raw bytes, not decoded values",
+      rows: [
+        {
+          term: "Partition BinaryRow",
+          rank: "lead",
+          value: entry.partitionBytes === 0
+            ? { kind: "missing", label: "Unpartitioned" }
+            : { kind: "code", value: entry.partitionBinaryRow },
+        },
+        {
+          term: "Min key bytes",
+          value: entry.minKeyBytes === undefined
+            ? { kind: "missing", label: "Not reported" }
+            : { kind: "count", value: entry.minKeyBytes },
+        },
+        {
+          term: "Max key bytes",
+          value: entry.maxKeyBytes === undefined
+            ? { kind: "missing", label: "Not reported" }
+            : { kind: "count", value: entry.maxKeyBytes },
+        },
+        {
+          term: "Embedded index",
+          value: entry.embeddedIndexBytes === undefined
+            ? { kind: "missing", label: "Not present" }
+            : { kind: "bytes", value: entry.embeddedIndexBytes, of: entry.fileSize },
+        },
+      ],
+    },
+  ];
+}
 
 function renderSnapshot() {
   return renderToStaticMarkup(

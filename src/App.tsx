@@ -39,6 +39,7 @@ import {
   addressedParquetPage,
   avroRoute,
   csvRoute,
+  inspectionRouteKey,
   orcRoute,
   paimonRoute,
   parquetRoute,
@@ -61,6 +62,7 @@ import {
 import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
 import { useWorkspaceReducer } from "./workbench/useWorkspaceReducer";
 import { useWorkspaceSources } from "./workbench/useWorkspaceSources";
+import { paimonDataFileRevealPathForRoute } from "./components/paimon/paimonInformationArchitecture";
 import { connectNativeFileMenu } from "./nativeFileMenu";
 
 const browser = !isTauri();
@@ -113,6 +115,8 @@ const initialData: InspectorData = {
 export function App() {
   const { workspace, workspaceRef, dispatch } = useWorkspaceReducer(initialData);
   const retainedSqlSessionIdsRef = useRef(new Set(Object.keys(workspace.sessions)));
+  const paimonRevealSequenceRef = useRef(0);
+  const paimonRevealByTabRef = useRef(new Map<string, string>());
   useEffect(() => {
     preloadSqlEditor();
   }, []);
@@ -134,7 +138,9 @@ export function App() {
     loadPaimonAccountPage,
     findPaimonDataFileIdentityPage,
     findPaimonDataFileIdentityByFileReference,
+    loadPaimonCurrentRevisionRawValue,
     loadPaimonCurrentRevisionText,
+    loadPaimonOutlineStructure,
     loadOrcSchemaPage,
     loadOrcStripePage,
     loadAvroSchemaPage,
@@ -470,20 +476,66 @@ export function App() {
       loadCurrentRevisionPage(request, owner = "route") {
         return loadPaimonAccountPage(sessionId, request, owner);
       },
-      async revealDataFileIdentity(dataFileIdentityReference) {
-        const found = await findPaimonDataFileIdentityPage(
-          sessionId,
-          dataFileIdentityReference,
-        );
-        if (!found) return;
-        const route = routeForPaimonDataFileIdentity(found.item, found.request);
-        navigate(tabId, route);
-        if (found.item.fileReference && found.item.fileFormat === "parquet") {
-          await loadRowGroupPage(sessionId, 0, found.item.fileReference);
+      loadOutlineStructure(request) {
+        return loadPaimonOutlineStructure(sessionId, request);
+      },
+      async revealDataFileIdentity(dataFileIdentityReference, revealPath) {
+        const sourceTab = getTabState(workspaceRef.current, tabId);
+        if (sourceTab?.kind !== "file" || sourceTab.sessionId !== sessionId) return;
+        const sourceRouteKey = inspectionRouteKey(sourceTab.route);
+        paimonRevealSequenceRef.current += 1;
+        const requestId = `paimon-source-reveal-${paimonRevealSequenceRef.current}`;
+        paimonRevealByTabRef.current.set(tabId, requestId);
+        const isCurrent = () => {
+          const tab = getTabState(workspaceRef.current, tabId);
+          const session = getSessionState(workspaceRef.current, sessionId);
+          return paimonRevealByTabRef.current.get(tabId) === requestId
+            && tab?.kind === "file"
+            && tab.sessionId === sessionId
+            && inspectionRouteKey(tab.route) === sourceRouteKey
+            && session?.closeRequest === null;
+        };
+        try {
+          const found = await findPaimonDataFileIdentityPage(
+            sessionId,
+            dataFileIdentityReference,
+            isCurrent,
+          );
+          if (!found || !isCurrent()) {
+            if (isCurrent()) {
+              dispatch({
+                type: "workspace/set-error",
+                error: "The Current Revision data identity is not retained in the bounded account.",
+                category: "metadata",
+              });
+            }
+            return;
+          }
+          const route = routeForPaimonDataFileIdentity(
+            found.item,
+            found.request,
+            revealPath,
+          );
+          navigate(tabId, route);
+        } catch (error) {
+          if (isCurrent()) {
+            dispatch({
+              type: "workspace/set-error",
+              error: errorMessage(error),
+              category: "metadata",
+            });
+          }
+        } finally {
+          if (paimonRevealByTabRef.current.get(tabId) === requestId) {
+            paimonRevealByTabRef.current.delete(tabId);
+          }
         }
       },
       loadCurrentRevisionText(kind) {
         return loadPaimonCurrentRevisionText(sessionId, kind);
+      },
+      loadCurrentRevisionRawValue(retainedValueReference) {
+        return loadPaimonCurrentRevisionRawValue(sessionId, retainedValueReference);
       },
       loadManifestPage(offset: number) {
         return loadManifestPage(sessionId, offset);
@@ -507,15 +559,34 @@ export function App() {
           });
           return;
         }
-        const found = await findPaimonDataFileIdentityByFileReference(
-          sessionId,
-          entry.drillIn.fileReference,
-        );
-        if (!found) return;
-        const route = routeForPaimonDataFileIdentity(found.item, found.request);
-        navigate(tabId, route);
-        if (found.item.fileFormat === "parquet") {
-          await loadRowGroupPage(sessionId, 0, entry.drillIn.fileReference);
+        const revealPath = paimonDataFileRevealPathForRoute(routeOf() ?? {
+          root: "file",
+          file: paimonRoute({ page: "data-files" }),
+        });
+        try {
+          const found = await findPaimonDataFileIdentityByFileReference(
+            sessionId,
+            entry.drillIn.fileReference,
+          );
+          if (!found) {
+            dispatch({
+              type: "workspace/set-error",
+              error: "The Current Revision data identity is not retained in the bounded account.",
+              category: "metadata",
+            });
+            return;
+          }
+          navigate(tabId, routeForPaimonDataFileIdentity(
+            found.item,
+            found.request,
+            revealPath,
+          ));
+        } catch (error) {
+          dispatch({
+            type: "workspace/set-error",
+            error: errorMessage(error),
+            category: "metadata",
+          });
         }
       },
       loadSchemaPage(offset: number) {
@@ -583,7 +654,12 @@ export function App() {
       introspectAvroBlock(block: number) {
         return introspectAvroBlock(sessionId, tabId, block, reference());
       },
-      openDataFileAsTarget(fileReference: string) {
+      openDataFileAsTarget(entry: PaimonManifestEntry) {
+        return entry.drillIn.status === "available"
+          ? openDataFileAsTarget(sessionId, entry.drillIn.fileReference)
+          : Promise.resolve();
+      },
+      openDataFileReferenceAsTarget(fileReference: string) {
         return openDataFileAsTarget(sessionId, fileReference);
       },
     };
@@ -602,6 +678,8 @@ export function App() {
     loadAvroSchemaPage,
     loadAvroBlockPage,
     loadPaimonCurrentRevisionText,
+    loadPaimonCurrentRevisionRawValue,
+    loadPaimonOutlineStructure,
     loadParquetPagePage,
     loadParquetPageDetail,
     loadPreview,

@@ -31,11 +31,12 @@ const availableSection = {
   status: "available",
   total: 1,
   coverage: complete,
+  provenance,
 };
 
 function rootLiteral() {
   return {
-    accountSchemaVersion: 1,
+    accountSchemaVersion: 2,
     policyVersion: "paimon-open-v2",
     origin: { kind: "native" },
     targetRevision: {
@@ -67,6 +68,10 @@ function rootLiteral() {
       indexes: availableSection,
       deletionVectors: availableSection,
       providerInventory: availableSection,
+    },
+    layoutPopulations: {
+      partitionIdentities: 1,
+      bucketCoordinates: 1,
     },
     providerInventory: {
       status: "agrees",
@@ -104,6 +109,7 @@ function manifestPageLiteral() {
     limit: 100,
     total: 1,
     status: "available",
+    reason: null,
     coverage: complete,
     items: [{
       itemKind: "manifestOccurrence",
@@ -125,18 +131,51 @@ function manifestPageLiteral() {
 describe("Paimon Current Revision root normalization", () => {
   test("normalizes one exact native root and assigns origin at the adapter", () => {
     expect(normalizePaimonCurrentRevisionRoot(rootLiteral(), "native")).toMatchObject({
-      accountSchemaVersion: 1,
+      accountSchemaVersion: 2,
+      layoutPopulations: {
+        partitionIdentities: 1,
+        bucketCoordinates: 1,
+      },
       origin: "native",
       causalLimits: [
-        "Physical records are not logical table rows.",
-        "Current means this Session's bound Revision, not wall-clock latest.",
+        "physicalRecordsAreNotLogicalRows",
+        "currentMeansBoundRevision",
       ],
     });
   });
 
+  test("keeps provider disagreement bounded to counts and rejects impossible coverage", () => {
+    const disagreement = rootLiteral();
+    disagreement.providerInventory = {
+      status: "disagrees",
+      manifestIdentities: 3,
+      providerIdentities: 3,
+      manifestOnlyIdentities: 1,
+      providerOnlyIdentities: 1,
+      coverage: {
+        status: "conflict",
+        examined: 6,
+        retained: 0,
+        omitted: 2,
+      },
+    } as never;
+    const normalized = normalizePaimonCurrentRevisionRoot(disagreement, "native");
+    expect(normalized.providerInventory).toMatchObject({
+      status: "disagrees",
+      manifestOnlyIdentities: 1,
+      providerOnlyIdentities: 1,
+    });
+    expect(JSON.stringify(normalized.providerInventory)).not.toContain("Reference");
+
+    const impossible = structuredClone(disagreement);
+    (impossible.providerInventory as { coverage: { omitted: number } }).coverage.omitted = 1;
+    expect(() => normalizePaimonCurrentRevisionRoot(impossible, "native"))
+      .toThrow("disagreement counts");
+  });
+
   test("rejects unknown schema, capability, and support/reason combinations", () => {
     expect(() => normalizePaimonCurrentRevisionRoot(
-      { ...rootLiteral(), accountSchemaVersion: 2 },
+      { ...rootLiteral(), accountSchemaVersion: 1 },
       "native",
     )).toThrow("account schema version");
 
@@ -155,6 +194,34 @@ describe("Paimon Current Revision root normalization", () => {
     incomplete.capabilities.pop();
     expect(() => normalizePaimonCurrentRevisionRoot(incomplete, "native"))
       .toThrow("not exhaustive");
+  });
+
+  test("requires separate Layout populations and matches the Bucket Coordinate total", () => {
+    const missing = rootLiteral() as Record<string, unknown>;
+    delete missing.layoutPopulations;
+    expect(() => normalizePaimonCurrentRevisionRoot(missing, "native"))
+      .toThrow("layoutPopulations");
+
+    const mismatched = rootLiteral();
+    mismatched.layoutPopulations.bucketCoordinates = 2;
+    expect(() => normalizePaimonCurrentRevisionRoot(mismatched, "native"))
+      .toThrow("Layout populations are inconsistent");
+
+    const terminal = rootLiteral();
+    terminal.sections.layout = {
+      status: "unavailable",
+      total: 0,
+      coverage: { status: "unavailable", code: null, reason: "layout unavailable" },
+      provenance,
+    } as never;
+    expect(() => normalizePaimonCurrentRevisionRoot(terminal, "native"))
+      .toThrow("terminal Layout");
+    terminal.layoutPopulations = {
+      partitionIdentities: null,
+      bucketCoordinates: null,
+    } as never;
+    expect(normalizePaimonCurrentRevisionRoot(terminal, "native").layoutPopulations)
+      .toEqual({ partitionIdentities: null, bucketCoordinates: null });
   });
 
   test("rejects a generically legal disposition in the wrong Phase 1 cell", () => {
@@ -207,6 +274,7 @@ describe("Paimon Current Revision root normalization", () => {
         limit: 8_192,
         unit: "items",
       },
+      provenance,
     } as never;
     const normalized = normalizePaimonCurrentRevisionRoot(limited, "native");
     expect(normalized.sections.indexes).toMatchObject({
@@ -302,6 +370,31 @@ describe("Paimon Current Revision page normalization", () => {
         omitted: 16_777_217,
       },
     }, manifestRequest, "native")).toThrow("terminal page items");
+
+    const unavailable = {
+      ...manifestPageLiteral(),
+      total: 0,
+      status: "unavailable",
+      reason: "The bound Manifest List could not be decoded.",
+      coverage: {
+        status: "unavailable",
+        examined: 0,
+        retained: 0,
+        omitted: 0,
+      },
+      items: [],
+    };
+    expect(normalizePaimonAccountPage(unavailable, manifestRequest, "native"))
+      .toMatchObject({
+        status: "unavailable",
+        reason: "The bound Manifest List could not be decoded.",
+        coverage: { reason: "The bound Manifest List could not be decoded." },
+      });
+    expect(() => normalizePaimonAccountPage(
+      { ...unavailable, reason: null },
+      manifestRequest,
+      "native",
+    )).toThrow("terminal reason");
   });
 
   test("rejects child File Reference authority on a non-active identity", () => {
@@ -316,12 +409,49 @@ describe("Paimon Current Revision page normalization", () => {
       identityRequest,
     ) as { items: Array<Record<string, unknown>> };
     const inactive = wire.items[1]!;
-    inactive.fileReference = "df-forbidden";
+    inactive.fileReference = "paimon-file-arena7-f";
     inactive.structureAvailability = {
       status: "available",
-      fileReference: "df-forbidden",
+      fileReference: "paimon-file-arena7-f",
     };
     expect(() => normalizePaimonAccountPage(wire, identityRequest, "native"))
       .toThrow("non-active identity");
+
+    const wrongNamespace = browserPaimonAccountPageWire(
+      mockPaimonOverview,
+      identityRequest,
+    ) as { items: Array<Record<string, unknown>> };
+    wrongNamespace.items[0]!.fileReference = "../../bucket/data.parquet";
+    (wrongNamespace.items[0]!.structureAvailability as Record<string, unknown>)
+      .fileReference = "../../bucket/data.parquet";
+    expect(() => normalizePaimonAccountPage(wrongNamespace, identityRequest, "native"))
+      .toThrow("File Reference");
+  });
+
+  test("retains inactive identity metadata as not applicable rather than not implemented", () => {
+    const identityRequest: PaimonAccountPageRequest = {
+      kind: "dataFileIdentities",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const wire = browserPaimonAccountPageWire(
+      mockPaimonOverview,
+      identityRequest,
+    ) as { items: Array<Record<string, unknown>> };
+    const inactive = wire.items.find((item) => item.membership === "inactive");
+    if (!inactive) throw new Error("inactive fixture identity");
+    inactive.structureAvailability = {
+      status: "notApplicable",
+      reason: "Inactive identities do not receive child read authority.",
+    };
+
+    const page = normalizePaimonAccountPage(wire, identityRequest, "native");
+    if (page.kind !== "dataFileIdentities") throw new Error("identity page");
+    expect(page.items.find((item) => item.membership === "inactive")
+      ?.structureAvailability).toEqual({
+        status: "notApplicable",
+        reason: "Inactive identities do not receive child read authority.",
+      });
   });
 });

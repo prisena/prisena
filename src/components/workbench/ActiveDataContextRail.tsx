@@ -11,7 +11,14 @@ import {
   parquetRowRangeSourceLabel,
 } from "../parquet/ParquetDetailInspector";
 import { SqlHighlightedCode } from "../sql-editor/SqlEditor";
+import {
+  OrcStreamKindBadge,
+  orcStreamKindLabel,
+  orcStreamSectionLabel,
+} from "../orc/OrcStreamKindBadge";
 import { StorageTypeTag } from "../primitives/StorageSemantics";
+import { EvidenceValueView } from "../primitives/StructureLedger";
+import type { EvidenceValue } from "../primitives/structureEvidence";
 import { Tag } from "../primitives/Tag";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import type { ActivePreviewContext } from "./activeTabTools";
@@ -46,61 +53,84 @@ export function ActivePreviewContextRail({
         nextOffset: data.offset + data.rows.length,
       })
     : null;
-  const facts = [
+  const previewColumn = data?.kind === "rows" ? data.columns[0] : undefined;
+  const facts: ContextRailFact[] = [
     {
       label: t("preview.scope"),
-      value: <ParquetScopeTrail scope={context.preview.scope} />,
+      value: {
+        kind: "rendered",
+        label: t("preview.scope"),
+        content: <ParquetScopeTrail scope={context.preview.scope} />,
+      },
     },
     {
       label: t("preview.window"),
-      value: previewWindowLabel(context.preview, formats.number, t),
+      value: {
+        kind: "text",
+        value: previewWindowLabel(context.preview, formats.number, t),
+      },
     },
     ...(data?.kind === "rows"
       ? [
           {
             label: t("preview.columns"),
-            value: t("preview.columnCapture", {
-              captured: formats.number(data.capturedLeafColumns),
-              total: formats.number(data.totalLeafColumns),
-            }),
+            value: {
+              kind: "text" as const,
+              value: t("preview.columnCapture", {
+                captured: formats.number(data.capturedLeafColumns),
+                total: formats.number(data.totalLeafColumns),
+              }),
+            },
           },
           ...(data.columns.length === 1
             ? [
                 {
                   label: t("preview.column"),
-                  value: <code>{data.columns[0]?.name ?? "—"}</code>,
+                  value: previewColumn
+                    ? { kind: "code" as const, value: previewColumn.name }
+                    : { kind: "missing" as const, label: t("inspector.notReported") },
                 },
                 {
                   label: t("preview.dataType"),
-                  value: (
-                    <span className="preview-data-type">
-                      <WorkbenchIcon name="columnChunk" />
-                      <StorageTypeTag
-                        value={data.columns[0]?.type ?? "—"}
-                        layer="logical"
-                      />
-                    </span>
-                  ),
+                  value: previewColumn
+                    ? {
+                        kind: "rendered" as const,
+                        label: previewColumn.type,
+                        content: (
+                          <span className="preview-data-type">
+                            <WorkbenchIcon name="columnChunk" />
+                            <StorageTypeTag value={previewColumn.type} layer="logical" />
+                          </span>
+                        ),
+                      }
+                    : { kind: "missing" as const, label: t("inspector.notReported") },
                 },
               ]
             : []),
           ...(data.rowRangeSource
             ? [{
                 label: t("pages.rowRangeSource"),
-                value: parquetRowRangeSourceLabel(data.rowRangeSource, t),
+                value: {
+                  kind: "text" as const,
+                  value: parquetRowRangeSourceLabel(data.rowRangeSource, t),
+                },
               }]
             : []),
           ...(data.byteLimited
             ? [{
                 label: t("preview.capture"),
-                value: <Tag tone="warning">{t("preview.byteLimited")}</Tag>,
+                value: {
+                  kind: "status" as const,
+                  label: t("preview.byteLimited"),
+                  tone: "warning" as const,
+                },
               }]
             : []),
         ]
       : []),
     {
       label: t("evidence.revision"),
-      value: <code>{context.sourceRevision}</code>,
+      value: { kind: "code", value: context.sourceRevision },
     },
   ];
   return (
@@ -160,28 +190,38 @@ export function ActivePageDetailContextRail({
       facts={[
         {
           label: t("preview.scope"),
-          value: <ParquetScopeTrail scope={{
-            kind: "page",
-            rowGroup: context.page.rowGroup,
-            column: context.page.column,
-            page: context.page.ordinal,
-          }} />,
+          value: {
+            kind: "rendered",
+            label: t("preview.scope"),
+            content: <ParquetScopeTrail scope={{
+              kind: "page",
+              rowGroup: context.page.rowGroup,
+              column: context.page.column,
+              page: context.page.ordinal,
+            }} />,
+          },
         },
         ...(detail ? [{
           label: t("pages.columnPath"),
-          value: <code>{detail.columnPath}</code>,
+          value: { kind: "code" as const, value: detail.columnPath },
         }, {
           label: t("pages.detailDecodedTitle"),
           value: detail.decodedEntries.status === "available"
-            ? t("pages.detailDecodedSubtitle", {
-                captured: formats.number(detail.decodedEntries.items.length),
-                total: formats.number(detail.decodedEntries.total),
-              })
-            : t("pages.detailDecodedUnavailable"),
+            ? {
+                kind: "text" as const,
+                value: t("pages.detailDecodedSubtitle", {
+                  captured: formats.number(detail.decodedEntries.items.length),
+                  total: formats.number(detail.decodedEntries.total),
+                }),
+              }
+            : {
+                kind: "missing" as const,
+                label: t("pages.detailDecodedUnavailable"),
+              },
         }] : []),
         {
           label: t("evidence.revision"),
-          value: <code>{context.sourceRevision}</code>,
+          value: { kind: "code", value: context.sourceRevision },
         },
       ]}
       supplement={detail?.decodedEntries.status === "available"
@@ -221,27 +261,46 @@ export function ActiveOrcStreamDetailContextRail({
       facts={[
         {
           label: t("preview.scope"),
-          value: t("orc.streamScope", {
-            stripe: context.stripe,
-            column: stream?.columnId ?? "—",
-            stream: context.stream,
-          }),
+          value: {
+            kind: "text",
+            // Without retained Stream evidence the Column is genuinely unknown,
+            // so the scope states the two coordinates the Route does carry
+            // rather than spelling the third as a placeholder.
+            value: stream
+              ? t("orc.streamScope", {
+                  stripe: context.stripe,
+                  column: stream.columnId,
+                  stream: context.stream,
+                })
+              : t("orc.streamScopeWithoutColumn", {
+                  stripe: context.stripe,
+                  stream: context.stream,
+                }),
+          },
         },
         {
           label: t("orc.kind"),
-          value: stream ? <Tag tone="accent">{stream.kind}</Tag> : "—",
+          value: stream
+            ? {
+                kind: "rendered",
+                label: orcStreamKindLabel(stream.kind, t),
+                content: <OrcStreamKindBadge kind={stream.kind} />,
+              }
+            : { kind: "missing", label: t("inspector.notReported") },
         },
         {
           label: t("orc.section"),
-          value: stream?.section ?? "—",
+          value: stream
+            ? { kind: "text", value: orcStreamSectionLabel(stream.section, t) }
+            : { kind: "missing", label: t("inspector.notReported") },
         },
         ...(entryCount === null ? [] : [{
           label: t("orc.retainedEntries"),
-          value: formats.number(entryCount),
+          value: { kind: "count" as const, value: entryCount },
         }]),
         {
           label: t("evidence.revision"),
-          value: <code>{context.sourceRevision}</code>,
+          value: { kind: "code", value: context.sourceRevision },
         },
       ]}
       badge={detail?.warnings.length
@@ -290,42 +349,51 @@ export function ActiveRunResultContextRail({
       facts={[
         {
           label: t("run.summaryTitle"),
-          value: <code>{query.runId}</code>,
+          value: { kind: "code", value: query.runId },
         },
         {
           label: t("run.rows"),
-          value: t("results.captureSummary", {
-            captured: formats.number(query.rows.length),
-            total: formats.number(query.totalRows),
-          }),
+          value: {
+            kind: "text",
+            value: t("results.captureSummary", {
+              captured: formats.number(query.rows.length),
+              total: formats.number(query.totalRows),
+            }),
+          },
         },
         {
           label: t("run.duration"),
-          value: formats.duration(query.durationMs),
+          value: { kind: "text", value: formats.duration(query.durationMs) },
         },
         ...(targetBinding
           ? [{
               label: t("workspace.targetRevision"),
-              value: <code>{targetBinding.sourceRevision}</code>,
+              value: { kind: "code" as const, value: targetBinding.sourceRevision },
             }]
           : []),
         ...(remoteAccess
           ? [
               {
                 label: t("overview.sourceAccess"),
-                value: remoteAccess.connectionName,
+                value: { kind: "text" as const, value: remoteAccess.connectionName },
               },
               {
                 label: t("overview.connectionRevision"),
-                value: <code>{remoteAccess.connectionRevision}</code>,
+                value: {
+                  kind: "code" as const,
+                  value: remoteAccess.connectionRevision,
+                },
               },
               {
                 label: t("overview.guardStrength"),
-                value: t(
-                  remoteAccess.guardStrength === "versionQualified"
-                    ? "overview.versionQualified"
-                    : "overview.etagConditioned",
-                ),
+                value: {
+                  kind: "text" as const,
+                  value: t(
+                    remoteAccess.guardStrength === "versionQualified"
+                      ? "overview.versionQualified"
+                      : "overview.etagConditioned",
+                  ),
+                },
               },
             ]
           : []),
@@ -333,11 +401,23 @@ export function ActiveRunResultContextRail({
           ? [
               {
                 label: t("overview.remoteRequests"),
-                value: `${formats.number(remoteSummary.logicalRequests)} / ${formats.number(remoteSummary.httpAttempts)}`,
+                value: {
+                  kind: "text" as const,
+                  value: t("overview.remoteRequestsSummary", {
+                    logical: formats.number(remoteSummary.logicalRequests),
+                    attempts: formats.number(remoteSummary.httpAttempts),
+                  }),
+                },
               },
               {
                 label: t("overview.remoteBytes"),
-                value: `${formats.bytes(remoteSummary.admittedSourceBytes)} / ${formats.bytes(remoteSummary.wireBodyBytes)}`,
+                value: {
+                  kind: "text" as const,
+                  value: t("overview.remoteBytesSummary", {
+                    admitted: formats.bytes(remoteSummary.admittedSourceBytes),
+                    wire: formats.bytes(remoteSummary.wireBodyBytes),
+                  }),
+                },
               },
             ]
           : []),
@@ -357,6 +437,16 @@ export function ActiveRunResultContextRail({
   );
 }
 
+/**
+ * A rail states the same readings a ledger does, so it carries them typed. The
+ * grid itself does not come along: a rail is a few characters wide, and the
+ * ledger's term/value/mark columns need room the tool beside it owns.
+ */
+interface ContextRailFact {
+  readonly label: string;
+  readonly value: EvidenceValue;
+}
+
 function ContextRail({
   ariaLabel,
   icon,
@@ -374,7 +464,7 @@ function ContextRail({
   icon: "preview" | "results" | "orc";
   title: string;
   sourceName: string;
-  facts: ReadonlyArray<{ label: string; value: ReactNode }>;
+  facts: readonly ContextRailFact[];
   sql?: { label: string; text: string };
   navigation?: ReactNode;
   controls?: ReactNode;
@@ -423,7 +513,7 @@ function ContextRail({
         {facts.map((fact) => (
           <div key={fact.label}>
             <dt>{fact.label}</dt>
-            <dd>{fact.value}</dd>
+            <dd><EvidenceValueView value={fact.value} /></dd>
           </div>
         ))}
       </dl>

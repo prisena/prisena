@@ -19,11 +19,11 @@ use crate::remote_access::{
 };
 
 use super::{
-    CommandResult, FileOverview, FileStamp, InspectionSession, RemoteFormatStageRequest,
-    RemoteOperationErrorCode, RemotePaimonStageRequest, RemoteParquetStageRequest,
-    RemoteSessionOperation, RemoteStandaloneFormat, SessionCommandError, Workbench,
-    begin_open_attempt, file_stamp, make_scoped_id, next_internal_open_request_id, publish_open,
-    remote_operation_error, remote_operation_error_from_access, settle_open_result,
+    CommandResult, FileOverview, FileStamp, InspectionSession, PublicationAudit,
+    RemoteFormatStageRequest, RemoteOperationErrorCode, RemotePaimonStageRequest,
+    RemoteParquetStageRequest, RemoteSessionOperation, RemoteStandaloneFormat, SessionCommandError,
+    Workbench, begin_open_attempt, file_stamp, make_scoped_id, next_internal_open_request_id,
+    publish_open, remote_operation_error, remote_operation_error_from_access, settle_open_result,
     source_revision, stage_avro_session, stage_csv_session, stage_orc_session,
     stage_paimon_session, stage_parquet_session, stage_remote_format_session_with_typed_error,
     stage_remote_paimon_session_with_typed_error, stage_remote_parquet_session_with_typed_error,
@@ -1486,7 +1486,11 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
                 )
                 .await?;
                 let opened_path = current.subject.path().to_path_buf();
-                (InspectionSession::Parquet(Box::new(current)), audit, opened_path)
+                (
+                    InspectionSession::Parquet(Box::new(current)),
+                    PublicationAudit::parquet(audit),
+                    opened_path,
+                )
             }
             WorkspaceEntryKind::OrcCandidate => {
                 let (current, audit) = stage_orc_session(
@@ -1497,7 +1501,11 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
                 )
                 .await?;
                 let opened_path = current.source.local_path()?;
-                (InspectionSession::Orc(Arc::new(current)), audit, opened_path)
+                (
+                    InspectionSession::Orc(Arc::new(current)),
+                    PublicationAudit::parquet(audit),
+                    opened_path,
+                )
             }
             WorkspaceEntryKind::AvroCandidate => {
                 let (current, audit) = stage_avro_session(
@@ -1508,7 +1516,11 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
                 )
                 .await?;
                 let opened_path = current.source.local_path()?;
-                (InspectionSession::Avro(Arc::new(current)), audit, opened_path)
+                (
+                    InspectionSession::Avro(Arc::new(current)),
+                    PublicationAudit::parquet(audit),
+                    opened_path,
+                )
             }
             WorkspaceEntryKind::CsvCandidate => {
                 let (current, audit) = stage_csv_session(
@@ -1519,7 +1531,11 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
                 )
                 .await?;
                 let opened_path = current.source.local_path()?;
-                (InspectionSession::Csv(Arc::new(current)), audit, opened_path)
+                (
+                    InspectionSession::Csv(Arc::new(current)),
+                    PublicationAudit::parquet(audit),
+                    opened_path,
+                )
             }
             _ => return Err("The Workspace file is not an inspectable candidate".to_owned()),
         };
@@ -1713,7 +1729,7 @@ async fn activate_remote_format_with_typed_error(
         ensure_snapshot_current(&state.workspace_roots, &snapshot)
             .await
             .map_err(SessionCommandError::Local)?;
-        publish_open(state, &attempt, opened, audit)
+        publish_open(state, &attempt, opened, PublicationAudit::parquet(audit))
             .await
             .map_err(SessionCommandError::Local)
     }
@@ -1886,7 +1902,7 @@ async fn activate_remote_parquet_with_typed_error(
             state,
             &attempt,
             InspectionSession::Parquet(Box::new(opened)),
-            audit,
+            PublicationAudit::parquet(audit),
         )
         .await
         .map_err(|_| {

@@ -1,6 +1,6 @@
 import { useI18n } from "../../i18n";
 import { parquetPreviewScopeForRoute } from "../../workbench/previewScope";
-import { ParquetInlinePreview } from "../parquet/ParquetPageViews";
+import { DataInlinePreview } from "../parquet/ParquetPageViews";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { ActivePreviewContextRail } from "./ActiveDataContextRail";
@@ -75,7 +75,7 @@ export function PreviewToolView() {
         )}
       >
         <div className="data-tool-view__grid data-tool-view__grid--preview">
-          <ParquetInlinePreview
+          <DataInlinePreview
             state={context.preview}
             actions={session.actions}
             height="fill"

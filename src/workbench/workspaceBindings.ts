@@ -343,6 +343,14 @@ function sameInspectorData(
         === rightSessionProjection.retainedText.schemaJson.pending
       && leftSessionProjection.retainedText.schemaJson.error
         === rightSessionProjection.retainedText.schemaJson.error
+      && leftSessionProjection.currentRevisionRawValue?.reference
+        === rightSessionProjection.currentRevisionRawValue?.reference
+      && leftSessionProjection.currentRevisionRawValue?.data
+        === rightSessionProjection.currentRevisionRawValue?.data
+      && leftSessionProjection.currentRevisionRawValue?.pending
+        === rightSessionProjection.currentRevisionRawValue?.pending
+      && leftSessionProjection.currentRevisionRawValue?.error
+        === rightSessionProjection.currentRevisionRawValue?.error
       && leftManifests === rightManifests
       && leftManifestEntries === rightManifestEntries
       && leftNested === rightNested

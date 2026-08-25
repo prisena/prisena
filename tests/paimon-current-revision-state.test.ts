@@ -29,7 +29,7 @@ const complete = {
 const section = { status: "available", total: 0, coverage: complete, provenance };
 
 const root = normalizePaimonCurrentRevisionRoot({
-  accountSchemaVersion: 1,
+  accountSchemaVersion: 2,
   policyVersion: "paimon-open-v2",
   origin: { kind: "native" },
   targetRevision: {
@@ -61,6 +61,10 @@ const root = normalizePaimonCurrentRevisionRoot({
     indexes: section,
     deletionVectors: section,
     providerInventory: section,
+  },
+  layoutPopulations: {
+    partitionIdentities: 0,
+    bucketCoordinates: 0,
   },
   providerInventory: {
     status: "agrees",
@@ -251,6 +255,71 @@ describe("Session-owned Paimon Current Revision state", () => {
     expect(state.sessions["session-current"]).toBeUndefined();
   });
 
+  test("retains a bounded expanded-tree window without replacing the Editor route page", () => {
+    let state = opened();
+    state = inspectorWorkspaceReducer(state, {
+      type: "paimon-current/page-started",
+      sessionId: "session-current",
+      targetRevision: mockPaimonOverview.sourceRevision,
+      owner: "route",
+      requestId: "route-page",
+      request,
+    });
+    state = inspectorWorkspaceReducer(state, {
+      type: "paimon-current/page-loaded",
+      sessionId: "session-current",
+      targetRevision: mockPaimonOverview.sourceRevision,
+      owner: "route",
+      requestId: "route-page",
+      request,
+      page,
+    });
+    expect(Object.values(
+      state.sessions["session-current"]?.paimonCurrentRevision.outlinePages ?? {},
+    )).toContain(page);
+
+    const outlineRequests = Array.from({ length: 33 }, (_, index) => ({
+      ...request,
+      offset: index * request.limit,
+    }));
+    for (const [index, outlineRequest] of outlineRequests.entries()) {
+      const outlinePage = normalizePaimonAccountPage({
+        kind: outlineRequest.kind,
+        parent: outlineRequest.parent,
+        offset: outlineRequest.offset,
+        limit: outlineRequest.limit,
+        total: 3300,
+        status: "available",
+        coverage: { ...complete, examined: 3300, retained: 3300 },
+        items: [],
+      }, outlineRequest, "native");
+      const requestId = `outline-page-${index}`;
+      state = inspectorWorkspaceReducer(state, {
+        type: "paimon-current/page-started",
+        sessionId: "session-current",
+        targetRevision: mockPaimonOverview.sourceRevision,
+        owner: "outline",
+        requestId,
+        request: outlineRequest,
+      });
+      state = inspectorWorkspaceReducer(state, {
+        type: "paimon-current/page-loaded",
+        sessionId: "session-current",
+        targetRevision: mockPaimonOverview.sourceRevision,
+        owner: "outline",
+        requestId,
+        request: outlineRequest,
+        page: outlinePage,
+      });
+    }
+
+    const account = state.sessions["session-current"]?.paimonCurrentRevision;
+    expect(account?.routePage.committed).toBe(page);
+    expect(Object.values(account?.outlinePages ?? {})).toHaveLength(32);
+    expect(Object.values(account?.outlinePages ?? {}).map((candidate) => candidate.offset))
+      .toEqual(Array.from({ length: 32 }, (_, index) => (index + 1) * 100));
+  });
+
   test("publishes retained Snapshot text only for the matching root reference", () => {
     let state = opened();
     state = inspectorWorkspaceReducer(state, {
@@ -305,5 +374,55 @@ describe("Session-owned Paimon Current Revision state", () => {
     });
     expect(state.sessions["session-current"]?.paimonCurrentRevision.retainedText
       .snapshotJson.committed).toBe("{\"id\":4}");
+  });
+
+  test("keeps bounded raw windows Session-owned and rejects stale completions", () => {
+    let state = opened();
+    const start = (reference: string, requestId: string) => {
+      state = inspectorWorkspaceReducer(state, {
+        type: "paimon-current/raw-value-started",
+        sessionId: "session-current",
+        targetRevision: mockPaimonOverview.sourceRevision,
+        retainedValueReference: reference,
+        requestId,
+      });
+    };
+    const load = (reference: string, requestId: string) => {
+      state = inspectorWorkspaceReducer(state, {
+        type: "paimon-current/raw-value-loaded",
+        sessionId: "session-current",
+        targetRevision: mockPaimonOverview.sourceRevision,
+        retainedValueReference: reference,
+        requestId,
+        window: {
+          reference,
+          kind: "manifestEntryJson",
+          offset: 0,
+          limit: 64,
+          total: 2,
+          bytesBase64: "e30=",
+        },
+      });
+    };
+    start("paimon-retained-value-state-a", "raw-a");
+    start("paimon-retained-value-state-b", "raw-b");
+    load("paimon-retained-value-state-a", "raw-a");
+    expect(state.sessions["session-current"]?.paimonCurrentRevision.rawValueWindows)
+      .toEqual({});
+    load("paimon-retained-value-state-b", "raw-b");
+    expect(state.sessions["session-current"]?.paimonCurrentRevision.activeRawValueReference)
+      .toBe("paimon-retained-value-state-b");
+
+    for (let index = 0; index < 9; index += 1) {
+      const reference = `paimon-retained-value-state-${index}`;
+      start(reference, `raw-${index}`);
+      load(reference, `raw-${index}`);
+    }
+    const windows = state.sessions["session-current"]
+      ?.paimonCurrentRevision.rawValueWindows ?? {};
+    expect(Object.keys(windows)).toHaveLength(8);
+    expect(windows["paimon-retained-value-state-0"]).toBeUndefined();
+    expect(windows["paimon-retained-value-state-8"]?.reference)
+      .toBe("paimon-retained-value-state-8");
   });
 });

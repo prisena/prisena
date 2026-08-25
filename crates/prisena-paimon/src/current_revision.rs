@@ -6,6 +6,7 @@
 
 use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -19,12 +20,12 @@ use prisena_model::{
 };
 
 use super::{
-    DataFileFormat, DrillIn, EntryAvailability, FileIdentity, ManifestRole,
+    DataFileFormat, DrillIn, EntryAvailability, FileIdentity, ManifestOccurrence, ManifestRole,
     PaimonManifestEntryPage, PaimonManifestPage, PaimonOverview, PaimonRetainedValueWindow,
     ProviderInventoryStatus, RetainedValue, ValidatedWalk, WalkedManifest,
 };
 
-pub const PAIMON_CURRENT_REVISION_ACCOUNT_SCHEMA_VERSION: u32 = 1;
+pub const PAIMON_CURRENT_REVISION_ACCOUNT_SCHEMA_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,7 +63,7 @@ pub struct PaimonAccountPageRequest {
     pub limit: usize,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PaimonCollectionCoverageStatus {
     Complete,
@@ -114,6 +115,51 @@ pub enum PaimonProviderReadability {
     Readable,
     NotApplicable,
     Unavailable,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PaimonIdentityMetadataStatus {
+    Available,
+    Conflict,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+enum PaimonDataFileStructureAvailability {
+    #[serde(rename_all = "camelCase")]
+    Available { file_reference: String },
+    #[serde(rename_all = "camelCase")]
+    Unavailable {
+        file_reference: String,
+        reason: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    NotImplemented { reason: String },
+    #[serde(rename_all = "camelCase")]
+    NotApplicable { reason: String },
+    #[serde(rename_all = "camelCase")]
+    Rejected { reason: String },
+}
+
+const DATA_FILE_STRUCTURE_UNAVAILABLE_REASON: &str =
+    "Open-time structure capture was unavailable; no child structure is exposed.";
+
+impl From<DrillIn> for PaimonDataFileStructureAvailability {
+    fn from(value: DrillIn) -> Self {
+        match value {
+            DrillIn::Available { file_reference } => Self::Available { file_reference },
+            DrillIn::Unavailable {
+                file_reference,
+                reason: _,
+            } => Self::Unavailable {
+                file_reference,
+                reason: DATA_FILE_STRUCTURE_UNAVAILABLE_REASON.to_owned(),
+            },
+            DrillIn::NotImplemented { reason } => Self::NotImplemented { reason },
+            DrillIn::Rejected { reason } => Self::Rejected { reason },
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -207,6 +253,10 @@ pub enum PaimonStatisticsDisposition {
         typed_fields: Vec<PaimonTypedStatistic>,
         provenance: PaimonEvidenceProvenance,
     },
+    Conflict {
+        reason: PaimonStatisticsReason,
+        provenance: PaimonEvidenceProvenance,
+    },
     Absent {
         write_schema_id: String,
         raw_retained_value_reference: String,
@@ -242,11 +292,25 @@ pub struct PaimonTypedStatistic {
     pub null_count: Option<String>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaimonGlobalIndexMetadata {
+    pub row_range_start: String,
+    pub row_range_end: String,
+    pub index_field_id: i32,
+    pub extra_field_ids: Vec<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub index_meta_bytes: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_meta_bytes: Option<usize>,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PaimonStatisticsReason {
     WriteSchemaNotRetained,
     TypedBoundsIncomplete,
+    ConflictingIdentityMetadata,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -298,148 +362,197 @@ impl PaimonEvidenceProvenance {
 }
 
 #[derive(Clone, Debug, Serialize)]
-#[serde(
-    tag = "itemKind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
+#[serde(rename_all = "camelCase")]
+pub struct PaimonDataFileIdentityAccountItem {
+    data_file_identity_reference: String,
+    manifest_entry_references: Vec<String>,
+    membership: PaimonMembershipOutcome,
+    metadata_status: PaimonIdentityMetadataStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    partition_reference: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bucket_coordinate_reference: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_reference: Option<String>,
+    file_name: String,
+    file_format: &'static str,
+    level: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_size: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    physical_records: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    delete_records: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    min_sequence_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_sequence_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    write_schema_id: Option<String>,
+    statistics: Box<PaimonStatisticsDisposition>,
+    provider_readability: PaimonProviderReadability,
+    structure_availability: PaimonDataFileStructureAvailability,
+    provenance: PaimonEvidenceProvenance,
+    membership_provenance: PaimonEvidenceProvenance,
+    file_metadata_provenance: PaimonEvidenceProvenance,
+    provider_readability_provenance: PaimonEvidenceProvenance,
+    structure_provenance: PaimonEvidenceProvenance,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaimonManifestOccurrenceAccountItem {
+    manifest_occurrence_reference: String,
+    manifest_artifact_reference: String,
+    role: &'static str,
+    declaring_manifest_list: String,
+    source_list_ordinal: usize,
+    file_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    declared_file_size: Option<String>,
+    observed_file_size: u64,
+    entry_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    added_files: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deleted_files: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retained_value_reference: Option<String>,
+    provenance: PaimonEvidenceProvenance,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaimonManifestArtifactAccountItem {
+    manifest_artifact_reference: String,
+    file_name: String,
+    occurrence_count: usize,
+    entry_count: usize,
+    observed_file_size: u64,
+    provenance: PaimonEvidenceProvenance,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaimonManifestEntryAccountItem {
+    manifest_entry_reference: String,
+    manifest_artifact_reference: String,
+    source_ordinal: usize,
+    role: &'static str,
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data_file_identity_reference: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    membership: Option<PaimonMembershipOutcome>,
+    file_name: String,
+    file_format: &'static str,
+    retained_value_reference: String,
+    provenance: PaimonEvidenceProvenance,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaimonPartitionAccountItem {
+    partition_reference: String,
+    raw_binary_row: PaimonRawBinaryRow,
+    typed_values: PaimonTypedPartitionValues,
+    active_files: usize,
+    physical_bytes: String,
+    physical_records: String,
+    provenance: PaimonEvidenceProvenance,
+    raw_provenance: PaimonEvidenceProvenance,
+    typed_provenance: PaimonEvidenceProvenance,
+    aggregate_provenance: PaimonEvidenceProvenance,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaimonBucketCoordinateAccountItem {
+    bucket_coordinate_reference: String,
+    partition_reference: String,
+    mode: PaimonBucketMode,
+    bucket_id: i32,
+    file_written_total_buckets: i32,
+    active_files: usize,
+    physical_bytes: String,
+    physical_records: String,
+    delete_records: String,
+    provenance: PaimonEvidenceProvenance,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaimonChangelogEntryAccountItem {
+    manifest_entry_reference: String,
+    manifest_artifact_reference: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    artifact_reference: Option<String>,
+    source_ordinal: usize,
+    kind: &'static str,
+    file_name: String,
+    file_format: &'static str,
+    physical_records: String,
+    provenance: PaimonEvidenceProvenance,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaimonIndexEntryAccountItem {
+    index_entry_reference: String,
+    index_manifest_artifact_reference: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    artifact_reference: Option<String>,
+    index_manifest_file_name: String,
+    index_manifest_observed_bytes: u64,
+    source_ordinal: usize,
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    partition_reference: Option<String>,
+    bucket: i32,
+    version: i32,
+    index_type: String,
+    file_name: String,
+    file_size: String,
+    row_count: String,
+    provider_visible: bool,
+    declaration_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    global_index_metadata: Option<PaimonGlobalIndexMetadata>,
+    retained_value_reference: String,
+    provenance: PaimonEvidenceProvenance,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaimonDeletionVectorAccountItem {
+    deletion_vector_declaration_reference: String,
+    index_entry_reference: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    artifact_reference: Option<String>,
+    range_ordinal: usize,
+    declared_data_file_name: String,
+    offset: String,
+    length: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cardinality: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data_file_identity_reference: Option<String>,
+    association: PaimonDeclarationAssociation,
+    provenance: PaimonEvidenceProvenance,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "itemKind", rename_all = "camelCase")]
 pub enum PaimonAccountItem {
-    ManifestOccurrence {
-        manifest_occurrence_reference: String,
-        manifest_artifact_reference: String,
-        role: &'static str,
-        declaring_manifest_list: String,
-        source_list_ordinal: usize,
-        file_name: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        declared_file_size: Option<String>,
-        observed_file_size: u64,
-        entry_count: usize,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        retained_value_reference: Option<String>,
-        provenance: PaimonEvidenceProvenance,
-    },
-    ManifestArtifact {
-        manifest_artifact_reference: String,
-        file_name: String,
-        occurrence_count: usize,
-        entry_count: usize,
-        provenance: PaimonEvidenceProvenance,
-    },
-    ManifestEntry {
-        manifest_entry_reference: String,
-        manifest_artifact_reference: String,
-        source_ordinal: usize,
-        role: &'static str,
-        kind: &'static str,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        data_file_identity_reference: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        membership: Option<PaimonMembershipOutcome>,
-        file_name: String,
-        retained_value_reference: String,
-        provenance: PaimonEvidenceProvenance,
-    },
-    DataFileIdentity {
-        data_file_identity_reference: String,
-        manifest_entry_references: Vec<String>,
-        membership: PaimonMembershipOutcome,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        partition_reference: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        bucket_coordinate_reference: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        file_reference: Option<String>,
-        file_name: String,
-        file_format: &'static str,
-        level: i32,
-        file_size: String,
-        physical_records: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        delete_records: Option<String>,
-        write_schema_id: String,
-        statistics: Box<PaimonStatisticsDisposition>,
-        provider_readability: PaimonProviderReadability,
-        structure_availability: DrillIn,
-        provenance: PaimonEvidenceProvenance,
-        membership_provenance: PaimonEvidenceProvenance,
-        file_metadata_provenance: PaimonEvidenceProvenance,
-        provider_readability_provenance: PaimonEvidenceProvenance,
-        structure_provenance: PaimonEvidenceProvenance,
-    },
-    Partition {
-        partition_reference: String,
-        raw_binary_row: PaimonRawBinaryRow,
-        typed_values: PaimonTypedPartitionValues,
-        active_files: usize,
-        physical_bytes: String,
-        physical_records: String,
-        provenance: PaimonEvidenceProvenance,
-        raw_provenance: PaimonEvidenceProvenance,
-        typed_provenance: PaimonEvidenceProvenance,
-        aggregate_provenance: PaimonEvidenceProvenance,
-    },
-    BucketCoordinate {
-        bucket_coordinate_reference: String,
-        partition_reference: String,
-        mode: PaimonBucketMode,
-        bucket_id: i32,
-        file_written_total_buckets: i32,
-        active_files: usize,
-        physical_bytes: String,
-        physical_records: String,
-        delete_records: String,
-        provenance: PaimonEvidenceProvenance,
-    },
-    ChangelogEntry {
-        manifest_entry_reference: String,
-        manifest_artifact_reference: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        artifact_reference: Option<String>,
-        source_ordinal: usize,
-        kind: &'static str,
-        file_name: String,
-        file_format: &'static str,
-        physical_records: String,
-        provenance: PaimonEvidenceProvenance,
-    },
-    IndexEntry {
-        index_entry_reference: String,
-        index_manifest_artifact_reference: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        artifact_reference: Option<String>,
-        index_manifest_file_name: String,
-        index_manifest_observed_bytes: u64,
-        source_ordinal: usize,
-        kind: &'static str,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        partition_reference: Option<String>,
-        bucket: i32,
-        version: i32,
-        index_type: String,
-        file_name: String,
-        file_size: String,
-        row_count: String,
-        provider_visible: bool,
-        retained_value_reference: String,
-        provenance: PaimonEvidenceProvenance,
-    },
-    DeletionVector {
-        deletion_vector_declaration_reference: String,
-        index_entry_reference: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        artifact_reference: Option<String>,
-        range_ordinal: usize,
-        declared_data_file_name: String,
-        offset: String,
-        length: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        cardinality: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        data_file_identity_reference: Option<String>,
-        association: PaimonDeclarationAssociation,
-        provenance: PaimonEvidenceProvenance,
-    },
+    ManifestOccurrence(Box<PaimonManifestOccurrenceAccountItem>),
+    ManifestArtifact(Box<PaimonManifestArtifactAccountItem>),
+    ManifestEntry(Box<PaimonManifestEntryAccountItem>),
+    DataFileIdentity(Box<PaimonDataFileIdentityAccountItem>),
+    Partition(Box<PaimonPartitionAccountItem>),
+    BucketCoordinate(Box<PaimonBucketCoordinateAccountItem>),
+    ChangelogEntry(Box<PaimonChangelogEntryAccountItem>),
+    IndexEntry(Box<PaimonIndexEntryAccountItem>),
+    DeletionVector(Box<PaimonDeletionVectorAccountItem>),
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -594,7 +707,7 @@ pub struct PaimonRetainedTextValue {
     pub preview_truncated: bool,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PaimonArtifactFamily {
     ActiveParquetData,
@@ -674,6 +787,13 @@ pub enum PaimonCausalLimit {
     ProviderInventoryIsNotQueryExecution,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaimonLayoutPopulations {
+    pub partition_identities: Option<usize>,
+    pub bucket_coordinates: Option<usize>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaimonCurrentRevisionRoot {
@@ -682,6 +802,7 @@ pub struct PaimonCurrentRevisionRoot {
     pub origin: PaimonEvidenceOrigin,
     pub target_revision: PaimonCurrentTargetRevision,
     pub sections: PaimonCurrentRevisionSections,
+    pub layout_populations: PaimonLayoutPopulations,
     pub provider_inventory: PaimonProviderInventoryOutcome,
     pub capabilities: Vec<PhysicalArtifactCapability>,
     pub causal_limits: Vec<PaimonCausalLimit>,
@@ -705,10 +826,10 @@ pub(crate) struct CurrentRevisionArena {
     legacy_manifests: Vec<WalkedManifest>,
     legacy_by_reference: ArenaMap<String, usize>,
     legacy_entry_drill_ins: ArenaMap<(String, usize), DrillIn>,
+    artifact_registry: ArenaMap<String, PaimonArtifactSubject>,
     page_terminal: ArenaMap<PageKey, PaimonPageTerminal>,
     layout_retained_references: ArenaSet<String>,
     index_retained_references: ArenaSet<String>,
-    artifact_reference_count: usize,
     resources: PaimonResourceVector,
     retained_breakdown: PaimonRetainedBreakdown,
 }
@@ -724,6 +845,14 @@ struct PaimonPageTerminal {
     status: PaimonAccountPageStatus,
     coverage: PaimonCollectionCoverage,
     reason: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+struct PaimonArtifactSubject {
+    family: PaimonArtifactFamily,
+    owner_references: Vec<String>,
+    file_name: String,
+    retained_path: PathBuf,
 }
 
 /// Sorted, contiguous retained registry. Capture may assemble with a tree, but
@@ -804,6 +933,15 @@ impl<K: Ord, V> ArenaMap<K, V> {
     fn shrink_to_fit(&mut self) {
         self.0.shrink_to_fit();
     }
+
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn clear(&mut self) {
+        self.0.clear();
+        self.0.shrink_to_fit();
+    }
 }
 
 impl<'a, K, V> IntoIterator for &'a ArenaMap<K, V> {
@@ -851,17 +989,45 @@ impl<K: Ord> ArenaSet<K> {
     }
 }
 
-impl<'a, K> IntoIterator for &'a ArenaSet<K> {
-    type Item = &'a K;
-    type IntoIter = std::slice::Iter<'a, K>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.0.iter()
-    }
-}
-
 type IdentityLocations = BTreeMap<FileIdentity, Vec<(usize, usize)>>;
 type BucketKey = (Vec<u8>, i32, i32);
+
+struct OccurrenceLookup<'a> {
+    by_position: BTreeMap<(usize, usize), &'a ManifestOccurrence>,
+    #[cfg(test)]
+    probes: std::cell::Cell<usize>,
+}
+
+impl<'a> OccurrenceLookup<'a> {
+    fn of(walk: &'a ValidatedWalk) -> Result<Self, String> {
+        let mut by_position = BTreeMap::new();
+        for occurrence in &walk.occurrences {
+            let position = (occurrence.manifest, occurrence.entry);
+            if by_position.insert(position, occurrence).is_some() {
+                return Err(format!(
+                    "Paimon occurrence position ({}, {}) is not unique",
+                    position.0, position.1
+                ));
+            }
+        }
+        Ok(Self {
+            by_position,
+            #[cfg(test)]
+            probes: std::cell::Cell::new(0),
+        })
+    }
+
+    fn get(&self, manifest: usize, entry: usize) -> Option<&'a ManifestOccurrence> {
+        #[cfg(test)]
+        self.probes.set(self.probes.get().saturating_add(1));
+        self.by_position.get(&(manifest, entry)).copied()
+    }
+
+    #[cfg(test)]
+    fn probe_count(&self) -> usize {
+        self.probes.get()
+    }
+}
 
 impl PageKey {
     fn root(kind: PaimonAccountPageKind) -> Self {
@@ -959,7 +1125,9 @@ impl CurrentRevisionArena {
         for (ordinal, manifest) in walk
             .manifests
             .iter()
-            .filter(|manifest| manifest.summary.role != ManifestRole::Index)
+            .filter(|manifest| {
+                manifest.is_manifest_artifact && manifest.summary.role != ManifestRole::Index
+            })
             .enumerate()
         {
             let artifact_reference = match artifact_references.get(&manifest.summary.file_name) {
@@ -990,39 +1158,42 @@ impl CurrentRevisionArena {
             } else {
                 None
             };
-            manifest_occurrences.push(PaimonAccountItem::ManifestOccurrence {
-                manifest_occurrence_reference: format!(
-                    "paimon-manifest-occurrence-{arena}-{ordinal:x}"
-                ),
-                manifest_artifact_reference: artifact_reference,
-                role: manifest.summary.role.label(),
-                declaring_manifest_list: manifest.declaring_list.clone(),
-                source_list_ordinal: manifest.source_list_ordinal,
-                file_name: manifest.summary.file_name.clone(),
-                declared_file_size: manifest
-                    .summary
-                    .declared_file_size
-                    .map(|value| value.to_string()),
-                observed_file_size: manifest.summary.observed_file_size,
-                entry_count: manifest.summary.entry_count,
-                retained_value_reference,
-                provenance: PaimonEvidenceProvenance::decoder_native(),
-            });
+            manifest_occurrences.push(PaimonAccountItem::ManifestOccurrence(Box::new(
+                PaimonManifestOccurrenceAccountItem {
+                    manifest_occurrence_reference: format!(
+                        "paimon-manifest-occurrence-{arena}-{ordinal:x}"
+                    ),
+                    manifest_artifact_reference: artifact_reference,
+                    role: manifest.summary.role.label(),
+                    declaring_manifest_list: manifest.declaring_list.clone(),
+                    source_list_ordinal: manifest.source_list_ordinal,
+                    file_name: manifest.summary.file_name.clone(),
+                    declared_file_size: manifest
+                        .summary
+                        .declared_file_size
+                        .map(|value| value.to_string()),
+                    observed_file_size: manifest.summary.observed_file_size,
+                    entry_count: manifest.summary.entry_count,
+                    added_files: manifest.summary.num_added_files,
+                    deleted_files: manifest.summary.num_deleted_files,
+                    retained_value_reference,
+                    provenance: PaimonEvidenceProvenance::decoder_native(),
+                },
+            )));
         }
 
         let mut pages = BTreeMap::<PageKey, Vec<PaimonAccountItem>>::new();
         let mut page_terminal = BTreeMap::<PageKey, PaimonPageTerminal>::new();
+        let manifest_occurrence_count = manifest_occurrences.len();
         pages.insert(
             PageKey::root(PaimonAccountPageKind::ManifestOccurrences),
-            manifest_occurrences.clone(),
+            manifest_occurrences,
         );
 
         let mut artifact_occurrences = BTreeMap::<String, usize>::new();
-        for manifest in walk
-            .manifests
-            .iter()
-            .filter(|manifest| manifest.summary.role != ManifestRole::Index)
-        {
+        for manifest in walk.manifests.iter().filter(|manifest| {
+            manifest.is_manifest_artifact && manifest.summary.role != ManifestRole::Index
+        }) {
             *artifact_occurrences
                 .entry(manifest.summary.file_name.clone())
                 .or_default() += 1;
@@ -1030,36 +1201,61 @@ impl CurrentRevisionArena {
         let mut manifest_artifacts = Vec::with_capacity(artifact_references.len());
         let mut all_manifest_entries = Vec::new();
         let mut changelog_entries = Vec::new();
-        let mut artifact_capability_references = BTreeMap::<FileIdentity, String>::new();
+        let mut artifact_subject_references =
+            BTreeMap::<(PaimonArtifactFamily, PathBuf), String>::new();
+        let mut artifact_registry = BTreeMap::<String, PaimonArtifactSubject>::new();
         let mut artifact_reference_count = 0_usize;
         let mut seen_artifacts = BTreeSet::new();
         let mut entry_references = BTreeMap::<(usize, usize), String>::new();
-        let identity_locations = identity_locations(walk);
+        let active_membership_unavailable = walk
+            .manifests
+            .iter()
+            .find_map(|manifest| {
+                if !matches!(
+                    manifest.summary.role,
+                    ManifestRole::Base | ManifestRole::Delta
+                ) {
+                    return None;
+                }
+                match &manifest.summary.entries {
+                    EntryAvailability::Unavailable { reason } => Some(reason.clone()),
+                    EntryAvailability::Decoded => None,
+                }
+            })
+            .or_else(|| walk.artifact_capture_failure.clone());
+        let identity_locations = if active_membership_unavailable.is_none() {
+            identity_locations(walk)
+        } else {
+            IdentityLocations::default()
+        };
+        let occurrence_lookup = OccurrenceLookup::of(walk)?;
         let identity_references = identity_references(&identity_locations, &arena);
-        let membership = membership_outcomes(walk, &identity_locations);
+        let membership = membership_outcomes(walk, &identity_locations, &occurrence_lookup);
         for (manifest_index, manifest) in walk.manifests.iter().enumerate() {
-            if manifest.summary.role == ManifestRole::Index
+            if !manifest.is_manifest_artifact
+                || manifest.summary.role == ManifestRole::Index
                 || !seen_artifacts.insert(manifest.summary.file_name.clone())
             {
                 continue;
             }
             let artifact_reference = artifact_references[&manifest.summary.file_name].clone();
-            manifest_artifacts.push(PaimonAccountItem::ManifestArtifact {
-                manifest_artifact_reference: artifact_reference.clone(),
-                file_name: manifest.summary.file_name.clone(),
-                occurrence_count: artifact_occurrences[&manifest.summary.file_name],
-                entry_count: manifest.native_entries.len(),
-                provenance: PaimonEvidenceProvenance::decoder_native(),
-            });
+            manifest_artifacts.push(PaimonAccountItem::ManifestArtifact(Box::new(
+                PaimonManifestArtifactAccountItem {
+                    manifest_artifact_reference: artifact_reference.clone(),
+                    file_name: manifest.summary.file_name.clone(),
+                    occurrence_count: artifact_occurrences[&manifest.summary.file_name],
+                    entry_count: manifest.native_entries.len(),
+                    observed_file_size: manifest.summary.observed_file_size,
+                    provenance: PaimonEvidenceProvenance::decoder_native(),
+                },
+            )));
             for (source_ordinal, native) in manifest.native_entries.iter().enumerate() {
                 let entry_reference = format!(
                     "paimon-manifest-entry-{arena}-{:x}",
                     all_manifest_entries.len()
                 );
                 entry_references.insert((manifest_index, source_ordinal), entry_reference.clone());
-                let occurrence = walk.occurrences.iter().find(|occurrence| {
-                    occurrence.manifest == manifest_index && occurrence.entry == source_ordinal
-                });
+                let occurrence = occurrence_lookup.get(manifest_index, source_ordinal);
                 let identity_reference = occurrence
                     .and_then(|occurrence| occurrence.identity.as_ref())
                     .and_then(|identity| identity_references.get(identity))
@@ -1069,48 +1265,68 @@ impl CurrentRevisionArena {
                     .and_then(|identity| membership.get(identity))
                     .copied();
                 let projected = manifest.entries.get(source_ordinal);
-                let item = PaimonAccountItem::ManifestEntry {
-                    manifest_entry_reference: entry_reference.clone(),
-                    manifest_artifact_reference: artifact_reference.clone(),
-                    source_ordinal,
-                    role: manifest.summary.role.label(),
-                    kind: occurrence.map_or("unknown", |occurrence| occurrence.kind),
-                    data_file_identity_reference: identity_reference,
-                    membership: membership_outcome,
-                    file_name: native.file().file_name.clone(),
-                    retained_value_reference: projected
-                        .map(|entry| entry.retained_value_reference.clone())
-                        .unwrap_or_default(),
-                    provenance: PaimonEvidenceProvenance::decoder_native(),
-                };
-                if manifest.summary.role == ManifestRole::Changelog {
-                    let physical_artifact_reference = occurrence
-                        .and_then(|occurrence| occurrence.identity.as_ref())
-                        .map(|identity| {
-                            artifact_capability_references
-                                .entry(identity.clone())
-                                .or_insert_with(|| {
-                                    let reference = format!(
-                                        "paimon-artifact-{arena}-{:x}",
-                                        artifact_reference_count
-                                    );
-                                    artifact_reference_count =
-                                        artifact_reference_count.saturating_add(1);
-                                    reference
-                                })
-                                .clone()
-                        });
-                    changelog_entries.push(PaimonAccountItem::ChangelogEntry {
-                        manifest_entry_reference: entry_reference,
+                let item =
+                    PaimonAccountItem::ManifestEntry(Box::new(PaimonManifestEntryAccountItem {
+                        manifest_entry_reference: entry_reference.clone(),
                         manifest_artifact_reference: artifact_reference.clone(),
-                        artifact_reference: physical_artifact_reference,
                         source_ordinal,
+                        role: manifest.summary.role.label(),
                         kind: occurrence.map_or("unknown", |occurrence| occurrence.kind),
+                        data_file_identity_reference: identity_reference,
+                        membership: membership_outcome,
                         file_name: native.file().file_name.clone(),
                         file_format: DataFileFormat::of(&native.file().file_name).label(),
-                        physical_records: native.file().row_count.to_string(),
+                        retained_value_reference: projected
+                            .map(|entry| entry.retained_value_reference.clone())
+                            .unwrap_or_default(),
                         provenance: PaimonEvidenceProvenance::decoder_native(),
+                    }));
+                if manifest.summary.role == ManifestRole::Changelog {
+                    let physical_artifact_reference = occurrence.and_then(|occurrence| {
+                        occurrence.identity.as_ref()?;
+                        let retained_path = retained_artifact_path(
+                            walk,
+                            occurrence.path.as_ref(),
+                            &occurrence.file_name,
+                        )?;
+                        let family = changelog_family(occurrence.format);
+                        let subject_key = (family, retained_path.clone());
+                        if let Some(reference) = artifact_subject_references.get(&subject_key) {
+                            if let Some(subject) = artifact_registry.get_mut(reference)
+                                && !subject.owner_references.contains(&entry_reference)
+                            {
+                                subject.owner_references.push(entry_reference.clone());
+                            }
+                            return Some(reference.clone());
+                        }
+                        let reference =
+                            format!("paimon-artifact-{arena}-{:x}", artifact_reference_count);
+                        artifact_reference_count = artifact_reference_count.saturating_add(1);
+                        artifact_subject_references.insert(subject_key, reference.clone());
+                        artifact_registry.insert(
+                            reference.clone(),
+                            PaimonArtifactSubject {
+                                family,
+                                owner_references: vec![entry_reference.clone()],
+                                file_name: occurrence.file_name.clone(),
+                                retained_path,
+                            },
+                        );
+                        Some(reference)
                     });
+                    changelog_entries.push(PaimonAccountItem::ChangelogEntry(Box::new(
+                        PaimonChangelogEntryAccountItem {
+                            manifest_entry_reference: entry_reference,
+                            manifest_artifact_reference: artifact_reference.clone(),
+                            artifact_reference: physical_artifact_reference,
+                            source_ordinal,
+                            kind: occurrence.map_or("unknown", |occurrence| occurrence.kind),
+                            file_name: native.file().file_name.clone(),
+                            file_format: DataFileFormat::of(&native.file().file_name).label(),
+                            physical_records: native.file().row_count.to_string(),
+                            provenance: PaimonEvidenceProvenance::decoder_native(),
+                        },
+                    )));
                 }
                 all_manifest_entries.push(item);
             }
@@ -1126,11 +1342,11 @@ impl CurrentRevisionArena {
         }
         pages.insert(
             PageKey::root(PaimonAccountPageKind::ManifestArtifacts),
-            manifest_artifacts.clone(),
+            manifest_artifacts,
         );
         pages.insert(
             PageKey::root(PaimonAccountPageKind::ManifestEntries),
-            all_manifest_entries.clone(),
+            all_manifest_entries,
         );
         if let Some(reason) =
             walk.manifests
@@ -1145,9 +1361,10 @@ impl CurrentRevisionArena {
                 unavailable_page_terminal(reason),
             );
         }
+        let changelog_entry_count = changelog_entries.len();
         pages.insert(
             PageKey::root(PaimonAccountPageKind::ChangelogEntries),
-            changelog_entries.clone(),
+            changelog_entries,
         );
 
         let partition_references = partition_references(&identity_references, &arena);
@@ -1172,6 +1389,7 @@ impl CurrentRevisionArena {
             &mut retained_values,
             &mut layout_retained_references,
         );
+        let partition_identity_count = partitions.len();
         pages.insert(PageKey::root(PaimonAccountPageKind::Partitions), partitions);
         let buckets = bucket_items(
             walk,
@@ -1181,12 +1399,13 @@ impl CurrentRevisionArena {
             &bucket_references,
             bucket_mode,
         );
+        let bucket_coordinate_count = buckets.len();
         pages.insert(
             PageKey::root(PaimonAccountPageKind::BucketCoordinates),
-            buckets.clone(),
+            buckets,
         );
 
-        let data_file_identities = data_file_identity_items(DataFileIdentityInputs {
+        let data_file_identities = data_file_identity_items(&DataIdentityProjectionContext {
             walk,
             schema,
             locations: &identity_locations,
@@ -1195,13 +1414,14 @@ impl CurrentRevisionArena {
             partition_references: &partition_references,
             bucket_references: &bucket_references,
             entry_references: &entry_references,
+            occurrence_lookup: &occurrence_lookup,
         });
         pages.insert(
             PageKey::root(PaimonAccountPageKind::DataFileIdentities),
-            data_file_identities.clone(),
+            data_file_identities,
         );
         let mut index_retained_references = BTreeSet::new();
-        let (index_entries, deletion_vectors) = index_and_dv_items(IndexAndDvInputs {
+        let (index_entries, deletion_vectors) = index_and_dv_items(&mut IndexProjectionContext {
             walk,
             partition_references: &partition_references,
             identity_references: &identity_references,
@@ -1210,14 +1430,18 @@ impl CurrentRevisionArena {
             retained_value_ordinal: &mut retained_value_ordinal,
             artifact_reference_count: &mut artifact_reference_count,
             index_retained_references: &mut index_retained_references,
+            artifact_registry: &mut artifact_registry,
+            artifact_subject_references: &mut artifact_subject_references,
         });
+        let index_entry_count = index_entries.len();
+        let deletion_vector_count = deletion_vectors.len();
         pages.insert(
             PageKey::root(PaimonAccountPageKind::IndexEntries),
-            index_entries.clone(),
+            index_entries,
         );
         pages.insert(
             PageKey::root(PaimonAccountPageKind::DeletionVectors),
-            deletion_vectors.clone(),
+            deletion_vectors,
         );
         if let Some(EntryAvailability::Unavailable { reason }) = walk
             .index_manifest
@@ -1232,6 +1456,38 @@ impl CurrentRevisionArena {
                 PageKey::root(PaimonAccountPageKind::DeletionVectors),
                 unavailable_page_terminal(reason.clone()),
             );
+        }
+        if let Some(reason) = &active_membership_unavailable {
+            for kind in [
+                PaimonAccountPageKind::DataFileIdentities,
+                PaimonAccountPageKind::Partitions,
+                PaimonAccountPageKind::BucketCoordinates,
+            ] {
+                page_terminal.insert(
+                    PageKey::root(kind),
+                    unavailable_page_terminal(reason.clone()),
+                );
+            }
+        }
+        let manifest_ledger_unavailable = walk.manifests.iter().find_map(|manifest| {
+            if manifest.is_manifest_artifact {
+                return None;
+            }
+            match &manifest.summary.entries {
+                EntryAvailability::Unavailable { reason } => Some(reason.clone()),
+                EntryAvailability::Decoded => None,
+            }
+        });
+        if let Some(reason) = &manifest_ledger_unavailable {
+            for kind in [
+                PaimonAccountPageKind::ManifestOccurrences,
+                PaimonAccountPageKind::ManifestArtifacts,
+            ] {
+                page_terminal.insert(
+                    PageKey::root(kind),
+                    unavailable_page_terminal(reason.clone()),
+                );
+            }
         }
 
         let provider_outcome = provider_inventory_outcome(walk);
@@ -1267,7 +1523,7 @@ impl CurrentRevisionArena {
                 provenance: PaimonEvidenceProvenance::provider_derived(),
             },
         };
-        let active_files = if let Some(reason) = &walk.artifact_capture_failure {
+        let active_files = if let Some(reason) = &active_membership_unavailable {
             PaimonSectionSummary::Unavailable {
                 total: 0,
                 coverage: PaimonCollectionCoverage {
@@ -1319,12 +1575,53 @@ impl CurrentRevisionArena {
                 provenance: PaimonEvidenceProvenance::decoder_native(),
             }
         } else {
-            PaimonSectionSummary::decoder_available(changelog_entries.len())
+            PaimonSectionSummary::decoder_available(changelog_entry_count)
         };
-        let index_section = index_section_summary(walk, index_entries.len());
+        let layout_section = if let Some(reason) = &active_membership_unavailable {
+            PaimonSectionSummary::Unavailable {
+                total: 0,
+                coverage: PaimonCollectionCoverage {
+                    status: PaimonCollectionCoverageStatus::Unavailable,
+                    examined: 0,
+                    retained: 0,
+                    omitted: 0,
+                },
+                reason: reason.clone(),
+                provenance: PaimonEvidenceProvenance::account_derived(),
+            }
+        } else {
+            PaimonSectionSummary::available(bucket_coordinate_count)
+        };
+        let layout_populations = if active_membership_unavailable.is_some() {
+            PaimonLayoutPopulations {
+                partition_identities: None,
+                bucket_coordinates: None,
+            }
+        } else {
+            PaimonLayoutPopulations {
+                partition_identities: Some(partition_identity_count),
+                bucket_coordinates: Some(bucket_coordinate_count),
+            }
+        };
+        let manifest_ledger_section = if let Some(reason) = manifest_ledger_unavailable {
+            PaimonSectionSummary::Unavailable {
+                total: 0,
+                coverage: PaimonCollectionCoverage {
+                    status: PaimonCollectionCoverageStatus::Unavailable,
+                    examined: 0,
+                    retained: 0,
+                    omitted: 0,
+                },
+                reason,
+                provenance: PaimonEvidenceProvenance::decoder_native(),
+            }
+        } else {
+            PaimonSectionSummary::decoder_available(manifest_occurrence_count)
+        };
+        let index_section = index_section_summary(walk, index_entry_count);
         let deletion_vector_section = match &index_section {
             PaimonSectionSummary::Available { .. } => {
-                PaimonSectionSummary::decoder_available(deletion_vectors.len())
+                PaimonSectionSummary::decoder_available(deletion_vector_count)
             }
             _ => index_section.clone(),
         };
@@ -1344,16 +1641,15 @@ impl CurrentRevisionArena {
             },
             sections: PaimonCurrentRevisionSections {
                 revision_roots: PaimonSectionSummary::source_available(2),
-                manifest_ledger: PaimonSectionSummary::decoder_available(
-                    manifest_occurrences.len(),
-                ),
+                manifest_ledger: manifest_ledger_section,
                 active_files,
-                layout: PaimonSectionSummary::available(bucket_references.len()),
+                layout: layout_section,
                 changelog: changelog_section,
                 indexes: index_section,
                 deletion_vectors: deletion_vector_section,
                 provider_inventory,
             },
+            layout_populations,
             provider_inventory: provider_outcome,
             capabilities: physical_capabilities(),
             causal_limits: vec![
@@ -1401,16 +1697,17 @@ impl CurrentRevisionArena {
             legacy_manifests,
             legacy_by_reference: legacy_by_reference.into(),
             legacy_entry_drill_ins: legacy_entry_drill_ins.into(),
+            artifact_registry: artifact_registry.into(),
             page_terminal: page_terminal.into(),
             layout_retained_references: layout_retained_references.into(),
             index_retained_references: index_retained_references.into(),
-            artifact_reference_count,
             resources: PaimonResourceVector::default(),
             retained_breakdown: PaimonRetainedBreakdown::default(),
         };
         arena.shrink_candidate_layout();
         arena.apply_policy(policy)?;
         arena.freeze_layout();
+        arena.resources = arena.remeasure_resource_vector()?;
         arena.retained_breakdown = arena.measure_retained_breakdown()?;
         Ok(arena)
     }
@@ -1452,12 +1749,10 @@ impl CurrentRevisionArena {
             .into_iter()
             .flatten()
             .find_map(|item| match item {
-                PaimonAccountItem::ManifestOccurrence {
-                    manifest_occurrence_reference,
-                    manifest_artifact_reference,
-                    ..
-                } if manifest_occurrence_reference == manifest => {
-                    Some(manifest_artifact_reference.clone())
+                PaimonAccountItem::ManifestOccurrence(item)
+                    if item.manifest_occurrence_reference == manifest =>
+                {
+                    Some(item.manifest_artifact_reference.clone())
                 }
                 _ => None,
             })
@@ -1471,10 +1766,8 @@ impl CurrentRevisionArena {
             .filter(|item| {
                 matches!(
                     item,
-                    PaimonAccountItem::ManifestEntry {
-                        manifest_artifact_reference,
-                        ..
-                    } if manifest_artifact_reference == &artifact_reference
+                    PaimonAccountItem::ManifestEntry(item)
+                        if item.manifest_artifact_reference == artifact_reference
                 )
             })
             .count();
@@ -1484,26 +1777,19 @@ impl CurrentRevisionArena {
             .filter(|item| {
                 matches!(
                     item,
-                    PaimonAccountItem::ManifestEntry {
-                        manifest_artifact_reference,
-                        ..
-                    } if manifest_artifact_reference == &artifact_reference
+                    PaimonAccountItem::ManifestEntry(item)
+                        if item.manifest_artifact_reference == artifact_reference
                 )
             })
             .skip(start)
             .take(end.saturating_sub(start))
             .map(|item| {
-                let PaimonAccountItem::ManifestEntry {
-                    source_ordinal,
-                    retained_value_reference,
-                    ..
-                } = item
-                else {
+                let PaimonAccountItem::ManifestEntry(item) = item else {
                     return Err("Manifest entry collection contains another item kind".to_owned());
                 };
                 let retained = self
                     .required_retained_values
-                    .get(retained_value_reference)
+                    .get(&item.retained_value_reference)
                     .ok_or_else(|| {
                         "Manifest entry lost its complete retained native value".to_owned()
                     })?;
@@ -1514,14 +1800,14 @@ impl CurrentRevisionArena {
                 let (kind, bucket) = super::entry_kind_and_bucket(&native);
                 let drill_in = self
                     .legacy_entry_drill_ins
-                    .get(&(manifest.to_owned(), *source_ordinal))
+                    .get(&(manifest.to_owned(), item.source_ordinal))
                     .cloned()
                     .unwrap_or_else(|| DrillIn::NotImplemented {
                         reason: "This retained occurrence owns no nested child authority."
                             .to_owned(),
                     });
                 let mut projected = super::render_entry(
-                    *source_ordinal,
+                    item.source_ordinal,
                     kind,
                     bucket,
                     &native,
@@ -1529,7 +1815,7 @@ impl CurrentRevisionArena {
                     DataFileFormat::of(&native.file().file_name),
                     drill_in,
                 );
-                projected.retained_value_reference = retained_value_reference.clone();
+                projected.retained_value_reference = item.retained_value_reference.clone();
                 projected.native_entry_bytes = retained.bytes.len();
                 projected.native_entry_preview_hex =
                     super::hex_prefix(&retained.bytes, super::MAX_NATIVE_ENTRY_PREVIEW_BYTES);
@@ -1564,7 +1850,14 @@ impl CurrentRevisionArena {
             kind: request.kind,
             parent: parent_key,
         };
-        if let Some(terminal) = self.page_terminal.get(&key) {
+        let terminal = self.page_terminal.get(&key).or_else(|| {
+            request.parent.as_ref().and_then(|_| {
+                self.page_terminal
+                    .get(&PageKey::root(request.kind))
+                    .filter(|terminal| terminal.status == PaimonAccountPageStatus::NotRetained)
+            })
+        });
+        if let Some(terminal) = terminal {
             let (_, _, effective_limit) = page_bounds(0, request.offset, request.limit);
             return Ok(PaimonAccountPage {
                 kind: request.kind,
@@ -1651,6 +1944,15 @@ impl CurrentRevisionArena {
         self.resources
     }
 
+    pub(crate) fn artifact_family(&self, reference: &str) -> Result<PaimonArtifactFamily, String> {
+        self.artifact_registry
+            .get(reference)
+            .map(|subject| subject.family)
+            .ok_or_else(|| {
+                "That Paimon Artifact Reference was not produced by this Session".to_owned()
+            })
+    }
+
     fn apply_policy(&mut self, policy: &PaimonOpenBudget) -> Result<(), String> {
         let identity_count = self.page_len(PaimonAccountPageKind::DataFileIdentities);
         let partition_count = self.page_len(PaimonAccountPageKind::Partitions);
@@ -1717,15 +2019,15 @@ impl CurrentRevisionArena {
 
         let artifact_limit =
             usize::try_from(policy.current_revision.artifact_references).unwrap_or(usize::MAX);
-        if self.artifact_reference_count > artifact_limit {
-            let attempted = self.artifact_reference_count;
-            let _capacity = self.capacity(
+        if self.artifact_registry.len() > artifact_limit {
+            let attempted = self.artifact_registry.len();
+            let capacity = self.capacity(
                 PaimonResourceAxis::ArtifactReferences,
                 attempted,
                 artifact_limit,
                 ResourceUnit::Items,
             );
-            self.drop_artifact_references();
+            self.drop_artifact_reference_layer(capacity);
         }
 
         let attempted_bytes = self.incremental_retained_bytes()?;
@@ -1739,7 +2041,7 @@ impl CurrentRevisionArena {
                 limit: byte_limit,
                 unit: ResourceUnit::Bytes,
             };
-            self.drop_artifact_references();
+            self.drop_artifact_reference_layer(capacity.clone());
             if self.incremental_retained_bytes()? > byte_limit {
                 self.drop_deletion_vector_projection(dv_count, capacity.clone());
             }
@@ -1797,6 +2099,10 @@ impl CurrentRevisionArena {
         }
         self.legacy_by_reference.shrink_to_fit();
         self.legacy_entry_drill_ins.shrink_to_fit();
+        self.artifact_registry.shrink_to_fit();
+        for subject in self.artifact_registry.values_mut() {
+            subject.owner_references.shrink_to_fit();
+        }
         self.page_terminal.shrink_to_fit();
         self.root.capabilities.shrink_to_fit();
         self.root.causal_limits.shrink_to_fit();
@@ -1822,35 +2128,26 @@ impl CurrentRevisionArena {
     }
 
     fn available_artifact_reference_count(&self) -> u64 {
-        let mut references = BTreeSet::new();
-        for kind in [
-            PaimonAccountPageKind::ChangelogEntries,
-            PaimonAccountPageKind::IndexEntries,
-            PaimonAccountPageKind::DeletionVectors,
-        ] {
-            let key = PageKey::root(kind);
-            if self.page_terminal.contains_key(&key) {
-                continue;
-            }
-            for item in self.pages.get(&key).into_iter().flatten() {
-                let reference = match item {
-                    PaimonAccountItem::ChangelogEntry {
-                        artifact_reference, ..
-                    }
-                    | PaimonAccountItem::IndexEntry {
-                        artifact_reference, ..
-                    }
-                    | PaimonAccountItem::DeletionVector {
-                        artifact_reference, ..
-                    } => artifact_reference.as_ref(),
-                    _ => None,
-                };
-                if let Some(reference) = reference {
-                    references.insert(reference);
-                }
-            }
-        }
-        u64::try_from(references.len()).unwrap_or(u64::MAX)
+        u64::try_from(self.artifact_registry.len()).unwrap_or(u64::MAX)
+    }
+
+    pub(crate) fn remeasure_resource_vector(&self) -> Result<PaimonResourceVector, String> {
+        Ok(PaimonResourceVector {
+            current_revision_retained_bytes: self.incremental_retained_bytes()?,
+            data_file_identity_references: self
+                .available_page_len(PaimonAccountPageKind::DataFileIdentities),
+            partition_identities: self.available_page_len(PaimonAccountPageKind::Partitions),
+            bucket_coordinates: self.available_page_len(PaimonAccountPageKind::BucketCoordinates),
+            index_entry_occurrences: self.available_page_len(PaimonAccountPageKind::IndexEntries),
+            deletion_vector_declarations: self
+                .available_page_len(PaimonAccountPageKind::DeletionVectors),
+            artifact_references: self.available_artifact_reference_count(),
+            ..PaimonResourceVector::default()
+        })
+    }
+
+    pub(crate) fn remeasure_retained_breakdown(&self) -> Result<PaimonRetainedBreakdown, String> {
+        self.measure_retained_breakdown()
     }
 
     fn capacity(
@@ -1875,23 +2172,15 @@ impl CurrentRevisionArena {
         for items in self.pages.values_mut() {
             for item in items {
                 match item {
-                    PaimonAccountItem::ManifestEntry {
-                        data_file_identity_reference,
-                        membership,
-                        ..
-                    } => {
-                        *data_file_identity_reference = None;
-                        *membership = None;
+                    PaimonAccountItem::ManifestEntry(item) => {
+                        item.data_file_identity_reference = None;
+                        item.membership = None;
                     }
-                    PaimonAccountItem::DeletionVector {
-                        data_file_identity_reference,
-                        association,
-                        ..
-                    } => {
-                        if data_file_identity_reference.take().is_some()
-                            && *association == PaimonDeclarationAssociation::Exact
+                    PaimonAccountItem::DeletionVector(item) => {
+                        if item.data_file_identity_reference.take().is_some()
+                            && item.association == PaimonDeclarationAssociation::Exact
                         {
-                            *association = PaimonDeclarationAssociation::WeakNameOnly;
+                            item.association = PaimonDeclarationAssociation::WeakNameOnly;
                         }
                     }
                     _ => {}
@@ -1910,24 +2199,21 @@ impl CurrentRevisionArena {
         for items in self.pages.values_mut() {
             for item in items {
                 match item {
-                    PaimonAccountItem::DataFileIdentity {
-                        partition_reference,
-                        bucket_coordinate_reference,
-                        ..
-                    } => {
-                        *partition_reference = None;
-                        *bucket_coordinate_reference = None;
+                    PaimonAccountItem::DataFileIdentity(item) => {
+                        item.partition_reference = None;
+                        item.bucket_coordinate_reference = None;
                     }
-                    PaimonAccountItem::IndexEntry {
-                        partition_reference,
-                        ..
-                    } => *partition_reference = None,
+                    PaimonAccountItem::IndexEntry(item) => item.partition_reference = None,
                     _ => {}
                 }
             }
         }
         self.remove_retained_references(self.layout_retained_references.clone());
         self.root.sections.layout = PaimonSectionSummary::not_retained(attempted, capacity);
+        self.root.layout_populations = PaimonLayoutPopulations {
+            partition_identities: None,
+            bucket_coordinates: None,
+        };
     }
 
     fn drop_changelog_projection(
@@ -1964,24 +2250,59 @@ impl CurrentRevisionArena {
             PaimonSectionSummary::not_retained(attempted, capacity);
     }
 
-    fn drop_artifact_references(&mut self) {
+    fn drop_artifact_reference_layer(
+        &mut self,
+        capacity: CapacityLimit<PaimonCapacityPhase, PaimonResourceAxis>,
+    ) {
+        let changelog_attempted = self.page_len(PaimonAccountPageKind::ChangelogEntries);
+        let index_attempted = self.page_len(PaimonAccountPageKind::IndexEntries);
+        let deletion_vector_attempted = self.page_len(PaimonAccountPageKind::DeletionVectors);
+        let changelog_affected = self
+            .pages
+            .get(&PageKey::root(PaimonAccountPageKind::ChangelogEntries))
+            .is_some_and(|items| {
+                items.iter().any(|item| {
+                    matches!(
+                        item,
+                        PaimonAccountItem::ChangelogEntry(item)
+                            if item.artifact_reference.is_some()
+                    )
+                })
+            });
+        let index_affected = self
+            .pages
+            .get(&PageKey::root(PaimonAccountPageKind::IndexEntries))
+            .is_some_and(|items| {
+                items.iter().any(|item| {
+                    matches!(
+                        item,
+                        PaimonAccountItem::IndexEntry(item)
+                            if item.artifact_reference.is_some()
+                    )
+                })
+            });
+
+        if changelog_affected {
+            self.drop_changelog_projection(changelog_attempted, capacity.clone());
+        }
+        if index_affected {
+            self.drop_index_projection(
+                index_attempted,
+                deletion_vector_attempted,
+                capacity.clone(),
+            );
+        }
         for items in self.pages.values_mut() {
             for item in items {
                 match item {
-                    PaimonAccountItem::ChangelogEntry {
-                        artifact_reference, ..
-                    }
-                    | PaimonAccountItem::IndexEntry {
-                        artifact_reference, ..
-                    }
-                    | PaimonAccountItem::DeletionVector {
-                        artifact_reference, ..
-                    } => *artifact_reference = None,
+                    PaimonAccountItem::ChangelogEntry(item) => item.artifact_reference = None,
+                    PaimonAccountItem::IndexEntry(item) => item.artifact_reference = None,
+                    PaimonAccountItem::DeletionVector(item) => item.artifact_reference = None,
                     _ => {}
                 }
             }
         }
-        self.artifact_reference_count = 0;
+        self.artifact_registry.clear();
     }
 
     fn terminalize_kind(&mut self, kind: PaimonAccountPageKind) {
@@ -2024,20 +2345,40 @@ impl CurrentRevisionArena {
     fn incremental_retained_bytes(&self) -> Result<u64, String> {
         let mut total = RetainedCounter::default();
         for (key, items) in &self.pages {
-            if items.is_empty() || self.page_terminal.contains_key(key) {
-                continue;
-            }
             total.fixed::<(PageKey, Vec<PaimonAccountItem>)>(1)?;
             if let Some(parent) = &key.parent {
                 total.string(parent)?;
             }
-            for item in items {
-                measure_account_item(&mut total, item)?;
+            if !self.page_terminal.contains_key(key) {
+                for item in items {
+                    measure_account_item(&mut total, item)?;
+                }
+            }
+        }
+        for (key, terminal) in &self.page_terminal {
+            total.fixed::<(PageKey, PaimonPageTerminal)>(1)?;
+            if let Some(parent) = &key.parent {
+                total.string(parent)?;
+            }
+            if let Some(reason) = &terminal.reason {
+                total.string(reason)?;
             }
         }
         for (reference, value) in &self.incremental_retained_values {
             measure_retained_value(&mut total, reference, value)?;
         }
+        for (reference, subject) in &self.artifact_registry {
+            total.fixed::<(String, PaimonArtifactSubject)>(1)?;
+            total.string(reference)?;
+            total.fixed::<String>(subject.owner_references.capacity())?;
+            for owner in &subject.owner_references {
+                total.string(owner)?;
+            }
+            total.string(&subject.file_name)?;
+            total.bytes(subject.retained_path.as_os_str().len())?;
+            let _ = subject.family;
+        }
+        measure_root_incremental(&mut total, &self.root)?;
         Ok(total.finish())
     }
 
@@ -2045,31 +2386,6 @@ impl CurrentRevisionArena {
         let mut required = RetainedCounter::default();
         required.fixed::<CurrentRevisionArena>(1)?;
         measure_root(&mut required, &self.root)?;
-        for (key, terminal) in &self.page_terminal {
-            required.fixed::<(PageKey, PaimonPageTerminal)>(1)?;
-            if let Some(parent) = &key.parent {
-                required.string(parent)?;
-            }
-            if let Some(reason) = &terminal.reason {
-                required.string(reason)?;
-            }
-        }
-        for (key, items) in &self.pages {
-            if !self.page_terminal.contains_key(key) {
-                continue;
-            }
-            required.fixed::<(PageKey, Vec<PaimonAccountItem>)>(1)?;
-            if let Some(parent) = &key.parent {
-                required.string(parent)?;
-            }
-            // A terminal root collection can coexist with decoded items that
-            // remain addressable through a healthy parent-specific page. The
-            // root projects no items, but those retained parent items still
-            // belong to the arena and must be measured rather than hidden.
-            for item in items {
-                measure_account_item(&mut required, item)?;
-            }
-        }
         let mut measured_manifest_artifacts = BTreeSet::new();
         for manifest in &self.legacy_manifests {
             let include_native =
@@ -2104,10 +2420,6 @@ impl CurrentRevisionArena {
             retained_large_value_bytes: retained_values.finish(),
             total_arena_bytes,
         })
-    }
-
-    pub(crate) fn retained_bytes(&self) -> Result<u64, String> {
-        Ok(self.retained_breakdown.total_arena_bytes)
     }
 
     pub(crate) fn retained_breakdown(&self) -> PaimonRetainedBreakdown {
@@ -2149,13 +2461,9 @@ struct RetainedCounter(u64);
 
 fn shrink_account_item(item: &mut PaimonAccountItem) {
     match item {
-        PaimonAccountItem::DataFileIdentity {
-            manifest_entry_references,
-            statistics,
-            ..
-        } => {
-            manifest_entry_references.shrink_to_fit();
-            match statistics.as_mut() {
+        PaimonAccountItem::DataFileIdentity(item) => {
+            item.manifest_entry_references.shrink_to_fit();
+            match item.statistics.as_mut() {
                 PaimonStatisticsDisposition::Available { typed_fields, .. }
                 | PaimonStatisticsDisposition::Unknown { typed_fields, .. } => {
                     typed_fields.shrink_to_fit();
@@ -2163,8 +2471,8 @@ fn shrink_account_item(item: &mut PaimonAccountItem) {
                 _ => {}
             }
         }
-        PaimonAccountItem::Partition { typed_values, .. } => {
-            typed_values.values.shrink_to_fit();
+        PaimonAccountItem::Partition(item) => {
+            item.typed_values.values.shrink_to_fit();
         }
         _ => {}
     }
@@ -2231,15 +2539,15 @@ pub(crate) fn overview_retained_bytes(overview: &PaimonOverview) -> Result<u64, 
     if let Some(value) = &overview.commit_user {
         total.string(value)?;
     }
-    total.fixed::<String>(overview.primary_keys.len())?;
+    total.fixed::<String>(overview.primary_keys.capacity())?;
     for value in &overview.primary_keys {
         total.string(value)?;
     }
-    total.fixed::<String>(overview.partition_keys.len())?;
+    total.fixed::<String>(overview.partition_keys.capacity())?;
     for value in &overview.partition_keys {
         total.string(value)?;
     }
-    total.fixed::<super::PaimonField>(overview.fields.len())?;
+    total.fixed::<super::PaimonField>(overview.fields.capacity())?;
     for field in &overview.fields {
         total.string(&field.name)?;
         total.string(&field.data_type)?;
@@ -2247,7 +2555,7 @@ pub(crate) fn overview_retained_bytes(overview: &PaimonOverview) -> Result<u64, 
             total.string(value)?;
         }
     }
-    total.fixed::<super::PaimonOption>(overview.options.len())?;
+    total.fixed::<super::PaimonOption>(overview.options.capacity())?;
     for option in &overview.options {
         total.string(&option.key)?;
         total.string(&option.value)?;
@@ -2258,7 +2566,7 @@ pub(crate) fn overview_retained_bytes(overview: &PaimonOverview) -> Result<u64, 
     if let Some(value) = &overview.schema_json {
         total.string(value)?;
     }
-    total.fixed::<super::ContainmentRejection>(overview.containment.rejections.len())?;
+    total.fixed::<super::ContainmentRejection>(overview.containment.rejections.capacity())?;
     for rejection in &overview.containment.rejections {
         total.string(&rejection.origin)?;
         total.string(&rejection.rejected_path)?;
@@ -2267,7 +2575,7 @@ pub(crate) fn overview_retained_bytes(overview: &PaimonOverview) -> Result<u64, 
     if let super::QueryAvailability::Disabled { reason } = &overview.query {
         total.string(reason)?;
     }
-    total.fixed::<String>(overview.warnings.len())?;
+    total.fixed::<String>(overview.warnings.capacity())?;
     for warning in &overview.warnings {
         total.string(warning)?;
     }
@@ -2289,6 +2597,13 @@ fn measure_root(
         measure_retained_text_dynamic(total, value)?;
     }
     measure_retained_text_dynamic(total, &root.target_revision.schema_value)?;
+    Ok(())
+}
+
+fn measure_root_incremental(
+    total: &mut RetainedCounter,
+    root: &PaimonCurrentRevisionRoot,
+) -> Result<(), String> {
     for section in [
         &root.sections.revision_roots,
         &root.sections.manifest_ledger,
@@ -2301,12 +2616,10 @@ fn measure_root(
     ] {
         measure_section_dynamic(total, section)?;
     }
-    total.fixed::<PhysicalArtifactCapability>(root.capabilities.len())?;
-    total.fixed::<PaimonCausalLimit>(root.causal_limits.len())?;
-    match &root.provider_inventory {
-        PaimonProviderInventoryOutcome::Agrees { .. } => {}
-        PaimonProviderInventoryOutcome::Disagrees { .. } => {}
-        PaimonProviderInventoryOutcome::Unavailable { reason, .. } => total.string(reason)?,
+    total.fixed::<PhysicalArtifactCapability>(root.capabilities.capacity())?;
+    total.fixed::<PaimonCausalLimit>(root.causal_limits.capacity())?;
+    if let PaimonProviderInventoryOutcome::Unavailable { reason, .. } = &root.provider_inventory {
+        total.string(reason)?;
     }
     Ok(())
 }
@@ -2339,193 +2652,144 @@ fn measure_account_item(
 ) -> Result<(), String> {
     total.fixed::<PaimonAccountItem>(1)?;
     match item {
-        PaimonAccountItem::ManifestOccurrence {
-            manifest_occurrence_reference,
-            manifest_artifact_reference,
-            declaring_manifest_list,
-            file_name,
-            declared_file_size,
-            retained_value_reference,
-            ..
-        } => {
-            total.string(manifest_occurrence_reference)?;
-            total.string(manifest_artifact_reference)?;
-            total.string(declaring_manifest_list)?;
-            total.string(file_name)?;
-            if let Some(value) = declared_file_size {
+        PaimonAccountItem::ManifestOccurrence(item) => {
+            total.fixed::<PaimonManifestOccurrenceAccountItem>(1)?;
+            total.string(&item.manifest_occurrence_reference)?;
+            total.string(&item.manifest_artifact_reference)?;
+            total.string(&item.declaring_manifest_list)?;
+            total.string(&item.file_name)?;
+            if let Some(value) = &item.declared_file_size {
                 total.string(value)?;
             }
-            if let Some(reference) = retained_value_reference {
+            if let Some(reference) = &item.retained_value_reference {
                 total.string(reference)?;
             }
         }
-        PaimonAccountItem::ManifestArtifact {
-            manifest_artifact_reference,
-            file_name,
-            ..
-        } => {
-            total.string(manifest_artifact_reference)?;
-            total.string(file_name)?;
+        PaimonAccountItem::ManifestArtifact(item) => {
+            total.fixed::<PaimonManifestArtifactAccountItem>(1)?;
+            total.string(&item.manifest_artifact_reference)?;
+            total.string(&item.file_name)?;
         }
-        PaimonAccountItem::ManifestEntry {
-            manifest_entry_reference,
-            manifest_artifact_reference,
-            data_file_identity_reference,
-            file_name,
-            retained_value_reference,
-            ..
-        } => {
-            total.string(manifest_entry_reference)?;
-            total.string(manifest_artifact_reference)?;
-            if let Some(reference) = data_file_identity_reference {
+        PaimonAccountItem::ManifestEntry(item) => {
+            total.fixed::<PaimonManifestEntryAccountItem>(1)?;
+            total.string(&item.manifest_entry_reference)?;
+            total.string(&item.manifest_artifact_reference)?;
+            if let Some(reference) = &item.data_file_identity_reference {
                 total.string(reference)?;
             }
-            total.string(file_name)?;
-            total.string(retained_value_reference)?;
+            total.string(&item.file_name)?;
+            total.string(&item.retained_value_reference)?;
         }
-        PaimonAccountItem::DataFileIdentity {
-            data_file_identity_reference,
-            manifest_entry_references,
-            partition_reference,
-            bucket_coordinate_reference,
-            file_reference,
-            file_name,
-            file_size,
-            physical_records,
-            delete_records,
-            write_schema_id,
-            statistics,
-            structure_availability,
-            ..
-        } => {
-            total.string(data_file_identity_reference)?;
-            total.fixed::<String>(manifest_entry_references.capacity())?;
-            for reference in manifest_entry_references {
+        PaimonAccountItem::DataFileIdentity(item) => {
+            total.fixed::<PaimonDataFileIdentityAccountItem>(1)?;
+            total.string(&item.data_file_identity_reference)?;
+            total.fixed::<String>(item.manifest_entry_references.capacity())?;
+            for reference in &item.manifest_entry_references {
                 total.string(reference)?;
             }
-            if let Some(reference) = partition_reference {
+            if let Some(reference) = &item.partition_reference {
                 total.string(reference)?;
             }
-            if let Some(reference) = bucket_coordinate_reference {
+            if let Some(reference) = &item.bucket_coordinate_reference {
                 total.string(reference)?;
             }
-            if let Some(reference) = file_reference {
+            if let Some(reference) = &item.file_reference {
                 total.string(reference)?;
             }
-            total.string(file_name)?;
-            total.string(file_size)?;
-            total.string(physical_records)?;
-            if let Some(value) = delete_records {
+            total.string(&item.file_name)?;
+            if let Some(value) = &item.file_size {
                 total.string(value)?;
             }
-            total.string(write_schema_id)?;
-            measure_statistics_dynamic(total, statistics)?;
-            measure_drill_in_dynamic(total, structure_availability)?;
+            if let Some(value) = &item.physical_records {
+                total.string(value)?;
+            }
+            if let Some(value) = &item.delete_records {
+                total.string(value)?;
+            }
+            if let Some(value) = &item.min_sequence_number {
+                total.string(value)?;
+            }
+            if let Some(value) = &item.max_sequence_number {
+                total.string(value)?;
+            }
+            if let Some(value) = &item.write_schema_id {
+                total.string(value)?;
+            }
+            measure_statistics_dynamic(total, &item.statistics)?;
+            measure_data_file_structure_availability(total, &item.structure_availability)?;
         }
-        PaimonAccountItem::Partition {
-            partition_reference,
-            raw_binary_row,
-            typed_values,
-            physical_bytes,
-            physical_records,
-            ..
-        } => {
-            total.string(partition_reference)?;
-            total.string(&raw_binary_row.preview_hex)?;
-            total.string(&raw_binary_row.retained_value_reference)?;
-            total.fixed::<PaimonTypedPartitionValue>(typed_values.values.len())?;
-            for value in &typed_values.values {
+        PaimonAccountItem::Partition(item) => {
+            total.fixed::<PaimonPartitionAccountItem>(1)?;
+            total.string(&item.partition_reference)?;
+            total.string(&item.raw_binary_row.preview_hex)?;
+            total.string(&item.raw_binary_row.retained_value_reference)?;
+            total.fixed::<PaimonTypedPartitionValue>(item.typed_values.values.capacity())?;
+            for value in &item.typed_values.values {
                 total.string(&value.field_name)?;
                 total.string(&value.field_type)?;
                 total.string(&value.value)?;
             }
-            if let Some(reason) = &typed_values.reason {
+            if let Some(reason) = &item.typed_values.reason {
                 total.string(reason)?;
             }
-            total.string(physical_bytes)?;
-            total.string(physical_records)?;
+            total.string(&item.physical_bytes)?;
+            total.string(&item.physical_records)?;
         }
-        PaimonAccountItem::BucketCoordinate {
-            bucket_coordinate_reference,
-            partition_reference,
-            physical_bytes,
-            physical_records,
-            delete_records,
-            ..
-        } => {
-            total.string(bucket_coordinate_reference)?;
-            total.string(partition_reference)?;
-            total.string(physical_bytes)?;
-            total.string(physical_records)?;
-            total.string(delete_records)?;
+        PaimonAccountItem::BucketCoordinate(item) => {
+            total.fixed::<PaimonBucketCoordinateAccountItem>(1)?;
+            total.string(&item.bucket_coordinate_reference)?;
+            total.string(&item.partition_reference)?;
+            total.string(&item.physical_bytes)?;
+            total.string(&item.physical_records)?;
+            total.string(&item.delete_records)?;
         }
-        PaimonAccountItem::ChangelogEntry {
-            manifest_entry_reference,
-            manifest_artifact_reference,
-            artifact_reference,
-            file_name,
-            physical_records,
-            ..
-        } => {
-            total.string(manifest_entry_reference)?;
-            total.string(manifest_artifact_reference)?;
-            if let Some(reference) = artifact_reference {
+        PaimonAccountItem::ChangelogEntry(item) => {
+            total.fixed::<PaimonChangelogEntryAccountItem>(1)?;
+            total.string(&item.manifest_entry_reference)?;
+            total.string(&item.manifest_artifact_reference)?;
+            if let Some(reference) = &item.artifact_reference {
                 total.string(reference)?;
             }
-            total.string(file_name)?;
-            total.string(physical_records)?;
+            total.string(&item.file_name)?;
+            total.string(&item.physical_records)?;
         }
-        PaimonAccountItem::IndexEntry {
-            index_entry_reference,
-            index_manifest_artifact_reference,
-            artifact_reference,
-            index_manifest_file_name,
-            partition_reference,
-            index_type,
-            file_name,
-            file_size,
-            row_count,
-            retained_value_reference,
-            ..
-        } => {
-            total.string(index_entry_reference)?;
-            total.string(index_manifest_artifact_reference)?;
-            if let Some(reference) = artifact_reference {
+        PaimonAccountItem::IndexEntry(item) => {
+            total.fixed::<PaimonIndexEntryAccountItem>(1)?;
+            total.string(&item.index_entry_reference)?;
+            total.string(&item.index_manifest_artifact_reference)?;
+            if let Some(reference) = &item.artifact_reference {
                 total.string(reference)?;
             }
-            total.string(index_manifest_file_name)?;
-            if let Some(reference) = partition_reference {
+            total.string(&item.index_manifest_file_name)?;
+            if let Some(reference) = &item.partition_reference {
                 total.string(reference)?;
             }
-            total.string(index_type)?;
-            total.string(file_name)?;
-            total.string(file_size)?;
-            total.string(row_count)?;
-            total.string(retained_value_reference)?;
+            total.string(&item.index_type)?;
+            total.string(&item.file_name)?;
+            total.string(&item.file_size)?;
+            total.string(&item.row_count)?;
+            total.string(&item.retained_value_reference)?;
+            if let Some(metadata) = &item.global_index_metadata {
+                total.fixed::<PaimonGlobalIndexMetadata>(1)?;
+                total.string(&metadata.row_range_start)?;
+                total.string(&metadata.row_range_end)?;
+                total.fixed::<i32>(metadata.extra_field_ids.capacity())?;
+            }
         }
-        PaimonAccountItem::DeletionVector {
-            deletion_vector_declaration_reference,
-            index_entry_reference,
-            artifact_reference,
-            declared_data_file_name,
-            offset,
-            length,
-            cardinality,
-            data_file_identity_reference,
-            ..
-        } => {
-            total.string(deletion_vector_declaration_reference)?;
-            total.string(index_entry_reference)?;
-            if let Some(reference) = artifact_reference {
+        PaimonAccountItem::DeletionVector(item) => {
+            total.fixed::<PaimonDeletionVectorAccountItem>(1)?;
+            total.string(&item.deletion_vector_declaration_reference)?;
+            total.string(&item.index_entry_reference)?;
+            if let Some(reference) = &item.artifact_reference {
                 total.string(reference)?;
             }
-            total.string(declared_data_file_name)?;
-            total.string(offset)?;
-            total.string(length)?;
-            if let Some(value) = cardinality {
+            total.string(&item.declared_data_file_name)?;
+            total.string(&item.offset)?;
+            total.string(&item.length)?;
+            if let Some(value) = &item.cardinality {
                 total.string(value)?;
             }
-            if let Some(reference) = data_file_identity_reference {
+            if let Some(reference) = &item.data_file_identity_reference {
                 total.string(reference)?;
             }
         }
@@ -2537,6 +2801,7 @@ fn measure_statistics_dynamic(
     total: &mut RetainedCounter,
     statistics: &PaimonStatisticsDisposition,
 ) -> Result<(), String> {
+    total.fixed::<PaimonStatisticsDisposition>(1)?;
     match statistics {
         PaimonStatisticsDisposition::Available {
             write_schema_id,
@@ -2565,7 +2830,7 @@ fn measure_statistics_dynamic(
                 | PaimonStatisticsDisposition::Unknown { typed_fields, .. } => typed_fields,
                 _ => return Ok(()),
             };
-            total.fixed::<PaimonTypedStatistic>(typed_fields.len())?;
+            total.fixed::<PaimonTypedStatistic>(typed_fields.capacity())?;
             for field in typed_fields {
                 total.string(&field.field_name)?;
                 total.string(&field.field_type)?;
@@ -2581,6 +2846,7 @@ fn measure_statistics_dynamic(
             }
             Ok(())
         }
+        PaimonStatisticsDisposition::Conflict { .. } => Ok(()),
     }
 }
 
@@ -2595,6 +2861,27 @@ fn measure_drill_in_dynamic(total: &mut RetainedCounter, drill_in: &DrillIn) -> 
             total.string(reason)
         }
         DrillIn::NotImplemented { reason } | DrillIn::Rejected { reason } => total.string(reason),
+    }
+}
+
+fn measure_data_file_structure_availability(
+    total: &mut RetainedCounter,
+    availability: &PaimonDataFileStructureAvailability,
+) -> Result<(), String> {
+    match availability {
+        PaimonDataFileStructureAvailability::Available { file_reference } => {
+            total.string(file_reference)
+        }
+        PaimonDataFileStructureAvailability::Unavailable {
+            file_reference,
+            reason,
+        } => {
+            total.string(file_reference)?;
+            total.string(reason)
+        }
+        PaimonDataFileStructureAvailability::NotImplemented { reason }
+        | PaimonDataFileStructureAvailability::NotApplicable { reason }
+        | PaimonDataFileStructureAvailability::Rejected { reason } => total.string(reason),
     }
 }
 
@@ -2742,6 +3029,54 @@ fn identity_locations(walk: &ValidatedWalk) -> IdentityLocations {
     locations
 }
 
+fn retained_artifact_path(
+    walk: &ValidatedWalk,
+    occurrence_path: Option<&PathBuf>,
+    file_name: &str,
+) -> Option<PathBuf> {
+    let witnessed = |path: &PathBuf| {
+        walk.witnesses.contains_key(path)
+            || walk.child_witnesses.contains_key(path)
+            || walk.provider_witnesses.contains_key(path)
+    };
+    let mut candidates = BTreeSet::new();
+    if let Some(path) = occurrence_path.filter(|path| witnessed(path)) {
+        candidates.insert(path.clone());
+    }
+    for path in walk
+        .provider_witnesses
+        .keys()
+        .chain(walk.child_witnesses.keys())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name == file_name)
+        })
+    {
+        candidates.insert(path.clone());
+    }
+    (candidates.len() == 1)
+        .then(|| candidates.into_iter().next())
+        .flatten()
+}
+
+fn changelog_family(format: DataFileFormat) -> PaimonArtifactFamily {
+    match format {
+        DataFileFormat::Parquet => PaimonArtifactFamily::ParquetChangelog,
+        DataFileFormat::Orc => PaimonArtifactFamily::OrcChangelog,
+        DataFileFormat::Avro => PaimonArtifactFamily::AvroChangelog,
+        DataFileFormat::Unknown => PaimonArtifactFamily::UnclassifiedExtraFile,
+    }
+}
+
+fn index_family(index_type: &str) -> PaimonArtifactFamily {
+    match index_type.to_ascii_uppercase().as_str() {
+        "HASH" => PaimonArtifactFamily::DynamicHash,
+        "DELETION_VECTOR" => PaimonArtifactFamily::DeletionVector,
+        _ => PaimonArtifactFamily::FileIndexFamilyPayload,
+    }
+}
+
 fn index_section_summary(walk: &ValidatedWalk, total: usize) -> PaimonSectionSummary {
     match walk
         .index_manifest
@@ -2763,7 +3098,7 @@ fn index_section_summary(walk: &ValidatedWalk, total: usize) -> PaimonSectionSum
     }
 }
 
-fn provider_inventory_outcome(walk: &ValidatedWalk) -> PaimonProviderInventoryOutcome {
+pub(super) fn provider_inventory_outcome(walk: &ValidatedWalk) -> PaimonProviderInventoryOutcome {
     match &walk.provider_inventory_status {
         ProviderInventoryStatus::Agrees {
             provider_identities,
@@ -2837,6 +3172,7 @@ fn identity_references(
 fn membership_outcomes(
     walk: &ValidatedWalk,
     locations: &IdentityLocations,
+    occurrences: &OccurrenceLookup<'_>,
 ) -> BTreeMap<FileIdentity, PaimonMembershipOutcome> {
     let mut outcomes = BTreeMap::new();
     for (identity, positions) in locations {
@@ -2847,10 +3183,7 @@ fn membership_outcomes(
         };
         let mut first_meta = None;
         for (manifest, entry) in positions {
-            let occurrence = walk
-                .occurrences
-                .iter()
-                .find(|candidate| candidate.manifest == *manifest && candidate.entry == *entry);
+            let occurrence = occurrences.get(*manifest, *entry);
             if occurrence.is_some_and(|occurrence| occurrence.kind == "unknown") {
                 outcome = PaimonMembershipOutcome::Conflict;
             }
@@ -2993,7 +3326,7 @@ fn partition_items(
                 physical_records =
                     physical_records.saturating_add(i128::from(native.file().row_count));
             }
-            PaimonAccountItem::Partition {
+            PaimonAccountItem::Partition(Box::new(PaimonPartitionAccountItem {
                 partition_reference: reference.clone(),
                 raw_binary_row: PaimonRawBinaryRow {
                     bytes: partition.len(),
@@ -3009,7 +3342,7 @@ fn partition_items(
                 raw_provenance: PaimonEvidenceProvenance::decoder_native(),
                 typed_provenance: PaimonEvidenceProvenance::account_derived(),
                 aggregate_provenance: PaimonEvidenceProvenance::account_derived(),
-            }
+            }))
         })
         .collect()
 }
@@ -3055,7 +3388,7 @@ fn bucket_items(
                 delete_records = delete_records
                     .saturating_add(i128::from(projected.delete_row_count.unwrap_or(0)));
             }
-            PaimonAccountItem::BucketCoordinate {
+            PaimonAccountItem::BucketCoordinate(Box::new(PaimonBucketCoordinateAccountItem {
                 bucket_coordinate_reference: reference.clone(),
                 partition_reference: partition_references[partition].clone(),
                 mode,
@@ -3066,12 +3399,12 @@ fn bucket_items(
                 physical_records: physical_records.to_string(),
                 delete_records: delete_records.to_string(),
                 provenance: PaimonEvidenceProvenance::account_derived(),
-            }
+            }))
         })
         .collect()
 }
 
-struct DataFileIdentityInputs<'a> {
+struct DataIdentityProjectionContext<'a> {
     walk: &'a ValidatedWalk,
     schema: &'a TableSchema,
     locations: &'a IdentityLocations,
@@ -3080,10 +3413,11 @@ struct DataFileIdentityInputs<'a> {
     partition_references: &'a BTreeMap<Vec<u8>, String>,
     bucket_references: &'a BTreeMap<BucketKey, String>,
     entry_references: &'a BTreeMap<(usize, usize), String>,
+    occurrence_lookup: &'a OccurrenceLookup<'a>,
 }
 
-fn data_file_identity_items(inputs: DataFileIdentityInputs<'_>) -> Vec<PaimonAccountItem> {
-    let DataFileIdentityInputs {
+fn data_file_identity_items(context: &DataIdentityProjectionContext<'_>) -> Vec<PaimonAccountItem> {
+    let DataIdentityProjectionContext {
         walk,
         schema,
         locations,
@@ -3092,14 +3426,13 @@ fn data_file_identity_items(inputs: DataFileIdentityInputs<'_>) -> Vec<PaimonAcc
         partition_references,
         bucket_references,
         entry_references,
-    } = inputs;
+        occurrence_lookup,
+    } = context;
     locations
         .iter()
         .filter_map(|(identity, positions)| {
             let (manifest_index, entry_index) = positions.first().copied()?;
-            let occurrence = walk.occurrences.iter().find(|occurrence| {
-                occurrence.manifest == manifest_index && occurrence.entry == entry_index
-            })?;
+            let occurrence = occurrence_lookup.get(manifest_index, entry_index)?;
             let manifest = walk.manifests.get(manifest_index)?;
             let projected = manifest.entries.get(entry_index)?;
             let native = manifest.native_entries.get(entry_index)?.file();
@@ -3125,34 +3458,58 @@ fn data_file_identity_items(inputs: DataFileIdentityInputs<'_>) -> Vec<PaimonAcc
                 })
                 .flatten();
             let structure_availability = match membership_outcome {
-                PaimonMembershipOutcome::Active => projected.drill_in.clone(),
-                PaimonMembershipOutcome::Inactive => DrillIn::NotImplemented {
-                    reason: "This identity is inactive in the selected Revision and owns no child authority."
-                        .to_owned(),
+                PaimonMembershipOutcome::Active => projected.drill_in.clone().into(),
+                PaimonMembershipOutcome::Inactive => {
+                    PaimonDataFileStructureAvailability::NotApplicable {
+                        reason: "Inactive identities do not receive child read authority."
+                            .to_owned(),
+                    }
                 },
-                PaimonMembershipOutcome::Conflict => DrillIn::Rejected {
-                    reason: "This identity has conflicting retained metadata and owns no child authority."
-                        .to_owned(),
+                PaimonMembershipOutcome::Conflict => {
+                    PaimonDataFileStructureAvailability::Rejected {
+                        reason: "This identity has conflicting retained metadata and owns no child authority."
+                            .to_owned(),
+                    }
                 },
             };
-            Some(PaimonAccountItem::DataFileIdentity {
+            let metadata_available = membership_outcome != PaimonMembershipOutcome::Conflict;
+            Some(PaimonAccountItem::DataFileIdentity(Box::new(
+                PaimonDataFileIdentityAccountItem {
                 data_file_identity_reference: identity_references[identity].clone(),
                 manifest_entry_references: positions
                     .iter()
                     .filter_map(|position| entry_references.get(position).cloned())
                     .collect(),
                 membership: membership_outcome,
+                metadata_status: if metadata_available {
+                    PaimonIdentityMetadataStatus::Available
+                } else {
+                    PaimonIdentityMetadataStatus::Conflict
+                },
                 partition_reference: Some(partition_references[&identity.partition].clone()),
                 bucket_coordinate_reference: bucket_reference,
                 file_reference,
                 file_name: identity.file_name.clone(),
                 file_format: occurrence.format.label(),
                 level: identity.level,
-                file_size: native.file_size.to_string(),
-                physical_records: native.row_count.to_string(),
-                delete_records: native.delete_row_count.map(|value| value.to_string()),
-                write_schema_id: native.schema_id.to_string(),
-                statistics: Box::new(statistics_disposition(native, projected, schema)),
+                file_size: metadata_available.then(|| native.file_size.to_string()),
+                physical_records: metadata_available.then(|| native.row_count.to_string()),
+                delete_records: metadata_available
+                    .then(|| native.delete_row_count.map(|value| value.to_string()))
+                    .flatten(),
+                min_sequence_number: metadata_available
+                    .then(|| native.min_sequence_number.to_string()),
+                max_sequence_number: metadata_available
+                    .then(|| native.max_sequence_number.to_string()),
+                write_schema_id: metadata_available.then(|| native.schema_id.to_string()),
+                statistics: Box::new(if metadata_available {
+                    statistics_disposition(native, projected, schema)
+                } else {
+                    PaimonStatisticsDisposition::Conflict {
+                        reason: PaimonStatisticsReason::ConflictingIdentityMetadata,
+                        provenance: PaimonEvidenceProvenance::decoder_native(),
+                    }
+                }),
                 provider_readability: match (
                     membership_outcome,
                     matches!(
@@ -3174,7 +3531,8 @@ fn data_file_identity_items(inputs: DataFileIdentityInputs<'_>) -> Vec<PaimonAcc
                 file_metadata_provenance: PaimonEvidenceProvenance::decoder_native(),
                 provider_readability_provenance: PaimonEvidenceProvenance::provider_derived(),
                 structure_provenance: PaimonEvidenceProvenance::account_derived(),
-            })
+                },
+            )))
         })
         .collect()
 }
@@ -3244,7 +3602,7 @@ fn statistics_disposition(
 
 type IndexAndDeletionItems = (Vec<PaimonAccountItem>, Vec<PaimonAccountItem>);
 
-struct IndexAndDvInputs<'a> {
+struct IndexProjectionContext<'a> {
     walk: &'a ValidatedWalk,
     partition_references: &'a BTreeMap<Vec<u8>, String>,
     identity_references: &'a BTreeMap<FileIdentity, String>,
@@ -3253,10 +3611,12 @@ struct IndexAndDvInputs<'a> {
     retained_value_ordinal: &'a mut usize,
     artifact_reference_count: &'a mut usize,
     index_retained_references: &'a mut BTreeSet<String>,
+    artifact_registry: &'a mut BTreeMap<String, PaimonArtifactSubject>,
+    artifact_subject_references: &'a mut BTreeMap<(PaimonArtifactFamily, PathBuf), String>,
 }
 
-fn index_and_dv_items(inputs: IndexAndDvInputs<'_>) -> IndexAndDeletionItems {
-    let IndexAndDvInputs {
+fn index_and_dv_items(context: &mut IndexProjectionContext<'_>) -> IndexAndDeletionItems {
+    let IndexProjectionContext {
         walk,
         partition_references,
         identity_references,
@@ -3265,7 +3625,9 @@ fn index_and_dv_items(inputs: IndexAndDvInputs<'_>) -> IndexAndDeletionItems {
         retained_value_ordinal,
         artifact_reference_count,
         index_retained_references,
-    } = inputs;
+        artifact_registry,
+        artifact_subject_references,
+    } = context;
     let Some(index_manifest) = &walk.index_manifest else {
         return (Vec::new(), Vec::new());
     };
@@ -3275,11 +3637,36 @@ fn index_and_dv_items(inputs: IndexAndDvInputs<'_>) -> IndexAndDeletionItems {
     for (source_ordinal, entry) in index_manifest.entries.iter().enumerate() {
         let index_reference = format!("paimon-index-entry-{arena}-{source_ordinal:x}");
         let physical_artifact_reference =
-            super::plain_name(&entry.index_file.file_name).then(|| {
-                let reference = format!("paimon-artifact-{arena}-{:x}", *artifact_reference_count);
-                *artifact_reference_count = (*artifact_reference_count).saturating_add(1);
-                reference
-            });
+            retained_artifact_path(walk, None, &entry.index_file.file_name)
+                .filter(|_| super::plain_name(&entry.index_file.file_name))
+                .map(|retained_path| {
+                    let family = index_family(&entry.index_file.index_type);
+                    let subject_key = (family, retained_path.clone());
+                    if let Some(reference) = artifact_subject_references.get(&subject_key) {
+                        let reference = reference.clone();
+                        let subject = artifact_registry
+                            .get_mut(&reference)
+                            .expect("the shared artifact reference came from this registry");
+                        if !subject.owner_references.contains(&index_reference) {
+                            subject.owner_references.push(index_reference.clone());
+                        }
+                        return reference;
+                    }
+                    let reference =
+                        format!("paimon-artifact-{arena}-{:x}", **artifact_reference_count);
+                    **artifact_reference_count = (**artifact_reference_count).saturating_add(1);
+                    artifact_subject_references.insert(subject_key, reference.clone());
+                    artifact_registry.insert(
+                        reference.clone(),
+                        PaimonArtifactSubject {
+                            family,
+                            owner_references: vec![index_reference.clone()],
+                            file_name: entry.index_file.file_name.clone(),
+                            retained_path,
+                        },
+                    );
+                    reference
+                });
         let retained_reference = mint_retained_value_reference(arena, retained_value_ordinal);
         if let Ok(bytes) = serde_json::to_vec(entry) {
             retained_values.insert(
@@ -3295,25 +3682,42 @@ fn index_and_dv_items(inputs: IndexAndDvInputs<'_>) -> IndexAndDeletionItems {
             FileKind::Add => "add",
             FileKind::Delete => "delete",
         };
-        indexes.push(PaimonAccountItem::IndexEntry {
-            index_entry_reference: index_reference.clone(),
-            index_manifest_artifact_reference: artifact_reference.clone(),
-            artifact_reference: physical_artifact_reference.clone(),
-            index_manifest_file_name: index_manifest.file_name.clone(),
-            index_manifest_observed_bytes: index_manifest.observed_file_size,
-            source_ordinal,
-            kind,
-            partition_reference: partition_references.get(&entry.partition).cloned(),
-            bucket: entry.bucket,
-            version: entry.version,
-            index_type: entry.index_file.index_type.clone(),
-            file_name: entry.index_file.file_name.clone(),
-            file_size: entry.index_file.file_size.to_string(),
-            row_count: entry.index_file.row_count.to_string(),
-            provider_visible: entry.kind == FileKind::Add,
-            retained_value_reference: retained_reference,
-            provenance: PaimonEvidenceProvenance::decoder_native(),
-        });
+        indexes.push(PaimonAccountItem::IndexEntry(Box::new(
+            PaimonIndexEntryAccountItem {
+                index_entry_reference: index_reference.clone(),
+                index_manifest_artifact_reference: artifact_reference.clone(),
+                artifact_reference: physical_artifact_reference.clone(),
+                index_manifest_file_name: index_manifest.file_name.clone(),
+                index_manifest_observed_bytes: index_manifest.observed_file_size,
+                source_ordinal,
+                kind,
+                partition_reference: partition_references.get(&entry.partition).cloned(),
+                bucket: entry.bucket,
+                version: entry.version,
+                index_type: entry.index_file.index_type.clone(),
+                file_name: entry.index_file.file_name.clone(),
+                file_size: entry.index_file.file_size.to_string(),
+                row_count: entry.index_file.row_count.to_string(),
+                provider_visible: entry.kind == FileKind::Add,
+                declaration_count: entry
+                    .index_file
+                    .deletion_vectors_ranges
+                    .as_ref()
+                    .map_or(0, |ranges| ranges.len()),
+                global_index_metadata: entry.index_file.global_index_meta.as_ref().map(
+                    |metadata| PaimonGlobalIndexMetadata {
+                        row_range_start: metadata.row_range_start.to_string(),
+                        row_range_end: metadata.row_range_end.to_string(),
+                        index_field_id: metadata.index_field_id,
+                        extra_field_ids: metadata.extra_field_ids.clone().unwrap_or_default(),
+                        index_meta_bytes: metadata.index_meta.as_ref().map(Vec::len),
+                        source_meta_bytes: metadata.source_meta.as_ref().map(Vec::len),
+                    },
+                ),
+                retained_value_reference: retained_reference,
+                provenance: PaimonEvidenceProvenance::decoder_native(),
+            },
+        )));
 
         if let Some(ranges) = &entry.index_file.deletion_vectors_ranges {
             for (range_ordinal, (declared_data_file_name, range)) in ranges.iter().enumerate() {
@@ -3340,22 +3744,23 @@ fn index_and_dv_items(inputs: IndexAndDvInputs<'_>) -> IndexAndDeletionItems {
                 } else {
                     PaimonDeclarationAssociation::Conflict
                 };
-                let declaration = PaimonAccountItem::DeletionVector {
-                    deletion_vector_declaration_reference: format!(
-                        "paimon-deletion-vector-{arena}-{:x}",
-                        declarations.len()
-                    ),
-                    index_entry_reference: index_reference.clone(),
-                    artifact_reference: physical_artifact_reference.clone(),
-                    range_ordinal,
-                    declared_data_file_name: declared_data_file_name.clone(),
-                    offset: range.offset.to_string(),
-                    length: range.length.to_string(),
-                    cardinality: range.cardinality.map(|value| value.to_string()),
-                    data_file_identity_reference: exact_reference,
-                    association,
-                    provenance: PaimonEvidenceProvenance::decoder_native(),
-                };
+                let declaration =
+                    PaimonAccountItem::DeletionVector(Box::new(PaimonDeletionVectorAccountItem {
+                        deletion_vector_declaration_reference: format!(
+                            "paimon-deletion-vector-{arena}-{:x}",
+                            declarations.len()
+                        ),
+                        index_entry_reference: index_reference.clone(),
+                        artifact_reference: physical_artifact_reference.clone(),
+                        range_ordinal,
+                        declared_data_file_name: declared_data_file_name.clone(),
+                        offset: range.offset.to_string(),
+                        length: range.length.to_string(),
+                        cardinality: range.cardinality.map(|value| value.to_string()),
+                        data_file_identity_reference: exact_reference,
+                        association,
+                        provenance: PaimonEvidenceProvenance::decoder_native(),
+                    }));
                 declarations.push(declaration);
             }
         }
@@ -3486,34 +3891,18 @@ enum ParentReferenceMatch<'a> {
 impl ParentReferenceMatch<'_> {
     fn matches(&self, item: &PaimonAccountItem) -> bool {
         match (self, item) {
-            (
-                Self::ManifestArtifact(expected),
-                PaimonAccountItem::ManifestArtifact {
-                    manifest_artifact_reference,
-                    ..
-                },
-            ) => manifest_artifact_reference == expected,
-            (
-                Self::Partition(expected),
-                PaimonAccountItem::Partition {
-                    partition_reference,
-                    ..
-                },
-            ) => partition_reference == expected,
-            (
-                Self::Bucket(expected),
-                PaimonAccountItem::BucketCoordinate {
-                    bucket_coordinate_reference,
-                    ..
-                },
-            ) => bucket_coordinate_reference == expected,
-            (
-                Self::Index(expected),
-                PaimonAccountItem::IndexEntry {
-                    index_entry_reference,
-                    ..
-                },
-            ) => index_entry_reference == expected,
+            (Self::ManifestArtifact(expected), PaimonAccountItem::ManifestArtifact(item)) => {
+                item.manifest_artifact_reference == *expected
+            }
+            (Self::Partition(expected), PaimonAccountItem::Partition(item)) => {
+                item.partition_reference == *expected
+            }
+            (Self::Bucket(expected), PaimonAccountItem::BucketCoordinate(item)) => {
+                item.bucket_coordinate_reference == *expected
+            }
+            (Self::Index(expected), PaimonAccountItem::IndexEntry(item)) => {
+                item.index_entry_reference == *expected
+            }
             _ => false,
         }
     }
@@ -3529,38 +3918,26 @@ fn item_belongs_to_parent(
             Some(PaimonAccountPageParent::ManifestArtifact {
                 manifest_artifact_reference,
             }),
-            PaimonAccountItem::ManifestEntry {
-                manifest_artifact_reference: candidate,
-                ..
-            },
-        ) => candidate == manifest_artifact_reference,
+            PaimonAccountItem::ManifestEntry(item),
+        ) => item.manifest_artifact_reference == *manifest_artifact_reference,
         (
             Some(PaimonAccountPageParent::Partition {
                 partition_reference,
             }),
-            PaimonAccountItem::BucketCoordinate {
-                partition_reference: candidate,
-                ..
-            },
-        ) => candidate == partition_reference,
+            PaimonAccountItem::BucketCoordinate(item),
+        ) => item.partition_reference == *partition_reference,
         (
             Some(PaimonAccountPageParent::BucketCoordinate {
                 bucket_coordinate_reference,
             }),
-            PaimonAccountItem::DataFileIdentity {
-                bucket_coordinate_reference: Some(candidate),
-                ..
-            },
-        ) => candidate == bucket_coordinate_reference,
+            PaimonAccountItem::DataFileIdentity(item),
+        ) => item.bucket_coordinate_reference.as_ref() == Some(bucket_coordinate_reference),
         (
             Some(PaimonAccountPageParent::IndexEntry {
                 index_entry_reference,
             }),
-            PaimonAccountItem::DeletionVector {
-                index_entry_reference: candidate,
-                ..
-            },
-        ) => candidate == index_entry_reference,
+            PaimonAccountItem::DeletionVector(item),
+        ) => item.index_entry_reference == *index_entry_reference,
         _ => false,
     }
 }
@@ -3830,4 +4207,68 @@ fn valid_parent(kind: PaimonAccountPageKind, parent: Option<&PaimonAccountPagePa
 #[allow(dead_code)]
 fn _provenance_shape_guard() -> PaimonEvidenceProvenance {
     PaimonEvidenceProvenance::account_derived()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn occurrence_projection_probe_count_stays_linear_at_scale() {
+        const OCCURRENCES: usize = 20_000;
+        let walk = ValidatedWalk {
+            occurrences: (0..OCCURRENCES)
+                .map(|entry| ManifestOccurrence {
+                    manifest: entry / 100,
+                    entry: entry % 100,
+                    kind: "add",
+                    role: ManifestRole::Base,
+                    identity: None,
+                    path: None,
+                    file_name: format!("data-{entry}.parquet"),
+                    format: DataFileFormat::Parquet,
+                    declared_bytes: 1,
+                })
+                .collect(),
+            ..ValidatedWalk::default()
+        };
+
+        let lookup = OccurrenceLookup::of(&walk).expect("positions are unique");
+        for occurrence in &walk.occurrences {
+            assert!(lookup.get(occurrence.manifest, occurrence.entry).is_some());
+            assert!(lookup.get(occurrence.manifest, occurrence.entry).is_some());
+        }
+        assert_eq!(lookup.by_position.len(), OCCURRENCES);
+        assert_eq!(lookup.probe_count(), OCCURRENCES * 2);
+    }
+
+    #[test]
+    fn account_page_slots_box_the_largest_identity_payload() {
+        assert_eq!(
+            std::mem::size_of::<Box<PaimonDataFileIdentityAccountItem>>(),
+            std::mem::size_of::<usize>()
+        );
+        assert!(
+            std::mem::size_of::<PaimonDataFileIdentityAccountItem>()
+                > std::mem::size_of::<Box<PaimonDataFileIdentityAccountItem>>()
+        );
+        assert!(
+            std::mem::size_of::<PaimonAccountItem>() <= 256,
+            "one contiguous account-page slot unexpectedly grew to {} bytes",
+            std::mem::size_of::<PaimonAccountItem>()
+        );
+    }
+
+    #[test]
+    fn data_file_structure_terminal_never_projects_a_source_path() {
+        let availability = PaimonDataFileStructureAvailability::from(DrillIn::Unavailable {
+            file_reference: "paimon-file-arena-0".to_owned(),
+            reason: "Active child /Users/example/private/data.parquet changed".to_owned(),
+        });
+        let PaimonDataFileStructureAvailability::Unavailable { reason, .. } = availability else {
+            panic!("unavailable drill-in should remain unavailable");
+        };
+        assert_eq!(reason, DATA_FILE_STRUCTURE_UNAVAILABLE_REASON);
+        assert!(!reason.contains("/Users/"));
+    }
 }

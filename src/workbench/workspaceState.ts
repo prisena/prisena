@@ -13,7 +13,7 @@ import type {
   InspectorErrorCategory,
   InspectorData,
   OrcColumn,
-  OrcPage,
+  BoundedPage,
   OrcSchemaNode,
   OrcStream,
   OrcStreamDetail,
@@ -31,6 +31,7 @@ import type {
   WorkspaceSplitNode,
 } from "../types";
 import type { PaimonCurrentRevisionState } from "./paimonCurrentRevisionState";
+import type { PaimonOutlineStructureState } from "./paimonOutlineStructureState";
 
 const ROOT_COLLECTION_KEY = "@root";
 
@@ -63,15 +64,15 @@ export interface InspectionSessionMetadataState {
    */
   manifests: PaimonManifestPage | null;
   manifestEntries: Record<string, PaimonManifestEntryPage>;
-  orcSchema: OrcPage<OrcSchemaNode> | null;
-  orcStripes: OrcPage<OrcStripe> | null;
-  orcColumns: Record<number, OrcPage<OrcColumn>>;
-  orcStreams: Record<string, OrcPage<OrcStream>>;
+  orcSchema: BoundedPage<OrcSchemaNode> | null;
+  orcStripes: BoundedPage<OrcStripe> | null;
+  orcColumns: Record<number, BoundedPage<OrcColumn>>;
+  orcStreams: Record<string, BoundedPage<OrcStream>>;
   orcStreamDetails: Record<string, OrcStreamDetail>;
   orcStreamDetail: InspectionOrcStreamDetailState | null;
   avroHeader: AvroHeaderEvidence | null;
-  avroSchema: OrcPage<AvroSchemaNode> | null;
-  avroBlocks: OrcPage<AvroBlock> | null;
+  avroSchema: BoundedPage<AvroSchemaNode> | null;
+  avroBlocks: BoundedPage<AvroBlock> | null;
   avroBlockDetails: Record<number, AvroBlockDetail>;
   avroBlockDetail: InspectionAvroBlockDetailState | null;
 }
@@ -152,6 +153,8 @@ export interface InspectionSessionState {
   latestRun: QueryResult | null;
   /** Immutable Session-owned Paimon account projection and bounded page windows. */
   paimonCurrentRevision: PaimonCurrentRevisionState;
+  /** Route-independent, Session-owned child structure windows for Tab Outline. */
+  paimonOutlineStructure: PaimonOutlineStructureState;
   /** Admission and completion authority for route-owned metadata effects. */
   pendingMetadata: InspectionMetadataRequest | null;
   /** Independent from route-owned metadata so disclosure cannot swallow navigation. */

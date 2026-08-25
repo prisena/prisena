@@ -73,6 +73,20 @@
   status sections retain the larger representation, cancellation, parallelism,
   settings, and diagnostic acceptance work; native WKWebView
   source-mutation/Open-lifecycle acceptance also remains pending.
+- **Paimon Deep Inspection Phase 0/1:** The working tree implements Open Budget
+  V2, Run Evidence V1, Physical Detail V1, Remote Read V2, exact namespaced
+  capture and remote-closure accounting, the closed capability/coverage
+  contracts, and one immutable Current Revision Account from Rust arena through
+  strict frontend projection. The complete required-size Browser Mock matrix
+  and real native WKWebView acceptance remain pending. History/Revision Change,
+  an available same-pass Query Scan Account, and Physical Artifact Detail are
+  not implemented; the query surface exposes only the accepted four-state
+  availability contract and reports Paimon scans as
+  `notImplemented/samePassObserverUnavailable` at the current dependency pin.
+  The repeatable working-tree gate passes 678 frontend tests across 77 files
+  with 3,688 `expect()` calls, the production frontend build, 382 locked Rust
+  workspace tests plus three explicit ignored external tests, rustfmt, and
+  workspace all-target Clippy with warnings denied.
 - **Implemented next, not release-accepted:** ADR-0053 through ADR-0056 and
   [`S3_REMOTE_READING.md`](S3_REMOTE_READING.md) define application-wide
   Connection/settings authority, per-native-Window Workbenches, one concrete
@@ -93,11 +107,11 @@
   discovery commands, caller-derived Window directory, guarded transport, and
   complete remote Parquet Session path, and the contained remote Paimon
   append-only vertical slice are composed. Remote Paimon uses a caller-owned
-  Operator, frozen positive/negative object closure, retained Manifest and
-  Parquet-child structure, and fresh-budget Query. Native UX/signing
+  Operator, frozen positive/negative object closure, retained Manifest plus
+  Parquet/ORC/Avro child structure, and fresh-budget Query. Native UX/signing
   acceptance, broader provider/adversarial Paimon coverage, and delivered-artifact
   acceptance remain open.
-- **Last updated:** 2026-08-17
+- **Last updated:** 2026-08-24
 
 This document defines the current runtime architecture and labels deferred
 interfaces separately. The
@@ -147,7 +161,12 @@ Workbench per native Window and enforces zero/one path ownership.
 
 `prisena-core::remote_access` now implements the sole S3 signer, transport,
 revision guard, retry scheduler, request ledger, concurrency admission,
-transfer-buffer boundary, and bounded process-local range cache.
+transfer-buffer boundary, and bounded process-local range cache. Remote Read
+Budget Policy V2 owns those runtime limits. Remote Paimon stages optional
+observations transactionally, reserves the required final-freeze work, retains
+an exact sorted positive/negative closure, and remeasures its namespaced keys,
+revision guards, object-set owner, and one retained lease/binding without
+charging credentials or the process cache to the Session.
 `prisena-parquet` owns the asynchronous random-read interface used to capture a
 complete remote structure arena and perform guarded live reads. Core publishes
 that ordinary Session shape through a Mounted Root and registers a private
@@ -156,9 +175,10 @@ Successful operations retain safe source/read summaries; remote-capable shell
 failures use one bounded typed envelope. Open Latest reacquires a fresh
 credential Generation through the source Session's exact retained Connection
 Revision and Mount binding. Connections Activity, Bucket Discovery/manual
-Mount, Root listing/activation, Preview/Page Detail/Query, and Silo integration
-are composed. The Paimon storage seam and remaining acceptance gates remain
-pending. `prisena-query` remains
+Mount, Root listing/activation, Preview/Page Detail/Query, contained remote
+Paimon, and Silo integration are composed. Complete provider/adversarial,
+native signed WKWebView, notarized artifact, and shipping-exclusion acceptance
+remain pending. `prisena-query` remains
 storage-agnostic, and
 `src-tauri` remains a safe command/native-platform adapter. Secrets stay in the
 AppKit/Security.framework boundary and opaque native leases.
@@ -715,7 +735,7 @@ through their peer leaf interfaces. `prisena-core` is the composition: the `Work
 Session kernel, Workspace discovery, and `FileOverview` as the union across
 formats. It selectively re-exports shell-facing evidence types, so a shell can
 depend on the kernel alone. No crate in this set depends on Tauri. `src-tauri` is one
-consumer of that kernel — it owns the sixty registered commands, the native
+consumer of that kernel — it owns the forty registered commands, the native
 pickers that obtain the user's authorization for a path, and the application
 lifecycle, and holds no inspection behaviour of its own. Choosing a path is the
 shell's job because only the shell can obtain that authorization; validating it
@@ -738,13 +758,10 @@ to the implementation.
 | Inspection Session state | Session-scoped `InspectorData`, UI state, and actions | Own one Revision, bounded metadata evidence, SQL draft, Latest successful Run, async request guards, and native lifetime until its final File/Run Tab closes; own no durable presentation Route |
 | Frontend source adapter | `inspectorApi` | Select Tauri or mock adapter and normalize untrusted payload shapes |
 | Native Workspace Root registry | Four discovery commands backed by `crates/prisena-core/src/workspace_root.rs` | Own the one authorized local-directory Root, opaque references, generation-scoped lazy listings, and bounded discovery caches; activating a table candidate also opens and pins it as a Paimon Session (ADR-0021's amendment), so this module is a second entry point into Session creation, not only discovery |
-| Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze one versioned policy, bound reservations/source readers/blocking work, expose constant-size progress, make cancellation wait for drain, and seal an independently remeasured Retained Account without learning format routes |
+| Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze Open Budget V2, bound namespaced reservations/source readers/blocking work, expose constant-size progress, make cancellation wait for drain, transact optional sections without displacing required capture, and require independent fallible Current-arena plus whole-Session remeasurement before sealing common/Paimon Retained Accounts without learning format routes |
 | Native Session registry | The Window-owned `Workbench` plus concrete `ProcessWorkbenchRuntime` in `crates/prisena-core/src/lib.rs` | Own one non-queued foreground Open Attempt per Window, Window-local atomic cancellation/publication, Session/account insertion, lookup, target-kind dispatch, and final close; share only the process-wide query Run gate |
 | Native Parquet inspection | The `prisena-parquet` module interface, reached after `prisena-core` resolves a Session and optional File Reference | Capture one immutable footer/Schema/Row Group/Column Chunk/physical-Page arena at Open, project every structure page without source I/O, and keep Preview/Page Detail/query as separately validated live source reads |
-| Native ORC inspection | The `prisena-orc` module interface, reached after `prisena-core` resolves a Session and optional File Reference | Validate ORC framing and checked decoder handoff; retain File/Schema/Stripe/Column/Stream plus Row Index/Bloom coverage without payload postings; keep Preview, Query, and explicit Stream Detail as bounded live reads; page exact stored compression chunks or one uncompressed extent without inferring compressed decoded size |
-| Native Avro OCF inspection | The `prisena-avro` module interface, reached after `prisena-core` resolves a Session and optional File Reference | Validate OCF magic, Header metadata, Writer Schema, Block framing, codec, and every sync marker while retaining no Block payload sample until explicit Introspect; stream checked Preview and Query |
-| Native CSV inspection | The `prisena-csv` module interface, reached after `prisena-core` resolves a CSV Session | Freeze `csv-standard-v1`, exact Header/Schema/BOM/record-ending/row-count evidence, and replay the same bounded sequential interpretation for Preview and Query without type/null inference |
-| Native Paimon table inspection | The `prisena-paimon` module interface, reached after `prisena-core` resolves a Paimon Session or opens an authorized table directory | Select one exact Snapshot then its exact referenced Schema, retain the closed Manifest graph and complete native entries, resolve the active ADD set, and let core capture each unique active Parquet, ORC, or Avro child at Open behind an identity-scoped File Reference. Structure projection performs no later source read; Preview/Introspect/Query remain live and validated. `activate_workspace_entry` runs this same open on a discovered table directory |
+| Native Paimon table inspection | The `prisena-paimon` module interface, reached after `prisena-core` resolves a Paimon Session or opens an authorized table directory | Select one exact Snapshot then its exact referenced Schema and build one immutable Current Revision arena: preserve Manifest occurrences, shared artifacts, entry occurrences and data identities; derive exact active/inactive/conflict membership, typed layout/changelog/index/DV/provider evidence; retain bounded raw-value owners; let core compose each admitted active Parquet, ORC, and Avro child arena; and mint namespace-specific evidence, artifact, and File References. Existing Manifest operations are thin projections over this arena. Structure projection performs no later source read; format-native live reads and Query remain validated. `activate_workspace_entry` runs this same open on a discovered table directory |
 | Native Execution Run | `execute_datafusion_run` behind `run_query` | Own logical and physical planning, the exact executed plan instance, complete drain, result capture, native Plan Artifacts, and derived Plan Projections |
 | Presentation | Scoped Workbench projections plus typed leaf props under `src/components/` | Render tables, evidence, details, and query controls without inventing or rewriting native evidence |
 | Contextual Tool projection | `projectActiveTabTools` in `src/components/workbench/activeTabTools.ts` | Admit Evidence plus Preview for File, conditionally admit matching Physical entries after explicit Parquet Page or ORC Stream Introspect, admit Run Result only for Run, and admit no contextual View for no active Tab; mere Page/Stream selection changes no Tool availability. Own no layout or evidence |
@@ -754,8 +771,7 @@ to the implementation.
 | Structural navigation projection | `projectInspectionOutline` supplies the complete bounded/lazy shared tree; `projectInspectionNavigation` supplies the narrower current-trace picker/Command Center projection | Project only the globally active Tab into one shared default-collapsed Tool Outline, while each Pane retains an on-demand picker and Breadcrumb; load descendants through existing typed actions and own no Tab, Route, Session, or evidence |
 | Tab drag adapter | `WorkspaceTabDnd` around `@dnd-kit/react` and `@dnd-kit/dom` | Own only transient pointer activation, sortable geometry, center/ordered/directional-edge drop targeting, and the drag overlay; dispatch one reducer-owned move or split intent and never own Tab, Pane, or Session lifetime |
 | Parquet detail presentation | `parquetModel.ts`, `ParquetDetailInspector`, `PhysicalEntriesToolView`, plus Page, Stored payload, and inline-preview views | Derive compression, coverage, and typed Page labels without React; select route-relevant evidence; admit Page Detail only through explicit Introspect or Retry; render structure inline, decoded positions in Physical entries, and retained-byte inspection as a typed full Editor page without additional I/O |
-| ORC detail presentation | `OrcStructureView`, `OrcPhysicalEntriesView`, `PhysicalEntriesToolView`, and the ORC arm of `projectActiveTabTools` | Keep Stream structural Detail inline, project exact storage-framing entries through the ORC-native Physical entries variant, page through the same bounded Introspect command, and render the committed sample only through the direct Stored payload child |
-| Paimon structure presentation | `PaimonOverviewPanel`, `PaimonSnapshotPanel`, `PaimonSchemaTable`, `PaimonManifestTable`, `PaimonManifestEntryTable`, `PaimonDataFilePanel`, `PaimonCurrentRevisionViews`, and `ContainmentNotice` under `src/components/paimon/` | Render the Overview/Snapshot/Schema/Manifests/Manifest/Data-file/Current-Revision route chain; reuse Parquet Row Group/Column Chunk/Page components and compose ORC/Avro native route modules for nested drill-in rather than reimplementing or normalizing their structure |
+| Paimon structure presentation | `PaimonStructureViews` and `PaimonCurrentRevisionViews` under `src/components/paimon/`, fed by strict normalization in `src/api/paimonDecode.ts` | Render the Current Revision Evidence Spine and bounded layout/partition/bucket/changelog/index/DV/account routes plus Snapshot/Schema/Manifest/Data-file projections. Keep the default-collapsed Outline's lazy retained-page lane independent from the Editor route page. Reuse the Parquet Row Group/Column Chunk/Page components for the only nested File Reference drill-in instead of reimplementing them; own no new Tool View or evidence |
 | Plan presentation | `PlanPane`, `PlanInspectorProjectionContext`, and `SharedTabOutline` | Enumerate native Plan Phases and render supported Map, Profile, and Raw View Modules with Raw fallback; publish only transient selected-node presentation IDs and resolve the single selected-operator Inspector against immutable Run evidence in Outline |
 | Plan Phase Pair | `PlanComparePane` behind `PlanPane` | Present two Plan Artifacts from one Execution Run through Evidence Overview → Twin Canvas without semantic alignment |
 | Theme | `ThemeProvider` / `useTheme` | Resolve system/light/dark mode for this session; fixed semantic accent tokens remain presentation roles rather than a user-selected palette |
@@ -769,22 +785,29 @@ reads that exact `snapshot/snapshot-N` file and its exact referenced
 `schema/schema-N`, and compares both decoded objects with the table pinned by
 `copy_with_time_travel`. Only a no-Snapshot table resolves latest Schema as its
 root. It then performs one retained structural walk of the selected Snapshot's
-closed manifest set and composes every admitted active Parquet, ORC, or Avro
-child before publication. Each artifact and child is decoded once for its
-format-native arena. The exact pinned provider then
+closed Manifest set, decodes each unique artifact once, and constructs the one
+Current Revision arena. Occurrences keep their declaring role and ordinal;
+shared artifacts keep decoder order; complete entry occurrences link to
+interned native identities; exact DELETE-set membership and intrinsic conflicts
+remain separate from child capability. Typed layout, changelog, Index, DV,
+statistics, bounded raw owners, and the exhaustive capability matrix are
+derived only from that retained evidence. Every admitted active Parquet, ORC,
+or Avro child is captured before publication. The exact pinned provider then
 performs a separate Open-time plan traversal to enumerate primary data,
 sidecar, active-file Schema, deletion-vector, and index paths that later SQL may
 read. A caller needs to know that the structural walk both enforces open-time
 containment — an allowlist over every manifest-list, manifest, and
 data/changelog/deletion-vector/index file name the snapshot can cause to be
-read — and produces the structure evidence the Snapshot/Schema/Manifests/
-Manifest/Data-file routes render, so evidence can never exist for a path the
-walk did not validate. The provider traversal contributes witnesses only, not
-later-fillable structure. The opaque File Reference that lets an active Paimon
-data file drill into its Parquet Row Group/Column Chunk/Page, ORC
-Stripe/Stream, or Avro Header/Block routes is minted only by that walk; no other
-code path can produce one, so containment on drill-in holds by construction
-rather than by a rule callers must remember.
+read — and produces the structure evidence the Current Revision/Snapshot/
+Schema/Manifest/Data-identity routes render, so evidence can never authorize a
+path the walk did not validate. The provider traversal contributes an
+independent agrees/disagrees/unavailable cross-check and witnesses, not
+later-fillable structure or membership reconciliation. Pure identity and
+Paimon Artifact References grant no file read. The opaque File Reference that
+lets only an admitted active Paimon child drill into the existing Parquet Row
+Group/Column Chunk/Page routes is minted by that walk; no other code path can
+produce one, so containment on drill-in holds by construction rather than by a
+rule callers must remember.
 
 `src/api.ts` is the important frontend/native seam. It intentionally receives
 Tauri responses as `unknown`, supplies defaults, and converts them into the
@@ -1429,8 +1452,7 @@ successful Latest Run.
 All successful response structs serialize field names as camelCase. Existing
 local failures remain strings; remote-capable Session, Bucket Discovery, and
 Mounted Root Check failures use bounded typed envelopes. The registered surface
-contains sixty commands, including the closed Parquet/ORC/Avro/CSV/Paimon
-families, safe Connection registry/authority,
+contains forty commands, including safe Connection registry/authority,
 Bucket Discovery/Root Check, and native-Window lifecycle/Root commands. Each
 Workspace, Session, structure, preview, and query command resolves the invoking
 WebviewWindow's Workbench;
@@ -1473,26 +1495,25 @@ Paimon-family route and therefore accepts no File Reference.
 | `get_parquet_pages` | `sessionId`, optional opaque `fileReference`, `rowGroup`, `column`, `offset`, `limit` | `{ status: available, rowGroup, column, offset, limit, total, items, warnings }` | Purely slices the complete physical Page inventory captured at Open; performs no Page-header rescan and clamps the returned page to 500 items |
 | `preview_parquet_data` | `sessionId`, optional opaque `fileReference`, typed `scope`, `offset`, `limit`; `schemaField` scope carries `fieldPath` of at most 4,096 characters | Tagged `rows` or `unavailable` evidence | Requires an existing unchanged Session and valid Parquet-native scope; returns independently paged rows with scope semantics and limits, or explicitly withholds values when a Page has no trustworthy logical row range |
 | `get_parquet_page_detail` | `sessionId`, optional opaque `fileReference`, `rowGroup`, `column`, `page` | Bounded `ParquetPageDetail` header, storage, payload-layout, decoded-position, and warning evidence | Requires an existing unchanged Session and valid physical Page address; returns explicit unavailable decoded detail for unsupported or over-budget content while retaining valid header/storage evidence; accepts no path, file offset, or byte range |
-| `get_orc_schema`, `get_orc_stripes`, `get_orc_stripe_columns`, `get_orc_streams` | `sessionId`, optional opaque `fileReference`, format-native parent coordinates, `offset`, `limit` | Typed bounded ORC pages | Slice only the immutable ORC arena retained at Open and never translate Stripes or Streams into Parquet levels |
-| `introspect_orc_stream`, `get_orc_row_index_entries`, `get_orc_bloom_entries`, `get_orc_retained_value` | `sessionId`, optional opaque `fileReference`, exact Stripe/Stream identity and bounded page where applicable | `FormatLiveReadResult` carrying typed Stream Detail, postings, or stored sample | Start only from explicit Introspect/child navigation, validate the exact retained subject and Revision, and perform bounded purpose-specific Live reads without caller offsets |
-| `preview_orc_data` | `sessionId`, optional opaque `fileReference`, `offset`, `limit` | `FormatLiveReadResult<OrcDataPreview>` | Streams checked ORC rows for either a standalone Session or a Paimon-owned child under the shared Preview envelope |
-| `get_avro_header`, `get_avro_schema`, `get_avro_blocks` | `sessionId`, optional opaque `fileReference`, bounded page where applicable | Typed retained Avro Header/Schema/Block evidence | Project the immutable OCF arena retained at Open with zero payload reread |
-| `introspect_avro_block`, `get_avro_retained_value` | `sessionId`, optional opaque `fileReference`, exact Block where applicable | `FormatLiveReadResult<AvroBlockDetail>` or retained Schema text | Block Introspect performs the one bounded stored-payload Live read; retained text is zero-I/O |
-| `preview_avro_data` | `sessionId`, optional opaque `fileReference`, `offset`, `limit` | `FormatLiveReadResult<AvroDataPreview>` | Streams the checked OCF reader for a standalone or Paimon-owned child without staging the complete object |
-| `get_csv_contract`, `preview_csv_data` | `sessionId`, plus `offset` and `limit` for Preview | Fixed `CsvReadContract` or bounded `FormatLiveReadResult` rows | Contract projection is retained; Preview replays the same strict UTF-8/header/record interpretation and never infers types or nulls |
-| `get_paimon_current_revision_account`, `get_paimon_account_page` | `sessionId`, plus exact opaque account destination/parent and bounded page | Retained revision root or typed account page | Project only Session-owned Current Revision evidence; stale or cross-section references fail closed |
+| `get_paimon_current_revision_account` | `sessionId` | Fixed-size Current Revision root with section status, provenance, capability inventory, causal limits, and bounded collection summaries | Projects the Session's immutable retained account with zero source I/O. A non-Paimon or foreign Session is rejected; no caller locator or mutable branch/Snapshot selector exists |
+| `get_paimon_account_page` | `sessionId`, closed typed `request` with `offset` and `limit` | One typed Current Revision collection page | Projects the matching namespace from the retained arena with zero source I/O; defaults to 100, caps at 500, and rejects unknown page kinds, cross-namespace references, and invalid subject combinations |
 | `get_paimon_manifests` | `sessionId`, `offset`, `limit` | `{ status: available, offset, limit, total, items }` | Slices the retained selected-snapshot Manifest graph with zero source I/O, even after Snapshot expiration |
 | `get_paimon_manifest_entries` | `sessionId`, opaque `manifest`, `offset`, `limit` | `{ status: available, manifest, manifestFileName, offset, limit, total, items, entries }` | Slices complete normalized entry occurrences retained at Open; a terminal artifact disposition remains explicit |
 | `get_paimon_retained_value` | `sessionId`, opaque `retainedValueReference`, `offset`, `limit` | Bounded `{ reference, kind, offset, limit, total, bytesBase64 }` | Projects a window from complete native value bytes already retained by this Session; performs no source I/O |
 | `preview_paimon_file_rows` | `sessionId`, required opaque `fileReference`, `offset`, `limit` | Tagged `rows` or `unavailable` evidence, `rows` labelled `physicalFileRows` | Requires an existing unchanged Session and a `fileReference` minted by this Session's validated walk; reuses the Parquet inline-preview implementation and its limits, only relabelling the semantics |
-| `open_paimon_data_file_as_target` | `sessionId`, required opaque `fileReference`, correlation-only `openRequestId` | `FileOverview` | Resolves an Open-minted active-file identity, then performs a fresh standalone Parquet, ORC, or Avro Open with independent admission |
-| `run_query` | `sessionId`, `sql`, `previewRows` | `QueryResult` including `PlanEvidence` | Requires an existing unchanged Session; rejects empty or non-read-only SQL; dispatches on target kind to register the Session's Parquet, ORC, Avro, CSV, or already-pinned Paimon source as `data`; serializes execution; clamps retained rows and Plan evidence collections |
+| `open_paimon_data_file_as_target` | `sessionId`, required opaque `fileReference`, correlation-only `openRequestId` | `FileOverview` | Resolves an Open-minted active-file identity, then performs a fresh standalone Parquet Open with independent admission |
+| `run_query` | `sessionId`, `sql`, `previewRows` | `QueryResult` including `PlanEvidence` and `queryScanAccountAvailability` | Requires an existing unchanged Session; rejects empty or non-read-only SQL; dispatches on target kind to register either the Session's Parquet path or its already-pinned Paimon table as `data`; serializes execution; clamps retained rows and Plan evidence collections. A Parquet-target Run reports `noPaimonScan`; every Paimon-bound Run at the current pin conservatively reports `notImplemented/samePassObserverUnavailable`, never an inferred Account |
 | `new_workbench_window` | None | `{ windowId }` | Creates one empty native Window with a fresh Window-local Workbench and no Root, Session, or Tab state |
 | `close_workbench_window` | None | `boolean` | Releases only the invoking Window's Workbench and Root ownership, then closes that native Window; application-wide Connections and Mount records are unchanged |
 | `get_connection_registry` | None | Tagged settings availability; `ready` carries only the safe Connection/Mount projection and tombstone counts | Reads the startup-owned registry without resolving a Credential Source or performing network I/O; future, recoverable, damaged, second-process, and unavailable settings remain explicit |
+| `recover_connection_registry` | None | Tagged ready registry projection | Runs only from `recoveryRequired`; restores the backup at the same document revision, quarantines the unreadable primary through the settings owner, reconciles cleanup, and exposes no file path or secret |
+| `export_connection_settings` | None | Tagged `canceled` or `exported { documentRevision }` | Uses an owner-Window native save picker and exports only the bounded portable non-secret settings representation; the WebView supplies no path and receives no document bytes |
+| `import_connection_settings` | `expectedDocumentRevision` | `null` on picker cancellation or `{ changed, registry }` | Uses an owner-Window native open picker, validates the bounded portable representation and optimistic revision, then atomically replaces non-secret settings and invalidates affected Roots/cursors; the WebView supplies no path or bytes |
+| `reset_application_settings` | `expectedDocumentRevision` | `{ changed, registry }` | Optimistically and atomically replaces the settings document with the empty V1 registry while preserving cleanup/revocation obligations and invalidating affected Roots/cursors |
 | `apply_connection_mutation` | One discriminated non-secret Connection/Mount mutation with expected document and, where needed, Connection Revision | Safe applied/canceled outcome with native identities | Unknown fields are rejected. Keychain-static intent opens an owner-Window native sheet, then lets `ConnectionAuthority` own staging, atomic settings commit, compensation, and deferred cleanup; no secret is an IPC field or result |
 | `check_connection` | Exact Connection ID/Revision plus bounded correlation request ID | `{ requestId, outcome: { availability, proof: localConstructionOnly } }` | Constructs one fresh Credential Generation from only the selected explicit source; it makes no network request and is not authentication proof |
 | `discover_buckets` | Exact Connection ID/Revision, task/request identity, bounded optional filters/page size, optional opaque cursor | Safe capability/page plus opaque next cursor | Performs optional account-level signed discovery. Service continuation stays native and owner-Window/task bound; permission failure never disables manual Mount |
+| `resolve_aws_bucket_region` | Exact Connection ID/Revision, bounded bucket, request ID, and owner-Window task ID | Typed resolved/unavailable outcome plus safe Remote Read Summary | Uses only an AWS Regional Connection's exact native authority and HEAD-bucket region proof; the renderer supplies no endpoint or credential, and resolution by itself does not mutate settings |
 | `check_mounted_root` | Exact Mount/Connection Revision, task/request identity, optional Root generation | Typed `listObjectsV2` proof | Performs one bucket/prefix-scoped list and admits completion only while the same Window Root generation remains current; it is not a general authentication proof |
 | `revoke_previous_connection_revisions` | Connection ID, current Revision, and bounded correlation request ID | Bounded revoked-Revision and affected-active-lease counts | Advances only process-local prior-Revision gates; it performs no settings or remote mutation |
 
@@ -1624,18 +1645,25 @@ UI, but it supplies no native evidence claim.
 
 ### Paimon structure
 
-Snapshot and schema JSON text is the exact file's own text and is authoritative
-raw evidence, the same role a Parquet footer's declared fields play for a
-Parquet Session. Every other Paimon structure value — manifest-list entries,
-manifest entries, and the `DataFileMeta` fields shown for one data file — is
-**decoder output** at the `paimon` crate's pinned version, not the file's own
-bytes: Avro records have no human-meaningful raw form, so labelling decoder
-output as raw would misstate its provenance. Manifest role (base, delta,
-changelog, index), per-manifest statistics, and per-entry kind and bucket are
-read through the manifest types' derived serde model, never by parsing `Debug`
-output. Partition values are shown only as an undecoded hex preview of the
-entry's raw `BinaryRow` bytes; Prisena does not decode them into typed
-partition key/value pairs in this slice.
+One immutable Current Revision arena is now the Paimon Structure owner. It
+separates declaring Manifest occurrences, shared decoded artifacts, entry
+occurrences, native data identities, pure identity references, and the narrower
+File/Paimon Artifact capabilities. Membership is the exact pinned DELETE-set
+algorithm with intrinsic metadata/path conflicts; provider agreement is a
+separate cross-check and never rewrites that result. Inactive, DELETE-only,
+rejected, and conflicting identities never receive File References.
+
+Snapshot and Schema JSON text is the exact file's own authoritative raw
+evidence, retained once behind bounded value references rather than copied into
+Overview. Every other Paimon structure value — Manifest List/Manifest/Index
+entries and `DataFileMeta` — is **decoder output** at the exact pinned revision,
+not the Avro file's own bytes. Manifest role, complete native entries,
+statistics disposition, changelog role, Index and DV declarations are read
+through typed models, never by parsing `Debug` output. Partition `BinaryRow`
+evidence remains retained, while the layout account additionally decodes typed
+partition field values against the selected Schema and keeps fixed, dynamic,
+unaware, and postpone bucket coordinates distinct. All of these routes are
+bounded zero-source-I/O projections from the one arena.
 
 A manifest that fails to decode becomes an explicit unavailable state on that
 part of the structure rather than failing the whole open, but an undecodable
@@ -1953,7 +1981,8 @@ Comparison, persistence, linked navigation, and semantic deltas are deferred.
 
 | Limit | Value | Purpose |
 | --- | ---: | --- |
-| Open Budget schema / default policy | `1` / `open-budget-v1` | One validated policy is cloned per attempt; Workbench replacement affects only later Opens and is the seam for a future settings panel |
+| Open Budget schema / default policy | `2` / `open-budget-v2` | One validated policy is cloned per attempt; Workbench replacement affects only later Opens and is the seam for a future settings panel. V1 is not interpreted as V2 |
+| Remote Read Budget schema / policy | `2` / `2` | Every remote Open, live read, Query, or later Physical Detail operation freezes model-owned request/attempt/byte/object/time/concurrency/cache limits; it grants no object authority |
 | Retained bytes per Session | 256 MiB | Reject a complete snapshot before publication rather than evicting, refetching, spilling, or retaining a prefix |
 | Accounted attempt high-water / metadata source bytes | 512 MiB / 512 MiB | Bound simultaneous retained-plus-temporary reservations and bytes observed while capturing structure |
 | Open deadline / blocking tasks / open subjects | 60 seconds / 4 / 4 | Bound one foreground attempt; a dependency call already in progress may delay cancellation drain |
@@ -1971,6 +2000,8 @@ Comparison, persistence, linked navigation, and semantic deltas are deferred.
 | Paimon snapshot / schema JSON bytes retained | 8 MiB each | Bound the complete authoritative exact-root text retained from each untrusted file |
 | Paimon Data File identities / active files / File References | 20,000 each | Bound active-set merge and identity-scoped drill-in independently from Manifest occurrence count |
 | Paimon retained native values / one projection window | 64 MiB / 64 KiB | Keep complete normalized native entry evidence while bounding one zero-I/O WebView projection; the native Session applies its frozen window when the caller sends zero |
+| Current Revision incremental retained bytes / identity references / partition identities / bucket coordinates | 16 MiB / 20,000 / 20,000 / 20,000 | Bound the optional Current Revision explanation independently while retaining or rejecting each section transactionally rather than publishing a prefix |
+| Current Revision Index occurrences / DV declarations / Paimon Artifact References | 8,192 / 20,000 / 20,000 | Bound the complete typed ledgers and separate non-File artifact authority; a whole optional section may be terminal `notRetained` |
 | Paimon child Row Groups / Column Chunks / Pages | 65,536 / 262,144 / 500,000 | Joint admission across all unique active Parquet child arenas |
 | Paimon containment rejections retained | 64 | Bound the rejected-path evidence listed on a violation; further violations are reported as a truncation rather than dropped silently |
 | Paimon partition `BinaryRow` hex preview | 32 bytes | Bound the undecoded partition-bytes preview shown per manifest entry |
@@ -2176,14 +2207,11 @@ interface.
   a malicious manifest can abort the whole process and every other open Session
   with it. This is accepted for the first slice, not a release blocker, pending
   an upstream report against `apache/paimon-rust`.
-- A Paimon data file's drill-in resolves its on-disk path as
-  `<table directory>/bucket-<n>/<file name>`, which is correct only for an
-  unpartitioned table; it does not compute the escaped `key=value` partition
-  path segment a partitioned table's buckets actually live under. A partitioned
-  table still opens, is fully walked, shows complete structure, and queries
-  correctly, and its entries report drill-in as not implemented in this slice
-  rather than minting a File Reference that could not be resolved. Computing
-  the partition path segment is what this debt is.
+- The Current Revision implementation resolves provider-reported partitioned
+  bucket paths and the seven `partitioned_buckets` Parquet identities now mint
+  their proper File References. Non-Parquet retained children still stop at
+  typed capability/declaration evidence: ORC/Avro and Paimon-native payload
+  structure/detail remain Phase 3 work rather than a generic byte-reader debt.
 
 ## Related documents
 

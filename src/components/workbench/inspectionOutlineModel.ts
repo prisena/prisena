@@ -1,9 +1,15 @@
 import type {
   InspectionRoute,
   InspectionSessionBinding,
+  PaimonAccountPage,
+  PaimonAccountPageRequest,
   PaimonInspectorData,
+  PaimonOutlineDataFileProjection,
+  PaimonOutlineDataFileRoute,
+  PaimonOutlineStructureRequest,
   PaimonManifest,
   PaimonManifestEntry,
+  PaimonSessionProjection,
   PaimonTableRoute,
   ParquetInspectorData,
   ParquetFileRoute,
@@ -18,28 +24,51 @@ import {
   parquetRoutePage,
 } from "../../workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
-import { COLUMN_CHUNK_PAGE_SIZE } from "../../workbench/inspectionPaging";
+import {
+  COLUMN_CHUNK_PAGE_SIZE,
+  ROW_GROUP_PAGE_SIZE,
+} from "../../workbench/inspectionPaging";
 import {
   hasParquetColumnPathRange,
+  mergeParquetColumnPaths,
   parquetColumnPath,
 } from "../../workbench/parquetColumnPaths";
+import {
+  PAIMON_ACCOUNT_PAGE_LIMIT,
+  samePaimonAccountPageRequest,
+} from "../../workbench/paimonCurrentRevisionState";
+import { paimonOutlineDataFileRoute } from "../../workbench/paimonOutlineStructureState";
+import {
+  paimonDataFileRevealAncestorIds,
+  paimonDataFileRevealItemId,
+  paimonStableAncestorIds,
+} from "../paimon/paimonInformationArchitecture";
 import {
   projectInspectionNavigation,
   type InspectionNavigationLabels,
   type InspectionNavigationNode,
 } from "./inspectionNavigationModel";
+import {
+  appendPaimonAvroOutline,
+  appendPaimonOrcOutline,
+} from "./paimonOutlineStructureModel";
 
 const DIRECT_CHILD_LIMIT = 500;
 const ROW_GROUP_DIRECT_CHILD_LIMIT = 100;
 const RANGE_SIZE = 100;
 
-type LegacyPaimonDataFileRoute = Extract<
-  PaimonTableRoute,
-  { page: "data-file" }
-> & {
+type LegacyPaimonDataFileRoute = Extract<PaimonTableRoute, { page: "data-file" }> & {
   manifest: string;
   entry: number;
 };
+
+function isLegacyPaimonDataFileRoute(
+  page: PaimonTableRoute | null | undefined,
+): page is LegacyPaimonDataFileRoute {
+  return page?.page === "data-file"
+    && typeof page.manifest === "string"
+    && typeof page.entry === "number";
+}
 
 export type InspectionOutlineLoad =
   | {
@@ -58,6 +87,14 @@ export type InspectionOutlineLoad =
       readonly kind: "manifestEntries";
       readonly manifest: string;
       readonly offset: number;
+    }
+  | {
+      readonly kind: "paimonAccount";
+      readonly request: PaimonAccountPageRequest;
+    }
+  | {
+      readonly kind: "paimonStructure";
+      readonly request: PaimonOutlineStructureRequest;
     };
 
 export type InspectionOutlineActivation =
@@ -67,6 +104,26 @@ export type InspectionOutlineActivation =
       readonly manifest: string;
       readonly entry: number;
     };
+
+/**
+ * The structural level a row stands for when no Route can answer for it.
+ *
+ * Group and range rows address a span of the tree rather than a page, so they
+ * carry no Route to read a level off. The level used to be recovered by
+ * matching substrings of the row id — which mislabels any id that merely
+ * contains "page", and silently repaints the tree when an id is renamed. The
+ * projector knows the level at the moment it builds the row; it states it here.
+ *
+ * Named after the Outline's own tone vocabulary rather than the ledger's, so
+ * the two chrome surfaces that already share these names keep sharing them.
+ */
+export type InspectionOutlineLevel =
+  | "schema"
+  | "manifest"
+  | "data-file"
+  | "row-group"
+  | "column-chunk"
+  | "page";
 
 export interface InspectionOutlineRow {
   readonly id: string;
@@ -79,6 +136,8 @@ export interface InspectionOutlineRow {
   readonly loadOnExpand?: InspectionOutlineLoad;
   readonly activation?: InspectionOutlineActivation;
   readonly placeholder?: boolean;
+  /** Declared only where the Route cannot name the level. */
+  readonly level?: InspectionOutlineLevel;
 }
 
 /**
@@ -156,8 +215,18 @@ export function projectInspectionOutline(
       );
       return rows;
     }
+    const projection = session.data.sessionProjection;
     for (const node of projectInspectionNavigation(session, labels)) {
-      appendNavigationNode(node, 0, expandedIds, append);
+      appendCurrentPaimonNavigationNode(
+        node,
+        0,
+        expandedIds,
+        append,
+        { ...session, data: session.data },
+        labels,
+        currentKey,
+        rows,
+      );
     }
     return rows;
   }
@@ -247,21 +316,71 @@ export function inspectionOutlineAncestorIds(
       return [];
     }
     const page = session.route.file.page;
-    if (page.page === "overview") return [];
-    if (page.page === "manifest" || page.page === "manifest-entry") {
-      return ["file", "manifests"];
+    const stable = paimonStableAncestorIds(
+      page,
+      session.data.overview?.snapshotId !== undefined,
+    );
+    const accountPages = [
+      session.data.sessionProjection?.currentRevisionPage,
+      ...Object.values(session.data.sessionProjection?.outlineAccountPages ?? {}),
+    ].filter((candidate): candidate is PaimonAccountPage => candidate != null);
+    const occurrences = accountPages.find((candidate) => (
+      candidate.kind === "manifestOccurrences" && candidate.parent === null
+    ));
+    if (page.page === "data-file") {
+      const revealPath = page.revealPath ?? { kind: "dataFileMembership" as const };
+      const revealAncestors = paimonDataFileRevealAncestorIds(revealPath);
+      return currentPaimonDataFileAncestorIds({ ...session, data: session.data }, page, [
+        ...stable,
+        ...revealAncestors.slice(1),
+      ]);
     }
-    if (page.page === "data-file") return ["file", "data-files"];
+    if (page.page === "manifest" && occurrences?.kind === "manifestOccurrences") {
+      const occurrence = occurrences.items.find((item) => (
+        item.manifestOccurrenceReference === page.manifestOccurrenceReference
+      ));
+      return occurrence
+        ? [...stable, `manifest-list:${occurrence.role}:${occurrence.declaringManifestList}`]
+        : stable;
+    }
+    if (page.page === "manifest-entry") {
+      const entryPage = accountPages.find((candidate) => (
+        candidate.kind === "manifestEntries"
+        && candidate.items.some((item) => (
+          item.manifestEntryReference === page.manifestEntryReference
+        ))
+      ));
+      const entry = entryPage?.kind === "manifestEntries"
+        ? entryPage.items.find((item) => (
+            item.manifestEntryReference === page.manifestEntryReference
+          ))
+        : null;
+      const occurrence = entry && occurrences?.kind === "manifestOccurrences"
+        ? occurrences.items.find((item) => (
+            item.manifestArtifactReference === entry.manifestArtifactReference
+          ))
+        : null;
+      return occurrence
+        ? [
+            ...stable,
+            `manifest-list:${occurrence.role}:${occurrence.declaringManifestList}`,
+            `account-manifest:${occurrence.manifestOccurrenceReference}`,
+            `manifest-artifact-view:${occurrence.manifestOccurrenceReference}:${occurrence.manifestArtifactReference}`,
+          ]
+        : stable;
+    }
     if (page.page === "layout" && (page.partitionReference || page.bucketReference)) {
-      return ["file", "layout"];
+      return [
+        ...stable,
+        ...(page.partitionReference && page.bucketReference
+          ? [`account-partition:${page.partitionReference}`]
+          : []),
+      ];
     }
-    if (page.page === "changelog" && page.manifestEntryReference) {
-      return ["file", "changelog"];
+    if (page.page === "deletion-vector") {
+      return [...stable, `account-index:${page.indexEntryReference}`];
     }
-    if (page.page === "index" && page.indexEntryReference) {
-      return ["file", "indexes"];
-    }
-    return ["file"];
+    return stable;
   }
   if (session.data.targetKind !== "parquetFile") return [];
   if (session.route.root !== "file") return [];
@@ -322,6 +441,143 @@ export function inspectionOutlineAncestorIds(
   return ancestors;
 }
 
+function currentPaimonDataFileAncestorIds(
+  session: InspectionSessionBinding & { data: PaimonInspectorData },
+  page: Extract<PaimonTableRoute, { page: "data-file" }>,
+  base: readonly string[],
+): readonly string[] {
+  const identity = page.dataFileIdentityReference;
+  if (!identity) return base;
+  const revealPath = page.revealPath ?? { kind: "dataFileMembership" as const };
+  const dataFileId = paimonDataFileRevealItemId(revealPath, identity);
+  if (!page.within && !page.physical) return base;
+  const ancestors = [...base, dataFileId];
+
+  if (page.within) {
+    const within = page.within;
+    if (
+      within.page === "overview"
+      || within.page === "schema"
+      || within.page === "schema-field"
+      || within.page === "row-groups"
+    ) return ancestors;
+    ancestors.push(`paimon-row-groups:${identity}`);
+    const retained = session.data.sessionProjection.outlineStructure.files.find(
+      (candidate) => (
+        candidate.dataFile.dataFileIdentityReference === identity
+        && candidate.structure.kind === "parquetFile"
+      ),
+    );
+    const levels = retained?.structure.kind === "parquetFile"
+      && retained.structure.rowGroupPages.length > 0
+      ? parquetLevelsFromOutlineStructure(retained.structure)
+      : session.data.nested;
+    const dataFile = paimonOutlineDataFileRoute({
+      root: "file",
+      file: paimonRoute(page),
+    });
+    if (!levels || !dataFile) return ancestors;
+    const outline = retained?.structure.kind === "parquetFile"
+      ? parquetOutlineWindows(
+          retained.structure,
+          session.data.sessionProjection,
+          dataFile,
+        )
+      : session.outline;
+    const projection = currentPaimonParquetProjection(levels, outline, dataFile);
+    ancestors.push(...addressRangeAncestorIds(
+      projection,
+      "row-group",
+      within.rowGroup,
+      levels.rowGroupTotal,
+    ));
+    if (within.page === "row-group") return ancestors;
+    ancestors.push(addressNodeId(projection, "row-group", within.rowGroup));
+    const columnTotal = levels.columnChunks[within.rowGroup]?.total
+      ?? levels.rowGroups.find((group) => group.ordinal === within.rowGroup)?.columns
+      ?? 0;
+    ancestors.push(...addressRangeAncestorIds(
+      projection,
+      "column",
+      within.column,
+      columnTotal,
+      [within.rowGroup],
+    ));
+    if (within.page === "column-chunk") return ancestors;
+    ancestors.push(addressNodeId(
+      projection,
+      "column",
+      within.rowGroup,
+      within.column,
+    ));
+    const pages = outline?.pages[
+      parquetPageCollectionKey(within.rowGroup, within.column)
+    ] ?? levels.pages[parquetPageCollectionKey(within.rowGroup, within.column)];
+    ancestors.push(...addressRangeAncestorIds(
+      projection,
+      "page",
+      within.parquetPage,
+      pages?.total ?? 0,
+      [within.rowGroup, within.column],
+    ));
+    if (within.page === "page-stored-payload") {
+      ancestors.push(addressNodeId(
+        projection,
+        "page",
+        within.rowGroup,
+        within.column,
+        within.parquetPage,
+      ));
+    }
+    return ancestors;
+  }
+
+  const physical = page.physical!;
+  if (physical.kind === "avroFile") {
+    const physicalPage = physical.page;
+    if (physicalPage.page === "header" || physicalPage.page === "schema" || physicalPage.page === "blocks") {
+      return ancestors;
+    }
+    ancestors.push(`paimon-avro-blocks:${identity}`);
+    if (physicalPage.page === "block-stored-payload") {
+      ancestors.push(`paimon-avro-block:${identity}:${physicalPage.block}`);
+    }
+    return ancestors;
+  }
+  const physicalPage = physical.page;
+  if (physicalPage.page === "overview" || physicalPage.page === "schema" || physicalPage.page === "stripes") {
+    return ancestors;
+  }
+  ancestors.push(`paimon-orc-stripes:${identity}`);
+  if (physicalPage.page === "stripe") return ancestors;
+  ancestors.push(`paimon-orc-stripe:${identity}:${physicalPage.stripe}`);
+  if (physicalPage.page === "column") return ancestors;
+  const retained = session.data.sessionProjection.outlineStructure.files.find(
+    (candidate) => (
+      candidate.dataFile.dataFileIdentityReference === identity
+      && candidate.structure.kind === "orcFile"
+    ),
+  );
+  const streams = retained?.structure.kind === "orcFile"
+    ? retained.structure.streamPages.flatMap((entry) => entry.page.items)
+    : Object.values(session.data.nestedOrc?.streams ?? {}).flatMap((entry) => entry.items);
+  const stream = streams.find((candidate) => (
+    candidate.stripeOrdinal === physicalPage.stripe
+    && candidate.streamOrdinal === physicalPage.stream
+  ));
+  if (stream) {
+    ancestors.push(
+      `paimon-orc-column:${identity}:${physicalPage.stripe}:${stream.columnId}`,
+    );
+  }
+  if (physicalPage.page === "stream-stored-payload") {
+    ancestors.push(
+      `paimon-orc-stream:${identity}:${physicalPage.stripe}:${physicalPage.stream}`,
+    );
+  }
+  return ancestors;
+}
+
 function appendNavigationNode(
   node: InspectionNavigationNode,
   depth: number,
@@ -340,6 +596,372 @@ function appendNavigationNode(
   for (const child of node.children) {
     appendNavigationNode(child, depth + 1, expandedIds, append);
   }
+}
+
+function appendCurrentPaimonNavigationNode(
+  node: InspectionNavigationNode,
+  depth: number,
+  expandedIds: ReadonlySet<string>,
+  append: (
+    id: string,
+    label: string,
+    route: InspectionRoute | null,
+    depth: number,
+    expandable: boolean,
+    loadOnExpand?: InspectionOutlineLoad,
+  ) => void,
+  session: InspectionSessionBinding & { data: PaimonInspectorData },
+  labels: InspectionNavigationLabels,
+  currentKey: string,
+  rows: InspectionOutlineRow[],
+) {
+  const projection = session.data.sessionProjection;
+  const request = currentPaimonOutlineRequest(node);
+  const retained = request !== null && currentPaimonPageIsRetained(projection, request);
+  const dataFile = node.route ? paimonOutlineDataFileRoute(node.route) : null;
+  const retainedFile = dataFile
+    ? projection.outlineStructure.files.find((candidate) => (
+        candidate.dataFile.dataFileIdentityReference
+          === dataFile.dataFileIdentityReference
+      ))
+    : null;
+  const structureAvailable = node.dataFileStructure?.availability.status === "available"
+    || retainedFile !== null;
+  const expandable = dataFile !== null && structureAvailable
+    ? true
+    : node.children.length > 0 || request !== null;
+  append(
+    node.id,
+    node.label,
+    node.route,
+    depth,
+    expandable,
+    request !== null && !retained
+      ? { kind: "paimonAccount", request }
+      : undefined,
+  );
+  if (!expandable || !expandedIds.has(node.id)) return;
+  if (dataFile && structureAvailable) {
+    appendCurrentPaimonDataFileStructure(
+      dataFile,
+      retainedFile,
+      depth + 1,
+      expandedIds,
+      session,
+      labels,
+      currentKey,
+      rows,
+    );
+    return;
+  }
+  for (const child of node.children) {
+    appendCurrentPaimonNavigationNode(
+      child,
+      depth + 1,
+      expandedIds,
+      append,
+      session,
+      labels,
+      currentKey,
+      rows,
+    );
+  }
+}
+
+function appendCurrentPaimonDataFileStructure(
+  dataFile: PaimonOutlineDataFileRoute,
+  retainedFile: PaimonOutlineDataFileProjection | null | undefined,
+  depth: number,
+  expandedIds: ReadonlySet<string>,
+  session: InspectionSessionBinding & { data: PaimonInspectorData },
+  labels: InspectionNavigationLabels,
+  currentKey: string,
+  rows: InspectionOutlineRow[],
+) {
+  const isCurrent = session.route.root === "file"
+    && session.route.file.kind === "paimonTable"
+    && session.route.file.page.page === "data-file"
+    && session.route.file.page.dataFileIdentityReference
+      === dataFile.dataFileIdentityReference;
+  if (dataFile.physical?.kind === "orcFile") {
+    const retained = retainedFile?.structure.kind === "orcFile"
+      ? retainedFile.structure
+      : null;
+    appendPaimonOrcOutline({
+      dataFile,
+      retained,
+      current: isCurrent ? session.data.nestedOrc : null,
+      depth,
+      expandedIds,
+      projection: session.data.sessionProjection,
+      labels,
+      currentKey,
+      rows,
+    });
+    return;
+  }
+  if (dataFile.physical?.kind === "avroFile") {
+    const retained = retainedFile?.structure.kind === "avroFile"
+      ? retainedFile.structure
+      : null;
+    appendPaimonAvroOutline({
+      dataFile,
+      retained,
+      current: isCurrent ? session.data.nestedAvro : null,
+      depth,
+      expandedIds,
+      projection: session.data.sessionProjection,
+      labels,
+      currentKey,
+      rows,
+    });
+    return;
+  }
+  const retained = retainedFile?.structure.kind === "parquetFile"
+    ? retainedFile.structure
+    : null;
+  appendCurrentPaimonParquetStructure(
+    dataFile,
+    mergeCurrentPaimonParquetStructure(
+      retained,
+      isCurrent ? session.data.nested : null,
+      isCurrent ? session.outline : undefined,
+    ),
+    depth,
+    expandedIds,
+    session.data.sessionProjection,
+    labels,
+    currentKey,
+    rows,
+  );
+}
+
+function mergeCurrentPaimonParquetStructure(
+  retained: Extract<
+    PaimonOutlineDataFileProjection["structure"],
+    { kind: "parquetFile" }
+  > | null,
+  current: ParquetLevels | null,
+  outline: InspectionSessionBinding["outline"],
+): Extract<
+  PaimonOutlineDataFileProjection["structure"],
+  { kind: "parquetFile" }
+> | null {
+  if (!current) return retained;
+  const routeStructure = {
+    kind: "parquetFile" as const,
+    rowGroupPages: [{
+      offset: current.rowGroupOffset,
+      limit: current.rowGroupLimit,
+      total: current.rowGroupTotal,
+      items: current.rowGroups,
+    }],
+    columnChunkPages: Object.entries(current.columnChunks).map(([
+      rowGroup,
+      page,
+    ]) => ({ rowGroup: Number(rowGroup), page })),
+    pagePages: [
+      ...Object.values(current.pages),
+      ...Object.values(outline?.pages ?? {}),
+    ],
+  };
+  return retained
+    ? {
+        kind: "parquetFile",
+        rowGroupPages: [...retained.rowGroupPages, ...routeStructure.rowGroupPages],
+        columnChunkPages: [
+          ...retained.columnChunkPages,
+          ...routeStructure.columnChunkPages,
+        ],
+        pagePages: [...retained.pagePages, ...routeStructure.pagePages],
+      }
+    : routeStructure;
+}
+
+function appendCurrentPaimonParquetStructure(
+  dataFile: PaimonOutlineDataFileRoute,
+  structure: Extract<
+    PaimonOutlineDataFileProjection["structure"],
+    { kind: "parquetFile" }
+  > | null,
+  depth: number,
+  expandedIds: ReadonlySet<string>,
+  projection: PaimonSessionProjection,
+  labels: InspectionNavigationLabels,
+  currentKey: string,
+  rows: InspectionOutlineRow[],
+) {
+  const identity = dataFile.dataFileIdentityReference;
+  const id = `paimon-row-groups:${identity}`;
+  const route: InspectionRoute = {
+    root: "file",
+    file: paimonRoute({ ...dataFile, within: { page: "row-groups" }, physical: null }),
+  };
+  const pages = structure?.rowGroupPages ?? [];
+  const pending = findPaimonStructurePending(projection, {
+    kind: "parquetRowGroups",
+    dataFile,
+    offset: 0,
+  });
+  rows.push({
+    id,
+    label: labels.rowGroups,
+    depth,
+    route,
+    current: inspectionRouteKey(route) === currentKey,
+    expandable: true,
+    expanded: expandedIds.has(id),
+    loadOnExpand: pages.length === 0 && !pending
+      ? {
+          kind: "paimonStructure",
+          request: { kind: "parquetRowGroups", dataFile, offset: 0 },
+        }
+      : undefined,
+  });
+  if (!expandedIds.has(id)) return;
+  if (pages.length === 0) {
+    if (pending) appendPlaceholder(`${id}:loading`, labels.loading, depth + 1, rows);
+    return;
+  }
+  const levels = parquetLevelsFromOutlineStructure(structure!);
+  const outline = parquetOutlineWindows(structure!, projection, dataFile);
+  const addressProjection = currentPaimonParquetProjection(
+    levels,
+    outline,
+    dataFile,
+  );
+  appendAddressCollection({
+    kind: "row-group",
+    total: levels.rowGroupTotal,
+    depth: depth + 1,
+    expandedIds,
+    rows,
+    labels,
+    projection: addressProjection,
+    currentKey,
+  });
+}
+
+function findPaimonStructurePending(
+  projection: PaimonSessionProjection,
+  request: PaimonOutlineStructureRequest,
+): boolean {
+  return projection.outlineStructure.pending.some((candidate) => (
+    samePaimonStructureRequest(candidate, request)
+  ));
+}
+
+function samePaimonStructureRequest(
+  left: PaimonOutlineStructureRequest,
+  right: PaimonOutlineStructureRequest,
+): boolean {
+  if (
+    left.kind !== right.kind
+    || left.dataFile.dataFileIdentityReference
+      !== right.dataFile.dataFileIdentityReference
+    || left.dataFile.fileReference !== right.dataFile.fileReference
+    || left.offset !== right.offset
+  ) return false;
+  if (left.kind === "parquetColumnChunks" && right.kind === left.kind) {
+    return left.rowGroup === right.rowGroup;
+  }
+  if (left.kind === "parquetPages" && right.kind === left.kind) {
+    return left.rowGroup === right.rowGroup && left.column === right.column;
+  }
+  if (left.kind === "orcColumns" && right.kind === left.kind) {
+    return left.stripe === right.stripe;
+  }
+  if (left.kind === "orcStreams" && right.kind === left.kind) {
+    return left.stripe === right.stripe && left.column === right.column;
+  }
+  return true;
+}
+
+function mergeBoundedItems<T, K extends string | number>(
+  pages: readonly { readonly items: readonly T[] }[],
+  key: (item: T) => K,
+): T[] {
+  const items = new Map<K, T>();
+  for (const page of pages) {
+    for (const item of page.items) items.set(key(item), item);
+  }
+  return [...items.values()];
+}
+
+/**
+ * Closed retained-page requests for structural Paimon collections. Disclosure
+ * may dispatch these through the Outline lane, but it never derives a source
+ * path, mutates the Editor Route, or acquires a live-read reference.
+ */
+function currentPaimonOutlineRequest(
+  node: InspectionNavigationNode,
+): PaimonAccountPageRequest | null {
+  if (node.loadRequest) return node.loadRequest;
+  switch (node.id) {
+    case "data-files":
+      return {
+        kind: "dataFileIdentities",
+        parent: null,
+        offset: 0,
+        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      };
+    case "manifests":
+      return {
+        kind: "manifestOccurrences",
+        parent: null,
+        offset: 0,
+        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      };
+    case "layout":
+      return {
+        kind: "partitions",
+        parent: null,
+        offset: 0,
+        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      };
+    case "changelog":
+      return {
+        kind: "changelogEntries",
+        parent: null,
+        offset: 0,
+        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      };
+    case "indexes":
+      return {
+        kind: "indexEntries",
+        parent: null,
+        offset: 0,
+        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      };
+  }
+  if (
+    !node.id.startsWith("account-manifest:")
+    && !node.id.startsWith("account-partition:")
+    && !node.id.startsWith("account-index:")
+  ) return null;
+  if (node.route?.root !== "file" || node.route.file.kind !== "paimonTable") {
+    return null;
+  }
+  const page = node.route.file.page;
+  return "accountRequest" in page ? page.accountRequest ?? null : null;
+}
+
+function currentPaimonPageIsRetained(
+  projection: PaimonSessionProjection,
+  request: PaimonAccountPageRequest,
+): boolean {
+  return [
+    projection.currentRevisionPage,
+    ...Object.values(projection.outlineAccountPages),
+  ].some((page) => page !== null && samePaimonAccountPageRequest(
+    {
+      kind: page.kind,
+      parent: page.parent,
+      offset: page.offset,
+      limit: page.limit,
+    },
+    request,
+  ));
 }
 
 function appendPaimonOutline(
@@ -429,6 +1051,7 @@ function appendPaimonSchema(
     depth,
     expandedIds,
     rows,
+    level: "schema",
     rangeLabel: labels.columnRange,
     appendItem: (field, _index, itemDepth) => {
       rows.push({
@@ -439,6 +1062,7 @@ function appendPaimonSchema(
         current: false,
         expandable: false,
         expanded: false,
+        level: "schema",
       });
     },
   });
@@ -454,10 +1078,11 @@ function appendPaimonManifests(
 ) {
   const page = session.data.manifests;
   const loaded = page?.items ?? [];
-  const currentManifest = currentPage
-    && (currentPage.page === "manifest" || currentPage.page === "data-file")
+  const currentManifest = currentPage?.page === "manifest"
     ? currentPage.manifest
-    : null;
+    : isLegacyPaimonDataFileRoute(currentPage)
+      ? currentPage.manifest
+      : null;
   const currentLoadedIndex = currentManifest
     ? loaded.findIndex((manifest) => manifest.reference === currentManifest)
     : -1;
@@ -487,6 +1112,7 @@ function appendPaimonManifests(
       depth: 2,
       expandedIds,
       rows,
+      level: "manifest",
       loading: session.ui.busy === "manifests",
       loadingLabel: labels.loading,
       rangeLabel: labels.manifestRange,
@@ -514,7 +1140,7 @@ function appendPaimonManifest(
 ) {
   const reference = typeof manifest === "string" ? manifest : manifest.reference;
   const entryPage = session.data.manifestEntries[reference];
-  const currentDataFile = currentPage?.page === "data-file"
+  const currentDataFile = isLegacyPaimonDataFileRoute(currentPage)
     && currentPage.manifest === reference
     && typeof currentPage.entry === "number"
     ? currentPage as LegacyPaimonDataFileRoute
@@ -619,6 +1245,7 @@ function appendPaimonEntries(
       depth,
       expandedIds,
       rows,
+      level: "data-file",
       loading: session.ui.busy === "manifests",
       loadingLabel: labels.loading,
       rangeLabel: labels.entryRange,
@@ -788,6 +1415,7 @@ function appendPagedOutlineCollection<T, C = T>(options: {
   readonly depth: number;
   readonly expandedIds: ReadonlySet<string>;
   readonly rows: InspectionOutlineRow[];
+  readonly level: InspectionOutlineLevel;
   readonly loading: boolean;
   readonly loadingLabel: string;
   readonly rangeLabel: (start: number, end: number) => string;
@@ -821,6 +1449,7 @@ function appendPagedOutlineCollection<T, C = T>(options: {
           current: false,
           expandable: true,
           expanded: options.expandedIds.has(id),
+          level: options.level,
         });
         if (options.expandedIds.has(id)) {
           appendPageRange(pageStart, pageEnd, depth + 1);
@@ -848,6 +1477,7 @@ function appendPagedOutlineCollection<T, C = T>(options: {
         expandable: true,
         expanded: options.expandedIds.has(id),
         loadOnExpand: loaded ? undefined : options.load(offset),
+        level: options.level,
       });
       if (!options.expandedIds.has(id)) continue;
       let childCount = 0;
@@ -890,6 +1520,7 @@ function appendBoundedKnownItems<T>(
     readonly depth: number;
     readonly expandedIds: ReadonlySet<string>;
     readonly rows: InspectionOutlineRow[];
+    readonly level: InspectionOutlineLevel;
     readonly rangeLabel: (start: number, end: number) => string;
     readonly appendItem: (item: T, index: number, depth: number) => void;
   },
@@ -920,6 +1551,7 @@ function appendBoundedKnownItems<T>(
       current: false,
       expandable: true,
       expanded: options.expandedIds.has(id),
+      level: options.level,
     });
     if (options.expandedIds.has(id)) {
       appendBoundedKnownItems(items, {
@@ -945,6 +1577,7 @@ function appendSchemaCollection(
     depth,
     expandedIds,
     rows,
+    level: "schema",
     rangeLabel: labels.columnRange,
     appendItem: (field, _index, itemDepth) => {
       const id = `schema-field:${field.id}`;
@@ -980,11 +1613,14 @@ function appendSchemaCollection(
 interface ParquetAddressProjection {
   readonly levels: ParquetLevels;
   readonly outline: InspectionSessionBinding["outline"];
-  readonly idPrefix: "" | "nested-";
+  readonly idPrefix: string;
   readonly idContext: readonly (string | number)[];
   readonly fallbackColumnTotal: number;
   readonly pagesLoading: boolean;
   buildRoute(page: ParquetFileRoute): InspectionRoute;
+  loadRowGroups?(offset: number): InspectionOutlineLoad;
+  loadColumnChunks(rowGroup: number, offset: number): InspectionOutlineLoad;
+  loadPages(rowGroup: number, column: number, offset: number): InspectionOutlineLoad;
 }
 
 function standaloneParquetProjection(
@@ -1000,6 +1636,17 @@ function standaloneParquetProjection(
     fallbackColumnTotal: data.overview?.leafColumnCount ?? 0,
     pagesLoading,
     buildRoute: (page) => ({ root: "file", file: parquetRoute(page) }),
+    loadColumnChunks: (rowGroup, offset) => ({
+      kind: "parquetColumnChunks",
+      rowGroup,
+      offset,
+    }),
+    loadPages: (rowGroup, column, offset) => ({
+      kind: "parquetPages",
+      rowGroup,
+      column,
+      offset,
+    }),
   };
 }
 
@@ -1021,6 +1668,153 @@ function nestedParquetProjection(
       root: "file",
       file: paimonRoute({ ...base, within }),
     }),
+    loadColumnChunks: (rowGroup, offset) => ({
+      kind: "parquetColumnChunks",
+      rowGroup,
+      offset,
+    }),
+    loadPages: (rowGroup, column, offset) => ({
+      kind: "parquetPages",
+      rowGroup,
+      column,
+      offset,
+    }),
+  };
+}
+
+function currentPaimonParquetProjection(
+  levels: ParquetLevels,
+  outline: InspectionSessionBinding["outline"],
+  dataFile: PaimonOutlineDataFileRoute,
+): ParquetAddressProjection {
+  const base = { ...dataFile, within: null, physical: null };
+  return {
+    levels,
+    outline,
+    idPrefix: "paimon-",
+    idContext: [dataFile.dataFileIdentityReference],
+    fallbackColumnTotal: 0,
+    pagesLoading: false,
+    buildRoute: (within) => ({
+      root: "file",
+      file: paimonRoute({ ...base, within }),
+    }),
+    loadRowGroups: (offset) => ({
+      kind: "paimonStructure",
+      request: { kind: "parquetRowGroups", dataFile, offset },
+    }),
+    loadColumnChunks: (rowGroup, offset) => ({
+      kind: "paimonStructure",
+      request: {
+        kind: "parquetColumnChunks",
+        dataFile,
+        rowGroup,
+        offset,
+      },
+    }),
+    loadPages: (rowGroup, column, offset) => ({
+      kind: "paimonStructure",
+      request: {
+        kind: "parquetPages",
+        dataFile,
+        rowGroup,
+        column,
+        offset,
+      },
+    }),
+  };
+}
+
+function parquetLevelsFromOutlineStructure(
+  structure: Extract<
+    PaimonOutlineDataFileProjection["structure"],
+    { kind: "parquetFile" }
+  >,
+): ParquetLevels {
+  const rowGroups = mergeBoundedItems(
+    structure.rowGroupPages,
+    (rowGroup) => rowGroup.ordinal,
+  ).sort((left, right) => left.ordinal - right.ordinal);
+  let columnPaths: Record<number, string> = {};
+  const chunksByRowGroup = new Map<number, typeof structure.columnChunkPages>();
+  for (const retained of structure.columnChunkPages) {
+    columnPaths = mergeParquetColumnPaths(columnPaths, retained.page);
+    const pages = chunksByRowGroup.get(retained.rowGroup) ?? [];
+    chunksByRowGroup.set(retained.rowGroup, [...pages, retained]);
+  }
+  const columnChunks = Object.fromEntries([...chunksByRowGroup].map(([
+    rowGroup,
+    retained,
+  ]) => {
+    const items = mergeBoundedItems(
+      retained.map((entry) => entry.page),
+      (column) => column.ordinal,
+    ).sort((left, right) => left.ordinal - right.ordinal);
+    const first = retained[0]!.page;
+    return [rowGroup, {
+      status: first.status,
+      offset: Math.min(...retained.map((entry) => entry.page.offset)),
+      limit: first.limit,
+      total: first.total,
+      items,
+    }];
+  }));
+  return {
+    rowGroups,
+    rowGroupOffset: Math.min(...structure.rowGroupPages.map((page) => page.offset)),
+    rowGroupLimit: structure.rowGroupPages[0]?.limit ?? ROW_GROUP_PAGE_SIZE,
+    rowGroupTotal: structure.rowGroupPages[0]?.total ?? rowGroups.length,
+    columnPaths,
+    columnChunks,
+    pages: {},
+  };
+}
+
+function parquetOutlineWindows(
+  structure: Extract<
+    PaimonOutlineDataFileProjection["structure"],
+    { kind: "parquetFile" }
+  >,
+  projection: PaimonSessionProjection,
+  dataFile: PaimonOutlineDataFileRoute,
+): NonNullable<InspectionSessionBinding["outline"]> {
+  const byColumn = new Map<string, typeof structure.pagePages>();
+  for (const page of structure.pagePages) {
+    const key = parquetPageCollectionKey(page.rowGroup, page.column);
+    byColumn.set(key, [...(byColumn.get(key) ?? []), page]);
+  }
+  const pages = Object.fromEntries([...byColumn].map(([key, retained]) => {
+    const first = retained[0]!;
+    return [key, {
+      ...first,
+      offset: Math.min(...retained.map((page) => page.offset)),
+      items: mergeBoundedItems(retained, (page) => page.ordinal)
+        .sort((left, right) => left.ordinal - right.ordinal),
+      warnings: [...new Set(retained.flatMap((page) => page.warnings))],
+    }];
+  }));
+  const pendingColumn = projection.outlineStructure.pending.find((request) => (
+    request.kind === "parquetColumnChunks"
+    && request.dataFile.dataFileIdentityReference
+      === dataFile.dataFileIdentityReference
+  ));
+  const pendingPage = projection.outlineStructure.pending.find((request) => (
+    request.kind === "parquetPages"
+    && request.dataFile.dataFileIdentityReference
+      === dataFile.dataFileIdentityReference
+  ));
+  return {
+    pages,
+    pendingColumn: pendingColumn?.kind === "parquetColumnChunks"
+      ? { rowGroup: pendingColumn.rowGroup, offset: pendingColumn.offset }
+      : null,
+    pendingPage: pendingPage?.kind === "parquetPages"
+      ? {
+          rowGroup: pendingPage.rowGroup,
+          column: pendingPage.column,
+          offset: pendingPage.offset,
+        }
+      : null,
   };
 }
 
@@ -1039,7 +1833,7 @@ function columnPathLoad(
   if (pending?.offset === start) {
     return undefined;
   }
-  return { kind: "parquetColumnChunks", rowGroup, offset: start };
+  return projection.loadColumnChunks(rowGroup, start);
 }
 
 function appendAddressCollection({
@@ -1093,6 +1887,7 @@ function appendAddressCollection({
         current: false,
         expandable: true,
         expanded: expandedIds.has(id),
+        level: addressLevel(kind),
         loadOnExpand: kind === "column" && rowGroup !== undefined
           ? columnPathLoad(
               projection,
@@ -1152,11 +1947,19 @@ function appendRowGroup(
 ) {
   const id = addressNodeId(projection, "row-group", ordinal);
   const route = projection.buildRoute({ page: "row-group", rowGroup: ordinal });
+  const retainedRowGroup = projection.levels.rowGroups.find(
+    (group) => group.ordinal === ordinal,
+  );
   const total = projection.levels.columnChunks[ordinal]?.total
-    ?? projection.levels.rowGroups.find((group) => group.ordinal === ordinal)?.columns
+    ?? retainedRowGroup?.columns
     ?? projection.fallbackColumnTotal
     ?? 0;
-  const expandable = total > 0;
+  const rowGroupLoad = !retainedRowGroup && projection.loadRowGroups
+    ? projection.loadRowGroups(
+        Math.floor(ordinal / ROW_GROUP_PAGE_SIZE) * ROW_GROUP_PAGE_SIZE,
+      )
+    : undefined;
+  const expandable = total > 0 || rowGroupLoad !== undefined;
   const expanded = expandable && expandedIds.has(id);
   rows.push({
     id,
@@ -1166,11 +1969,12 @@ function appendRowGroup(
     current: inspectionRouteKey(route) === currentKey,
     expandable,
     expanded,
-    loadOnExpand: expandable && total <= COLUMN_CHUNK_PAGE_SIZE
-      ? columnPathLoad(projection, ordinal, 0, total)
-      : undefined,
+    loadOnExpand: rowGroupLoad
+      ?? (expandable && total <= COLUMN_CHUNK_PAGE_SIZE
+        ? columnPathLoad(projection, ordinal, 0, total)
+        : undefined),
   });
-  if (!expanded) return;
+  if (!expanded || rowGroupLoad) return;
   appendAddressCollection({
     kind: "column",
     total,
@@ -1226,12 +2030,7 @@ function appendColumn(
     && page === undefined
     && !routeLoading
     && !outlineLoading
-    ? {
-        kind: "parquetPages" as const,
-        rowGroup,
-        column: ordinal,
-        offset: 0,
-      }
+    ? projection.loadPages(rowGroup, ordinal, 0)
     : undefined;
   rows.push({
     id,
@@ -1292,6 +2091,7 @@ function appendPageCollection(
         current: false,
         expandable: true,
         expanded: expandedIds.has(id),
+        level: "page",
       });
       if (expandedIds.has(id)) {
         if (end - start > DIRECT_CHILD_LIMIT) {
@@ -1352,6 +2152,7 @@ function appendPageRange(
       current: false,
       expandable: true,
       expanded: expandedIds.has(id),
+      level: "page",
     });
     if (expandedIds.has(id)) {
       appendPageRange(
@@ -1422,6 +2223,17 @@ function appendPages(
       });
     }
   }
+}
+
+function addressLevel(
+  kind: "row-group" | "column" | "page",
+): InspectionOutlineLevel {
+  if (kind === "row-group") return "row-group";
+  // The address space calls the level "column"; the chrome that draws it calls
+  // the same level "column-chunk". Translating here keeps the two names from
+  // meeting anywhere else.
+  if (kind === "column") return "column-chunk";
+  return "page";
 }
 
 function rangeLabel(
@@ -1627,7 +2439,6 @@ function addressRangeAncestorIds(
   }
   return ids;
 }
-
 function currentPaimonPage(
   session: InspectionSessionBinding & { data: PaimonInspectorData },
 ): PaimonTableRoute | null {
@@ -1672,11 +2483,7 @@ function paimonOutlineAncestorIds(
     || page.page === "schema"
     || page.page === "manifests"
   ) return ["file"];
-  if (page.page !== "manifest" && page.page !== "data-file") return ["file"];
-  if (page.page === "data-file" && (
-    typeof page.manifest !== "string"
-    || typeof page.entry !== "number"
-  )) return ["file", "data-files"];
+  if (page.page !== "manifest" && !isLegacyPaimonDataFileRoute(page)) return ["file"];
 
   const ancestors = ["file", "manifests"];
   const manifestPage = session.data.manifests;

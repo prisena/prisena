@@ -664,14 +664,9 @@ impl OpenBudgetPolicy {
         if self.paimon.current_revision.data_file_identity_references > self.paimon.file_identities
             || self.paimon.current_revision.partition_identities > self.paimon.file_identities
             || self.paimon.current_revision.bucket_coordinates > self.paimon.file_identities
-            || self.paimon.current_revision.deletion_vector_declarations
-                > self.paimon.manifest_entries
-            || self.paimon.current_revision.artifact_references > self.paimon.file_identities
-            || self.paimon.current_revision.index_entry_occurrences
-                > self.paimon.manifest_occurrences
         {
             return Err(
-                "Current Revision reference and occurrence limits cannot exceed their existing Paimon owner limits"
+                "Current Revision ordinary identity and layout limits cannot exceed the Paimon file-identity owner"
                     .to_string(),
             );
         }
@@ -870,5 +865,24 @@ mod tests {
         policy.paimon.physical_structure.working_high_water_bytes =
             policy.common.attempt_accounted_high_water_bytes + 1;
         assert!(policy.validate().is_err());
+    }
+
+    #[test]
+    fn current_index_dv_and_artifact_axes_are_independent_of_ordinary_manifest_owners() {
+        let mut policy = OpenBudgetPolicy::default();
+        policy.paimon.manifest_occurrences = 1;
+        policy.paimon.manifest_entries = 1;
+        policy.paimon.file_identities = 1;
+        policy.paimon.active_files = 1;
+        policy.paimon.file_references = 1;
+        policy.paimon.current_revision.data_file_identity_references = 1;
+        policy.paimon.current_revision.partition_identities = 1;
+        policy.paimon.current_revision.bucket_coordinates = 1;
+        policy
+            .validate()
+            .expect("index, DV, changelog and artifact caps own independent populations");
+        assert!(policy.paimon.current_revision.index_entry_occurrences > 1);
+        assert!(policy.paimon.current_revision.deletion_vector_declarations > 1);
+        assert!(policy.paimon.current_revision.artifact_references > 1);
     }
 }

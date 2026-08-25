@@ -312,10 +312,6 @@ _Avoid_: Open Session, background job, open queue item
 The versioned capacity policy frozen by one Open Attempt and used to decide whether its complete Open-time Structure Snapshot may be captured and admitted. Its adjustable limits are distinct from fixed parser-safety and bounded-projection protocol rules.
 _Avoid_: hard-coded format limit, Retained Account, RSS limit, parser safety rule
 
-**Live Read Budget**:
-The versioned adjustable capacity policy frozen by one exact Purpose-bound Read Operation. It can be stricter than a Decoder Safety Ceiling but cannot raise one, grant source authority, alter already committed evidence, or become a process-RSS claim.
-_Avoid_: Open Budget Policy, Access Lease, decoder safety, query memory pool
-
 **Run Evidence Budget Policy**:
 The versioned capacity policy frozen when one Execution Run is accepted and used only to bound its optional Query Scan Account and the process-wide retained Account pool. It grants no source authority and is neither DataFusion execution memory nor the Open Budget Policy.
 _Avoid_: query memory limit, Open Budget Policy, Run timeout, Session retention
@@ -337,7 +333,7 @@ The transaction-local, atomically reserved high-water and cumulative resource le
 _Avoid_: Retained Account, memory profile, reader cache
 
 **Structure Availability**:
-The terminal open-time disposition of one structural subject or optional evidence item. `available` means its complete admitted evidence was captured; `notPresent` is the canonical valid-absence outcome; `notRetained` records proved-present optional evidence deliberately omitted with its owner, extent, reason, and limiting axis; `malformed` marks present but locally invalid optional evidence whose required owner remains independently coherent; `unsupportedKind` preserves an independently bounded unknown raw kind without defaulting or interpretation; `unavailable` means supported capture was attempted but failed for another represented reason; `notImplemented` marks a known native construct deliberately not interpreted; `rejected` marks a containment or authorization failure; `inactive` marks a Paimon occurrence netted out by table semantics; and `conflict` marks contradictory identity or artifact claims. A successful Inspection Session contains no unloaded or retry-pending structural subject; a failure that prevents a coherent or admitted snapshot rejects the Session instead.
+The terminal open-time disposition of one structural subject or optional evidence item. `available` means its evidence was captured; `unavailable` means supported capture was attempted but failed; `notImplemented` marks a deliberate product cut; `rejected` marks a containment or authorization failure; `inactive` and `conflict` mirror why a Paimon identity has no active child structure without replacing its Paimon Active-file Account outcome; and `notRetained` records optional evidence deliberately omitted with a reason. A successful Inspection Session contains no unloaded or retry-pending structural subject; a failure that prevents a coherent or admitted snapshot rejects the Session instead.
 _Avoid_: Loading state, Live Source Read availability, retry queue
 
 **Evidence Trust**:
@@ -379,6 +375,18 @@ _Avoid_: Directory-backed dataset, Workspace Root, folder
 **Current Revision Account**:
 The complete, provenance-bearing explanation of one Paimon Inspection Session's bound Target Revision: its selected Snapshot and Schema, Manifest and index ledgers, active-file and layout state, and section coverage. “Current” means current for that immutable Revision, never latest after Open.
 _Avoid_: latest table state, mutable table status, Query scan account
+
+**Bound Revision**:
+The user-facing immutable Paimon scope fixed when one Inspection Session opens, naming its branch, selected Snapshot, and bound Schema while projecting its Current Revision Account. “Bound” never means wall-clock latest.
+_Avoid_: Current Revision, latest Snapshot, mutable table state
+
+**Paimon Metadata Lineage View**:
+The Structure View that follows one Bound Revision's authoritative Snapshot, bound Schema, Manifest-list declarations, Manifest occurrences and artifacts, and Entry Occurrences. References from an Entry to a Data File Identity are Reveals rather than file ownership.
+_Avoid_: current-state tree, filesystem tree, Manifest file list
+
+**Paimon Current State View**:
+The Structure View that projects one Bound Revision's merged data-file membership, physical Layout, changelog artifacts, and table-index state. Its groupings reference the same identities retained by Metadata Lineage and never create duplicate evidence owners.
+_Avoid_: metadata lineage, query result, latest table state
 
 **Revision Change Account**:
 A coverage-bearing difference derived from two independently admitted Current Revision Accounts by stable field IDs and exact format-native comparison keys; process-local references and source ordinals never align Revisions. It is not history selection, a logical row changelog, compaction lineage, or a cross-Session Comparison relationship.
@@ -428,6 +436,10 @@ _Avoid_: row changelog, logical diff, ordinary active-file set
 The revision-bound ledger of every selected Index Manifest Entry Occurrence together with the ADD occurrences visible to the exact pinned provider. It describes persisted index presence and declared coverage, not index use, pruning, or result completeness.
 _Avoid_: active index count, index hit, Query scan evidence
 
+**Paimon Layout Account**:
+The revision-bound physical layout whose independent populations are Paimon Partition Identities and their child Paimon Bucket Coordinates, with aggregates over active identities. It never collapses the two populations into one count.
+_Avoid_: Partitions & buckets, partition list, bucket count
+
 **Paimon Partition Identity**:
 One revision-scoped partition value identified by the selected Schema's ordered partition field IDs and types together with its exact retained BinaryRow. Typed values are a decoder-derived projection; a directory spelling or remote object prefix is not the identity.
 _Avoid_: partition path, object prefix, display label
@@ -451,10 +463,6 @@ _Avoid_: Active data file, File Reference, physical file
 **Paimon Data File Identity**:
 The format-native identity used within one pinned Paimon Snapshot to determine which ADD and DELETE occurrences refer to the same data file: partition, bucket, level, file name, extra files, embedded index, and external path. Membership, statistics, location, occurrence, and source authority remain separate; after excluding occurrence provenance and ordinal, any difference among complete normalized decoder-native non-identity DataFileMeta for that identity is intrinsic conflict with no reconciliation or last-wins rule.
 _Avoid_: File name, canonical path, File Reference
-
-**Paimon Physical Child**:
-The typed physical-format outcome retained for one unique active Paimon Data File Identity inside a Paimon Inspection Session. A supported Parquet, ORC, or Avro child owns one leaf Structure outcome and may receive one File Reference; CSV is not a Paimon physical family. The child remains table-owned evidence and is not a child Session, standalone Target, table row set, or runtime format plugin.
-_Avoid_: child Session, generic file node, leaf table, format plugin
 
 **Paimon Data File Identity Reference**:
 One opaque, process-local, Session- and Revision-scoped evidence address for one contained retained Paimon Data File Identity, shared by all its occurrences regardless of active, inactive, or conflict outcome. It grants no source read or drill-in authority, remains distinct from a File Reference, and never serves as a cross-Revision alignment key.
@@ -525,7 +533,7 @@ The clickable rendering of the active File Tab's File-or-Query Route or active R
 _Avoid_: Browser history, canonical native ancestry
 
 **Tab Outline**:
-The single shared Tool View projection of the active Pane's active Tab hierarchy, expressed as a complete but bounded and lazily expanded address tree that is collapsed by default. It may also project the active Plans selection, but owns no Tab, Route, Revision, Run, Plan evidence, selected-node identity, or native lifetime.
+The single shared Tool View projection of the active Pane's active Tab hierarchy, expressed as a complete but bounded and lazily expanded address tree that is collapsed by default. Changing the active Route changes its current-location indication, not the disclosed revision-bound structure; it may also project the active Plans selection, but owns no Tab, Route, Revision, Run, Plan evidence, selected-node identity, or native lifetime.
 _Avoid_: Session Outline, Explorer Outline, Open Tabs, lifecycle surface
 
 **Tool Dock Layout**:

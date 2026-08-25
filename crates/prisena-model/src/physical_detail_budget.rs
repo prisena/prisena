@@ -158,6 +158,9 @@ impl PhysicalDetailBudgetPolicy {
         }
         if self.remote.http_attempts < self.remote.logical_requests
             || self.remote.source_bytes > self.remote.wire_body_bytes
+            || self.remote.source_bytes > request.source_bytes
+            || self.remote.wire_body_bytes > request.working_high_water_bytes
+            || self.remote.unique_objects > request.artifact_subjects
             || self.remote.deadline_millis > request.deadline_millis
         {
             return Err(
@@ -191,5 +194,20 @@ mod tests {
         let mut policy = PhysicalDetailBudgetPolicy::default();
         policy.request.decoded_item_bytes = policy.request.serialized_response_bytes + 1;
         assert!(policy.validate().is_err());
+    }
+
+    #[test]
+    fn physical_detail_remote_cannot_enlarge_the_request_subject_or_byte_envelope() {
+        let mut source = PhysicalDetailBudgetPolicy::default();
+        source.remote.source_bytes = source.request.source_bytes + 1;
+        assert!(source.validate().is_err());
+
+        let mut subjects = PhysicalDetailBudgetPolicy::default();
+        subjects.remote.unique_objects = subjects.request.artifact_subjects + 1;
+        assert!(subjects.validate().is_err());
+
+        let mut working = PhysicalDetailBudgetPolicy::default();
+        working.remote.wire_body_bytes = working.request.working_high_water_bytes + 1;
+        assert!(working.validate().is_err());
     }
 }

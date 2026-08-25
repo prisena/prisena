@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ParquetPageDecodedEntriesView } from "../src/components/parquet/ParquetDetailInspector";
-import { ParquetInlinePreview } from "../src/components/parquet/ParquetPageViews";
+import { DataInlinePreview } from "../src/components/parquet/ParquetPageViews";
 import { I18nProvider } from "../src/i18n";
 import {
   makeMockColumnChunks,
@@ -21,7 +21,7 @@ describe("File data Tool metadata columns", () => {
     );
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <ParquetInlinePreview
+        <DataInlinePreview
           state={{
             requestId: "preview-columns",
             scope: { kind: "columnChunk", rowGroup: 6, column: 0 },

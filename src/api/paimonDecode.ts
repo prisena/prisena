@@ -379,9 +379,7 @@ function normalizeCoverage(
 
 function normalizeSection(value: unknown): PaimonCurrentRevisionSectionStatus {
   const raw = object(value, "Current Revision section");
-  const provenance = raw.provenance === undefined || raw.provenance === null
-    ? null
-    : normalizeProvenance(raw.provenance);
+  const provenance = normalizeProvenance(raw.provenance);
   const reason = raw.reason === undefined || raw.reason === null
     ? null
     : string(raw.reason, "section reason");
@@ -529,24 +527,38 @@ function normalizeProviderInventory(value: unknown): PaimonProviderInventoryOutc
     if (coverage.status !== "conflict") {
       throw new Error("Paimon disagreeing provider inventory requires conflict coverage");
     }
+    const manifestIdentities = unsignedInteger(
+      raw.manifestIdentities,
+      "provider manifestIdentities",
+    );
+    const providerIdentities = unsignedInteger(
+      raw.providerIdentities,
+      "provider providerIdentities",
+    );
+    const manifestOnlyIdentities = unsignedInteger(
+      raw.manifestOnlyIdentities,
+      "provider manifest-only identities",
+    );
+    const providerOnlyIdentities = unsignedInteger(
+      raw.providerOnlyIdentities,
+      "provider-only identities",
+    );
+    const coverageRaw = object(raw.coverage, "provider disagreement coverage");
+    if (
+      manifestOnlyIdentities > manifestIdentities
+      || providerOnlyIdentities > providerIdentities
+      || unsignedInteger(coverageRaw.retained, "provider disagreement retained") !== 0
+      || unsignedInteger(coverageRaw.omitted, "provider disagreement omitted")
+        !== manifestOnlyIdentities + providerOnlyIdentities
+    ) {
+      throw new Error("Paimon provider disagreement counts are inconsistent");
+    }
     return {
       status: "disagrees",
-      manifestIdentities: unsignedInteger(
-        raw.manifestIdentities,
-        "provider manifestIdentities",
-      ),
-      providerIdentities: unsignedInteger(
-        raw.providerIdentities,
-        "provider providerIdentities",
-      ),
-      manifestOnlyIdentityReferences: list(
-        raw.manifestOnlyIdentityReferences,
-        "provider manifest-only identities",
-      ).map((item) => normalizePaimonReference(item, "data-file-identity")),
-      providerOnlyIdentities: unsignedInteger(
-        raw.providerOnlyIdentities,
-        "provider-only identities",
-      ),
+      manifestIdentities,
+      providerIdentities,
+      manifestOnlyIdentities,
+      providerOnlyIdentities,
       coverage,
     };
   }
@@ -603,7 +615,7 @@ export function normalizePaimonCurrentRevisionRoot(
   origin: PaimonEvidenceOrigin,
 ): PaimonCurrentRevisionRoot {
   const raw = object(value, "Current Revision root");
-  if (raw.accountSchemaVersion !== 1) {
+  if (raw.accountSchemaVersion !== 2) {
     throw new Error("Paimon Current Revision account schema version is unsupported");
   }
   if (origin === "native") {
@@ -619,6 +631,33 @@ export function normalizePaimonCurrentRevisionRoot(
     PaimonCurrentRevisionSectionStatus
   >;
   for (const key of SECTION_KEYS) sections[key] = normalizeSection(rawSections[key]);
+  const rawLayoutPopulations = object(
+    raw.layoutPopulations,
+    "Current Revision layoutPopulations",
+  );
+  const partitionIdentities = rawLayoutPopulations.partitionIdentities === null
+    ? null
+    : unsignedInteger(
+        rawLayoutPopulations.partitionIdentities,
+        "Current Revision partitionIdentities",
+      );
+  const bucketCoordinates = rawLayoutPopulations.bucketCoordinates === null
+    ? null
+    : unsignedInteger(
+        rawLayoutPopulations.bucketCoordinates,
+        "Current Revision bucketCoordinates",
+      );
+  if (sections.layout.status === "available") {
+    if (
+      partitionIdentities === null
+      || bucketCoordinates === null
+      || sections.layout.total !== bucketCoordinates
+    ) {
+      throw new Error("Paimon available Layout populations are inconsistent");
+    }
+  } else if (partitionIdentities !== null || bucketCoordinates !== null) {
+    throw new Error("Paimon terminal Layout cannot report complete populations");
+  }
   const capabilities = list(raw.capabilities, "capabilities").map(normalizeCapability);
   const expectedCapabilityCount = PAIMON_ARTIFACT_FAMILIES.length
     * PAIMON_ARTIFACT_SURFACES.length;
@@ -635,7 +674,7 @@ export function normalizePaimonCurrentRevisionRoot(
     throw new Error("Paimon capability matrix is not exhaustive and unique");
   }
   return {
-    accountSchemaVersion: 1,
+    accountSchemaVersion: 2,
     policyVersion: string(raw.policyVersion, "Current Revision policyVersion"),
     origin,
     targetRevision: {
@@ -652,24 +691,21 @@ export function normalizePaimonCurrentRevisionRoot(
       schemaValue: normalizeRetainedTextValue(target.schemaValue, "schemaJson"),
     },
     sections,
+    layoutPopulations: { partitionIdentities, bucketCoordinates },
     providerInventory: normalizeProviderInventory(raw.providerInventory),
     capabilities,
     causalLimits: list(raw.causalLimits, "causalLimits").map(normalizeCausalLimit),
   };
 }
 
-function normalizeCausalLimit(value: unknown): string {
-  const labels: Record<string, string> = {
-    currentMeansBoundRevision: "Current means this Session's bound Revision, not wall-clock latest.",
-    physicalRecordsAreNotLogicalRows: "Physical records are not logical table rows.",
-    indexPresenceIsNotIndexUse: "Index presence is not query use.",
-    noExactCompactionLineage: "Manifest transitions do not establish exact compaction lineage.",
-    providerInventoryIsNotQueryExecution: "Provider inventory is not Query execution evidence.",
-  };
-  const key = string(value, "causal limit");
-  const label = labels[key];
-  if (!label) throw new Error("Paimon causal limit is unsupported");
-  return label;
+function normalizeCausalLimit(value: unknown) {
+  return enumValue(value, [
+    "currentMeansBoundRevision",
+    "physicalRecordsAreNotLogicalRows",
+    "indexPresenceIsNotIndexUse",
+    "noExactCompactionLineage",
+    "providerInventoryIsNotQueryExecution",
+  ] as const, "causal limit");
 }
 
 export function validatePaimonAccountPageRequest(
@@ -683,6 +719,8 @@ export function validatePaimonAccountPageRequest(
       ? parent === null || parent.kind === "manifestArtifact"
       : request.kind === "bucketCoordinates"
         ? parent === null || parent.kind === "partition"
+        : request.kind === "dataFileIdentities"
+          ? parent === null || parent.kind === "bucketCoordinate"
         : request.kind === "deletionVectors"
           ? parent === null || parent.kind === "indexEntry"
           : parent === null;
@@ -779,6 +817,14 @@ function nullableReference<Namespace extends ReferenceNamespace>(
     : normalizePaimonReference(value, namespace);
 }
 
+function normalizeFileReference(value: unknown): string {
+  const reference = string(value, "File Reference");
+  if (!/^paimon-file-[A-Za-z0-9][A-Za-z0-9._-]*-[0-9a-f]+$/.test(reference)) {
+    throw new Error("Paimon File Reference has the wrong namespace or grammar");
+  }
+  return reference;
+}
+
 function nullableUnsignedInteger(value: unknown, label: string): number | null {
   return value === null ? null : unsignedInteger(value, label);
 }
@@ -825,8 +871,8 @@ function normalizeManifestOccurrence(value: unknown): PaimonManifestOccurrenceIt
       "Manifest observedFileSize",
     )),
     entryCount: unsignedInteger(raw.entryCount, "Manifest entryCount"),
-    addedFiles: null,
-    deletedFiles: null,
+    addedFiles: nullableUnsignedInteger(raw.addedFiles ?? null, "Manifest addedFiles"),
+    deletedFiles: nullableUnsignedInteger(raw.deletedFiles ?? null, "Manifest deletedFiles"),
   };
 }
 
@@ -842,7 +888,10 @@ function normalizeManifestArtifact(value: unknown): PaimonManifestArtifactItem {
     manifestFileName: string(raw.fileName, "Manifest artifact fileName"),
     occurrenceCount: unsignedInteger(raw.occurrenceCount, "Manifest occurrenceCount"),
     entryCount: unsignedInteger(raw.entryCount, "Manifest entryCount"),
-    observedBytes: null,
+    observedBytes: String(unsignedInteger(
+      raw.observedFileSize,
+      "Manifest artifact observedFileSize",
+    )),
   };
 }
 
@@ -860,6 +909,7 @@ function normalizeManifestEntry(value: unknown): PaimonManifestEntryItem {
       "manifest-artifact",
     ),
     sourceOrdinal: unsignedInteger(raw.sourceOrdinal, "Manifest entry sourceOrdinal"),
+    role: enumValue(raw.role, ["base", "delta", "changelog"] as const, "Manifest role"),
     changeKind: enumValue(
       raw.kind,
       ["add", "delete", "unknown"] as const,
@@ -873,7 +923,7 @@ function normalizeManifestEntry(value: unknown): PaimonManifestEntryItem {
       ? null
       : membership(raw.membership),
     fileName: string(raw.fileName, "Manifest entry fileName"),
-    fileFormat: "unknown",
+    fileFormat: fileFormat(raw.fileFormat),
   };
 }
 
@@ -892,50 +942,103 @@ function normalizeStructureAvailability(
       reason: string(raw.reason, "structure reason"),
     };
   }
+  if (raw.status === "notApplicable") {
+    return {
+      status: "notApplicable",
+      reason: string(raw.reason, "structure reason"),
+    };
+  }
   throw new Error("Paimon structure availability is unsupported");
 }
 
 function normalizeStatistics(
   value: unknown,
-  expectedWriteSchemaId: string,
+  expectedWriteSchemaId: string | null,
 ): PaimonStatisticsDisposition {
   const raw = object(value, "statistics disposition");
+  const provenance = normalizeProvenance(raw.provenance);
+  if (raw.status === "conflict") {
+    if (expectedWriteSchemaId !== null) {
+      throw new Error("Paimon conflicting statistics cannot select one write Schema");
+    }
+    return {
+      status: "conflict",
+      reason: enumValue(
+        raw.reason,
+        ["conflictingIdentityMetadata"] as const,
+        "statistics reason",
+      ),
+      provenance,
+    };
+  }
   const writeSchemaId = decimal(raw.writeSchemaId, "statistics writeSchemaId") as string;
-  if (writeSchemaId !== expectedWriteSchemaId) {
+  if (expectedWriteSchemaId === null || writeSchemaId !== expectedWriteSchemaId) {
     throw new Error("Paimon statistics write Schema disagrees with its Data File Identity");
   }
   const rawRetainedValueReference = normalizePaimonReference(
     raw.rawRetainedValueReference,
     "retained-value",
   );
+  const typedFields = (raw.status === "available" || raw.status === "unknown")
+    ? list(raw.typedFields, "typed statistic fields").map((value) => {
+        const field = object(value, "typed statistic field");
+        const display = (candidate: unknown, label: string): string | null => {
+          if (candidate === null || candidate === undefined) return null;
+          if (typeof candidate !== "string") {
+            throw new Error(`Paimon ${label} must be text or null`);
+          }
+          return candidate;
+        };
+        return {
+          fieldId: signedInteger(field.fieldId, "statistics fieldId"),
+          fieldName: string(field.fieldName, "statistics fieldName"),
+          fieldType: string(field.fieldType, "statistics fieldType"),
+          minValue: display(field.minValue, "statistics minValue"),
+          maxValue: display(field.maxValue, "statistics maxValue"),
+          nullCount: decimal(field.nullCount, "statistics nullCount", true),
+        };
+      })
+    : [];
   if (raw.status === "available") {
+    const typedFieldCount = unsignedInteger(
+      raw.typedFieldCount,
+      "statistics typedFieldCount",
+    );
+    if (typedFieldCount !== typedFields.length) {
+      throw new Error("Paimon typed statistic count disagrees with its fields");
+    }
     return {
       status: "available",
       writeSchemaId,
       rawRetainedValueReference,
-      typedFieldCount: unsignedInteger(
-        raw.typedFieldCount,
-        "statistics typedFieldCount",
-      ),
+      typedFieldCount,
+      typedFields,
+      provenance,
     };
   }
   if (raw.status === "absent") {
-    return { status: "absent", writeSchemaId, rawRetainedValueReference };
+    return { status: "absent", writeSchemaId, rawRetainedValueReference, provenance };
   }
   if (raw.status === "unknown") {
+    const decodedFieldCount = unsignedInteger(
+      raw.decodedFieldCount,
+      "statistics decodedFieldCount",
+    );
+    if (decodedFieldCount !== typedFields.length) {
+      throw new Error("Paimon decoded statistic count disagrees with its fields");
+    }
     return {
       status: "unknown",
       writeSchemaId,
       rawRetainedValueReference,
-      decodedFieldCount: unsignedInteger(
-        raw.decodedFieldCount,
-        "statistics decodedFieldCount",
-      ),
+      decodedFieldCount,
+      typedFields,
       reason: enumValue(
         raw.reason,
         ["typedBoundsIncomplete"] as const,
         "statistics reason",
       ),
+      provenance,
     };
   }
   if (raw.status === "unavailable") {
@@ -948,6 +1051,7 @@ function normalizeStatistics(
         ["writeSchemaNotRetained"] as const,
         "statistics reason",
       ),
+      provenance,
     };
   }
   throw new Error("Paimon statistics status is unsupported");
@@ -959,20 +1063,33 @@ function normalizeDataFileIdentity(value: unknown): PaimonDataFileIdentityItem {
   const membershipOutcome = membership(raw.membership);
   const fileReference = raw.fileReference === null || raw.fileReference === undefined
     ? null
-    : string(raw.fileReference, "File Reference");
+    : normalizeFileReference(raw.fileReference);
   const structureRaw = object(raw.structureAvailability, "structure availability");
   const structureAvailability = normalizeStructureAvailability(structureRaw);
+  const metadataStatus = enumValue(
+    raw.metadataStatus,
+    ["available", "conflict"] as const,
+    "Data File Identity metadata status",
+  );
   const writeSchemaId = decimal(
     raw.writeSchemaId,
     "Data File Identity writeSchemaId",
-  ) as string;
+    true,
+  );
   if (membershipOutcome !== "active" && fileReference !== null) {
     throw new Error("Paimon non-active identity cannot carry a File Reference");
   }
+  if (
+    (structureAvailability.status === "notApplicable"
+      && membershipOutcome !== "inactive")
+    || (membershipOutcome === "inactive"
+      && structureAvailability.status !== "notApplicable")
+  ) {
+    throw new Error("Paimon inactive identity requires not-applicable structure");
+  }
   if (structureRaw.status === "available" || structureRaw.status === "unavailable") {
-    const structureReference = string(
+    const structureReference = normalizeFileReference(
       structureRaw.fileReference,
-      "structure File Reference",
     );
     if (fileReference === null || structureReference !== fileReference) {
       throw new Error("Paimon structure and identity File References disagree");
@@ -980,17 +1097,58 @@ function normalizeDataFileIdentity(value: unknown): PaimonDataFileIdentityItem {
   } else if (fileReference !== null) {
     throw new Error("Paimon terminal structure cannot carry a File Reference");
   }
+  const manifestEntryReferences = list(
+    raw.manifestEntryReferences,
+    "Manifest entry references",
+  ).map((item) => normalizePaimonReference(item, "manifest-entry"));
+  if (
+    manifestEntryReferences.length === 0
+    || new Set(manifestEntryReferences).size !== manifestEntryReferences.length
+  ) {
+    throw new Error("Paimon identity requires unique Source Reveal references");
+  }
+  const fileBytes = decimal(raw.fileSize, "Data File Identity fileSize", true);
+  const physicalRecords = decimal(
+    raw.physicalRecords,
+    "Data File Identity physicalRecords",
+    true,
+  );
+  const minSequenceNumber = decimal(
+    raw.minSequenceNumber,
+    "Data File Identity minSequenceNumber",
+    true,
+  );
+  const maxSequenceNumber = decimal(
+    raw.maxSequenceNumber,
+    "Data File Identity maxSequenceNumber",
+    true,
+  );
+  if (
+    (metadataStatus === "conflict"
+      && (membershipOutcome !== "conflict"
+        || fileBytes !== null
+        || physicalRecords !== null
+        || writeSchemaId !== null
+        || minSequenceNumber !== null
+        || maxSequenceNumber !== null))
+    || (metadataStatus === "available"
+      && (fileBytes === null
+        || physicalRecords === null
+        || writeSchemaId === null
+        || minSequenceNumber === null
+        || maxSequenceNumber === null))
+  ) {
+    throw new Error("Paimon identity metadata status disagrees with its values");
+  }
   const item: PaimonDataFileIdentityItem = {
     ...normalizeItemEvidence(raw),
     dataFileIdentityReference: normalizePaimonReference(
       raw.dataFileIdentityReference,
       "data-file-identity",
     ),
-    manifestEntryReferences: raw.manifestEntryReferences === undefined
-      ? []
-      : list(raw.manifestEntryReferences, "Manifest entry references")
-        .map((item) => normalizePaimonReference(item, "manifest-entry")),
+    manifestEntryReferences,
     membership: membershipOutcome,
+    metadataStatus,
     fileName: string(raw.fileName, "Data File Identity fileName"),
     fileFormat: fileFormat(raw.fileFormat),
     fileReference,
@@ -1000,18 +1158,15 @@ function normalizeDataFileIdentity(value: unknown): PaimonDataFileIdentityItem {
       "bucket-coordinate",
     ),
     level: signedInteger(raw.level, "Data File Identity level"),
-    fileBytes: decimal(raw.fileSize, "Data File Identity fileSize") as string,
-    physicalRecords: decimal(
-      raw.physicalRecords,
-      "Data File Identity physicalRecords",
-    ) as string,
+    fileBytes,
+    physicalRecords,
     declaredDeleteRecords: decimal(
       raw.deleteRecords,
       "Data File Identity declaredDeleteRecords",
       true,
     ),
-    minSequenceNumber: null,
-    maxSequenceNumber: null,
+    minSequenceNumber,
+    maxSequenceNumber,
     writeSchemaId,
     statistics: normalizeStatistics(raw.statistics, writeSchemaId),
     providerReadability: enumValue(
@@ -1019,6 +1174,12 @@ function normalizeDataFileIdentity(value: unknown): PaimonDataFileIdentityItem {
       ["readable", "notApplicable", "unavailable"] as const,
       "provider readability",
     ),
+    membershipProvenance: normalizeProvenance(raw.membershipProvenance),
+    fileMetadataProvenance: normalizeProvenance(raw.fileMetadataProvenance),
+    providerReadabilityProvenance: normalizeProvenance(
+      raw.providerReadabilityProvenance,
+    ),
+    structureProvenance: normalizeProvenance(raw.structureProvenance),
     structureAvailability,
   };
   return item;
@@ -1037,7 +1198,17 @@ function normalizePartition(value: unknown): PaimonPartitionItem {
           if (typeof field.value !== "string") {
             throw new Error("Paimon typed partition value must be a string");
           }
-          return field.value;
+          const isNull = boolean(field.isNull, "typed partition isNull");
+          if (isNull && field.value !== "") {
+            throw new Error("Paimon null partition value must use an empty display value");
+          }
+          return {
+            fieldId: signedInteger(field.fieldId, "partition fieldId"),
+            fieldName: string(field.fieldName, "partition fieldName"),
+            fieldType: string(field.fieldType, "partition fieldType"),
+            value: field.value,
+            isNull,
+          };
         }),
       }
     : typed.status === "unavailable"
@@ -1053,12 +1224,6 @@ function normalizePartition(value: unknown): PaimonPartitionItem {
       : (() => {
           throw new Error("Paimon rawBinaryRowHex must be a string");
         })(),
-    fieldIds: list(typed.values, "partition typed values").map((item) =>
-      signedInteger(object(item, "typed partition value").fieldId, "partition fieldId")
-    ),
-    fieldTypes: list(typed.values, "partition typed values").map((item) =>
-      string(object(item, "typed partition value").fieldType, "partition fieldType")
-    ),
     typedValues,
     activeFiles: unsignedInteger(raw.activeFiles, "partition activeFiles"),
     fileBytes: decimal(raw.physicalBytes, "partition physicalBytes") as string,
@@ -1073,6 +1238,9 @@ function normalizePartition(value: unknown): PaimonPartitionItem {
       rawBinaryRow.previewTruncated,
       "partition BinaryRow previewTruncated",
     ),
+    rawProvenance: normalizeProvenance(raw.rawProvenance),
+    typedProvenance: normalizeProvenance(raw.typedProvenance),
+    aggregateProvenance: normalizeProvenance(raw.aggregateProvenance),
   };
 }
 
@@ -1132,6 +1300,28 @@ function normalizeChangelog(value: unknown): PaimonChangelogEntryItem {
 function normalizeIndex(value: unknown): PaimonIndexEntryItem {
   const raw = object(value, "Index entry item");
   requireItemKind(raw, "indexEntry");
+  const global = raw.globalIndexMetadata === null || raw.globalIndexMetadata === undefined
+    ? null
+    : object(raw.globalIndexMetadata, "global index metadata");
+  const globalIndexMetadata = global === null ? null : {
+    rowRangeStart: decimal(global.rowRangeStart, "global index rowRangeStart") as string,
+    rowRangeEnd: decimal(global.rowRangeEnd, "global index rowRangeEnd") as string,
+    indexFieldId: signedInteger(global.indexFieldId, "global index fieldId"),
+    extraFieldIds: list(global.extraFieldIds, "global index extraFieldIds")
+      .map((value) => signedInteger(value, "global index extraFieldId")),
+    indexMetaBytes: global.indexMetaBytes === null || global.indexMetaBytes === undefined
+      ? null
+      : unsignedInteger(global.indexMetaBytes, "global index meta bytes"),
+    sourceMetaBytes: global.sourceMetaBytes === null || global.sourceMetaBytes === undefined
+      ? null
+      : unsignedInteger(global.sourceMetaBytes, "global index source meta bytes"),
+  };
+  if (
+    globalIndexMetadata !== null
+    && BigInt(globalIndexMetadata.rowRangeStart) > BigInt(globalIndexMetadata.rowRangeEnd)
+  ) {
+    throw new Error("Paimon global index row range is inverted");
+  }
   return {
     ...normalizeItemEvidence(raw),
     indexEntryReference: normalizePaimonReference(raw.indexEntryReference, "index-entry"),
@@ -1146,7 +1336,8 @@ function normalizeIndex(value: unknown): PaimonIndexEntryItem {
     providerVisible: boolean(raw.providerVisible, "Index providerVisible"),
     partitionReference: nullableReference(raw.partitionReference, "partition"),
     bucketId: signedInteger(raw.bucket, "Index bucket"),
-    declarationCount: null,
+    declarationCount: unsignedInteger(raw.declarationCount, "Index declarationCount"),
+    globalIndexMetadata,
     indexManifestArtifactReference: normalizePaimonReference(
       raw.indexManifestArtifactReference,
       "index-manifest-artifact",
@@ -1155,6 +1346,10 @@ function normalizeIndex(value: unknown): PaimonIndexEntryItem {
       raw.indexManifestFileName,
       "Index Manifest fileName",
     ),
+    indexManifestObservedBytes: String(unsignedInteger(
+      raw.indexManifestObservedBytes,
+      "Index Manifest observed bytes",
+    )),
     fileName: string(raw.fileName, "Index fileName"),
     fileBytes: decimal(raw.fileSize, "Index fileSize") as string,
     physicalRecords: decimal(raw.rowCount, "Index rowCount") as string,
@@ -1182,6 +1377,7 @@ function normalizeDeletionVector(value: unknown): PaimonDeletionVectorItem {
       ["exact", "weakNameOnly", "conflict"] as const,
       "Deletion Vector association",
     ),
+    rangeOrdinal: unsignedInteger(raw.rangeOrdinal, "Deletion Vector rangeOrdinal"),
     declaredFileName: string(
       raw.declaredDataFileName,
       "Deletion Vector declaredDataFileName",
@@ -1240,7 +1436,16 @@ export function normalizePaimonAccountPage(
     ["available", "notRetained", "unavailable", "conflict"] as const,
     "page status",
   );
-  const coverage = normalizeCoverage(raw.coverage);
+  const reason = raw.reason === null || raw.reason === undefined
+    ? null
+    : string(raw.reason, "page terminal reason");
+  if (
+    ((status === "available" || status === "notRetained") && reason !== null)
+    || ((status === "unavailable" || status === "conflict") && reason === null)
+  ) {
+    throw new Error("Paimon page status and terminal reason disagree");
+  }
+  const coverage = normalizeCoverage(raw.coverage, reason);
   if (
     (status === "available" && coverage.status !== "complete")
     || (status !== "available" && coverage.status !== status)
@@ -1270,5 +1475,6 @@ export function normalizePaimonAccountPage(
     coverage,
     items,
     origin,
+    reason,
   } as PaimonAccountPage;
 }

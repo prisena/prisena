@@ -106,8 +106,8 @@ export function QueryEditor({
         </div>
       )}
       {query && (
-        <div className="run-summary">
-          <span className="status-light is-complete" />
+        <div className="run-summary" role="status">
+          <span className="status-light is-complete" aria-hidden="true" />
           <strong>{query.runId}</strong>
           <span>{formats.duration(query.durationMs)}</span>
           <span>{t("query.resultRowsRetained", {
@@ -132,7 +132,15 @@ export function ResultTable({
   height?: ViewportHeight;
 }) {
   const { formats, t } = useI18n();
-  if (!query) return <UnavailablePanel title={t("results.title")} message={t("results.unavailableMessage")} />;
+  if (!query) {
+    return (
+      <UnavailablePanel
+        title={t("results.title")}
+        message={t("results.unavailableMessage")}
+        surface="data"
+      />
+    );
+  }
   return (
     <Panel
       title={t("results.title")}
@@ -169,7 +177,6 @@ export function ResultGrid({
       ? query.columns.length === 1 ? 1600 : 360
       : 320,
     grow: columnIndex === 0 ? 1 : undefined,
-    align: columnIndex > 1 ? "end" : "start",
     sortValue: (row) => row[columnIndex],
     accessibilityLabel: column.name,
     render: (row) => (
@@ -197,19 +204,25 @@ export function ArrowPanel({
   height?: ViewportHeight;
 }) {
   const { formats, t } = useI18n();
-  if (!query) return <UnavailablePanel title={t("arrow.unavailableTitle")} message={t("arrow.unavailableMessage")} />;
+  if (!query) {
+    return (
+      <UnavailablePanel
+        title={t("arrow.unavailableTitle")}
+        message={t("arrow.unavailableMessage")}
+        surface="metadata"
+      />
+    );
+  }
   const column = evidenceColumns(formats);
   const columns: VirtualColumn<ArrowBatchSummary>[] = [
     { key: "id", label: t("arrow.batch"), width: "150px", minWidth: 110, maxWidth: 280, grow: 2, sortValue: (batch) => batch.id, render: (batch) => <code>{batch.id}</code> },
-    { key: "partition", label: t("arrow.partition"), width: "88px", minWidth: 72, maxWidth: 130, align: "end", sortValue: (batch) => batch.partition, render: (batch) => batch.partition },
-    { key: "sequence", label: t("arrow.sequence"), width: "64px", minWidth: 56, maxWidth: 110, align: "end", sortValue: (batch) => batch.sequence, render: (batch) => batch.sequence },
+    column.number({ key: "partition", label: t("arrow.partition"), width: "88px", minWidth: 72, maxWidth: 130, value: (batch) => batch.partition }),
+    column.number({ key: "sequence", label: t("arrow.sequence"), width: "64px", minWidth: 56, maxWidth: 110, value: (batch) => batch.sequence }),
     column.number({ key: "rows", label: t("arrow.rows"), width: "96px", minWidth: 74, maxWidth: 150, value: (batch) => batch.rows }),
-    { key: "shape", label: t("arrow.shape"), width: "96px", minWidth: 80, maxWidth: 160, sortValue: (batch) => batch.rows * batch.columns, render: (batch) => `${batch.rows} × ${batch.columns}` },
+    column.number({ key: "columns", label: t("arrow.columns"), width: "96px", minWidth: 80, maxWidth: 160, value: (batch) => batch.columns }),
     column.bytes({ key: "span", label: t("arrow.logicalSpan"), width: "118px", minWidth: 92, maxWidth: 180, value: (batch) => batch.logicalBytes }),
     column.bytes({ key: "allocation", label: t("arrow.knownAllocation"), width: "138px", minWidth: 104, maxWidth: 210, value: (batch) => batch.allocationBytes }),
-    // Deliberately unformatted, unlike the counts around it. Left as found;
-    // changing what a reader sees is not this refactor's business.
-    { key: "nulls", label: t("arrow.physicalNulls"), width: "116px", minWidth: 92, maxWidth: 180, align: "end", sortValue: (batch) => batch.nullCount, render: (batch) => batch.nullCount },
+    column.number({ key: "nulls", label: t("arrow.physicalNulls"), width: "116px", minWidth: 92, maxWidth: 180, value: (batch) => batch.nullCount }),
     { key: "schema", label: t("arrow.schemaFingerprint"), width: "166px", minWidth: 120, maxWidth: 260, grow: 1, sortValue: (batch) => batch.schemaFingerprint, render: (batch) => <code>{batch.schemaFingerprint}</code> },
     { key: "layout", label: t("arrow.layoutSignature"), width: "154px", minWidth: 120, maxWidth: 260, sortValue: (batch) => batch.layoutSignature, render: (batch) => <code>{batch.layoutSignature}</code> },
   ];
@@ -220,7 +233,7 @@ export function ArrowPanel({
       flush
       surface="metadata"
       className={height === "fill" ? "adaptive-data-panel" : ""}
-      actions={<Tag tone="positive">{t("arrow.boundedCapture", {
+      actions={<Tag tone="accent">{t("arrow.boundedCapture", {
         captured: formats.number(query.batches.length),
         total: formats.number(query.totalBatches),
       })}</Tag>}
@@ -237,6 +250,26 @@ export function ArrowPanel({
   );
 }
 
-function UnavailablePanel({ title, message }: { title: string; message: string }) {
-  return <Panel title={title}><div className="unavailable-panel"><span>∅</span><p>{message}</p></div></Panel>;
+/**
+ * Stands in for a panel whose reading does not exist yet, on the surface that
+ * panel will occupy — the placeholder is labelled as the same kind of evidence
+ * so the surface does not change identity once a run fills it.
+ */
+function UnavailablePanel({
+  title,
+  message,
+  surface,
+}: {
+  title: string;
+  message: string;
+  surface: "metadata" | "data";
+}) {
+  return (
+    <Panel title={title} surface={surface}>
+      <div className="unavailable-panel" role="status">
+        <span aria-hidden="true">∅</span>
+        <p>{message}</p>
+      </div>
+    </Panel>
+  );
 }

@@ -1,6 +1,16 @@
 # ADR-0064: Bound deep Paimon evidence with joint lifecycle budgets
 
-- **Status:** Accepted design on 2026-08-22; not implemented
+- **Status:** Accepted design on 2026-08-22; Phase 0 and Current Revision
+  budget owners are implemented, while later lifecycle consumers are not
+- **Implementation:** Open Budget Policy V2 and Remote Read Budget Policy V2
+  drive capture and guarded transport; Run Evidence V1 and Physical Detail V1
+  exist as validated model contracts; Current Revision uses its namespaced
+  retained account; and remote positive/negative closure bytes are audited
+  exactly with transactional optional rollback and required final-freeze
+  reserve. History capture, an available retained Query Scan Account, and a
+  Physical Detail request lifecycle remain unimplemented. Paimon Query Runs
+  expose only the typed `notImplemented/samePassObserverUnavailable` terminal
+  until the accepted same-pass dependency seam exists
 - **Decision owner:** Repository owner
 - **Amends:** ADR-0052's Paimon Open policy and retained-account audit,
   ADR-0054's remote closure accounting, and ADR-0061's otherwise-unspecified

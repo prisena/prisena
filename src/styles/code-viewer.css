@@ -1,0 +1,22 @@
+/* Shared immutable code surface. JSON uses the same CodeMirror ownership and
+ * syntax palette as SQL while exposing no editable document or save seam. */
+.readonly-json-viewer { min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); }
+.panel.is-flush > .panel__body > .readonly-json-viewer { border: 0; border-radius: 0; }
+.readonly-json-viewer__toolbar { min-width: 0; min-height: 36px; display: flex; align-items: center; gap: 7px; padding: 4px 8px; color: var(--text-secondary); background: var(--surface-header); border-bottom: 1px solid var(--border-subtle); }
+.readonly-json-viewer__toolbar > strong { color: var(--text-primary); font-size: 11px; letter-spacing: .06em; }
+.readonly-json-viewer__language { width: 24px; height: 24px; display: grid; place-items: center; color: var(--sql-syntax-punctuation); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); font: 11px var(--font-mono); }
+.readonly-json-viewer__toolbar > [role="group"] { display: inline-flex; align-items: center; gap: 1px; padding: 2px; background: var(--control-bottom); border: 1px solid var(--control-border); border-radius: var(--radius-control); }
+.readonly-json-viewer__toolbar > [role="group"]:first-of-type { margin-left: auto; }
+.readonly-json-viewer__toolbar button { min-height: 24px; padding: 0 7px; color: var(--text-secondary); background: transparent; border: 0; border-radius: 3px; font-size: 11px; }
+.readonly-json-viewer__toolbar button:hover:not(:disabled) { color: var(--text-primary); background: var(--control-hover); }
+.readonly-json-viewer__toolbar button[aria-pressed="true"] { color: var(--accent-fg); background: var(--accent-soft); }
+.readonly-json-viewer__toolbar button:disabled { color: var(--text-faint); }
+.readonly-json-viewer__editor { min-width: 0; min-height: 0; }
+.readonly-json-viewer__editor > .cm-editor { height: 100%; }
+.readonly-json-viewer__fallback { min-height: 190px; max-height: 420px; margin: 0; padding: 10px 12px; overflow: auto; color: var(--text-code); background: var(--surface-code); font: 11px/19px var(--font-mono); white-space: pre; }
+.readonly-json-viewer.is-compact .readonly-json-viewer__fallback { min-height: 150px; max-height: 280px; }
+
+@container workspace-pane (max-width: 680px) {
+  .readonly-json-viewer__toolbar { flex-wrap: wrap; }
+  .readonly-json-viewer__toolbar > [role="group"]:first-of-type { margin-left: 0; }
+}

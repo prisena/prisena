@@ -634,20 +634,6 @@ function pagePayloadLayoutColumns(
   ];
 }
 
-function PageDetailWarnings({ detail }: { detail: ParquetPageDetail }) {
-  const { t } = useI18n();
-  return (
-    <details className="parquet-evidence-warnings">
-      <summary>{t("preview.warnings", { count: detail.warnings.length })}</summary>
-      <ul>
-        {detail.warnings.map((warning, index) => (
-          <li key={`${index}-${warning}`}>{warning}</li>
-        ))}
-      </ul>
-    </details>
-  );
-}
-
 export function ParquetPageDecodedEntriesView({
   detail,
   height,
@@ -761,9 +747,13 @@ export function ParquetPhysicalValueProvenance({
           <StorageEncodingTag encoding={valueEncoding} />
         </span>
         <i aria-hidden="true">→</i>
+        {/* The chain reads encoding → encoding → type. The terminal link is
+          * where the stream stops being encoded bytes and becomes a Parquet
+          * physical type, so it wears the storage type semantics rather than
+          * dropping to an unclassified span of code. */}
         <span className="is-decoded">
           <small>{t("pages.detailDecodedOutput")}</small>
-          <code>{detail.physicalType}</code>
+          <StorageTypeTag value={detail.physicalType} layer="physical" />
         </span>
       </div>
       <p>{t("pages.detailValueProvenanceStream")}</p>
@@ -1153,8 +1143,8 @@ function ParquetPageDetailEvidenceForIdentity({
                 )}
           </Panel>}
           {detail.warnings.length > 0 && (
-            <details className="parquet-evidence-warnings">
-              <summary>{t("preview.warnings", { count: detail.warnings.length })}</summary>
+            <details className="evidence-warnings is-standalone">
+              <summary>{t("preview.warnings", { count: formats.number(detail.warnings.length) })}</summary>
               <ul>
                 {detail.warnings.map((warning, index) => (
                   <li key={`${index}-${warning}`}>{warning}</li>

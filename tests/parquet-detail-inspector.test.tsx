@@ -102,9 +102,16 @@ describe("ParquetDetailInspector", () => {
     expect(markup).toContain("+0000");
     expect(markup).toContain("+0010");
     expect(markup).toContain("Prisena. data pa");
-    expect(markup).toContain("0x50");
-    expect(markup).toContain(">80</code>");
-    expect(markup).toContain("01010000");
+    expect(markup).toContain("<dd><code>0x50</code></dd>");
+    expect(markup).toContain("<dd>80</dd>");
+    expect(markup).toContain("<dd><code>01010000</code></dd>");
+    // The codec is a declared value, so it wears storage semantics; the
+    // truncation judgement beside it is the only warning-toned Tag in the row.
+    expect(markup).toContain(
+      '<code class="storage-codec-tag storage-codec-tag--zstd" title="ZSTD">ZSTD</code>',
+    );
+    expect(markup).not.toContain('<span class="tag tag--neutral">ZSTD</span>');
+    expect(markup.match(/class="tag tag--warning"/g)).toHaveLength(1);
   });
 
   test("keeps duplicate evidence surfaces local to their full Page owner", () => {
@@ -291,7 +298,7 @@ describe("ParquetDetailInspector", () => {
     expect(markup).toContain("structure-ledger__group is-page");
     expect(markup).toContain("Physical ordinal");
     expect(markup).toContain("Data Page ordinal");
-    expect(markup).toContain("parquet-page-kind-badge is-dataPageV1");
+    expect(markup).toContain("evidence-kind-badge is-dataPageV1");
     expect(markup).toContain("codicon-file-binary");
     expect(markup).toContain("compression-ratio-indicator");
     expect(markup).toContain("Parquet Offset Index");

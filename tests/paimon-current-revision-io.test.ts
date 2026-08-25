@@ -7,6 +7,7 @@ import {
 import { mockPaimonOverview } from "../src/mockData";
 import type { PaimonAccountPageRequest } from "../src/types";
 import { paimonRoute } from "../src/workbench/inspectionRoute";
+import { inspectionRouteKey } from "../src/workbench/inspectionRoute";
 import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
 import {
   createInspectorWorkspaceState,
@@ -24,7 +25,12 @@ const request: PaimonAccountPageRequest = {
 
 describe("Paimon Current Revision Session I/O", () => {
   test("loads the retained root and one closed page through matching reducer requests", async () => {
-    const overview = { ...mockPaimonOverview, sessionId: "session-current-io" };
+    const retainedText = "x".repeat(8 * 1024 * 1024);
+    const overview = {
+      ...mockPaimonOverview,
+      sessionId: "session-current-io",
+      snapshotJson: retainedText,
+    };
     let state = createInspectorWorkspaceState();
     state = inspectorWorkspaceReducer(state, {
       type: "session/opened",
@@ -47,7 +53,6 @@ describe("Paimon Current Revision Session I/O", () => {
       .mockResolvedValue(browserPaimonCurrentRevisionRoot(overview));
     const pageSpy = spyOn(inspectorApi, "getPaimonAccountPage")
       .mockResolvedValue(browserPaimonAccountPage(overview, request));
-    const retainedText = overview.snapshotJson!;
     const retainedBytes = new TextEncoder().encode(retainedText);
     const retainedSpy = spyOn(inspectorApi, "getPaimonRetainedValue")
       .mockImplementation(async (_sessionId, reference, offset) => {
@@ -75,8 +80,8 @@ describe("Paimon Current Revision Session I/O", () => {
       expect(pageSpy).toHaveBeenCalledWith(overview.sessionId, request);
       expect(account?.root?.origin).toBe("browserMock");
       expect(account?.routePage.committed?.kind).toBe("partitions");
-      expect(account?.retainedText.snapshotJson.committed).toBe(retainedText);
-      expect(retainedSpy.mock.calls.length).toBeGreaterThan(1);
+      expect(account?.retainedText.snapshotJson.committed).toBe(retainedText.slice(0, 64));
+      expect(retainedSpy).toHaveBeenCalledTimes(1);
     } finally {
       rootSpy.mockRestore();
       pageSpy.mockRestore();
@@ -205,8 +210,8 @@ describe("Paimon Current Revision Session I/O", () => {
     };
     const coverage = {
       status: "complete" as const,
-      examined: 150,
-      retained: 150,
+      examined: 650,
+      retained: 650,
       omitted: 0 as const,
       limit: 20_000,
     };
@@ -214,8 +219,9 @@ describe("Paimon Current Revision Session I/O", () => {
       .mockImplementation(async (_sessionId, requested) => ({
         ...template,
         offset: requested.offset,
-        total: 150,
-        items: requested.offset === 100 ? [target] : template.items,
+        limit: requested.limit,
+        total: 650,
+        items: requested.offset === 500 ? [target] : template.items,
         coverage,
       }));
     try {
@@ -223,26 +229,188 @@ describe("Paimon Current Revision Session I/O", () => {
         overview.sessionId,
         target.dataFileIdentityReference,
       );
-      expect(pageSpy.mock.calls.map(([, requested]) => requested.offset)).toEqual([0, 100]);
+      expect(pageSpy.mock.calls.map(([, requested]) => requested.offset)).toEqual([0, 500]);
       expect(found).toEqual({
         request: {
           kind: "dataFileIdentities",
           parent: null,
-          offset: 100,
-          limit: 100,
+          offset: 500,
+          limit: 500,
         },
         item: target,
       });
-      pageSpy.mockClear();
-      const byFileReference = await io.findPaimonDataFileIdentityByFileReference(
-        overview.sessionId,
-        target.fileReference!,
-      );
-      expect(pageSpy.mock.calls.map(([, requested]) => requested.offset)).toEqual([0, 100]);
-      expect(byFileReference?.item.dataFileIdentityReference)
-        .toBe(target.dataFileIdentityReference);
     } finally {
       pageSpy.mockRestore();
+    }
+  });
+
+  test("reports a safe terminal when Source Reveal paging fails", async () => {
+    const overview = { ...mockPaimonOverview, sessionId: "session-current-reveal-failed" };
+    let state = createInspectorWorkspaceState();
+    state = inspectorWorkspaceReducer(state, {
+      type: "session/opened",
+      placement: { kind: "pane", paneId: state.activePaneId },
+      session: {
+        overview,
+        openedAt: "2026-08-23T00:00:00Z",
+        route: { root: "file", file: paimonRoute({ page: "manifests" }) },
+      },
+    });
+    const workspaceRef = { current: state };
+    const dispatch = (action: InspectorWorkspaceAction) => {
+      const next = inspectorWorkspaceReducer(workspaceRef.current, action);
+      if (next === workspaceRef.current) return false;
+      workspaceRef.current = next;
+      return true;
+    };
+    const io = createInspectionSessionIO({ workspaceRef, dispatch });
+    const pageSpy = spyOn(inspectorApi, "getPaimonAccountPage")
+      .mockRejectedValue(new Error("secret/provider/path"));
+
+    try {
+      await expect(io.findPaimonDataFileIdentityPage(
+        overview.sessionId,
+        "paimon-data-file-identity-reveal-failed-0",
+      )).rejects.toThrow("Current Revision data identity page could not be loaded");
+    } finally {
+      pageSpy.mockRestore();
+    }
+  });
+
+  test("discards Source Reveal completion after immediate navigation or Session close", async () => {
+    const overview = { ...mockPaimonOverview, sessionId: "session-current-stale-reveal" };
+    const sourceRoute = { root: "file" as const, file: paimonRoute({ page: "data-files" }) };
+    let state = createInspectorWorkspaceState();
+    state = inspectorWorkspaceReducer(state, {
+      type: "session/opened",
+      placement: { kind: "pane", paneId: state.activePaneId },
+      session: { overview, openedAt: "2026-08-23T00:00:00Z", route: sourceRoute },
+    });
+    const tabId = Object.values(state.tabs).find((tab) => tab.sessionId === overview.sessionId)!.id;
+    const workspaceRef = { current: state };
+    const dispatch = (action: InspectorWorkspaceAction) => {
+      const next = inspectorWorkspaceReducer(workspaceRef.current, action);
+      if (next === workspaceRef.current) return false;
+      workspaceRef.current = next;
+      return true;
+    };
+    const io = createInspectionSessionIO({ workspaceRef, dispatch });
+    const template = browserPaimonAccountPage(overview, {
+      kind: "dataFileIdentities",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (template.kind !== "dataFileIdentities") throw new Error("identity page");
+    const target = template.items[0]!;
+    const response = { ...template, limit: 500 };
+    let resolvePage!: (page: typeof response) => void;
+    const pageSpy = spyOn(inspectorApi, "getPaimonAccountPage")
+      .mockImplementation(() => new Promise((resolve) => {
+        resolvePage = resolve as (page: typeof response) => void;
+      }));
+    try {
+      const sourceKey = inspectionRouteKey(sourceRoute);
+      const stillOnSource = () => {
+        const tab = workspaceRef.current.tabs[tabId];
+        return tab?.kind === "file" && inspectionRouteKey(tab.route) === sourceKey;
+      };
+      const navigated = io.findPaimonDataFileIdentityPage(
+        overview.sessionId,
+        target.dataFileIdentityReference,
+        stillOnSource,
+      );
+      await Promise.resolve();
+      dispatch({
+        type: "tab/navigate",
+        sourceTabId: tabId,
+        route: { root: "file", file: paimonRoute({ page: "overview" }) },
+      });
+      resolvePage(response);
+      expect(await navigated).toBeNull();
+      expect(workspaceRef.current.sessions[overview.sessionId]
+        ?.paimonCurrentRevision.routePage.committed).toBeNull();
+
+      dispatch({ type: "tab/navigate", sourceTabId: tabId, route: sourceRoute });
+      const closing = io.findPaimonDataFileIdentityPage(
+        overview.sessionId,
+        target.dataFileIdentityReference,
+        stillOnSource,
+      );
+      await Promise.resolve();
+      dispatch({
+        type: "session/close-started",
+        sessionId: overview.sessionId,
+        tabId,
+        requestId: "close-during-reveal",
+      });
+      resolvePage(response);
+      expect(await closing).toBeNull();
+      expect(workspaceRef.current.sessions[overview.sessionId]
+        ?.paimonCurrentRevision.routePage.committed).toBeNull();
+    } finally {
+      pageSpy.mockRestore();
+    }
+  });
+
+  test("loads one bounded raw window and ignores a superseded completion", async () => {
+    const overview = { ...mockPaimonOverview, sessionId: "session-current-raw" };
+    let state = createInspectorWorkspaceState();
+    state = inspectorWorkspaceReducer(state, {
+      type: "session/opened",
+      placement: { kind: "pane", paneId: state.activePaneId },
+      session: { overview, openedAt: "2026-08-23T00:00:00Z" },
+    });
+    const workspaceRef = { current: state };
+    const dispatch = (action: InspectorWorkspaceAction) => {
+      const next = inspectorWorkspaceReducer(workspaceRef.current, action);
+      if (next === workspaceRef.current) return false;
+      workspaceRef.current = next;
+      return true;
+    };
+    const io = createInspectionSessionIO({ workspaceRef, dispatch });
+    const resolvers = new Map<string, (value: {
+      reference: string;
+      kind: string;
+      offset: number;
+      limit: number;
+      total: number;
+      bytesBase64: string;
+    }) => void>();
+    const retainedSpy = spyOn(inspectorApi, "getPaimonRetainedValue")
+      .mockImplementation((_sessionId, reference) => new Promise((resolve) => {
+        resolvers.set(reference, resolve);
+      }));
+    const firstReference = "paimon-retained-value-raw-a";
+    const secondReference = "paimon-retained-value-raw-b";
+    try {
+      const first = io.loadPaimonCurrentRevisionRawValue(overview.sessionId, firstReference);
+      const second = io.loadPaimonCurrentRevisionRawValue(overview.sessionId, secondReference);
+      resolvers.get(firstReference)?.({
+        reference: firstReference,
+        kind: "manifestEntryJson",
+        offset: 0,
+        limit: 64,
+        total: 2,
+        bytesBase64: "e30=",
+      });
+      await first;
+      expect(workspaceRef.current.sessions[overview.sessionId]
+        ?.paimonCurrentRevision.rawValueWindows[firstReference]).toBeUndefined();
+      resolvers.get(secondReference)?.({
+        reference: secondReference,
+        kind: "paimonIndexManifestEntryJson",
+        offset: 0,
+        limit: 64,
+        total: 2,
+        bytesBase64: "e30=",
+      });
+      await second;
+      expect(workspaceRef.current.sessions[overview.sessionId]
+        ?.paimonCurrentRevision.rawValueWindows[secondReference]?.bytesBase64).toBe("e30=");
+      expect(retainedSpy.mock.calls.every((call) => call[2] === 0 && call[3] === 0)).toBe(true);
+    } finally {
+      retainedSpy.mockRestore();
     }
   });
 });

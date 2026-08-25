@@ -11,8 +11,13 @@
 import {
   makeMockParquetPages,
   mockOverview,
+  mockPaimonFileReferences,
+  mockPaimonParquetStructureFixture,
+  mockParquetStructureFixture,
   mockWorkspaceRootEntries,
 } from "../mockData";
+import type { MockParquetStructureFixture } from "../mockData";
+import { browserPaimonOwnsParquetFileReference } from "./paimonBrowserFixtures";
 import type {
   FileOverview,
   PaimonTableOverview,
@@ -125,14 +130,36 @@ export function freshMockOverview<T extends FileOverview>(
   return overview;
 }
 
-/**
- * The mock session's Parquet overview, whether it is a Parquet target or the
- * data file a Paimon target has drilled into. The mock's data files stand in
- * for the same shape, so the Parquet windows describe both.
- */
-export function browserParquetOverview(sessionId: string): ParquetFileOverview {
+/** Resolve the exact browser-only Parquet subject behind the native seam. */
+export function browserParquetFixture(
+  sessionId: string,
+  fileReference?: string,
+): MockParquetStructureFixture {
   const { overview } = browserSession(sessionId);
-  return overview.targetKind === "parquetFile" ? overview : mockOverview;
+  if (overview.targetKind === "parquetFile") {
+    if (fileReference !== undefined) {
+      throw new Error("Standalone Browser Mock Parquet subjects accept no File Reference");
+    }
+    return { ...mockParquetStructureFixture, overview };
+  }
+  if (
+    overview.targetKind !== "paimonTable"
+    || fileReference === undefined
+    || (
+      !mockPaimonFileReferences.has(fileReference)
+      && !browserPaimonOwnsParquetFileReference(overview, fileReference)
+    )
+  ) {
+    throw new Error("Browser Mock Parquet subject is not owned by this Session");
+  }
+  return mockPaimonParquetStructureFixture;
+}
+
+export function browserParquetOverview(
+  sessionId: string,
+  fileReference?: string,
+): ParquetFileOverview {
+  return browserParquetFixture(sessionId, fileReference).overview;
 }
 
 export function browserPaimonSession(sessionId: string): PaimonTableOverview {

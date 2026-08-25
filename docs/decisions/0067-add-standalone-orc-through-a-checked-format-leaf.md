@@ -12,9 +12,12 @@ decoder handoff; it owns no Session, path authority, credential, Tauri command,
 or DataFusion Run. `prisena-core` owns the source binding, Revision witness,
 Open Attempt, final admission, and a private streaming provider.
 
-The application pins `hhhizzz/orc-rust` at
+The initial implementation pinned `hhhizzz/orc-rust` at
 `78b735f292490e999164deda48afdcdeb129a92c` and the caller-destination LZO fork
-at `c8d5ba03a8babbf782dcb27c24c6f9032069c0b9`. Open reads Header, Postscript,
+at `c8d5ba03a8babbf782dcb27c24c6f9032069c0b9`. The 2026-08-24 decoder-security
+follow-up supersedes that dependency pair: the application now pins
+`hhhizzz/orc-rust` at `72e0363b74e1cba85d0368163ff72827d0c0cf7b`, which consumes
+`prisena/lzo` at `066436897b8932dfa57b744a9ab4e8046b315d74`. Open reads Header, Postscript,
 Footer, Metadata, and Stripe Footer, retaining one declared coverage record for
 each Row Index or Bloom Stream but not their payload postings. Explicit Stream
 Introspect performs the exact bounded reread and never

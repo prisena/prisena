@@ -25,6 +25,7 @@ export function OverviewDetailCard({
   tone,
   title,
   subtitle,
+  action,
   children,
   className = "",
 }: {
@@ -32,6 +33,7 @@ export function OverviewDetailCard({
   tone: OverviewDetailTone;
   title: string;
   subtitle: string;
+  action?: { label: string; onActivate(): void };
   children: ReactNode;
   className?: string;
 }) {
@@ -45,6 +47,16 @@ export function OverviewDetailCard({
           <h3>{title}</h3>
           <small title={subtitle}>{subtitle}</small>
         </div>
+        {action && (
+          <button
+            type="button"
+            className="overview-detail-card__open"
+            aria-label={action.label}
+            onClick={action.onActivate}
+          >
+            <WorkbenchIcon name="chevron" />
+          </button>
+        )}
       </header>
       {children}
     </section>

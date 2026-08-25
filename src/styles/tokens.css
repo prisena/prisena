@@ -25,6 +25,9 @@
    * group-title ramp. Prisena's domains are top-level groups whose rows sit
    * directly beneath them — the same shape upstream's "Commonly Used" has. */
   --font-size-section: 26px;
+  /* Consolas sits between Menlo and the generic default so Windows gets a
+   * real UI-grade mono face rather than whatever `monospace` maps to. */
+  --font-mono: "SFMono-Regular", Menlo, Consolas, monospace;
 
   /* ADR-0031 role planes: the shell backdrop carries chrome and gutters,
    * Editor carries dense evidence, Tool carries Explorer, and Action is
@@ -116,6 +119,8 @@
   --control-text: #dddddd;
 
   --shadow-control: 0 1px 1px rgba(0, 0, 0, .35), inset 0 1px rgba(255, 255, 255, .04);
+  /* The lift shared by every evidence card in a scrolling grid. */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, .04);
   --shadow-raised: 0 14px 40px rgba(0, 0, 0, .24);
   --shadow-popover: 0 18px 48px rgba(0, 0, 0, .42), 0 2px 10px rgba(0, 0, 0, .22);
 
@@ -210,8 +215,15 @@
   --sql-syntax-punctuation: #d4d4d4;
   --selection-row: rgba(98, 167, 246, .28);
 
+  /* One hue per format, so a tab strip reads as a set of formats rather than a
+   * set of files. Each borrows an existing structure-level hue — amber, purple,
+   * green — that no other format icon uses, keeping them apart from Parquet's
+   * blue and Paimon's teal in both themes. */
   --icon-parquet: #75beff;
   --icon-paimon: #4ec9b0;
+  --icon-orc: #e7a65c;
+  --icon-avro: #9b8bd7;
+  --icon-csv: #5fb87d;
 
   --accent: #62a7f6;
   --accent-strong: #285b89;
@@ -291,6 +303,9 @@
 
   --icon-parquet: #1a85d6;
   --icon-paimon: #14847c;
+  --icon-orc: #9a6219;
+  --icon-avro: #6f55b1;
+  --icon-csv: #2c7d52;
 
   --control-top: #ffffff;
   --control-bottom: #f3f3f3;
@@ -299,6 +314,7 @@
   --control-text: #3b3b3b;
 
   --shadow-control: 0 1px 2px rgba(35, 48, 62, .14), inset 0 1px rgba(255, 255, 255, .8);
+  --shadow-card: 0 1px 2px rgba(35, 48, 62, .06);
   --shadow-raised: 0 14px 34px rgba(35, 48, 62, .16);
   --shadow-popover: 0 18px 44px rgba(35, 48, 62, .22), 0 2px 8px rgba(35, 48, 62, .1);
 
@@ -419,7 +435,7 @@ button:not(:disabled), summary { cursor: default; }
 button:disabled { opacity: .42; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
-code, .is-number, .plan-code, .sql-editor, .source-path { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+code, .is-number, .plan-code, .sql-editor, .source-path { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 /* One scrollbar gauge across the Shell, matching the Modern UI 8px track.
  * Rails that opt out of a visible scrollbar keep their own local override. */
 .inspector-workbench ::-webkit-scrollbar { width: 8px; height: 8px; }

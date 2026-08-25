@@ -1,0 +1,125 @@
+import { describe, expect, test } from "bun:test";
+import { normalizeOpenAttempt } from "../src/api/decode";
+
+const paimonVector = {
+  currentRevisionRetainedBytes: 1,
+  dataFileIdentityReferences: 2,
+  partitionIdentities: 3,
+  bucketCoordinates: 4,
+  indexEntryOccurrences: 5,
+  deletionVectorDeclarations: 6,
+  artifactReferences: 7,
+  historyRetainedBytes: 8,
+  historyRawRootBytes: 9,
+  historyBranches: 10,
+  historySnapshots: 11,
+  historySchemas: 12,
+  historyTags: 13,
+  historyGapIntervals: 14,
+  historySelectorReferences: 15,
+  remoteClosureRetainedBytes: 16,
+  positiveObjectRevisions: 17,
+  negativeObservations: 18,
+  closureMembers: 19,
+  physicalStructureRetainedBytes: 20,
+  orcNormalizedRecords: 21,
+  avroBlocks: 22,
+};
+
+function nativeAttempt(progress: Record<string, unknown>) {
+  return {
+    openRequestId: "open-paimon-progress",
+    status: "running",
+    progress: {
+      phase: "capturingChildren",
+      completedUnits: 3,
+      totalUnits: 8,
+      cancelRequested: false,
+      deadlineExceeded: false,
+      sealed: false,
+      elapsedMillis: 750,
+      retainedBytes: 65_536,
+      reservedRetainedBytes: 524_288,
+      workingBytes: 32_768,
+      accountedHighWaterBytes: 131_072,
+      metadataSourceReadBytes: 49_152,
+      witnessedSubjects: 2,
+      providerPaths: 4,
+      opaqueHandles: 3,
+      inFlightBlockingTasks: 2,
+      openSubjects: 1,
+      outstandingReservations: 1,
+      ...progress,
+    },
+  };
+}
+
+describe("Paimon Open Attempt progress contract", () => {
+  test("preserves both complete 22-axis vectors and physical working bytes", () => {
+    const snapshot = normalizeOpenAttempt(nativeAttempt({
+      paimonRetained: paimonVector,
+      paimonReserved: Object.fromEntries(
+        Object.entries(paimonVector).map(([axis, value]) => [axis, value + 100]),
+      ),
+      paimonPhysicalWorkingBytes: 32_768,
+    }), "open-paimon-progress");
+
+    expect(snapshot.progress.paimonRetained).toEqual(paimonVector);
+    expect(snapshot.progress.paimonReserved).toEqual(Object.fromEntries(
+      Object.entries(paimonVector).map(([axis, value]) => [axis, value + 100]),
+    ));
+    expect(snapshot.progress.paimonPhysicalWorkingBytes).toBe(32_768);
+  });
+
+  test("rejects missing, unknown, negative, or unsafe Paimon progress axes", () => {
+    const without = (field: keyof typeof paimonVector) => Object.fromEntries(
+      Object.entries(paimonVector).filter(([axis]) => axis !== field),
+    );
+    const invalid = [
+      {
+        paimonReserved: paimonVector,
+        paimonPhysicalWorkingBytes: 0,
+      },
+      {
+        paimonRetained: without("avroBlocks"),
+        paimonReserved: paimonVector,
+        paimonPhysicalWorkingBytes: 0,
+      },
+      {
+        paimonRetained: { ...paimonVector, inventedAxis: 1 },
+        paimonReserved: paimonVector,
+        paimonPhysicalWorkingBytes: 0,
+      },
+      {
+        paimonRetained: { ...paimonVector, historyTags: -1 },
+        paimonReserved: paimonVector,
+        paimonPhysicalWorkingBytes: 0,
+      },
+      {
+        paimonRetained: paimonVector,
+        paimonReserved: {
+          ...paimonVector,
+          closureMembers: Number.MAX_SAFE_INTEGER + 1,
+        },
+        paimonPhysicalWorkingBytes: 0,
+      },
+      {
+        paimonRetained: paimonVector,
+        paimonReserved: null,
+        paimonPhysicalWorkingBytes: 0,
+      },
+      {
+        paimonRetained: paimonVector,
+        paimonReserved: paimonVector,
+        paimonPhysicalWorkingBytes: -1,
+      },
+    ];
+
+    for (const progress of invalid) {
+      expect(() => normalizeOpenAttempt(
+        nativeAttempt(progress),
+        "open-paimon-progress",
+      )).toThrow();
+    }
+  });
+});

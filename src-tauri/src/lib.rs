@@ -2221,10 +2221,12 @@ mod tests {
             "get_paimon_current_revision_account",
             json!({ "sessionId": session_id }),
         );
-        assert_eq!(current["accountSchemaVersion"], 1);
+        assert_eq!(current["accountSchemaVersion"], 2);
         assert_eq!(current["policyVersion"], "open-budget-v2");
         assert_eq!(current["origin"]["kind"], "native");
         assert_eq!(current["targetRevision"]["snapshotId"], "8");
+        assert!(current["layoutPopulations"]["partitionIdentities"].is_number());
+        assert!(current["layoutPopulations"]["bucketCoordinates"].is_number());
         assert!(current.get("account_schema_version").is_none());
 
         let identities = call(

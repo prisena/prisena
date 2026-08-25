@@ -1,9 +1,10 @@
-import { useI18n, type MessageKey } from "../../i18n";
+import { useI18n } from "../../i18n";
 import { Panel } from "../primitives/Panel";
-import { Pager } from "../table/Pager";
-import { SectionTitle } from "../primitives/SectionTitle";
 import { DrillLink } from "../primitives/DrillLink";
+import { WarningGlyph } from "../primitives/Glyphs";
 import { OverviewMetricStrip } from "../primitives/OverviewMetrics";
+import { OverviewDetailCard } from "../primitives/OverviewDetailCard";
+import { Spinner } from "../primitives/Spinner";
 import { StructureLedger } from "../primitives/StructureLedger";
 import { TargetHeader } from "../primitives/TargetHeader";
 import type {
@@ -12,24 +13,34 @@ import type {
 } from "../primitives/structureEvidence";
 import { Tag } from "../primitives/Tag";
 import { StorageTypeTag } from "../primitives/StorageSemantics";
-import {
-  VirtualTable,
-  type VirtualColumn,
-  type ViewportHeight,
-} from "../table/VirtualTable";
+import { VirtualTable, type VirtualColumn } from "../table/VirtualTable";
 import { evidenceColumns } from "../table/columns";
 import { TABLE_HEIGHT } from "../table/tableGeometry";
 import type {
   ContainmentReport,
-  PaimonInspectorActions,
-  PaimonInspectorData,
-  PaimonManifest,
-  PaimonManifestEntry,
-  PaimonManifestRole,
+  PaimonCurrentRevisionRoot,
+  PaimonCurrentRevisionSectionKey,
+  PaimonField,
   PaimonTableOverview,
-  InspectorUiState,
 } from "../../types";
-import { cx } from "../../shared/classNames";
+import { ReadonlyJsonCodeViewer } from "../code/ReadonlyJsonCodeViewer";
+import {
+  formatPaimonLayoutPopulationSummary,
+} from "./PaimonCurrentRevisionViews";
+import {
+  WorkbenchIcon,
+  type WorkbenchIconName,
+} from "../primitives/WorkbenchIcon";
+
+export type PaimonOverviewRevisionDestination =
+  | "currentRevision"
+  | "snapshot"
+  | "schema"
+  | "manifests"
+  | "dataFiles"
+  | "layout"
+  | "changelog"
+  | "indexes";
 
 /**
  * Which snapshot this Session is bound to, and whether the table can be read at
@@ -38,21 +49,25 @@ import { cx } from "../../shared/classNames";
  */
 export function PaimonOverviewPanel({
   overview,
-  onOpenSnapshot,
-  onOpenManifests,
+  currentRevision,
+  onOpenRevisionDestination,
 }: {
   overview: PaimonTableOverview;
-  /**
-   * Where the two structural readings lead. Schema has no metric that names it,
-   * so it keeps its Outline and Breadcrumb routes rather than borrowing a count
-   * that means something else.
-   */
-  onOpenSnapshot?(): void;
-  onOpenManifests?(): void;
+  currentRevision?: PaimonCurrentRevisionRoot | null;
+  /** One seam for the parent and its exact canonical direct children. */
+  onOpenRevisionDestination?(destination: PaimonOverviewRevisionDestination): void;
 }) {
   const { formats, t } = useI18n();
+  const activeFiles = currentRevision?.sections.activeFiles.status === "available"
+    ? currentRevision.sections.activeFiles.total
+    : overview.dataFileCount;
+  const destination = (value: PaimonOverviewRevisionDestination) => (
+    onOpenRevisionDestination
+      ? () => onOpenRevisionDestination(value)
+      : undefined
+  );
   return (
-    <div className="overview-panel">
+    <div className="overview-panel paimon-overview-panel">
       <TargetHeader
         overview={overview}
         // A walk that refused an artifact did not finish reading the table, so
@@ -62,79 +77,167 @@ export function PaimonOverviewPanel({
           ? undefined
           : { tone: "warning", label: t("paimon.metadataIncomplete") }}
       />
-      <OverviewMetricStrip
-        metrics={[
-          {
-            id: "snapshot",
-            icon: "snapshot",
-            tone: "snapshot",
-            label: t("paimon.snapshot"),
-            value: overview.snapshotId === undefined
-              ? t("paimon.noSnapshot")
-              : `#${formats.number(overview.snapshotId)}`,
-            detail: t("paimon.branchDetail", { branch: overview.branch }),
-            action: overview.snapshotId === undefined || !onOpenSnapshot
-              ? undefined
-              : {
-                  label: t("paimon.openSnapshot", {
-                    id: formats.number(overview.snapshotId),
-                  }),
-                  onActivate: onOpenSnapshot,
-                },
-          },
-          {
-            id: "records",
-            icon: "results",
-            tone: "data",
-            label: t("paimon.records"),
-            value: overview.totalRecordCount === undefined
-              ? "—"
-              : formats.compact(overview.totalRecordCount),
-            detail: t("paimon.recordsDetail"),
-          },
-          {
-            id: "data-files",
-            icon: "dataFile",
-            tone: "data-file",
-            label: t("paimon.dataFiles"),
-            value: formats.number(overview.dataFileCount),
-            detail: t("paimon.dataFilesDetail", {
-              manifests: formats.number(overview.manifestCount),
-            }),
-            // The data files are reached through the manifests that declare
-            // them, which is exactly what this metric's detail already says.
-            action: onOpenManifests && {
-              label: t("paimon.openManifests", {
-                count: formats.number(overview.manifestCount),
-              }),
-              onActivate: onOpenManifests,
-            },
-          },
-          {
-            id: "declared-bytes",
-            icon: "manifest",
-            tone: "manifest",
-            label: t("paimon.declaredBytes"),
-            value: formats.bytes(overview.fileSize),
-            detail: t("paimon.declaredBytesDetail"),
-          },
-        ]}
-      />
+      <OverviewDetailCard
+        icon="snapshot"
+        tone="snapshot"
+        title={t("paimon.boundRevisionTitle")}
+        subtitle={overview.sourceRevision}
+        className="paimon-current-revision-gateway"
+        action={overview.snapshotId === undefined || !onOpenRevisionDestination
+          ? undefined
+          : {
+              label: t("paimon.openCurrentRevision"),
+              onActivate: destination("currentRevision")!,
+            }}
+      >
+        <div className="overview-detail-card__stack">
+          <OverviewMetricStrip
+            metrics={[
+              {
+                id: "records",
+                icon: "results",
+                tone: "data",
+                label: t("paimon.physicalRecords"),
+                value: overview.totalRecordCount === undefined
+                  ? t("inspector.notReported")
+                  : formats.compact(overview.totalRecordCount),
+                detail: overview.totalRecordCount === undefined
+                  ? t("paimon.recordsUndeclared")
+                  : t("paimon.recordsDetail", {
+                      count: formats.number(overview.totalRecordCount),
+                    }),
+              },
+              {
+                id: "active-files",
+                icon: "dataFile",
+                tone: "data-file",
+                label: t("paimon.activeFiles"),
+                value: formats.compact(activeFiles),
+                detail: t("paimon.activeFilesDetail", {
+                  count: formats.number(activeFiles),
+                }),
+              },
+              {
+                id: "layout",
+                icon: "columns",
+                tone: "file",
+                label: t("paimon.physicalLayoutTitle"),
+                value: currentRevision?.layoutPopulations.partitionIdentities === null
+                  || currentRevision?.layoutPopulations.partitionIdentities === undefined
+                  || currentRevision.layoutPopulations.bucketCoordinates === null
+                  ? t("inspector.notReported")
+                  : `${formats.compact(currentRevision.layoutPopulations.partitionIdentities)} · ${formats.compact(currentRevision.layoutPopulations.bucketCoordinates)}`,
+                detail: currentRevision
+                  ? formatPaimonLayoutPopulationSummary(currentRevision, t, formats)
+                  : t("paimon.layoutPopulationsUnavailable"),
+              },
+              {
+                id: "declared-bytes",
+                icon: "paimon",
+                tone: "file",
+                label: t("paimon.declaredBytes"),
+                value: formats.bytes(overview.fileSize),
+                detail: t("paimon.declaredBytesDetail", {
+                  bytes: formats.number(overview.fileSize),
+                }),
+              },
+            ]}
+          />
 
+          {currentRevision
+            ? <PaimonOverviewDirectory
+                root={currentRevision}
+                onOpenRevisionDestination={onOpenRevisionDestination}
+              />
+            : (
+                <p className="muted">{t("paimon.currentRevisionDirectoryUnavailable")}</p>
+              )}
+        </div>
+      </OverviewDetailCard>
+      <ContainmentNotice containment={overview.containment} />
       <StructureLedger
-        label={t("paimon.overviewLedgerLabel", { table: overview.sourceName })}
+        label={t("paimon.tableDefinitionOverviewLabel", { table: overview.sourceName })}
         groups={overviewEvidenceGroups(overview, t)}
       />
+    </div>
+  );
+}
 
-
-      <ContainmentNotice containment={overview.containment} />
+function PaimonOverviewDirectory({
+  root,
+  onOpenRevisionDestination,
+}: {
+  root: PaimonCurrentRevisionRoot;
+  onOpenRevisionDestination?(destination: PaimonOverviewRevisionDestination): void;
+}) {
+  const { formats, t } = useI18n();
+  const total = (key: PaimonCurrentRevisionSectionKey) => (
+    root.sections[key].status === "available"
+      ? formats.number(root.sections[key].total)
+      : t("paimon.sectionNotRetained")
+  );
+  const item = (
+    destination: PaimonOverviewRevisionDestination,
+    icon: WorkbenchIconName,
+    label: string,
+    detail: string,
+  ) => ({ destination, icon, label, detail });
+  const groups = [{
+    id: "current-state",
+    title: t("paimon.currentStateTitle"),
+    subtitle: t("paimon.currentStateSubtitle"),
+    items: [
+      item("dataFiles", "dataFile", t("paimon.dataFileMembershipTitle"), total("activeFiles")),
+      item("layout", "columns", t("paimon.physicalLayoutTitle"), formatPaimonLayoutPopulationSummary(root, t, formats)),
+      item("changelog", "manifest", t("paimon.changelogArtifactsTitle"), total("changelog")),
+      item("indexes", "evidence", t("paimon.tableIndexesTitle"), total("indexes")),
+    ],
+  }, {
+    id: "metadata-lineage",
+    title: t("paimon.metadataLineageTitle"),
+    subtitle: t("paimon.metadataLineageSubtitle"),
+    items: [
+      item("snapshot", "snapshot", t("paimon.snapshotMetadataTitle"), root.targetRevision.snapshotId === null ? t("paimon.noSnapshot") : `#${root.targetRevision.snapshotId}`),
+      item("schema", "schema", t("paimon.boundSchemaTitle"), `#${root.targetRevision.schemaId}`),
+      item("manifests", "manifest", t("paimon.manifestOccurrencesTitle"), total("manifestLedger")),
+    ],
+  }] as const;
+  return (
+    <div className="overview-destination-directory">
+      {groups.map((group) => (
+        <section key={group.id} className={`overview-destination-directory__group is-${group.id}`}>
+          <header>
+            <strong>{group.title}</strong>
+            <small>{group.subtitle}</small>
+          </header>
+          <div>
+            {group.items.map((entry) => (
+              <button
+                key={entry.destination}
+                type="button"
+                aria-label={t("paimon.openAccountSection", { section: entry.label })}
+                onClick={() => onOpenRevisionDestination?.(entry.destination)}
+                disabled={!onOpenRevisionDestination}
+              >
+                <span aria-hidden="true"><WorkbenchIcon name={entry.icon} /></span>
+                <span>
+                  <strong>{entry.label}</strong>
+                  <small>{entry.detail}</small>
+                </span>
+                <WorkbenchIcon name="chevron" />
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
 
 /**
  * What this Session is bound to, what shape the table has, and what the
- * open-time walk actually decoded — the same four card-loads of evidence, in one
+ * open-time walk actually decoded. Revision roots and Accounts are projected
+ * separately above; these table-shape, walk, and option facts stay in one
  * aligned grid so a term means the same thing at the same column.
  *
  * Nothing here declares a whole: validated bytes count the metadata the walk
@@ -148,38 +251,6 @@ function overviewEvidenceGroups(
   const absent = { kind: "missing", label: t("inspector.notReported") } as const;
 
   const groups: EvidenceGroup[] = [
-    {
-      id: "paimon-binding",
-      icon: "snapshot",
-      tone: "snapshot",
-      title: t("paimon.binding"),
-      subtitle: t("paimon.bindingSubtitle"),
-      rows: [
-        {
-          term: t("paimon.revision"),
-          rank: "lead",
-          value: { kind: "code", value: overview.sourceRevision },
-        },
-        { term: t("paimon.branch"), value: { kind: "text", value: overview.branch } },
-        { term: t("paimon.schemaId"), value: { kind: "count", value: overview.schemaId } },
-        {
-          term: t("paimon.commitKind"),
-          value: overview.commitKind
-            ? { kind: "chips", values: [overview.commitKind] }
-            : absent,
-        },
-        {
-          term: t("paimon.commitUser"),
-          rank: "trace",
-          value: overview.commitUser ? { kind: "code", value: overview.commitUser } : absent,
-        },
-        {
-          term: t("paimon.committedAt"),
-          rank: "trace",
-          value: overview.modifiedAt ? { kind: "text", value: overview.modifiedAt } : absent,
-        },
-      ],
-    },
     {
       id: "paimon-shape",
       icon: "schema",
@@ -201,34 +272,6 @@ function overviewEvidenceGroups(
             : { kind: "missing", label: t("paimon.unpartitioned") },
         },
         { term: t("paimon.fields"), value: { kind: "count", value: overview.fields.length } },
-        {
-          term: t("paimon.indexFiles"),
-          value: { kind: "count", value: overview.indexFileCount },
-        },
-      ],
-    },
-    {
-      id: "paimon-walk",
-      icon: "manifest",
-      tone: "manifest",
-      title: t("paimon.walk"),
-      subtitle: t("paimon.walkSubtitle"),
-      rows: [
-        {
-          term: t("paimon.validatedEntries"),
-          rank: "lead",
-          value: { kind: "count", value: overview.containment.validatedEntries },
-        },
-        {
-          term: t("paimon.validatedBytes"),
-          value: { kind: "bytes", value: overview.containment.validatedBytes },
-        },
-        {
-          term: t("paimon.queryState"),
-          value: overview.query.status === "enabled"
-            ? { kind: "status", tone: "positive", label: t("paimon.queryEnabled") }
-            : { kind: "status", tone: "warning", label: t("paimon.queryDisabled") },
-        },
       ],
     },
   ];
@@ -264,37 +307,58 @@ export function ContainmentNotice({
   if (containment.status === "clean") return null;
 
   return (
-    <Panel
-      title={containment.status === "rejected"
-        ? t("paimon.containmentRejected")
-        : t("paimon.containmentBounded")}
-      subtitle={containment.status === "rejected"
-        ? t("paimon.containmentRejectedSubtitle")
-        : t("paimon.containmentBoundedSubtitle", {
-          entries: formats.number(containment.validatedEntries),
-        })}
-      surface="metadata"
-    >
+    <>
+      <div className="notice-row">
+        <WarningGlyph />
+        <div>
+          <strong>
+            {containment.status === "rejected"
+              ? t("paimon.containmentRejected")
+              : t("paimon.containmentBounded")}
+          </strong>
+          <span>
+            {containment.status === "rejected"
+              ? t("paimon.containmentRejectedSubtitle")
+              : t("paimon.containmentBoundedSubtitle", {
+                entries: formats.number(containment.validatedEntries),
+              })}
+          </span>
+        </div>
+      </div>
+      {/*
+        The rejection list is open by default: the rejected paths are the
+        evidence that the table was not fully read, and the header above only
+        says that it wasn't. Behind a closed disclosure a reader learns the
+        walk refused something but never which artifact — the one fact that
+        makes the warning actionable. It stays collapsible for a reader who has
+        read it.
+      */}
       {containment.rejections.length > 0 && (
-        <ul className="containment-rejections">
-          {containment.rejections.map((rejection, index) => (
-            <li key={`${rejection.origin}-${index}`}>
-              <div className="containment-rejections__origin">
-                <Tag tone="warning">{rejection.scope}</Tag>
-                <span>{rejection.origin}</span>
-              </div>
-              <code className="containment-rejections__path">
-                {rejection.rejectedPath}
-              </code>
-              <p>{rejection.reason}</p>
-            </li>
-          ))}
-        </ul>
+        <details className="evidence-warnings is-standalone" open>
+          <summary>
+            {t("paimon.containmentRejectionCount", {
+              count: formats.number(containment.rejections.length),
+            })}
+          </summary>
+          <ul>
+            {containment.rejections.map((rejection, index) => (
+              <li key={`${rejection.origin}-${index}`}>
+                <code>{rejection.rejectedPath}</code>
+                {" "}
+                {t("paimon.containmentRejectionDetail", {
+                  scope: rejection.scope,
+                  origin: rejection.origin,
+                  reason: rejection.reason,
+                })}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {containment.truncatedRejections && (
         <p className="muted">{t("paimon.containmentTruncated")}</p>
       )}
-    </Panel>
+    </>
   );
 }
 
@@ -314,71 +378,20 @@ export function PaimonSnapshotPanel({
     return (
       <Panel title={t("paimon.snapshotTitle")}>
         <div className="unavailable-panel">
-          <span>∅</span>
+          <span aria-hidden="true">∅</span>
           <p>{t("paimon.noSnapshotDetail")}</p>
         </div>
       </Panel>
     );
   }
   return (
-    <div className="snapshot-page">
-      <OverviewMetricStrip
-        metrics={[
-          {
-            id: "snapshot",
-            icon: "snapshot",
-            tone: "snapshot",
-            label: t("paimon.snapshotId"),
-            value: `#${formats.number(overview.snapshotId)}`,
-            detail: t("paimon.branchDetail", { branch: overview.branch }),
-          },
-          {
-            id: "commit-kind",
-            icon: "evidence",
-            tone: "file",
-            label: t("paimon.commitKind"),
-            value: overview.commitKind ?? "—",
-            detail: overview.modifiedAt || "—",
-          },
-          {
-            id: "records",
-            icon: "results",
-            tone: "data",
-            label: t("paimon.records"),
-            value: overview.totalRecordCount === undefined
-              ? "—"
-              : formats.compact(overview.totalRecordCount),
-            detail: overview.deltaRecordCount === undefined
-              ? t("paimon.recordsDetail")
-              : t("paimon.deltaRecordsDetail", {
-                count: formats.number(overview.deltaRecordCount),
-              }),
-          },
-          {
-            id: "manifests",
-            icon: "manifest",
-            tone: "manifest",
-            label: t("paimon.manifestsTitle"),
-            value: formats.number(overview.manifestCount),
-            detail: t("paimon.manifestDataFilesDetail", {
-              count: formats.number(overview.dataFileCount),
-            }),
-          },
-        ]}
+    <div className="native-detail-page paimon-snapshot-page">
+      <StructureLedger
+        label={t("paimon.snapshotDeclaresLabel", {
+          id: formats.number(overview.snapshotId),
+        })}
+        groups={snapshotEvidenceGroups(overview, t)}
       />
-
-      <Panel
-        title={t("paimon.snapshotDeclares")}
-        subtitle={t("paimon.snapshotDeclaresSubtitle")}
-        surface="metadata"
-      >
-        <StructureLedger
-          label={t("paimon.snapshotDeclaresLabel", {
-            id: formats.number(overview.snapshotId),
-          })}
-          groups={snapshotEvidenceGroups(overview, t)}
-        />
-      </Panel>
 
       <RawJsonPanel
         title={t("paimon.snapshotFile")}
@@ -485,11 +498,7 @@ function snapshotEvidenceGroups(
 }
 
 /**
- * A file's own text, shown verbatim with line numbers.
- *
- * This is the one kind of evidence on these routes that is not decoder output,
- * so it is presented as the file rather than as fields: nothing is reordered,
- * renamed, or omitted, and the numbers make a specific line citable.
+ * One bounded retained window from a file's own text, shown with line numbers.
  */
 function RawJsonPanel({
   title,
@@ -511,20 +520,30 @@ function RawJsonPanel({
     return (
       <Panel title={title} subtitle={subtitle} surface="metadata">
         {retained?.preview && (
-          <pre className="raw-evidence" aria-label={ariaLabel}>{retained.preview}</pre>
+          <ReadonlyJsonCodeViewer
+            value={retained.preview}
+            ariaLabel={ariaLabel}
+            compact
+          />
         )}
         <div
           className="retained-json-status"
           role={retained?.error ? "alert" : "status"}
           aria-busy={retained?.pending}
         >
-          <p className="muted">
-            {retained?.pending
-              ? t("paimon.retainedJsonLoading")
-              : retained?.error ?? unavailable}
-          </p>
+          {retained?.pending
+            ? (
+              <span className="loading-label">
+                <Spinner /> {t("paimon.retainedJsonLoading")}
+              </span>
+            )
+            : <p className="muted">{retained?.error ?? unavailable}</p>}
           {!retained?.pending && retained?.onRetry && (
-            <button type="button" onClick={retained.onRetry}>
+            <button
+              type="button"
+              className="ghost-button"
+              onClick={retained.onRetry}
+            >
               {t("paimon.retryRetainedProjection")}
             </button>
           )}
@@ -532,35 +551,33 @@ function RawJsonPanel({
       </Panel>
     );
   }
-  const lines = json.split("\n");
   return (
     <Panel
       title={title}
       subtitle={subtitle}
       surface="metadata"
       flush
-      actions={<Tag tone="accent">{t("paimon.authoritativeRaw")}</Tag>}
+      actions={(
+        <span className="tag-row">
+          <Tag tone="accent">{t("paimon.authoritativeRaw")}</Tag>
+          {retained && retained.loadedBytes < retained.totalBytes && (
+            <Tag tone="warning">{t("paimon.boundedRawWindow", {
+              loaded: formats.number(retained.loadedBytes),
+              total: formats.number(retained.totalBytes),
+            })}</Tag>
+          )}
+        </span>
+      )}
     >
-      <div className="raw-json" role="group" aria-label={ariaLabel}>
-        <ol className="raw-json__lines">
-          {lines.map((line, index) => (
-            <li key={index}>
-              <span className="raw-json__number" aria-hidden="true">
-                {formats.number(index + 1)}
-              </span>
-              <code>{line || "\u00a0"}</code>
-            </li>
-          ))}
-        </ol>
-      </div>
+      <ReadonlyJsonCodeViewer value={json} ariaLabel={ariaLabel} />
     </Panel>
   );
 }
 
 /**
- * One card per column, laid out like the Column Chunk cards: the grid scrolls
- * inside a definite height rather than stretching the page, and each card
- * carries its identity, its type, and the facts a reader scans for.
+ * The bound schema's columns, in the same table the Parquet and ORC schema
+ * pages use. Field id, name, type, role and nullability are term/value facts,
+ * so they align down columns rather than repeating a label per card.
  */
 export function PaimonSchemaTable({
   overview,
@@ -570,104 +587,130 @@ export function PaimonSchemaTable({
   retainedJson?: RetainedJsonPresentation;
 }) {
   const { formats, t } = useI18n();
-  return (
-    <div className="paimon-page">
-    <Panel
-      title={t("paimon.schemaTitle")}
-      subtitle={t("paimon.schemaSubtitle", {
-        id: formats.number(overview.schemaId),
-      })}
-      surface="metadata"
-      flush
-      actions={
-        <span className="tag-row">
-          {overview.primaryKeys.length > 0 && (
-            <Tag tone="accent">
-              {t("paimon.primaryKeyCount", {
-                count: formats.number(overview.primaryKeys.length),
-              })}
-            </Tag>
-          )}
-          <Tag tone="neutral">
-            {t("paimon.fieldCount", {
-              count: formats.number(overview.fields.length),
+  const column = evidenceColumns(formats);
+  const columns: VirtualColumn<PaimonField>[] = [
+    column.number({
+      key: "id",
+      label: t("paimon.fieldId"),
+      width: "80px",
+      minWidth: 64,
+      maxWidth: 120,
+      value: (field) => field.id,
+    }),
+    {
+      key: "name",
+      label: t("paimon.fieldName"),
+      width: "260px",
+      minWidth: 160,
+      maxWidth: 480,
+      grow: 1,
+      sortValue: (field) => field.name,
+      render: (field) => (
+        <div className="schema-field">
+          <span className="field-symbol">F</span>
+          <span title={field.name}>{field.name}</span>
+        </div>
+      ),
+    },
+    {
+      key: "type",
+      label: t("paimon.fieldType"),
+      width: "220px",
+      minWidth: 150,
+      maxWidth: 400,
+      sortValue: (field) => field.dataType,
+      render: (field) => <StorageTypeTag value={field.dataType} layer="logical" />,
+    },
+    {
+      key: "role",
+      label: t("paimon.fieldRole"),
+      width: "128px",
+      minWidth: 96,
+      maxWidth: 200,
+      sortValue: (field) => field.primaryKey ? 0 : field.partitionKey ? 1 : 2,
+      // The key ordinal says which position a primary key holds, which the
+      // role name alone cannot: two columns both reading "Primary key" leave
+      // the composite key's order unstated.
+      render: (field) => field.primaryKey
+        ? (
+          <Tag tone="accent">
+            {t("paimon.keyOrdinal", {
+              ordinal: formats.number(overview.primaryKeys.indexOf(field.name) + 1),
             })}
           </Tag>
-        </span>
-      }
-    >
-      <div
-        className="paimon-field-grid"
-        role="list"
-        aria-label={t("paimon.schemaAriaLabel")}
+        )
+        : field.partitionKey
+          ? <Tag tone="neutral">{t("paimon.partitionKey")}</Tag>
+          : <span className="muted">{t("paimon.fieldRoleData")}</span>,
+    },
+    {
+      key: "nullability",
+      label: t("paimon.fieldNullability"),
+      width: "110px",
+      minWidth: 88,
+      maxWidth: 160,
+      sortValue: (field) => field.nullable ? 1 : 0,
+      render: (field) => field.nullable
+        ? t("paimon.nullable")
+        : t("paimon.notNullable"),
+    },
+    {
+      key: "description",
+      label: t("paimon.fieldDescription"),
+      width: "220px",
+      minWidth: 140,
+      maxWidth: 480,
+      grow: 1,
+      sortValue: (field) => field.description ?? "",
+      render: (field) => field.description
+        ? <span title={field.description}>{field.description}</span>
+        : <span className="muted">{t("inspector.notReported")}</span>,
+    },
+  ];
+  return (
+    <div className="native-detail-page paimon-schema-page">
+      <Panel
+        title={t("paimon.schemaTitle")}
+        subtitle={t("paimon.schemaSubtitle", {
+          id: formats.number(overview.schemaId),
+        })}
+        surface="metadata"
+        flush
+        actions={
+          <span className="tag-row">
+            {overview.primaryKeys.length > 0 && (
+              <Tag tone="accent">
+                {t("paimon.primaryKeyCount", {
+                  count: formats.number(overview.primaryKeys.length),
+                })}
+              </Tag>
+            )}
+            <Tag tone="neutral">
+              {t("paimon.fieldCount", {
+                count: formats.number(overview.fields.length),
+              })}
+            </Tag>
+          </span>
+        }
       >
-        {overview.fields.map((field) => (
-          <article
-            role="listitem"
-            key={field.id}
-            className={cx("paimon-field-card", field.primaryKey && "is-primary-key")}
-          >
-            <header>
-              <span>{t("paimon.fieldIdShort", { id: formats.number(field.id) })}</span>
-              <div className="paimon-field-card__name">
-                <span className="field-symbol">F</span>
-                <strong title={field.name}>{field.name}</strong>
-              </div>
-            </header>
-            <div className="paimon-field-card__type">
-              <StorageTypeTag value={field.dataType} layer="logical" />
-            </div>
-            <dl>
-              <div>
-                <dt>{t("paimon.fieldRole")}</dt>
-                <dd>
-                  {field.primaryKey
-                    ? t("paimon.primaryKey")
-                    : field.partitionKey
-                      ? t("paimon.partitionKey")
-                      : t("paimon.fieldRoleData")}
-                </dd>
-              </div>
-              <div>
-                <dt>{t("paimon.fieldNullability")}</dt>
-                <dd>
-                  {field.nullable ? t("paimon.nullable") : t("paimon.notNullable")}
-                </dd>
-              </div>
-            </dl>
-            <footer>
-              {field.primaryKey && (
-                <Tag tone="accent">
-                  {t("paimon.keyOrdinal", {
-                    ordinal: formats.number(
-                      overview.primaryKeys.indexOf(field.name) + 1,
-                    ),
-                  })}
-                </Tag>
-              )}
-              {field.partitionKey && (
-                <Tag tone="neutral">{t("paimon.partitionKey")}</Tag>
-              )}
-              {field.description && (
-                <small title={field.description}>{field.description}</small>
-              )}
-            </footer>
-          </article>
-        ))}
-        {overview.fields.length === 0 && (
-          <div className="empty-table">{t("paimon.noFields")}</div>
-        )}
-      </div>
-    </Panel>
+        <VirtualTable
+          ariaLabel={t("paimon.schemaAriaLabel")}
+          columns={columns}
+          rows={overview.fields}
+          rowKey={(field) => field.id}
+          emptyLabel={t("paimon.noFields")}
+          height={TABLE_HEIGHT.schema}
+        />
+      </Panel>
 
-    <RawJsonPanel
-      title={t("paimon.schemaFile")}
-      subtitle={t("paimon.schemaFileSubtitle")}
-      ariaLabel={t("paimon.schemaJsonLabel")}
-      json={retainedJson ? retainedJson.text ?? undefined : overview.schemaJson}
-      retained={retainedJson}
-      unavailable={t("paimon.schemaJsonUnavailable")}
-    />
+      <RawJsonPanel
+        title={t("paimon.schemaFile")}
+        subtitle={t("paimon.schemaFileSubtitle")}
+        ariaLabel={t("paimon.schemaJsonLabel")}
+        json={retainedJson ? retainedJson.text ?? undefined : overview.schemaJson}
+        retained={retainedJson}
+        unavailable={t("paimon.schemaJsonUnavailable")}
+      />
     </div>
   );
 }
@@ -677,368 +720,7 @@ export interface RetainedJsonPresentation {
   preview: string | null;
   pending: boolean;
   error: string | null;
+  totalBytes: number;
+  loadedBytes: number;
   onRetry?(): void;
-}
-
-export function PaimonManifestTable({
-  data,
-  ui,
-  actions,
-  height = TABLE_HEIGHT.parquetMetadata,
-  scrollTop,
-  onScrollTopChange,
-}: {
-  data: PaimonInspectorData;
-  ui: InspectorUiState;
-  actions: PaimonInspectorActions;
-  height?: ViewportHeight;
-  scrollTop?: number;
-  onScrollTopChange?(scrollTop: number): void;
-}) {
-  const { formats, t } = useI18n();
-  const page = data.manifests;
-  const items = page?.items ?? [];
-  const roleLabel: Record<PaimonManifestRole, MessageKey> = {
-    base: "paimon.role.base",
-    delta: "paimon.role.delta",
-    changelog: "paimon.role.changelog",
-    index: "paimon.role.index",
-  };
-  const column = evidenceColumns(formats);
-  const columns: VirtualColumn<PaimonManifest>[] = [
-    { key: "name", label: t("paimon.manifestFile"), width: "300px", minWidth: 180, maxWidth: 560, grow: 1, sortValue: (row) => row.fileName, render: (row) => (
-      <DrillLink
-        aria-label={t("paimon.openManifest", { manifest: row.fileName })}
-        onClick={() => void actions.selectManifest(row.reference)}
-      >
-        <code>{row.fileName}</code>
-      </DrillLink>
-    ) },
-    { key: "role", label: t("paimon.manifestRole"), width: "112px", minWidth: 88, maxWidth: 160, sortValue: (row) => row.role, render: (row) => <Tag tone={row.role === "index" ? "neutral" : "accent"}>{t(roleLabel[row.role])}</Tag> },
-    { key: "entries", label: t("paimon.manifestEntries"), width: "108px", minWidth: 88, maxWidth: 160, align: "end", sortValue: (row) => row.entryCount, render: (row) => row.entries.status === "decoded" ? formats.number(row.entryCount) : <Tag tone="warning">{t("paimon.undecoded")}</Tag> },
-    column.number({ key: "added", label: t("paimon.manifestAdded"), width: "104px", minWidth: 84, maxWidth: 150, value: (row) => row.numAddedFiles }),
-    column.number({ key: "deleted", label: t("paimon.manifestDeleted"), width: "104px", minWidth: 84, maxWidth: 150, value: (row) => row.numDeletedFiles }),
-    column.bytes({ key: "size", label: t("paimon.manifestSize"), width: "116px", minWidth: 92, maxWidth: 170, value: (row) => row.observedFileSize }),
-    { key: "buckets", label: t("paimon.manifestBuckets"), width: "128px", minWidth: 96, maxWidth: 200, sortValue: (row) => row.minBucket ?? -1, render: (row) => range(row.minBucket, row.maxBucket) },
-    { key: "levels", label: t("paimon.manifestLevels"), width: "120px", minWidth: 96, maxWidth: 200, sortValue: (row) => row.minLevel ?? -1, render: (row) => range(row.minLevel, row.maxLevel) },
-  ];
-
-  return (
-    <Panel
-      title={t("paimon.manifestsTitle")}
-      subtitle={t("paimon.manifestsSubtitle")}
-      flush
-      surface="metadata"
-      className={height === "fill" ? "adaptive-data-panel" : ""}
-      actions={page && (
-        <Pager
-          offset={page.offset}
-          limit={page.limit}
-          total={page.total}
-          itemCount={items.length}
-          disabled={ui.busy === "manifests"}
-          previousLabel={t("paimon.previousPage")}
-          nextLabel={t("paimon.nextPage")}
-          onPageChange={(offset) => void actions.loadManifestPage(offset)}
-        />
-      )}
-    >
-      <VirtualTable
-        ariaLabel={t("paimon.manifestsAriaLabel")}
-        columns={columns}
-        rows={items}
-        rowKey={(row) => row.reference}
-        onSelect={(row) => void actions.selectManifest(row.reference)}
-        emptyLabel={t("paimon.noManifests")}
-        height={height}
-        scrollTop={scrollTop}
-        onScrollTopChange={onScrollTopChange}
-      />
-    </Panel>
-  );
-}
-
-export function PaimonManifestEntryTable({
-  data,
-  ui,
-  actions,
-  manifest,
-  height = TABLE_HEIGHT.parquetMetadata,
-  scrollTop,
-  onScrollTopChange,
-}: {
-  data: PaimonInspectorData;
-  ui: InspectorUiState;
-  actions: PaimonInspectorActions;
-  manifest: string;
-  height?: ViewportHeight;
-  scrollTop?: number;
-  onScrollTopChange?(scrollTop: number): void;
-}) {
-  const { formats, t } = useI18n();
-  const page = data.manifestEntries[manifest];
-
-  if (page?.entries.status === "unavailable") {
-    return (
-      <Panel title={t("paimon.entriesTitle")} surface="metadata">
-        <div className="unavailable-panel">
-          <span>∅</span>
-          <p>{page.entries.reason}</p>
-        </div>
-      </Panel>
-    );
-  }
-
-  const items = page?.items ?? [];
-  const column = evidenceColumns(formats);
-  const columns: VirtualColumn<PaimonManifestEntry>[] = [
-    { key: "kind", label: t("paimon.entryKind"), width: "96px", minWidth: 76, maxWidth: 140, sortValue: (row) => row.kind, render: (row) => <Tag tone={row.kind === "delete" ? "warning" : "positive"}>{row.kind === "delete" ? t("paimon.entryDelete") : t("paimon.entryAdd")}</Tag> },
-    { key: "file", label: t("paimon.entryFile"), width: "320px", minWidth: 200, maxWidth: 640, grow: 1, sortValue: (row) => row.fileName, render: (row) => (
-      <DrillLink
-        aria-label={t("paimon.openDataFile", { file: row.fileName })}
-        onClick={() => void actions.selectDataFile(manifest, row)}
-      >
-        <code>{row.fileName}</code>
-      </DrillLink>
-    ) },
-    { key: "format", label: t("paimon.entryFormat"), width: "100px", minWidth: 80, maxWidth: 140, sortValue: (row) => row.fileFormat, render: (row) => <code>{row.fileFormat}</code> },
-    column.number({ key: "bucket", label: t("paimon.entryBucket"), width: "96px", minWidth: 76, maxWidth: 140, value: (row) => row.bucket }),
-    column.number({ key: "level", label: t("paimon.entryLevel"), width: "88px", minWidth: 72, maxWidth: 130, value: (row) => row.level }),
-    column.number({ key: "rows", label: t("paimon.entryRows"), width: "112px", minWidth: 88, maxWidth: 170, value: (row) => row.rowCount }),
-    column.number({ key: "deletes", label: t("paimon.entryDeletes"), width: "112px", minWidth: 88, maxWidth: 170, value: (row) => row.deleteRowCount }),
-    { key: "sequence", label: t("paimon.entrySequence"), width: "148px", minWidth: 112, maxWidth: 220, sortValue: (row) => row.minSequenceNumber, render: (row) => `${formats.number(row.minSequenceNumber)} – ${formats.number(row.maxSequenceNumber)}` },
-    column.bytes({ key: "size", label: t("paimon.entrySize"), width: "112px", minWidth: 88, maxWidth: 170, value: (row) => row.fileSize }),
-  ];
-
-  return (
-    <Panel
-      title={t("paimon.entriesTitle")}
-      subtitle={page
-        ? t("paimon.entriesSubtitle", { manifest: page.manifestFileName })
-        : undefined}
-      flush
-      surface="metadata"
-      className={height === "fill" ? "adaptive-data-panel" : ""}
-      actions={page && (
-        <Pager
-          offset={page.offset}
-          limit={page.limit}
-          total={page.total}
-          itemCount={items.length}
-          disabled={ui.busy === "manifests"}
-          previousLabel={t("paimon.previousPage")}
-          nextLabel={t("paimon.nextPage")}
-          onPageChange={(offset) =>
-            void actions.loadManifestEntryPage(manifest, offset)}
-        />
-      )}
-    >
-      <VirtualTable
-        ariaLabel={t("paimon.entriesAriaLabel")}
-        columns={columns}
-        rows={items}
-        rowKey={(row) => row.ordinal}
-        onSelect={(row) => void actions.selectDataFile(manifest, row)}
-        emptyLabel={t("paimon.noEntries")}
-        height={height}
-        scrollTop={scrollTop}
-        onScrollTopChange={onScrollTopChange}
-      />
-    </Panel>
-  );
-}
-
-/**
- * Everything one manifest entry declares about its data file, plus whether the
- * file's own internal structure can be opened.
- */
-export function PaimonDataFilePanel({
-  entry,
-  actions,
-}: {
-  entry: PaimonManifestEntry;
-  actions: PaimonInspectorActions;
-}) {
-  const { formats, t } = useI18n();
-  return (
-    // A vertical stack, not `overview-details`: that class is a three-column
-    // card grid, and it squeezed the ledger into a third of the width until
-    // every term truncated.
-    <div className="overview-panel">
-      <StructureLedger
-        label={t("paimon.dataFileLedgerLabel", { file: entry.fileName })}
-        groups={dataFileEvidenceGroups(entry, t, formats)}
-      />
-
-      <section className="paimon-data-file__structure">
-        <SectionTitle
-          title={t("paimon.dataFileStructure")}
-          subtitle={t("paimon.dataFileStructureSubtitle")}
-        />
-        <DrillInState entry={entry} actions={actions} />
-      </section>
-    </div>
-  );
-}
-
-/**
- * One manifest entry's own declarations.
- *
- * Only two relationships here are real shares: deleted rows against the file's
- * rows, and the embedded index against the file's bytes. A bucket ordinal, an
- * LSM level, a key-bound width, and the two standalone whole values belong to no
- * visual comparison in their own rows, so they stay unmarked.
- */
-function dataFileEvidenceGroups(
-  entry: PaimonManifestEntry,
-  t: ReturnType<typeof useI18n>["t"],
-  formats: ReturnType<typeof useI18n>["formats"],
-): EvidenceGroup[] {
-  const absent = { kind: "missing", label: t("inspector.notReported") } as const;
-
-  return [
-    {
-      id: "paimon-data-file",
-      icon: "dataFile",
-      tone: "data",
-      title: t("paimon.dataFileTitle"),
-      subtitle: t("paimon.dataFileSubtitle"),
-      rows: [
-        {
-          term: t("paimon.entryFile"),
-          rank: "lead",
-          value: { kind: "code", value: entry.fileName },
-        },
-        { term: t("paimon.entryFormat"), value: { kind: "chips", values: [entry.fileFormat] } },
-        {
-          term: t("paimon.entrySize"),
-          value: { kind: "bytes", value: entry.fileSize },
-        },
-        {
-          term: t("paimon.entryRows"),
-          value: { kind: "count", value: entry.rowCount },
-        },
-        {
-          term: t("paimon.entryDeletes"),
-          value: entry.deleteRowCount === undefined
-            ? absent
-            : { kind: "count", value: entry.deleteRowCount, of: entry.rowCount },
-        },
-        {
-          term: t("paimon.entrySequence"),
-          value: {
-            kind: "text",
-            value: `${formats.number(entry.minSequenceNumber)} – ${formats.number(entry.maxSequenceNumber)}`,
-          },
-        },
-        { term: t("paimon.entryLevel"), rank: "trace", value: { kind: "count", value: entry.level } },
-        {
-          term: t("paimon.entryBucket"),
-          rank: "trace",
-          value: {
-            kind: "text",
-            value: `${formats.number(entry.bucket)} / ${formats.number(entry.totalBuckets)}`,
-          },
-        },
-        {
-          term: t("paimon.entrySchemaId"),
-          rank: "trace",
-          value: { kind: "count", value: entry.schemaId },
-        },
-        {
-          term: t("paimon.entryCreated"),
-          rank: "trace",
-          value: entry.creationTime ? { kind: "text", value: entry.creationTime } : absent,
-        },
-      ],
-    },
-    {
-      id: "paimon-data-file-keys",
-      icon: "schema",
-      tone: "schema",
-      title: t("paimon.dataFileKeys"),
-      subtitle: t("paimon.dataFileKeysSubtitle"),
-      rows: [
-        {
-          term: t("paimon.partitionBinaryRow"),
-          rank: "lead",
-          value: entry.partitionBytes === 0
-            ? { kind: "missing", label: t("paimon.unpartitioned") }
-            : { kind: "code", value: entry.partitionBinaryRow },
-        },
-        {
-          term: t("paimon.minKeyBytes"),
-          value: entry.minKeyBytes === undefined
-            ? absent
-            : { kind: "count", value: entry.minKeyBytes },
-        },
-        {
-          term: t("paimon.maxKeyBytes"),
-          value: entry.maxKeyBytes === undefined
-            ? absent
-            : { kind: "count", value: entry.maxKeyBytes },
-        },
-        {
-          term: t("paimon.embeddedIndex"),
-          value: entry.embeddedIndexBytes === undefined
-            ? { kind: "missing", label: t("paimon.notPresent") }
-            : { kind: "bytes", value: entry.embeddedIndexBytes, of: entry.fileSize },
-        },
-        {
-          term: t("paimon.externalPath"),
-          rank: "trace",
-          value: entry.externalPath
-            ? { kind: "code", value: entry.externalPath }
-            : { kind: "missing", label: t("paimon.notPresent") },
-        },
-      ],
-    },
-  ];
-}
-
-function DrillInState({
-  entry,
-  actions,
-}: {
-  entry: PaimonManifestEntry;
-  actions: PaimonInspectorActions;
-}) {
-  const { t } = useI18n();
-  if (entry.drillIn.status === "available") {
-    const fileReference = entry.drillIn.fileReference;
-    return (
-      <div className="drill-in-state is-available">
-        <Tag tone="positive">{t("paimon.drillInAvailable")}</Tag>
-        <p>{t("paimon.drillInAvailableDetail")}</p>
-        <button
-          type="button"
-          className="ghost-button"
-          onClick={() => void actions.openDataFileAsTarget(fileReference)}
-        >
-          {t("paimon.openAsStandaloneFormat", {
-            format: entry.fileFormat.toUpperCase(),
-          })}
-        </button>
-        <p className="muted">{t("paimon.openAsStandaloneDetail")}</p>
-      </div>
-    );
-  }
-  return (
-    <div className="drill-in-state is-unavailable">
-      <Tag tone="warning">
-        {entry.drillIn.status === "rejected"
-          ? t("paimon.drillInRejected")
-          : entry.drillIn.status === "unavailable"
-            ? t("paimon.drillInUnavailable")
-          : t("paimon.drillInNotImplemented")}
-      </Tag>
-      <p>{entry.drillIn.reason}</p>
-    </div>
-  );
-}
-
-function range(min: number | undefined, max: number | undefined) {
-  if (min === undefined && max === undefined) return "—";
-  if (min === max) return `${min}`;
-  return `${min ?? "?"} – ${max ?? "?"}`;
 }

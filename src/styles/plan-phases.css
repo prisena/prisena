@@ -114,7 +114,7 @@
 .plan-phase-overview__table tbody tr.is-selected { background: var(--accent-soft); }
 .plan-phase-overview__table td > strong,
 .plan-phase-overview__table td > small { display: block; }
-.plan-phase-overview__table td > strong { color: var(--text-primary); font:  11px "SFMono-Regular", Menlo, monospace; }
+.plan-phase-overview__table td > strong { color: var(--text-primary); font:  11px var(--font-mono); }
 .plan-phase-overview__table td > small { margin-top: 2px; color: var(--text-muted); font-size: 11px; }
 .plan-phase-overview__phase { display: flex; align-items: center; gap: var(--space-2); font-weight: 400; }
 .plan-phase-overview__phase > span { min-width: 0; display: grid; gap: 2px; }
@@ -183,7 +183,7 @@
 .plan-phase-pair__artifact-picker > span:nth-child(2) code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan-phase-pair__artifact-picker > span:nth-child(2) strong { color: var(--text-primary); font-size: 11px; }
 .plan-phase-pair__artifact-picker > span:nth-child(2) small,
-.plan-phase-pair__artifact-picker > span:nth-child(2) code { color: var(--text-faint); font:  11px "SFMono-Regular", Menlo, monospace; }
+.plan-phase-pair__artifact-picker > span:nth-child(2) code { color: var(--text-faint); font:  11px var(--font-mono); }
 .plan-phase-pair__side-mark--b { color: var(--text-primary); background: var(--surface-raised); border: 1px solid var(--border-strong); }
 .plan-phase-pair__artifact-picker select {
   min-width: 138px;
@@ -232,11 +232,11 @@
 .plan-phase-pair__evidence-copy strong,
 .plan-phase-pair__evidence-copy code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan-phase-pair__evidence-copy small { color: var(--text-faint); font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
-.plan-phase-pair__evidence-copy strong { color: var(--text-primary); font:  11px "SFMono-Regular", Menlo, monospace; }
+.plan-phase-pair__evidence-copy strong { color: var(--text-primary); font:  11px var(--font-mono); }
 .plan-phase-pair__evidence-copy code { color: var(--text-code); font-size: var(--font-size-2xs); }
 .plan-phase-pair__evidence-counts { min-width: 0; color: var(--text-muted); font-size: 11px; line-height: 1.35; }
 .plan-phase-pair__evidence-badges { min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1); }
-.plan-phase-pair__evidence-chevron { color: var(--text-muted); font: 1 11px/1 "SFMono-Regular", Menlo, monospace; transform: rotate(0deg); transition: transform 120ms ease; }
+.plan-phase-pair__evidence-chevron { color: var(--text-muted); font: 1 11px/1 var(--font-mono); transform: rotate(0deg); transition: transform 120ms ease; }
 .plan-phase-pair__evidence-tray[open] .plan-phase-pair__evidence-chevron { transform: rotate(90deg); }
 .plan-phase-pair__evidence-body { min-width: 0; max-height: 196px; overflow: auto; outline: 0; background: var(--surface-sidebar); border-top: 1px solid var(--border-subtle); scrollbar-gutter: stable; scrollbar-width: thin; }
 .plan-phase-pair__evidence-body:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
@@ -311,7 +311,7 @@
 .sql-gutter span { height: 19px; padding-right: 7px; font-size: 11px; line-height: 19px; }
 .sql-editor__code { position: relative; min-width: 0; min-height: inherit; overflow: hidden; }
 .sql-editor__highlight,
-.sql-editor textarea { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 9px 11px; border: 0; font:  11px/19px "SFMono-Regular", Menlo, monospace; tab-size: 2; white-space: pre-wrap; overflow-wrap: break-word; }
+.sql-editor textarea { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 9px 11px; border: 0; font:  11px/19px var(--font-mono); tab-size: 2; white-space: pre-wrap; overflow-wrap: break-word; }
 .sql-editor__highlight { pointer-events: none; overflow: hidden; color: var(--text-code); }
 .sql-editor__highlight pre { min-height: 100%; margin: 0; color: inherit; font: inherit; white-space: inherit; overflow-wrap: inherit; }
 .sql-editor textarea { resize: none; overflow: auto; color: transparent; -webkit-text-fill-color: transparent; background: transparent; outline: 0; caret-color: var(--accent); }
@@ -323,11 +323,11 @@
 .sql-editor--codemirror .cm-scroller { min-height: inherit; }
 .sql-editor--loading { position: relative; display: grid; grid-template-columns: 30px minmax(0, 1fr); color: var(--text-code); }
 .sql-editor-loading__gutter { display: flex; flex-direction: column; align-items: flex-end; min-height: inherit; padding: 9px 7px 9px 0; color: var(--syntax-line-number); background: var(--surface-header); border-right: 1px solid var(--border-subtle); font-size: 11px; line-height: 19px; user-select: none; }
-.sql-editor-loading__content { min-width: 0; min-height: inherit; margin: 0; padding: 9px 11px; overflow: hidden; color: transparent; font:  11px/19px "SFMono-Regular", Menlo, monospace; white-space: pre-wrap; }
+.sql-editor-loading__content { min-width: 0; min-height: inherit; margin: 0; padding: 9px 11px; overflow: hidden; color: transparent; font:  11px/19px var(--font-mono); white-space: pre-wrap; }
 .sql-editor--codemirror .cm-tooltip-autocomplete { border: 1px solid var(--border-strong); background: var(--surface-overlay); box-shadow: var(--shadow-popover); color: var(--text-primary); }
 .sql-editor--codemirror .cm-tooltip-autocomplete > ul > li { padding: 2px 8px; }
 .sql-editor--codemirror .cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--accent-soft); color: var(--text-primary); }
-.sql-editor--codemirror .cm-completionLabel { font-family: "SFMono-Regular", Menlo, monospace; }
+.sql-editor--codemirror .cm-completionLabel { font-family: var(--font-mono); }
 .sql-editor--codemirror .cm-completionDetail { color: var(--text-muted); font-style: normal; }
 .sql-token--keyword { color: var(--sql-syntax-keyword); font-weight: 620; }
 .sql-token--string { color: var(--sql-syntax-string); }
@@ -340,12 +340,12 @@
 .query-source-binding { min-width: 0; flex: 0 0 auto; display: grid; grid-template-columns: auto auto 14px minmax(0, 1fr); align-items: center; gap: 7px; margin-bottom: 9px; padding: 7px 9px; color: var(--text-muted); background: color-mix(in srgb, var(--accent-soft) 38%, var(--surface-code)); border: 1px solid var(--accent-border); border-radius: var(--radius-control); }
 .query-source-binding__label { font-size: var(--font-size-2xs); font-weight: 720; letter-spacing: .065em; text-transform: uppercase; white-space: nowrap; }
 .query-source-binding > code { padding: 2px 6px; color: var(--accent-fg); background: var(--surface-panel); border: 1px solid var(--accent-border); border-radius: var(--radius-control); font-size: 11px; font-weight: 680; }
-.query-source-binding__arrow { color: var(--text-faint); font:  11px "SFMono-Regular", Menlo, monospace; text-align: center; }
+.query-source-binding__arrow { color: var(--text-faint); font:  11px var(--font-mono); text-align: center; }
 .query-source-binding__target { min-width: 0; display: flex; align-items: baseline; gap: 7px; overflow: hidden; }
-.query-source-binding__target strong { min-width: 0; overflow: hidden; color: var(--text-primary); font:  11px "SFMono-Regular", Menlo, monospace; text-overflow: ellipsis; white-space: nowrap; }
+.query-source-binding__target strong { min-width: 0; overflow: hidden; color: var(--text-primary); font:  11px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .query-source-binding__target small { flex: 0 0 auto; color: var(--text-faint); font-size: 11px; white-space: nowrap; }
 .run-summary { display: flex; align-items: center; gap: var(--space-3); margin-top: 9px; color: var(--text-muted); font-size: 11px; }
-.run-summary strong { color: var(--text-secondary); font:  11px "SFMono-Regular", Menlo, monospace; }
+.run-summary strong { color: var(--text-secondary); font:  11px var(--font-mono); }
 .run-summary span + span { padding-left: 12px; border-left: 1px solid var(--border-subtle); }
 .status-light { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); }
 .status-light.is-complete { background: var(--run-marker); box-shadow: 0 0 0 3px var(--status-success-soft); }

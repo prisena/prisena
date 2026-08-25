@@ -26,11 +26,19 @@ async fn current_revision_root_and_manifest_occurrences_are_session_scoped() {
 
     let root = serde_json::to_value(first.current_revision_root())
         .expect("Current Revision root should serialize");
-    assert_eq!(root["accountSchemaVersion"], 1);
+    assert_eq!(root["accountSchemaVersion"], 2);
     assert_eq!(root["origin"]["kind"], "native");
     assert_eq!(root["targetRevision"]["branch"], "main");
     assert_eq!(root["targetRevision"]["snapshotId"], "2");
     assert_eq!(root["targetRevision"]["schemaId"], "0");
+    assert_eq!(
+        root["sections"]["manifestLedger"]["provenance"]["kind"],
+        "decoderNative"
+    );
+    assert_eq!(
+        root["sections"]["providerInventory"]["provenance"]["kind"],
+        "providerDerived"
+    );
     let snapshot_raw = &root["targetRevision"]["snapshotValue"];
     let schema_raw = &root["targetRevision"]["schemaValue"];
     assert!(
@@ -487,8 +495,8 @@ async fn conflicting_complete_metadata_for_one_identity_disables_query_and_child
     let mut entries = Manifest::read(&file_io, manifest_text)
         .await
         .expect("Manifest should decode");
-    let source = entries.first().expect("Manifest is populated");
-    let encoded = serde_json::to_value(source).expect("Manifest Entry serializes");
+    let source = entries.first().cloned().expect("Manifest is populated");
+    let encoded = serde_json::to_value(&source).expect("Manifest Entry serializes");
     let mut conflicting_file = source.file().clone();
     conflicting_file.file_size += 1;
     entries.push(ManifestEntry::new(
@@ -497,6 +505,14 @@ async fn conflicting_complete_metadata_for_one_identity_disables_query_and_child
         encoded["_BUCKET"].as_i64().unwrap() as i32,
         encoded["_TOTAL_BUCKETS"].as_i64().unwrap() as i32,
         conflicting_file,
+        encoded["_VERSION"].as_i64().unwrap() as i32,
+    ));
+    entries.push(ManifestEntry::new(
+        FileKind::Add,
+        source.partition().to_vec(),
+        encoded["_BUCKET"].as_i64().unwrap() as i32,
+        encoded["_TOTAL_BUCKETS"].as_i64().unwrap() as i32 + 1,
+        source.file().clone(),
         encoded["_VERSION"].as_i64().unwrap() as i32,
     ));
     Manifest::write(&file_io, manifest_text, &entries)
@@ -521,8 +537,60 @@ async fn conflicting_complete_metadata_for_one_identity_disables_query_and_child
         .iter()
         .find(|item| item["membership"] == "conflict")
         .expect("one identity should retain conflict outcome");
+    assert_eq!(conflict["metadataStatus"], "conflict");
+    assert!(conflict["fileSize"].is_null());
+    assert!(conflict["physicalRecords"].is_null());
+    assert!(conflict["writeSchemaId"].is_null());
+    assert_eq!(conflict["statistics"]["status"], "conflict");
     assert!(conflict["fileReference"].is_null());
+    assert!(conflict["bucketCoordinateReference"].is_null());
     assert!(conflict["structureAvailability"]["fileReference"].is_null());
+}
+
+#[tokio::test]
+async fn changelog_occurrences_never_enter_ordinary_membership_or_source_reveal() {
+    let session = open_paimon_table(fixture("pk_changelog"), 33)
+        .await
+        .expect("pk_changelog should open");
+    let entries = serde_json::to_value(
+        session
+            .current_account_page(page_request(PaimonAccountPageKind::ManifestEntries))
+            .expect("Manifest entries should page"),
+    )
+    .expect("Manifest entry page serializes");
+    let changelog_refs = entries["items"]
+        .as_array()
+        .expect("Manifest entries are an array")
+        .iter()
+        .filter(|item| item["role"] == "changelog")
+        .map(|item| {
+            assert!(item["dataFileIdentityReference"].is_null());
+            assert!(item["membership"].is_null());
+            item["manifestEntryReference"]
+                .as_str()
+                .expect("Changelog entry has an occurrence reference")
+                .to_owned()
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    assert!(!changelog_refs.is_empty());
+
+    let identities = serde_json::to_value(
+        session
+            .current_account_page(page_request(PaimonAccountPageKind::DataFileIdentities))
+            .expect("ordinary identities should page"),
+    )
+    .expect("identity page serializes");
+    for identity in identities["items"].as_array().expect("identity items") {
+        let sources = identity["manifestEntryReferences"]
+            .as_array()
+            .expect("Source Reveal references are complete");
+        assert!(!sources.is_empty());
+        assert!(sources.iter().all(|reference| {
+            reference
+                .as_str()
+                .is_some_and(|reference| !changelog_refs.contains(reference))
+        }));
+    }
 }
 
 #[tokio::test]
@@ -656,6 +724,16 @@ async fn current_revision_separates_entry_claims_identity_membership_and_layout(
     assert!(
         items
             .iter()
+            .filter(|item| item["membership"] == "inactive")
+            .all(
+                |item| item["structureAvailability"]["status"] == "notApplicable"
+                    && item["structureAvailability"]["reason"]
+                        == "Inactive identities do not receive child read authority."
+            )
+    );
+    assert!(
+        items
+            .iter()
             .filter(|item| item["membership"] != "active")
             .all(|item| {
                 item["fileReference"].is_null()
@@ -716,6 +794,23 @@ async fn statistics_distinguish_missing_write_schema_from_typed_availability() {
     assert!(items.iter().any(|item| {
         item["writeSchemaId"] == "1" && item["statistics"]["status"] != "unavailable"
     }));
+    for item in items {
+        assert_eq!(item["membershipProvenance"]["kind"], "accountDerived");
+        assert_eq!(item["fileMetadataProvenance"]["kind"], "decoderNative");
+        assert_eq!(
+            item["providerReadabilityProvenance"]["kind"],
+            "providerDerived"
+        );
+        if item["statistics"]["status"] == "available" {
+            assert_eq!(
+                item["statistics"]["typedFieldCount"],
+                item["statistics"]["typedFields"]
+                    .as_array()
+                    .expect("typed statistic fields")
+                    .len()
+            );
+        }
+    }
     let reference = items[0]["statistics"]["rawRetainedValueReference"]
         .as_str()
         .expect("statistics owns complete raw evidence");
@@ -729,6 +824,11 @@ async fn partitioned_layout_keeps_raw_authority_and_typed_values_separate() {
     let session = open_paimon_table(fixture("partitioned_buckets"), 12)
         .await
         .expect("partitioned_buckets should open");
+    let root = serde_json::to_value(session.current_revision_root())
+        .expect("Current Revision root should serialize");
+    assert_eq!(root["layoutPopulations"]["partitionIdentities"], 2);
+    assert_eq!(root["layoutPopulations"]["bucketCoordinates"], 4);
+    assert_eq!(root["sections"]["layout"]["total"], 4);
     let partitions = serde_json::to_value(
         session
             .current_account_page(page_request(PaimonAccountPageKind::Partitions))
@@ -748,6 +848,11 @@ async fn partitioned_layout_keeps_raw_authority_and_typed_values_separate() {
             );
             assert!(item["rawBinaryRow"]["retainedValueReference"].is_string());
             assert_eq!(item["typedValues"]["status"], "available");
+            assert_eq!(item["rawProvenance"]["kind"], "decoderNative");
+            assert_eq!(item["typedProvenance"]["kind"], "accountDerived");
+            assert_eq!(item["aggregateProvenance"]["kind"], "accountDerived");
+            assert!(item["typedValues"]["values"][0]["fieldName"].is_string());
+            assert!(item["typedValues"]["values"][0]["isNull"].is_boolean());
             item["typedValues"]["values"][0]["value"]
                 .as_str()
                 .expect("region should decode as one typed string")
@@ -846,7 +951,36 @@ async fn current_revision_retains_selected_index_entries_and_dv_declarations() {
                     .as_str()
                     .is_some_and(|reference| reference.starts_with("paimon-index-entry-"))))
     );
-    assert_eq!(dynamic.retained_resource_vector().artifact_references, 4);
+    let index_items = indexes["items"].as_array().expect("Index items");
+    let unique_artifacts = index_items
+        .iter()
+        .map(|item| item["artifactReference"].as_str().unwrap())
+        .collect::<std::collections::BTreeSet<_>>();
+    let unique_files = index_items
+        .iter()
+        .map(|item| item["fileName"].as_str().unwrap())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(unique_artifacts.len(), unique_files.len());
+    assert_eq!(
+        dynamic.retained_resource_vector().artifact_references,
+        unique_artifacts.len() as u64
+    );
+    let dynamic_reference = indexes["items"][0]["artifactReference"]
+        .as_str()
+        .expect("witnessed HASH subject owns one Artifact Reference");
+    assert_eq!(
+        dynamic
+            .artifact_capability_family(dynamic_reference)
+            .expect("same-Session Artifact Reference resolves without I/O"),
+        prisena_paimon::PaimonArtifactFamily::DynamicHash
+    );
+    let peer = open_paimon_table(fixture("dynamic_pk"), 130)
+        .await
+        .expect("peer Session opens equal evidence under a fresh namespace");
+    assert!(
+        peer.artifact_capability_family(dynamic_reference).is_err(),
+        "equal evidence in another Session cannot resolve the original opaque reference"
+    );
 
     let changelog = open_paimon_table(fixture("pk_changelog"), 25)
         .await
@@ -859,11 +993,10 @@ async fn current_revision_retains_selected_index_entries_and_dv_declarations() {
     .expect("Changelog page serializes");
     assert_eq!(changelog_page["total"], 1);
     assert!(
-        changelog_page["items"][0]["artifactReference"]
-            .as_str()
-            .is_some_and(|reference| reference.starts_with("paimon-artifact-"))
+        changelog_page["items"][0]["artifactReference"].is_null(),
+        "Phase 1 must not mint a physical Artifact Reference without one witnessed subject binding"
     );
-    assert_eq!(changelog.retained_resource_vector().artifact_references, 1);
+    assert_eq!(changelog.retained_resource_vector().artifact_references, 0);
 
     let head = open_paimon_table(fixture("pk_dv"), 14)
         .await
@@ -911,6 +1044,28 @@ async fn current_revision_retains_selected_index_entries_and_dv_declarations() {
             .as_str()
             .is_some_and(|reference| reference.starts_with("paimon-artifact-"))
     );
+}
+
+#[tokio::test]
+async fn showcase_snapshot_five_exposes_one_non_empty_deletion_vector() {
+    let session = open_paimon_table(fixture("showcase_pk_dv"), 141)
+        .await
+        .expect("the tracked showcase DV table should open");
+    let root = serde_json::to_value(session.current_revision_root())
+        .expect("showcase Current Revision root should serialize");
+    assert_eq!(root["targetRevision"]["snapshotId"], "5");
+
+    let declarations = serde_json::to_value(
+        session
+            .current_account_page(page_request(PaimonAccountPageKind::DeletionVectors))
+            .expect("showcase DV declarations should page"),
+    )
+    .expect("showcase DV page should serialize");
+    assert_eq!(declarations["total"], 1);
+    assert_eq!(declarations["items"][0]["offset"], "1");
+    assert_eq!(declarations["items"][0]["length"], "22");
+    assert_eq!(declarations["items"][0]["cardinality"], "1");
+    assert!(declarations["items"][0]["dataFileIdentityReference"].is_string());
 }
 
 fn file_references(session: &prisena_paimon::PaimonSession) -> Vec<String> {
@@ -1057,6 +1212,8 @@ async fn current_revision_optional_limits_publish_terminal_whole_sections_withou
         "dataFileIdentityReferences"
     );
     assert_eq!(root["sections"]["layout"]["capacity"]["unit"], "items");
+    assert!(root["layoutPopulations"]["partitionIdentities"].is_null());
+    assert!(root["layoutPopulations"]["bucketCoordinates"].is_null());
     let identities = serde_json::to_value(
         count_limited
             .current_account_page(page_request(PaimonAccountPageKind::DataFileIdentities))
@@ -1171,28 +1328,139 @@ async fn current_revision_optional_limits_publish_terminal_whole_sections_withou
     );
     assert!(limited_breakdown.retained_large_value_bytes > 0);
 
+    let artifact_baseline = open_paimon_table(fixture("dynamic_pk"), 30)
+        .await
+        .expect("artifact-reference baseline should open");
+    let artifact_count = artifact_baseline
+        .retained_resource_vector()
+        .artifact_references;
+    assert!(artifact_count > 0);
+    let mut exact_artifact_policy = prisena_model::OpenBudgetPolicy::default();
+    exact_artifact_policy
+        .paimon
+        .current_revision
+        .artifact_references = artifact_count;
+    let exact_artifacts = prisena_paimon::open_paimon_table_with_policy(
+        fixture("dynamic_pk"),
+        31,
+        &exact_artifact_policy,
+    )
+    .await
+    .expect("the exact Artifact Reference limit should remain available");
+    assert_eq!(
+        exact_artifacts
+            .retained_resource_vector()
+            .artifact_references,
+        artifact_count
+    );
+    assert_eq!(
+        serde_json::to_value(exact_artifacts.current_revision_root()).unwrap()["sections"]["indexes"]
+            ["status"],
+        "available"
+    );
+    let exact_artifact_page = serde_json::to_value(
+        exact_artifacts
+            .current_account_page(page_request(PaimonAccountPageKind::IndexEntries))
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        exact_artifact_page["items"]
+            .as_array()
+            .is_some_and(|items| {
+                items
+                    .iter()
+                    .all(|item| item["artifactReference"].is_string())
+            })
+    );
+
     let mut artifact_policy = prisena_model::OpenBudgetPolicy::default();
-    artifact_policy.paimon.current_revision.artifact_references = 3;
+    artifact_policy.paimon.current_revision.artifact_references = artifact_count - 1;
     let artifact_limited =
-        prisena_paimon::open_paimon_table_with_policy(fixture("dynamic_pk"), 31, &artifact_policy)
+        prisena_paimon::open_paimon_table_with_policy(fixture("dynamic_pk"), 32, &artifact_policy)
             .await
             .expect("artifact capability-reference pressure must not reject Open");
     let artifact_root = serde_json::to_value(artifact_limited.current_revision_root()).unwrap();
-    assert_eq!(artifact_root["sections"]["indexes"]["status"], "available");
+    assert_eq!(
+        artifact_root["sections"]["indexes"]["status"],
+        "notRetained"
+    );
+    assert_eq!(
+        artifact_root["sections"]["indexes"]["capacity"]["axis"],
+        "artifactReferences"
+    );
+    assert_eq!(
+        artifact_root["sections"]["indexes"]["capacity"]["attempted"],
+        artifact_count
+    );
+    assert_eq!(
+        artifact_root["sections"]["indexes"]["capacity"]["limit"],
+        artifact_count - 1
+    );
+    assert_eq!(
+        artifact_root["sections"]["deletionVectors"]["status"],
+        "notRetained"
+    );
+    assert_eq!(
+        artifact_root["sections"]["deletionVectors"]["capacity"]["axis"],
+        "artifactReferences"
+    );
     let artifact_page = serde_json::to_value(
         artifact_limited
             .current_account_page(page_request(PaimonAccountPageKind::IndexEntries))
             .unwrap(),
     )
     .unwrap();
-    assert_eq!(artifact_page["status"], "available");
+    assert_eq!(artifact_page["status"], "notRetained");
+    assert_eq!(artifact_page["items"].as_array().map(Vec::len), Some(0));
     assert!(!artifact_page.to_string().contains("paimon-artifact-"));
+    let deletion_vector_page = serde_json::to_value(
+        artifact_limited
+            .current_account_page(page_request(PaimonAccountPageKind::DeletionVectors))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(deletion_vector_page["status"], "notRetained");
+    assert_eq!(
+        deletion_vector_page["items"].as_array().map(Vec::len),
+        Some(0)
+    );
     assert_eq!(
         artifact_limited
             .retained_resource_vector()
             .artifact_references,
         0
     );
+}
+
+#[tokio::test]
+async fn publication_audit_is_fallibly_remeasured_from_the_retained_session() {
+    let scratch = ScratchTable::from_fixture("append_only");
+    let session = open_paimon_table(scratch.0.clone(), 33)
+        .await
+        .expect("remeasurement fixture should open");
+
+    let first = session
+        .remeasure_retained_audit()
+        .expect("the retained Session should remeasure without source I/O");
+    assert_eq!(first.retained_bytes, session.retained_bytes());
+    assert_eq!(first.paimon_resources, session.retained_resource_vector());
+    assert_eq!(
+        first.current_revision_breakdown,
+        session.current_revision_retained_breakdown()
+    );
+    assert_eq!(
+        first
+            .current_revision_breakdown
+            .current_revision_incremental_bytes,
+        first.paimon_resources.current_revision_retained_bytes
+    );
+
+    std::fs::remove_dir_all(&scratch.0).expect("the source should be removable after Open");
+    let second = session
+        .remeasure_retained_audit()
+        .expect("publication remeasurement must consume only retained owners");
+    assert_eq!(second, first);
 }
 
 #[tokio::test]

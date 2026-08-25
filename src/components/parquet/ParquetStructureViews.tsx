@@ -28,7 +28,6 @@ import { StructureLedger } from "../primitives/StructureLedger";
 import { TargetHeader } from "../primitives/TargetHeader";
 import type { EvidenceRow } from "../primitives/structureEvidence";
 import { OverviewMetricStrip } from "../primitives/OverviewMetrics";
-import { Tag } from "../primitives/Tag";
 import { evidenceColumns } from "../table/columns";
 import { TABLE_HEIGHT } from "../table/tableGeometry";
 import { cx } from "../../shared/classNames";
@@ -261,20 +260,41 @@ export function OverviewPanel({
                     },
                   ]
                 : []),
+              // Each transport reading is its own row rather than a composed
+              // "a / b" string: a separator baked into the value escapes
+              // translation, and a typed count or byte reading is what lets the
+              // ledger format and align it. Neither pair carries `of`, because
+              // neither reading contains the other — a cache hit is a logical
+              // request with no HTTP attempt and admitted bytes with no wire
+              // bytes, so the part can legitimately exceed the supposed whole.
               ...(remoteSummary
                 ? [
                     {
-                      term: t("overview.remoteRequests"),
+                      term: t("overview.remoteLogicalRequests"),
                       value: {
-                        kind: "text" as const,
-                        value: `${formats.number(remoteSummary.logicalRequests)} / ${formats.number(remoteSummary.httpAttempts)}`,
+                        kind: "count" as const,
+                        value: remoteSummary.logicalRequests,
                       },
                     },
                     {
-                      term: t("overview.remoteBytes"),
+                      term: t("overview.remoteHttpAttempts"),
                       value: {
-                        kind: "text" as const,
-                        value: `${formats.bytes(remoteSummary.admittedSourceBytes)} / ${formats.bytes(remoteSummary.wireBodyBytes)}`,
+                        kind: "count" as const,
+                        value: remoteSummary.httpAttempts,
+                      },
+                    },
+                    {
+                      term: t("overview.remoteAdmittedBytes"),
+                      value: {
+                        kind: "bytes" as const,
+                        value: remoteSummary.admittedSourceBytes,
+                      },
+                    },
+                    {
+                      term: t("overview.remoteWireBytes"),
+                      value: {
+                        kind: "bytes" as const,
+                        value: remoteSummary.wireBodyBytes,
                       },
                     },
                   ]
@@ -293,13 +313,30 @@ export function OverviewPanel({
         </div>
       )}
       {overview.warnings.length > 0 && (
-        <div className="notice-row">
-          <WarningGlyph />
-          <div>
-            <strong>{t(overview.warnings.length === 1 ? "overview.structureNotice" : "overview.structureNotices", { count: overview.warnings.length })}</strong>
-            <span>{overview.warnings[0]}</span>
+        <Fragment>
+          <div className="notice-row">
+            <WarningGlyph />
+            <div>
+              <strong>{t(overview.warnings.length === 1 ? "overview.structureNotice" : "overview.structureNotices", { count: formats.number(overview.warnings.length) })}</strong>
+              <span>{overview.warnings[0]}</span>
+            </div>
           </div>
-        </div>
+          {/* The headline can only carry one notice, and a count of the rest is
+            * not a home for them: every warning the source reported is readable
+            * here, the same way a stream's warnings are. The disclosure keeps
+            * the headline's word for the list rather than introducing a second
+            * name for the same evidence one line below it. */}
+          {overview.warnings.length > 1 && (
+            <details className="evidence-warnings is-standalone">
+              <summary>{t("overview.allStructureNotices", { count: formats.number(overview.warnings.length) })}</summary>
+              <ul>
+                {overview.warnings.map((warning, index) => (
+                  <li key={`${index}-${warning}`}>{warning}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </Fragment>
       )}
     </div>
   );
@@ -342,7 +379,7 @@ export function SchemaTree({
   scrollTop?: number;
   onScrollTopChange?(scrollTop: number): void;
 }) {
-  const { t } = useI18n();
+  const { formats, t } = useI18n();
   const [expanded, setExpanded] = useState<Set<string>>(() =>
     new Set(schema.filter((field) => field.children?.length).map((field) => field.id)),
   );
@@ -401,13 +438,17 @@ export function SchemaTree({
     },
     { key: "logical", label: t("schema.logicalType"), width: "240px", minWidth: 150, maxWidth: 420, grow: 1, sortValue: (item) => item.field.logicalType, render: (item) => <StorageTypeTag value={item.field.logicalType} layer="logical" /> },
     { key: "physical", label: t("schema.physicalType"), width: "190px", minWidth: 130, maxWidth: 280, sortValue: (item) => item.field.physicalType, render: (item) => <StorageTypeTag value={item.field.physicalType} layer="physical" /> },
-    { key: "repetition", label: t("schema.repetition"), width: "112px", minWidth: 92, maxWidth: 180, sortValue: (item) => item.field.repetition, render: (item) => <Tag tone={item.field.repetition === "REQUIRED" ? "neutral" : "accent"}>{item.field.repetition}</Tag> },
+    // Repetition is a declared property of the field, not a judgement about it,
+    // so it reads as text here exactly as it does in the field ledger. A Tag
+    // toned off the value said REQUIRED and OPTIONAL differ in standing, when
+    // they only differ in what the schema declares.
+    { key: "repetition", label: t("schema.repetition"), width: "112px", minWidth: 92, maxWidth: 180, sortValue: (item) => item.field.repetition, render: (item) => item.field.repetition },
     { key: "id", label: t("schema.fieldId"), width: "80px", minWidth: 64, maxWidth: 120, align: "end", sortValue: (item) => item.field.fieldId, render: (item) => item.field.fieldId ?? "—" },
   ];
   return (
     <Panel
       title={t("schema.title")}
-      subtitle={t("schema.subtitle", { count: rows.length })}
+      subtitle={t("schema.subtitle", { count: formats.number(rows.length) })}
       flush
       surface="metadata"
       className={height === "fill" ? "adaptive-data-panel" : ""}
@@ -567,7 +608,7 @@ export function ColumnChunkTable({
       className={height === "fill" ? "adaptive-data-panel" : ""}
       actions={
         <Fragment>
-          {ui.busy === "columns" && <span className="loading-label"><Spinner /> {t("columns.readingMetadata")}</span>}
+          {ui.busy === "columns" && <span className="loading-label" role="status"><Spinner /> {t("columns.readingMetadata")}</span>}
           {page && page.total > page.limit && (
             <Pager
               offset={page.offset}

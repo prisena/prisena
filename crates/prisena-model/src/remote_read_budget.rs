@@ -155,6 +155,22 @@ impl RemoteReadBudgetPolicy {
         if positive.contains(&0) {
             return Err("Remote Read budget values must be greater than zero".to_string());
         }
+        if u8::try_from(self.attempts_per_request).is_err() {
+            return Err("Remote attemptsPerRequest must fit the runtime retry counter".to_string());
+        }
+        for (name, value) in [
+            ("maximumRangeBytes", self.maximum_range_bytes),
+            ("sanitizedErrorBodyBytes", self.sanitized_error_body_bytes),
+            ("clientBufferBytes", self.transport.client_buffer_bytes),
+            ("processBufferBytes", self.transport.process_buffer_bytes),
+            ("cacheBlockBytes", self.transport.cache_block_bytes),
+        ] {
+            if u32::try_from(value).is_err() {
+                return Err(format!(
+                    "Remote {name} must fit the runtime semaphore permit width"
+                ));
+            }
+        }
         for operation in [
             &self.operations.parquet_open,
             &self.operations.paimon_open,
@@ -175,7 +191,9 @@ impl RemoteReadBudgetPolicy {
             || transport.process_active_attempts < transport.client_active_attempts
             || transport.process_pending_attempts < transport.process_active_attempts
             || transport.client_buffer_bytes < self.maximum_range_bytes
+            || transport.client_buffer_bytes < self.sanitized_error_body_bytes
             || transport.process_buffer_bytes < transport.client_buffer_bytes
+            || transport.cache_block_bytes > self.maximum_range_bytes
             || transport.process_cache_bytes < transport.cache_block_bytes
             || transport.revision_cache_bytes < transport.cache_block_bytes
         {
@@ -252,5 +270,42 @@ mod tests {
         let mut policy = RemoteReadBudgetPolicy::default();
         policy.sanitized_error_body_bytes = policy.operations.physical_detail.wire_body_bytes + 1;
         assert!(policy.validate().is_err());
+    }
+
+    #[test]
+    fn remote_read_validation_rejects_runtime_inexpressible_transport_values() {
+        let attempts = RemoteReadBudgetPolicy {
+            attempts_per_request: u64::from(u8::MAX) + 1,
+            ..RemoteReadBudgetPolicy::default()
+        };
+        assert!(attempts.validate().is_err());
+
+        let defaults = RemoteReadBudgetPolicy::default();
+        let error_lane = RemoteReadBudgetPolicy {
+            transport: RemoteTransportBudget {
+                client_buffer_bytes: defaults.sanitized_error_body_bytes - 1,
+                ..defaults.transport.clone()
+            },
+            ..defaults.clone()
+        };
+        assert!(error_lane.validate().is_err());
+
+        let cache_block = RemoteReadBudgetPolicy {
+            transport: RemoteTransportBudget {
+                cache_block_bytes: defaults.maximum_range_bytes + 1,
+                ..defaults.transport.clone()
+            },
+            ..defaults.clone()
+        };
+        assert!(cache_block.validate().is_err());
+
+        let semaphore = RemoteReadBudgetPolicy {
+            transport: RemoteTransportBudget {
+                process_buffer_bytes: u64::from(u32::MAX) + 1,
+                ..defaults.transport.clone()
+            },
+            ..defaults
+        };
+        assert!(semaphore.validate().is_err());
     }
 }

@@ -9,6 +9,7 @@ import {
   makeMockColumnChunks,
   makeMockParquetPageDetail,
   makeMockParquetPages,
+  makeMockPaimonResourceVector,
   mockOverview,
   mockQueryResult,
   mockRowGroups,
@@ -44,7 +45,14 @@ import {
   paimonRoute,
   parquetRoute,
   parquetRoutePage,
+  routeForPaimonBucketCoordinate,
+  routeForPaimonDeletionVector,
+  routeForPaimonIndexEntry,
 } from "../src/workbench/inspectionRoute";
+import {
+  formatPaimonPartitionValues,
+  paimonAccountPageKey,
+} from "../src/workbench/paimonCurrentRevisionState";
 
 Object.defineProperty(globalThis, "window", {
   configurable: true,
@@ -236,6 +244,10 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("3 / 8");
     expect(markup).toContain("2 / 8,192");
     expect(markup).toContain("64.0 KiB / 512 MiB");
+    expect(markup).toContain("Paimon Bound Revision");
+    expect(markup).toContain("16.0 KiB retained · 8.00 KiB reserved");
+    expect(markup).toContain("Paimon physical working");
+    expect(markup).toContain("32.0 KiB");
     expect(markup).toContain("Cancel Open");
     expect(markup).not.toContain("%");
     expect(markup).not.toContain("ETA");
@@ -658,11 +670,20 @@ describe("Inspector Workbench shell", () => {
       }))],
       { kind: "pane", paneId: "pane-row-group" },
     );
+    const queryScanMarkup = renderWorkbench(
+      [pane("pane-query-scan", session(
+        "session-query-scan",
+        { root: "run", page: "query-scan-account" },
+        mockQueryResult,
+      ))],
+      { kind: "pane", paneId: "pane-query-scan" },
+    );
 
     expect(overviewMarkup).toContain('class="session-page-scroll is-flow"');
     expect(resultsMarkup).toContain('class="session-page-scroll is-fill"');
     expect(resultsMarkup).toContain('class="virtual-table is-fill"');
     expect(rowGroupMarkup).toContain('class="session-page-scroll is-stack-fill"');
+    expect(queryScanMarkup).toContain('class="session-page-scroll is-flow"');
   });
 
   test("keeps bounded result cells in the Run Result Tool instead of the Editor", () => {
@@ -716,14 +737,21 @@ describe("Inspector Workbench shell", () => {
       ))],
       { kind: "pane", paneId: "pane-summary" },
     );
-    const destinations = markup.match(
-      /<div class="run-destination-grid">[\s\S]*?<\/div>/,
-    )?.[0];
+    // The Run's own readings carry the way in, so a destination is a metric
+    // action label rather than a card in a separate entry row.
+    expect(markup).toContain('class="kpi-strip overview-metric-strip"');
+    const metrics = markup.slice(
+      markup.indexOf('class="kpi-strip'),
+      markup.indexOf("run-sql-evidence"),
+    );
 
-    expect(destinations).toBeDefined();
-    expect(destinations).toContain(">Plans</strong>");
-    expect(destinations).toContain(">Arrow</strong>");
-    expect(destinations).not.toContain(">Results</strong>");
+    expect(metrics).toMatch(/aria-label="Open [\d,]+ Plan artifacts"/);
+    expect(metrics).toMatch(/aria-label="Open [\d,]+ retained Arrow batches"/);
+    expect(metrics).toContain('aria-label="Open the Query Scan Account"');
+    expect(metrics).not.toContain("Results");
+    // The strip carries exactly the four Overview readings, so a Results
+    // destination cannot reappear as a fifth cell beside them.
+    expect(metrics.match(/class="kpi overview-metric/g)).toHaveLength(4);
     expect(extractSharedOutline(markup)).not.toContain(">Results</button>");
   });
 
@@ -924,9 +952,12 @@ describe("Inspector Workbench shell", () => {
   });
 
   test("gives every standard panel header the shared disclosure contract", () => {
+    // A level whose bounded window this fixture actually carries: a Row Group
+    // it has not read announces the wait instead, and a loading state owns no
+    // panel header to check.
     const current = session("session-panel-disclosures", {
       root: "file",
-      file: parquetRoute({ page: "row-group", rowGroup: 0 }),
+      file: parquetRoute({ page: "row-groups" }),
     });
     const markup = renderWorkbench(
       [pane("pane-1", current)],
@@ -1145,7 +1176,7 @@ describe("Inspector Workbench shell", () => {
     expect(previewTool).toContain(mockOverview.sourceRevision);
     expect(previewTool).toContain("1–2 of 4 · rows represented by this Data Page");
     expect(previewTool).toContain('class="data-tool-view__grid data-tool-view__grid--preview"');
-    expect(previewTool).toContain("parquet-inline-preview--tool");
+    expect(previewTool).toContain("data-inline-preview--tool");
     expect(previewTool).not.toContain("panel--data");
     expect(previewTool).not.toContain("panel__header");
     expect(previewTool).not.toContain("No Run or Plan is created");
@@ -1157,7 +1188,7 @@ describe("Inspector Workbench shell", () => {
     expect(previewTool).toContain('data-column-tone="page"');
     expect(previewTool).not.toContain('aria-label="Sort current window by Physical Page"');
     expect(previewTool).not.toContain("Column Chunk row offset");
-    expect(previewTool).not.toContain("parquet-inline-preview__evidence");
+    expect(previewTool).not.toContain("data-inline-preview__evidence");
     expect(previewRail).toContain("Column");
     expect(previewRail).toContain("vendor_id");
     expect(previewRail).toContain("Data type");
@@ -1398,7 +1429,7 @@ describe("Inspector Workbench shell", () => {
     );
 
     expect(markup).toContain('class="data-tool-view is-preview"');
-    expect(markup).not.toContain('class="parquet-route-page__preview"');
+    expect(markup).not.toContain('class="data-route-page__preview"');
     expect(markup).not.toContain('class="column-value-vector ');
     expect(markup).toContain("Column Chunk #6");
     expect(markup).not.toContain("Page #");
@@ -2083,6 +2114,27 @@ function trackedOpenAttempt() {
         witnessedSubjects: 2,
         providerPaths: 4,
         opaqueHandles: 3,
+        paimonRetained: makeMockPaimonResourceVector({
+          currentRevisionRetainedBytes: 16 * 1024,
+          dataFileIdentityReferences: 7,
+          partitionIdentities: 2,
+          bucketCoordinates: 4,
+          historyRetainedBytes: 4 * 1024,
+          historySnapshots: 8,
+          remoteClosureRetainedBytes: 2 * 1024,
+          positiveObjectRevisions: 17,
+          negativeObservations: 1,
+          closureMembers: 18,
+          physicalStructureRetainedBytes: 1024,
+          orcNormalizedRecords: 6,
+        }),
+        paimonReserved: makeMockPaimonResourceVector({
+          currentRevisionRetainedBytes: 8 * 1024,
+          historyRetainedBytes: 2 * 1024,
+          remoteClosureRetainedBytes: 1024,
+          physicalStructureRetainedBytes: 512,
+        }),
+        paimonPhysicalWorkingBytes: 32 * 1024,
         inFlightBlockingTasks: 2,
         openSubjects: 1,
         outstandingReservations: 1,
@@ -2210,10 +2262,10 @@ describe("Paimon table breadcrumbs", () => {
     expect(breadcrumbs).toContain(paimonOverview.sourceName);
     // A second crumb reading "Overview" would restate the crumb beside it.
     expect(breadcrumbs).not.toContain("Overview");
-    expect(breadcrumbs).not.toContain("Manifests");
+    expect(breadcrumbs).not.toContain("Manifest occurrences");
   });
 
-  test("names the Current Revision identity path and data file, not opaque IDs", () => {
+  test("names the Bound Revision identity path and data file, not opaque IDs", () => {
     const markup = renderWorkbench(
       [pane("pane-1", paimonSession(
         "session-paimon",
@@ -2232,12 +2284,312 @@ describe("Paimon table breadcrumbs", () => {
       { kind: "pane", paneId: "pane-1" },
     );
     const breadcrumbs = extractBreadcrumbs(markup);
-    expect(breadcrumbs).toContain("Current Revision");
-    expect(breadcrumbs).toContain("Data files");
+    expect(breadcrumbs).toContain("Bound Revision");
+    expect(breadcrumbs).toContain("Data file membership");
     expect(breadcrumbs).not.toContain(">id-1<");
     expect(breadcrumbs).toContain("data-abc-0.parquet");
     expect(breadcrumbs).toContain("is-tone-manifest");
     expect(breadcrumbs).toContain("is-tone-data-file");
+  });
+
+  test("scopes Snapshot metadata and Bound schema beneath the same Bound Revision", () => {
+    for (const page of ["snapshot", "schema"] as const) {
+      const markup = renderWorkbench(
+        [pane("pane-1", paimonSession(
+          "session-paimon",
+          { root: "file", file: paimonRoute({ page }) },
+        ))],
+        { kind: "pane", paneId: "pane-1" },
+      );
+      const breadcrumbs = extractBreadcrumbs(markup);
+      expect(breadcrumbs).toContain("Bound Revision");
+      expect(breadcrumbs).toContain(page === "snapshot" ? "Snapshot metadata" : "Bound schema");
+    }
+  });
+
+  test("keeps Reader Support beside Bound Revision rather than beneath it", () => {
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        { root: "file", file: paimonRoute({ page: "capabilities" }) },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain("Paimon reader support");
+    expect(breadcrumbs).not.toContain("Bound Revision");
+    expect(markup).toContain('aria-label="Physical artifact capabilities"');
+  });
+
+  test("shows the addressed Partition and Bucket above a deep Physical layout page", () => {
+    const partitions = browserPaimonAccountPage(paimonOverview, {
+      kind: "partitions",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (partitions.kind !== "partitions") throw new Error("partition page");
+    const partition = partitions.items[0]!;
+    const partitionLabel = partition.typedValues.status === "available"
+      ? formatPaimonPartitionValues(partition.typedValues.values)
+      : partition.rawBinaryRowHex;
+    const bucketRequest = {
+      kind: "bucketCoordinates" as const,
+      parent: {
+        kind: "partition" as const,
+        partitionReference: partition.partitionReference,
+      },
+      offset: 0,
+      limit: 100,
+    };
+    const buckets = browserPaimonAccountPage(paimonOverview, bucketRequest);
+    if (buckets.kind !== "bucketCoordinates") throw new Error("bucket page");
+    const bucket = buckets.items[0]!;
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        routeForPaimonBucketCoordinate(bucket, partitionLabel),
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain("Bound Revision");
+    expect(breadcrumbs).toContain("Physical layout");
+    expect(breadcrumbs).toContain(partitionLabel);
+    expect(breadcrumbs).toContain(`${bucket.mode} · bucket ${bucket.bucketId}`);
+    expect(breadcrumbs).not.toContain(partition.partitionReference);
+    expect(breadcrumbs).not.toContain(bucket.bucketCoordinateReference);
+  });
+
+  test("keeps a data file beneath the Bucket Reveal Path that opened it", () => {
+    const partitions = browserPaimonAccountPage(paimonOverview, {
+      kind: "partitions",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (partitions.kind !== "partitions") throw new Error("partition page");
+    const partition = partitions.items[0]!;
+    const partitionLabel = partition.typedValues.status === "available"
+      ? formatPaimonPartitionValues(partition.typedValues.values)
+      : partition.rawBinaryRowHex;
+    const buckets = browserPaimonAccountPage(paimonOverview, {
+      kind: "bucketCoordinates",
+      parent: { kind: "partition", partitionReference: partition.partitionReference },
+      offset: 0,
+      limit: 100,
+    });
+    if (buckets.kind !== "bucketCoordinates") throw new Error("bucket page");
+    const bucket = buckets.items[0]!;
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: {
+        kind: "bucketCoordinate" as const,
+        bucketCoordinateReference: bucket.bucketCoordinateReference,
+      },
+      offset: 0,
+      limit: 100,
+    };
+    const identities = browserPaimonAccountPage(paimonOverview, request);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identities.items[0]!;
+    const route = {
+      root: "file" as const,
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: identity.dataFileIdentityReference,
+        dataFileName: identity.fileName,
+        fileReference: identity.fileReference,
+        within: null,
+        accountRequest: request,
+        revealPath: {
+          kind: "bucketCoordinate",
+          partitionReference: partition.partitionReference,
+          partitionLabel,
+          bucketCoordinateReference: bucket.bucketCoordinateReference,
+          bucketMode: bucket.mode,
+          bucketId: bucket.bucketId,
+        },
+      } as never),
+    };
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession("session-paimon", route))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain("Physical layout");
+    expect(breadcrumbs).toContain(partitionLabel);
+    expect(breadcrumbs).toContain(`${bucket.mode} · bucket ${bucket.bucketId}`);
+    expect(breadcrumbs).toContain(identity.fileName);
+    expect(breadcrumbs).not.toContain("Data file membership");
+  });
+
+  test("keeps a data file beneath the Manifest Entry Reveal Path that opened it", () => {
+    const occurrences = browserPaimonAccountPage(paimonOverview, {
+      kind: "manifestOccurrences",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (occurrences.kind !== "manifestOccurrences") throw new Error("occurrence page");
+    const occurrence = occurrences.items[0]!;
+    const entries = browserPaimonAccountPage(paimonOverview, {
+      kind: "manifestEntries",
+      parent: {
+        kind: "manifestArtifact",
+        manifestArtifactReference: occurrence.manifestArtifactReference,
+      },
+      offset: 0,
+      limit: 100,
+    });
+    if (entries.kind !== "manifestEntries") throw new Error("entry page");
+    const entry = entries.items.find((item) => item.dataFileIdentityReference !== null)!;
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const identities = browserPaimonAccountPage(paimonOverview, request);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identities.items.find((item) => (
+      item.dataFileIdentityReference === entry.dataFileIdentityReference
+    ))!;
+    const route = {
+      root: "file" as const,
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: identity.dataFileIdentityReference,
+        dataFileName: identity.fileName,
+        fileReference: identity.fileReference,
+        within: null,
+        accountRequest: request,
+        revealPath: {
+          kind: "manifestEntry",
+          manifestRole: occurrence.role,
+          declaringManifestList: occurrence.declaringManifestList,
+          manifestOccurrenceReference: occurrence.manifestOccurrenceReference,
+          manifestFileName: occurrence.manifestFileName,
+          sourceOrdinal: occurrence.sourceOrdinal,
+          manifestArtifactReference: occurrence.manifestArtifactReference,
+          manifestEntryReference: entry.manifestEntryReference,
+          changeKind: entry.changeKind,
+          entryFileName: entry.fileName,
+        },
+      } as never),
+    };
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession("session-paimon", route))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain("Manifest occurrences");
+    expect(breadcrumbs).toContain(occurrence.manifestFileName);
+    expect(breadcrumbs).toContain(`Add · ${entry.fileName}`);
+    expect(breadcrumbs).toContain(identity.fileName);
+    expect(breadcrumbs).not.toContain("Data file membership");
+  });
+
+  test("names a selected Changelog occurrence and renders its detail", () => {
+    const request = {
+      kind: "changelogEntries" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const page = browserPaimonAccountPage(paimonOverview, request);
+    if (page.kind !== "changelogEntries") throw new Error("changelog page");
+    const item = page.items[0]!;
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        {
+          root: "file",
+          file: paimonRoute({
+            page: "changelog",
+            manifestEntryReference: item.manifestEntryReference,
+            accountRequest: request,
+          }),
+        },
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain("Changelog artifacts");
+    expect(breadcrumbs).toContain(item.fileName);
+    expect(markup).toContain("Changelog occurrence");
+  });
+
+  test("keeps an Index Entry above a selected Deletion Vector declaration", () => {
+    const indexes = browserPaimonAccountPage(paimonOverview, {
+      kind: "indexEntries",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (indexes.kind !== "indexEntries") throw new Error("index page");
+    const index = indexes.items[0]!;
+    const indexRoute = routeForPaimonIndexEntry(index);
+    const request = paimonAccountRequestForRoute(indexRoute);
+    if (!request || request.kind !== "deletionVectors") {
+      throw new Error("deletion-vector request");
+    }
+    const declarations = browserPaimonAccountPage(paimonOverview, request);
+    if (declarations.kind !== "deletionVectors") throw new Error("declaration page");
+    const declaration = declarations.items[0]!;
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        routeForPaimonDeletionVector(declaration, request, index.indexType),
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain("Table indexes");
+    expect(breadcrumbs).toContain(index.indexType);
+    expect(breadcrumbs).toContain(declaration.declaredFileName);
+    expect(markup).toContain("Deletion-vector declaration");
+
+    if (!declaration.dataFileIdentityReference) throw new Error("exact identity association");
+    const identityRequest = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const identities = browserPaimonAccountPage(paimonOverview, identityRequest);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identities.items.find((candidate) => (
+      candidate.dataFileIdentityReference === declaration.dataFileIdentityReference
+    ));
+    if (!identity) throw new Error("deletion-vector identity");
+    const identityMarkup = renderWorkbench(
+      [pane("pane-1", paimonSession("session-paimon", {
+        root: "file",
+        file: paimonRoute({
+          page: "data-file",
+          dataFileIdentityReference: identity.dataFileIdentityReference,
+          dataFileName: identity.fileName,
+          fileReference: identity.fileReference,
+          within: null,
+          accountRequest: identityRequest,
+          revealPath: {
+            kind: "deletionVector",
+            indexEntryReference: index.indexEntryReference,
+            indexLabel: index.indexType,
+            declarationReference: declaration.declarationReference,
+            declaredFileName: declaration.declaredFileName,
+          },
+        }),
+      }))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const identityBreadcrumbs = extractBreadcrumbs(identityMarkup);
+    expect(identityBreadcrumbs).toContain("Table indexes");
+    expect(identityBreadcrumbs).toContain(index.indexType);
+    expect(identityBreadcrumbs).toContain(declaration.declaredFileName);
+    expect(identityBreadcrumbs).toContain(identity.fileName);
+    expect(identityBreadcrumbs).not.toContain("Data file membership");
   });
 
   test("continues into the nested Row Group trail once drilled in", () => {
@@ -2335,27 +2687,21 @@ describe("route height mode", () => {
     return markup.match(/class="session-page-content is-([a-z-]+)"/)?.[1] ?? "";
   }
 
-  test("gives every collection route a definite height to measure against", () => {
-    // A collection told to fill inside a page that only flows measures zero and
-    // renders nothing — it does not fail visibly, it just disappears.
+  test("lets bounded Current Revision ledgers wrap without stretching short pages", () => {
     expect(heightMode({
       root: "file",
       file: paimonRoute({ page: "manifests" }),
-    })).toBe("fill");
+    })).toBe("flow");
     expect(heightMode({
       root: "file",
-      file: paimonRoute({
-        page: "manifest",
-        manifest: "mf-1",
-        manifestOccurrenceReference: "mo-1",
-      }),
-    })).toBe("fill");
+      file: paimonRoute({ page: "manifest", manifest: "mf-1" }),
+    })).toBe("flow");
   });
 
   test("lets the routes whose panels wrap their content flow", () => {
     // Schema wraps its cards, so handing it a height would stretch the panel
     // into empty space below them.
-    for (const page of ["overview", "snapshot", "schema"] as const) {
+    for (const page of ["overview", "snapshot", "schema", "capabilities"] as const) {
       expect(heightMode({ root: "file", file: paimonRoute({ page }) })).toBe("flow");
     }
   });
@@ -2381,6 +2727,28 @@ describe("route height mode", () => {
       file: paimonRoute({ ...dataFile, within: { page: "row-group", rowGroup: 0 } }),
     })).toBe("stack-fill");
   });
+
+  test("keeps a Paimon identity and its format-native fill collection inside one scroll owner", () => {
+    const dataFile = {
+      page: "data-file" as const,
+      dataFileIdentityReference: "id-1",
+      manifest: "mf-1",
+      entry: 0,
+      fileReference: "df-0",
+      within: null,
+    };
+    for (const physical of [
+      { kind: "orcFile" as const, page: { page: "stripes" as const } },
+      { kind: "orcFile" as const, page: { page: "schema" as const } },
+      { kind: "avroFile" as const, page: { page: "blocks" as const } },
+      { kind: "avroFile" as const, page: { page: "schema" as const } },
+    ]) {
+      expect(heightMode({
+        root: "file",
+        file: paimonRoute({ ...dataFile, physical }),
+      })).toBe("stack-fill");
+    }
+  });
 });
 
 describe("the Preview data control across every route", () => {
@@ -2397,7 +2765,7 @@ describe("the Preview data control across every route", () => {
       disabled: Boolean(button?.includes("disabled")),
       label: button ?? "",
       toolbar: markup.match(
-        /<div class="parquet-route-page__toolbar">[\s\S]*?<\/div>\s*<\/div>/,
+        /<div class="data-route-page__toolbar">[\s\S]*?<\/div>\s*<\/div>/,
       )?.[0] ?? "",
     };
   }
@@ -2471,13 +2839,17 @@ describe("Snapshot and Schema pages", () => {
 
   test("Snapshot reads the declared fields and the file's own text", () => {
     const markup = markupAt({ root: "file", file: paimonRoute({ page: "snapshot" }) });
-    expect(markup).toContain("What this snapshot declares");
+    // The ledger is the page: its caption names the subject and its row groups
+    // carry the framing a wrapping Panel used to repeat.
+    expect(markup).toContain("What snapshot 4 declares");
     expect(markup).toContain("Commit identifier");
-    // The file's text is the one authoritative thing on this route, so it is
-    // shown verbatim and labelled as such rather than summarised away.
-    expect(markup).toContain("Authoritative raw");
-    expect(markup).toContain('class="raw-json"');
-    expect(markup).toContain('class="raw-json__number"');
+    // The file remains authoritative, while the default presentation is a
+    // lossless, immutable formatted projection with exact Source available.
+    expect(markup).toContain("Authoritative source");
+    expect(markup).toContain("readonly-json-viewer");
+    expect(markup).toContain("Formatted");
+    expect(markup).toContain("Source");
+    expect(markup).toContain("Read only");
     expect(markup).toContain("&quot;commitKind&quot;");
   });
 
@@ -2491,32 +2863,29 @@ describe("Snapshot and Schema pages", () => {
       { kind: "pane", paneId: "pane-1" },
     );
     expect(markup).toContain("nothing bound to read");
-    expect(markup).not.toContain('class="raw-json"');
+    expect(markup).not.toContain("readonly-json-viewer");
   });
 
-  test("Schema gives each column its own card, marked by role", () => {
+  test("Schema gives each column one row, marked by role", () => {
     const markup = markupAt({ root: "file", file: paimonRoute({ page: "schema" }) });
-    expect(markup).toContain('class="paimon-field-grid"');
-    expect(markup).toContain("FIELD 0");
+    expect(markup).toContain('aria-label="Paimon table fields"');
     expect(markup).toContain("vendor_id");
     expect(markup).toContain("BIGINT NOT NULL");
-    expect(markup).toContain("is-primary-key");
-    // The stat block is what makes a column readable at a glance, and the key
-    // ordinal says which position it holds rather than only that it is one.
-    expect(markup).toContain("<dt>Role</dt><dd>Primary key</dd>");
-    expect(markup).toContain("<dt>Nullability</dt><dd>not null</dd>");
-    expect(markup).toContain("<dt>Nullability</dt><dd>nullable</dd>");
-    expect(markup).toContain("Key #2");
+    // The role cell says which position a key holds rather than only that it is
+    // one, which is what a composite primary key needs stated.
+    expect(markup).toContain("Primary key #2");
+    expect(markup).toContain("not null");
+    expect(markup).toContain("nullable");
     expect(markup).toContain("2 in the primary key");
   });
 
   test("Schema shows the schema file's own text, as Snapshot does", () => {
     const markup = markupAt({ root: "file", file: paimonRoute({ page: "schema" }) });
-    // The typed cards are decoder output; the file's text is the authoritative
+    // The typed rows are decoder output; the file's text is the authoritative
     // evidence behind them, and ADR-0024 wants it reachable on both routes.
     expect(markup).toContain("Schema file");
-    expect(markup).toContain("Authoritative raw");
-    expect(markup).toContain('class="raw-json"');
+    expect(markup).toContain("Authoritative source");
+    expect(markup).toContain("readonly-json-viewer");
     expect(markup).toContain("&quot;primaryKeys&quot;");
   });
 
@@ -2530,12 +2899,32 @@ describe("Snapshot and Schema pages", () => {
       { kind: "pane", paneId: "pane-1" },
     );
     expect(markup).toContain("could not be retained");
-    expect(markup).not.toContain('class="raw-json"');
+    expect(markup).not.toContain("readonly-json-viewer");
   });
 });
 
 describe("Paimon session outline", () => {
-  test("keeps every destination reachable without a redundant entry row", () => {
+  test("projects retained Manifest occurrences as expandable owners of Artifact entries", () => {
+    const current = currentRevisionPaimonSession();
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const outline = markup.match(
+      /<nav[^>]*class="inspection-session-outline[\s\S]*?<\/nav>/,
+    )?.[0];
+
+    expect(outline).toBeDefined();
+    expect(outline).toContain(">Manifest occurrences</button>");
+    expect(outline).toContain(">Occurrence 0 · manifest-browser-base-0</button>");
+    expect(outline).toContain('aria-label="Expand Occurrence 0 · manifest-browser-base-0"');
+    // The Editor already projects the matching retained Artifact entries. The
+    // occurrence Route therefore advances the evidence chain instead of
+    // reloading the occurrence ledger into itself.
+    expect(markup).toContain("region=east/bucket-0/data-browser-east-0.parquet");
+  });
+
+  test("keeps every destination reachable inside the Bound Revision gateway", () => {
     const markup = renderWorkbench(
       [pane("pane-1", paimonSession(
         "session-paimon",
@@ -2547,18 +2936,24 @@ describe("Paimon session outline", () => {
       /<nav[^>]*class="inspection-session-outline[\s\S]*?<\/nav>/,
     )?.[0];
 
-    // The entry cards restated counts the metrics already carry, so the metrics
-    // that name a route carry the way in and the row is gone.
+    // The old free-standing entry cards stay gone. The shallow directory now
+    // lives inside its Bound Revision parent instead of beside it.
     expect(markup).not.toContain("structure-entrypoints");
-    expect(markup).toContain('aria-label="Browse snapshot 4"');
-    expect(markup).toContain('aria-label="Browse 1 manifests"');
+    expect(markup).toContain('aria-label="Open Bound Revision"');
+    expect(markup).toContain('aria-label="Open Snapshot metadata"');
+    expect(markup).toContain('aria-label="Open Bound schema"');
+    expect(markup).toContain('aria-label="Open Manifest occurrences"');
+    expect(markup).toContain('aria-label="Open Data file membership"');
+    expect(markup).toContain('aria-label="Open Physical layout"');
+    expect(markup).toContain('aria-label="Open Changelog artifacts"');
+    expect(markup).toContain('aria-label="Open Table indexes"');
 
     // Query has no metric that names it, so it must still be reachable —
     // losing a destination is not a simplification. The native levels under
     // File are covered by the next test, which opens the tree.
     expect(outline).toBeDefined();
     expect(outline).toContain(">Query</button>");
-    expect(outline).toContain(">File</button>");
+    expect(outline).toContain(">pk_mor</button>");
   });
 
   test("carries the native levels and Query, which every File Tab has", () => {
@@ -2573,17 +2968,21 @@ describe("Paimon session outline", () => {
       /<nav[^>]*class="inspection-session-outline[\s\S]*?<\/nav>/,
     )?.[0];
     expect(outline).toBeDefined();
-    expect(outline).toContain(">File</button>");
-    expect(outline).toContain(">Snapshot</button>");
-    expect(outline).toContain(">Schema</button>");
-    expect(outline).toContain(">Manifests</button>");
+    expect(outline).toContain(">pk_mor</button>");
+    expect(outline).toContain(">Bound Revision</button>");
+    expect(outline).toContain(">Current state</span>");
+    expect(outline).toContain(">Metadata lineage</span>");
+    expect(outline).toContain(">Snapshot metadata</button>");
+    expect(outline).toContain(">Bound schema</button>");
+    expect(outline).toContain(">Manifest occurrences</button>");
+    expect(outline).not.toContain(">Paimon reader support</button>");
     // Query is not a Parquet-only destination; a Paimon table is queried the
     // same way, and its outline has to be able to get there.
     expect(outline).toContain(">Query</button>");
     expect(outline).not.toContain(">Row Groups</button>");
   });
 
-  test("descends through Current Revision to the data file identity reached", () => {
+  test("descends through Bound Revision to the data file identity reached", () => {
     const markup = renderWorkbench(
       [pane("pane-1", paimonSession(
         "session-paimon",
@@ -2604,8 +3003,9 @@ describe("Paimon session outline", () => {
     const outline = markup.match(
       /<nav[^>]*class="inspection-session-outline[\s\S]*?<\/nav>/,
     )?.[0];
-    expect(outline).toContain("Current Revision");
-    expect(outline).toContain("Data files");
+    expect(outline).toContain("Bound Revision");
+    expect(outline).toContain("Current state");
+    expect(outline).toContain("Data file membership");
     expect(outline).toContain("data-abc-0.parquet");
   });
 
@@ -2624,8 +3024,8 @@ describe("Paimon session outline", () => {
     // Offering a destination the bound snapshot cannot support would be a
     // navigation promise the table cannot keep.
     expect(outline).not.toContain(">Snapshot</button>");
-    expect(outline).not.toContain(">Manifests</button>");
-    expect(outline).toContain('aria-label="Expand File"');
+    expect(outline).not.toContain(">Manifest occurrences</button>");
+    expect(outline).toContain('aria-label="Expand pk_mor"');
     expect(outline).toContain(">Query</button>");
   });
 });
@@ -2671,7 +3071,6 @@ const paimonOverview: PaimonTableOverview = {
   manifestCount: 1,
   manifestEntryCount: 1,
   dataFileCount: 1,
-  indexFileCount: 0,
   primaryKeys: ["vendor_id", "trip_id"],
   partitionKeys: [],
   fields: [
@@ -2861,6 +3260,7 @@ function paimonSession(
       currentRevisionPagePending: null,
       currentRevisionPageError: null,
       outlineAccountPages: {},
+      outlineStructure: { files: [], pending: [], errors: {} },
       retainedText: {
         snapshotJson: {
           committed: overview.snapshotJson ?? null,
@@ -3055,5 +3455,72 @@ function paimonSession(
       errorCategory: null,
     },
     actions: paimonActions,
+  };
+}
+
+function currentRevisionPaimonSession(): InspectionSessionBinding {
+  const occurrenceRequest = {
+    kind: "manifestOccurrences" as const,
+    parent: null,
+    offset: 0,
+    limit: 100,
+  };
+  const occurrences = browserPaimonAccountPage(paimonOverview, occurrenceRequest);
+  if (occurrences.kind !== "manifestOccurrences") throw new Error("occurrence page");
+  const occurrence = occurrences.items[0]!;
+  const entriesRequest = {
+    kind: "manifestEntries" as const,
+    parent: {
+      kind: "manifestArtifact" as const,
+      manifestArtifactReference: occurrence.manifestArtifactReference,
+    },
+    offset: 0,
+    limit: 100,
+  };
+  const entries = browserPaimonAccountPage(paimonOverview, entriesRequest);
+  const route: InspectionRoute = {
+    root: "file",
+    file: paimonRoute({
+      page: "manifest",
+      manifest: occurrence.manifestFileName,
+      manifestOccurrenceReference: occurrence.manifestOccurrenceReference,
+      accountRequest: entriesRequest,
+    }),
+  };
+  const base = paimonSession("session-paimon", route);
+  if (base.data.targetKind !== "paimonTable") throw new Error("Paimon session");
+  return {
+    ...base,
+    data: {
+      ...base.data,
+      sessionProjection: {
+        currentRevision: browserPaimonCurrentRevisionRoot(paimonOverview),
+        currentRevisionRootPending: false,
+        currentRevisionRootError: null,
+        currentRevisionPage: entries,
+        currentRevisionPagePending: null,
+        currentRevisionPageError: null,
+        outlineAccountPages: {
+          [paimonAccountPageKey(occurrenceRequest)]: occurrences,
+        },
+        outlineStructure: { files: [], pending: [], errors: {} },
+        retainedText: {
+          snapshotJson: { committed: null, pending: false, error: null },
+          schemaJson: { committed: null, pending: false, error: null },
+        },
+        currentRevisionRawValue: null,
+        history: null,
+        nonParquetPhysicalStructure: null,
+      },
+    },
+    actions: {
+      ...paimonActions,
+      async loadCurrentRevisionRoot() {},
+      async loadCurrentRevisionPage() {},
+      async loadOutlineStructure() {},
+      async revealDataFileIdentity() {},
+      async loadCurrentRevisionRawValue() {},
+      async loadCurrentRevisionText() {},
+    },
   };
 }

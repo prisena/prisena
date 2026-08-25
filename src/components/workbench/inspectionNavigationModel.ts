@@ -1,6 +1,11 @@
 import type {
   InspectionRoute,
   InspectionSessionBinding,
+  PaimonAccountPage,
+  PaimonAccountPageRequest,
+  PaimonDataFileRevealPath,
+  PaimonDataFileIdentityItem,
+  PaimonPartitionReference,
   PaimonTableRoute,
   ParquetFileRoute,
   ParquetPage,
@@ -9,15 +14,36 @@ import type {
 import {
   avroRoute,
   csvRoute,
+  inspectionRouteKey,
   orcRoute,
+  paimonAccountRequestForRoute,
   paimonRoute,
   parquetRoute,
   parquetRoutePage,
+  routeForPaimonBucketCoordinate,
   routeForPaimonDataFileIdentity,
+  routeForPaimonDeletionVector,
+  routeForPaimonIndexEntry,
+  routeForPaimonManifestEntry,
+  routeForPaimonManifestOccurrence,
 } from "../../workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
+import {
+  formatPaimonPartitionValues,
+  PAIMON_ACCOUNT_PAGE_LIMIT,
+  samePaimonAccountPageRequest,
+} from "../../workbench/paimonCurrentRevisionState";
+import {
+  isStablePaimonNavigationId,
+  paimonDataFileRevealPathForRoute,
+  paimonDataFileRevealItemId,
+  paimonDataFileRevealPathKey,
+  PAIMON_VIEW_DESTINATIONS,
+  type PaimonStableDestinationId,
+  type PaimonStructureViewId,
+} from "../paimon/paimonInformationArchitecture";
 
 export interface InspectionNavigationLabels {
   ariaLabel: string;
@@ -44,10 +70,20 @@ export interface InspectionNavigationLabels {
   loading: string;
   snapshot: string;
   currentRevision: string;
+  metadataLineage: string;
+  currentState: string;
+  capabilities?: string;
   manifests: string;
+  manifestList(role: "base" | "delta" | "changelog"): string;
+  manifestOccurrence(ordinal: number, manifest: string): string;
+  sharedManifestArtifact(manifest: string): string;
   dataFiles: string;
   dataFile: string;
+  revealDataFileIdentity(fileName: string): string;
   layout: string;
+  partitionIdentity: string;
+  unpartitioned: string;
+  bucketCoordinate(mode: string, bucket: number): string;
   changelog: string;
   indexes: string;
   deletionVectors: string;
@@ -60,24 +96,49 @@ export interface InspectionNavigationNode {
   label: string;
   route: InspectionRoute | null;
   children: InspectionNavigationNode[];
+  /** Closed retained-page request used only when Outline discloses this node. */
+  loadRequest?: PaimonAccountPageRequest;
+  /** Format-native child admission carried by a Current Revision identity. */
+  dataFileStructure?: {
+    format: PaimonDataFileIdentityItem["fileFormat"];
+    availability: PaimonDataFileIdentityItem["structureAvailability"];
+  };
 }
 
 export interface InspectionNavigationItem {
   id: string;
   label: string;
   route: InspectionRoute;
+  path: string;
 }
 
 export function flattenInspectionNavigation(
   nodes: readonly InspectionNavigationNode[],
 ): InspectionNavigationItem[] {
   const result: InspectionNavigationItem[] = [];
-  const visit = (node: InspectionNavigationNode) => {
-    if (node.route) result.push({ id: node.id, label: node.label, route: node.route });
-    for (const child of node.children) visit(child);
+  const visit = (node: InspectionNavigationNode, ancestors: readonly string[]) => {
+    const path = [...ancestors, node.label];
+    if (node.route) {
+      result.push({ id: node.id, label: node.label, route: node.route, path: path.join(" › ") });
+    }
+    for (const child of node.children) visit(child, path);
   };
-  for (const node of nodes) visit(node);
+  for (const node of nodes) visit(node, []);
   return result;
+}
+
+/** Stable destinations plus the exact active evidence route for Paimon. */
+export function projectQuickInspectionNavigation(
+  session: InspectionSessionBinding,
+  labels: InspectionNavigationLabels,
+): InspectionNavigationItem[] {
+  const items = flattenInspectionNavigation(projectInspectionNavigation(session, labels));
+  if (session.data.targetKind !== "paimonTable") return items;
+  const activeRouteKey = inspectionRouteKey(session.route);
+  return items.filter((item) => (
+    isStablePaimonNavigationId(item.id)
+    || inspectionRouteKey(item.route) === activeRouteKey
+  ));
 }
 
 export function projectInspectionNavigation(
@@ -344,105 +405,496 @@ function projectPaimonFile(
     ? route.file.page
     : null;
   const hasSnapshot = session.data.overview?.snapshotId !== undefined;
-  const accountPage = session.data.sessionProjection?.currentRevisionPage;
-  const accountRequest = accountPage && {
-    kind: accountPage.kind,
-    parent: accountPage.parent,
-    offset: accountPage.offset,
-    limit: accountPage.limit,
-  };
+  const projection = session.data.sessionProjection;
+  const accountPages = [
+    projection?.currentRevisionPage,
+    ...Object.values(projection?.outlineAccountPages ?? {}),
+  ].filter((candidate): candidate is PaimonAccountPage => candidate != null);
+  const activeDataFileRevealPath: PaimonDataFileRevealPath | null = page?.page === "data-file"
+    ? page.revealPath ?? { kind: "dataFileMembership" }
+    : null;
+  const activeDataFileIdentityReference = page?.page === "data-file"
+    ? page.dataFileIdentityReference
+    : undefined;
+  const pageAccountRequest = page && "accountRequest" in page
+    ? page.accountRequest
+    : undefined;
+  const exactAccountPage = (request: PaimonAccountPageRequest) => (
+    accountPages.find((candidate) => samePaimonAccountPageRequest(
+      accountRequest(candidate),
+      request,
+    )) ?? null
+  );
+  const rootAccountPage = (kind: PaimonAccountPage["kind"]) => (
+    exactAccountPage({
+      kind,
+      parent: null,
+      offset: 0,
+      limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+    })
+    ?? accountPages.find((candidate) => (
+      candidate.kind === kind && candidate.parent === null
+    ))
+    ?? null
+  );
   const children: InspectionNavigationNode[] = [];
+  const destinationNodes = new Map<
+    PaimonStableDestinationId,
+    InspectionNavigationNode
+  >();
   if (hasSnapshot) {
-    children.push(leaf(
+    destinationNodes.set("snapshot", leaf(
       "snapshot",
       labels.snapshot,
       { root: "file", file: paimonRoute({ page: "snapshot" }) },
     ));
   }
-  children.push(leaf(
+  destinationNodes.set("schema", leaf(
     "schema",
     labels.schema,
     { root: "file", file: paimonRoute({ page: "schema" }) },
   ));
   if (hasSnapshot) {
-    const identityChildren = accountPage?.kind === "dataFileIdentities"
-      ? accountPage.items.map((item) => leaf(
-          `account-data-file:${item.dataFileIdentityReference}`,
-          item.fileName,
-          routeForPaimonDataFileIdentity(item, accountRequest ?? undefined),
+    const dataFileIdentityNode = (
+      item: PaimonDataFileIdentityItem,
+      request: PaimonAccountPageRequest,
+      revealPath: PaimonDataFileRevealPath = { kind: "dataFileMembership" },
+    ): InspectionNavigationNode => {
+      const node = leaf(
+        paimonDataFileRevealItemId(revealPath, item.dataFileIdentityReference),
+        item.fileName,
+        routeForPaimonDataFileIdentity(item, request, revealPath),
+      );
+      const described = {
+        ...node,
+        dataFileStructure: {
+          format: item.fileFormat,
+          availability: item.structureAvailability,
+        },
+      };
+      return page?.page === "data-file"
+        && page.dataFileIdentityReference === item.dataFileIdentityReference
+        && activeDataFileRevealPath !== null
+        && paimonDataFileRevealPathKey(activeDataFileRevealPath)
+          === paimonDataFileRevealPathKey(revealPath)
+        ? {
+            ...described,
+            children: page.physical
+              ? projectNestedFormat(session, labels, page)
+              : projectNestedParquet(session, labels, page),
+          }
+        : described;
+    };
+    const identities = rootAccountPage("dataFileIdentities");
+    const identityChildren = identities?.kind === "dataFileIdentities"
+      ? identities.items.map((item) => dataFileIdentityNode(
+          item,
+          accountRequest(identities),
         ))
       : [];
-    children.push({
-      id: "current-revision",
-      label: labels.currentRevision,
-      route: { root: "file", file: paimonRoute({ page: "current-revision" }) },
-      children: [],
-    });
-    children.push({
+    if (
+      page?.page === "data-file"
+      && activeDataFileRevealPath?.kind === "dataFileMembership"
+      && !identityChildren.some((node) => (
+        node.id === `account-data-file:${page.dataFileIdentityReference}`
+      ))
+    ) {
+      identityChildren.push({
+        id: `account-data-file:${page.dataFileIdentityReference}`,
+        label: labels.dataFile,
+        route: {
+          root: "file",
+          file: paimonRoute({ ...page, within: null, physical: page.physical ?? null }),
+        },
+        children: page.physical
+          ? projectNestedFormat(session, labels, page)
+          : projectNestedParquet(session, labels, page),
+      });
+    }
+    for (const retained of projection?.outlineStructure?.files ?? []) {
+      const identity = retained.dataFile.dataFileIdentityReference;
+      if (identityChildren.some((node) => (
+        node.id === `account-data-file:${identity}`
+      ))) continue;
+      identityChildren.push({
+        id: `account-data-file:${identity}`,
+        label: retained.dataFile.dataFileName ?? labels.dataFile,
+        route: {
+          root: "file",
+          file: paimonRoute({
+            ...retained.dataFile,
+            revealPath: { kind: "dataFileMembership" },
+          }),
+        },
+        children: [],
+        dataFileStructure: {
+          format: retained.structure.kind === "orcFile"
+            ? "orc"
+            : retained.structure.kind === "avroFile"
+              ? "avro"
+              : "parquet",
+          availability: { status: "available" },
+        },
+      });
+    }
+    const dataFilesNode: InspectionNavigationNode = {
       id: "data-files",
       label: labels.dataFiles,
       route: { root: "file", file: paimonRoute({ page: "data-files" }) },
       children: identityChildren,
-    });
-    const manifestChildren = accountPage?.kind === "manifestOccurrences"
-      ? accountPage.items.map((item) => leaf(
-          `account-manifest:${item.manifestOccurrenceReference}`,
-          item.manifestFileName,
-          {
+    };
+    const manifests = rootAccountPage("manifestOccurrences");
+    const manifestOccurrences = manifests?.kind === "manifestOccurrences"
+      ? manifests.items.map((item): InspectionNavigationNode => {
+          const occurrenceRoute = routeForPaimonManifestOccurrence(item);
+          const entriesRequest: PaimonAccountPageRequest = {
+            kind: "manifestEntries",
+            parent: {
+              kind: "manifestArtifact",
+              manifestArtifactReference: item.manifestArtifactReference,
+            },
+            offset: 0,
+            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+          };
+          const entries = exactAccountPage(entriesRequest);
+          const entryChildren = entries?.kind === "manifestEntries"
+            ? entries.items.map((entry) => {
+                const revealPath = paimonDataFileRevealPathForRoute(
+                  occurrenceRoute,
+                  { kind: "manifestEntry", item: entry },
+                );
+                const entryRoute = routeForPaimonManifestEntry(
+                  entry,
+                  accountRequest(entries),
+                  revealPath.kind === "manifestEntry" ? revealPath : undefined,
+                );
+                const identity = activeDataFileRevealPath?.kind === "manifestEntry"
+                  && activeDataFileRevealPath.manifestEntryReference
+                    === entry.manifestEntryReference
+                  && projection.currentRevisionPage?.kind === "dataFileIdentities"
+                  ? projection.currentRevisionPage.items.find((candidate) => (
+                      candidate.dataFileIdentityReference === activeDataFileIdentityReference
+                    ))
+                  : undefined;
+                return {
+                  id: `account-manifest-entry:${entry.manifestEntryReference}`,
+                  label: `${entry.changeKind} · ${entry.fileName}`,
+                  route: entryRoute,
+                  children: identity && activeDataFileRevealPath
+                    ? [dataFileIdentityNode(
+                        identity,
+                        accountRequest(projection.currentRevisionPage!),
+                        activeDataFileRevealPath,
+                      )]
+                    : [],
+                };
+              })
+            : [];
+          return {
+            id: `account-manifest:${item.manifestOccurrenceReference}`,
+            label: labels.manifestOccurrence(item.sourceOrdinal, item.manifestFileName),
+            route: occurrenceRoute,
+            children: [{
+              id: `manifest-artifact-view:${item.manifestOccurrenceReference}:${item.manifestArtifactReference}`,
+              label: labels.sharedManifestArtifact(item.manifestFileName),
+              route: null,
+              children: entryChildren,
+            }],
+            loadRequest: entriesRequest,
+          };
+        })
+      : [];
+    const manifestLists = new Map<string, {
+      role: "base" | "delta" | "changelog";
+      declaringManifestList: string;
+      children: InspectionNavigationNode[];
+    }>();
+    if (manifests?.kind === "manifestOccurrences") {
+      for (const [index, item] of manifests.items.entries()) {
+        const key = `${item.role}:${item.declaringManifestList}`;
+        const group = manifestLists.get(key) ?? {
+          role: item.role,
+          declaringManifestList: item.declaringManifestList,
+          children: [],
+        };
+        const occurrence = manifestOccurrences[index];
+        if (occurrence) group.children.push(occurrence);
+        manifestLists.set(key, group);
+      }
+    }
+    const manifestChildren: InspectionNavigationNode[] = [...manifestLists.entries()]
+      .map(([key, group]) => ({
+        id: `manifest-list:${key}`,
+        label: labels.manifestList(group.role),
+        route: null,
+        children: group.children,
+      }));
+    if (
+      activeDataFileRevealPath?.kind === "manifestEntry"
+      && projection.currentRevisionPage?.kind === "dataFileIdentities"
+    ) {
+      const path = activeDataFileRevealPath;
+      const identity = projection.currentRevisionPage.items.find((candidate) => (
+        candidate.dataFileIdentityReference === activeDataFileIdentityReference
+      ));
+      if (identity) {
+        const entriesRequest: PaimonAccountPageRequest = {
+          kind: "manifestEntries",
+          parent: {
+            kind: "manifestArtifact",
+            manifestArtifactReference: path.manifestArtifactReference,
+          },
+          offset: 0,
+          limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        };
+        ensureNavigationPath(manifestChildren, [{
+          id: `manifest-list:${path.manifestRole}:${path.declaringManifestList}`,
+          label: labels.manifestList(path.manifestRole),
+          route: null,
+          children: [],
+        }, {
+          id: `account-manifest:${path.manifestOccurrenceReference}`,
+          label: labels.manifestOccurrence(path.sourceOrdinal, path.manifestFileName),
+          route: {
             root: "file",
             file: paimonRoute({
               page: "manifest",
-              manifest: item.manifestFileName,
-              manifestOccurrenceReference: item.manifestOccurrenceReference,
-              accountRequest: accountRequest ?? undefined,
+              manifest: path.manifestFileName,
+              manifestOccurrenceReference: path.manifestOccurrenceReference,
+              manifestRole: path.manifestRole,
+              declaringManifestList: path.declaringManifestList,
+              sourceOrdinal: path.sourceOrdinal,
+              manifestArtifactReference: path.manifestArtifactReference,
+              accountRequest: entriesRequest,
             }),
           },
-        ))
-      : [];
-    children.push({
+          children: [],
+          loadRequest: entriesRequest,
+        }, {
+          id: `manifest-artifact-view:${path.manifestOccurrenceReference}:${path.manifestArtifactReference}`,
+          label: labels.sharedManifestArtifact(path.manifestFileName),
+          route: null,
+          children: [],
+        }, {
+          id: `account-manifest-entry:${path.manifestEntryReference}`,
+          label: `${path.changeKind} · ${path.entryFileName}`,
+          route: {
+            root: "file",
+            file: paimonRoute({
+              page: "manifest-entry",
+              manifestEntryReference: path.manifestEntryReference,
+              dataFileRevealPath: path,
+              accountRequest: entriesRequest,
+            }),
+          },
+          children: [],
+        }, dataFileIdentityNode(
+          identity,
+          accountRequest(projection.currentRevisionPage),
+          path,
+        )]);
+      }
+    }
+    const manifestsNode: InspectionNavigationNode = {
       id: "manifests",
       label: labels.manifests,
       route: { root: "file", file: paimonRoute({ page: "manifests" }) },
       children: manifestChildren,
-    });
-    const layoutChildren = accountPage?.kind === "partitions"
-      ? accountPage.items.map((item) => leaf(
-          `account-partition:${item.partitionReference}`,
-          item.typedValues.status === "available"
-            ? item.typedValues.values.join(" / ")
-            : item.rawBinaryRowHex,
-          {
-            root: "file",
-            file: paimonRoute({
-              page: "layout",
-              partitionReference: item.partitionReference,
-              accountRequest: accountRequest ?? undefined,
-            }),
-          },
-        ))
-      : accountPage?.kind === "bucketCoordinates"
-        ? accountPage.items.map((item) => leaf(
-            `account-bucket:${item.bucketCoordinateReference}`,
-            `${item.mode} · ${item.bucketId}`,
-            {
-              root: "file",
-              file: paimonRoute({
-                page: "layout",
-                partitionReference: item.partitionReference,
-                bucketReference: item.bucketCoordinateReference,
-                accountRequest: accountRequest ?? undefined,
-              }),
-            },
-          ))
+    };
+    const bucketChildren = (
+      partitionReference: PaimonPartitionReference,
+      partitionLabel: string,
+      request: PaimonAccountPageRequest,
+    ): InspectionNavigationNode[] => {
+      const buckets = exactAccountPage(request);
+      const nodes = buckets?.kind === "bucketCoordinates"
+        ? buckets.items
+          .filter((bucket) => bucket.partitionReference === partitionReference)
+          .flatMap((bucket): InspectionNavigationNode[] => {
+            const bucketRoute = routeForPaimonBucketCoordinate(bucket, partitionLabel);
+            const revealPath: PaimonDataFileRevealPath = {
+              kind: "bucketCoordinate",
+              partitionReference: bucket.partitionReference,
+              partitionLabel,
+              bucketCoordinateReference: bucket.bucketCoordinateReference,
+              bucketMode: bucket.mode,
+              bucketId: bucket.bucketId,
+            };
+            const identitiesRequest = paimonAccountRequestForRoute(bucketRoute);
+            if (!identitiesRequest || identitiesRequest.kind !== "dataFileIdentities") return [];
+            const bucketIdentities = exactAccountPage(identitiesRequest);
+            const identityChildren = bucketIdentities?.kind === "dataFileIdentities"
+              ? bucketIdentities.items.map((item) => ({
+                  ...dataFileIdentityNode(
+                    item,
+                    accountRequest(bucketIdentities),
+                    revealPath,
+                  ),
+                  label: labels.revealDataFileIdentity(item.fileName),
+                }))
+              : [];
+            return [{
+              id: `account-bucket:${bucket.bucketCoordinateReference}`,
+              label: labels.bucketCoordinate(bucket.mode, bucket.bucketId),
+              route: bucketRoute,
+              children: identityChildren,
+              loadRequest: identitiesRequest,
+            }];
+          })
         : [];
-    children.push({
+
+      // The Editor owns only its current retained page. Once a Bucket replaces
+      // the parent collection with its filtered identity page, the Route is the
+      // remaining address for that already-admitted scope. Re-project that one
+      // current Bucket so Outline does not lose the parent the Editor still
+      // names; the Route's display fields never become evidence identity.
+      if (
+        ((page?.page === "layout"
+            && page.partitionReference === partitionReference
+            && page.bucketReference)
+          || (page?.page === "data-file"
+            && activeDataFileRevealPath?.kind === "bucketCoordinate"
+            && activeDataFileRevealPath.partitionReference === partitionReference))
+      ) {
+        if (
+          page.page === "layout"
+          && (page.bucketMode === undefined || page.bucketId === undefined)
+        ) return nodes;
+        const path = page.page === "data-file"
+          ? activeDataFileRevealPath as Extract<
+              PaimonDataFileRevealPath,
+              { kind: "bucketCoordinate" }
+            >
+          : {
+              kind: "bucketCoordinate" as const,
+              partitionReference: page.partitionReference!,
+              partitionLabel: page.partitionLabel ?? partitionLabel,
+              bucketCoordinateReference: page.bucketReference!,
+              bucketMode: page.bucketMode!,
+              bucketId: page.bucketId!,
+            };
+        if (nodes.some((node) => (
+          node.id === `account-bucket:${path.bucketCoordinateReference}`
+        ))) return nodes;
+        const bucketRoute: InspectionRoute = {
+          root: "file",
+          file: paimonRoute({
+            page: "layout",
+            partitionReference: path.partitionReference,
+            partitionLabel: path.partitionLabel,
+            bucketReference: path.bucketCoordinateReference,
+            bucketMode: path.bucketMode,
+            bucketId: path.bucketId,
+            accountRequest: page.accountRequest,
+          }),
+        };
+        const identitiesRequest = paimonAccountRequestForRoute(bucketRoute);
+        const bucketIdentities = identitiesRequest?.kind === "dataFileIdentities"
+          ? exactAccountPage(identitiesRequest)
+          : null;
+        const identityChildren = bucketIdentities?.kind === "dataFileIdentities"
+          ? bucketIdentities.items.map((item) => ({
+              ...dataFileIdentityNode(
+                item,
+                accountRequest(bucketIdentities),
+                path,
+              ),
+              label: labels.revealDataFileIdentity(item.fileName),
+            }))
+          : [];
+        if (identitiesRequest?.kind === "dataFileIdentities") {
+          nodes.push({
+            id: `account-bucket:${path.bucketCoordinateReference}`,
+            label: labels.bucketCoordinate(path.bucketMode, path.bucketId),
+            route: bucketRoute,
+            children: identityChildren,
+            loadRequest: identitiesRequest,
+          });
+        }
+      }
+      return nodes;
+    };
+    const partitionNode = (
+      partitionReference: PaimonPartitionReference,
+      label: string,
+      bucketsRequest: PaimonAccountPageRequest,
+    ): InspectionNavigationNode => ({
+      id: `account-partition:${partitionReference}`,
+      label,
+      route: {
+        root: "file",
+        file: paimonRoute({
+          page: "layout",
+          partitionReference,
+          partitionLabel: label,
+          accountRequest: bucketsRequest,
+        }),
+      },
+      children: bucketChildren(partitionReference, label, bucketsRequest),
+      loadRequest: bucketsRequest,
+    });
+    const partitions = rootAccountPage("partitions");
+    const layoutChildren = partitions?.kind === "partitions"
+      ? partitions.items.map((item) => {
+          const bucketsRequest: PaimonAccountPageRequest = {
+            kind: "bucketCoordinates",
+            parent: { kind: "partition", partitionReference: item.partitionReference },
+            offset: 0,
+            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+          };
+          return partitionNode(
+            item.partitionReference,
+            item.typedValues.status === "available"
+              ? formatPaimonPartitionValues(item.typedValues.values)
+                || labels.unpartitioned
+              : item.rawBinaryRowHex,
+            bucketsRequest,
+          );
+        })
+      : [];
+    const addressedPartition = page?.page === "layout" && page.partitionReference
+      ? {
+          reference: page.partitionReference,
+          label: page.partitionLabel ?? labels.partitionIdentity,
+        }
+      : activeDataFileRevealPath?.kind === "bucketCoordinate"
+        ? {
+            reference: activeDataFileRevealPath.partitionReference,
+            label: activeDataFileRevealPath.partitionLabel || labels.partitionIdentity,
+          }
+        : null;
+    if (
+      addressedPartition
+      && !layoutChildren.some((node) => (
+        node.id === `account-partition:${addressedPartition.reference}`
+      ))
+    ) {
+      const bucketsRequest: PaimonAccountPageRequest = pageAccountRequest?.kind
+          === "bucketCoordinates"
+        && pageAccountRequest.parent?.kind === "partition"
+        && pageAccountRequest.parent.partitionReference === addressedPartition.reference
+        ? pageAccountRequest
+        : {
+            kind: "bucketCoordinates",
+            parent: { kind: "partition", partitionReference: addressedPartition.reference },
+            offset: 0,
+            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+          };
+      layoutChildren.push(partitionNode(
+        addressedPartition.reference,
+        addressedPartition.label,
+        bucketsRequest,
+      ));
+    }
+    const layoutNode: InspectionNavigationNode = {
       id: "layout",
       label: labels.layout,
       route: { root: "file", file: paimonRoute({ page: "layout" }) },
       children: layoutChildren,
-    });
-    const changelogChildren = accountPage?.kind === "changelogEntries"
-      ? accountPage.items.map((item) => leaf(
+    };
+    const changelog = rootAccountPage("changelogEntries");
+    const changelogChildren = changelog?.kind === "changelogEntries"
+      ? changelog.items.map((item) => leaf(
           `account-changelog:${item.manifestEntryReference}`,
           item.fileName,
           {
@@ -450,68 +902,202 @@ function projectPaimonFile(
             file: paimonRoute({
               page: "changelog",
               manifestEntryReference: item.manifestEntryReference,
-              accountRequest: accountRequest ?? undefined,
+              accountRequest: accountRequest(changelog),
             }),
           },
         ))
       : [];
-    children.push({
+    const changelogNode: InspectionNavigationNode = {
       id: "changelog",
       label: labels.changelog,
       route: { root: "file", file: paimonRoute({ page: "changelog" }) },
       children: changelogChildren,
-    });
-    const indexChildren = accountPage?.kind === "indexEntries"
-      ? accountPage.items.map((item) => leaf(
-          `account-index:${item.indexEntryReference}`,
+    };
+    const indexes = rootAccountPage("indexEntries");
+    const indexNode = (
+      indexEntryReference: string,
+      indexLabel: string,
+      indexRoute: InspectionRoute,
+    ): InspectionNavigationNode => {
+      const declarationsRequest = paimonAccountRequestForRoute(indexRoute);
+      const declarations = declarationsRequest
+        ? exactAccountPage(declarationsRequest)
+        : null;
+      const declarationChildren = declarations?.kind === "deletionVectors"
+        ? declarations.items.map((declaration) => {
+            const identity = activeDataFileRevealPath?.kind === "deletionVector"
+              && activeDataFileRevealPath.declarationReference
+                === declaration.declarationReference
+              && projection.currentRevisionPage?.kind === "dataFileIdentities"
+              ? projection.currentRevisionPage.items.find((candidate) => (
+                  candidate.dataFileIdentityReference === activeDataFileIdentityReference
+                ))
+              : undefined;
+            return {
+              id: `account-deletion-vector:${declaration.declarationReference}`,
+              label: declaration.declaredFileName,
+              route: routeForPaimonDeletionVector(
+                declaration,
+                accountRequest(declarations),
+                indexLabel,
+              ),
+              children: identity && activeDataFileRevealPath
+                ? [dataFileIdentityNode(
+                    identity,
+                    accountRequest(projection.currentRevisionPage!),
+                    activeDataFileRevealPath,
+                  )]
+                : [],
+            };
+          })
+        : [];
+      return {
+        id: `account-index:${indexEntryReference}`,
+        label: indexLabel,
+        route: indexRoute,
+        children: declarationChildren,
+        loadRequest: declarationsRequest ?? undefined,
+      };
+    };
+    const indexChildren = indexes?.kind === "indexEntries"
+      ? indexes.items.map((item) => indexNode(
+          item.indexEntryReference,
           item.indexType,
-          {
+          routeForPaimonIndexEntry(item),
+        ))
+      : [];
+    const addressedIndex = (page?.page === "index" || page?.page === "deletion-vector")
+      && page.indexEntryReference
+      ? {
+          reference: page.indexEntryReference,
+          label: page.indexLabel ?? labels.indexes,
+          request: page.accountRequest,
+          currentRoute: page.page === "index",
+        }
+      : activeDataFileRevealPath?.kind === "deletionVector"
+        ? {
+            reference: activeDataFileRevealPath.indexEntryReference,
+            label: activeDataFileRevealPath.indexLabel || labels.indexes,
+            request: undefined,
+            currentRoute: false,
+          }
+        : null;
+    if (
+      addressedIndex
+      && !indexChildren.some((node) => (
+        node.id === `account-index:${addressedIndex.reference}`
+      ))
+    ) {
+      const indexEntryReference = addressedIndex.reference;
+      const indexLabel = addressedIndex.label;
+      const declarationsRequest: PaimonAccountPageRequest = {
+        kind: "deletionVectors",
+        parent: { kind: "indexEntry", indexEntryReference },
+        offset: 0,
+        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      };
+      const indexRoute: InspectionRoute = addressedIndex.currentRoute
+        && page?.page === "index"
+        ? { root: "file", file: paimonRoute(page) }
+        : {
             root: "file",
             file: paimonRoute({
               page: "index",
-              indexEntryReference: item.indexEntryReference,
-              accountRequest: accountRequest ?? undefined,
+              indexEntryReference,
+              indexLabel,
+              accountRequest: addressedIndex.request ?? declarationsRequest,
+            }),
+          };
+      indexChildren.push(indexNode(indexEntryReference, indexLabel, indexRoute));
+    }
+    if (
+      activeDataFileRevealPath?.kind === "deletionVector"
+      && projection.currentRevisionPage?.kind === "dataFileIdentities"
+    ) {
+      const path = activeDataFileRevealPath;
+      const identity = projection.currentRevisionPage.items.find((candidate) => (
+        candidate.dataFileIdentityReference === activeDataFileIdentityReference
+      ));
+      if (identity) {
+        const declarationsRequest: PaimonAccountPageRequest = {
+          kind: "deletionVectors",
+          parent: { kind: "indexEntry", indexEntryReference: path.indexEntryReference },
+          offset: 0,
+          limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        };
+        ensureNavigationPath(indexChildren, [{
+          id: `account-index:${path.indexEntryReference}`,
+          label: path.indexLabel,
+          route: {
+            root: "file",
+            file: paimonRoute({
+              page: "index",
+              indexEntryReference: path.indexEntryReference,
+              indexLabel: path.indexLabel,
+              accountRequest: declarationsRequest,
             }),
           },
-        ))
-      : [];
-    children.push({
+          children: [],
+          loadRequest: declarationsRequest,
+        }, {
+          id: `account-deletion-vector:${path.declarationReference}`,
+          label: path.declaredFileName,
+          route: {
+            root: "file",
+            file: paimonRoute({
+              page: "deletion-vector",
+              declarationReference: path.declarationReference,
+              indexEntryReference: path.indexEntryReference,
+              indexLabel: path.indexLabel,
+              declaredFileName: path.declaredFileName,
+              accountRequest: declarationsRequest,
+            }),
+          },
+          children: [],
+        }, dataFileIdentityNode(
+          identity,
+          accountRequest(projection.currentRevisionPage),
+          path,
+        )]);
+      }
+    }
+    const indexesNode: InspectionNavigationNode = {
       id: "indexes",
       label: labels.indexes,
       route: { root: "file", file: paimonRoute({ page: "index" }) },
       children: indexChildren,
+    };
+    destinationNodes.set("manifests", manifestsNode);
+    destinationNodes.set("data-files", dataFilesNode);
+    destinationNodes.set("layout", layoutNode);
+    destinationNodes.set("changelog", changelogNode);
+    destinationNodes.set("indexes", indexesNode);
+    const viewNode = (
+      viewId: PaimonStructureViewId,
+      label: string,
+    ): InspectionNavigationNode => ({
+      id: viewId,
+      label,
+      route: null,
+      children: PAIMON_VIEW_DESTINATIONS[viewId]
+        .flatMap((id) => destinationNodes.get(id) ?? []),
     });
-    if (page?.page === "data-file") {
-      const currentIdentity = accountPage?.kind === "dataFileIdentities"
-        ? accountPage.items.find((item) => (
-            item.dataFileIdentityReference === page.dataFileIdentityReference
-          ))
-        : undefined;
-      children.push({
-        id: `data-file:${page.dataFileIdentityReference}`,
-        label: labels.dataFile,
-        route: currentIdentity
-          ? routeForPaimonDataFileIdentity(currentIdentity, page.accountRequest)
-          : {
-              root: "file",
-              file: paimonRoute({ ...page, within: null, physical: page.physical ?? null }),
-            },
-        children: page.physical
-          ? projectNestedFormat(session, labels, page)
-          : projectNestedParquet(session, labels, page),
-      });
-    }
-    if (page?.page === "deletion-vector") {
-      children.push(leaf(
-        `deletion-vector:${page.declarationReference}`,
-        labels.deletionVectors,
-        { root: "file", file: paimonRoute(page) },
-      ));
-    }
+    children.push({
+      id: "current-revision",
+      label: labels.currentRevision,
+      route: { root: "file", file: paimonRoute({ page: "current-revision" }) },
+      children: [
+        viewNode("current-state", labels.currentState),
+        viewNode("metadata-lineage", labels.metadataLineage),
+      ],
+    });
+  } else {
+    const schema = destinationNodes.get("schema");
+    if (schema) children.push(schema);
   }
   return {
     id: "file",
-    label: labels.fileOverview,
+    label: session.data.overview?.sourceName ?? labels.fileOverview,
     route: { root: "file", file: paimonRoute({ page: "overview" }) },
     children,
   };
@@ -536,8 +1122,14 @@ function projectNestedFormat(
       ? physical.page.block
       : null;
     return [
-      leaf("nested-avro-header", "Header", level({ kind: "avroFile", page: { page: "header" } })),
-      leaf("nested-avro-schema", labels.schema, level({ kind: "avroFile", page: { page: "schema" } })),
+      leaf("nested-avro-header", "Header", level({
+        kind: "avroFile",
+        page: { page: "header" },
+      })),
+      leaf("nested-avro-schema", labels.schema, level({
+        kind: "avroFile",
+        page: { page: "schema" },
+      })),
       {
         id: "nested-avro-blocks",
         label: "Data Blocks",
@@ -558,7 +1150,10 @@ function projectNestedFormat(
     ];
   }
   const page = physical.page;
-  const stripe = page.page === "stripe" || page.page === "column" || page.page === "stream" || page.page === "stream-stored-payload"
+  const stripe = page.page === "stripe"
+    || page.page === "column"
+    || page.page === "stream"
+    || page.page === "stream-stored-payload"
     ? page.stripe
     : null;
   const nestedStream = (page.page === "stream" || page.page === "stream-stored-payload")
@@ -601,7 +1196,10 @@ function projectNestedFormat(
     children: columnChildren,
   }];
   return [
-    leaf("nested-orc-schema", labels.schema, level({ kind: "orcFile", page: { page: "schema" } })),
+    leaf("nested-orc-schema", labels.schema, level({
+      kind: "orcFile",
+      page: { page: "schema" },
+    })),
     {
       id: "nested-orc-stripes",
       label: labels.orcStripes,
@@ -609,6 +1207,15 @@ function projectNestedFormat(
       children: stripeChildren,
     },
   ];
+}
+
+function accountRequest(page: PaimonAccountPage): PaimonAccountPageRequest {
+  return {
+    kind: page.kind,
+    parent: page.parent,
+    offset: page.offset,
+    limit: page.limit,
+  };
 }
 
 function projectNestedParquet(
@@ -748,4 +1355,22 @@ function leaf(
   route: InspectionRoute,
 ): InspectionNavigationNode {
   return { id, label, route, children: [] };
+}
+
+function ensureNavigationPath(
+  siblings: InspectionNavigationNode[],
+  path: readonly InspectionNavigationNode[],
+) {
+  const [next, ...rest] = path;
+  if (!next) return;
+  const existing = siblings.find((node) => node.id === next.id);
+  if (existing) {
+    ensureNavigationPath(existing.children, rest);
+    return;
+  }
+  siblings.push({
+    ...next,
+    children: [...next.children],
+  });
+  ensureNavigationPath(siblings.at(-1)!.children, rest);
 }

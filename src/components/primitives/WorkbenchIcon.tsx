@@ -1,5 +1,6 @@
 export type WorkbenchIconName =
   | "arrow"
+  | "check"
   | "clearAll"
   | "close"
   | "chevron"
@@ -58,6 +59,7 @@ export type WorkbenchIconName =
 
 const codiconByName: Partial<Record<WorkbenchIconName, string>> = {
   arrow: "symbol-array",
+  check: "check",
   chevron: "chevron-right",
   chevronDown: "chevron-down",
   clearAll: "clear-all",

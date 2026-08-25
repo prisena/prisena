@@ -93,7 +93,8 @@ use prisena_avro::{
 };
 use prisena_capture::{
     CaptureCheckpoint, CaptureLimits, CapturePhase, CaptureProgress, CaptureRuntime,
-    PaimonCaptureLimits, ResourceDelta, RetainedAccount, RetainedAudit,
+    OptionalCaptureSection, OptionalSectionAccount, PaimonCaptureLimits,
+    PreparedOptionalCaptureSection, ResourceAxis, ResourceDelta, RetainedAccount, RetainedAudit,
 };
 use prisena_csv::{
     CsvOverview, CsvSubject, checked_arrow_reader as checked_csv_reader, csv_bom, stage_csv_open,
@@ -126,10 +127,11 @@ use connection_registry::{
     AccessLease, ConnectionAuthorityError, ConnectionAvailability, SessionAccessIntent,
 };
 use remote_access::{
-    BoundS3Object, BoundS3ParquetReader, PaimonTableClosure, RemoteAccessErrorCode,
-    RemoteParquetOverviewErrorCode, RemoteReadBudgetPolicy, RemoteReadCancellation,
-    RemoteReadProgress, RemoteReadProgressHandle, RemoteReadPurpose, RemoteReadSummary,
-    RemoteSourceAccessProjection, S3ConnectionClient, S3ObjectScope,
+    BoundS3Object, BoundS3ParquetReader, PaimonOptionalCapacityAxis, PaimonOptionalClosureStage,
+    PaimonOptionalFailureSource, PaimonTableClosure, PreparedPaimonOptionalClosureStage,
+    RemoteAccessErrorCode, RemoteParquetOverviewErrorCode, RemoteReadBudgetPolicy,
+    RemoteReadCancellation, RemoteReadProgress, RemoteReadProgressHandle, RemoteReadPurpose,
+    RemoteReadSummary, RemoteSourceAccessProjection, S3ConnectionClient, S3ObjectScope,
 };
 use remote_format_io::{RemoteBlockingReader, RemoteRangeInput};
 
@@ -801,6 +803,21 @@ impl PaimonInspectionSession {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct PublicationAudit {
+    retained: RetainedAudit,
+    paimon_resources: PaimonResourceVector,
+}
+
+impl PublicationAudit {
+    fn parquet(retained: RetainedAudit) -> Self {
+        Self {
+            retained,
+            paimon_resources: PaimonResourceVector::default(),
+        }
+    }
+}
+
 #[derive(Clone)]
 enum PaimonSessionSource {
     Local,
@@ -811,6 +828,65 @@ enum PaimonSessionSource {
         live_read_failure: Arc<std::sync::Mutex<Option<RemoteAccessErrorCode>>>,
         open_summary: Box<RemoteReadSummary>,
     },
+}
+
+impl PaimonInspectionSession {
+    fn remeasure_publication_audit(&self) -> CommandResult<PublicationAudit> {
+        let format = self.format.remeasure_retained_audit()?;
+        let mut retained = RetainedAudit {
+            retained_bytes: format.retained_bytes,
+            witnessed_subjects: format.witnessed_subjects,
+            provider_paths: format.provider_paths,
+            opaque_handles: format.opaque_handles,
+        };
+        let mut paimon_resources = format.paimon_resources;
+        for child in self.orc_children.values() {
+            retained.retained_bytes = retained
+                .retained_bytes
+                .checked_add(child.subject.retained_bytes())
+                .ok_or_else(|| "Paimon ORC child retained-byte audit overflowed".to_owned())?;
+            retained.witnessed_subjects = retained
+                .witnessed_subjects
+                .checked_add(1)
+                .ok_or_else(|| "Paimon ORC child subject audit overflowed".to_owned())?;
+            retained.provider_paths = retained
+                .provider_paths
+                .checked_add(1)
+                .ok_or_else(|| "Paimon ORC child path audit overflowed".to_owned())?;
+        }
+        for child in self.avro_children.values() {
+            retained.retained_bytes = retained
+                .retained_bytes
+                .checked_add(child.subject.retained_bytes())
+                .ok_or_else(|| "Paimon Avro child retained-byte audit overflowed".to_owned())?;
+            retained.witnessed_subjects = retained
+                .witnessed_subjects
+                .checked_add(1)
+                .ok_or_else(|| "Paimon Avro child subject audit overflowed".to_owned())?;
+            retained.provider_paths = retained
+                .provider_paths
+                .checked_add(1)
+                .ok_or_else(|| "Paimon Avro child path audit overflowed".to_owned())?;
+        }
+        if let PaimonSessionSource::Remote { closure, .. } = &self.source {
+            let closure = closure
+                .retained_audit()
+                .map_err(|error| error.to_string())?;
+            retained.retained_bytes = retained
+                .retained_bytes
+                .checked_add(closure.retained_bytes)
+                .ok_or_else(|| "Remote Paimon retained-byte audit overflowed".to_owned())?;
+            retained.witnessed_subjects = closure.members;
+            paimon_resources.remote_closure_retained_bytes = closure.retained_bytes;
+            paimon_resources.positive_object_revisions = closure.positive_object_revisions;
+            paimon_resources.negative_observations = closure.negative_absence_observations;
+            paimon_resources.closure_members = closure.members;
+        }
+        Ok(PublicationAudit {
+            retained,
+            paimon_resources,
+        })
+    }
 }
 
 /// The seam between formats sits here, not at structure (ADR-0026). Everything
@@ -879,28 +955,6 @@ impl InspectionSession {
             Self::Avro(session) => &session.overview.session_id,
             Self::Csv(session) => &session.overview.session_id,
             Self::Paimon(session) => &session.format.overview().session_id,
-        }
-    }
-
-    fn paimon_resource_vector(&self) -> CommandResult<PaimonResourceVector> {
-        match self {
-            Self::Parquet(_) => Ok(PaimonResourceVector::default()),
-            Self::Orc(_) => Ok(PaimonResourceVector::default()),
-            Self::Avro(_) => Ok(PaimonResourceVector::default()),
-            Self::Csv(_) => Ok(PaimonResourceVector::default()),
-            Self::Paimon(session) => {
-                let mut resources = session.format.retained_resource_vector();
-                if let PaimonSessionSource::Remote { closure, .. } = &session.source {
-                    let closure = closure
-                        .retained_audit()
-                        .map_err(|error| error.to_string())?;
-                    resources.remote_closure_retained_bytes = closure.retained_bytes;
-                    resources.positive_object_revisions = closure.positive_object_revisions;
-                    resources.negative_observations = closure.negative_absence_observations;
-                    resources.closure_members = closure.members;
-                }
-                Ok(resources)
-            }
         }
     }
 
@@ -1389,7 +1443,7 @@ pub async fn open_parquet_file_with_request(
             state,
             &attempt,
             InspectionSession::Parquet(Box::new(current)),
-            audit,
+            PublicationAudit::parquet(audit),
         )
         .await
     }
@@ -1421,7 +1475,7 @@ pub async fn open_orc_file_with_request(
             state,
             &attempt,
             InspectionSession::Orc(Arc::new(session)),
-            audit,
+            PublicationAudit::parquet(audit),
         )
         .await
     }
@@ -1449,7 +1503,7 @@ pub async fn open_avro_file_with_request(
             state,
             &attempt,
             InspectionSession::Avro(Arc::new(session)),
-            audit,
+            PublicationAudit::parquet(audit),
         )
         .await
     }
@@ -1477,7 +1531,7 @@ pub async fn open_csv_file_with_request(
             state,
             &attempt,
             InspectionSession::Csv(Arc::new(session)),
-            audit,
+            PublicationAudit::parquet(audit),
         )
         .await
     }
@@ -1535,7 +1589,7 @@ async fn stage_and_publish_remote_parquet(
         state,
         attempt,
         InspectionSession::Parquet(Box::new(current)),
-        audit,
+        PublicationAudit::parquet(audit),
     )
     .await
 }
@@ -1634,7 +1688,7 @@ pub(crate) async fn open_remote_format_file_with_scope(
             })
             .await
             .map_err(|error| error.to_string())?;
-        publish_open(state, &attempt, session, audit).await
+        publish_open(state, &attempt, session, PublicationAudit::parquet(audit)).await
     }
     .await;
     settle_open_result(state, &attempt, result).await
@@ -1721,7 +1775,10 @@ pub async fn open_latest_revision_with_request(
                         );
                     }
                 };
-                (InspectionSession::Parquet(Box::new(reloaded)), audit)
+                (
+                    InspectionSession::Parquet(Box::new(reloaded)),
+                    PublicationAudit::parquet(audit),
+                )
             }
             InspectionSession::Orc(session) => {
                 let (reloaded, audit) = stage_orc_session(
@@ -1731,7 +1788,10 @@ pub async fn open_latest_revision_with_request(
                     &attempt.runtime,
                 )
                 .await?;
-                (InspectionSession::Orc(Arc::new(reloaded)), audit)
+                (
+                    InspectionSession::Orc(Arc::new(reloaded)),
+                    PublicationAudit::parquet(audit),
+                )
             }
             InspectionSession::Avro(session) => {
                 let (reloaded, audit) = stage_avro_session(
@@ -1741,7 +1801,10 @@ pub async fn open_latest_revision_with_request(
                     &attempt.runtime,
                 )
                 .await?;
-                (InspectionSession::Avro(Arc::new(reloaded)), audit)
+                (
+                    InspectionSession::Avro(Arc::new(reloaded)),
+                    PublicationAudit::parquet(audit),
+                )
             }
             InspectionSession::Csv(session) => {
                 let (reloaded, audit) = stage_csv_session(
@@ -1751,7 +1814,10 @@ pub async fn open_latest_revision_with_request(
                     &attempt.runtime,
                 )
                 .await?;
-                (InspectionSession::Csv(Arc::new(reloaded)), audit)
+                (
+                    InspectionSession::Csv(Arc::new(reloaded)),
+                    PublicationAudit::parquet(audit),
+                )
             }
             InspectionSession::Paimon(session) => {
                 // Re-resolving the latest snapshot walks and pins again, so the new
@@ -1997,7 +2063,10 @@ pub async fn open_latest_remote_revision_with_typed_error(
                         error_scope: error_scope.clone(),
                     })
                     .await?;
-                (InspectionSession::Parquet(Box::new(opened)), audit)
+                (
+                    InspectionSession::Parquet(Box::new(opened)),
+                    PublicationAudit::parquet(audit),
+                )
             }
             RemoteLatestSource::Paimon {
                 table_relative_prefix,
@@ -2022,18 +2091,20 @@ pub async fn open_latest_remote_revision_with_typed_error(
                 format,
                 ..
             } => {
-                stage_remote_format_session_with_typed_error(RemoteFormatStageRequest {
-                    scope: fresh_scope,
-                    relative_key,
-                    session_number,
-                    format,
-                    policy: &attempt.policy,
-                    runtime: &attempt.runtime,
-                    cancellation: attempt.remote_cancellation.clone(),
-                    remote_progress: &attempt.remote_progress,
-                    error_scope: error_scope.clone(),
-                })
-                .await?
+                let (opened, audit) =
+                    stage_remote_format_session_with_typed_error(RemoteFormatStageRequest {
+                        scope: fresh_scope,
+                        relative_key,
+                        session_number,
+                        format,
+                        policy: &attempt.policy,
+                        runtime: &attempt.runtime,
+                        cancellation: attempt.remote_cancellation.clone(),
+                        remote_progress: &attempt.remote_progress,
+                        error_scope: error_scope.clone(),
+                    })
+                    .await?;
+                (opened, PublicationAudit::parquet(audit))
             }
         };
         publish_open(state, &attempt, opened, audit)
@@ -3132,7 +3203,7 @@ pub async fn open_paimon_data_file_as_target_with_request(
                 }
             };
             parent_session.ensure_external_child_live(&file_reference)?;
-            publish_open(state, &attempt, opened, audit).await
+            publish_open(state, &attempt, opened, PublicationAudit::parquet(audit)).await
         }
         .await;
         return settle_open_result(state, &attempt, result).await;
@@ -3191,7 +3262,7 @@ pub async fn open_paimon_data_file_as_target_with_request(
             state,
             &attempt,
             InspectionSession::Parquet(Box::new(opened)),
-            audit,
+            PublicationAudit::parquet(audit),
         )
         .await
     }
@@ -3450,8 +3521,8 @@ pub async fn run_query_with_settings(
     let query_scan_account_availability = match &target_binding {
         RunTargetBinding::ParquetFile { .. }
         | RunTargetBinding::OrcFile { .. }
-        | RunTargetBinding::AvroFile { .. } => QueryScanAccountAvailability::no_paimon_scan(),
-        RunTargetBinding::CsvFile { .. } => QueryScanAccountAvailability::no_paimon_scan(),
+        | RunTargetBinding::AvroFile { .. }
+        | RunTargetBinding::CsvFile { .. } => QueryScanAccountAvailability::no_paimon_scan(),
         RunTargetBinding::PaimonTable { .. } => {
             QueryScanAccountAvailability::dependency_observer_unavailable()
         }
@@ -3989,7 +4060,7 @@ async fn publish_open(
     state: &Workbench,
     attempt: &OpenAttempt,
     session: InspectionSession,
-    audit: RetainedAudit,
+    staged_audit: PublicationAudit,
 ) -> CommandResult<FileOverview> {
     attempt
         .runtime
@@ -3999,10 +4070,20 @@ async fn publish_open(
             total_units: Some(1),
         })
         .map_err(|error| error.to_string())?;
-    let paimon_resources = session.paimon_resource_vector()?;
+    let final_audit = match &session {
+        InspectionSession::Parquet(_)
+        | InspectionSession::Orc(_)
+        | InspectionSession::Avro(_)
+        | InspectionSession::Csv(_) => staged_audit,
+        InspectionSession::Paimon(session) => {
+            let final_audit = session.remeasure_publication_audit()?;
+            verify_paimon_publication_audits(staged_audit, final_audit)?;
+            final_audit
+        }
+    };
     let account = attempt
         .runtime
-        .seal_with_paimon(audit, paimon_resources)
+        .seal_with_paimon(final_audit.retained, final_audit.paimon_resources)
         .map_err(|error| error.to_string())?;
     let overview = session.overview();
     let session_id = session.session_id().to_string();
@@ -4087,6 +4168,19 @@ async fn publish_open(
     accounts.insert(session_id, account);
     record.terminal = Some(OpenAttemptTerminal::Succeeded);
     Ok(overview)
+}
+
+fn verify_paimon_publication_audits(
+    admission: PublicationAudit,
+    final_seal: PublicationAudit,
+) -> CommandResult<()> {
+    if admission == final_seal {
+        Ok(())
+    } else {
+        Err(format!(
+            "Paimon retained evidence changed between admission reservation and final seal: admission {admission:?}, final {final_seal:?}"
+        ))
+    }
 }
 
 async fn inspection_session(
@@ -6207,7 +6301,7 @@ async fn stage_paimon_session(
     session_number: u64,
     policy: &OpenBudgetPolicy,
     runtime: &CaptureRuntime,
-) -> CommandResult<(PaimonInspectionSession, RetainedAudit)> {
+) -> CommandResult<(PaimonInspectionSession, PublicationAudit)> {
     policy.validate()?;
     runtime
         .checkpoint(CaptureCheckpoint {
@@ -6293,25 +6387,35 @@ async fn stage_paimon_session(
             total_units: Some(1),
         })
         .map_err(|error| error.to_string())?;
-    let audit = RetainedAudit {
-        retained_bytes: session
-            .retained_bytes()
-            .checked_add(external_retained_bytes)
-            .ok_or_else(|| "Paimon retained audit overflowed".to_owned())?,
-        witnessed_subjects: session
-            .witnessed_subjects()
-            .checked_add(external_witnessed_subjects)
-            .ok_or_else(|| "Paimon witnessed subject audit overflowed".to_owned())?,
-        provider_paths: session
-            .provider_paths()
-            .checked_add(external_provider_paths)
-            .ok_or_else(|| "Paimon provider path audit overflowed".to_owned())?,
-        opaque_handles: session.opaque_handles(),
+    let measurement = session.remeasure_retained_audit()?;
+    let format_retained = RetainedAudit {
+        retained_bytes: measurement.retained_bytes,
+        witnessed_subjects: measurement.witnessed_subjects,
+        provider_paths: measurement.provider_paths,
+        opaque_handles: measurement.opaque_handles,
     };
-    let paimon_resources = session.retained_resource_vector();
+    let audit = PublicationAudit {
+        retained: RetainedAudit {
+            retained_bytes: format_retained
+                .retained_bytes
+                .checked_add(external_retained_bytes)
+                .ok_or_else(|| "Paimon retained audit overflowed".to_owned())?,
+            witnessed_subjects: format_retained
+                .witnessed_subjects
+                .checked_add(external_witnessed_subjects)
+                .ok_or_else(|| "Paimon witnessed-subject audit overflowed".to_owned())?,
+            provider_paths: format_retained
+                .provider_paths
+                .checked_add(external_provider_paths)
+                .ok_or_else(|| "Paimon provider-path audit overflowed".to_owned())?,
+            opaque_handles: format_retained.opaque_handles,
+        },
+        paimon_resources: measurement.paimon_resources,
+    };
+    let paimon_resources = audit.paimon_resources;
     let current_revision_bytes = paimon_resources.current_revision_retained_bytes;
-    let base_retained_bytes = session
-        .retained_bytes()
+    let base_retained_bytes = format_retained
+        .retained_bytes
         .checked_sub(current_revision_bytes)
         .ok_or_else(|| "Current Revision retained bytes exceed the Session audit".to_owned())?;
     let base_paimon_resources = paimon_resources
@@ -6330,9 +6434,9 @@ async fn stage_paimon_session(
         .reserve(
             ResourceDelta::default()
                 .retained_bytes(base_retained_bytes)
-                .witnessed_subjects(session.witnessed_subjects())
-                .provider_paths(session.provider_paths())
-                .opaque_handles(audit.opaque_handles)
+                .witnessed_subjects(format_retained.witnessed_subjects)
+                .provider_paths(format_retained.provider_paths)
+                .opaque_handles(format_retained.opaque_handles)
                 .paimon(base_paimon_resources),
         )
         .map_err(|error| error.to_string())?;
@@ -6348,6 +6452,153 @@ async fn stage_paimon_session(
     ))
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) enum PaimonOptionalPreparePhase {
+    Representation,
+    RemoteClosure,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) enum PaimonOptionalCapacitySource {
+    Representation,
+    RetainedClosure,
+    RemoteLedger,
+    HistorySubdeadline,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) enum PaimonOptionalPrepareCapacityAxis {
+    Representation(ResourceAxis),
+    Remote(PaimonOptionalCapacityAxis),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) enum PaimonOptionalPrepareOutcome {
+    NotRetained {
+        phase: PaimonOptionalPreparePhase,
+        source: PaimonOptionalCapacitySource,
+        axis: PaimonOptionalPrepareCapacityAxis,
+        attempted: u64,
+        limit: u64,
+    },
+    Unavailable {
+        phase: PaimonOptionalPreparePhase,
+        code: RemoteAccessErrorCode,
+    },
+    Canceled {
+        phase: PaimonOptionalPreparePhase,
+    },
+    OpenAborted {
+        phase: PaimonOptionalPreparePhase,
+        code: RemoteAccessErrorCode,
+    },
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) struct PreparedPaimonOptionalTransaction {
+    representation: PreparedOptionalCaptureSection,
+    remote: PreparedPaimonOptionalClosureStage,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+impl PreparedPaimonOptionalTransaction {
+    pub(crate) fn commit(self) -> OptionalSectionAccount {
+        let Self {
+            representation,
+            remote,
+        } = self;
+        remote.commit();
+        representation.commit()
+    }
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) async fn prepare_paimon_optional_transaction(
+    representation: OptionalCaptureSection,
+    measured: RetainedAudit,
+    measured_paimon: PaimonResourceVector,
+    remote: PaimonOptionalClosureStage,
+) -> Result<PreparedPaimonOptionalTransaction, PaimonOptionalPrepareOutcome> {
+    let representation = representation
+        .prepare_within_reservation(measured, measured_paimon)
+        .map_err(paimon_optional_representation_outcome)?;
+    let remote = remote
+        .prepare()
+        .await
+        .map_err(paimon_optional_remote_outcome)?;
+    Ok(PreparedPaimonOptionalTransaction {
+        representation,
+        remote,
+    })
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn paimon_optional_representation_outcome(
+    failure: prisena_capture::CaptureFailure,
+) -> PaimonOptionalPrepareOutcome {
+    match failure {
+        prisena_capture::CaptureFailure::LimitExceeded {
+            axis,
+            attempted,
+            limit,
+        } => PaimonOptionalPrepareOutcome::NotRetained {
+            phase: PaimonOptionalPreparePhase::Representation,
+            source: PaimonOptionalCapacitySource::Representation,
+            axis: PaimonOptionalPrepareCapacityAxis::Representation(axis),
+            attempted,
+            limit,
+        },
+        prisena_capture::CaptureFailure::Canceled => PaimonOptionalPrepareOutcome::Canceled {
+            phase: PaimonOptionalPreparePhase::Representation,
+        },
+        _ => PaimonOptionalPrepareOutcome::Unavailable {
+            phase: PaimonOptionalPreparePhase::Representation,
+            code: RemoteAccessErrorCode::ProtocolViolation,
+        },
+    }
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn paimon_optional_remote_outcome(
+    failure: remote_access::RemoteAccessError,
+) -> PaimonOptionalPrepareOutcome {
+    if let Some(capacity) = failure.optional_capacity() {
+        let source = match capacity.source {
+            PaimonOptionalFailureSource::RetainedClosure => {
+                PaimonOptionalCapacitySource::RetainedClosure
+            }
+            PaimonOptionalFailureSource::RemoteLedger => PaimonOptionalCapacitySource::RemoteLedger,
+            PaimonOptionalFailureSource::HistorySubdeadline => {
+                PaimonOptionalCapacitySource::HistorySubdeadline
+            }
+        };
+        return PaimonOptionalPrepareOutcome::NotRetained {
+            phase: PaimonOptionalPreparePhase::RemoteClosure,
+            source,
+            axis: PaimonOptionalPrepareCapacityAxis::Remote(capacity.axis),
+            attempted: capacity.attempted,
+            limit: capacity.limit,
+        };
+    }
+    match failure.code() {
+        RemoteAccessErrorCode::Canceled => PaimonOptionalPrepareOutcome::Canceled {
+            phase: PaimonOptionalPreparePhase::RemoteClosure,
+        },
+        RemoteAccessErrorCode::OperationExpired => PaimonOptionalPrepareOutcome::OpenAborted {
+            phase: PaimonOptionalPreparePhase::RemoteClosure,
+            code: RemoteAccessErrorCode::OperationExpired,
+        },
+        code => PaimonOptionalPrepareOutcome::Unavailable {
+            phase: PaimonOptionalPreparePhase::RemoteClosure,
+            code,
+        },
+    }
+}
+
 struct RemotePaimonStageRequest<'a> {
     scope: S3ObjectScope,
     table_relative_prefix: String,
@@ -6361,7 +6612,7 @@ struct RemotePaimonStageRequest<'a> {
 
 async fn stage_remote_paimon_session_with_typed_error(
     request: RemotePaimonStageRequest<'_>,
-) -> Result<(PaimonInspectionSession, RetainedAudit), SessionCommandError> {
+) -> Result<(PaimonInspectionSession, PublicationAudit), SessionCommandError> {
     let RemotePaimonStageRequest {
         scope,
         table_relative_prefix,
@@ -6409,6 +6660,7 @@ async fn stage_remote_paimon_session_with_typed_error(
             cancellation.clone(),
             runtime.clone(),
             policy.paimon.remote_closure.clone(),
+            policy.paimon.history.capture_deadline_millis,
             policy.paimon.history.final_validation_reserve_millis,
         )
         .map_err(|error| {
@@ -6767,8 +7019,16 @@ async fn stage_remote_paimon_session_with_typed_error(
             Some(open_summary.clone()),
         )
     })?;
-    let retained_bytes = session
-        .retained_bytes()
+    let format_audit = session.remeasure_retained_audit().map_err(|_| {
+        remote_operation_error(
+            operation_kind,
+            error_scope.clone(),
+            RemoteOperationErrorCode::AdmissionFailed,
+            Some(open_summary.clone()),
+        )
+    })?;
+    let retained_bytes = format_audit
+        .retained_bytes
         .checked_add(closure_audit.retained_bytes)
         .and_then(|value| value.checked_add(external_retained_bytes))
         .ok_or_else(|| {
@@ -6779,23 +7039,27 @@ async fn stage_remote_paimon_session_with_typed_error(
                 Some(open_summary.clone()),
             )
         })?;
-    let audit = RetainedAudit {
-        retained_bytes,
-        witnessed_subjects: closure_audit
-            .members
-            .checked_add(external_witnessed_subjects)
-            .ok_or_else(|| {
-                remote_operation_error(
-                    operation_kind,
-                    error_scope.clone(),
-                    RemoteOperationErrorCode::AdmissionFailed,
-                    Some(open_summary.clone()),
-                )
-            })?,
-        provider_paths: session.provider_paths(),
-        opaque_handles: session.opaque_handles(),
+    let provider_paths = format_audit
+        .provider_paths
+        .checked_add(external_witnessed_subjects)
+        .ok_or_else(|| {
+            remote_operation_error(
+                operation_kind,
+                error_scope.clone(),
+                RemoteOperationErrorCode::AdmissionFailed,
+                Some(open_summary.clone()),
+            )
+        })?;
+    let audit = PublicationAudit {
+        retained: RetainedAudit {
+            retained_bytes,
+            witnessed_subjects: closure_audit.members,
+            provider_paths,
+            opaque_handles: format_audit.opaque_handles,
+        },
+        paimon_resources: format_audit.paimon_resources,
     };
-    let mut paimon_resources = session.retained_resource_vector();
+    let mut paimon_resources = audit.paimon_resources;
     paimon_resources.remote_closure_retained_bytes = closure_audit.retained_bytes;
     paimon_resources.positive_object_revisions = closure_audit.positive_object_revisions;
     paimon_resources.negative_observations = closure_audit.negative_absence_observations;
@@ -6821,6 +7085,7 @@ async fn stage_remote_paimon_session_with_typed_error(
             )
         })?;
     let remaining_retained_bytes = audit
+        .retained
         .retained_bytes
         .checked_sub(current_revision_resources.current_revision_retained_bytes)
         .ok_or_else(|| {
@@ -6835,9 +7100,9 @@ async fn stage_remote_paimon_session_with_typed_error(
         .reserve(
             ResourceDelta::default()
                 .retained_bytes(remaining_retained_bytes)
-                .witnessed_subjects(audit.witnessed_subjects)
-                .provider_paths(audit.provider_paths)
-                .opaque_handles(audit.opaque_handles)
+                .witnessed_subjects(audit.retained.witnessed_subjects)
+                .provider_paths(audit.retained.provider_paths)
+                .opaque_handles(audit.retained.opaque_handles)
                 .paimon(remaining_paimon_resources),
         )
         .map_err(|_| {
@@ -6869,7 +7134,10 @@ async fn stage_remote_paimon_session_with_typed_error(
             orc_children,
             avro_children,
         },
-        audit,
+        PublicationAudit {
+            paimon_resources,
+            ..audit
+        },
     ))
 }
 
@@ -6904,6 +7172,56 @@ mod tests {
         open_parquet_file(state, parquet_fixture())
             .await
             .expect("fixture should pass process admission")
+    }
+
+    #[test]
+    fn paimon_final_seal_rejects_a_changed_independent_resource_measurement() {
+        let admission = PublicationAudit {
+            retained: RetainedAudit {
+                retained_bytes: 100,
+                witnessed_subjects: 3,
+                provider_paths: 2,
+                opaque_handles: 1,
+            },
+            paimon_resources: PaimonResourceVector {
+                current_revision_retained_bytes: 40,
+                data_file_identity_references: 2,
+                ..PaimonResourceVector::default()
+            },
+        };
+        assert!(verify_paimon_publication_audits(admission, admission).is_ok());
+
+        let changed = PublicationAudit {
+            paimon_resources: PaimonResourceVector {
+                data_file_identity_references: 3,
+                ..admission.paimon_resources
+            },
+            ..admission
+        };
+        let error = verify_paimon_publication_audits(admission, changed)
+            .expect_err("a second, changed resource walk must fail publication");
+        assert!(error.contains("between admission reservation and final seal"));
+    }
+
+    #[test]
+    fn paimon_final_seal_rejects_a_changed_whole_session_audit() {
+        let admission = PublicationAudit {
+            retained: RetainedAudit {
+                retained_bytes: 100,
+                witnessed_subjects: 3,
+                provider_paths: 2,
+                opaque_handles: 1,
+            },
+            paimon_resources: PaimonResourceVector::default(),
+        };
+        let changed = PublicationAudit {
+            retained: RetainedAudit {
+                retained_bytes: 101,
+                ..admission.retained
+            },
+            ..admission
+        };
+        assert!(verify_paimon_publication_audits(admission, changed).is_err());
     }
 
     #[tokio::test]
@@ -7158,6 +7476,36 @@ mod tests {
         let window = serde_json::to_value(window).expect("window should serialize");
         assert_eq!(window["limit"], 7);
         assert_eq!(window["bytesBase64"].as_str().unwrap().len(), 12);
+    }
+
+    #[tokio::test]
+    async fn paimon_current_revision_reserves_before_allocation_and_seals_exact_resources() {
+        let policy = OpenBudgetPolicy::default();
+        let expected_peak = policy.common.attempt_accounted_high_water_bytes;
+        let state = Workbench::with_open_budget_policy(policy)
+            .expect("accepted Open V2 should construct one Workbench");
+        let overview = open_paimon_table_directory(&state, paimon_fixture("append_only"))
+            .await
+            .expect("production Paimon Open should publish");
+        let session = paimon_session(&state, overview.session_id())
+            .await
+            .expect("published Paimon Session should resolve");
+        let account = state
+            .session_accounts
+            .read()
+            .await
+            .get(overview.session_id())
+            .cloned()
+            .expect("published Session owns one retained account");
+
+        assert_eq!(account.paimon_retained, session.retained_resource_vector());
+        assert_eq!(account.retained.retained_bytes, session.retained_bytes());
+        assert_eq!(account.peak_accounted_bytes, expected_peak);
+        assert!(account.paimon_retained.current_revision_retained_bytes > 0);
+        assert_eq!(
+            account.retained.witnessed_subjects,
+            session.witnessed_subjects()
+        );
     }
 
     #[tokio::test]
@@ -8217,7 +8565,61 @@ mod tests {
             overview_json["manifestCount"].as_u64().unwrap() as usize,
             items.len()
         );
-        assert!(overview_json["indexFileCount"].as_u64().unwrap() > 0);
+        let indexes = serde_json::to_value(
+            session
+                .current_account_page(PaimonAccountPageRequest {
+                    kind: prisena_paimon::PaimonAccountPageKind::IndexEntries,
+                    parent: None,
+                    offset: 0,
+                    limit: 100,
+                })
+                .expect("the Current Revision owns the exact Index Entry account"),
+        )
+        .expect("Index Entry account serializes");
+        assert!(indexes["total"].as_u64().unwrap() > 0);
+    }
+
+    #[tokio::test]
+    async fn showcase_deletion_vector_is_reachable_through_the_workbench_facade() {
+        let state = Workbench::default();
+        let overview = insert_paimon_session(&state, "showcase_pk_dv").await;
+        let root = serde_json::to_value(
+            get_paimon_current_revision_account(&state, overview.session_id().to_owned())
+                .await
+                .expect("showcase Current Revision should project through core"),
+        )
+        .expect("showcase Current Revision should serialize");
+        assert_eq!(root["targetRevision"]["snapshotId"], "5");
+
+        let declarations = serde_json::to_value(
+            get_paimon_account_page(
+                &state,
+                overview.session_id().to_owned(),
+                PaimonAccountPageRequest {
+                    kind: prisena_paimon::PaimonAccountPageKind::DeletionVectors,
+                    parent: None,
+                    offset: 0,
+                    limit: 100,
+                },
+            )
+            .await
+            .expect("showcase DV page should project through core"),
+        )
+        .expect("showcase DV page should serialize");
+        assert_eq!(declarations["total"], 1);
+        assert_eq!(declarations["items"][0]["offset"], "1");
+        assert_eq!(declarations["items"][0]["length"], "22");
+        assert_eq!(declarations["items"][0]["cardinality"], "1");
+
+        let result = run_query(
+            &state,
+            overview.session_id(),
+            "SELECT id, name FROM data ORDER BY id".to_owned(),
+            10,
+        )
+        .await
+        .expect("showcase DV table should query through the ordinary Run seam");
+        assert_eq!(id_name_rows(&result), ["1/a1", "2/b2", "3/c1"]);
     }
 
     fn orc_fixture() -> PathBuf {

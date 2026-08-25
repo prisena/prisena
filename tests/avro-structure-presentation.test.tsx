@@ -123,7 +123,8 @@ describe("Avro structure presentation", () => {
     const schema = render({ page: "schema" });
     expect(header).toContain("Avro Header");
     expect(header).toContain("Writer Schema binding");
-    expect(header).toContain("raw-evidence-block");
+    expect(header).toContain("readonly-json-viewer");
+    expect(header).not.toContain("raw-evidence-block");
     expect(schema).toContain("virtual-table");
     expect(schema).toContain("Avro Writer Schema nodes");
     expect(schema).toContain("pager");
@@ -143,10 +144,15 @@ describe("Avro structure presentation", () => {
   test("keeps Block Introspect structural and exposes only a Stored payload child", () => {
     const markup = render({ page: "block", block: 0 });
     expect(markup).toContain("Native OCF count and framing identity");
-    expect(markup).not.toContain('data-data-action="introspect"');
     expect(markup).toContain("Bounded stored sample");
     expect(markup).toContain("On-disk prefix, not decoded objects");
-    expect(markup).toContain("Inspect stored payload");
+    // The Block page offers no inline Introspect: the sample is already
+    // retained, so its only affordance re-presents those bytes rather than
+    // reading again. Same control and same wording as the Parquet byte viewer
+    // and the ORC Stream page, so one affordance does not read three ways.
+    expect(markup).not.toContain("data-data-action");
+    expect(markup).toContain("ghost-button");
+    expect(markup).toContain("Inspect bytes");
     expect(markup).not.toContain("Physical entries");
     expect(markup).not.toContain("definition-grid");
   });
@@ -163,5 +169,26 @@ describe("Avro structure presentation", () => {
     expect(markup).toContain(">56<");
     expect(markup).toContain(">52<");
     expect(markup).toContain(">4F<");
+  });
+
+  // An OCF header always declares its codec, entry count, and writer schema,
+  // so a projection that did not read the overview must not report their
+  // absence as the source staying silent. Under a Paimon table the nested Avro
+  // arena carries no overview at all, which is where this used to read
+  // "Not reported" — an assertion about the file that was simply false.
+  test("says where an overview-only reading is taken rather than claiming the source withheld it", () => {
+    const nested = { ...data, overview: null };
+
+    const header = render({ page: "header" }, { data: nested });
+    expect(header).toContain("Read on the Avro file");
+    expect(header).not.toContain("Not reported");
+
+    const blockPage = render({ page: "block", block: 0 }, { data: nested });
+    expect(blockPage).toContain("Read on the Avro file");
+    expect(blockPage).not.toContain("Not reported");
+
+    // The standalone target still states the readings themselves.
+    expect(render({ page: "header" })).toContain("zstandard");
+    expect(render({ page: "header" })).not.toContain("Read on the Avro file");
   });
 });

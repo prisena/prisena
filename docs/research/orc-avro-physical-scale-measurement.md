@@ -51,4 +51,3 @@ contract: compressed-size thresholds can make adjacent target sizes jump over
 an otherwise valid file-count residue. Exact 10,000 and 100,000 production
 ORC layouts therefore remain unaccepted. The closest measured candidates are
 not substitutes for those two gates, and ADR-0066 remains pending for ORC.
-

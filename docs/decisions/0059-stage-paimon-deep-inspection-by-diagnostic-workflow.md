@@ -1,6 +1,11 @@
 # ADR-0059: Stage Paimon deep inspection by complete diagnostic workflows
 
 - **Status:** Accepted 2026-08-22
+- **Implementation:** Phase 0 infrastructure and the Phase 1 Current Revision
+  workflow are implemented in the working tree. Complete required-size Browser
+  Mock and real native WKWebView acceptance remain pending. History/Revision
+  Change, an available same-pass Query Scan Account, and Physical Artifact
+  Detail remain later phases
 - **Relates to:** ADR-0024's evidence provenance and separate scan-planning
   axis, ADR-0025's Paimon-native routes and Physical File Rows, ADR-0050's
   atomic Open-time Structure Snapshot, ADR-0051's immutable retained arenas,

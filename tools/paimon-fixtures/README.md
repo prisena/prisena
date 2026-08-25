@@ -164,3 +164,27 @@ pair before this containerized generator was added. Their exact original
 procedure and logical-row verification are recorded in
 `docs/research/paimon-snapshot-correctness-verification.md`. Do not claim this
 new script reproduced their current bytes.
+
+## UI showcase suite
+
+Open `test-data/paimon` as the native Workspace Root and follow
+[`test-data/paimon/SHOWCASE.md`](../../test-data/paimon/SHOWCASE.md) for the
+smallest set of tables that covers every currently implemented Paimon page.
+The suite reuses the reviewed corpus rather than copying equivalent tables.
+
+`showcase_pk_dv` is the one derived clean fixture. The product currently opens
+only latest, while the real `pk_dv` head intentionally has an empty DV range;
+the non-empty declaration is retained at Snapshot 5. Regenerate the derived
+table with:
+
+```bash
+python3 tools/paimon-fixtures/build-showcase-fixtures.py
+```
+
+The script removes only later Snapshot JSON files and changes the ordinary
+LATEST hint. It never rewrites a Manifest, Index Manifest, data file, or index
+payload. Its focused Current Revision Account test fixes Snapshot ID, offset,
+length, cardinality, and exact data-identity association. The pinned Java
+Paimon 1.3.1 / Spark 3.5.3 reference reader independently fixes the Snapshot-5
+logical rows as `(1,a1)`, `(2,b2)`, `(3,c1)`; the Workbench Query contract
+asserts the same result.

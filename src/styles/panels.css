@@ -36,7 +36,7 @@
 .tag--accent { color: var(--accent-fg); background: var(--accent-soft); border-color: var(--accent-border); }
 .tag--warning { color: var(--status-warning-fg); background: var(--status-warning-soft); border-color: var(--status-warning-border); }
 .storage-type-pair { min-width: 0; display: inline-flex; align-items: center; gap: 5px; }
-.storage-type-pair__arrow { flex: 0 0 auto; color: var(--text-faint); font:  11px/1 "SFMono-Regular", Menlo, monospace; }
+.storage-type-pair__arrow { flex: 0 0 auto; color: var(--text-faint); font:  11px/1 var(--font-mono); }
 .storage-encoding-list { display: inline-flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-1); }
 .storage-type-tag,
 .storage-codec-tag,
@@ -64,11 +64,11 @@
 .storage-summary-evidence__item { min-width: 0; display: inline-flex; align-items: center; }
 .storage-summary-evidence__visual { max-width: 100%; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-1); }
 .storage-summary-evidence__part { gap: var(--space-1); }
-.storage-summary-evidence__separator { color: var(--text-faint); font:  11px/1 "SFMono-Regular", Menlo, monospace; }
+.storage-summary-evidence__separator { color: var(--text-faint); font:  11px/1 var(--font-mono); }
 .storage-summary-evidence__item { --storage-tag-color: var(--type-other); max-width: 168px; gap: var(--space-1); padding: 2px 6px; color: var(--storage-tag-color); background: color-mix(in srgb, var(--storage-tag-color) 10%, transparent); border: 1px solid color-mix(in srgb, var(--storage-tag-color) 28%, transparent); border-radius: 999px; }
 .storage-summary-evidence__item code { min-width: 0; overflow: hidden; color: inherit; font-size: var(--font-size-xs); font-weight: 680; letter-spacing: .025em; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .storage-summary-evidence__icon { width: 11px; height: 11px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.05; }
-.compression-ratio-indicator { --compression-ratio-color: var(--ratio-low); min-width: 0; display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; padding: 2px 5px; color: var(--compression-ratio-color); background: color-mix(in srgb, var(--compression-ratio-color) 9%, transparent); border: 1px solid color-mix(in srgb, var(--compression-ratio-color) 25%, transparent); border-radius: var(--radius-outer); font:  11px/1.25 "SFMono-Regular", Menlo, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.compression-ratio-indicator { --compression-ratio-color: var(--ratio-low); min-width: 0; display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; padding: 2px 5px; color: var(--compression-ratio-color); background: color-mix(in srgb, var(--compression-ratio-color) 9%, transparent); border: 1px solid color-mix(in srgb, var(--compression-ratio-color) 25%, transparent); border-radius: var(--radius-outer); font:  11px/1.25 var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .compression-ratio-indicator--unavailable { --compression-ratio-color: var(--text-muted); }
 .compression-ratio-indicator--below-one { --compression-ratio-color: var(--ratio-below-one); }
 .compression-ratio-indicator--low { --compression-ratio-color: var(--ratio-low); }
@@ -81,24 +81,23 @@
 .sorting-direction-label__key { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 5px; }
 .sorting-direction-label__visual { overflow: hidden; }
 .sorting-direction-label__key { flex: 0 1 auto; }
-.sorting-direction-label__separator { color: var(--text-faint); font:  11px "SFMono-Regular", Menlo, monospace; }
-.sorting-direction-label__field { min-width: 0; overflow: hidden; color: var(--text-code); font:  11px "SFMono-Regular", Menlo, monospace; text-overflow: ellipsis; white-space: nowrap; }
-.sorting-direction-label__direction { --sort-direction-color: var(--sort-ascending); flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; color: var(--sort-direction-color); background: color-mix(in srgb, var(--sort-direction-color) 9%, transparent); border: 1px solid color-mix(in srgb, var(--sort-direction-color) 25%, transparent); border-radius: var(--radius-outer); font:  11px/1.2 "SFMono-Regular", Menlo, monospace; font-weight: 700; letter-spacing: .025em; }
+.sorting-direction-label__separator { color: var(--text-faint); font:  11px var(--font-mono); }
+.sorting-direction-label__field { min-width: 0; overflow: hidden; color: var(--text-code); font:  11px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.sorting-direction-label__direction { --sort-direction-color: var(--sort-ascending); flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; color: var(--sort-direction-color); background: color-mix(in srgb, var(--sort-direction-color) 9%, transparent); border: 1px solid color-mix(in srgb, var(--sort-direction-color) 25%, transparent); border-radius: var(--radius-outer); font:  11px/1.2 var(--font-mono); font-weight: 700; letter-spacing: .025em; }
 .sorting-direction-label__direction.is-desc { --sort-direction-color: var(--sort-descending); }
 .sorting-direction-label__direction svg,
 .sorting-direction-label__nulls svg { width: 9px; height: 9px; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
-.sorting-direction-label__nulls { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; color: var(--text-muted); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-outer); font:  11px/1.2 "SFMono-Regular", Menlo, monospace; font-weight: 700; letter-spacing: .025em; }
-.sorting-direction-label__raw { color: var(--text-code); font:  11px "SFMono-Regular", Menlo, monospace; }
-.segmented { display: flex; padding: 2px; background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); }
-.segmented button { min-height: 22px; padding: 0 9px; color: var(--text-muted); background: transparent; border-radius: var(--radius-control); font-size: 11px; }
-.segmented button.is-active { color: var(--accent-fg); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-border); }
-.section-title { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
-.section-title h3 { margin: 0; font-size: 11px; font-weight: 650; }
-.section-title span { color: var(--text-muted); font-size: 11px; }
-.definition-rows { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(120px, auto); margin: 0; font-size: 11px; }
-.definition-rows dt, .definition-rows dd { min-width: 0; margin: 0; padding: 7px 0; border-bottom: 1px solid var(--border-definition); }
-.definition-rows dt { color: var(--text-muted); }
-.definition-rows dd { color: var(--text-secondary); text-align: right; overflow: hidden; text-overflow: ellipsis; }
+.sorting-direction-label__nulls { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; color: var(--text-muted); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-outer); font:  11px/1.2 var(--font-mono); font-weight: 700; letter-spacing: .025em; }
+.sorting-direction-label__raw { color: var(--text-code); font:  11px var(--font-mono); }
+/* The low-weight way further into the evidence. Every format's detail views
+ * reach for it — Paimon, Avro, and ORC today — so it is shell vocabulary rather
+ * than any one format's. */
+.ghost-button { height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 11px; color: var(--accent-fg); background: var(--accent-soft); border: 1px solid var(--accent-muted); border-radius: var(--radius-inner); font-size: 11px; font-weight: 680; }
+.ghost-button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-soft) 64%, var(--surface-hover)); }
+/* An icon inside the button is a second reading of its own label, so it sits at
+ * label weight rather than at the icon's own default size. */
+.ghost-button > .workbench-icon { width: 13px; height: 13px; flex: 0 0 13px; font-size: 13px; }
+.tag-row { display: inline-flex; align-items: center; gap: 5px; }
 .source-heading { display: flex; align-items: center; gap: 13px; min-width: 0; }
 /* The emblem takes the target's own level tone rather than the accent, so a
  * Paimon table and a Parquet file are distinguishable at the top of the route
@@ -111,16 +110,12 @@
 .source-heading__copy { flex: 1; min-width: 0; }
 .source-heading h1 { margin: 3px 0 4px; font-size: 17px; line-height: 1.1; }
 .source-path { color: var(--text-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.source-heading__status { align-self: flex-start; display: flex; align-items: flex-end; flex-direction: column; gap: 6px; color: var(--text-muted); font:  11px "SFMono-Regular", Menlo, monospace; }
-.empty-source { min-height: 420px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: var(--text-secondary); }
-.empty-source__icon { width: 66px; height: 72px; display: grid; place-items: center; color: var(--accent); background: var(--accent-icon-bg); border: 1px solid var(--accent-icon-border); border-radius: var(--radius-outer); box-shadow: var(--shadow-raised); }
-.empty-source__icon svg { width: 37px; height: 37px; }
-.empty-source h2 { margin: 20px 0 6px; color: var(--text-primary); font-size: 17px; }
-.empty-source p { max-width: 430px; margin: 0 0 17px; color: var(--text-muted); line-height: 1.55; }
+.source-heading__status { align-self: flex-start; display: flex; align-items: flex-end; flex-direction: column; gap: 6px; color: var(--text-muted); font:  11px var(--font-mono); }
 .overview-panel { display: grid; gap: 18px; }
 .kpi-strip { display: grid; grid-template-columns: repeat(4, 1fr); overflow: hidden; background: var(--surface-panel); border: 1px solid var(--card-border); border-radius: var(--radius-inner); }
 .kpi { --kpi-tone: var(--text-muted); min-width: 0; display: grid; grid-template-columns: 28px minmax(0, 1fr); grid-template-rows: auto auto auto; column-gap: 10px; padding: 10px 12px; border-right: 1px solid var(--border-subtle); }
-.kpi:last-child { border-right: 0; }
+.kpi:nth-child(4n) { border-right: 0; }
+.kpi:nth-child(n + 5) { border-top: 1px solid var(--border-subtle); }
 
 /* A metric that is also its own way in. The control is an overlay rather than
  * the cell itself, so the cell stays a plain grid child and every separator
@@ -144,7 +139,7 @@
 .kpi__icon > .workbench-icon { width: 16px; height: 16px; display: block; font-size: 16px; line-height: 16px; }
 .kpi__label { color: var(--text-muted); font-size: 11px; }
 .kpi strong { min-width: 0; grid-column: 2; overflow: hidden; color: var(--text-primary); font-size: 19px; font-weight: 620; font-variant-numeric: tabular-nums; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
-.kpi small { grid-column: 2; color: var(--text-muted); font: 11px "SFMono-Regular", Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi small { grid-column: 2; color: var(--text-muted); font: 11px var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .overview-metric__compression-detail { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 5px; }
 .overview-metric__compression-detail > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .overview-metric__compression-detail > .compression-ratio-indicator { flex: 0 0 auto; }
@@ -205,7 +200,6 @@
  * payload hex viewer — keeps its own card below the ledger. */
 .parquet-detail-extra { display: grid; gap: 10px; margin-top: 12px; }
 
-.overview-details { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .overview-detail-card { --overview-card-tone: var(--text-muted); min-width: 0; overflow: hidden; padding: 0 11px 8px; background: color-mix(in srgb, var(--overview-card-tone) 3%, var(--surface-panel)); border: 1px solid var(--card-border); border-top: 2px solid color-mix(in srgb, var(--overview-card-tone) 64%, var(--card-border)); border-radius: var(--radius-inner); }
 .overview-detail-card.is-file { --overview-card-tone: var(--level-file); }
 .overview-detail-card.is-column { --overview-card-tone: var(--level-column-chunk); }
@@ -218,11 +212,51 @@
 .overview-detail-card > header { min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 8px; margin: 0 -11px 2px; padding: 7px 10px; background: color-mix(in srgb, var(--overview-card-tone) 7%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--overview-card-tone) 18%, var(--border-subtle)); }
 .overview-detail-card > header > span { width: 27px; height: 27px; flex: 0 0 auto; display: grid; place-items: center; color: var(--overview-card-tone); background: color-mix(in srgb, var(--overview-card-tone) 11%, transparent); border-radius: var(--radius-control); }
 .overview-detail-card > header .workbench-icon { width: 15px; height: 15px; font-size: 15px; }
-.overview-detail-card > header > div { min-width: 0; display: grid; gap: 2px; }
+.overview-detail-card > header > div { min-width: 0; flex: 1; display: grid; gap: 2px; }
 .overview-detail-card h3 { margin: 0; color: var(--text-primary); font-size: 11px; font-weight: 680; }
 .overview-detail-card header small { overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.overview-detail-card__open { width: 28px; height: 28px; flex: 0 0 auto; display: grid; place-items: center; color: var(--overview-card-tone); background: transparent; border: 0; border-radius: var(--radius-control); }
+.overview-detail-card__open:hover { background: var(--surface-hover); }
+.overview-detail-card__open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.overview-detail-card__open .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
+.overview-detail-card__stack { display: grid; gap: 12px; padding-top: 8px; }
+.overview-destination-directory { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.overview-destination-directory__group { min-width: 0; overflow: hidden; background: var(--surface-table-footer); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); }
+.overview-destination-directory__group > header { display: grid; gap: 2px; padding: 8px 10px; border-bottom: 1px solid var(--border-subtle); }
+.overview-destination-directory__group > header strong { color: var(--text-primary); font-size: 11px; }
+.overview-destination-directory__group > header small { color: var(--text-faint); font-size: 11px; }
+.overview-destination-directory__group > div { display: grid; }
+.overview-destination-directory__group button { min-width: 0; min-height: 42px; display: grid; grid-template-columns: 24px minmax(0, 1fr) 14px; align-items: center; gap: 8px; padding: 6px 9px; color: var(--text-secondary); text-align: left; background: transparent; border: 0; border-radius: 0; }
+.overview-destination-directory__group button + button { border-top: 1px solid var(--border-subtle); }
+.overview-destination-directory__group button:hover { background: var(--surface-hover); }
+.overview-destination-directory__group button:focus-visible { position: relative; outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.overview-destination-directory__group button > span:first-child { width: 24px; height: 24px; display: grid; place-items: center; color: var(--semantic-metadata); background: var(--semantic-metadata-soft); border-radius: var(--radius-control); }
+.overview-destination-directory__group.is-current-state button > span:first-child { color: var(--semantic-data); background: var(--semantic-data-soft); }
+.overview-destination-directory__group button > span:nth-child(2) { min-width: 0; display: grid; gap: 2px; }
+.overview-destination-directory__group button strong,
+.overview-destination-directory__group button small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overview-destination-directory__group button strong { color: var(--text-primary); font-size: 11px; font-weight: 620; }
+.overview-destination-directory__group button small { color: var(--text-faint); font-size: 11px; }
+.overview-destination-directory__group button > .workbench-icon:last-child { color: var(--text-faint); }
 .notice-row { display: flex; align-items: center; gap: 10px; padding: 9px 11px; color: var(--status-warning-fg); background: var(--status-warning-soft); border: 1px solid var(--status-warning-border); border-radius: var(--radius-inner); }
 .notice-row svg { width: 16px; color: var(--status-warning); }
 .notice-row div { display: flex; flex-direction: column; gap: 2px; }
 .notice-row strong { font-size: var(--font-size-sm); }
 .notice-row span { color: var(--status-warning-fg); opacity: .78; font-size: 11px; }
+
+/* Qualifications on the evidence, in the same vocabulary as `.notice-row`. A
+ * count that is not what the reader assumes, and the standing of a retained
+ * payload beside it, are conditions any format can hit, so they are stated once
+ * here rather than per format. */
+.physical-rows-notice { display: grid; gap: 4px; padding: 8px 10px; background: var(--surface-table-footer); border: 1px solid var(--border-subtle); border-left: 3px solid var(--level-column-chunk, var(--border-strong)); border-radius: var(--radius-inner); }
+.physical-rows-notice strong { color: var(--text-primary); font-size: var(--font-size-xs); }
+.physical-rows-notice span { color: var(--text-secondary); font-size: var(--font-size-xs); }
+.retained-json-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.retained-json-status p { margin: 0; }
+/* A bounded retained payload shown exactly as it was retained — text that was
+ * not proven to be JSON, or Base64 standing in for bytes that are not text at
+ * all. It is format-neutral because the decision it presents is: the viewer
+ * would have to guess a format, so the bytes are shown instead. It breaks
+ * anywhere rather than truncating, because a clipped payload is a different
+ * payload. */
+.retained-payload { max-height: 180px; margin: 0; padding: 9px 10px; overflow: auto; color: var(--text-primary); background: var(--surface-table-footer); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); line-height: 1.55; white-space: pre-wrap; word-break: break-all; }

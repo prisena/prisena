@@ -576,7 +576,7 @@ impl CaptureRuntime {
     }
 
     pub fn reserve(&self, delta: ResourceDelta) -> Result<CaptureReservation, CaptureFailure> {
-        self.reserve_delta(delta, true, true)?;
+        self.reserve_delta(delta, true)?;
         Ok(CaptureReservation {
             runtime: self.clone(),
             delta: Some(delta),
@@ -587,7 +587,6 @@ impl CaptureRuntime {
         &self,
         delta: ResourceDelta,
         add_outstanding_reservation: bool,
-        enforce_paimon_retained_limits: bool,
     ) -> Result<(), CaptureFailure> {
         self.ensure_live()?;
         let mut state = self.state();
@@ -621,7 +620,6 @@ impl CaptureRuntime {
             candidate.paimon,
             candidate.retained_bytes,
             self.inner.paimon_limits,
-            enforce_paimon_retained_limits,
         )?;
 
         let working_bytes = checked_add(
@@ -998,6 +996,18 @@ pub struct OptionalCaptureSection {
     delta: Option<ResourceDelta>,
 }
 
+/// A fully validated optional representation transaction. The original
+/// reservation remains rollback-owned by this handle until [`Self::commit`].
+/// Commit has no fallible external work: every check belongs to prepare.
+#[must_use = "dropping a prepared optional capture section rolls it back"]
+pub struct PreparedOptionalCaptureSection {
+    runtime: CaptureRuntime,
+    scope: OptionalSectionScope,
+    reserved: Option<ResourceDelta>,
+    committed: ResourceDelta,
+    account: OptionalSectionAccount,
+}
+
 impl OptionalCaptureSection {
     pub fn reserve(&mut self, delta: ResourceDelta) -> Result<(), CaptureFailure> {
         validate_optional_scope(self.scope, delta.paimon)?;
@@ -1006,16 +1016,16 @@ impl OptionalCaptureSection {
                 .expect("an optional capture section can be resolved only once"),
             delta,
         )?;
-        self.runtime.reserve_delta(delta, false, false)?;
+        self.runtime.reserve_delta(delta, false)?;
         self.delta = Some(accumulated);
         Ok(())
     }
 
-    pub fn commit(
-        mut self,
+    pub fn prepare(
+        self,
         measured: RetainedAudit,
         measured_paimon: PaimonResourceVector,
-    ) -> Result<OptionalSectionAccount, CaptureFailure> {
+    ) -> Result<PreparedOptionalCaptureSection, CaptureFailure> {
         self.runtime.ensure_live()?;
         let delta = self
             .delta
@@ -1030,86 +1040,133 @@ impl OptionalCaptureSection {
                 measured: Box::new(measured_paimon),
             });
         }
+        let committed = resource_delta_from_audit(measured, measured_paimon);
+        self.prepare_candidate(committed, measured, measured_paimon)
+    }
 
-        let mut state = self.runtime.state();
-        if state.sealed {
-            return Err(CaptureFailure::RuntimeSealed);
-        }
-        let candidate = add_delta(state.retained, delta)?;
-        check_paimon_candidate(
-            candidate.paimon,
-            candidate.retained_bytes,
-            self.runtime.inner.paimon_limits,
-            true,
-        )?;
-        subtract_delta(&mut state.reserved, delta);
-        state.retained = add_delta(state.retained, delta)
-            .expect("committing an already-accounted section cannot overflow");
-        release_working(&mut state, delta);
-        state.outstanding_reservations = state
-            .outstanding_reservations
-            .checked_sub(1)
-            .expect("optional section reservation count must remain accounted");
-        self.delta = None;
-        drop(state);
-        self.runtime.inner.changed.notify_waiters();
-        Ok(OptionalSectionAccount {
-            scope: self.scope,
-            retained: measured,
-            paimon_retained: measured_paimon,
-        })
+    pub fn commit(
+        self,
+        measured: RetainedAudit,
+        measured_paimon: PaimonResourceVector,
+    ) -> Result<OptionalSectionAccount, CaptureFailure> {
+        self.prepare(measured, measured_paimon)
+            .map(PreparedOptionalCaptureSection::commit)
     }
 
     /// Commits an independently remeasured candidate that fits inside a
     /// conservative reservation made before allocation. The unused portion is
     /// released atomically with the commit; no unmeasured byte or count enters
     /// the retained account.
-    pub fn commit_within_reservation(
-        mut self,
+    pub fn prepare_within_reservation(
+        self,
         measured: RetainedAudit,
         measured_paimon: PaimonResourceVector,
-    ) -> Result<OptionalSectionAccount, CaptureFailure> {
+    ) -> Result<PreparedOptionalCaptureSection, CaptureFailure> {
         self.runtime.ensure_live()?;
         let reserved = self
             .delta
             .expect("an optional capture section can be resolved only once");
-        let committed = ResourceDelta::default()
-            .retained_bytes(measured.retained_bytes)
-            .witnessed_subjects(measured.witnessed_subjects)
-            .provider_paths(measured.provider_paths)
-            .opaque_handles(measured.opaque_handles)
-            .paimon(measured_paimon);
+        let committed = resource_delta_from_audit(measured, measured_paimon);
         ensure_delta_fits_reservation(committed, reserved)?;
         validate_optional_scope(self.scope, measured_paimon)?;
+        self.prepare_candidate(committed, measured, measured_paimon)
+    }
 
-        let mut state = self.runtime.state();
+    pub fn commit_within_reservation(
+        self,
+        measured: RetainedAudit,
+        measured_paimon: PaimonResourceVector,
+    ) -> Result<OptionalSectionAccount, CaptureFailure> {
+        self.prepare_within_reservation(measured, measured_paimon)
+            .map(PreparedOptionalCaptureSection::commit)
+    }
+
+    fn prepare_candidate(
+        mut self,
+        committed: ResourceDelta,
+        measured: RetainedAudit,
+        measured_paimon: PaimonResourceVector,
+    ) -> Result<PreparedOptionalCaptureSection, CaptureFailure> {
+        self.runtime.ensure_live()?;
+        let state = self.runtime.state();
         if state.sealed {
             return Err(CaptureFailure::RuntimeSealed);
         }
-        let candidate = add_delta(state.retained, committed)?;
-        check_paimon_candidate(
-            candidate.paimon,
-            candidate.retained_bytes,
-            self.runtime.inner.paimon_limits,
-            true,
-        )?;
+        drop(state);
+        let reserved = self
+            .delta
+            .take()
+            .expect("an optional capture section can be resolved only once");
+        Ok(PreparedOptionalCaptureSection {
+            runtime: self.runtime.clone(),
+            scope: self.scope,
+            reserved: Some(reserved),
+            committed,
+            account: OptionalSectionAccount {
+                scope: self.scope,
+                retained: measured,
+                paimon_retained: measured_paimon,
+            },
+        })
+    }
+}
+
+impl PreparedOptionalCaptureSection {
+    pub fn commit(mut self) -> OptionalSectionAccount {
+        let reserved = self
+            .reserved
+            .take()
+            .expect("a prepared optional section can commit only once");
+        let mut state = self.runtime.state();
+        assert!(
+            !state.sealed,
+            "an outstanding prepared reservation prevents runtime seal"
+        );
         subtract_delta(&mut state.reserved, reserved);
-        state.retained = add_delta(state.retained, committed)
-            .expect("a measured subset of an accounted reservation cannot overflow");
+        state.retained = add_delta(state.retained, self.committed)
+            .expect("a prepared measured subset cannot overflow at commit");
         release_working(&mut state, reserved);
         state.outstanding_reservations = state
             .outstanding_reservations
             .checked_sub(1)
-            .expect("optional section reservation count must remain accounted");
-        self.delta = None;
+            .expect("prepared optional section count must remain accounted");
         drop(state);
         self.runtime.inner.changed.notify_waiters();
-        Ok(OptionalSectionAccount {
-            scope: self.scope,
-            retained: measured,
-            paimon_retained: measured_paimon,
-        })
+        self.account.clone()
     }
+
+    pub fn scope(&self) -> OptionalSectionScope {
+        self.scope
+    }
+}
+
+impl Drop for PreparedOptionalCaptureSection {
+    fn drop(&mut self) {
+        let Some(reserved) = self.reserved.take() else {
+            return;
+        };
+        let mut state = self.runtime.state();
+        subtract_delta(&mut state.reserved, reserved);
+        release_working(&mut state, reserved);
+        state.outstanding_reservations = state
+            .outstanding_reservations
+            .checked_sub(1)
+            .expect("prepared optional section count must remain accounted");
+        drop(state);
+        self.runtime.inner.changed.notify_waiters();
+    }
+}
+
+fn resource_delta_from_audit(
+    measured: RetainedAudit,
+    measured_paimon: PaimonResourceVector,
+) -> ResourceDelta {
+    ResourceDelta::default()
+        .retained_bytes(measured.retained_bytes)
+        .witnessed_subjects(measured.witnessed_subjects)
+        .provider_paths(measured.provider_paths)
+        .opaque_handles(measured.opaque_handles)
+        .paimon(measured_paimon)
 }
 
 fn ensure_delta_fits_reservation(
@@ -1474,7 +1531,6 @@ fn check_paimon_candidate(
     candidate: PaimonResourceVector,
     common_retained_bytes: u64,
     limits: Option<PaimonCaptureLimits>,
-    enforce_retained_limits: bool,
 ) -> Result<(), CaptureFailure> {
     if candidate == PaimonResourceVector::default() {
         return Ok(());
@@ -1482,9 +1538,7 @@ fn check_paimon_candidate(
     let limits = limits.ok_or_else(|| CaptureFailure::InvalidConfiguration {
         message: "Paimon resources require Paimon capture limits".to_string(),
     })?;
-    if enforce_retained_limits
-        && let Some((axis, attempted, limit)) = candidate.first_exceeded(limits.retained)
-    {
+    if let Some((axis, attempted, limit)) = candidate.first_exceeded(limits.retained) {
         return Err(CaptureFailure::LimitExceeded {
             axis: ResourceAxis::Paimon { axis },
             limit,
@@ -1760,8 +1814,8 @@ mod tests {
     fn optional_section_commits_exact_subset_of_preallocation_reservation() {
         let runtime = paimon_runtime();
         let reserved_paimon = PaimonResourceVector {
-            current_revision_retained_bytes: 80,
-            data_file_identity_references: 20,
+            current_revision_retained_bytes: 50,
+            data_file_identity_references: 10,
             ..PaimonResourceVector::default()
         };
         let mut section = runtime
@@ -1770,7 +1824,7 @@ mod tests {
         section
             .reserve(
                 ResourceDelta::default()
-                    .retained_bytes(80)
+                    .retained_bytes(50)
                     .working_bytes(15)
                     .paimon(reserved_paimon),
             )
@@ -1796,6 +1850,68 @@ mod tests {
         runtime
             .seal_with_paimon(measured, measured_paimon)
             .expect("final audit matches exact committed subset");
+    }
+
+    #[test]
+    fn prepared_optional_section_keeps_rollback_live_until_infallible_commit() {
+        let runtime = paimon_runtime();
+        let expected_paimon = PaimonResourceVector {
+            history_retained_bytes: 10,
+            history_branches: 1,
+            history_selector_references: 1,
+            ..PaimonResourceVector::default()
+        };
+        let expected = RetainedAudit {
+            retained_bytes: 10,
+            ..RetainedAudit::default()
+        };
+
+        let mut section = runtime
+            .begin_optional_section(OptionalSectionScope::PaimonHistory)
+            .expect("section");
+        section
+            .reserve(
+                ResourceDelta::default()
+                    .retained_bytes(20)
+                    .paimon(PaimonResourceVector {
+                        history_retained_bytes: 20,
+                        history_branches: 2,
+                        history_selector_references: 2,
+                        ..PaimonResourceVector::default()
+                    }),
+            )
+            .expect("conservative reservation");
+        let prepared = section
+            .prepare_within_reservation(expected, expected_paimon)
+            .expect("prepare measured subset");
+        assert_eq!(runtime.progress().reserved_retained_bytes, 20);
+        assert_eq!(runtime.progress().retained_bytes, 0);
+        drop(prepared);
+        assert_eq!(runtime.progress().reserved_retained_bytes, 0);
+        assert_eq!(runtime.progress().outstanding_reservations, 0);
+
+        let mut section = runtime
+            .begin_optional_section(OptionalSectionScope::PaimonHistory)
+            .expect("section");
+        section
+            .reserve(
+                ResourceDelta::default()
+                    .retained_bytes(20)
+                    .paimon(PaimonResourceVector {
+                        history_retained_bytes: 20,
+                        history_branches: 2,
+                        history_selector_references: 2,
+                        ..PaimonResourceVector::default()
+                    }),
+            )
+            .expect("conservative reservation");
+        let prepared = section
+            .prepare_within_reservation(expected, expected_paimon)
+            .expect("prepare measured subset");
+        let account = prepared.commit();
+        assert_eq!(account.retained, expected);
+        assert_eq!(runtime.progress().retained_bytes, 10);
+        assert_eq!(runtime.progress().outstanding_reservations, 0);
     }
 
     #[test]

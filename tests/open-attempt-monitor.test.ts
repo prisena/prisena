@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { makeMockPaimonResourceVector } from "../src/mockData";
 import type { OpenAttemptSnapshot } from "../src/types";
 import {
   OPEN_ATTEMPT_POLL_INTERVAL_MS,
@@ -83,6 +84,9 @@ function snapshot(status: OpenAttemptSnapshot["status"]): OpenAttemptSnapshot {
       witnessedSubjects: 1,
       providerPaths: 1,
       opaqueHandles: 0,
+      paimonRetained: makeMockPaimonResourceVector(),
+      paimonReserved: makeMockPaimonResourceVector(),
+      paimonPhysicalWorkingBytes: 0,
       inFlightBlockingTasks: 1,
       openSubjects: 1,
       outstandingReservations: 1,

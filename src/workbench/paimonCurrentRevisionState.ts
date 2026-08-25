@@ -2,7 +2,17 @@ import type {
   PaimonAccountPage,
   PaimonAccountPageRequest,
   PaimonCurrentRevisionRoot,
+  PaimonRetainedValueWindow,
+  PaimonTypedPartitionValue,
 } from "../types";
+
+export function formatPaimonPartitionValues(
+  values: readonly PaimonTypedPartitionValue[],
+): string {
+  return values
+    .map((field) => `${field.fieldName}=${field.isNull ? "NULL" : field.value}`)
+    .join(" / ");
+}
 
 export interface PaimonCurrentRevisionRootRequest {
   requestId: string;
@@ -44,11 +54,16 @@ export interface PaimonCurrentRevisionState {
   outlinePending: PaimonCurrentRevisionPageRequest | null;
   outlineError: string | null;
   retainedText: Record<PaimonRetainedTextKind, PaimonRetainedTextSlot>;
+  activeRawValueReference: string | null;
+  rawValueWindows: Record<string, PaimonRetainedValueWindow>;
+  rawValuePending: PaimonRetainedTextRequest | null;
+  rawValueError: string | null;
 }
 
 export const PAIMON_ACCOUNT_PAGE_LIMIT = 100;
 export const PAIMON_ACCOUNT_PAGE_MAX_LIMIT = 500;
-const OUTLINE_ACCOUNT_PAGE_WINDOW_LIMIT = 4;
+export const OUTLINE_ACCOUNT_PAGE_WINDOW_LIMIT = 32;
+const RAW_VALUE_WINDOW_CACHE_LIMIT = 8;
 
 export function createPaimonCurrentRevisionState(): PaimonCurrentRevisionState {
   return {
@@ -63,7 +78,22 @@ export function createPaimonCurrentRevisionState(): PaimonCurrentRevisionState {
       snapshotJson: { committed: null, pending: null, error: null },
       schemaJson: { committed: null, pending: null, error: null },
     },
+    activeRawValueReference: null,
+    rawValueWindows: {},
+    rawValuePending: null,
+    rawValueError: null,
   };
+}
+
+export function retainPaimonRawValueWindow(
+  current: Record<string, PaimonRetainedValueWindow>,
+  window: PaimonRetainedValueWindow,
+): Record<string, PaimonRetainedValueWindow> {
+  const entries = Object.entries(current).filter(([reference]) => reference !== window.reference);
+  return Object.fromEntries([
+    ...entries,
+    [window.reference, window] as const,
+  ].slice(-RAW_VALUE_WINDOW_CACHE_LIMIT));
 }
 
 export function paimonAccountPageKey(request: PaimonAccountPageRequest): string {

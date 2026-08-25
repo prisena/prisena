@@ -5,12 +5,12 @@ import type { OverviewDetailTone } from "./OverviewDetailCard";
 /**
  * Typed structure evidence.
  *
- * `DefinitionRows` accepts `Array<[string, ReactNode]>`, so a row's value
- * arrives already rendered and presentation can never ask what it is. A record
- * count, a commit identifier, and a share of a declared total all land in the
- * same right-aligned cell with the same weight. This module carries the value
- * instead of its rendering, so a presentation can mark a magnitude and leave
- * every other reading alone.
+ * The definition rows this replaced took `Array<[string, ReactNode]>`, so a
+ * row's value arrived already rendered and presentation could never ask what it
+ * was. A record count, a commit identifier, and a share of a declared total all
+ * landed in the same right-aligned cell with the same weight. This module
+ * carries the value instead of its rendering, so a presentation can mark a
+ * magnitude and leave every other reading alone.
  */
 export type EvidenceValue =
   /**

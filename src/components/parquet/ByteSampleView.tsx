@@ -4,6 +4,9 @@ import {
   type KeyboardEvent,
 } from "react";
 import { useI18n } from "../../i18n";
+import { EvidenceValueView } from "../primitives/StructureLedger";
+import { StorageCodecTag } from "../primitives/StorageSemantics";
+import type { EvidenceValue } from "../primitives/structureEvidence";
 import { Tag } from "../primitives/Tag";
 
 const BYTES_PER_ROW = 16;
@@ -93,10 +96,14 @@ export function ByteSampleView({
             })}
           </small>
         </div>
+        {/* The badges say how this viewer presents the sample and whether the
+          * sample is whole — readings about the view. The codec is a value the
+          * format declared, so it wears its own storage semantics instead of
+          * borrowing the shape of the truncation judgement beside it. */}
         <div className="byte-sample-view__tags">
           <Tag tone="accent">{t("pages.byteViewerRepresentation")}</Tag>
           <Tag>{t("pages.byteViewerRowWidth")}</Tag>
-          {evidence.codec && <Tag>{evidence.codec}</Tag>}
+          {evidence.codec && <StorageCodecTag codec={evidence.codec} />}
           {evidence.sampleTruncated && (
             <Tag tone="warning">{t("pages.detailSampleTruncated")}</Tag>
           )}
@@ -166,27 +173,53 @@ export function ByteSampleView({
         <footer className="byte-sample-view__selection" aria-live="polite">
           <strong>{t("pages.byteViewerSelected")}</strong>
           <dl>
-            <div>
-              <dt>{t("pages.byteViewerOffset")}</dt>
-              <dd><code>+{formatOffset(selectedIndex)}</code></dd>
-            </div>
-            <div>
-              <dt>{t("pages.byteViewerHex")}</dt>
-              <dd><code>0x{selected.toString(16).padStart(2, "0").toUpperCase()}</code></dd>
-            </div>
-            <div>
-              <dt>{t("pages.byteViewerDecimal")}</dt>
-              <dd><code>{selected}</code></dd>
-            </div>
-            <div>
-              <dt>{t("pages.byteViewerBinary")}</dt>
-              <dd><code>{selected.toString(2).padStart(8, "0")}</code></dd>
-            </div>
+            {selectedByteReadings(selected, selectedIndex, t).map((reading) => (
+              <div key={reading.term}>
+                <dt>{reading.term}</dt>
+                <dd><EvidenceValueView value={reading.value} /></dd>
+              </div>
+            ))}
           </dl>
         </footer>
       )}
     </section>
   );
+}
+
+/**
+ * The four readings of one byte, typed rather than hand-rendered.
+ *
+ * A footer this small still owns its own layout, but nothing here gets to
+ * re-decide what a value looks like: the three spellings are the byte written
+ * out in a base, so they read as code, while the decimal is a magnitude and
+ * goes through the shared number formatting like every other count.
+ */
+function selectedByteReadings(
+  value: number,
+  offset: number,
+  t: ReturnType<typeof useI18n>["t"],
+): Array<{ term: string; value: EvidenceValue }> {
+  return [
+    {
+      term: t("pages.byteViewerOffset"),
+      value: { kind: "code", value: `+${formatOffset(offset)}` },
+    },
+    {
+      term: t("pages.byteViewerHex"),
+      value: {
+        kind: "code",
+        value: `0x${value.toString(16).padStart(2, "0").toUpperCase()}`,
+      },
+    },
+    {
+      term: t("pages.byteViewerDecimal"),
+      value: { kind: "count", value },
+    },
+    {
+      term: t("pages.byteViewerBinary"),
+      value: { kind: "code", value: value.toString(2).padStart(8, "0") },
+    },
+  ];
 }
 
 function restoreFocusAfterViewTransition(elementId: string) {

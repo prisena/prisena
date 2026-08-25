@@ -33,11 +33,12 @@ pub use current_revision::{
     PaimonCapacityPhase, PaimonCausalLimit, PaimonCollectionCoverage,
     PaimonCollectionCoverageStatus, PaimonCurrentRevisionRoot, PaimonCurrentRevisionSections,
     PaimonCurrentTargetRevision, PaimonDeclarationAssociation, PaimonEvidenceOrigin,
-    PaimonEvidenceOriginKind, PaimonEvidenceProvenance, PaimonMembershipOutcome,
-    PaimonProviderInventoryOutcome, PaimonProviderReadability, PaimonRetainedBreakdown,
-    PaimonRetainedTextValue, PaimonSectionSummary, PaimonStatisticsDisposition,
-    PaimonStatisticsReason, PaimonTypedPartitionValue, PaimonTypedPartitionValues,
-    PaimonTypedStatistic, PaimonTypedValueStatus, PhysicalArtifactCapability,
+    PaimonEvidenceOriginKind, PaimonEvidenceProvenance, PaimonGlobalIndexMetadata,
+    PaimonIdentityMetadataStatus, PaimonMembershipOutcome, PaimonProviderInventoryOutcome,
+    PaimonProviderReadability, PaimonRetainedBreakdown, PaimonRetainedTextValue,
+    PaimonSectionSummary, PaimonStatisticsDisposition, PaimonStatisticsReason,
+    PaimonTypedPartitionValue, PaimonTypedPartitionValues, PaimonTypedStatistic,
+    PaimonTypedValueStatus, PhysicalArtifactCapability,
 };
 pub use remote::{open_remote_paimon_table_with_capture, open_remote_paimon_table_with_policy};
 
@@ -292,7 +293,6 @@ pub struct PaimonOverview {
     manifest_count: usize,
     manifest_entry_count: usize,
     data_file_count: usize,
-    index_file_count: usize,
     primary_keys: Vec<String>,
     partition_keys: Vec<String>,
     fields: Vec<PaimonField>,
@@ -453,6 +453,7 @@ pub struct PaimonManifestEntryPage {
 #[derive(Debug)]
 struct WalkedManifest {
     summary: PaimonManifest,
+    is_manifest_artifact: bool,
     declaring_list: String,
     source_list_ordinal: usize,
     manifest_file_meta: Option<ManifestFileMeta>,
@@ -510,7 +511,6 @@ struct ValidatedWalk {
     bound_exceeded: Option<String>,
     declared_data_bytes: u64,
     data_file_count: usize,
-    index_file_count: usize,
     child_capture_failure: Option<String>,
     provider_capture_failure: Option<String>,
     provider_inventory_status: ProviderInventoryStatus,
@@ -549,11 +549,27 @@ impl ValidatedWalk {
         self.by_reference.insert(summary.reference.clone(), index);
         self.manifests.push(WalkedManifest {
             summary,
+            is_manifest_artifact: true,
             declaring_list: String::new(),
             source_list_ordinal: 0,
             manifest_file_meta: None,
             entries,
             native_entries: native_entries.into(),
+        });
+        index
+    }
+
+    fn push_manifest_list_terminal(&mut self, summary: PaimonManifest) -> usize {
+        let index = self.manifests.len();
+        self.by_reference.insert(summary.reference.clone(), index);
+        self.manifests.push(WalkedManifest {
+            summary,
+            is_manifest_artifact: false,
+            declaring_list: String::new(),
+            source_list_ordinal: 0,
+            manifest_file_meta: None,
+            entries: Vec::new(),
+            native_entries: Arc::from([]),
         });
         index
     }
@@ -665,6 +681,20 @@ pub struct PaimonSession {
     query_live_reads_invalid: AtomicBool,
 }
 
+/// One fallible, zero-source-I/O publication audit measured from the retained
+/// Session owners. It deliberately does not reuse the construction-time byte
+/// or resource caches so a caller can compare independent admission and seal
+/// observations before publication.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PaimonSessionRetainedAudit {
+    pub retained_bytes: u64,
+    pub witnessed_subjects: u64,
+    pub provider_paths: u64,
+    pub opaque_handles: u64,
+    pub paimon_resources: PaimonResourceVector,
+    pub current_revision_breakdown: PaimonRetainedBreakdown,
+}
+
 impl PaimonSession {
     pub fn overview(&self) -> &PaimonOverview {
         &self.overview
@@ -692,6 +722,42 @@ impl PaimonSession {
 
     pub fn current_revision_retained_breakdown(&self) -> PaimonRetainedBreakdown {
         self.current_revision.retained_breakdown()
+    }
+
+    /// Rewalks the immutable Current Revision arena and the complete retained
+    /// Paimon Session. This is the publication/seal interface; the infallible
+    /// accessors above remain presentation diagnostics only.
+    pub fn remeasure_retained_audit(&self) -> CommandResult<PaimonSessionRetainedAudit> {
+        let paimon_resources = self.current_revision.remeasure_resource_vector()?;
+        let current_revision_breakdown = self.current_revision.remeasure_retained_breakdown()?;
+        if paimon_resources.current_revision_retained_bytes
+            != current_revision_breakdown.current_revision_incremental_bytes
+        {
+            return Err(format!(
+                "Current Revision resource and retained-byte remeasurements disagree: vector {}, breakdown {}",
+                paimon_resources.current_revision_retained_bytes,
+                current_revision_breakdown.current_revision_incremental_bytes
+            ));
+        }
+        let retained_bytes =
+            measure_paimon_retained_bytes(&self.overview, &self.walk, &self.current_revision)?;
+        Ok(PaimonSessionRetainedAudit {
+            retained_bytes,
+            witnessed_subjects: self.witnessed_subjects(),
+            provider_paths: self.provider_paths(),
+            opaque_handles: self.opaque_handles(),
+            paimon_resources,
+            current_revision_breakdown,
+        })
+    }
+
+    /// Resolves only a Session-owned opaque Artifact Reference to its retained
+    /// capability family. It performs no source I/O and exposes no locator.
+    pub fn artifact_capability_family(
+        &self,
+        artifact_reference: &str,
+    ) -> CommandResult<PaimonArtifactFamily> {
+        self.current_revision.artifact_family(artifact_reference)
     }
 
     pub fn table_dir(&self) -> &Path {
@@ -1425,7 +1491,8 @@ fn finish_standalone_capture(
     runtime
         .charge_metadata_source_read(session.metadata_source_read_bytes())
         .map_err(|error| error.to_string())?;
-    let resources = session.retained_resource_vector();
+    let admission = session.remeasure_retained_audit()?;
+    let resources = admission.paimon_resources;
     let current = PaimonResourceVector {
         current_revision_retained_bytes: resources.current_revision_retained_bytes,
         data_file_identity_references: resources.data_file_identity_references,
@@ -1440,10 +1507,10 @@ fn finish_standalone_capture(
         .checked_sub(current)
         .map_err(|axis| format!("Standalone Paimon resource subtraction failed for {axis:?}"))?;
     let audit = RetainedAudit {
-        retained_bytes: session.retained_bytes(),
-        witnessed_subjects: session.witnessed_subjects(),
-        provider_paths: session.provider_paths(),
-        opaque_handles: session.opaque_handles(),
+        retained_bytes: admission.retained_bytes,
+        witnessed_subjects: admission.witnessed_subjects,
+        provider_paths: admission.provider_paths,
+        opaque_handles: admission.opaque_handles,
     };
     let remaining_bytes = audit
         .retained_bytes
@@ -1461,8 +1528,23 @@ fn finish_standalone_capture(
         .map_err(|error| error.to_string())?
         .commit()
         .map_err(|error| error.to_string())?;
+    let final_measurement = session.remeasure_retained_audit()?;
+    if final_measurement != admission {
+        return Err(
+            "Paimon retained evidence changed between admission reservation and final seal"
+                .to_owned(),
+        );
+    }
     runtime
-        .seal_with_paimon(audit, resources)
+        .seal_with_paimon(
+            RetainedAudit {
+                retained_bytes: final_measurement.retained_bytes,
+                witnessed_subjects: final_measurement.witnessed_subjects,
+                provider_paths: final_measurement.provider_paths,
+                opaque_handles: final_measurement.opaque_handles,
+            },
+            final_measurement.paimon_resources,
+        )
         .map_err(|error| error.to_string())?;
     Ok(())
 }
@@ -1717,7 +1799,6 @@ fn downgrade_drifted_artifacts(
     walk.provider_data_paths.clear();
     walk.provider_dv_associations.clear();
     walk.data_file_count = 0;
-    walk.index_file_count = 0;
     walk.declared_data_bytes = 0;
     walk.validated_entries = walk
         .manifests
@@ -1840,8 +1921,9 @@ fn measure_paimon_retained_bytes(
                 .ok_or_else(|| "Paimon retained-resource measurement overflowed".to_string())?;
         }
     }
+    let independently_remeasured_arena = current_revision.remeasure_retained_breakdown()?;
     total = total
-        .checked_add(current_revision.retained_bytes()?)
+        .checked_add(independently_remeasured_arena.total_arena_bytes)
         .ok_or_else(|| "Paimon retained-resource measurement overflowed".to_string())?;
     total = total
         .checked_add(u64::try_from(std::mem::size_of::<AtomicBool>() * 2).unwrap_or(u64::MAX))
@@ -1931,7 +2013,7 @@ async fn walk_snapshot(
                     bytes,
                     format!("This manifest list could not be decoded: {error}"),
                 );
-                let manifest = walk.push_manifest(summary, Vec::new(), Vec::new());
+                let manifest = walk.push_manifest_list_terminal(summary);
                 walk.link_artifact_to_manifest(&path, manifest);
                 walk.reject(
                     "manifestList",
@@ -2605,7 +2687,7 @@ fn merged_active_occurrences(
 }
 
 fn conflicting_identity_metadata(walk: &ValidatedWalk) -> BTreeSet<FileIdentity> {
-    let mut first = BTreeMap::<FileIdentity, DataFileMeta>::new();
+    let mut first = BTreeMap::<FileIdentity, (DataFileMeta, i32)>::new();
     let mut conflicts = BTreeSet::new();
     for occurrence in &walk.occurrences {
         if !matches!(occurrence.role, ManifestRole::Base | ManifestRole::Delta) {
@@ -2618,21 +2700,21 @@ fn conflicting_identity_metadata(walk: &ValidatedWalk) -> BTreeSet<FileIdentity>
             conflicts.insert(identity.clone());
             continue;
         }
-        let Some(meta) = walk
+        let Some(entry) = walk
             .manifests
             .get(occurrence.manifest)
             .and_then(|manifest| manifest.native_entries.get(occurrence.entry))
-            .map(ManifestEntry::file)
         else {
             conflicts.insert(identity.clone());
             continue;
         };
+        let observed = (entry.file().clone(), entry.total_buckets());
         if let Some(prior) = first.get(identity) {
-            if prior != meta {
+            if prior != &observed {
                 conflicts.insert(identity.clone());
             }
         } else {
-            first.insert(identity.clone(), meta.clone());
+            first.insert(identity.clone(), observed);
         }
     }
     conflicts
@@ -2749,23 +2831,6 @@ async fn capture_provider_inventory(
         }
     }
 
-    let provider_only = planned_identities
-        .difference(&walk.active_identities)
-        .cloned()
-        .collect::<BTreeSet<_>>();
-    let manifest_only = walk
-        .active_identities
-        .difference(&planned_identities)
-        .cloned()
-        .collect::<BTreeSet<_>>();
-    if !provider_only.is_empty() || !manifest_only.is_empty() {
-        walk.provider_capture_failure = Some(format!(
-            "The exact pinned provider planned {} unique active file identities, but the retained manifest closure resolved {}. Query is disabled rather than reading an ambiguous active set.",
-            planned_identities.len(),
-            walk.active_identities.len()
-        ));
-    }
-
     let schema_dir = walk.table_dir.join("schema");
     for path in candidates
         .iter()
@@ -2801,20 +2866,7 @@ async fn capture_provider_inventory(
         ));
     }
     update_provider_path_conflicts(walk);
-    walk.provider_inventory_status = if !provider_only.is_empty() || !manifest_only.is_empty() {
-        ProviderInventoryStatus::Disagrees {
-            provider_only,
-            manifest_only,
-        }
-    } else if let Some(reason) = &walk.provider_capture_failure {
-        ProviderInventoryStatus::Unavailable {
-            reason: reason.clone(),
-        }
-    } else {
-        ProviderInventoryStatus::Agrees {
-            provider_identities: planned_identities.len(),
-        }
-    };
+    settle_provider_inventory(walk, planned_identities);
     Ok(())
 }
 
@@ -2839,6 +2891,39 @@ fn update_provider_path_conflicts(walk: &mut ValidatedWalk) {
     );
     walk.merge_conflict.get_or_insert_with(|| reason.clone());
     walk.provider_capture_failure.get_or_insert(reason);
+}
+
+fn settle_provider_inventory(walk: &mut ValidatedWalk, planned_identities: BTreeSet<FileIdentity>) {
+    let provider_only = planned_identities
+        .difference(&walk.active_identities)
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    let manifest_only = walk
+        .active_identities
+        .difference(&planned_identities)
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    if !provider_only.is_empty() || !manifest_only.is_empty() {
+        walk.provider_capture_failure.get_or_insert_with(|| {
+            format!(
+                "The exact pinned provider planned {} unique active identities, but the retained Manifest closure resolved {}. Query is disabled rather than reconciling a partial set.",
+                planned_identities.len(),
+                walk.active_identities.len()
+            )
+        });
+        walk.provider_inventory_status = ProviderInventoryStatus::Disagrees {
+            provider_only,
+            manifest_only,
+        };
+    } else if let Some(reason) = &walk.provider_capture_failure {
+        walk.provider_inventory_status = ProviderInventoryStatus::Unavailable {
+            reason: reason.clone(),
+        };
+    } else {
+        walk.provider_inventory_status = ProviderInventoryStatus::Agrees {
+            provider_identities: planned_identities.len(),
+        };
+    }
 }
 
 fn retain_provider_data_path(walk: &mut ValidatedWalk, identity: FileIdentity, path: PathBuf) {
@@ -3126,7 +3211,6 @@ async fn walk_index_manifest(
                     &index_dir,
                     &entry.index_file.file_name,
                 ) {
-                    walk.index_file_count += 1;
                     // Paimon's provider scanners may open any active ADD index
                     // depending on the later SQL predicate (including a
                     // deletion-vector container). DELETE entries are not read.
@@ -3369,7 +3453,6 @@ fn build_overview(
         manifest_count: walk.manifests.len(),
         manifest_entry_count: walk.validated_entries,
         data_file_count: walk.data_file_count,
-        index_file_count: walk.index_file_count,
         primary_keys,
         partition_keys,
         fields,
@@ -3759,6 +3842,40 @@ mod tests {
         let dotted = local_provider_path(table, "/tmp/table/./bucket-0/data-0.parquet")
             .expect("a redundant component still addresses inside the table");
         assert_eq!(dotted, inside);
+    }
+
+    #[test]
+    fn provider_disagreement_preserves_membership_disables_query_and_projects_counts_only() {
+        let identity = |file_name: &str| FileIdentity {
+            bucket: 0,
+            partition: Vec::new(),
+            level: 0,
+            file_name: file_name.to_owned(),
+            extra_files: Vec::new(),
+            embedded_index: None,
+            external_path: None,
+        };
+        let manifest_identity = identity("manifest-only.parquet");
+        let provider_identity = identity("provider-only.parquet");
+        let mut walk = ValidatedWalk::default();
+        walk.active_identities.insert(manifest_identity.clone());
+        settle_provider_inventory(&mut walk, BTreeSet::from([provider_identity]));
+
+        assert_eq!(walk.active_identities, BTreeSet::from([manifest_identity]));
+        assert!(walk.query_block().is_some());
+        assert!(matches!(
+            &walk.provider_inventory_status,
+            ProviderInventoryStatus::Disagrees {
+                provider_only,
+                manifest_only,
+            } if provider_only.len() == 1 && manifest_only.len() == 1
+        ));
+        let projection = serde_json::to_value(current_revision::provider_inventory_outcome(&walk))
+            .expect("provider disagreement projection serializes");
+        assert_eq!(projection["status"], "disagrees");
+        assert_eq!(projection["manifestOnlyIdentities"], 1);
+        assert_eq!(projection["providerOnlyIdentities"], 1);
+        assert!(projection.get("manifestOnlyIdentityReferences").is_none());
     }
 
     #[test]

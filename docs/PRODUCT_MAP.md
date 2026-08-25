@@ -95,14 +95,22 @@
   the remaining signed native gates, and
   signed/notarized artifact acceptance keep the supported product claim
   local-only.
+- **Paimon Deep Inspection:** Phase 0 and Phase 1 are implemented in the
+  working tree. Versioned lifecycle contracts, exact namespaced/remote-closure
+  accounting, exhaustive capability reporting, and one immutable Current
+  Revision Account now reach the strict frontend decoder and File routes.
+  Complete required-size Browser Mock and real native WKWebView acceptance
+  remain pending. History/Revision Change, an available same-pass Query Scan
+  Account, and Physical Artifact Detail remain deferred; remote remains
+  implemented but not release accepted.
 - **Last updated:** 2026-08-24
-- **Scope:** macOS, bounded local-directory discovery, local Parquet, ORC, Avro
-  OCF, and `csv-standard-v1` files, a
+- **Scope:** macOS, bounded local-directory discovery, local Parquet files, a
   local Apache Paimon table directory opened through the picker or discovered
   and activated from the Explorer, in-memory revision-bound Inspection
-  Sessions, physical Page inspection with bounded inline data preview, and a
-  recursive directional main-window Split Tree, plus the implemented but not
-  release-accepted S3-compatible remote file/Paimon vertical slices
+  Sessions, Current Revision Paimon inspection, physical Page inspection with
+  bounded inline data preview, and a recursive directional main-window Split
+  Tree, plus the implemented but not
+  release-accepted S3-compatible remote Parquet/Paimon vertical slices
 
 This document is the canonical product and information-architecture map. It
 distinguishes implemented behavior from candidate and explicitly deferred work.
@@ -330,8 +338,8 @@ aggregate admission. Remote Parquet publishes the ordinary complete Session
 shape and supports retained structure, guarded Preview/Page Detail/Query, safe
 provenance/read summaries, typed failures, and exact-Revision Open Latest.
 Remote Paimon uses the same Root/Session seam with an injected read-only
-Operator, frozen positive/negative object closure, retained Manifest and
-Parquet-child structure, guarded Query, and typed failure/Open Latest.
+Operator, frozen positive/negative object closure, retained Manifest plus
+Parquet/ORC/Avro child structure, guarded Query, and typed failure/Open Latest.
 Deterministic loopback and pinned Silo gates pass. The 2026-08-17 focused
 1280×720 Browser Mock recheck also keeps Connections as a peer Activity,
 preserves inline drafts and existing Editor Tabs across Activity switches,
@@ -876,13 +884,19 @@ separate native manual recheck:
 - independent side-by-side inspection with no implicit Comparison, linked
   navigation, or semantic delta.
 
-### Implemented Apache Paimon Table Format Target
+### Implemented Apache Paimon Table Format Target and Current Revision
 
 [ADR-0021](decisions/0021-treat-a-paimon-table-directory-as-one-inspection-target.md)
 through
 [ADR-0028](decisions/0028-bind-a-paimon-session-to-a-pinned-snapshot.md) are
 implemented. Their automated gates pass; the native GUI pass noted under
-Status above has not separately covered this slice:
+Status above has not separately covered this slice. Paimon Deep Inspection
+Phase 0/1 extends that baseline in the working tree; its complete required-size
+Browser and native acceptance remains pending. The repeatable working-tree gate
+passes 678 frontend tests across 77 files with 3,688 `expect()` calls, the
+production frontend build, 382 locked Rust workspace tests plus three explicit
+ignored external tests, rustfmt, and workspace all-target Clippy with warnings
+denied:
 
 - opening a local Apache Paimon table directory as one revision-bound Table
   Format Target, either through an explicit picker in the Open menu or by
@@ -890,6 +904,16 @@ Status above has not separately covered this slice:
   table while a separate control still discloses its files;
 - binding the Session to the latest `main`-branch snapshot; a table with no
   snapshot yet opens successfully with query disabled rather than failing;
+- projecting one immutable zero-I/O Current Revision Account with an Evidence
+  Spine, typed section status/provenance/coverage, Manifest occurrence and
+  shared-artifact layers, complete native entry occurrences, pure data
+  identities, exact active/inactive/conflict membership, partitions/buckets,
+  layout aggregates, changelog, Index, deletion-vector, statistics, and
+  provider-agreement evidence;
+- separate identity, Paimon Artifact, and File Reference namespaces; only an
+  admitted active physical child receives File authority, while bounded
+  Snapshot/Schema/native raw values retain one owner and project through
+  zero-I/O windows;
 - a Target Revision that composes table directory, branch, snapshot ID, and
   schema ID, rendered as `main@snapshot-2·schema-0` — a composite identity,
   never a hash;
@@ -923,13 +947,16 @@ Status above has not separately covered this slice:
   Parquet structure commands (`get_row_groups`, `get_column_chunks`,
   `get_parquet_pages`, `preview_parquet_data`, `get_parquet_page_detail`) serve drill-in unchanged instead
   of duplicating them;
-- the Paimon Current Revision, Manifest, retained-value, physical-preview, and
-  independent-target command families, with format-specific ORC/Avro commands
-  consuming only a walk-minted File Reference;
-- tracked fixtures under `test-data/paimon/`: `append_only`, `pk_mor`, `pk_dv`,
-  `orc_append`, and `schema_evo`, plus three adversarial tables and their
-  generator, exercising the containment rejection paths against hostile
-  tables rather than only asserting them; and
+- new commands `pick_paimon_table`, `get_paimon_manifests`,
+  `get_paimon_manifest_entries`, `get_paimon_current_revision_account`,
+  `get_paimon_account_page`, `get_paimon_retained_value`,
+  `preview_paimon_file_rows`, and `open_paimon_data_file_as_target`;
+- nine clean tracked fixtures under `test-data/paimon/`: `append_only`,
+  `avro_append`, `dynamic_pk`, `orc_append`, `partitioned_buckets`,
+  `pk_changelog`, `pk_dv`, `pk_mor`, and `schema_evo`, plus three adversarial
+  tables and their generator, exercising typed Current Revision outcomes and
+  containment rejection paths against hostile tables rather than only
+  asserting them; and
 - a documented asymmetry with the Parquet Session: a concurrent writer
   committing new Paimon snapshots does not invalidate an open Paimon Session,
   while source drift can block later live reads for either standalone files or
@@ -949,9 +976,14 @@ Status above has not separately covered this slice:
   [docs/APPLICATION_SETTINGS.md](APPLICATION_SETTINGS.md)).
 
 Paimon catalogs, writes, branch and tag
-selection, historical snapshots, snapshot-history browsing,
-table-index binary content, and a partition- or bucket-oriented Structure View
-remain out of scope for this slice; see Explicitly deferred below. Explorer
+selection, historical snapshots, snapshot-history browsing, Revision Change,
+an available same-pass Query Scan Account, Physical Artifact Detail,
+table/index payload content remains out of scope for this slice; see Explicitly
+deferred below. ORC/Avro drill-in is implemented through retained format-native
+child arenas. Every successful Run carries the closed
+Query Scan availability value, but Paimon scans at the pinned dependency report
+only `notImplemented/samePassObserverUnavailable`; that terminal contract is
+not a delivered scan explanation. Explorer
 auto-detection of table directories was in this list originally and shipped
 after — see ADR-0021's amendment.
 
@@ -985,14 +1017,18 @@ The repository intentionally does not implement these capabilities yet:
   storage outside the contained S3-compatible adapter is also deferred;
 - Paimon branch and tag selection, historical snapshot browsing, and time
   travel; the bound Revision is always the latest `main`-branch snapshot;
-- Paimon table-index and data-file-index binary content, and a partition- or
-  bucket-oriented Structure View;
-- release acceptance for ORC- and Avro-backed Paimon physical inspection;
-  local-prototype and deterministic contained-S3 structure/Preview are
-  implemented under ADR-0071, while ADR-0066's complete scale, adversarial,
-  timing, real-Silo, native, signing, and artifact matrix remains pending;
+- Paimon History Inventory, Revision Change, and the ordered cross-Session
+  relationship needed to derive it;
+- an available same-pass Query Scan Account. The four-state terminal contract
+  exists, but the current pinned dependency has no accepted observer seam;
+- Paimon table-index and data-file-index payload content and other Physical
+  Artifact Detail. Current Revision exposes declarations, identities,
+  partitions/buckets, and typed terminal capability only;
+- payload-level index readers beyond the implemented ORC/Avro child structure,
+  Preview, and bounded Introspect surfaces;
 - general remote-file or remote-metrics ingestion outside the implemented,
-  non-release-accepted S3-compatible Parquet/Paimon Connection/Session slice;
+  non-release-accepted S3-compatible Parquet/ORC/Avro/CSV/Paimon
+  Connection/Session slice;
 - detached native editor windows, persisted Workspace layout, persisted Tabs,
   or reopening a prior process's Sessions;
 - semantic cross-Session Comparison, linked navigation, synchronized scrolling,

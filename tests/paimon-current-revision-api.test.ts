@@ -44,6 +44,31 @@ describe("Paimon Current Revision inspector API", () => {
     expect(retained.total).toBe(snapshot.totalBytes);
   });
 
+  test("opens the Current Revision walk-minted data identity as a fresh target", async () => {
+    const picked = await inspectorApi.pickPaimonTable("open-current-data-file");
+    if (picked.file?.targetKind !== "paimonTable") throw new Error("expected Paimon");
+    const page = await inspectorApi.getPaimonAccountPage(
+      picked.file.sessionId,
+      request,
+    );
+    if (page.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = page.items.find((item) => item.fileReference !== null);
+    if (!identity?.fileReference) throw new Error("authorized identity");
+
+    const opened = await inspectorApi.openPaimonDataFileAsTarget(
+      picked.file.sessionId,
+      identity.fileReference,
+      "open-current-data-file-child",
+    );
+    expect(opened.targetKind).toBe("parquetFile");
+    expect(opened.sessionId).not.toBe(picked.file.sessionId);
+    await expect(inspectorApi.openPaimonDataFileAsTarget(
+      picked.file.sessionId,
+      "paimon-file-forged-0",
+      "open-current-data-file-forged",
+    )).rejects.toThrow("validated walk");
+  });
+
   test("invokes native commands with closed requests and forces native origin", async () => {
     const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
     const calls: Array<{ command: string; args: unknown }> = [];
@@ -91,6 +116,40 @@ describe("Paimon Current Revision inspector API", () => {
       ...request,
       limit: 501,
     })).rejects.toThrow("between 1 and 500");
+    await expect(inspectorApi.getPaimonRetainedValue(
+      "session",
+      "../../not-a-reference",
+    )).rejects.toThrow("reference");
+  });
+
+  test("rejects an impossible native retained-value window", async () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        __TAURI_INTERNALS__: {
+          invoke: async () => ({
+            reference: "paimon-retained-value-arena7-0",
+            kind: "manifestEntryJson",
+            offset: -1,
+            limit: 64,
+            total: 1,
+            bytesBase64: "eA==",
+          }),
+        },
+      },
+    });
+    try {
+      await expect(inspectorApi.getPaimonRetainedValue(
+        "session",
+        "paimon-retained-value-arena7-0",
+        0,
+        64,
+      )).rejects.toThrow("retained-value offset");
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
   });
 
   test("walks every Phase 1 Browser Mock collection through opaque parents", async () => {
@@ -121,22 +180,37 @@ describe("Paimon Current Revision inspector API", () => {
     await get("dataFileIdentities");
     const partitions = await get("partitions");
     if (partitions.kind !== "partitions") throw new Error("wrong page");
-    await get("bucketCoordinates", {
+    const buckets = await get("bucketCoordinates", {
       kind: "partition",
       partitionReference: partitions.items[0]!.partitionReference,
     });
+    if (buckets.kind !== "bucketCoordinates") throw new Error("wrong page");
+    const bucket = buckets.items[0]!;
+    const bucketIdentities = await get("dataFileIdentities", {
+      kind: "bucketCoordinate",
+      bucketCoordinateReference: bucket.bucketCoordinateReference,
+    });
+    if (bucketIdentities.kind !== "dataFileIdentities") throw new Error("wrong page");
+    expect(bucketIdentities.items.length).toBeGreaterThan(0);
+    expect(bucketIdentities.items.every((item) => (
+      item.bucketCoordinateReference === bucket.bucketCoordinateReference
+    ))).toBe(true);
     await get("changelogEntries");
     const indexes = await get("indexEntries");
     if (indexes.kind !== "indexEntries") throw new Error("wrong page");
-    await get("deletionVectors", {
+    expect(indexes.items[0]!.indexManifestObservedBytes).toBe("512");
+    const deletionVectors = await get("deletionVectors", {
       kind: "indexEntry",
       indexEntryReference: indexes.items[0]!.indexEntryReference,
     });
+    if (deletionVectors.kind !== "deletionVectors") throw new Error("wrong page");
+    expect(deletionVectors.items[0]!.rangeOrdinal).toBe(0);
 
     expect([
       occurrences,
       artifacts,
       partitions,
+      bucketIdentities,
       indexes,
     ].every((page) => page.origin === "browserMock")).toBe(true);
   });

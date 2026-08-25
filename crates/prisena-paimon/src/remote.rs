@@ -446,7 +446,7 @@ async fn walk_remote_snapshot(
                     bytes,
                     format!("This manifest list could not be decoded: {error}"),
                 );
-                let manifest = walk.push_manifest(summary, Vec::new(), Vec::new());
+                let manifest = walk.push_manifest_list_terminal(summary);
                 walk.link_artifact_to_manifest(&path, manifest);
                 walk.reject(
                     "manifestList",
@@ -1130,22 +1130,6 @@ async fn capture_remote_provider_inventory(
             }
         }
     }
-    let provider_only = planned_identities
-        .difference(&walk.active_identities)
-        .cloned()
-        .collect::<BTreeSet<_>>();
-    let manifest_only = walk
-        .active_identities
-        .difference(&planned_identities)
-        .cloned()
-        .collect::<BTreeSet<_>>();
-    if !provider_only.is_empty() || !manifest_only.is_empty() {
-        walk.provider_capture_failure = Some(format!(
-            "The exact pinned provider planned {} identities, but the retained manifest closure resolved {}. Query is disabled.",
-            planned_identities.len(),
-            walk.active_identities.len()
-        ));
-    }
     if u64::try_from(candidates.len()).unwrap_or(u64::MAX) > policy.common.provider_paths {
         return Err(format!(
             "Open budget exceeded for provider-readable paths: attempted {}, limit {}",
@@ -1174,20 +1158,7 @@ async fn capture_remote_provider_inventory(
         ));
     }
     update_provider_path_conflicts(walk);
-    walk.provider_inventory_status = if !provider_only.is_empty() || !manifest_only.is_empty() {
-        ProviderInventoryStatus::Disagrees {
-            provider_only,
-            manifest_only,
-        }
-    } else if let Some(reason) = &walk.provider_capture_failure {
-        ProviderInventoryStatus::Unavailable {
-            reason: reason.clone(),
-        }
-    } else {
-        ProviderInventoryStatus::Agrees {
-            provider_identities: planned_identities.len(),
-        }
-    };
+    settle_provider_inventory(walk, planned_identities);
     Ok(())
 }
 

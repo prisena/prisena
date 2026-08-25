@@ -360,9 +360,9 @@ export interface OrcStreamDetail {
   storedSampleBase64: string;
   sampledBytes: number;
   sampleTruncated: boolean;
-  storageEntries: OrcPage<OrcStorageEntry>;
-  rowIndexEntries: OrcPage<OrcRowIndexEntry>;
-  bloomEntries: OrcPage<OrcBloomEntry>;
+  storageEntries: BoundedPage<OrcStorageEntry>;
+  rowIndexEntries: BoundedPage<OrcRowIndexEntry>;
+  bloomEntries: BoundedPage<OrcBloomEntry>;
   warnings: string[];
   remoteReadSummary?: RemoteReadSummary;
 }
@@ -379,7 +379,13 @@ export interface InspectionOrcStreamDetailState {
   error: string | null;
 }
 
-export interface OrcPage<T> {
+/**
+ * A bounded window over a sequence: where it starts, how wide it is, how long
+ * the sequence is, and the items actually in hand. Nothing about it is any one
+ * format's — ORC, Avro, and Paimon all page the same way — so the name says
+ * what the shape is rather than which reader happened to introduce it.
+ */
+export interface BoundedPage<T> {
   offset: number;
   limit: number;
   total: number;
@@ -440,7 +446,6 @@ export interface PaimonTableOverview extends InspectionTargetIdentity {
   manifestCount: number;
   manifestEntryCount: number;
   dataFileCount: number;
-  indexFileCount: number;
   primaryKeys: string[];
   partitionKeys: string[];
   fields: PaimonField[];
@@ -456,6 +461,16 @@ export interface PaimonTableOverview extends InspectionTargetIdentity {
 export type FileOverview = ParquetFileOverview | OrcFileOverview | AvroFileOverview | CsvFileOverview | PaimonTableOverview;
 
 export type PaimonManifestRole = "base" | "delta" | "changelog" | "index";
+
+/**
+ * The Current Revision account walks manifest artifacts only, and an index
+ * manifest is not one: it is reached off the snapshot rather than declared by a
+ * manifest list, so it contributes no occurrence and no entry. The narrower
+ * union is what makes `paimon.manifestRole.*` provably total over the roles
+ * that can actually reach a label — widening these rows to
+ * `PaimonManifestRole` would name a role the account can never carry.
+ */
+export type PaimonAccountManifestRole = Exclude<PaimonManifestRole, "index">;
 
 export type PaimonEntryAvailability =
   | { status: "decoded" }
@@ -686,22 +701,22 @@ export type PaimonCurrentRevisionSectionStatus =
       status: "available";
       total: number;
       coverage: PaimonCompleteCoverage;
-      provenance: PaimonEvidenceProvenance | null;
+      provenance: PaimonEvidenceProvenance;
     }
   | {
       status: "notRetained";
       coverage: PaimonNotRetainedCoverage;
-      provenance: PaimonEvidenceProvenance | null;
+      provenance: PaimonEvidenceProvenance;
     }
   | {
       status: "unavailable";
       coverage: PaimonUnavailableCoverage;
-      provenance: PaimonEvidenceProvenance | null;
+      provenance: PaimonEvidenceProvenance;
     }
   | {
       status: "conflict";
       coverage: PaimonConflictCoverage;
-      provenance: PaimonEvidenceProvenance | null;
+      provenance: PaimonEvidenceProvenance;
     };
 
 export type PaimonCurrentRevisionSectionKey =
@@ -725,7 +740,7 @@ export type PaimonProviderInventoryOutcome =
       status: "disagrees";
       manifestIdentities: number;
       providerIdentities: number;
-      manifestOnlyIdentityReferences: PaimonDataFileIdentityReference[];
+      manifestOnlyIdentities: number;
       providerOnlyIdentities: number;
       coverage: PaimonConflictCoverage;
     }
@@ -744,7 +759,7 @@ export interface PaimonRetainedTextValue {
 }
 
 export interface PaimonCurrentRevisionRoot {
-  accountSchemaVersion: 1;
+  accountSchemaVersion: 2;
   policyVersion: string;
   origin: PaimonEvidenceOrigin;
   targetRevision: {
@@ -759,10 +774,21 @@ export interface PaimonCurrentRevisionRoot {
     PaimonCurrentRevisionSectionKey,
     PaimonCurrentRevisionSectionStatus
   >;
+  layoutPopulations: {
+    partitionIdentities: number | null;
+    bucketCoordinates: number | null;
+  };
   providerInventory: PaimonProviderInventoryOutcome;
   capabilities: PhysicalArtifactCapability[];
-  causalLimits: string[];
+  causalLimits: PaimonCausalLimit[];
 }
+
+export type PaimonCausalLimit =
+  | "currentMeansBoundRevision"
+  | "physicalRecordsAreNotLogicalRows"
+  | "indexPresenceIsNotIndexUse"
+  | "noExactCompactionLineage"
+  | "providerInventoryIsNotQueryExecution";
 
 export type PaimonAccountPageKind =
   | "manifestOccurrences"
@@ -812,7 +838,7 @@ export interface PaimonAccountItemEvidence {
 export interface PaimonManifestOccurrenceItem extends PaimonAccountItemEvidence {
   manifestOccurrenceReference: PaimonManifestOccurrenceReference;
   manifestArtifactReference: PaimonManifestArtifactReference;
-  role: "base" | "delta" | "changelog";
+  role: PaimonAccountManifestRole;
   declaringManifestList: string;
   sourceOrdinal: number;
   manifestFileName: string;
@@ -839,30 +865,51 @@ export type PaimonStatisticsDisposition =
       writeSchemaId: string;
       rawRetainedValueReference: PaimonRetainedValueReference;
       typedFieldCount: number;
+      typedFields: PaimonTypedStatistic[];
+      provenance: PaimonEvidenceProvenance;
     }
   | {
       status: "absent";
       writeSchemaId: string;
       rawRetainedValueReference: PaimonRetainedValueReference;
+      provenance: PaimonEvidenceProvenance;
     }
   | {
       status: "unknown";
       writeSchemaId: string;
       rawRetainedValueReference: PaimonRetainedValueReference;
       decodedFieldCount: number;
+      typedFields: PaimonTypedStatistic[];
       reason: "typedBoundsIncomplete";
+      provenance: PaimonEvidenceProvenance;
     }
   | {
       status: "unavailable";
       writeSchemaId: string;
       rawRetainedValueReference: PaimonRetainedValueReference;
       reason: "writeSchemaNotRetained";
+      provenance: PaimonEvidenceProvenance;
+    }
+  | {
+      status: "conflict";
+      reason: "conflictingIdentityMetadata";
+      provenance: PaimonEvidenceProvenance;
     };
+
+export interface PaimonTypedStatistic {
+  fieldId: number;
+  fieldName: string;
+  fieldType: string;
+  minValue: string | null;
+  maxValue: string | null;
+  nullCount: string | null;
+}
 
 export interface PaimonManifestEntryItem extends PaimonAccountItemEvidence {
   manifestEntryReference: PaimonManifestEntryReference;
   manifestArtifactReference: PaimonManifestArtifactReference;
   sourceOrdinal: number;
+  role: PaimonAccountManifestRole;
   changeKind: "add" | "delete" | "unknown";
   dataFileIdentityReference: PaimonDataFileIdentityReference | null;
   membership: PaimonMembership | null;
@@ -874,38 +921,53 @@ export interface PaimonDataFileIdentityItem extends PaimonAccountItemEvidence {
   dataFileIdentityReference: PaimonDataFileIdentityReference;
   manifestEntryReferences: PaimonManifestEntryReference[];
   membership: PaimonMembership;
+  metadataStatus: "available" | "conflict";
   fileName: string;
   fileFormat: PaimonDataFileFormat;
   fileReference: string | null;
   partitionReference: PaimonPartitionReference | null;
   bucketCoordinateReference: PaimonBucketCoordinateReference | null;
   level: number;
-  fileBytes: string;
-  physicalRecords: string;
+  fileBytes: string | null;
+  physicalRecords: string | null;
   declaredDeleteRecords: string | null;
   minSequenceNumber: string | null;
   maxSequenceNumber: string | null;
-  writeSchemaId: string;
+  writeSchemaId: string | null;
   statistics: PaimonStatisticsDisposition;
   providerReadability: "readable" | "notApplicable" | "unavailable";
+  membershipProvenance: PaimonEvidenceProvenance;
+  fileMetadataProvenance: PaimonEvidenceProvenance;
+  providerReadabilityProvenance: PaimonEvidenceProvenance;
+  structureProvenance: PaimonEvidenceProvenance;
   structureAvailability:
     | { status: "available" }
     | { status: "unavailable"; reason: string }
     | { status: "notImplemented"; basis: CapabilityBasis; reason: string }
+    | { status: "notApplicable"; reason: string }
     | { status: "rejected"; reason: string };
 }
 
 export interface PaimonPartitionItem extends PaimonAccountItemEvidence {
   partitionReference: PaimonPartitionReference;
   rawBinaryRowHex: string;
-  fieldIds: number[];
-  fieldTypes: string[];
   typedValues:
-    | { status: "available"; values: string[] }
+    | { status: "available"; values: PaimonTypedPartitionValue[] }
     | { status: "unavailable"; reason: string };
   activeFiles: number;
   fileBytes: string;
   physicalRecords: string;
+  rawProvenance: PaimonEvidenceProvenance;
+  typedProvenance: PaimonEvidenceProvenance;
+  aggregateProvenance: PaimonEvidenceProvenance;
+}
+
+export interface PaimonTypedPartitionValue {
+  fieldId: number;
+  fieldName: string;
+  fieldType: string;
+  value: string;
+  isNull: boolean;
 }
 
 export interface PaimonBucketCoordinateItem extends PaimonAccountItemEvidence {
@@ -940,9 +1002,18 @@ export interface PaimonIndexEntryItem extends PaimonAccountItemEvidence {
   providerVisible: boolean;
   partitionReference: PaimonPartitionReference | null;
   bucketId: number;
-  declarationCount: number | null;
+  declarationCount: number;
+  globalIndexMetadata: {
+    rowRangeStart: string;
+    rowRangeEnd: string;
+    indexFieldId: number;
+    extraFieldIds: number[];
+    indexMetaBytes: number | null;
+    sourceMetaBytes: number | null;
+  } | null;
   indexManifestArtifactReference: string;
   indexManifestFileName: string;
+  indexManifestObservedBytes: string;
   fileName: string;
   fileBytes: string;
   physicalRecords: string;
@@ -955,11 +1026,51 @@ export interface PaimonDeletionVectorItem extends PaimonAccountItemEvidence {
   artifactReference: PaimonArtifactReference | null;
   dataFileIdentityReference: PaimonDataFileIdentityReference | null;
   association: "exact" | "weakNameOnly" | "conflict";
+  rangeOrdinal: number;
   declaredFileName: string;
   offset: string;
   length: string;
   cardinality: string | null;
 }
+
+/**
+ * The typed Structure View path through which one Data File Identity was
+ * reached. It is presentation address, not evidence identity, source authority,
+ * or visit history; one identity may have several valid Reveal Paths.
+ */
+export type PaimonDataFileRevealPath =
+  | { kind: "dataFileMembership" }
+  | {
+      kind: "bucketCoordinate";
+      partitionReference: PaimonPartitionReference;
+      partitionLabel: string;
+      bucketCoordinateReference: PaimonBucketCoordinateReference;
+      bucketMode: PaimonBucketCoordinateItem["mode"];
+      bucketId: number;
+    }
+  | {
+      kind: "manifestEntry";
+      manifestRole: PaimonAccountManifestRole;
+      declaringManifestList: string;
+      manifestOccurrenceReference: PaimonManifestOccurrenceReference;
+      manifestFileName: string;
+      sourceOrdinal: number;
+      manifestArtifactReference: PaimonManifestArtifactReference;
+      manifestEntryReference: PaimonManifestEntryReference;
+      changeKind: PaimonManifestEntryItem["changeKind"];
+      entryFileName: string;
+    }
+  | {
+      kind: "deletionVector";
+      indexEntryReference: PaimonIndexEntryReference;
+      indexLabel: string;
+      declarationReference: PaimonDeletionVectorReference;
+      declaredFileName: string;
+    };
+
+export type PaimonDataFileRevealSource =
+  | { kind: "manifestEntry"; item: PaimonManifestEntryItem }
+  | { kind: "deletionVector"; item: PaimonDeletionVectorItem };
 
 export interface PaimonAccountPageItemsByKind {
   manifestOccurrences: PaimonManifestOccurrenceItem;
@@ -984,6 +1095,7 @@ export type PaimonAccountPage = {
     coverage: PaimonAccountCoverage;
     items: PaimonAccountPageItemsByKind[Kind][];
     origin: PaimonEvidenceOrigin;
+    reason: string | null;
   };
 }[PaimonAccountPageKind];
 
@@ -995,6 +1107,31 @@ export type OpenAttemptPhase =
   | "admission"
   | "publishing"
   | "canceling";
+
+export interface PaimonResourceVector {
+  currentRevisionRetainedBytes: number;
+  dataFileIdentityReferences: number;
+  partitionIdentities: number;
+  bucketCoordinates: number;
+  indexEntryOccurrences: number;
+  deletionVectorDeclarations: number;
+  artifactReferences: number;
+  historyRetainedBytes: number;
+  historyRawRootBytes: number;
+  historyBranches: number;
+  historySnapshots: number;
+  historySchemas: number;
+  historyTags: number;
+  historyGapIntervals: number;
+  historySelectorReferences: number;
+  remoteClosureRetainedBytes: number;
+  positiveObjectRevisions: number;
+  negativeObservations: number;
+  closureMembers: number;
+  physicalStructureRetainedBytes: number;
+  orcNormalizedRecords: number;
+  avroBlocks: number;
+}
 
 export interface OpenAttemptProgress {
   phase: OpenAttemptPhase;
@@ -1012,6 +1149,9 @@ export interface OpenAttemptProgress {
   witnessedSubjects: number;
   providerPaths: number;
   opaqueHandles: number;
+  paimonRetained: PaimonResourceVector;
+  paimonReserved: PaimonResourceVector;
+  paimonPhysicalWorkingBytes: number;
   inFlightBlockingTasks: number;
   openSubjects: number;
   outstandingReservations: number;
@@ -1626,10 +1766,10 @@ export interface ParquetInspectorData extends ParquetLevels {
 export interface OrcInspectorData {
   targetKind: "orcFile";
   overview: OrcFileOverview | null;
-  schema: OrcPage<OrcSchemaNode> | null;
-  stripes: OrcPage<OrcStripe> | null;
-  columns: Record<number, OrcPage<OrcColumn>>;
-  streams: Record<string, OrcPage<OrcStream>>;
+  schema: BoundedPage<OrcSchemaNode> | null;
+  stripes: BoundedPage<OrcStripe> | null;
+  columns: Record<number, BoundedPage<OrcColumn>>;
+  streams: Record<string, BoundedPage<OrcStream>>;
   streamDetails: Record<string, OrcStreamDetail>;
   streamDetail: InspectionOrcStreamDetailState | null;
   preview: InspectionPreviewState | null;
@@ -1641,8 +1781,8 @@ export interface AvroInspectorData {
   targetKind: "avroFile";
   overview: AvroFileOverview | null;
   header: AvroHeaderEvidence | null;
-  schema: OrcPage<AvroSchemaNode> | null;
-  blocks: OrcPage<AvroBlock> | null;
+  schema: BoundedPage<AvroSchemaNode> | null;
+  blocks: BoundedPage<AvroBlock> | null;
   blockDetails: Record<number, AvroBlockDetail>;
   blockDetail: InspectionAvroBlockDetailState | null;
   preview: InspectionPreviewState | null;
@@ -1658,6 +1798,120 @@ export interface CsvInspectorData {
   query: QueryResult | null;
 }
 
+/**
+ * One Current Revision data-file address retained for the Tab Outline.
+ *
+ * The required identity and File Reference make this narrower than the
+ * historical `data-file` Route: only an admitted physical child can own a
+ * stable Outline structure branch.
+ */
+export type PaimonOutlineDataFileRoute = Extract<
+  PaimonTableRoute,
+  { page: "data-file" }
+> & {
+  dataFileIdentityReference: PaimonDataFileIdentityReference;
+  fileReference: string;
+};
+
+/** A route-independent, bounded request for one Paimon child structure. */
+export type PaimonOutlineStructureRequest =
+  | {
+      kind: "parquetRowGroups";
+      dataFile: PaimonOutlineDataFileRoute;
+      offset: number;
+    }
+  | {
+      kind: "parquetColumnChunks";
+      dataFile: PaimonOutlineDataFileRoute;
+      rowGroup: number;
+      offset: number;
+    }
+  | {
+      kind: "parquetPages";
+      dataFile: PaimonOutlineDataFileRoute;
+      rowGroup: number;
+      column: number;
+      offset: number;
+    }
+  | {
+      kind: "orcSchema";
+      dataFile: PaimonOutlineDataFileRoute;
+      offset: number;
+    }
+  | {
+      kind: "orcStripes";
+      dataFile: PaimonOutlineDataFileRoute;
+      offset: number;
+    }
+  | {
+      kind: "orcColumns";
+      dataFile: PaimonOutlineDataFileRoute;
+      stripe: number;
+      offset: number;
+    }
+  | {
+      kind: "orcStreams";
+      dataFile: PaimonOutlineDataFileRoute;
+      stripe: number;
+      column: number;
+      offset: number;
+    }
+  | {
+      kind: "avroSchema";
+      dataFile: PaimonOutlineDataFileRoute;
+      offset: number;
+    }
+  | {
+      kind: "avroBlocks";
+      dataFile: PaimonOutlineDataFileRoute;
+      offset: number;
+    };
+
+export type PaimonOutlineDataFileStructure =
+  | {
+      kind: "parquetFile";
+      rowGroupPages: readonly BoundedPage<RowGroup>[];
+      columnChunkPages: readonly {
+        rowGroup: number;
+        page: ColumnChunkPage;
+      }[];
+      pagePages: readonly ParquetPagePage[];
+    }
+  | {
+      kind: "orcFile";
+      schemaPages: readonly BoundedPage<OrcSchemaNode>[];
+      stripePages: readonly BoundedPage<OrcStripe>[];
+      columnPages: readonly {
+        stripe: number;
+        page: BoundedPage<OrcColumn>;
+      }[];
+      streamPages: readonly {
+        stripe: number;
+        column: number;
+        page: BoundedPage<OrcStream>;
+      }[];
+    }
+  | {
+      kind: "avroFile";
+      schemaPages: readonly BoundedPage<AvroSchemaNode>[];
+      blockPages: readonly BoundedPage<AvroBlock>[];
+    };
+
+export interface PaimonOutlineDataFileProjection {
+  dataFile: PaimonOutlineDataFileRoute;
+  structure: PaimonOutlineDataFileStructure;
+}
+
+/**
+ * Session-owned structure windows for the Tab Outline. They are independent
+ * from the File Tab's mutable Editor Route and its route-local live evidence.
+ */
+export interface PaimonOutlineStructureProjection {
+  files: readonly PaimonOutlineDataFileProjection[];
+  pending: readonly PaimonOutlineStructureRequest[];
+  errors: Readonly<Record<string, string>>;
+}
+
 export interface PaimonSessionProjection {
   currentRevision: PaimonCurrentRevisionRoot | null;
   currentRevisionRootPending: boolean;
@@ -1669,11 +1923,18 @@ export interface PaimonSessionProjection {
   } | null;
   currentRevisionPageError: string | null;
   outlineAccountPages: Record<string, PaimonAccountPage>;
+  outlineStructure: PaimonOutlineStructureProjection;
   retainedText: Record<"snapshotJson" | "schemaJson", {
     committed: string | null;
     pending: boolean;
     error: string | null;
   }>;
+  currentRevisionRawValue: {
+    reference: string;
+    data: PaimonRetainedValueWindow | null;
+    pending: boolean;
+    error: string | null;
+  } | null;
   /** Phase 2A remains terminal in the Phase 0/1 frontend cut. */
   history: null;
   /** Phase 3 remains terminal in the Phase 0/1 frontend cut. */
@@ -1772,9 +2033,12 @@ export interface PaimonInspectorActions
     request: PaimonAccountPageRequest,
     owner?: "route" | "outline",
   ): Promise<void>;
+  loadOutlineStructure(request: PaimonOutlineStructureRequest): Promise<void>;
   revealDataFileIdentity(
     dataFileIdentityReference: PaimonDataFileIdentityReference,
+    revealPath: PaimonDataFileRevealPath,
   ): Promise<void>;
+  loadCurrentRevisionRawValue(retainedValueReference: string): Promise<void>;
   loadCurrentRevisionText(kind: "snapshotJson" | "schemaJson"): Promise<void>;
   loadManifestPage(offset: number): Promise<void>;
   selectManifest(manifest: string): Promise<void>;
@@ -1791,8 +2055,42 @@ export interface PaimonInspectorActions
   loadAvroSchemaPage(offset: number): Promise<void>;
   loadAvroBlockPage(offset: number): Promise<void>;
   introspectAvroBlock(block: number): Promise<void>;
-  /** Open one walk-minted data file as its own format-native Target in a new tab. */
-  openDataFileAsTarget(fileReference: string): Promise<void>;
+  /** Open this data file as its own standalone Parquet Target in a new tab. */
+  openDataFileAsTarget(entry: PaimonManifestEntry): Promise<void>;
+  /** Open one Current Revision identity through its walk-minted reference. */
+  openDataFileReferenceAsTarget(fileReference: string): Promise<void>;
+}
+
+/**
+ * Where one retained Current Revision reading leads.
+ *
+ * These arrive separately from `PaimonInspectorActions` because nothing here
+ * reads a source: each is a destination, and which Route shape a reading earns
+ * — plus which bounded page has to travel with it so the destination can
+ * restore the collection the reference was read from — is knowledge the
+ * navigation layer holds. The account views take the item a reader activated
+ * and hand it straight back, so no view has to name a Route to offer a drill.
+ */
+export interface PaimonAccountDrills {
+  openManifestOccurrence(item: PaimonManifestOccurrenceItem): void;
+  /** Replaces the retained page in place; a shared artifact has no page. */
+  openManifestArtifact(item: PaimonManifestArtifactItem): void;
+  openManifestEntry(item: PaimonManifestEntryItem): void;
+  openDataFileIdentity(item: PaimonDataFileIdentityItem): void;
+  openPartition(item: PaimonPartitionItem): void;
+  openBucketCoordinate(item: PaimonBucketCoordinateItem): void;
+  openChangelogEntry(item: PaimonChangelogEntryItem): void;
+  openIndexEntry(item: PaimonIndexEntryItem): void;
+  openDeletionVector(item: PaimonDeletionVectorItem): void;
+  /**
+   * Resolves the identity a Manifest claim names without leaving the claim:
+   * the occurrence and the identity are separate evidence, and conflating them
+   * is what the Current Revision account exists to prevent.
+   */
+  revealDataFileIdentity(
+    dataFileIdentityReference: PaimonDataFileIdentityReference,
+    source?: PaimonDataFileRevealSource,
+  ): void;
 }
 
 export type InspectorActions =
@@ -1929,50 +2227,66 @@ export type ParquetFileRoute =
     };
 
 /**
- * The native snapshot to manifest to data-file chain. Partition and bucket are
- * attributes of an entry, not levels of the route.
+ * One Paimon Table Target's Overview, its revision-scoped metadata routes, and
+ * the build-scoped capabilities peer. Partition and bucket are attributes of
+ * an entry, not levels of the native snapshot-to-data-file route.
  */
 export type PaimonTableRoute =
   | { page: "overview" }
   | { page: "snapshot" }
   | { page: "schema" }
   | { page: "current-revision" }
+  | { page: "capabilities" }
   | { page: "data-files" }
   | { page: "manifests" }
   | {
       page: "manifest";
-      manifestOccurrenceReference: PaimonManifestOccurrenceReference;
+      manifestOccurrenceReference?: PaimonManifestOccurrenceReference;
       /** Display ancestry only; route identity is the opaque occurrence reference. */
       manifest: string;
+      manifestRole?: PaimonAccountManifestRole;
+      declaringManifestList?: string;
+      sourceOrdinal?: number;
+      manifestArtifactReference?: PaimonManifestArtifactReference;
       accountRequest?: PaimonAccountPageRequest;
     }
   | {
       page: "manifest-entry";
       manifestEntryReference: PaimonManifestEntryReference;
+      dataFileRevealPath?: Extract<PaimonDataFileRevealPath, { kind: "manifestEntry" }>;
       accountRequest?: PaimonAccountPageRequest;
     }
   | {
       page: "data-file";
-      dataFileIdentityReference: PaimonDataFileIdentityReference;
-      /** Historical display ancestry only; new Current Revision routes omit it. */
+      dataFileIdentityReference?: PaimonDataFileIdentityReference;
+      /** Display label retained with the Route; never evidence identity. */
+      dataFileName?: string;
+      /** Historical Outline ancestry only; new Current Revision routes omit it. */
       manifest?: string;
       entry?: number;
       /** Present only when the validated walk authorized reading this file. */
       fileReference: string | null;
       /** Drilling deeper nests the Parquet route rather than restating it. */
       within: ParquetFileRoute | null;
-      /** ORC and Avro retain their own hierarchy beside the Parquet route. */
+      /** ORC and Avro keep their format-native hierarchy beside Parquet. */
       physical?:
         | { kind: "orcFile"; page: OrcFileRoute }
         | { kind: "avroFile"; page: AvroFileRoute }
         | null;
       /** Safe bounded lookup hint; never evidence identity or source authority. */
       accountRequest?: PaimonAccountPageRequest;
+      /** Active Structure View ancestry; never source authority or evidence ownership. */
+      revealPath?: PaimonDataFileRevealPath;
     }
   | {
       page: "layout";
       partitionReference?: PaimonPartitionReference;
+      /** Display ancestry only; identity remains the opaque Partition Reference. */
+      partitionLabel?: string;
       bucketReference?: PaimonBucketCoordinateReference;
+      /** Display ancestry only; Bucket identity remains its opaque Reference. */
+      bucketMode?: PaimonBucketCoordinateItem["mode"];
+      bucketId?: number;
       accountRequest?: PaimonAccountPageRequest;
     }
   | {
@@ -1983,11 +2297,18 @@ export type PaimonTableRoute =
   | {
       page: "index";
       indexEntryReference?: PaimonIndexEntryReference;
+      /** Display ancestry only; identity remains the opaque Index Entry Reference. */
+      indexLabel?: string;
       accountRequest?: PaimonAccountPageRequest;
     }
   | {
       page: "deletion-vector";
       declarationReference: PaimonDeletionVectorReference;
+      indexEntryReference: PaimonIndexEntryReference;
+      /** Display ancestry only; identity remains the opaque Index Entry Reference. */
+      indexLabel?: string;
+      /** Display ancestry only; declaration identity remains its opaque Reference. */
+      declaredFileName?: string;
       accountRequest?: PaimonAccountPageRequest;
     };
 

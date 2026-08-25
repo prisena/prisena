@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DefinitionRows } from "../src/components/primitives/DefinitionRows";
 import { DrillLink } from "../src/components/primitives/DrillLink";
 import { Spinner } from "../src/components/primitives/Spinner";
 import { Tag } from "../src/components/primitives/Tag";
@@ -29,14 +28,12 @@ describe("presentation primitives", () => {
       <>
         <Tag tone="warning">Limited</Tag>
         <Spinner />
-        <DefinitionRows rows={[["Rows", "42"]]} />
         <DrillLink aria-label="Open row group"><code>#4</code></DrillLink>
       </>,
     );
 
     expect(markup).toContain('class="tag tag--warning"');
     expect(markup).toContain('class="spinner" aria-hidden="true"');
-    expect(markup).toContain('<dl class="definition-rows"><dt>Rows</dt><dd>42</dd></dl>');
     expect(markup).toContain('class="table-drill-link"');
     expect(markup).toContain('aria-label="Open row group"');
     expect(markup).toContain('<i aria-hidden="true">›</i>');

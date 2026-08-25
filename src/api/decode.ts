@@ -21,7 +21,7 @@ import type {
   OpenAttemptSnapshot,
   OrcColumn,
   OrcFileOverview,
-  OrcPage,
+  BoundedPage,
   OrcSchemaNode,
   OrcStream,
   OrcStreamDetail,
@@ -30,6 +30,7 @@ import type {
   PaimonEntryAvailability,
   PaimonManifest,
   PaimonManifestEntry,
+  PaimonResourceVector,
   PaimonTableOverview,
   ParquetDataPreview,
   ParquetFileOverview,
@@ -553,7 +554,7 @@ export function normalizeOrcStreamDetail(value: unknown): OrcStreamDetail {
   ) {
     throw new Error("ORC Stream detail returned an invalid stored sample");
   }
-  const storageEntries = normalizeOrcPage(
+  const storageEntries = normalizeBoundedPage(
     raw.storageEntries,
     (item) => normalizeOrcStorageEntry(item, stream),
   );
@@ -564,7 +565,7 @@ export function normalizeOrcStreamDetail(value: unknown): OrcStreamDetail {
     sampledBytes,
     sampleTruncated: raw.sampleTruncated === true,
     storageEntries,
-    rowIndexEntries: normalizeOrcPage(raw.rowIndexEntries, (item) => {
+    rowIndexEntries: normalizeBoundedPage(raw.rowIndexEntries, (item) => {
       const entry = record(item);
       return {
         ordinal: number(entry.ordinal),
@@ -574,7 +575,7 @@ export function normalizeOrcStreamDetail(value: unknown): OrcStreamDetail {
         bytesOnDisk: optionalNumber(entry.bytesOnDisk),
       };
     }),
-    bloomEntries: normalizeOrcPage(raw.bloomEntries, (item) => {
+    bloomEntries: normalizeBoundedPage(raw.bloomEntries, (item) => {
       const entry = record(item);
       return {
         ordinal: number(entry.ordinal),
@@ -639,7 +640,7 @@ function normalizeOrcStorageEntry(
   return entry;
 }
 
-function validateOrcPageWindow<T>(page: OrcPage<T>, label: string) {
+function validateOrcPageWindow<T>(page: BoundedPage<T>, label: string) {
   if (
     !isNonNegativeInteger(page.offset)
     || !isNonNegativeInteger(page.limit)
@@ -665,10 +666,10 @@ function decodedBase64Length(value: string): number {
   }
 }
 
-export function normalizeOrcPage<T>(
+export function normalizeBoundedPage<T>(
   value: unknown,
   normalizeItem: (item: unknown) => T,
-): OrcPage<T> {
+): BoundedPage<T> {
   const raw = record(value);
   return {
     offset: number(raw.offset),
@@ -778,7 +779,6 @@ function normalizePaimonOverview(
     manifestCount: number(raw.manifestCount),
     manifestEntryCount: number(raw.manifestEntryCount),
     dataFileCount: number(raw.dataFileCount),
-    indexFileCount: number(raw.indexFileCount),
     primaryKeys: stringList(raw.primaryKeys),
     partitionKeys: stringList(raw.partitionKeys),
     fields: array(raw.fields).map((item) => {
@@ -1127,6 +1127,74 @@ function normalizeRemoteReadProgress(value: unknown): RemoteReadProgress | undef
   };
 }
 
+const PAIMON_RESOURCE_VECTOR_FIELDS = [
+  "currentRevisionRetainedBytes",
+  "dataFileIdentityReferences",
+  "partitionIdentities",
+  "bucketCoordinates",
+  "indexEntryOccurrences",
+  "deletionVectorDeclarations",
+  "artifactReferences",
+  "historyRetainedBytes",
+  "historyRawRootBytes",
+  "historyBranches",
+  "historySnapshots",
+  "historySchemas",
+  "historyTags",
+  "historyGapIntervals",
+  "historySelectorReferences",
+  "remoteClosureRetainedBytes",
+  "positiveObjectRevisions",
+  "negativeObservations",
+  "closureMembers",
+  "physicalStructureRetainedBytes",
+  "orcNormalizedRecords",
+  "avroBlocks",
+] as const satisfies readonly (keyof PaimonResourceVector)[];
+
+function normalizePaimonResourceVector(
+  value: unknown,
+  field: string,
+): PaimonResourceVector {
+  const raw = record(value);
+  const receivedFields = Object.keys(raw);
+  const expectedFields = new Set<string>(PAIMON_RESOURCE_VECTOR_FIELDS);
+  if (
+    receivedFields.length !== PAIMON_RESOURCE_VECTOR_FIELDS.length
+    || receivedFields.some((candidate) => !expectedFields.has(candidate))
+  ) {
+    throw new Error(`Open attempt returned an invalid ${field} axis set`);
+  }
+  const axis = (name: keyof PaimonResourceVector) => requiredNonNegativeInteger(
+    raw[name],
+    `${field}.${name}`,
+  );
+  return {
+    currentRevisionRetainedBytes: axis("currentRevisionRetainedBytes"),
+    dataFileIdentityReferences: axis("dataFileIdentityReferences"),
+    partitionIdentities: axis("partitionIdentities"),
+    bucketCoordinates: axis("bucketCoordinates"),
+    indexEntryOccurrences: axis("indexEntryOccurrences"),
+    deletionVectorDeclarations: axis("deletionVectorDeclarations"),
+    artifactReferences: axis("artifactReferences"),
+    historyRetainedBytes: axis("historyRetainedBytes"),
+    historyRawRootBytes: axis("historyRawRootBytes"),
+    historyBranches: axis("historyBranches"),
+    historySnapshots: axis("historySnapshots"),
+    historySchemas: axis("historySchemas"),
+    historyTags: axis("historyTags"),
+    historyGapIntervals: axis("historyGapIntervals"),
+    historySelectorReferences: axis("historySelectorReferences"),
+    remoteClosureRetainedBytes: axis("remoteClosureRetainedBytes"),
+    positiveObjectRevisions: axis("positiveObjectRevisions"),
+    negativeObservations: axis("negativeObservations"),
+    closureMembers: axis("closureMembers"),
+    physicalStructureRetainedBytes: axis("physicalStructureRetainedBytes"),
+    orcNormalizedRecords: axis("orcNormalizedRecords"),
+    avroBlocks: axis("avroBlocks"),
+  };
+}
+
 export function normalizeOpenAttempt(
   value: unknown,
   expectedOpenRequestId: string,
@@ -1205,6 +1273,18 @@ export function normalizeOpenAttempt(
       opaqueHandles: requiredNonNegativeInteger(
         progress.opaqueHandles,
         "opaqueHandles",
+      ),
+      paimonRetained: normalizePaimonResourceVector(
+        progress.paimonRetained,
+        "paimonRetained",
+      ),
+      paimonReserved: normalizePaimonResourceVector(
+        progress.paimonReserved,
+        "paimonReserved",
+      ),
+      paimonPhysicalWorkingBytes: requiredNonNegativeInteger(
+        progress.paimonPhysicalWorkingBytes,
+        "paimonPhysicalWorkingBytes",
       ),
       inFlightBlockingTasks: requiredNonNegativeInteger(
         progress.inFlightBlockingTasks,

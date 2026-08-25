@@ -51,4 +51,3 @@ exact 1,000-record ORC candidate. The complete ORC 10,000/100,000 layouts and
 the rest of ADR-0066's activation matrix remain pending, as recorded in
 `docs/research/orc-avro-physical-scale-measurement.md`. Therefore neither
 family is release-accepted by this ADR.
-

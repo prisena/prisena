@@ -25,10 +25,10 @@ import {
 } from "./WorkbenchProjectionContext";
 import { inspectionNavigationLabels } from "./inspectionNavigationLabels";
 import {
-  flattenInspectionNavigation,
-  projectInspectionNavigation,
+  projectQuickInspectionNavigation,
 } from "./inspectionNavigationModel";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
+import { paimonRoute } from "../../workbench/inspectionRoute";
 
 type CommandGroup = "connections" | "tabs" | "routes" | "actions";
 type QuickAccessMode = "all" | "connections";
@@ -191,21 +191,36 @@ export function CommandCenter({
     }
 
     if (activeSession && !activeSession.tab.closing) {
-      const routes = flattenInspectionNavigation(projectInspectionNavigation(
+      const routes = projectQuickInspectionNavigation(
         activeSession,
         inspectionNavigationLabels(activeSession, t),
-      ));
+      );
       for (const item of routes) {
         next.push({
           id: `route:${item.id}`,
           group: "routes",
           label: item.label,
-          description: t("commandCenter.routeDescription", {
-            name: workbenchTabTitle(activeSession.tab, t),
-          }),
-          keywords: `${item.label} ${activeSession.tab.sourceName}`,
+          description: item.path,
+          keywords: `${item.label} ${item.path} ${activeSession.tab.sourceName}`,
           icon: "navigate",
           run: () => workspaceActions.navigate(activeSession.tab.tabId, item.route),
+        });
+      }
+      if (
+        activeSession.data.targetKind === "paimonTable"
+        && activeSession.data.sessionProjection?.currentRevision
+      ) {
+        next.push({
+          id: "action:paimon-reader-support",
+          group: "actions",
+          label: t("paimon.readerSupportTitle"),
+          description: t("paimon.readerSupportDescription"),
+          keywords: "paimon reader support format capabilities build",
+          icon: "paimon",
+          run: () => workspaceActions.navigate(activeSession.tab.tabId, {
+            root: "file",
+            file: paimonRoute({ page: "capabilities" }),
+          }),
         });
       }
     }
@@ -586,17 +601,18 @@ function commandRouteLabel(route: InspectionRoute, t: Translate): string {
     case "overview": return t("nav.overview");
     case "snapshot": return t("paimon.snapshot");
     case "schema": return t("nav.schema");
-    case "current-revision": return t("paimon.currentRevisionTitle");
-    case "data-files": return t("paimon.dataFiles");
-    case "manifests": return t("paimon.manifestsTitle");
+    case "current-revision": return t("paimon.boundRevisionTitle");
+    case "capabilities": return t("paimon.readerSupportTitle");
+    case "data-files": return t("paimon.dataFileMembershipTitle");
+    case "manifests": return t("paimon.manifestOccurrencesTitle");
     case "manifest": return t("paimon.manifestFile");
     case "manifest-entry": return t("paimon.entriesTitle");
     case "data-file": return route.file.page.within
       ? commandRouteLabel({ root: "file", file: { kind: "parquetFile", page: route.file.page.within } }, t)
       : t("paimon.dataFileTitle");
-    case "layout": return t("paimon.layoutTitle");
-    case "changelog": return t("paimon.changelogTitle");
-    case "index": return t("paimon.indexesTitle");
+    case "layout": return t("paimon.physicalLayoutTitle");
+    case "changelog": return t("paimon.changelogArtifactsTitle");
+    case "index": return t("paimon.tableIndexesTitle");
     case "deletion-vector": return t("paimon.deletionVectorsTitle");
   }
 }

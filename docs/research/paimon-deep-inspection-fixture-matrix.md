@@ -51,6 +51,7 @@ expected value.
 | --- | --- | --- |
 | Existing correctness corpus | `append_only`, `pk_mor`, `pk_dv`, `orc_append`, `schema_evo` | Java Paimon 1.3.1, Spark 3.5.3, local JDK/pyspark generation on 2026-08-07; exact SQL and logical verification are in [`paimon-snapshot-correctness-verification.md`](paimon-snapshot-correctness-verification.md). The current binary trees predate the tracked container generator. |
 | Deep-inspection additions | `partitioned_buckets`, `pk_changelog`, `avro_append`, `dynamic_pk` | [`generate-deep-inspection-fixtures.py`](../../tools/paimon-fixtures/generate-deep-inspection-fixtures.py), Spark image and Paimon jar pinned below, generated and verified on 2026-08-22. |
+| Derived UI showcase | `showcase_pk_dv` | Deterministic copy of `pk_dv` with Snapshot JSON files 6–8 removed and `LATEST=5`, built by [`build-showcase-fixtures.py`](../../tools/paimon-fixtures/build-showcase-fixtures.py). No Manifest, Index Manifest, data, or index payload bytes are rewritten. |
 | Derived adversarial corpus | `adversarial_manifest_list`, `adversarial_manifest_name`, `adversarial_data_file` | Deterministic byte mutations of `append_only` by [`build-adversarial-fixtures.py`](../../test-data/paimon/build-adversarial-fixtures.py); not additional Java-writer tables. |
 
 The new generator uses:
@@ -127,6 +128,7 @@ trees only.
 | `pk_changelog` | 27 | 28,460 | `5a41935b100062ea28ed4872075e74451c271b46ee6a8530be633b7b232b2d76` |
 | `avro_append` | 15 | 10,752 | `26e55778a98396df239aa0b8ee9815d13e8389dde5b71f092661fff1ed5b98c4` |
 | `dynamic_pk` | 16 | 10,987 | `40ec4edf197d308e270d04d5da2784f21276a26f15ad61d7c2d3f6b535f66f10` |
+| `showcase_pk_dv` | 41 | 44,235 | `c3f0552148b6c2c25b261f40a1fcd44e5f193c54728ece5a092eda45a763b8fb` |
 | `adversarial_manifest_list` | 15 | 11,575 | `0941784508ce66ef6a20ad2ffe88423529bcc66863b98a1a2f4de340411508b2` |
 | `adversarial_manifest_name` | 15 | 11,593 | `6ead6bab842a192757c5c6e858f858bdb4ef562a67fbb294842295cee5e1717c` |
 | `adversarial_data_file` | 15 | 11,593 | `7d495a7bc2c42d3f14c0daf9d99e3db4e735cc2c078d1d6ef3727b92afd616ce` |
@@ -148,6 +150,7 @@ logical-row assertion.
 | `pk_changelog` | PK `id`, fixed `bucket=1`, `changelog-producer=input`, `changelog-file.format=avro` | 3 APPEND Snapshots, Schema 0; each names a Changelog Manifest List with counts 3, 1, 1 | 3 Parquet data, 3 Avro changelog, 6 Manifests (ordinary + changelog), 9 Manifest Lists | `(1,a1)`, `(2,b2)`; `$audit_log` is exactly `(+I,1,a1)`, `(+U,2,b2)`, `(-D,3,c1)` |
 | `avro_append` | Append, `file.format=avro` | 2 APPEND Snapshots, Schema 0 | 4 Avro data, 2 Manifests, 4 Manifest Lists | `(1,a)` through `(4,d)` |
 | `dynamic_pk` | PK `id`, `bucket=-1`, initial 2, target 2 rows, max 4 | 1 APPEND Snapshot, Schema 0, one Index Manifest | Four Parquet data files in buckets 0–3; four HASH index payload shards with row counts 2/3/1/2 | `(0,d0)` through `(7,d7)` |
+| `showcase_pk_dv` | Derived from `pk_dv`; PK `id`, fixed `bucket=1`, DV enabled | Snapshot 5 selected, later Snapshot JSON removed, Schema 0 | The original Snapshot-5 Manifests, non-empty 31-byte DV payload, and cardinality-1 declaration | `(1,a1)`, `(2,b2)`, `(3,c1)` by pinned Java/Spark and Workbench Query |
 
 Two independent Java-writer probes of `dynamic_pk` produced the same four
 bucket IDs, per-bucket row counts `2/3/1/2`, and key ranges, but different

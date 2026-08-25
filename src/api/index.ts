@@ -30,7 +30,7 @@ import {
   normalizeManifestEntry,
   normalizeMountedRootCheckResponse,
   normalizeOrcColumn,
-  normalizeOrcPage,
+  normalizeBoundedPage,
   normalizeOrcSchemaNode,
   normalizeOrcStream,
   normalizeOrcStreamDetail,
@@ -62,11 +62,13 @@ import {
 import {
   normalizePaimonAccountPage,
   normalizePaimonCurrentRevisionRoot,
+  normalizePaimonReference,
   validatePaimonAccountPageRequest,
 } from "./paimonDecode";
 import {
   browserPaimonAccountPage,
   browserPaimonCurrentRevisionRoot,
+  browserPaimonOwnsFileReference,
   browserPaimonRetainedText,
 } from "./paimonBrowserFixtures";
 import {
@@ -93,7 +95,7 @@ import {
   browserConnectionRegistry,
   browserMountedWorkspaceRoots,
   browserPaimonSession,
-  browserParquetOverview,
+  browserParquetFixture,
   browserSession,
   browserSessions,
   browserWorkspaceCursors,
@@ -120,9 +122,9 @@ import {
   mockPaimonFileReferences,
   mockPaimonManifests,
   mockPaimonOverview,
+  mockPaimonParquetOverview,
   mockQueryResult,
   mockRemoteWorkspaceEntries,
-  mockRowGroups,
   mockWorkspaceEntriesByParent,
   mockWorkspaceOverviewByEntry,
   mockWorkspaceRoot,
@@ -137,7 +139,7 @@ import type {
   FileOverview,
   OpenAttemptSnapshot,
   OrcColumn,
-  OrcPage,
+  BoundedPage,
   OrcSchemaNode,
   OrcStream,
   OrcStripe,
@@ -524,7 +526,7 @@ export const inspectorApi = {
           hasMore,
         },
         remoteReadSummary: {
-          policyVersion: 1,
+          policyVersion: 2,
           operation: "bucketDiscovery",
           outcome: "succeeded",
           logicalRequests: 1,
@@ -598,7 +600,7 @@ export const inspectorApi = {
         proof: "awsHeadBucketRegionHeader",
         region: knownRegions[request.bucket] ?? connection.endpoint.region,
         remoteReadSummary: {
-          policyVersion: 1,
+          policyVersion: 2,
           operation: "bucketRegionResolution",
           outcome: "succeeded",
           logicalRequests: 1,
@@ -656,7 +658,7 @@ export const inspectorApi = {
         status: "available",
         proof: "headBucket",
         remoteReadSummary: {
-          policyVersion: 1,
+          policyVersion: 2,
           operation: "mountedRootCheck",
           outcome: "succeeded",
           logicalRequests: 1,
@@ -922,23 +924,23 @@ export const inspectorApi = {
     return normalizeAvroHeader(await invoke<unknown>("get_avro_header", { sessionId, fileReference }));
   },
 
-  async getAvroSchema(sessionId: string, offset = 0, limit = 100, fileReference?: string): Promise<OrcPage<AvroSchemaNode>> {
+  async getAvroSchema(sessionId: string, offset = 0, limit = 100, fileReference?: string): Promise<BoundedPage<AvroSchemaNode>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockAvroSchemaPage(offset, limit), 80);
     }
-    return normalizeOrcPage(
+    return normalizeBoundedPage(
       await invoke<unknown>("get_avro_schema", { sessionId, fileReference, offset, limit }),
       normalizeAvroSchemaNode,
     );
   },
 
-  async getAvroBlocks(sessionId: string, offset = 0, limit = 100, fileReference?: string): Promise<OrcPage<AvroBlock>> {
+  async getAvroBlocks(sessionId: string, offset = 0, limit = 100, fileReference?: string): Promise<BoundedPage<AvroBlock>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockAvroBlockPage(offset, limit), 80);
     }
-    return normalizeOrcPage(
+    return normalizeBoundedPage(
       await invoke<unknown>("get_avro_blocks", { sessionId, fileReference, offset, limit }),
       normalizeAvroBlock,
     );
@@ -965,12 +967,12 @@ export const inspectorApi = {
     offset = 0,
     limit = 100,
     fileReference?: string,
-  ): Promise<OrcPage<OrcSchemaNode>> {
+  ): Promise<BoundedPage<OrcSchemaNode>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
       return mockDelay(mockOrcSchemaPage(offset, limit), 80);
     }
-    return normalizeOrcPage(
+    return normalizeBoundedPage(
       await invoke<unknown>("get_orc_schema", { sessionId, fileReference, offset, limit }),
       normalizeOrcSchemaNode,
     );
@@ -981,12 +983,12 @@ export const inspectorApi = {
     offset = 0,
     limit = 100,
     fileReference?: string,
-  ): Promise<OrcPage<OrcStripe>> {
+  ): Promise<BoundedPage<OrcStripe>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
       return mockDelay(mockOrcStripePage(offset, limit), 80);
     }
-    return normalizeOrcPage(
+    return normalizeBoundedPage(
       await invoke<unknown>("get_orc_stripes", { sessionId, fileReference, offset, limit }),
       normalizeOrcStripe,
     );
@@ -998,13 +1000,13 @@ export const inspectorApi = {
     offset = 0,
     limit = 100,
     fileReference?: string,
-  ): Promise<OrcPage<OrcColumn>> {
+  ): Promise<BoundedPage<OrcColumn>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
       if (stripeOrdinal !== 0) throw new Error("Browser Mock ORC Stripe is unknown");
       return mockDelay(mockOrcColumnPage(offset, limit), 80);
     }
-    return normalizeOrcPage(
+    return normalizeBoundedPage(
       await invoke<unknown>("get_orc_stripe_columns", {
         sessionId,
         fileReference,
@@ -1023,13 +1025,13 @@ export const inspectorApi = {
     offset = 0,
     limit = 100,
     fileReference?: string,
-  ): Promise<OrcPage<OrcStream>> {
+  ): Promise<BoundedPage<OrcStream>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
       if (stripeOrdinal !== 0) throw new Error("Browser Mock ORC Stripe is unknown");
       return mockDelay(mockOrcStreamPage(columnId, offset, limit), 80);
     }
-    return normalizeOrcPage(
+    return normalizeBoundedPage(
       await invoke<unknown>("get_orc_streams", {
         sessionId,
         fileReference,
@@ -1250,6 +1252,7 @@ export const inspectorApi = {
   ): Promise<PaimonRetainedValueWindow> {
     requiredNonNegativeInteger(offset, "requested retained-value offset");
     requiredNonNegativeInteger(limit, "requested retained-value limit");
+    normalizePaimonReference(retainedValueReference, "retained-value");
     if (!isTauri()) {
       const overview = browserPaimonSession(sessionId);
       const retainedText = browserPaimonRetainedText(
@@ -1296,17 +1299,38 @@ export const inspectorApi = {
         limit,
       }),
     );
-    const reference = requiredText(raw.reference, "reference");
+    const reference = normalizePaimonReference(raw.reference, "retained-value");
     if (reference !== retainedValueReference) {
       throw new Error("Retained value window does not match the requested reference");
+    }
+    const returnedOffset = requiredNonNegativeInteger(raw.offset, "retained-value offset");
+    const returnedLimit = requiredNonNegativeInteger(raw.limit, "retained-value limit");
+    const total = requiredNonNegativeInteger(raw.total, "retained-value total");
+    if (
+      returnedLimit < 1
+      || returnedLimit > 64 * 1024
+      || returnedOffset !== Math.min(offset, total)
+      || (limit > 0 && returnedLimit !== Math.min(limit, 64 * 1024))
+    ) {
+      throw new Error("Retained value window does not match the requested bounds");
+    }
+    const bytesBase64 = requiredText(raw.bytesBase64, "bytesBase64");
+    let returnedBytes: number;
+    try {
+      returnedBytes = atob(bytesBase64).length;
+    } catch {
+      throw new Error("Retained value window returned invalid base64");
+    }
+    if (returnedBytes > returnedLimit || returnedOffset + returnedBytes > total) {
+      throw new Error("Retained value window returned impossible byte bounds");
     }
     return {
       reference,
       kind: requiredText(raw.kind, "kind"),
-      offset: number(raw.offset, offset),
-      limit: number(raw.limit, limit),
-      total: number(raw.total),
-      bytesBase64: text(raw.bytesBase64),
+      offset: returnedOffset,
+      limit: returnedLimit,
+      total,
+      bytesBase64,
     };
   },
 
@@ -1325,19 +1349,24 @@ export const inspectorApi = {
       "requested preview limit",
     );
     if (!isTauri()) {
-      browserPaimonSession(sessionId);
+      const overview = browserPaimonSession(sessionId);
       // Only a reference the mock walk minted resolves, so a forged one fails
       // here exactly as it does natively.
-      if (!mockPaimonFileReferences.has(fileReference)) {
+      if (
+        !mockPaimonFileReferences.has(fileReference)
+        && !browserPaimonOwnsFileReference(overview, fileReference)
+      ) {
         throw new Error(
           "That file reference was not produced by this session's validated walk",
         );
       }
+      const fixture = browserParquetFixture(sessionId, fileReference);
       const preview = makeMockParquetPreview(
         { kind: "file" },
         offset,
         limitToSend,
-        mockOverview,
+        fixture.overview,
+        fixture,
       );
       if (preview.kind === "rows") preview.semantics = "physicalFileRows";
       return mockDelay(preview, 360);
@@ -1366,8 +1395,11 @@ export const inspectorApi = {
     openRequestId: string,
   ): Promise<FileOverview> {
     if (!isTauri()) {
-      browserPaimonSession(sessionId);
-      if (!mockPaimonFileReferences.has(fileReference)) {
+      const overview = browserPaimonSession(sessionId);
+      if (
+        !mockPaimonFileReferences.has(fileReference)
+        && !browserPaimonOwnsFileReference(overview, fileReference)
+      ) {
         throw new Error(
           "That file reference was not produced by this session's validated walk",
         );
@@ -1375,7 +1407,7 @@ export const inspectorApi = {
       return mockDelay(freshMockOverview(
         fileReference === mockPaimonOrcFileReference
           ? mockOrcOverview
-          : mockOverview,
+          : mockPaimonParquetOverview,
         null,
       ), 340);
     }
@@ -1448,16 +1480,17 @@ export const inspectorApi = {
     fileReference?: string,
   ): Promise<Page<RowGroup>> {
     if (!isTauri()) {
+      const fixture = browserParquetFixture(sessionId, fileReference);
       const total = Math.min(
-        browserParquetOverview(sessionId).rowGroupCount,
-        mockRowGroups.length,
+        fixture.overview.rowGroupCount,
+        fixture.rowGroups.length,
       );
       return mockDelay({
         status: "available" as const,
         offset,
         limit,
         total,
-        items: mockRowGroups.slice(offset, Math.min(total, offset + limit)),
+        items: fixture.rowGroups.slice(offset, Math.min(total, offset + limit)),
       });
     }
     const raw = record(
@@ -1479,8 +1512,9 @@ export const inspectorApi = {
     fileReference?: string,
   ): Promise<Page<ColumnChunk>> {
     if (!isTauri()) {
-      const leafColumnCount = browserParquetOverview(sessionId).leafColumnCount;
-      const allItems = makeMockColumnChunks(rowGroup);
+      const fixture = browserParquetFixture(sessionId, fileReference);
+      const leafColumnCount = fixture.overview.leafColumnCount;
+      const allItems = makeMockColumnChunks(rowGroup, fixture);
       const items = leafColumnCount === undefined
         ? allItems
         : allItems.slice(0, leafColumnCount);
@@ -1527,14 +1561,15 @@ export const inspectorApi = {
       "requested Page window limit",
     );
     if (!isTauri()) {
-      const overview = browserParquetOverview(sessionId);
+      const fixture = browserParquetFixture(sessionId, fileReference);
+      const overview = fixture.overview;
       if (rowGroup >= overview.rowGroupCount) {
         throw new Error(`Mock row group ${rowGroup} does not exist`);
       }
       if (column >= overview.leafColumnCount) {
         throw new Error(`Mock Column Chunk ${column} does not exist`);
       }
-      const pages = makeMockParquetPages(rowGroup, column);
+      const pages = makeMockParquetPages(rowGroup, column, fixture);
       const start = Math.min(offset, pages.length);
       return mockDelay({
         status: "available" as const,
@@ -1578,24 +1613,28 @@ export const inspectorApi = {
       if (
         target.targetKind === "paimonTable"
           ? fileReference === undefined
-            || !mockPaimonFileReferences.has(fileReference)
+            || (
+              !mockPaimonFileReferences.has(fileReference)
+              && !browserPaimonOwnsFileReference(target, fileReference)
+            )
           : fileReference !== undefined
       ) {
         throw new Error("Mock Page Detail received an invalid file reference");
       }
-      const overview = browserParquetOverview(sessionId);
+      const fixture = browserParquetFixture(sessionId, fileReference);
+      const overview = fixture.overview;
       if (rowGroup >= overview.rowGroupCount) {
         throw new Error(`Mock row group ${rowGroup} does not exist`);
       }
       if (column >= overview.leafColumnCount) {
         throw new Error(`Mock Column Chunk ${column} does not exist`);
       }
-      const pages = makeMockParquetPages(rowGroup, column);
+      const pages = makeMockParquetPages(rowGroup, column, fixture);
       if (!pages.some((candidate) => candidate.ordinal === page)) {
         throw new Error(`Mock physical Page ${page} does not exist`);
       }
       return mockDelay(
-        makeMockParquetPageDetail(rowGroup, column, page),
+        makeMockParquetPageDetail(rowGroup, column, page, fixture),
         280,
       );
     }
@@ -1629,7 +1668,8 @@ export const inspectorApi = {
       "requested preview limit",
     );
     if (!isTauri()) {
-      const overview = browserParquetOverview(sessionId);
+      const fixture = browserParquetFixture(sessionId, fileReference);
+      const overview = fixture.overview;
       validateMockPreviewScope(overview, scope);
       const normalizedScope = scope.kind === "schemaField"
         ? { ...scope, fieldPath: scope.fieldPath.trim() }
@@ -1639,6 +1679,7 @@ export const inspectorApi = {
         offset,
         effectiveLimit,
         overview,
+        fixture,
       );
       // A read through a File Reference is a read of one Paimon data file,
       // whatever sub-scope produced it.

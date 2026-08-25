@@ -34,6 +34,12 @@ import {
   type InspectionNavigationLabels,
 } from "../src/components/workbench/inspectionNavigationModel";
 import { parquetPageCollectionKey } from "../src/workbench/previewScope";
+import {
+  createInspectionOutlineDisclosureState,
+  revealInspectionOutlineRoute,
+  retainInspectionOutlineTabState,
+  toggleInspectionOutlineDisclosure,
+} from "../src/workbench/outlineDisclosureState";
 
 const labels: InspectionNavigationLabels = {
   ariaLabel: "Outline",
@@ -44,6 +50,7 @@ const labels: InspectionNavigationLabels = {
   run: "Run",
   runSummary: "Summary",
   plans: "Plans",
+  queryScanAccount: "Query Scan Account",
   arrow: "Arrow",
   rowGroup: (ordinal) => `Row Group #${ordinal}`,
   rowGroupRange: (start, end) => `Row Groups ${start}-${end}`,
@@ -58,8 +65,23 @@ const labels: InspectionNavigationLabels = {
   orcStream: (value) => `Stream ${value}`,
   loading: "Loading",
   snapshot: "Snapshot",
+  currentRevision: "Current Revision",
+  metadataLineage: "Metadata lineage",
+  currentState: "Current state",
   manifests: "Manifests",
+  manifestList: (role) => `${role} Manifest List`,
+  manifestOccurrence: (ordinal, manifest) => `Occurrence ${ordinal} · ${manifest}`,
+  sharedManifestArtifact: (manifest) => `Shared artifact · ${manifest}`,
+  dataFiles: "Data files",
   dataFile: "Data file",
+  revealDataFileIdentity: (fileName) => `Reveal data file · ${fileName}`,
+  layout: "Layout",
+  partitionIdentity: "Partition identity",
+  unpartitioned: "Unpartitioned",
+  bucketCoordinate: (mode, bucket) => `${mode} · bucket ${bucket}`,
+  changelog: "Changelog",
+  indexes: "Indexes",
+  deletionVectors: "Deletion vectors",
   manifestRange: (start, end) => `Manifests ${start}-${end}`,
   entryRange: (start, end) => `Entries ${start}-${end}`,
 };
@@ -277,6 +299,22 @@ describe("full Inspection Outline projection", () => {
       parquet,
       rows.find((row) => row.id === "query")!,
     )).toEqual({ icon: "query", tone: "query" });
+  });
+
+  test("states the structural level of a range row instead of leaving it to the id", () => {
+    const parquet = session();
+    const rows = projectInspectionOutline(
+      parquet,
+      labels,
+      new Set(["file", "row-groups"]),
+    );
+    const range = rows.find((row) => row.id === "row-group-range:0:99")!;
+    expect(range).toMatchObject({ route: null, level: "row-group" });
+    expect(inspectionOutlineRowVisual(parquet, range))
+      .toEqual({ icon: "rowGroup", tone: "row-group" });
+    // Renaming the id must not repaint the row: the declared level decides.
+    expect(inspectionOutlineRowVisual(parquet, { ...range, id: "span:0:99" }))
+      .toEqual({ icon: "rowGroup", tone: "row-group" });
   });
 
   test("keeps 320 Row Group addresses reachable behind bounded ranges", () => {
@@ -966,6 +1004,34 @@ describe("paged Paimon Outline addresses", () => {
       (row) => row.id === `data-file:${manifest.reference}:142`,
     )).toMatchObject({ current: true });
   });
+
+  test("levels Schema fields and entry ranges by what they are, not what their id spells", () => {
+    // The Manifest reference is part of every entry id below, so an id-matched
+    // level would read these data-file ranges as Manifests.
+    const manifest = { ...manifestAt(0), reference: "manifest-0000.avro" };
+    const current = paimonSession({
+      data: {
+        overview: { ...mockPaimonOverview, manifestCount: 1 },
+        manifests: { offset: 0, limit: 100, total: 1, items: [manifest] },
+      },
+    });
+    const rows = projectInspectionOutline(current, labels, new Set([
+      "file",
+      "schema",
+      "manifests",
+      `manifest:${manifest.reference}`,
+    ]));
+    const field = rows.find((row) => row.id === "paimon-schema-field:0")!;
+    expect(field).toMatchObject({ route: null, level: "schema" });
+    expect(inspectionOutlineRowVisual(current, field))
+      .toEqual({ icon: "schema", tone: "schema" });
+    const range = rows.find(
+      (row) => row.id === `entry-page:${manifest.reference}:0:99`,
+    )!;
+    expect(range).toMatchObject({ route: null, level: "data-file" });
+    expect(inspectionOutlineRowVisual(current, range))
+      .toEqual({ icon: "dataFile", tone: "data-file" });
+  });
 });
 
 describe("Outline disclosure ownership and accessibility", () => {
@@ -1249,38 +1315,79 @@ describe("Outline disclosure ownership and accessibility", () => {
     expect(readyRows.some((row) => row.id === "page-loading:0:0")).toBe(false);
   });
 
-  test("derives Route ancestors without retaining stale automatic disclosure", () => {
-    const userExpanded = new Set(["row-group:42"]);
+  test("retains previously revealed Route branches while marking the new path current", () => {
+    let disclosure = createInspectionOutlineDisclosureState();
     const pageAncestors = new Set([
       "file",
       "row-groups",
       "row-group:8",
       "column:8:1",
     ]);
+    disclosure = revealInspectionOutlineRoute(
+      disclosure,
+      "page-route",
+      pageAncestors,
+    );
     const pageExpanded = resolveInspectionOutlineExpandedIds(
-      userExpanded,
+      disclosure.expandedIds,
       pageAncestors,
     );
     expect(pageExpanded).toEqual(new Set([
-      "row-group:42",
       "file",
       "row-groups",
       "row-group:8",
       "column:8:1",
     ]));
 
+    const rowGroupAncestors = new Set(["file", "row-groups", "row-group:42"]);
+    disclosure = revealInspectionOutlineRoute(
+      disclosure,
+      "row-group-route",
+      rowGroupAncestors,
+    );
     const rowGroupExpanded = resolveInspectionOutlineExpandedIds(
-      userExpanded,
-      new Set(["file", "row-groups"]),
+      disclosure.expandedIds,
+      rowGroupAncestors,
     );
     expect(rowGroupExpanded).toEqual(new Set([
-      "row-group:42",
       "file",
       "row-groups",
+      "row-group:8",
+      "column:8:1",
+      "row-group:42",
     ]));
+
+    disclosure = toggleInspectionOutlineDisclosure(
+      disclosure,
+      "row-group-route",
+      rowGroupAncestors,
+      "row-group:8",
+      false,
+    );
+    expect(disclosure.expandedIds.has("row-group:8")).toBe(false);
   });
 
-  test("a switched-away data file drops disclosure state when it has no renderable children", () => {
+  test("keeps independent disclosure memory when the active Tab changes", () => {
+    const bucket = revealInspectionOutlineRoute(
+      createInspectionOutlineDisclosureState(),
+      "bucket-route",
+      new Set(["file", "current-revision", "layout", "bucket"]),
+    );
+    const manifest = revealInspectionOutlineRoute(
+      createInspectionOutlineDisclosureState(),
+      "manifest-route",
+      new Set(["file", "current-revision", "manifests", "entry"]),
+    );
+    let tabs: ReadonlyMap<string, typeof bucket> = new Map();
+    tabs = retainInspectionOutlineTabState(tabs, "tab-bucket", bucket);
+    tabs = retainInspectionOutlineTabState(tabs, "tab-manifest", manifest);
+
+    expect(tabs.get("tab-bucket")?.expandedIds.has("bucket")).toBe(true);
+    expect(tabs.get("tab-bucket")?.expandedIds.has("entry")).toBe(false);
+    expect(tabs.get("tab-manifest")?.expandedIds.has("entry")).toBe(true);
+  });
+
+  test("the legacy projection never attributes the current file's evidence to a sibling", () => {
     const manifest = manifestAt(0);
     const entries = [entryAt(0), entryAt(1)];
     const route: InspectionRoute = {

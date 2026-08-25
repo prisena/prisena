@@ -22,7 +22,7 @@ export function ParquetPageKindBadge({ kind }: { kind: ParquetPageKind }) {
   const { t } = useI18n();
   const label = t(parquetPageKindMessageKey(kind));
   return (
-    <span className={`parquet-page-kind-badge is-${kind}`} title={label}>
+    <span className={`evidence-kind-badge is-${kind}`} title={label}>
       <WorkbenchIcon name={iconByKind[kind]} />
       <span>{label}</span>
     </span>

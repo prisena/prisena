@@ -69,6 +69,7 @@ use prisena_parquet::{
     inspect_parquet_overview_from_random_access,
 };
 
+#[cfg(test)]
 const MAX_RANGE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_PAIMON_INPUT_READ_BYTES: u64 = 64 * 1024 * 1024;
 #[cfg(test)]
@@ -87,6 +88,7 @@ const REVISION_CACHE_BYTES: u64 = 32 * 1024 * 1024;
 const REVISION_CACHE_ENTRIES: usize = 1_024;
 const MAX_BUCKET_DISCOVERY_BODY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_BUCKET_DISCOVERY_PAGE_WIRE_BYTES: u64 = 24 * 1024 * 1024;
+#[cfg(test)]
 const MAX_SANITIZED_ERROR_BODY_BYTES: usize = 64 * 1024;
 const MAX_BUCKET_DISCOVERY_ITEMS: usize = 10_000;
 const MAX_BUCKET_DISCOVERY_PAGE_SIZE: usize = 500;
@@ -602,6 +604,7 @@ impl std::error::Error for RemoteParquetOverviewError {}
 pub struct RemoteAccessError {
     code: RemoteAccessErrorCode,
     remote_read_summary: Option<Box<RemoteReadSummary>>,
+    optional_capacity: Option<PaimonOptionalCapacityFailure>,
 }
 
 impl RemoteAccessError {
@@ -609,6 +612,7 @@ impl RemoteAccessError {
         Self {
             code,
             remote_read_summary: None,
+            optional_capacity: None,
         }
     }
 
@@ -622,6 +626,15 @@ impl RemoteAccessError {
 
     pub fn remote_read_summary(&self) -> Option<&RemoteReadSummary> {
         self.remote_read_summary.as_deref()
+    }
+
+    pub(crate) fn optional_capacity(&self) -> Option<PaimonOptionalCapacityFailure> {
+        self.optional_capacity
+    }
+
+    fn with_optional_capacity(mut self, capacity: PaimonOptionalCapacityFailure) -> Self {
+        self.optional_capacity = Some(capacity);
+        self
     }
 
     fn with_remote_read_summary(mut self, summary: RemoteReadSummary) -> Self {
@@ -753,6 +766,41 @@ pub enum RemoteReadLimitingAxis {
     ListItems,
     Concurrency,
     RangeBytes,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PaimonOptionalFailureSource {
+    RetainedClosure,
+    RemoteLedger,
+    HistorySubdeadline,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PaimonOptionalCapacityAxis {
+    PositiveObjectRevisions,
+    NegativeAbsenceObservations,
+    ClosureMembers,
+    ClosureRetainedBytes,
+    LogicalRequests,
+    HttpAttempts,
+    AdmittedSourceBytes,
+    WireBodyBytes,
+    UniqueObjects,
+    HistorySubdeadlineMillis,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct PaimonOptionalCapacityFailure {
+    pub(crate) source: PaimonOptionalFailureSource,
+    pub(crate) axis: PaimonOptionalCapacityAxis,
+    pub(crate) attempted: u64,
+    pub(crate) limit: u64,
+}
+
+#[derive(Clone, Copy)]
+struct RemoteCapacityCharge {
+    code: RemoteAccessErrorCode,
+    axis: PaimonOptionalCapacityAxis,
 }
 
 /// Bounded evidence from the one operation-owned request ledger. This is not
@@ -923,6 +971,16 @@ pub(crate) struct PaimonOptionalClosureStage {
     resolved: bool,
 }
 
+/// A drained, validated optional closure stage that still owns rollback. Its
+/// commit only moves already-retained path identities between native sets and
+/// has no transport, policy, deadline, or allocation failure point.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) struct PreparedPaimonOptionalClosureStage {
+    capture: PaimonTableCapture,
+    stage_id: u64,
+    resolved: bool,
+}
+
 /// The exact object revisions admitted by one successful remote Paimon Open.
 /// Unknown paths fail closed after `freeze`; later operations may only choose a
 /// fresh purpose budget over these already-bound objects.
@@ -938,6 +996,7 @@ struct PaimonTableObjectSet {
     source_name: String,
     source_path: String,
     closure_budget: PaimonRemoteClosureBudget,
+    optional_capture_deadline: Duration,
     final_validation_reserve: Duration,
     state: Mutex<PaimonTableObjectState>,
     #[cfg_attr(not(test), allow(dead_code))]
@@ -989,6 +1048,25 @@ struct PaimonOptionalStageState {
     in_flight: u64,
     accepting: bool,
     rollback_pending: bool,
+    started: Duration,
+    deadline_millis: u64,
+    failure: Option<PaimonOptionalStageFailure>,
+}
+
+#[derive(Clone, Copy)]
+struct PaimonOptionalStageFailure {
+    code: RemoteAccessErrorCode,
+    capacity: Option<PaimonOptionalCapacityFailure>,
+}
+
+impl PaimonOptionalStageFailure {
+    fn into_error(self) -> RemoteAccessError {
+        let error = RemoteAccessError::new(self.code);
+        match self.capacity {
+            Some(capacity) => error.with_optional_capacity(capacity),
+            None => error,
+        }
+    }
 }
 
 struct PaimonOptionalReadGuard {
@@ -1176,17 +1254,41 @@ fn validate_closure_audit(
     audit: PaimonClosureRetainedAudit,
     budget: &PaimonRemoteClosureBudget,
 ) -> Result<(), RemoteAccessError> {
-    if audit.positive_object_revisions > budget.positive_object_revisions
-        || audit.negative_absence_observations > budget.negative_observations
-        || audit.members > budget.closure_members
-        || audit.retained_bytes > budget.retained_bytes
-    {
-        Err(RemoteAccessError::new(
-            RemoteAccessErrorCode::RetainedClosureLimit,
-        ))
-    } else {
-        Ok(())
+    for (axis, attempted, limit) in [
+        (
+            PaimonOptionalCapacityAxis::PositiveObjectRevisions,
+            audit.positive_object_revisions,
+            budget.positive_object_revisions,
+        ),
+        (
+            PaimonOptionalCapacityAxis::NegativeAbsenceObservations,
+            audit.negative_absence_observations,
+            budget.negative_observations,
+        ),
+        (
+            PaimonOptionalCapacityAxis::ClosureMembers,
+            audit.members,
+            budget.closure_members,
+        ),
+        (
+            PaimonOptionalCapacityAxis::ClosureRetainedBytes,
+            audit.retained_bytes,
+            budget.retained_bytes,
+        ),
+    ] {
+        if attempted > limit {
+            return Err(
+                RemoteAccessError::new(RemoteAccessErrorCode::RetainedClosureLimit)
+                    .with_optional_capacity(PaimonOptionalCapacityFailure {
+                        source: PaimonOptionalFailureSource::RetainedClosure,
+                        axis,
+                        attempted,
+                        limit,
+                    }),
+            );
+        }
     }
+    Ok(())
 }
 
 fn checked_closure_bytes(current: u64, added: usize) -> Result<u64, RemoteAccessError> {
@@ -1333,6 +1435,18 @@ impl PaimonTableObjectSet {
             .get_mut(&stage_id)
             .filter(|stage| stage.accepting)
             .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy))?;
+        let observed = duration_millis(self.scope.runtime.elapsed_since(stage.started));
+        if observed >= stage.deadline_millis {
+            return Err(
+                RemoteAccessError::new(RemoteAccessErrorCode::OperationExpired)
+                    .with_optional_capacity(PaimonOptionalCapacityFailure {
+                        source: PaimonOptionalFailureSource::HistorySubdeadline,
+                        axis: PaimonOptionalCapacityAxis::HistorySubdeadlineMillis,
+                        attempted: observed,
+                        limit: stage.deadline_millis,
+                    }),
+            );
+        }
         stage.in_flight = stage
             .in_flight
             .checked_add(1)
@@ -1397,6 +1511,43 @@ impl PaimonTableObjectSet {
         drop(stages);
         drop(state);
         self.optional_stage_changed.notify_waiters();
+    }
+
+    fn record_optional_failure(&self, stage_id: u64, error: &RemoteAccessError) {
+        let Ok(mut stages) = self.optional_stages.lock() else {
+            return;
+        };
+        let Some(stage) = stages.get_mut(&stage_id) else {
+            return;
+        };
+        let candidate = PaimonOptionalStageFailure {
+            code: error.code(),
+            capacity: error.optional_capacity(),
+        };
+        let rank = |failure: PaimonOptionalStageFailure| match (failure.code, failure.capacity) {
+            (RemoteAccessErrorCode::Canceled, _) => 0,
+            (RemoteAccessErrorCode::OperationExpired, None) => 1,
+            (_, None) => 2,
+            (_, Some(_)) => 3,
+        };
+        if stage
+            .failure
+            .is_none_or(|existing| rank(candidate) < rank(existing))
+        {
+            stage.failure = Some(candidate);
+        }
+    }
+
+    fn optional_failure(
+        &self,
+        stage_id: u64,
+    ) -> Result<Option<PaimonOptionalStageFailure>, RemoteAccessError> {
+        self.optional_stages
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?
+            .get(&stage_id)
+            .map(|stage| stage.failure)
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy))
     }
 
     fn validate_capturing_closure(&self) -> Result<PaimonClosureRetainedAudit, RemoteAccessError> {
@@ -1510,10 +1661,8 @@ impl PaimonTableCapture {
         })
     }
 
-    /// Resolves one manifest-selected physical data file through the same
-    /// Paimon Open ledger and captures its exact object revision into the
-    /// required closure. The caller receives no bucket, endpoint, credential,
-    /// or arbitrary-key capability.
+    /// Resolves one manifest-selected non-Parquet child through the same
+    /// required Open ledger without exposing arbitrary object access.
     pub(crate) async fn external_format_source(
         &self,
         relative_path: &str,
@@ -1537,6 +1686,7 @@ impl PaimonTableCapture {
     pub(crate) fn begin_optional_closure_stage(
         &self,
     ) -> Result<PaimonOptionalClosureStage, RemoteAccessError> {
+        let (started, deadline_millis) = self.optional_stage_timing()?;
         self.ensure_final_freeze_reservation()?;
         let mut stages = self
             .objects
@@ -1561,6 +1711,9 @@ impl PaimonTableCapture {
                 in_flight: 0,
                 accepting: true,
                 rollback_pending: false,
+                started,
+                deadline_millis,
+                failure: None,
             },
         );
         Ok(PaimonOptionalClosureStage {
@@ -1601,6 +1754,148 @@ impl PaimonTableCapture {
             return Err(RemoteAccessError::new(
                 RemoteAccessErrorCode::OperationExpired,
             ));
+        }
+        Ok(())
+    }
+
+    fn optional_stage_timing(&self) -> Result<(Duration, u64), RemoteAccessError> {
+        self.operation.budget.check_cancellation()?;
+        let open_runtime = self
+            .operation
+            .budget
+            .open_capture_runtime
+            .as_ref()
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy))?;
+        let progress = open_runtime.progress();
+        if progress.cancel_requested {
+            return Err(RemoteAccessError::new(RemoteAccessErrorCode::Canceled));
+        }
+        if progress.deadline_exceeded
+            || progress.elapsed_millis >= open_runtime.limits().deadline_millis
+        {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::OperationExpired,
+            ));
+        }
+        let remaining = open_runtime
+            .limits()
+            .deadline_millis
+            .saturating_sub(progress.elapsed_millis);
+        let reserve =
+            u64::try_from(self.objects.final_validation_reserve.as_millis()).unwrap_or(u64::MAX);
+        let available = remaining.saturating_sub(reserve);
+        let configured =
+            u64::try_from(self.objects.optional_capture_deadline.as_millis()).unwrap_or(u64::MAX);
+        let deadline_millis = available.min(configured);
+        if remaining <= reserve || deadline_millis == 0 {
+            return Err(
+                RemoteAccessError::new(RemoteAccessErrorCode::OperationExpired)
+                    .with_optional_capacity(PaimonOptionalCapacityFailure {
+                        source: PaimonOptionalFailureSource::HistorySubdeadline,
+                        axis: PaimonOptionalCapacityAxis::HistorySubdeadlineMillis,
+                        attempted: 1,
+                        limit: 0,
+                    }),
+            );
+        }
+        Ok((self.operation.budget.runtime.now(), deadline_millis))
+    }
+
+    fn check_optional_stage_deadline(&self, stage_id: u64) -> Result<(), RemoteAccessError> {
+        self.operation.budget.check_cancellation()?;
+        let open_runtime = self
+            .operation
+            .budget
+            .open_capture_runtime
+            .as_ref()
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy))?;
+        let progress = open_runtime.progress();
+        if progress.cancel_requested {
+            return Err(RemoteAccessError::new(RemoteAccessErrorCode::Canceled));
+        }
+        if progress.deadline_exceeded
+            || progress.elapsed_millis >= open_runtime.limits().deadline_millis
+        {
+            return Err(RemoteAccessError::new(
+                RemoteAccessErrorCode::OperationExpired,
+            ));
+        }
+        let (started, limit) = self
+            .objects
+            .optional_stages
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?
+            .get(&stage_id)
+            .map(|stage| (stage.started, stage.deadline_millis))
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy))?;
+        let observed = duration_millis(self.operation.budget.runtime.elapsed_since(started));
+        if observed >= limit {
+            return Err(
+                RemoteAccessError::new(RemoteAccessErrorCode::OperationExpired)
+                    .with_optional_capacity(PaimonOptionalCapacityFailure {
+                        source: PaimonOptionalFailureSource::HistorySubdeadline,
+                        axis: PaimonOptionalCapacityAxis::HistorySubdeadlineMillis,
+                        attempted: observed,
+                        limit,
+                    }),
+            );
+        }
+        Ok(())
+    }
+
+    async fn validate_optional_stage(&self, stage_id: u64) -> Result<(), RemoteAccessError> {
+        let paths = self
+            .objects
+            .optional_stages
+            .lock()
+            .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?
+            .get(&stage_id)
+            .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy))?
+            .paths
+            .clone();
+        let observations = {
+            let state = self
+                .objects
+                .state
+                .lock()
+                .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
+            let PaimonTableObjectState::Capturing(objects) = &*state else {
+                return Err(RemoteAccessError::new(
+                    RemoteAccessErrorCode::RevisionGuardUnavailable,
+                ));
+            };
+            paths
+                .iter()
+                .map(|path| {
+                    objects
+                        .get(path)
+                        .cloned()
+                        .map(|observation| (path.clone(), observation))
+                        .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::ObjectChanged))
+                })
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        let operation = self
+            .operation
+            .with_admission_class(RemoteReadAdmissionClass::Optional);
+        for (relative_path, observation) in observations {
+            match observation {
+                PaimonCapturedObject::Present(object) => {
+                    operation.validate_current_revision(&object).await?;
+                }
+                PaimonCapturedObject::Missing => {
+                    let key = self.objects.object_key(&relative_path)?;
+                    match operation.observe_inner(&key).await {
+                        Err(error) if error.code() == RemoteAccessErrorCode::ObjectNotFound => {}
+                        Ok(_) => {
+                            return Err(RemoteAccessError::new(
+                                RemoteAccessErrorCode::ObjectChanged,
+                            ));
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -1859,7 +2154,10 @@ impl PaimonOptionalClosureStage {
         })
     }
 
-    pub(crate) async fn commit(mut self) -> Result<(), RemoteAccessError> {
+    pub(crate) async fn prepare(
+        mut self,
+    ) -> Result<PreparedPaimonOptionalClosureStage, RemoteAccessError> {
+        self.capture.check_optional_stage_deadline(self.stage_id)?;
         {
             let mut stages = self
                 .capture
@@ -1887,6 +2185,14 @@ impl PaimonOptionalClosureStage {
             }
             changed.await;
         }
+        if let Some(failure) = self.capture.objects.optional_failure(self.stage_id)? {
+            self.capture
+                .objects
+                .request_optional_rollback(self.stage_id);
+            self.resolved = true;
+            return Err(failure.into_error());
+        }
+        self.capture.check_optional_stage_deadline(self.stage_id)?;
         if let Err(error) = self.capture.objects.validate_capturing_closure() {
             self.capture
                 .objects
@@ -1901,31 +2207,77 @@ impl PaimonOptionalClosureStage {
             self.resolved = true;
             return Err(error);
         }
-        {
-            let mut stages = self
-                .capture
+        if let Err(error) = self.capture.validate_optional_stage(self.stage_id).await {
+            self.capture
                 .objects
-                .optional_stages
-                .lock()
-                .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
-            let mut committed = self
-                .capture
+                .request_optional_rollback(self.stage_id);
+            self.resolved = true;
+            return Err(error);
+        }
+        self.capture.check_optional_stage_deadline(self.stage_id)?;
+        if let Err(error) = self.capture.ensure_final_freeze_reservation() {
+            self.capture
                 .objects
-                .optional_committed_paths
-                .lock()
-                .map_err(|_| RemoteAccessError::new(RemoteAccessErrorCode::Revoked))?;
-            let staged_paths = stages
-                .remove(&self.stage_id)
-                .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy))?
-                .paths;
-            committed.extend(staged_paths);
+                .request_optional_rollback(self.stage_id);
+            self.resolved = true;
+            return Err(error);
         }
         self.resolved = true;
+        Ok(PreparedPaimonOptionalClosureStage {
+            capture: self.capture.clone(),
+            stage_id: self.stage_id,
+            resolved: false,
+        })
+    }
+
+    pub(crate) async fn commit(self) -> Result<(), RemoteAccessError> {
+        self.prepare().await?.commit();
         Ok(())
     }
 }
 
 impl Drop for PaimonOptionalClosureStage {
+    fn drop(&mut self) {
+        if self.resolved {
+            return;
+        }
+        self.capture
+            .objects
+            .request_optional_rollback(self.stage_id);
+    }
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+impl PreparedPaimonOptionalClosureStage {
+    pub(crate) fn commit(mut self) {
+        let mut stages = self
+            .capture
+            .objects
+            .optional_stages
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut committed = self
+            .capture
+            .objects
+            .optional_committed_paths
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let stage = stages
+            .remove(&self.stage_id)
+            .expect("a prepared optional closure stage remains registered");
+        assert!(
+            !stage.accepting && stage.in_flight == 0 && !stage.rollback_pending,
+            "prepare establishes the infallible optional closure commit state"
+        );
+        committed.extend(stage.paths);
+        self.resolved = true;
+        drop(committed);
+        drop(stages);
+        self.capture.objects.optional_stage_changed.notify_waiters();
+    }
+}
+
+impl Drop for PreparedPaimonOptionalClosureStage {
     fn drop(&mut self) {
         if self.resolved {
             return;
@@ -2103,9 +2455,15 @@ impl PaimonOpendalMode {
                 let _guard = optional_stage
                     .map(|stage_id| capture.objects.begin_optional_read(stage_id))
                     .transpose()?;
-                capture
+                let result = capture
                     .resolve_object(operation, relative_path, *optional_stage)
-                    .await
+                    .await;
+                if let (Some(stage_id), Err(error)) = (optional_stage, &result)
+                    && error.code() != RemoteAccessErrorCode::ObjectNotFound
+                {
+                    capture.objects.record_optional_failure(*stage_id, error);
+                }
+                result
             }
             Self::Frozen { closure, .. } => closure.objects.frozen_object(relative_path),
         }
@@ -3089,8 +3447,13 @@ impl S3ObjectScope {
         cancellation: RemoteReadCancellation,
         capture_runtime: CaptureRuntime,
         closure_budget: PaimonRemoteClosureBudget,
+        optional_capture_deadline_millis: u64,
         final_validation_reserve_millis: u64,
     ) -> Result<PaimonTableCapture, RemoteAccessError> {
+        if closure_budget.closure_members > self.inner.policy.operations.paimon_open.unique_objects
+        {
+            return Err(RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy));
+        }
         let absolute_prefix =
             contained_directory_prefix(&self.inner.prefix, table_relative_prefix)?;
         let absolute_table_key = absolute_prefix.trim_end_matches('/');
@@ -3131,6 +3494,7 @@ impl S3ObjectScope {
                 source_name,
                 source_path,
                 closure_budget,
+                optional_capture_deadline: Duration::from_millis(optional_capture_deadline_millis),
                 final_validation_reserve: Duration::from_millis(final_validation_reserve_millis),
                 state: Mutex::new(PaimonTableObjectState::Capturing(BTreeMap::new())),
                 next_optional_stage: AtomicU64::new(0),
@@ -3205,7 +3569,11 @@ impl S3ObjectScope {
         };
         let operation = self.begin_read(RemoteReadPurpose::LiveRead);
         match operation.observe(&schema_zero).await {
-            Ok(object) if object.is_empty() || object.len() > MAX_RANGE_BYTES => Ok(false),
+            Ok(object)
+                if object.is_empty() || object.len() > self.inner.policy.maximum_range_bytes =>
+            {
+                Ok(false)
+            }
             Ok(object) => {
                 let bytes = operation.read_range(&object, 0..object.len()).await?;
                 operation.validate_current_revision(&object).await?;
@@ -3594,7 +3962,8 @@ impl RemoteDirectoryTask {
         let body_limit = if status.is_success() {
             MAX_BUCKET_DISCOVERY_BODY_BYTES
         } else {
-            MAX_SANITIZED_ERROR_BODY_BYTES
+            usize::try_from(self.owner.policy.sanitized_error_body_bytes)
+                .expect("validated remote error body fits usize")
         };
         if status.is_success()
             && response
@@ -3654,7 +4023,10 @@ impl RemoteDirectoryTask {
                 &self.wire_bytes,
                 chunk.len() as u64,
                 MAX_BUCKET_DISCOVERY_BODY_BYTES as u64,
-                RemoteAccessErrorCode::WireByteLimit,
+                RemoteCapacityCharge {
+                    code: RemoteAccessErrorCode::WireByteLimit,
+                    axis: PaimonOptionalCapacityAxis::WireBodyBytes,
+                },
             )?;
             if status.is_success() && chunk.len() > remaining {
                 return Err(RemoteAccessError::new(RemoteAccessErrorCode::WireByteLimit));
@@ -3687,7 +4059,10 @@ impl RemoteDirectoryTask {
             &self.logical_requests,
             1,
             MAX_OBJECT_LIST_SERVICE_PAGES,
-            RemoteAccessErrorCode::LogicalRequestLimit,
+            RemoteCapacityCharge {
+                code: RemoteAccessErrorCode::LogicalRequestLimit,
+                axis: PaimonOptionalCapacityAxis::LogicalRequests,
+            },
         )
     }
 
@@ -3701,7 +4076,10 @@ impl RemoteDirectoryTask {
             &self.attempts,
             1,
             MAX_OBJECT_LIST_ATTEMPTS,
-            RemoteAccessErrorCode::AttemptLimit,
+            RemoteCapacityCharge {
+                code: RemoteAccessErrorCode::AttemptLimit,
+                axis: PaimonOptionalCapacityAxis::HttpAttempts,
+            },
         )
     }
 
@@ -3811,7 +4189,10 @@ impl MountedRootCheckTask {
             &self.logical_requests,
             1,
             1,
-            RemoteAccessErrorCode::LogicalRequestLimit,
+            RemoteCapacityCharge {
+                code: RemoteAccessErrorCode::LogicalRequestLimit,
+                axis: PaimonOptionalCapacityAxis::LogicalRequests,
+            },
         )?;
         self.check_time()?;
 
@@ -3976,7 +4357,10 @@ impl MountedRootCheckTask {
                 &self.wire_bytes,
                 chunk.len() as u64,
                 MAX_MOUNTED_ROOT_CHECK_WIRE_BYTES,
-                RemoteAccessErrorCode::WireByteLimit,
+                RemoteCapacityCharge {
+                    code: RemoteAccessErrorCode::WireByteLimit,
+                    axis: PaimonOptionalCapacityAxis::WireBodyBytes,
+                },
             )?;
             body.extend_from_slice(&chunk[..observed]);
             if observed < chunk.len() || body.len() == MAX_MOUNTED_ROOT_CHECK_ERROR_BODY_BYTES {
@@ -3996,7 +4380,10 @@ impl MountedRootCheckTask {
             &self.attempts,
             1,
             MAX_MOUNTED_ROOT_CHECK_ATTEMPTS,
-            RemoteAccessErrorCode::AttemptLimit,
+            RemoteCapacityCharge {
+                code: RemoteAccessErrorCode::AttemptLimit,
+                axis: PaimonOptionalCapacityAxis::HttpAttempts,
+            },
         )
     }
 
@@ -5191,7 +5578,8 @@ impl BucketDiscoveryTask {
         let body_limit = if status.is_success() {
             MAX_BUCKET_DISCOVERY_BODY_BYTES
         } else {
-            MAX_SANITIZED_ERROR_BODY_BYTES
+            usize::try_from(self.owner.policy.sanitized_error_body_bytes)
+                .expect("validated remote error body fits usize")
         };
         if status.is_success()
             && response
@@ -5672,13 +6060,12 @@ impl RemoteReadOperation {
         response: object_store::client::HttpResponse,
         attempt_started: TokioInstant,
     ) -> Result<Bytes, RemoteAccessError> {
+        let body_limit = usize::try_from(self.scope.policy.sanitized_error_body_bytes)
+            .expect("validated remote error body fits usize");
         let (remaining, timeout_code) = self.control_response_wait(attempt_started)?;
-        let buffers = timeout(
-            remaining,
-            self.acquire_buffer_permits(MAX_SANITIZED_ERROR_BODY_BYTES as u64),
-        )
-        .await
-        .map_err(|_| RemoteAccessError::new(timeout_code))??;
+        let buffers = timeout(remaining, self.acquire_buffer_permits(body_limit as u64))
+            .await
+            .map_err(|_| RemoteAccessError::new(timeout_code))??;
         let mut stream = response.into_body().bytes_stream();
         let mut body = BytesMut::new();
         loop {
@@ -5699,7 +6086,7 @@ impl RemoteReadOperation {
             };
             let chunk = chunk
                 .map_err(|error| RemoteAccessError::new(classify_remote_http_error(&error).0))?;
-            let remaining = MAX_SANITIZED_ERROR_BODY_BYTES.saturating_sub(body.len());
+            let remaining = body_limit.saturating_sub(body.len());
             if remaining == 0 {
                 break;
             }
@@ -5707,7 +6094,7 @@ impl RemoteReadOperation {
             self.budget
                 .charge_wire_bytes(chunk.len() as u64, self.admission_class)?;
             body.extend_from_slice(&chunk[..observed]);
-            if observed < chunk.len() || body.len() == MAX_SANITIZED_ERROR_BODY_BYTES {
+            if observed < chunk.len() || body.len() == body_limit {
                 break;
             }
         }
@@ -6205,16 +6592,15 @@ impl RemoteReadOperation {
         response: object_store::client::HttpResponse,
         attempt_started: TokioInstant,
     ) -> Result<Bytes, GuardedRangeAttemptError> {
+        let body_limit = usize::try_from(self.scope.policy.sanitized_error_body_bytes)
+            .expect("validated remote error body fits usize");
         let (remaining, timeout_code) = self
             .range_response_wait(attempt_started)
             .map_err(|error| GuardedRangeAttemptError::Terminal(error.code()))?;
-        let _buffers = timeout(
-            remaining,
-            self.acquire_buffer_permits(MAX_SANITIZED_ERROR_BODY_BYTES as u64),
-        )
-        .await
-        .map_err(|_| range_timeout_attempt_error(timeout_code))?
-        .map_err(|error| GuardedRangeAttemptError::Terminal(error.code()))?;
+        let _buffers = timeout(remaining, self.acquire_buffer_permits(body_limit as u64))
+            .await
+            .map_err(|_| range_timeout_attempt_error(timeout_code))?
+            .map_err(|error| GuardedRangeAttemptError::Terminal(error.code()))?;
         let mut stream = response.into_body().bytes_stream();
         let mut body = BytesMut::new();
         loop {
@@ -6236,7 +6622,7 @@ impl RemoteReadOperation {
                 break;
             };
             let chunk = chunk.map_err(GuardedRangeAttemptError::Http)?;
-            let remaining = MAX_SANITIZED_ERROR_BODY_BYTES.saturating_sub(body.len());
+            let remaining = body_limit.saturating_sub(body.len());
             if remaining == 0 {
                 break;
             }
@@ -6245,7 +6631,7 @@ impl RemoteReadOperation {
                 .charge_wire_bytes(chunk.len() as u64, self.admission_class)
                 .map_err(|error| GuardedRangeAttemptError::Terminal(error.code()))?;
             body.extend_from_slice(&chunk[..observed]);
-            if observed < chunk.len() || body.len() == MAX_SANITIZED_ERROR_BODY_BYTES {
+            if observed < chunk.len() || body.len() == body_limit {
                 break;
             }
         }
@@ -7303,31 +7689,39 @@ impl OperationBudget {
             },
             None => requested,
         };
-        for (observed, reserved, limit, code) in [
+        for (observed, reserved, limit, code, axis) in [
             (
                 self.logical_requests.load(Ordering::Acquire),
                 merged.logical_requests,
                 self.limits.logical_requests,
                 RemoteAccessErrorCode::LogicalRequestLimit,
+                PaimonOptionalCapacityAxis::LogicalRequests,
             ),
             (
                 self.attempts.load(Ordering::Acquire),
                 merged.attempts,
                 self.limits.attempts,
                 RemoteAccessErrorCode::AttemptLimit,
+                PaimonOptionalCapacityAxis::HttpAttempts,
             ),
             (
                 self.wire_bytes.load(Ordering::Acquire),
                 merged.wire_bytes,
                 self.limits.wire_bytes,
                 RemoteAccessErrorCode::WireByteLimit,
+                PaimonOptionalCapacityAxis::WireBodyBytes,
             ),
         ] {
-            if observed
-                .checked_add(reserved)
-                .is_none_or(|attempted| attempted > limit)
-            {
-                return Err(RemoteAccessError::new(code));
+            let attempted = observed.saturating_add(reserved);
+            if attempted > limit {
+                return Err(RemoteAccessError::new(code).with_optional_capacity(
+                    PaimonOptionalCapacityFailure {
+                        source: PaimonOptionalFailureSource::RemoteLedger,
+                        axis,
+                        attempted,
+                        limit,
+                    },
+                ));
             }
         }
         *reservation = Some(merged);
@@ -7370,7 +7764,7 @@ impl OperationBudget {
         axis: fn(FinalFreezeLedgerReservation) -> u64,
         limit: u64,
         admission_class: RemoteReadAdmissionClass,
-        code: RemoteAccessErrorCode,
+        capacity: RemoteCapacityCharge,
     ) -> Result<(), RemoteAccessError> {
         let reservation = self
             .final_freeze_reservation
@@ -7385,7 +7779,7 @@ impl OperationBudget {
         let effective_limit = limit
             .checked_sub(reserved)
             .ok_or_else(|| RemoteAccessError::new(RemoteAccessErrorCode::InvalidPolicy))?;
-        charge(counter, amount, effective_limit, code)
+        charge(counter, amount, effective_limit, capacity)
     }
 
     async fn canceled(&self) {
@@ -7405,7 +7799,10 @@ impl OperationBudget {
             |reservation| reservation.logical_requests,
             self.limits.logical_requests,
             admission_class,
-            RemoteAccessErrorCode::LogicalRequestLimit,
+            RemoteCapacityCharge {
+                code: RemoteAccessErrorCode::LogicalRequestLimit,
+                axis: PaimonOptionalCapacityAxis::LogicalRequests,
+            },
         )
     }
 
@@ -7414,7 +7811,10 @@ impl OperationBudget {
             &self.source_bytes,
             source_bytes,
             self.limits.source_bytes,
-            RemoteAccessErrorCode::SourceByteLimit,
+            RemoteCapacityCharge {
+                code: RemoteAccessErrorCode::SourceByteLimit,
+                axis: PaimonOptionalCapacityAxis::AdmittedSourceBytes,
+            },
         )
     }
 
@@ -7472,7 +7872,10 @@ impl OperationBudget {
             |reservation| reservation.attempts,
             self.limits.attempts,
             admission_class,
-            RemoteAccessErrorCode::AttemptLimit,
+            RemoteCapacityCharge {
+                code: RemoteAccessErrorCode::AttemptLimit,
+                axis: PaimonOptionalCapacityAxis::HttpAttempts,
+            },
         )
     }
 
@@ -7487,7 +7890,10 @@ impl OperationBudget {
             |reservation| reservation.wire_bytes,
             self.limits.wire_bytes,
             admission_class,
-            RemoteAccessErrorCode::WireByteLimit,
+            RemoteCapacityCharge {
+                code: RemoteAccessErrorCode::WireByteLimit,
+                axis: PaimonOptionalCapacityAxis::WireBodyBytes,
+            },
         )
     }
 
@@ -7500,9 +7906,17 @@ impl OperationBudget {
             return Ok(());
         }
         if objects.len() as u64 >= self.limits.unique_objects {
-            return Err(RemoteAccessError::new(
-                RemoteAccessErrorCode::UniqueObjectLimit,
-            ));
+            return Err(
+                RemoteAccessError::new(RemoteAccessErrorCode::UniqueObjectLimit)
+                    .with_optional_capacity(PaimonOptionalCapacityFailure {
+                        source: PaimonOptionalFailureSource::RemoteLedger,
+                        axis: PaimonOptionalCapacityAxis::UniqueObjects,
+                        attempted: u64::try_from(objects.len())
+                            .unwrap_or(u64::MAX)
+                            .saturating_add(1),
+                        limit: self.limits.unique_objects,
+                    }),
+            );
         }
         objects.insert(path.clone());
         Ok(())
@@ -9002,14 +9416,23 @@ fn charge(
     counter: &AtomicU64,
     amount: u64,
     limit: u64,
-    code: RemoteAccessErrorCode,
+    capacity: RemoteCapacityCharge,
 ) -> Result<(), RemoteAccessError> {
     counter
         .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
             current.checked_add(amount).filter(|next| *next <= limit)
         })
         .map(|_| ())
-        .map_err(|_| RemoteAccessError::new(code))
+        .map_err(|current| {
+            RemoteAccessError::new(capacity.code).with_optional_capacity(
+                PaimonOptionalCapacityFailure {
+                    source: PaimonOptionalFailureSource::RemoteLedger,
+                    axis: capacity.axis,
+                    attempted: current.saturating_add(amount),
+                    limit,
+                },
+            )
+        })
 }
 
 fn increment_counter(counter: &AtomicU64, amount: u64) -> Result<(), RemoteAccessError> {
@@ -9438,13 +9861,19 @@ mod tests {
                 .charge_logical_request(RemoteReadAdmissionClass::Optional)
                 .expect("optional work fits only the net ledger");
         }
-        assert!(matches!(
-            budget.charge_logical_request(RemoteReadAdmissionClass::Optional),
-            Err(RemoteAccessError {
-                code: RemoteAccessErrorCode::LogicalRequestLimit,
-                ..
+        let limited = budget
+            .charge_logical_request(RemoteReadAdmissionClass::Optional)
+            .expect_err("optional work cannot consume the required reserve");
+        assert_eq!(limited.code(), RemoteAccessErrorCode::LogicalRequestLimit);
+        assert_eq!(
+            limited.optional_capacity(),
+            Some(PaimonOptionalCapacityFailure {
+                source: PaimonOptionalFailureSource::RemoteLedger,
+                axis: PaimonOptionalCapacityAxis::LogicalRequests,
+                attempted: 4,
+                limit: 3,
             })
-        ));
+        );
         for _ in 0..6 {
             budget
                 .charge_attempt(RemoteReadAdmissionClass::Optional)
@@ -9475,6 +9904,92 @@ mod tests {
         budget
             .charge_wire_bytes(40, RemoteReadAdmissionClass::RequiredFreeze)
             .expect("required wire reservation remains available");
+    }
+
+    #[test]
+    fn optional_remote_capacity_codes_preserve_typed_axis_and_not_retained_classification() {
+        for (code, axis) in [
+            (
+                RemoteAccessErrorCode::LogicalRequestLimit,
+                PaimonOptionalCapacityAxis::LogicalRequests,
+            ),
+            (
+                RemoteAccessErrorCode::AttemptLimit,
+                PaimonOptionalCapacityAxis::HttpAttempts,
+            ),
+            (
+                RemoteAccessErrorCode::SourceByteLimit,
+                PaimonOptionalCapacityAxis::AdmittedSourceBytes,
+            ),
+            (
+                RemoteAccessErrorCode::WireByteLimit,
+                PaimonOptionalCapacityAxis::WireBodyBytes,
+            ),
+        ] {
+            let counter = AtomicU64::new(5);
+            let error = charge(&counter, 2, 6, RemoteCapacityCharge { code, axis })
+                .expect_err("the exact +1 remote capacity value must fail");
+            assert_eq!(
+                error.optional_capacity(),
+                Some(PaimonOptionalCapacityFailure {
+                    source: PaimonOptionalFailureSource::RemoteLedger,
+                    axis,
+                    attempted: 7,
+                    limit: 6,
+                })
+            );
+            assert!(matches!(
+                crate::paimon_optional_remote_outcome(error),
+                crate::PaimonOptionalPrepareOutcome::NotRetained {
+                    source: crate::PaimonOptionalCapacitySource::RemoteLedger,
+                    axis: crate::PaimonOptionalPrepareCapacityAxis::Remote(observed),
+                    attempted: 7,
+                    limit: 6,
+                    ..
+                } if observed == axis
+            ));
+        }
+
+        let budget = OperationBudget::new_with_cancellation(
+            RemoteReadPurpose::PaimonOpen,
+            Arc::new(DeterministicRemoteRuntime::new([])),
+            OperationLimits {
+                duration: Duration::from_secs(60),
+                logical_requests: 1,
+                attempts: 1,
+                source_bytes: 1,
+                wire_bytes: 1,
+                unique_objects: 1,
+                list_pages: None,
+                list_items: None,
+            },
+            None,
+            None,
+        );
+        budget
+            .admit_object(&ObjectPath::from("first"))
+            .expect("first unique object fits");
+        let unique = budget
+            .admit_object(&ObjectPath::from("second"))
+            .expect_err("second unique object exceeds the policy");
+        assert_eq!(
+            unique.optional_capacity(),
+            Some(PaimonOptionalCapacityFailure {
+                source: PaimonOptionalFailureSource::RemoteLedger,
+                axis: PaimonOptionalCapacityAxis::UniqueObjects,
+                attempted: 2,
+                limit: 1,
+            })
+        );
+        assert!(matches!(
+            crate::paimon_optional_remote_outcome(unique),
+            crate::PaimonOptionalPrepareOutcome::NotRetained {
+                axis: crate::PaimonOptionalPrepareCapacityAxis::Remote(
+                    PaimonOptionalCapacityAxis::UniqueObjects
+                ),
+                ..
+            }
+        ));
     }
 
     struct DeterministicRemoteRuntime {
@@ -13926,10 +14441,10 @@ mod tests {
 
     impl PaimonFixtureHttpService {
         fn from_checked_in_table() -> Self {
-            Self::from_checked_in_table_named("append_only")
+            Self::from_checked_in_fixture("append_only")
         }
 
-        fn from_checked_in_table_named(table: &str) -> Self {
+        fn from_checked_in_fixture(name: &str) -> Self {
             fn visit(
                 root: &std::path::Path,
                 directory: &std::path::Path,
@@ -13956,7 +14471,7 @@ mod tests {
 
             let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("../../test-data/paimon")
-                .join(table);
+                .join(name);
             let mut objects = BTreeMap::new();
             visit(&root, &root, &mut objects);
             objects.insert(
@@ -14012,6 +14527,101 @@ mod tests {
                 .expect("Paimon fixture replaced-path lock")
                 .insert(path.to_owned());
         }
+    }
+
+    #[tokio::test]
+    async fn optional_history_subdeadline_is_not_retained_but_common_cancel_is_hard() {
+        let service = PaimonFixtureHttpService::from_checked_in_table();
+        let (_directory, lease) =
+            test_access_lease("http://paimon-optional-deadline.example.test:9443").await;
+        let runtime = Arc::new(DeterministicRemoteRuntime::new([]));
+        let client = S3ConnectionClient::from_lease_with_runtime_and_http(
+            lease,
+            RemoteReadBudgetPolicy::default(),
+            Arc::clone(&runtime) as Arc<dyn RemoteExecutionRuntime>,
+            Some(service.client()),
+        )
+        .expect("construct optional-deadline client");
+        let capture_runtime = CaptureRuntime::new(
+            "remote-paimon-optional-deadline",
+            prisena_capture::CaptureLimits {
+                retained_bytes: 64 * 1024 * 1024,
+                accounted_high_water_bytes: 64 * 1024 * 1024,
+                metadata_source_read_bytes: 64 * 1024 * 1024,
+                witnessed_subjects: 2_048,
+                provider_paths: 2_048,
+                opaque_handles: 2_048,
+                deadline_millis: 60_000,
+                max_blocking_tasks: 4,
+                max_open_subjects: 4,
+            },
+        )
+        .expect("construct optional-deadline capture runtime");
+        let cancellation = RemoteReadCancellation::default();
+        let capture = client
+            .mounted_scope()
+            .begin_paimon_table_capture(
+                "remote-table",
+                cancellation.clone(),
+                capture_runtime,
+                prisena_model::OpenBudgetPolicy::default()
+                    .paimon
+                    .remote_closure,
+                15_000,
+                10_000,
+            )
+            .expect("construct optional-deadline table capture");
+        let stage = capture
+            .begin_optional_closure_stage()
+            .expect("begin optional-deadline stage");
+        runtime.advance(Duration::from_millis(15_000));
+        let deadline = match stage.prepare().await {
+            Err(error) => error,
+            Ok(_) => panic!("reaching the History subdeadline must be terminal optional capacity"),
+        };
+        assert_eq!(deadline.code(), RemoteAccessErrorCode::OperationExpired);
+        assert_eq!(
+            deadline.optional_capacity(),
+            Some(PaimonOptionalCapacityFailure {
+                source: PaimonOptionalFailureSource::HistorySubdeadline,
+                axis: PaimonOptionalCapacityAxis::HistorySubdeadlineMillis,
+                attempted: 15_000,
+                limit: 15_000,
+            })
+        );
+        assert!(matches!(
+            crate::paimon_optional_remote_outcome(deadline),
+            crate::PaimonOptionalPrepareOutcome::NotRetained {
+                source: crate::PaimonOptionalCapacitySource::HistorySubdeadline,
+                ..
+            }
+        ));
+
+        let canceled = capture
+            .begin_optional_closure_stage()
+            .expect("required capture continues after optional subdeadline");
+        cancellation.cancel();
+        let canceled = match canceled.prepare().await {
+            Err(error) => error,
+            Ok(_) => panic!("common cancellation must remain a hard Open outcome"),
+        };
+        assert_eq!(canceled.code(), RemoteAccessErrorCode::Canceled);
+        assert!(canceled.optional_capacity().is_none());
+        assert_eq!(
+            crate::paimon_optional_remote_outcome(canceled),
+            crate::PaimonOptionalPrepareOutcome::Canceled {
+                phase: crate::PaimonOptionalPreparePhase::RemoteClosure,
+            }
+        );
+        assert_eq!(
+            crate::paimon_optional_remote_outcome(RemoteAccessError::new(
+                RemoteAccessErrorCode::OperationExpired,
+            )),
+            crate::PaimonOptionalPrepareOutcome::OpenAborted {
+                phase: crate::PaimonOptionalPreparePhase::RemoteClosure,
+                code: RemoteAccessErrorCode::OperationExpired,
+            }
+        );
     }
 
     async fn query_paimon_operator(operator: OpendalOperator) -> usize {
@@ -14098,6 +14708,7 @@ mod tests {
             },
         )
         .expect("construct Paimon capture runtime");
+        let representation_runtime = capture_runtime.clone();
         let capture = client
             .mounted_scope()
             .begin_paimon_table_capture(
@@ -14107,6 +14718,10 @@ mod tests {
                 prisena_model::OpenBudgetPolicy::default()
                     .paimon
                     .remote_closure,
+                prisena_model::OpenBudgetPolicy::default()
+                    .paimon
+                    .history
+                    .capture_deadline_millis,
                 prisena_model::OpenBudgetPolicy::default()
                     .paimon
                     .history
@@ -14184,10 +14799,202 @@ mod tests {
                 .expect("capture committed optional historical root")
                 .is_empty()
         );
-        committed_optional
-            .commit()
+        let mut representation = representation_runtime
+            .begin_optional_section(prisena_capture::OptionalSectionScope::PaimonHistory)
+            .expect("begin joint representation transaction");
+        representation
+            .reserve(prisena_capture::ResourceDelta::default().retained_bytes(1))
+            .expect("reserve joint representation");
+        let prepared_optional = crate::prepare_paimon_optional_transaction(
+            representation,
+            prisena_capture::RetainedAudit {
+                retained_bytes: 1,
+                ..prisena_capture::RetainedAudit::default()
+            },
+            prisena_model::PaimonResourceVector::default(),
+            committed_optional,
+        )
+        .await
+        .expect("prepare joint optional transaction");
+        assert!(
+            capture
+                .objects
+                .optional_committed_paths
+                .lock()
+                .expect("committed-path lock")
+                .is_empty(),
+            "prepare must retain rollback ownership without publishing paths"
+        );
+        let optional_account = prepared_optional.commit();
+        assert_eq!(optional_account.retained.retained_bytes, 1);
+        let prepared_drop = capture
+            .begin_optional_closure_stage()
+            .expect("begin prepared-drop optional transaction");
+        let prepared_drop_io = paimon::io::FileIOBuilder::new("file")
+            .with_fs_operator(prepared_drop.operator())
+            .build()
+            .expect("construct prepared-drop FileIO");
+        assert!(
+            prepared_drop_io
+                .new_input("file:/optional-history-prepared-drop")
+                .expect("construct prepared-drop missing input")
+                .read()
+                .await
+                .is_err()
+        );
+        let prepared_drop = prepared_drop
+            .prepare()
             .await
-            .expect("commit optional closure transaction");
+            .expect("prepare rollback-owned optional transaction");
+        drop(prepared_drop);
+        assert!(
+            capture
+                .objects
+                .captured("optional-history-prepared-drop")
+                .expect("inspect rolled-back prepared observation")
+                .is_none()
+        );
+
+        let joint_drop_stage = capture
+            .begin_optional_closure_stage()
+            .expect("begin joint-drop remote transaction");
+        let joint_drop_io = paimon::io::FileIOBuilder::new("file")
+            .with_fs_operator(joint_drop_stage.operator())
+            .build()
+            .expect("construct joint-drop FileIO");
+        assert!(
+            joint_drop_io
+                .new_input("file:/optional-history-joint-drop")
+                .expect("construct joint-drop missing input")
+                .read()
+                .await
+                .is_err()
+        );
+        let mut joint_drop_representation = representation_runtime
+            .begin_optional_section(prisena_capture::OptionalSectionScope::PaimonHistory)
+            .expect("begin joint-drop representation");
+        joint_drop_representation
+            .reserve(prisena_capture::ResourceDelta::default().retained_bytes(2))
+            .expect("reserve joint-drop representation");
+        let joint_drop = crate::prepare_paimon_optional_transaction(
+            joint_drop_representation,
+            prisena_capture::RetainedAudit {
+                retained_bytes: 1,
+                ..prisena_capture::RetainedAudit::default()
+            },
+            prisena_model::PaimonResourceVector::default(),
+            joint_drop_stage,
+        )
+        .await
+        .expect("prepare joint-drop transaction");
+        drop(joint_drop);
+        assert_eq!(representation_runtime.progress().retained_bytes, 1);
+        assert_eq!(representation_runtime.progress().reserved_retained_bytes, 0);
+        assert!(
+            capture
+                .objects
+                .captured("optional-history-joint-drop")
+                .expect("inspect joint-drop rollback")
+                .is_none()
+        );
+
+        let representation_failure_stage = capture
+            .begin_optional_closure_stage()
+            .expect("begin representation-failure remote transaction");
+        let representation_failure_io = paimon::io::FileIOBuilder::new("file")
+            .with_fs_operator(representation_failure_stage.operator())
+            .build()
+            .expect("construct representation-failure FileIO");
+        assert!(
+            representation_failure_io
+                .new_input("file:/optional-history-representation-failure")
+                .expect("construct representation-failure missing input")
+                .read()
+                .await
+                .is_err()
+        );
+        let mut representation_failure = representation_runtime
+            .begin_optional_section(prisena_capture::OptionalSectionScope::PaimonHistory)
+            .expect("begin failing representation");
+        representation_failure
+            .reserve(prisena_capture::ResourceDelta::default().retained_bytes(1))
+            .expect("reserve failing representation");
+        let representation_failure = match crate::prepare_paimon_optional_transaction(
+            representation_failure,
+            prisena_capture::RetainedAudit {
+                retained_bytes: 2,
+                ..prisena_capture::RetainedAudit::default()
+            },
+            prisena_model::PaimonResourceVector::default(),
+            representation_failure_stage,
+        )
+        .await
+        {
+            Err(failure) => failure,
+            Ok(_) => panic!("representation over reservation must fail prepare"),
+        };
+        assert!(matches!(
+            representation_failure,
+            crate::PaimonOptionalPrepareOutcome::NotRetained {
+                phase: crate::PaimonOptionalPreparePhase::Representation,
+                ..
+            }
+        ));
+        assert!(
+            capture
+                .objects
+                .captured("optional-history-representation-failure")
+                .expect("inspect representation-failure rollback")
+                .is_none()
+        );
+
+        let remote_failure_stage = capture
+            .begin_optional_closure_stage()
+            .expect("begin remote-failure transaction");
+        let remote_failure_io = paimon::io::FileIOBuilder::new("file")
+            .with_fs_operator(remote_failure_stage.operator())
+            .build()
+            .expect("construct remote-failure FileIO");
+        assert!(
+            !remote_failure_io
+                .new_input("file:/snapshot/EARLIEST")
+                .expect("construct remote-failure historical input")
+                .read()
+                .await
+                .expect("capture optional historical input")
+                .is_empty()
+        );
+        service.replace_path_revision("/warehouse/tables/remote-table/snapshot/EARLIEST");
+        let mut remote_failure_representation = representation_runtime
+            .begin_optional_section(prisena_capture::OptionalSectionScope::PaimonHistory)
+            .expect("begin remote-failure representation");
+        remote_failure_representation
+            .reserve(prisena_capture::ResourceDelta::default().retained_bytes(1))
+            .expect("reserve remote-failure representation");
+        let remote_failure = match crate::prepare_paimon_optional_transaction(
+            remote_failure_representation,
+            prisena_capture::RetainedAudit {
+                retained_bytes: 1,
+                ..prisena_capture::RetainedAudit::default()
+            },
+            prisena_model::PaimonResourceVector::default(),
+            remote_failure_stage,
+        )
+        .await
+        {
+            Err(failure) => failure,
+            Ok(_) => panic!("drifted remote stage must fail prepare"),
+        };
+        assert_eq!(
+            remote_failure,
+            crate::PaimonOptionalPrepareOutcome::Unavailable {
+                phase: crate::PaimonOptionalPreparePhase::RemoteClosure,
+                code: RemoteAccessErrorCode::ObjectChanged,
+            }
+        );
+        assert_eq!(representation_runtime.progress().retained_bytes, 1);
+        assert_eq!(representation_runtime.progress().reserved_retained_bytes, 0);
+
         service.replace_path_revision("/warehouse/tables/remote-table/snapshot/snapshot-1");
         let requests_before_optional = service.requests().len();
         {
@@ -14362,6 +15169,15 @@ mod tests {
         )
         .expect_err("negative closure limit +1 must fail");
         assert_eq!(error.code(), RemoteAccessErrorCode::RetainedClosureLimit);
+        assert_eq!(
+            error.optional_capacity(),
+            Some(PaimonOptionalCapacityFailure {
+                source: PaimonOptionalFailureSource::RetainedClosure,
+                axis: PaimonOptionalCapacityAxis::NegativeAbsenceObservations,
+                attempted: 3,
+                limit: 2,
+            })
+        );
     }
 
     #[tokio::test]
@@ -14402,6 +15218,7 @@ mod tests {
                 RemoteReadCancellation::default(),
                 capture_runtime,
                 closure_budget,
+                policy.paimon.history.capture_deadline_millis,
                 policy.paimon.history.final_validation_reserve_millis,
             )
             .expect("construct optional-limit table capture");
@@ -14424,6 +15241,18 @@ mod tests {
             .await
             .expect_err("negative limit overflow must discard the optional stage");
         assert_eq!(error.code(), RemoteAccessErrorCode::RetainedClosureLimit);
+        assert!(matches!(
+            crate::paimon_optional_remote_outcome(error),
+            crate::PaimonOptionalPrepareOutcome::NotRetained {
+                source: crate::PaimonOptionalCapacitySource::RetainedClosure,
+                axis: crate::PaimonOptionalPrepareCapacityAxis::Remote(
+                    PaimonOptionalCapacityAxis::NegativeAbsenceObservations
+                ),
+                attempted: 1,
+                limit: 0,
+                ..
+            }
+        ));
         assert!(matches!(
             &*capture.objects.state.lock().expect("capture state lock"),
             PaimonTableObjectState::Capturing(objects) if objects.is_empty()
@@ -14573,20 +15402,36 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn remote_paimon_open_captures_orc_and_avro_children_in_its_validated_closure() {
-        for (table, target_kind) in [("orc_append", "orcFile"), ("avro_append", "avroFile")] {
-            let service = PaimonFixtureHttpService::from_checked_in_table_named(table);
-            let (_directory, lease) =
-                test_access_lease("http://paimon-format-child.example.test:9443").await;
-            let runtime: Arc<dyn RemoteExecutionRuntime> =
-                Arc::new(DeterministicRemoteRuntime::new([]));
+    async fn contained_remote_current_revision_matrix_uses_public_workbench_pages_without_io() {
+        use prisena_paimon::{PaimonAccountPageKind, PaimonAccountPageRequest};
+
+        for (ordinal, name) in [
+            "append_only",
+            "pk_mor",
+            "pk_dv",
+            "orc_append",
+            "schema_evo",
+            "partitioned_buckets",
+            "pk_changelog",
+            "avro_append",
+            "dynamic_pk",
+            "adversarial_manifest_list",
+            "adversarial_manifest_name",
+            "adversarial_data_file",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let service = PaimonFixtureHttpService::from_checked_in_fixture(name);
+            let endpoint = format!("http://paimon-matrix-{ordinal}.example.test:9443");
+            let (_directory, lease) = test_access_lease(&endpoint).await;
             let client = S3ConnectionClient::from_lease_with_runtime_and_http(
                 lease,
                 RemoteReadBudgetPolicy::default(),
-                runtime,
+                Arc::new(DeterministicRemoteRuntime::new([])),
                 Some(service.client()),
             )
-            .expect("construct remote Paimon format-child client");
+            .unwrap_or_else(|error| panic!("construct {name} contained client: {error:?}"));
             let state = crate::Workbench::default();
             let overview = crate::open_remote_paimon_table_with_scope(
                 &state,
@@ -14594,100 +15439,83 @@ mod tests {
                 "remote-table".to_owned(),
             )
             .await
-            .expect("publish one remote Paimon format-child Session");
-            let session = crate::paimon_session(&state, overview.session_id())
+            .unwrap_or_else(|error| panic!("contained remote {name} should open: {error}"));
+            let session_id = overview.session_id().to_owned();
+            let root = crate::get_paimon_current_revision_account(&state, session_id.clone())
                 .await
-                .expect("resolve remote Paimon format-child Session");
-            let manifests = serde_json::to_value(session.manifests_page(0, 500))
-                .expect("serialize format-child manifests");
-            let mut child_reference = None::<String>;
-            for manifest in manifests["items"].as_array().expect("manifest items") {
-                let Some(manifest_reference) = manifest["reference"].as_str() else {
-                    continue;
-                };
-                let entries = serde_json::to_value(
-                    session
-                        .manifest_entries_page(manifest_reference, 0, 500)
-                        .expect("page format-child manifest entries"),
+                .unwrap_or_else(|error| panic!("{name} Current root: {error}"));
+            let root = serde_json::to_value(root).expect("Current root serializes");
+            assert_eq!(root["origin"]["kind"], "native", "{name}");
+
+            let mut pages = Vec::new();
+            for kind in [
+                PaimonAccountPageKind::ManifestOccurrences,
+                PaimonAccountPageKind::ManifestArtifacts,
+                PaimonAccountPageKind::ManifestEntries,
+                PaimonAccountPageKind::DataFileIdentities,
+                PaimonAccountPageKind::Partitions,
+                PaimonAccountPageKind::BucketCoordinates,
+                PaimonAccountPageKind::ChangelogEntries,
+                PaimonAccountPageKind::IndexEntries,
+                PaimonAccountPageKind::DeletionVectors,
+            ] {
+                let page = crate::get_paimon_account_page(
+                    &state,
+                    session_id.clone(),
+                    PaimonAccountPageRequest {
+                        kind,
+                        parent: None,
+                        offset: 0,
+                        limit: 500,
+                    },
                 )
-                .expect("serialize format-child manifest entries");
-                child_reference = entries["items"].as_array().and_then(|items| {
-                    items.iter().find_map(|entry| {
-                        entry["drillIn"]["fileReference"]
-                            .as_str()
-                            .map(str::to_owned)
-                    })
-                });
-                if child_reference.is_some() {
-                    break;
-                }
+                .await
+                .unwrap_or_else(|error| panic!("{name} {kind:?}: {error}"));
+                pages.push(serde_json::to_value(page).expect("Current page serializes"));
             }
-            let child_reference = child_reference.expect("format child has a File Reference");
-            match table {
-                "orc_append" => {
-                    let stripes = crate::get_orc_stripes(
-                        &state,
-                        overview.session_id().to_owned(),
-                        Some(child_reference.clone()),
-                        0,
-                        100,
-                    )
-                    .await
-                    .expect("project remote Paimon-owned ORC structure");
-                    assert_eq!(stripes.total, 1);
-                    let preview = crate::preview_orc_data(
-                        &state,
-                        overview.session_id().to_owned(),
-                        Some(child_reference.clone()),
-                        0,
-                        10,
-                    )
-                    .await
-                    .expect("preview remote Paimon-owned ORC rows");
-                    assert!(preview.evidence.total_rows > 0);
-                    assert_eq!(
-                        preview.remote_read_summary.unwrap().operation,
-                        RemoteReadSummaryOperation::LiveRead
-                    );
-                }
-                "avro_append" => {
-                    let blocks = crate::get_avro_blocks(
-                        &state,
-                        overview.session_id().to_owned(),
-                        Some(child_reference.clone()),
-                        0,
-                        100,
-                    )
-                    .await
-                    .expect("project remote Paimon-owned Avro structure");
-                    assert!(blocks.total > 0);
-                    let preview = crate::preview_avro_data(
-                        &state,
-                        overview.session_id().to_owned(),
-                        Some(child_reference.clone()),
-                        0,
-                        10,
-                    )
-                    .await
-                    .expect("preview remote Paimon-owned Avro rows");
-                    assert!(preview.evidence.total_rows > 0);
-                    assert_eq!(
-                        preview.remote_read_summary.unwrap().operation,
-                        RemoteReadSummaryOperation::LiveRead
-                    );
-                }
-                _ => unreachable!(),
+
+            if name == "partitioned_buckets" {
+                assert_eq!(pages[3]["total"], 7);
             }
-            let child = crate::open_paimon_data_file_as_target(
+            if name == "pk_changelog" {
+                assert!(pages[6]["total"].as_u64().is_some_and(|total| total > 0));
+            }
+            if name == "dynamic_pk" {
+                assert_eq!(pages[7]["total"], 4);
+            }
+            let safe = format!("{root}{pages:?}");
+            for forbidden in [
+                "sourcePath",
+                "objectKey",
+                "versionId",
+                "etag",
+                "byteRange",
+                "credential",
+            ] {
+                assert!(!safe.contains(forbidden), "{name} leaked {forbidden}");
+            }
+
+            let requests_before_retained_replay = service.requests().len();
+            service.replace_all_revisions();
+            crate::get_paimon_current_revision_account(&state, session_id.clone())
+                .await
+                .expect("retained root survives endpoint revision drift");
+            crate::get_paimon_account_page(
                 &state,
-                overview.session_id().to_owned(),
-                child_reference,
+                session_id,
+                PaimonAccountPageRequest {
+                    kind: PaimonAccountPageKind::ManifestOccurrences,
+                    parent: None,
+                    offset: 0,
+                    limit: 100,
+                },
             )
             .await
-            .expect("open closure-bound format child as an independent target");
+            .expect("retained page survives endpoint revision drift");
             assert_eq!(
-                serde_json::to_value(child).unwrap()["targetKind"],
-                target_kind
+                service.requests().len(),
+                requests_before_retained_replay,
+                "{name} retained Current routes must perform zero source I/O"
             );
         }
     }
@@ -14852,14 +15680,20 @@ mod tests {
             &limited,
             1,
             u64::MAX,
-            RemoteAccessErrorCode::LogicalRequestLimit,
+            RemoteCapacityCharge {
+                code: RemoteAccessErrorCode::LogicalRequestLimit,
+                axis: PaimonOptionalCapacityAxis::LogicalRequests,
+            },
         )
         .expect("the exact representable limit is admissible");
         let error = charge(
             &limited,
             1,
             u64::MAX,
-            RemoteAccessErrorCode::LogicalRequestLimit,
+            RemoteCapacityCharge {
+                code: RemoteAccessErrorCode::LogicalRequestLimit,
+                axis: PaimonOptionalCapacityAxis::LogicalRequests,
+            },
         )
         .expect_err("a checked overflow cannot wrap the bounded ledger");
         assert_eq!(error.code(), RemoteAccessErrorCode::LogicalRequestLimit);

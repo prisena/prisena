@@ -11,6 +11,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 mod evidence_contract;
 mod open_budget;
 mod physical_detail_budget;
+mod policy_composition;
 mod remote_read_budget;
 mod resource_vector;
 mod run_evidence_budget;
@@ -30,6 +31,7 @@ pub use physical_detail_budget::{
     PhysicalDetailBudgetPolicy, PhysicalDetailProcessBudget, PhysicalDetailRemoteBudget,
     PhysicalDetailRequestBudget,
 };
+pub use policy_composition::validate_paimon_policy_composition;
 pub use remote_read_budget::{
     RemoteOperationBudget, RemoteOperationBudgetSet, RemoteReadBudgetPolicy, RemoteTransportBudget,
 };
