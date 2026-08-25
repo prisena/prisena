@@ -12,10 +12,18 @@
   asserted to reach a second Window that did not make it
   (`src-tauri/src/connection_runtime.rs`), which is what would break if the
   broadcast were emitted from the owner Window instead of the app handle.
-  **Outstanding:** the visual pass inside the native macOS window — keyboard
-  traversal and light/dark parity in WKWebView — still needs a human at the
-  screen; it cannot be automated here because macOS withholds assistive access
-  from the harness.
+  The visual pass inside the native macOS window is **done** (2026-08-25),
+  driven against a `Prisena.app` debug bundle: the `Prisena ▸ Settings…` menu
+  item sits under About with ⌘, and opens the window; ⌘, opens it directly;
+  Tab traverses search → filter → table of contents → rows with a visible
+  focus ring; the native select opens and commits; switching to Dark restyles
+  the whole shell and the window together; maximizing leaves the header clear
+  of the macOS traffic lights; and Restore returns a setting to its default.
+  Afterwards the real document read back as schema v2 at revision 22 with its
+  Connection and Mount intact and an `appearance` section holding only
+  `codeTheme` — the restored `mode` key removed rather than written as
+  `"system"`, which is write-default-unsets confirmed on a production
+  document. No acceptance item remains outstanding.
 - **Provenance:** map
   [Specify application-wide appearance and DataFusion settings](https://github.com/prisena/prisena/issues/25),
   resolved through
