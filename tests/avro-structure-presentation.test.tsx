@@ -254,6 +254,24 @@ describe("Avro structure presentation", () => {
     expect(render({ page: "header" })).not.toContain("Read on the Avro file");
   });
 
+  test("accounts for the Schema-node reading a nested arena cannot take", () => {
+    const nested = { ...data, overview: null };
+    const binding = card(render({ page: "header" }, { data: nested }), "Writer Schema binding");
+
+    // Dropping the row left the card declaring `complete` over a ledger one
+    // reading short: the absence disappeared instead of being accounted for.
+    expect(binding).toContain("Schema nodes");
+    expect(binding).toContain("Read on the Avro file");
+    expect(binding).toContain("complete · 2");
+    expect(binding).not.toContain("complete · 1");
+    expect(binding).not.toContain("is-warning");
+
+    // On the Avro target the same row carries the count it was always for.
+    const standalone = card(render({ page: "header" }), "Writer Schema binding");
+    expect(standalone).toContain("complete · 2");
+    expect(standalone).not.toContain("Read on the Avro file");
+  });
+
   test("pages the Writer Schema and the Block directory as one bounded collection each", () => {
     const schema = render({ page: "schema" });
     expect(schema).toContain("account-page avro-schema-page");
@@ -266,8 +284,15 @@ describe("Avro structure presentation", () => {
     expect(schema).toContain("complete · 3");
     expect(schema).not.toContain("panel__subtitle");
 
+    // The account IS the page, which the card declares rather than a class the
+    // caller pastes on: `wide` also withdraws a focus affordance that could
+    // not change anything and gives the collection a track to fill.
+    expect(schema).toContain("account-card is-schema is-wide");
+    expect(schema).not.toContain("account-card__focus-mark");
+
     const blocks = render({ page: "blocks" });
     expect(blocks).toContain("account-page avro-blocks-page");
+    expect(blocks).toContain("account-card is-row-group is-wide");
     expect(blocks).toContain("Avro Data Blocks");
     expect(blocks).toContain("virtual-table");
     expect(blocks).toContain("Open Avro Data Block 0");
@@ -376,6 +401,21 @@ describe("Avro structure presentation", () => {
     expect(refused).toContain("account-chip--coverage is-warning");
     expect(refused).toContain("unavailable · The bounded read was refused");
     expect(refused).not.toContain("account-card__body");
+
+    // A coverage chip is a passive label inside a card header: it is never
+    // announced. The read state keeps its own live regions beside the chip.
+    expect(inFlight).toContain('role="status"');
+    expect(inFlight).toContain('aria-busy="true"');
+    expect(inFlight).toContain("Reading one bounded stored payload sample…");
+    expect(inFlight).not.toContain('role="alert"');
+    expect(failed).toContain('role="alert"');
+    expect(failed).toContain("Could not read Avro Data Block detail");
+    expect(failed).toContain("The bounded read was refused by the containment guard.");
+
+    // Nothing is in flight and nothing failed, so nothing is announced.
+    const settled = render({ page: "block", block: 0 });
+    expect(settled).not.toContain('role="alert"');
+    expect(settled).not.toContain('role="status"');
   });
 
   test("states why an addressed Block is not on screen instead of showing an empty one", () => {
@@ -420,11 +460,30 @@ describe("Avro structure presentation", () => {
     const markup = storedPayload(unadmitted);
 
     // Not "unavailable": nothing failed and nothing was withheld by the
-    // source — the reading is admitted by an action nobody has invoked.
-    expect(markup).toContain("Introspect this exact Avro Data Block");
+    // source — the reading is admitted by an action nobody has invoked. The
+    // reason names the Block page, because this route carries no Introspect of
+    // its own and pointing at one it cannot offer strands the reader.
+    expect(markup).toContain("Introspect the parent Data Block");
     expect(markup).toContain("account-chip--coverage is-declared");
     expect(markup).not.toContain("is-warning");
     expect(markup).not.toContain("byte-sample-view");
+    expect(markup).toContain("Back to Data Block");
+    expect(markup).not.toContain('data-data-action="introspect"');
+  });
+
+  test("renders no byte viewer for a bounded read that kept no bytes", () => {
+    const markup = storedPayload({
+      ...data,
+      blockDetails: { 0: { ...detail, sampledBytes: 0, storedSampleBase64: "" } },
+    });
+
+    // The coverage and the body answer the same question, so they cannot
+    // disagree: a header stating nothing was retained above a hex grid is the
+    // card contradicting itself.
+    expect(markup).toContain("not retained · The bounded read retained no bytes");
+    expect(markup).not.toContain("byte-sample-view");
+    expect(markup).not.toContain("account-card__body");
+    // With no viewer there is no way back inside it, so the card holds one.
     expect(markup).toContain("Back to Data Block");
   });
 });

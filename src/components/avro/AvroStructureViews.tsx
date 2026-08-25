@@ -286,20 +286,19 @@ function AvroHeaderPage({ data }: { data: AvroInspectorData }) {
           : undefined}
       </AccountCard>
 
+      {/* Every term the binding owes a reader is on screen, including the one
+        * whose value is a reason rather than a number, so the coverage counts
+        * the ledger it actually renders. */}
       <AccountCard
         id="avro-header-schema"
         icon="schema"
         tone="schema"
         title={t("avro.writerSchemaBinding")}
         question={t("avro.writerSchemaBindingSubtitle")}
-        coverage={binding.length > 0
-          ? { kind: "complete", retained: binding.length }
-          : { kind: "notRetained", reason: t("avro.readOnAvroTarget") }}
+        coverage={{ kind: "complete", retained: binding.length }}
         provenance="decoderNative"
       >
-        {binding.length > 0
-          ? <AccountFacts label={t("avro.writerSchemaBinding")} rows={binding} />
-          : undefined}
+        <AccountFacts label={t("avro.writerSchemaBinding")} rows={binding} />
       </AccountCard>
 
       {/* The Writer Schema is one opaque JSON string the Header declared, so
@@ -309,7 +308,7 @@ function AvroHeaderPage({ data }: { data: AvroInspectorData }) {
         * route hydration rather than an open-time reading. */}
       <AccountCard
         id="avro-writer-schema-json"
-        className="is-wide"
+        wide
         icon="schema"
         tone="schema"
         title={t("avro.writerSchemaJson")}
@@ -360,7 +359,7 @@ function AvroSchemaPage({ page, scrollTop, onScrollTopChange, onPageChange }: {
     >
       <AccountCard
         id="avro-schema-nodes"
-        className="is-wide"
+        wide
         icon="schema"
         tone="schema"
         title={t("avro.writerSchema")}
@@ -438,7 +437,7 @@ function AvroBlocksPage({ page, onSelect, scrollTop, onScrollTopChange, onPageCh
     >
       <AccountCard
         id="avro-block-directory"
-        className="is-wide"
+        wide
         icon="rowGroup"
         tone="row-group"
         title={t("avro.blocksTitle")}
@@ -538,6 +537,26 @@ function AvroBlockPage({
       pageKey={`avro:block:${blockOrdinal}`}
       className="avro-block-page"
       identity={identity}
+      // A coverage chip is not announced: it is a passive label inside a card
+      // header, so a reader who invoked Introspect and looked away learns
+      // nothing when the read starts or fails. The Block's read state keeps its
+      // own live regions — in-flight polite, failure assertive — beside the
+      // chip rather than instead of it.
+      boundary={(
+        <>
+          {detailState?.loading && (
+            <span className="loading-label" role="status" aria-busy="true">
+              {t("avro.detailLoadingMessage")}
+            </span>
+          )}
+          {detailState?.error && (
+            <div className="evidence-warnings is-standalone" role="alert">
+              <strong>{t("avro.detailFailed")}</strong>
+              <span>{detailState.error}</span>
+            </div>
+          )}
+        </>
+      )}
     >
       <AccountCard
         id="avro-block-identity"
@@ -627,6 +646,10 @@ export function AvroStoredPayloadView({
   const { formats, t } = useI18n();
   const detail = data.blockDetails[block];
   const framing = detail?.block ?? data.blocks?.items.find((item) => item.ordinal === block);
+  // The one predicate for both the coverage and the body: a bounded read that
+  // kept no bytes has a viewer with nothing to show, and rendering it anyway
+  // put an empty hex grid under a header that says nothing was retained.
+  const sample = detail && detail.sampledBytes > 0 ? detail : null;
 
   return (
     <AccountGridPage
@@ -646,16 +669,15 @@ export function AvroStoredPayloadView({
     >
       <AccountCard
         id="avro-stored-payload"
-        className="is-wide"
+        wide
         icon="dataFile"
         tone="data"
         title={t("avro.storedPayload")}
         coverage={storedPayloadCoverage(detail, t)}
         provenance="sourceArtifact"
-        focusable={false}
         // Without a sample there is no viewer to carry the way back, so the
         // card's own action slot holds it rather than stranding the route.
-        actions={detail
+        actions={sample
           ? undefined
           : (
               <button type="button" className="ghost-button" onClick={onBack}>
@@ -663,15 +685,15 @@ export function AvroStoredPayloadView({
               </button>
             )}
       >
-        {detail
+        {sample
           ? (
               <ByteSampleView
                 evidence={{
                   subject: t("avro.storedPayloadSubject", { block }),
-                  hex: base64ToHex(detail.storedSampleBase64),
-                  retainedBytes: detail.sampledBytes,
-                  totalBytes: detail.block.storedBytes,
-                  sampleTruncated: detail.sampleTruncated,
+                  hex: base64ToHex(sample.storedSampleBase64),
+                  retainedBytes: sample.sampledBytes,
+                  totalBytes: sample.block.storedBytes,
+                  sampleTruncated: sample.sampleTruncated,
                   codec: data.overview?.codec,
                 }}
                 backLabel={t("avro.backToBlock")}
@@ -772,19 +794,24 @@ function headerFramingRows(overview: AvroFileOverview, t: Translate): EvidenceRo
 
 /**
  * The binding states only what this projection actually read. Retained JSON is
- * neutral presence rather than good news, and a reading the overview owns is
- * simply absent from a nested arena rather than reported as missing — the card
- * carries that reason once, in its coverage, instead of spelling it per row.
+ * neutral presence rather than good news.
+ *
+ * The Schema-node reading is kept unconditionally, because dropping the row
+ * under a nested Paimon arena left the card declaring `complete` over a ledger
+ * one reading short — the absence disappeared instead of being accounted for.
+ * `overviewFact` carries it as its own row, so the reason the count is not here
+ * is on screen beside the terms that are.
  */
 function headerBindingRows(data: AvroInspectorData, t: Translate): EvidenceRow[] {
   return [
-    ...(data.overview
-      ? [{
-          term: t("avro.schemaNodes"),
-          rank: "lead",
-          value: { kind: "count", value: data.overview.schemaNodeCount },
-        } satisfies EvidenceRow]
-      : []),
+    {
+      term: t("avro.schemaNodes"),
+      rank: "lead",
+      value: overviewFact(data.overview, t, (overview) => ({
+        kind: "count",
+        value: overview.schemaNodeCount,
+      })),
+    },
     ...(data.header
       ? [{
           term: t("avro.schemaJson"),

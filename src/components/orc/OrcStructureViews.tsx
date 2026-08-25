@@ -40,6 +40,7 @@ import { TargetHeader } from "../primitives/TargetHeader";
 import { ByteSampleView } from "../parquet/ByteSampleView";
 import {
   AccountCollection,
+  derivedCoverage,
   pageCoverage,
   pageHasRows,
 } from "../table/AccountCollection";
@@ -71,9 +72,10 @@ type OrcStructureActions = Pick<
   | "selectStripe"
   | "selectOrcColumn"
   | "selectOrcStream"
-  // Stream detail is admitted, and paged, by the same explicit operation, so
-  // the gated cards invoke it themselves rather than depending on a route-level
-  // toolbar the card grammar cannot reach.
+  // Stream detail is admitted, and paged, by the same explicit operation. The
+  // Stream page owns one control for it and every gated card states `onDemand`
+  // beside that one control, rather than each card carrying a button of its own
+  // for a request they all share.
   | "introspectOrcStream"
 >;
 
@@ -619,6 +621,9 @@ function OrcStripePage({
         />
       </AccountCard>
 
+      {/* The stored extent and its three shares are summed here, not read from
+        * the Stripe Footer, so the account names itself as their origin rather
+        * than borrowing the decoder's. */}
       <AccountCard
         id="orc-stripe-layout"
         icon="page"
@@ -626,7 +631,7 @@ function OrcStripePage({
         title={t("orc.storedLayout")}
         question={t("orc.storedLayoutSubtitle")}
         coverage={{ kind: "complete", retained: layout.length }}
-        provenance="decoderNative"
+        provenance="accountDerived"
       >
         <AccountFacts label={t("orc.storedLayout")} rows={layout} />
       </AccountCard>
@@ -636,8 +641,12 @@ function OrcStripePage({
         icon="columnChunk"
         tone="column"
         title={t("orc.columnsTitle")}
-        question={t("orc.childDirectorySubtitle")}
-        coverage={pageCoverage(columns, {
+        // A window still opening has no retained count to state; saying zero
+        // would report an empty Stripe rather than an unfinished read.
+        question={columns
+          ? t("orc.columnsForStripe", { stripe, count: formats.number(columns.total) })
+          : t("orc.columnsSubtitle")}
+        coverage={retainedListingCoverage(columns, {
           kind: "notRetained",
           reason: t("orc.stripeColumnsNotRetained"),
         })}
@@ -653,12 +662,10 @@ function OrcStripePage({
         icon="page"
         tone="page"
         title={t("orc.streamsTitle")}
-        // A window still opening has no retained count to state; saying zero
-        // would report an empty Stripe rather than an unfinished read.
         question={streams
           ? t("orc.streamsForStripe", { stripe, count: formats.number(streams.total) })
-          : t("orc.childDirectorySubtitle")}
-        coverage={pageCoverage(streams, {
+          : t("orc.streamsSubtitle")}
+        coverage={retainedListingCoverage(streams, {
           kind: "notRetained",
           reason: t("orc.stripeStreamsNotRetained"),
         })}
@@ -719,7 +726,19 @@ function OrcColumnPage({
   // Without a Stream window read for this exact Column, the listing is derived
   // by narrowing the Stripe's window — a different reading with a different
   // origin, so it says so rather than borrowing the decoder's name.
-  const streams = exact ?? deriveColumnStreams(withinStripe, columnId);
+  const derived = exact ? null : deriveColumnStreams(withinStripe, columnId);
+  const streams = exact ?? derived;
+  const carriesNoStreams: AccountCoverage = {
+    kind: "notApplicable",
+    reason: t("orc.columnCarriesNoStreams"),
+  };
+  // A listing narrowed out of the Stripe's window is never complete: the parts
+  // that matched are only the parts that window held, so the derived account
+  // stays bounded by the window it was drawn from. The Column's own retained
+  // window, like the Stripe's, has no action that moves it.
+  const streamsCoverage = exact
+    ? retainedListingCoverage(exact, carriesNoStreams)
+    : derivedCoverage(withinStripe, derived?.items.length ?? 0, carriesNoStreams);
 
   return (
     <AccountGridPage
@@ -768,10 +787,7 @@ function OrcColumnPage({
         tone="page"
         title={t("orc.streamsTitle")}
         question={t("orc.streamsForColumn", { stripe, column: column.columnId })}
-        coverage={pageCoverage(streams, {
-          kind: "notApplicable",
-          reason: t("orc.columnCarriesNoStreams"),
-        })}
+        coverage={streamsCoverage}
         provenance={!exact && streams ? "accountDerived" : "decoderNative"}
       >
         {pageHasRows(streams) ? (
@@ -833,15 +849,28 @@ function OrcStreamPage({
     if (failure) return { kind: "unavailable", reason: t("orc.streamDetailFailed") };
     return { kind: "onDemand", reason: t("orc.introspectToAdmit") };
   };
-  const introspect = detail
-    ? undefined
-    : (
+  /**
+   * One control for one operation (ADR-0075).
+   *
+   * The payload sample, the framing entries, the Row Index postings and the
+   * Bloom postings are all admitted by the same Stream Introspect, so the page
+   * owns the control and the gated cards state `onDemand` beside it. Repeating
+   * it per card put four identically-named buttons on one page for one request.
+   *
+   * It survives admission because a re-page can fail. Computing it from
+   * `!detail` alone withdrew the control the moment the first read landed, so
+   * a failed move to another window left the reader with the last window that
+   * succeeded and nothing to retry with.
+   */
+  const introspect = !detail || failure
+    ? (
         <DataActionButton
           kind="introspect"
           busy={busy}
           onInvoke={() => void actions.introspectOrcStream(stripe, streamOrdinal)}
         />
-      );
+      )
+    : undefined;
   // Every window of one Introspect result moves together, because one request
   // offset produced all three.
   const repage = (offset: number) => void actions.introspectOrcStream(
@@ -859,14 +888,9 @@ function OrcStreamPage({
         truncated: detail.sampleTruncated,
       }
     : unadmitted();
-  const framing: AccountCoverage = !detail
-    ? unadmitted()
-    : detail.storageEntries.total === 0
-      ? { kind: "notRetained", reason: t("orc.storageEntriesNotRetained") }
-      : pageCoverage(detail.storageEntries, {
-          kind: "notRetained",
-          reason: t("orc.storageEntriesNotRetained"),
-        });
+  const framing: AccountCoverage = detail
+    ? jointWindowCoverage(detail.storageEntries, t("orc.storageEntriesNotRetained"))
+    : unadmitted();
   // Which posting family this Stream can yield at all is decided by its kind,
   // not by whether anyone has introspected it yet — so a Stream of the wrong
   // family is never offered a way in that could not produce anything.
@@ -905,14 +929,30 @@ function OrcStreamPage({
           tags={<OrcStreamKindBadge kind={stream.kind} />}
         />
       )}
+      actions={introspect}
       boundary={(
-        <AccountBoundary
-          scope={t("orc.scopeStreamIntrospect")}
-          warnings={[
-            ...(failure ? [failure] : []),
-            ...(detail?.warnings ?? []),
-          ]}
-        />
+        <>
+          {busy && (
+            <span className="loading-label" role="status" aria-busy="true">
+              {t("orc.streamDetailLoadingMessage")}
+            </span>
+          )}
+          {/* A failed read is this operation's headline, not one line inside a
+            * collapsed caveat list: filed there, a re-page could fail in
+            * silence while the window it did not replace stayed on screen
+            * looking current. The stale note says which window that is. */}
+          {failure && (
+            <div className="evidence-warnings is-standalone" role="alert">
+              <strong>{t("orc.streamDetailFailed")}</strong>
+              <span>{failure}</span>
+              {detail && <span>{t("orc.streamDetailStaleWindow")}</span>}
+            </div>
+          )}
+          <AccountBoundary
+            scope={t("orc.scopeStreamIntrospect")}
+            warnings={detail?.warnings ?? []}
+          />
+        </>
       )}
     >
       <AccountCard
@@ -938,13 +978,15 @@ function OrcStreamPage({
         question={t("orc.storedPayloadSubtitle")}
         coverage={payload}
         provenance="sourceArtifact"
+        // Opening the retained bytes is a route, not the operation, so it is
+        // the one affordance that stays on a card of its own.
         actions={detail && detail.sampledBytes > 0 && onOpenStoredPayload
           ? (
               <button type="button" className="ghost-button" onClick={onOpenStoredPayload}>
                 {t("pages.byteViewerInspect")}
               </button>
             )
-          : introspect}
+          : undefined}
       >
         {detail && coverageHasEvidence(payload)
           ? (
@@ -956,17 +998,20 @@ function OrcStreamPage({
           : undefined}
       </AccountCard>
 
+      {/* The exact per-entry framing is the Physical entries Tool's account
+        * (ADR-0043, ADR-0044); this card is the page's own inventory of what
+        * the same Introspect admitted, and it is named apart from the Tool so
+        * two identically-named tables never share a screen. */}
       <AccountCard
         id="orc-storage-entries"
         icon="dataFile"
         tone="data"
-        title={t("orc.storageEntriesTitle")}
-        question={t("orc.streamStorageSubtitle")}
+        title={t("orc.storageFramingInventory")}
+        question={t("orc.storageFramingInventorySubtitle")}
         coverage={framing}
         provenance="decoderNative"
-        actions={introspect}
       >
-        {detail && coverageHasEvidence(framing)
+        {detail && rendersWindow(framing)
           ? <OrcStorageCollection page={detail.storageEntries} onPageChange={repage} />
           : undefined}
       </AccountCard>
@@ -975,13 +1020,14 @@ function OrcStreamPage({
         id="orc-row-index-entries"
         icon="pageIndex"
         tone="column"
+        // A Stream of the wrong family has no postings to decode, so promising
+        // that Introspect would decode them contradicts its own coverage.
+        question={carriesRowIndex ? t("orc.indexDetailSubtitle") : undefined}
         title={t("orc.rowIndexEntries")}
-        question={t("orc.indexDetailSubtitle")}
         coverage={rowIndex}
         provenance="decoderNative"
-        actions={carriesRowIndex ? introspect : undefined}
       >
-        {detail && coverageHasEvidence(rowIndex)
+        {detail && rendersWindow(rowIndex)
           ? <OrcRowIndexCollection page={detail.rowIndexEntries} onPageChange={repage} />
           : undefined}
       </AccountCard>
@@ -991,12 +1037,11 @@ function OrcStreamPage({
         icon="pageIndex"
         tone="column"
         title={t("orc.bloomEntries")}
-        question={t("orc.indexDetailSubtitle")}
+        question={carriesBloom ? t("orc.indexDetailSubtitle") : undefined}
         coverage={bloom}
         provenance="decoderNative"
-        actions={carriesBloom ? introspect : undefined}
       >
-        {detail && coverageHasEvidence(bloom)
+        {detail && rendersWindow(bloom)
           ? <OrcBloomCollection page={detail.bloomEntries} onPageChange={repage} />
           : undefined}
       </AccountCard>
@@ -1008,7 +1053,9 @@ function OrcStreamPage({
  * An addressed Stripe, Column, or Stream the retained window does not hold.
  *
  * Nothing failed and nothing was refused — the Session simply retained a
- * different window — so the account states that reason and reads neutral.
+ * different window — so the account states that reason and reads neutral. It
+ * carries no provenance chip: the card reports no reading, and naming an
+ * origin for an absence would credit a decoder with evidence it never gave.
  */
 function OrcAbsentSubject({
   pageKey,
@@ -1043,7 +1090,6 @@ function OrcAbsentSubject({
         title={title}
         question={question}
         coverage={{ kind: "notRetained", reason }}
-        provenance="decoderNative"
       />
     </AccountGridPage>
   );
@@ -1137,7 +1183,10 @@ function OrcStorageCollection({
   ];
   return (
     <AccountCollection
-      ariaLabel={t("orc.storageEntriesAria")}
+      // Distinct from the Physical entries Tool's own table, which carries
+      // `orc.storageEntriesAria`: both can be on screen at once, and two tables
+      // sharing one accessible name is indistinguishable to a screen reader.
+      ariaLabel={t("orc.storageFramingInventoryAria")}
       page={page}
       columns={columns}
       rowKey={(entry) => entry.ordinal}
@@ -1226,7 +1275,62 @@ function postingCoverage(
 ): AccountCoverage {
   if (!applies) return { kind: "notApplicable", reason: notApplicable };
   if (!page) return unadmitted();
+  return jointWindowCoverage(page, notRetained);
+}
+
+/**
+ * One family's coverage inside a *shared* Introspect window.
+ *
+ * A single request offset produces the framing entries, the Row Index postings
+ * and the Bloom postings together, so moving one card's window moves all three.
+ * A family can therefore hold nothing here while holding plenty overall, and
+ * calling that `notRetained` would report a bound the Introspect never hit —
+ * blaming the evidence for a window the reader moved. An empty window over a
+ * non-empty total stays a window and keeps that total on screen, which is both
+ * honest and reversible.
+ */
+function jointWindowCoverage(
+  page: BoundedPage<unknown>,
+  notRetained: string,
+): AccountCoverage {
+  if (page.total === 0) return { kind: "notRetained", reason: notRetained };
+  if (page.items.length === 0) {
+    return { kind: "window", offset: page.offset, limit: page.limit, total: page.total };
+  }
   return pageCoverage(page, { kind: "notRetained", reason: notRetained });
+}
+
+/**
+ * Whether an account renders its collection.
+ *
+ * Rows to show is the ordinary case. An empty window is the other one: it is
+ * the only body that must still render, because its Pager is the way back out
+ * of a shared window the reader moved past this family's entries.
+ */
+function rendersWindow(coverage: AccountCoverage): boolean {
+  return coverage.kind === "complete" || coverage.kind === "window";
+}
+
+/**
+ * A retained listing no typed action can page.
+ *
+ * A Stripe's Columns and Streams are read once, when the Stripe is selected,
+ * and ORC exposes no action that moves either window — so declaring them a
+ * `window` would offer a movement the page cannot make and leave the Pager
+ * permanently disabled beneath it. What is true is that every retained item is
+ * on screen, drawn from the larger population the Stripe Footer declared, and
+ * `of` is exactly that reading.
+ */
+function retainedListingCoverage(
+  page: BoundedPage<unknown> | null,
+  empty: AccountCoverage,
+): AccountCoverage {
+  if (!page) return { kind: "pending" };
+  if (page.total === 0 || page.items.length === 0) return empty;
+  if (page.offset > 0) return pageCoverage(page, empty);
+  return page.items.length >= page.total
+    ? { kind: "complete", retained: page.total }
+    : { kind: "complete", retained: page.items.length, of: page.total };
 }
 
 function findStream(
@@ -1304,6 +1408,11 @@ function stripeIdentityRows(stripe: OrcStripe, t: Translate): EvidenceRow[] {
   return [
     { term: t("orc.stripe"), rank: "lead", value: { kind: "code", value: `#${stripe.ordinal}` } },
     { term: t("orc.rows"), value: { kind: "count", value: stripe.rows } },
+    // The Stripe Footer's own declarations, and the population its two child
+    // listings are drawn from: without them a bounded Column or Stream window
+    // has no declared whole to be a part of.
+    { term: t("orc.columns"), value: { kind: "count", value: stripe.columnCount } },
+    { term: t("orc.streams"), value: { kind: "count", value: stripe.streamCount } },
     { term: t("orc.fileOffset"), rank: "trace", value: { kind: "bytes", value: stripe.offset } },
   ];
 }
@@ -1311,10 +1420,13 @@ function stripeIdentityRows(stripe: OrcStripe, t: Translate): EvidenceRow[] {
 function stripeLayoutRows(stripe: OrcStripe, t: Translate): EvidenceRow[] {
   // Index, data, and Footer are the whole of a Stripe's stored extent, so each
   // part names that extent as its whole: the marks then read as ORC's own
-  // index/data split rather than as three unrelated sizes.
+  // index/data split rather than as three unrelated sizes. The extent itself is
+  // summed here rather than declared by ORC, which is why the card that carries
+  // these rows is `accountDerived`; it denominates nothing, because a value
+  // that is its own whole states only that it is 100% of itself.
   const stored = stripe.indexBytes + stripe.dataBytes + stripe.footerBytes;
   return [
-    { term: t("orc.storedBytes"), rank: "lead", value: { kind: "bytes", value: stored, of: stored } },
+    { term: t("orc.storedBytes"), rank: "lead", value: { kind: "bytes", value: stored } },
     { term: t("orc.indexBytes"), value: { kind: "bytes", value: stripe.indexBytes, of: stored } },
     { term: t("orc.dataBytes"), value: { kind: "bytes", value: stripe.dataBytes, of: stored } },
     { term: t("orc.footerBytes"), value: { kind: "bytes", value: stripe.footerBytes, of: stored } },
