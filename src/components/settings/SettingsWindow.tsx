@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { cx } from "../../shared/classNames";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import {
   applyApplicationSettingsMutation,
   connectApplicationSettingsChanges,
@@ -28,10 +29,18 @@ import {
   type CategoryFilter,
   type NumberFieldError,
 } from "./settingsSearchModel";
+import { PendingCommit } from "./pendingCommit";
 
 const GUARDED_DOMAINS: ReadonlySet<SettingsDomain> = new Set(
   SETTINGS_DOMAINS.filter((domain) => domain.guarded).map((domain) => domain.id),
 );
+
+/**
+ * How long a typed value rests before it commits on its own. Matches the
+ * upstream settings editor's slow-update tier, which is what makes a Save
+ * button unnecessary without ever losing what the user typed.
+ */
+const TYPED_COMMIT_DEBOUNCE_MS = 1000;
 
 /**
  * The application settings surface: one floating window layered over the
@@ -223,8 +232,18 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
                 ) : null}
                 <button
                   type="button"
+                  className="settings-search__action"
+                  disabled={!result.searching}
+                  aria-label={t("settings.clearFilters")}
+                  title={t("settings.clearFilters")}
+                  onClick={clearFilters}
+                >
+                  <WorkbenchIcon name="clearAll" />
+                </button>
+                <button
+                  type="button"
                   className={cx(
-                    "settings-search__toggle",
+                    "settings-search__action",
                     modifiedOnly && "is-selected",
                   )}
                   aria-pressed={modifiedOnly}
@@ -232,7 +251,7 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
                   title={t("settings.modifiedFilterTitle")}
                   onClick={() => setModifiedOnly((previous) => !previous)}
                 >
-                  {t("settings.modifiedFilter")}
+                  <WorkbenchIcon name="filter" />
                 </button>
               </div>
             </div>
@@ -517,31 +536,50 @@ function NumberControl({
   const committed = value === null ? "" : String(value);
   const [draft, setDraft] = useState(committed);
   const [error, setError] = useState<NumberFieldError | null>(null);
+  const allowEmpty = control.emptyLabel !== undefined;
 
   useEffect(() => {
     setDraft(committed);
     setError(null);
   }, [committed]);
 
-  const allowEmpty = control.emptyLabel !== undefined;
-
-  const attemptCommit = () => {
-    if (draft === committed) {
+  const attemptCommit = useCallback(
+    (next: string) => {
+      if (next === committed) {
+        setError(null);
+        return;
+      }
+      const parsed = parseNumberField(next, {
+        min: control.min,
+        max: control.max,
+        allowEmpty,
+      });
+      if (!parsed.ok) {
+        setError(parsed.error);
+        return;
+      }
       setError(null);
-      return;
-    }
-    const parsed = parseNumberField(draft, {
-      min: control.min,
-      max: control.max,
-      allowEmpty,
-    });
-    if (!parsed.ok) {
-      setError(parsed.error);
-      return;
-    }
-    setError(null);
-    onCommit(descriptor, parsed.value);
-  };
+      onCommit(descriptor, parsed.value);
+    },
+    [allowEmpty, committed, control.max, control.min, descriptor, onCommit],
+  );
+
+  // Settings auto-commit; a typed value commits on its own after a pause, so
+  // closing the window or clicking elsewhere can never silently discard it.
+  // Enter and blur simply flush the same pending commit early.
+  const commitRef = useRef(attemptCommit);
+  commitRef.current = attemptCommit;
+  const pending = useRef<PendingCommit<string> | null>(null);
+  if (!pending.current) {
+    pending.current = new PendingCommit<string>(
+      (next) => commitRef.current(next),
+      TYPED_COMMIT_DEBOUNCE_MS,
+    );
+  }
+  const flush = useCallback(() => pending.current?.flush(), []);
+  const schedule = (next: string) => pending.current?.schedule(next);
+
+  useEffect(() => flush, [flush]);
 
   return (
     <span className="settings-control settings-control--number">
@@ -552,10 +590,13 @@ function NumberControl({
         aria-invalid={error !== null}
         placeholder={control.emptyLabel ? t(control.emptyLabel) : undefined}
         value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={attemptCommit}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          schedule(event.target.value);
+        }}
+        onBlur={flush}
         onKeyDown={(event) => {
-          if (event.key === "Enter") attemptCommit();
+          if (event.key === "Enter") flush();
         }}
       />
       {control.unit ? (

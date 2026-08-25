@@ -186,23 +186,34 @@
   white-space: nowrap;
 }
 
-.settings-search__toggle {
-  padding: 2px 6px;
+/* Icon actions inside the field, matching the upstream 3px action-label pad. */
+.settings-search__action {
+  display: grid;
+  place-items: center;
+  padding: 3px;
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-secondary);
-  font: inherit;
-  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 
-.settings-search__toggle:hover {
+.settings-search__action .codicon {
+  font-size: 16px;
+  width: 16px;
+}
+
+.settings-search__action:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--text-primary);
 }
 
-.settings-search__toggle.is-selected {
+.settings-search__action:disabled {
+  opacity: .4;
+  cursor: default;
+}
+
+.settings-search__action.is-selected {
   background: var(--surface-selection-neutral);
   color: var(--text-primary);
 }

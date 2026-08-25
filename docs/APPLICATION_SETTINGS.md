@@ -227,6 +227,14 @@ element and sash stack that ADR-0032 keeps out.
   them; hover-revealed row actions Reset / Copy ID / Copy JSON; the 2px
   modified gutter bar driven by key presence; inline typed validation
   messages.
+- **Saving:** there is no Save button, and that is the design. Every control
+  auto-commits, matching the upstream settings editor: a discrete control
+  (enum, checkbox) commits on change, and a typed field commits on its own
+  1000ms after the last keystroke — upstream's slow-update tier. Enter and
+  blur only flush that pending commit early, and closing the surface flushes
+  it rather than dropping it, so a typed value can never be silently lost.
+  The feedback that a change landed is the modified gutter bar plus the
+  enabled Reset action; a refused commit surfaces as a notice instead.
 - **Guarded disclosure:** Opening & Resources renders as a warning card
   behind an explicit "Show advanced capacity settings" reveal; in search mode
   the guard reports how many matches it is hiding. Reveal state is
