@@ -78,6 +78,21 @@ export function useAccountFocus(id: string): {
   };
 }
 
+/**
+ * Whether the card a body is rendering inside currently owns the page.
+ *
+ * A body needs this because focus is a height decision as much as a width
+ * one: a collection in a grid cell has to size to a fixed number of whole
+ * rows, and the same collection given the page has a definite track to fill.
+ * This is what replaces the per-route height oracle — the answer is local to
+ * the card rather than guessed once for the whole route.
+ */
+const AccountCardContext = createContext<{ focused: boolean } | null>(null);
+
+export function useAccountCardFocused(): boolean {
+  return useContext(AccountCardContext)?.focused ?? false;
+}
+
 export function AccountCard({
   id,
   icon,
@@ -161,7 +176,9 @@ export function AccountCard({
 
       {children !== undefined && (
         <div className="account-card__body">
-          {children}
+          <AccountCardContext.Provider value={{ focused }}>
+            {children}
+          </AccountCardContext.Provider>
           {cut && cut.hidden > 0 && (
             <button
               type="button"

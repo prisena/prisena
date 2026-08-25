@@ -1,0 +1,121 @@
+import { pageWindow } from "../../shared/paging";
+import type { BoundedPage } from "../../types";
+import { useAccountCardFocused } from "../primitives/AccountCard";
+import type { AccountCoverage } from "../primitives/accountEvidence";
+import { Pager } from "./Pager";
+import {
+  VirtualTable,
+  type ViewportHeight,
+  type VirtualColumn,
+} from "./VirtualTable";
+
+/**
+ * A bounded sequence inside an account card (ADR-0075).
+ *
+ * This is `PagedEvidenceTable` with its frame removed: the card header already
+ * names the collection and states the window as coverage, so the Panel and its
+ * range subtitle would print the same reading twice. What stays is the part
+ * that carries meaning — a virtualised table and a real Pager, because a
+ * window the reader cannot move is not a window.
+ *
+ * Height is decided here rather than by a per-route oracle. In a grid cell the
+ * table gets a whole number of rows so it never shows a sliced one; given the
+ * page by focus, it fills the track it now definitely has.
+ */
+const GRID_CELL_ROWS = 6;
+const ROW_HEIGHT = 32;
+
+export function AccountCollection<T>({
+  ariaLabel,
+  page,
+  columns,
+  rowKey,
+  onSelect,
+  emptyLabel,
+  previousLabel,
+  nextLabel,
+  onPageChange,
+  scrollTop,
+  onScrollTopChange,
+  height,
+}: {
+  ariaLabel: string;
+  page: BoundedPage<T> | null;
+  columns: VirtualColumn<T>[];
+  rowKey(item: T): string | number;
+  onSelect?(item: T): void | Promise<void>;
+  emptyLabel: string;
+  previousLabel: string;
+  nextLabel: string;
+  onPageChange?(offset: number): void | Promise<void>;
+  scrollTop?: number;
+  onScrollTopChange?(value: number): void;
+  /** Overrides the focus-derived height. Rarely right; prefer the default. */
+  height?: ViewportHeight;
+}) {
+  const focused = useAccountCardFocused();
+  const resolvedHeight: ViewportHeight = height
+    ?? (focused ? "fill" : GRID_CELL_ROWS * ROW_HEIGHT);
+
+  return (
+    <div className="account-collection">
+      <VirtualTable
+        ariaLabel={ariaLabel}
+        columns={columns}
+        rows={page?.items ?? []}
+        rowKey={rowKey}
+        onSelect={onSelect ? (item) => void onSelect(item) : undefined}
+        emptyLabel={emptyLabel}
+        height={resolvedHeight}
+        rowHeight={ROW_HEIGHT}
+        scrollTop={scrollTop}
+        onScrollTopChange={onScrollTopChange}
+      />
+      <div className="account-collection__pager">
+        <Pager
+          offset={page?.offset ?? 0}
+          limit={page?.limit ?? 100}
+          total={page?.total ?? 0}
+          itemCount={page?.items.length ?? 0}
+          disabled={page === null || !onPageChange}
+          previousLabel={previousLabel}
+          nextLabel={nextLabel}
+          onPageChange={(offset) => void onPageChange?.(offset)}
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The coverage a bounded page declares.
+ *
+ * A page that has not arrived is `pending` rather than an empty window: "0 of
+ * 0" would state that the sequence is empty, which is a reading the evidence
+ * has not made yet. A window that holds everything is `complete`, because
+ * calling it a window would imply there is more to move to.
+ */
+export function pageCoverage(page: BoundedPage<unknown> | null): AccountCoverage {
+  if (!page) return { kind: "pending" };
+  if (page.offset === 0 && page.items.length >= page.total) {
+    return { kind: "complete", retained: page.total };
+  }
+  return { kind: "window", offset: page.offset, limit: page.limit, total: page.total };
+}
+
+/** The window's own reading, for callers that also want it in words. */
+export function collectionRange(page: BoundedPage<unknown> | null) {
+  return pageWindow({
+    offset: page?.offset ?? 0,
+    limit: page?.limit ?? 100,
+    total: page?.total ?? 0,
+    itemCount: page?.items.length ?? 0,
+  });
+}
+
+/** Reads the shared table row height, for callers sizing their own bodies. */
+export function accountRowHeight(): number {
+  return ROW_HEIGHT;
+}
+
+export { GRID_CELL_ROWS };

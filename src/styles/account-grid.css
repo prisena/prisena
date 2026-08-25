@@ -420,3 +420,18 @@
     display: none;
   }
 }
+
+/* ---- collection body ---------------------------------------------------- */
+
+.account-collection {
+  display: grid;
+  gap: var(--space-1);
+  min-height: 0;
+}
+
+/* A window the reader cannot move is not a window, so the Pager stays even
+ * when the card is a grid cell. */
+.account-collection__pager {
+  display: flex;
+  justify-content: flex-end;
+}
