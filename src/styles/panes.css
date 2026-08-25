@@ -219,12 +219,7 @@
 .run-overview-page { align-content: space-between; }
 .native-detail-page.is-table-stack { grid-template-rows: auto minmax(260px, 1fr); align-content: stretch; }
 .native-detail-page.is-column-page-stack { grid-template-rows: auto minmax(280px, 1fr); align-content: stretch; }
-/* A ledger over two peer tables. Without a third track the second table falls
- * into an implicit auto row, so the first one absorbs the whole 1fr and the
- * pair reads as one measured table above one squeezed one. */
-.native-detail-page.is-dual-table-stack { grid-template-rows: auto minmax(260px, 1fr) minmax(260px, 1fr); align-content: stretch; }
 .native-detail-page.is-table-stack:has(> .panel.is-collapsed),
-.native-detail-page.is-dual-table-stack:has(> .panel.is-collapsed),
 .native-detail-page.is-column-page-stack:has(> .panel.is-collapsed) { min-height: 0; grid-template-rows: auto auto; align-content: start; }
 .adaptive-data-panel { height: 100%; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .adaptive-data-panel > .panel__body { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }

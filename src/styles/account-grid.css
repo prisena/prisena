@@ -160,6 +160,35 @@
   grid-column: 1 / -1;
 }
 
+/* An account that IS the page — a bounded collection a route exists to show, a
+ * byte sample, a raw document — has nothing to sit beside, and auto-fill would
+ * still park it in one 300px track and leave the rest of the row empty. This
+ * is a statement about the evidence, not a focus state, so it is the caller's
+ * to declare and not the reader's to toggle. */
+.account-card.is-wide {
+  grid-column: 1 / -1;
+}
+
+/* A focused or full-width card is the one thing on its row, so its body is the
+ * only place a collection can measure a definite height against. Without this
+ * a `height: "fill"` table inside it resolves to zero. */
+.account-card.is-focused,
+.account-card.is-wide {
+  min-height: 0;
+}
+
+.account-card.is-focused > .account-card__body,
+.account-card.is-wide > .account-card__body {
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.account-card.is-focused > .account-card__body > .account-collection,
+.account-card.is-wide > .account-card__body > .account-collection {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
 .account-card__header {
   display: flex;
   align-items: center;

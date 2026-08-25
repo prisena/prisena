@@ -278,24 +278,19 @@ function parquetLevelHeightMode(
   return "flow";
 }
 
-function orcRouteHeightMode(page: import("../../types").OrcFileRoute): RouteHeightMode {
-  if (page.page === "schema" || page.page === "stripes") return "fill";
-  if (page.page === "stripe" || page.page === "column") return "stack-fill";
+/**
+ * ORC and Avro have moved onto the Account Grid, where a collection measures
+ * itself against its own card rather than against a track the route reserved.
+ * Every one of their routes therefore flows; the oracles that used to pick
+ * `fill` and `stack-fill` for them are gone, and this pair goes with the last
+ * format to move.
+ */
+function orcRouteHeightMode(_page: import("../../types").OrcFileRoute): RouteHeightMode {
   return "flow";
 }
 
-function orcCollectionHeight(page: import("../../types").OrcFileRoute): ViewportHeight {
-  return page.page === "schema" || page.page === "stripes"
-    ? "fill"
-    : 354;
-}
-
-function avroRouteHeightMode(page: import("../../types").AvroFileRoute): RouteHeightMode {
-  return page.page === "schema" || page.page === "blocks" ? "fill" : "flow";
-}
-
-function avroCollectionHeight(page: import("../../types").AvroFileRoute): ViewportHeight {
-  return page.page === "schema" || page.page === "blocks" ? "fill" : 354;
+function avroRouteHeightMode(_page: import("../../types").AvroFileRoute): RouteHeightMode {
+  return "flow";
 }
 
 /**
@@ -448,7 +443,6 @@ function SessionRouteView({
           data={data}
           actions={actions}
           route={orcPage}
-          height={orcCollectionHeight(orcPage)}
           scrollTop={tableScroll}
           onScrollTopChange={rememberTableScroll}
           onOpenSchema={() => onNavigate({
@@ -512,7 +506,6 @@ function SessionRouteView({
           data={data}
           actions={actions}
           route={avroPage}
-          height={avroCollectionHeight(avroPage)}
           scrollTop={tableScroll}
           onScrollTopChange={rememberTableScroll}
           onOpenSchema={() => onNavigate({
@@ -1254,7 +1247,6 @@ function dataFileRouteContent({
                 data={nestedOrc}
                 actions={actions}
                 route={physical.page}
-                height={orcCollectionHeight(physical.page)}
                 scrollTop={tableScroll}
                 onScrollTopChange={rememberTableScroll}
                 onOpenStoredPayload={streamPage && currentDataFilePage
@@ -1337,7 +1329,6 @@ function dataFileRouteContent({
                 data={nestedAvro}
                 actions={actions}
                 route={physical.page}
-                height={avroCollectionHeight(physical.page)}
                 scrollTop={tableScroll}
                 onScrollTopChange={rememberTableScroll}
                 onOpenSchema={() => navigateAvroPhysical({ page: "schema" })}

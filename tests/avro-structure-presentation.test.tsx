@@ -38,6 +38,7 @@ const data: AvroInspectorData = {
     fileSize: 287,
     modifiedAt: "2026-08-24T00:00:00.000Z",
     sourceAccess: { kind: "local" },
+    warnings: ["The final Data Block ends without a trailing sync marker."],
     headerBytes: 240,
     codec: "zstandard",
     metadataEntryCount: 2,
@@ -79,6 +80,13 @@ const data: AvroInspectorData = {
   query: null,
 };
 
+/** The same Session before anyone has invoked Introspect on Data Block 0. */
+const unadmitted: AvroInspectorData = {
+  ...data,
+  blockDetails: {},
+  blockDetail: null,
+};
+
 const actions = {
   targetKind: "avroFile",
   selectAvroBlock() {},
@@ -106,81 +114,135 @@ function render(
   );
 }
 
+function storedPayload(source: AvroInspectorData = data, ordinal = 0) {
+  return renderToStaticMarkup(
+    <I18nProvider>
+      <AvroStoredPayloadView data={source} block={ordinal} onBack={() => {}} />
+    </I18nProvider>,
+  );
+}
+
+/** One account card's markup, so an assertion cannot pass on a neighbour. */
+function card(markup: string, title: string) {
+  const found = markup.match(
+    new RegExp(`<article[^>]*aria-label="${title}"[\\s\\S]*?</article>`),
+  )?.[0];
+  expect(found).toBeString();
+  return found!;
+}
+
+function countOf(markup: string, pattern: RegExp) {
+  return markup.match(pattern)?.length ?? 0;
+}
+
 describe("Avro structure presentation", () => {
-  test("uses the same Overview metric and evidence grammar as Parquet", () => {
+  test("composes the Overview as one Account Grid page over the Open Attempt", () => {
     const markup = render({ page: "overview" });
-    expect(markup).toContain("overview-metric-strip");
-    expect(markup).toContain("structure-ledger");
+
+    expect(markup).toContain("account-page avro-overview-page");
+    // The Overview's subject is the target, so identity stays TargetHeader and
+    // readiness and revision survive the shell.
+    expect(markup).toContain("source-heading is-avroFile");
+    expect(markup).toContain("Metadata ready");
+    expect(markup).toContain("file:287:1");
+    expect(markup).not.toContain("account-subject");
+
+    expect(markup).toContain("account-page__claims");
+    expect(countOf(markup, /role="listitem"/g)).toBe(4);
+    expect(markup).toContain("Objects");
+    expect(markup).toContain("Data Blocks");
+    expect(markup).toContain("Schema nodes");
+    expect(markup).toContain("File size");
+    expect(markup).toContain("Open 1 Avro Data Blocks");
+    expect(markup).toContain("Open 3 Writer Schema nodes");
+
+    // The three Open-time evidence groups survive as three accounts.
     expect(markup).toContain("Object Container File");
     expect(markup).toContain("Writer Schema");
     expect(markup).toContain("Data Block directory");
-    expect(markup).toContain("Open 1 Avro Data Blocks");
+    expect(markup).toContain("zstandard");
     expect(markup).not.toContain("definition-grid");
+
+    // Only the Open Attempt owns a typed read summary here, and its caveats
+    // belong to that scope rather than to "this page".
+    expect(markup).toContain("account-boundary");
+    expect(markup).toContain("this Session&#x27;s Open Attempt");
+    expect(markup).toContain("without a trailing sync marker");
   });
 
-  test("presents Header and Writer Schema as rich native evidence", () => {
+  test("every account card declares coverage, and evidence cards declare provenance", () => {
+    for (const markup of [
+      render({ page: "overview" }),
+      render({ page: "header" }),
+      render({ page: "schema" }),
+      render({ page: "blocks" }),
+      render({ page: "block", block: 0 }),
+      storedPayload(),
+    ]) {
+      const cards = countOf(markup, /class="account-card /g);
+      expect(cards).toBeGreaterThan(0);
+      // The coverage chip is what makes a card a declared evidence scope, so
+      // it is not optional: one per card, always.
+      expect(countOf(markup, /account-chip--coverage/g)).toBe(cards);
+      // Avro states no landing accounts, so every card is evidence and every
+      // card names where its reading came from.
+      expect(countOf(markup, /account-chip--provenance/g)).toBe(cards);
+    }
+
+    expect(render({ page: "overview" })).toContain("decoder native");
+    expect(render({ page: "header" })).toContain("source artifact");
+    expect(render({ page: "block", block: 0 })).toContain("observed read");
+  });
+
+  test("names each child page's own subject and leaves ancestry to the Breadcrumb", () => {
     const header = render({ page: "header" });
-    const schema = render({ page: "schema" });
-    expect(header).toContain("Avro Header");
-    expect(header).toContain("Writer Schema binding");
-    expect(header).toContain("readonly-json-viewer");
-    expect(header).not.toContain("raw-evidence-block");
-    expect(schema).toContain("virtual-table");
-    expect(schema).toContain("Avro Writer Schema nodes");
-    expect(schema).toContain("pager");
-    expect(schema).not.toContain("data-table");
+    expect(header).toContain("account-page avro-header-page");
+    expect(header).toContain("account-subject");
+    expect(header).toContain("File header");
+    expect(header).toContain("240 B of Header before the first Data Block");
+    expect(header).not.toContain("source-heading");
+    expect(header).not.toContain("/tmp/sample.avro");
+
+    const blockPage = render({ page: "block", block: 0 });
+    expect(blockPage).toContain("Data Block 0");
+    expect(blockPage).toContain("ordinal 0 · framing offset 240 B");
+    expect(blockPage).not.toContain("source-heading");
   });
 
-  test("uses a paged virtual Data Block directory with an explicit drill affordance", () => {
-    const markup = render({ page: "blocks" });
-    expect(markup).toContain("Avro Data Blocks");
-    expect(markup).toContain("virtual-table");
-    expect(markup).toContain("pager");
-    expect(markup).toContain("Open Avro Data Block 0");
-    expect(markup).toContain("table-drill-link");
-    expect(markup).not.toContain("table-link");
+  test("holds the Writer Schema as one opaque source document with its read state as coverage", () => {
+    const markup = render({ page: "header" });
+    expect(markup).toContain("Avro Header");
+    expect(markup).toContain("Writer Schema binding");
+    expect(markup).toContain("Writer Schema JSON");
+    expect(markup).toContain("readonly-json-viewer");
+    expect(markup).not.toContain("raw-evidence-block");
+
+    // A Header still in flight is route hydration, not an open-time absence,
+    // so the card says so in its coverage instead of parking a spinner inside
+    // a body that claims to hold the schema.
+    const hydrating = render({ page: "header" }, { data: { ...data, header: null } });
+    const jsonCard = card(hydrating, "Writer Schema JSON");
+    expect(jsonCard).toContain("reading…");
+    expect(jsonCard).not.toContain("readonly-json-viewer");
+    expect(hydrating).not.toContain("Loading Header…");
+    expect(hydrating).not.toContain("loading-label");
   });
 
-  test("keeps Block Introspect structural and exposes only a Stored payload child", () => {
-    const markup = render({ page: "block", block: 0 });
-    expect(markup).toContain("Native OCF count and framing identity");
-    expect(markup).toContain("Bounded stored sample");
-    expect(markup).toContain("On-disk prefix, not decoded objects");
-    // The Block page offers no inline Introspect: the sample is already
-    // retained, so its only affordance re-presents those bytes rather than
-    // reading again. Same control and same wording as the Parquet byte viewer
-    // and the ORC Stream page, so one affordance does not read three ways.
-    expect(markup).not.toContain("data-data-action");
-    expect(markup).toContain("ghost-button");
-    expect(markup).toContain("Inspect bytes");
-    expect(markup).not.toContain("Physical entries");
-    expect(markup).not.toContain("definition-grid");
-  });
-
-  test("re-presents the retained Block sample without another read", () => {
-    const markup = renderToStaticMarkup(
-      <I18nProvider>
-        <AvroStoredPayloadView data={data} block={0} onBack={() => {}} />
-      </I18nProvider>,
-    );
-    expect(markup).toContain("Byte sample viewer: Avro Data Block 0 stored payload");
-    expect(markup).toContain("Back to Data Block");
-    expect(markup).toContain(">41<");
-    expect(markup).toContain(">56<");
-    expect(markup).toContain(">52<");
-    expect(markup).toContain(">4F<");
-  });
-
-  // An OCF header always declares its codec, entry count, and writer schema,
-  // so a projection that did not read the overview must not report their
-  // absence as the source staying silent. Under a Paimon table the nested Avro
-  // arena carries no overview at all, which is where this used to read
-  // "Not reported" — an assertion about the file that was simply false.
+  // An OCF Header always declares its codec, entry count, and writer schema, so
+  // a projection that did not read the Overview must not report their absence
+  // as the source staying silent. Under a Paimon table the nested Avro arena
+  // carries no Overview at all.
   test("says where an overview-only reading is taken rather than claiming the source withheld it", () => {
     const nested = { ...data, overview: null };
 
     const header = render({ page: "header" }, { data: nested });
-    expect(header).toContain("Read on the Avro file");
+    const framing = card(header, "Avro Header");
+    expect(framing).toContain("not retained · Read on the Avro file");
+    // Declining to read is the system working, so the reason reads neutral.
+    expect(framing).toContain("account-chip--coverage is-declared");
+    expect(framing).not.toContain("is-warning");
+    // No body at all: a card that states a reason must not also imply evidence.
+    expect(framing).not.toContain("account-card__body");
     expect(header).not.toContain("Not reported");
 
     const blockPage = render({ page: "block", block: 0 }, { data: nested });
@@ -190,5 +252,179 @@ describe("Avro structure presentation", () => {
     // The standalone target still states the readings themselves.
     expect(render({ page: "header" })).toContain("zstandard");
     expect(render({ page: "header" })).not.toContain("Read on the Avro file");
+  });
+
+  test("pages the Writer Schema and the Block directory as one bounded collection each", () => {
+    const schema = render({ page: "schema" });
+    expect(schema).toContain("account-page avro-schema-page");
+    expect(countOf(schema, /class="account-card /g)).toBe(1);
+    expect(schema).toContain("Avro Writer Schema nodes");
+    expect(schema).toContain("virtual-table");
+    expect(schema).toContain("pager");
+    // The window is stated once, by the card, rather than again by a Panel
+    // subtitle wrapped around the same table.
+    expect(schema).toContain("complete · 3");
+    expect(schema).not.toContain("panel__subtitle");
+
+    const blocks = render({ page: "blocks" });
+    expect(blocks).toContain("account-page avro-blocks-page");
+    expect(blocks).toContain("Avro Data Blocks");
+    expect(blocks).toContain("virtual-table");
+    expect(blocks).toContain("Open Avro Data Block 0");
+    expect(blocks).toContain("table-drill-link");
+    // Avro's framing triple is what its directory exists to state.
+    expect(blocks).toContain("Framing offset");
+    expect(blocks).toContain("Payload offset");
+    expect(blocks).toContain("Sync offset");
+  });
+
+  test("a directory still in flight states that, rather than rendering an empty table", () => {
+    const hydrating = { ...data, schema: null, blocks: null };
+
+    for (const markup of [
+      render({ page: "schema" }, { data: hydrating }),
+      render({ page: "blocks" }, { data: hydrating }),
+    ]) {
+      expect(markup).toContain("reading…");
+      expect(markup).not.toContain("virtual-table");
+      expect(markup).not.toContain("were retained in this window");
+      expect(markup).not.toContain("is-warning");
+    }
+  });
+
+  test("keeps the Block's own framing evidence beside its identity", () => {
+    const markup = render({ page: "block", block: 0 });
+
+    expect(markup).toContain("account-page avro-block-page");
+    expect(markup).toContain("Native OCF count and framing identity");
+    expect(markup).toContain("Stored framing");
+    expect(markup).toContain("Checked source-relative OCF extents");
+    expect(markup).toContain("Framing offset");
+    expect(markup).toContain("Payload offset");
+    expect(markup).toContain("Sync offset");
+    expect(markup).not.toContain("definition-grid");
+    expect(markup).not.toContain("Physical entries");
+  });
+
+  test("does not render Introspect-admitted Block detail before Introspect admits it", () => {
+    const markup = render({ page: "block", block: 0 }, { data: unadmitted });
+    const sample = card(markup, "Bounded stored sample");
+
+    // Coverage carries what admits the reading, and the action stands beside
+    // it — with no body implying the bounded read already happened.
+    expect(sample).toContain("Retained only after explicit Block Introspect");
+    expect(sample).toContain("account-chip--coverage is-declared");
+    expect(sample).toContain('data-data-action="introspect"');
+    expect(sample).not.toContain("account-card__body");
+    expect(markup).not.toContain("Sampled bytes");
+    expect(markup).not.toContain("On-disk prefix, not decoded objects");
+    expect(markup).not.toContain("Inspect bytes");
+    // Nothing is loading and nothing failed, so nothing warns.
+    expect(sample).not.toContain("is-warning");
+    expect(sample).not.toContain("reading…");
+  });
+
+  test("admits the bounded sample only after Introspect, and counts what it kept", () => {
+    const markup = render({ page: "block", block: 0 });
+    const sample = card(markup, "Bounded stored sample");
+
+    expect(sample).toContain("4.00 B sampled of 14.0 B · truncated");
+    expect(sample).toContain("Sampled bytes");
+    expect(sample).toContain("On-disk prefix, not decoded objects");
+    // The sample is already retained, so the only affordance left re-presents
+    // those bytes rather than reading again.
+    expect(sample).not.toContain('data-data-action="introspect"');
+    expect(sample).toContain("ghost-button");
+    expect(sample).toContain("Inspect bytes");
+  });
+
+  test("reads a Block Introspect in flight as pending and a failed one as a warning", () => {
+    const inFlight = render({ page: "block", block: 0 }, {
+      data: {
+        ...unadmitted,
+        blockDetail: {
+          requestId: "avro-detail-2",
+          subjectKey: "session",
+          block: 0,
+          data: null,
+          loading: true,
+          error: null,
+        },
+      },
+    });
+    const pending = card(inFlight, "Bounded stored sample");
+    expect(pending).toContain("account-chip--coverage is-pending");
+    expect(pending).toContain("reading…");
+    expect(pending).toContain('aria-busy="true"');
+    expect(pending).not.toContain("account-card__body");
+
+    const failed = render({ page: "block", block: 0 }, {
+      data: {
+        ...unadmitted,
+        blockDetail: {
+          requestId: "avro-detail-3",
+          subjectKey: "session",
+          block: 0,
+          data: null,
+          loading: false,
+          error: "The bounded read was refused by the containment guard.",
+        },
+      },
+    });
+    const refused = card(failed, "Bounded stored sample");
+    // A read that failed is the one Block state that warns.
+    expect(refused).toContain("account-chip--coverage is-warning");
+    expect(refused).toContain("unavailable · The bounded read was refused");
+    expect(refused).not.toContain("account-card__body");
+  });
+
+  test("states why an addressed Block is not on screen instead of showing an empty one", () => {
+    const outOfWindow = render({ page: "block", block: 7 });
+    expect(outOfWindow).toContain("Data Block 7");
+    expect(outOfWindow).toContain("not retained · Load the Data Block directory");
+    expect(outOfWindow).toContain("account-chip--coverage is-declared");
+    expect(outOfWindow).not.toContain("is-warning");
+    expect(outOfWindow).not.toContain("Stored framing");
+
+    // Before the directory lands there is nothing to be out of: that is route
+    // hydration, not an absence the Session has decided.
+    const hydrating = render({ page: "block", block: 7 }, {
+      data: { ...data, blocks: null },
+    });
+    expect(hydrating).toContain("reading…");
+    expect(hydrating).not.toContain("Load the Data Block directory");
+  });
+
+  test("re-presents the retained Block sample as one bytes account", () => {
+    const markup = storedPayload();
+
+    expect(markup).toContain("account-page avro-stored-payload-page");
+    expect(markup).toContain("account-subject");
+    expect(markup).toContain("Stored payload");
+    expect(markup).toContain("Data Block 0");
+    expect(markup).toContain("payload offset 242 B");
+    // The bytes are the artifact's own, and the card counts what it kept of
+    // the whole stored extent.
+    expect(markup).toContain("4.00 B sampled of 14.0 B · truncated");
+    expect(markup).toContain("source artifact");
+
+    expect(markup).toContain("Byte sample viewer: Avro Data Block 0 stored payload");
+    expect(markup).toContain("Back to Data Block");
+    expect(markup).toContain(">41<");
+    expect(markup).toContain(">56<");
+    expect(markup).toContain(">52<");
+    expect(markup).toContain(">4F<");
+  });
+
+  test("a stored payload with no retained sample states the reason and keeps the way back", () => {
+    const markup = storedPayload(unadmitted);
+
+    // Not "unavailable": nothing failed and nothing was withheld by the
+    // source — the reading is admitted by an action nobody has invoked.
+    expect(markup).toContain("Introspect this exact Avro Data Block");
+    expect(markup).toContain("account-chip--coverage is-declared");
+    expect(markup).not.toContain("is-warning");
+    expect(markup).not.toContain("byte-sample-view");
+    expect(markup).toContain("Back to Data Block");
   });
 });

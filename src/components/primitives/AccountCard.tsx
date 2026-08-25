@@ -103,6 +103,7 @@ export function AccountCard({
   provenance,
   actions,
   cut,
+  wide = false,
   focusable = true,
   className = "",
   children,
@@ -126,6 +127,12 @@ export function AccountCard({
    * to reach them — a silent clamp would make the card's own header a lie.
    */
   cut?: { hidden: number };
+  /**
+   * This account IS the page — a route exists to show it, and there is nothing
+   * for it to sit beside. A statement about the evidence, not a focus state,
+   * so the reader does not get to toggle it.
+   */
+  wide?: boolean;
   focusable?: boolean;
   className?: string;
   children?: ReactNode;
@@ -134,7 +141,8 @@ export function AccountCard({
   const focus = useAccountFocus(id);
   // A card with no body has nothing to give the viewport to. Offering the
   // affordance anyway would promise a change that cannot happen.
-  const canFocus = focusable && children !== undefined;
+  // A card that already owns the page has nowhere to expand to.
+  const canFocus = focusable && children !== undefined && !wide;
   const focused = canFocus ? Boolean(focus?.focused) : false;
   const toggle = canFocus ? focus?.toggle : undefined;
   const declared = coverageDeclaredItems(coverage);
@@ -151,7 +159,13 @@ export function AccountCard({
 
   return (
     <article
-      className={cx("account-card", `is-${tone}`, focused && "is-focused", className)}
+      className={cx(
+        "account-card",
+        `is-${tone}`,
+        focused && "is-focused",
+        wide && "is-wide",
+        className,
+      )}
       aria-label={title}
     >
       <header className="account-card__header">
@@ -176,7 +190,10 @@ export function AccountCard({
 
       {children !== undefined && (
         <div className="account-card__body">
-          <AccountCardContext.Provider value={{ focused }}>
+          {/* `wide` and `focused` are different decisions but the same fact
+            * for a body: this card owns the page, so a collection inside it
+            * has a definite track to fill. */}
+          <AccountCardContext.Provider value={{ focused: focused || wide }}>
             {children}
           </AccountCardContext.Provider>
           {cut && cut.hidden > 0 && (

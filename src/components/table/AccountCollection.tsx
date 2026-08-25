@@ -94,13 +94,54 @@ export function AccountCollection<T>({
  * 0" would state that the sequence is empty, which is a reading the evidence
  * has not made yet. A window that holds everything is `complete`, because
  * calling it a window would imply there is more to move to.
+ *
+ * `empty` is required, and that is the point. A sequence with no items is the
+ * one case this function cannot answer — only the caller knows whether the
+ * subject has no such account (`notApplicable`), whether a bound was hit
+ * (`notRetained`), or whether the source was silent (`unavailable`). Returning
+ * `complete · 0` instead would be the exact lie the grammar exists to prevent:
+ * a bound that was hit is not a collection of size zero. Callers must also
+ * render no body in that case, since an empty table restates the zero.
  */
-export function pageCoverage(page: BoundedPage<unknown> | null): AccountCoverage {
+export function pageCoverage(
+  page: BoundedPage<unknown> | null,
+  empty: AccountCoverage,
+): AccountCoverage {
   if (!page) return { kind: "pending" };
+  if (page.total === 0 || page.items.length === 0) return empty;
   if (page.offset === 0 && page.items.length >= page.total) {
     return { kind: "complete", retained: page.total };
   }
   return { kind: "window", offset: page.offset, limit: page.limit, total: page.total };
+}
+
+/**
+ * Whether a page has rows to render. Pairs with `pageCoverage`: when this is
+ * false the card states its `empty` reason and passes no children.
+ */
+export function pageHasRows(page: BoundedPage<unknown> | null): boolean {
+  return Boolean(page && page.items.length > 0);
+}
+
+/**
+ * The coverage of a listing narrowed from a wider retained window.
+ *
+ * Filtering a window never produces a complete account of anything: the parts
+ * that matched are only the parts that were in hand. This keeps the derived
+ * listing bounded by the source window's own total so a narrowed slice cannot
+ * present itself as the whole.
+ */
+export function derivedCoverage(
+  source: BoundedPage<unknown> | null,
+  derivedCount: number,
+  empty: AccountCoverage,
+): AccountCoverage {
+  if (!source) return { kind: "pending" };
+  if (derivedCount === 0) return empty;
+  const sourceComplete = source.offset === 0 && source.items.length >= source.total;
+  return sourceComplete
+    ? { kind: "complete", retained: derivedCount }
+    : { kind: "window", offset: 0, limit: derivedCount, total: source.total };
 }
 
 /** The window's own reading, for callers that also want it in words. */

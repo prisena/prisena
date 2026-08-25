@@ -1,42 +1,68 @@
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { base64ToHex } from "../../shared/bytes";
 import type {
   BoundedPage,
+  OrcBloomEntry,
   OrcColumn,
   OrcFileOverview,
   OrcFileRoute,
   OrcInspectorActions,
   OrcInspectorData,
+  OrcRowIndexEntry,
   OrcSchemaNode,
+  OrcStorageEntry,
   OrcStream,
+  OrcStreamDetail,
   OrcStripe,
 } from "../../types";
+import { AccountCard } from "../primitives/AccountCard";
+import {
+  AccountBoundary,
+  AccountGridPage,
+  AccountSubjectBar,
+} from "../primitives/AccountGridPage";
+import {
+  coverageHasEvidence,
+  type AccountClaim,
+  type AccountCoverage,
+} from "../primitives/accountEvidence";
+import { DataActionButton } from "../primitives/DataActionButton";
 import { DrillLink } from "../primitives/DrillLink";
-import { OverviewMetricStrip } from "../primitives/OverviewMetrics";
-import { Panel } from "../primitives/Panel";
-import { StructureLedger } from "../primitives/StructureLedger";
-import type { EvidenceGroup } from "../primitives/structureEvidence";
-import { TargetHeader } from "../primitives/TargetHeader";
+import { AccountFacts } from "../primitives/StructureLedger";
 import {
   StorageCodecTag,
   StorageEncodingTag,
   StorageTypeTag,
 } from "../primitives/StorageSemantics";
+import type { EvidenceRow } from "../primitives/structureEvidence";
+import { TargetHeader } from "../primitives/TargetHeader";
 import { ByteSampleView } from "../parquet/ByteSampleView";
-import { evidenceColumns } from "../table/columns";
-import { PagedEvidenceTable } from "../table/PagedEvidenceTable";
-import { TABLE_HEIGHT } from "../table/tableGeometry";
 import {
-  VirtualTable,
-  type ViewportHeight,
-  type VirtualColumn,
-} from "../table/VirtualTable";
+  AccountCollection,
+  pageCoverage,
+  pageHasRows,
+} from "../table/AccountCollection";
+import { evidenceColumns } from "../table/columns";
+import type { VirtualColumn } from "../table/VirtualTable";
+import { OrcStorageKindBadge } from "./OrcStorageKindBadge";
 import {
   OrcStreamKindBadge,
   orcStreamKindLabel,
   orcStreamSectionLabel,
 } from "./OrcStreamKindBadge";
+
+/**
+ * ORC under the Account Grid (ADR-0075).
+ *
+ * ORC is the format whose evidence is about *where* bytes live: a Stream
+ * declares the plane it was written on — index or data — and Introspect
+ * reframes its stored extent into exact entries. Both readings are coverage
+ * questions, so the grammar carries them in the card header rather than in
+ * prose: a Stream that is not a Row Index Stream has no positional postings to
+ * omit, which is `notApplicable` and not a failure, while postings that exist
+ * but were never admitted are `onDemand` until the reader invokes Introspect.
+ */
 
 type OrcStructureActions = Pick<
   OrcInspectorActions,
@@ -45,13 +71,19 @@ type OrcStructureActions = Pick<
   | "selectStripe"
   | "selectOrcColumn"
   | "selectOrcStream"
+  // Stream detail is admitted, and paged, by the same explicit operation, so
+  // the gated cards invoke it themselves rather than depending on a route-level
+  // toolbar the card grammar cannot reach.
+  | "introspectOrcStream"
 >;
+
+type Translate = ReturnType<typeof useI18n>["t"];
+type Formats = ReturnType<typeof useI18n>["formats"];
 
 export function OrcStructureView({
   data,
   actions,
   route,
-  height = TABLE_HEIGHT.parquetMetadata,
   scrollTop,
   onScrollTopChange,
   onOpenSchema,
@@ -61,18 +93,16 @@ export function OrcStructureView({
   data: OrcInspectorData;
   actions: OrcStructureActions;
   route: OrcFileRoute;
-  height?: ViewportHeight;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
   onOpenSchema?(): void;
   onOpenStripes?(): void;
   onOpenStoredPayload?(): void;
 }) {
-  const { formats, t } = useI18n();
   if (route.page === "overview") {
     return data.overview
       ? (
-          <OrcOverviewPanel
+          <OrcOverviewPage
             overview={data.overview}
             onOpenSchema={onOpenSchema}
             onOpenStripes={onOpenStripes}
@@ -82,10 +112,9 @@ export function OrcStructureView({
   }
   if (route.page === "schema") {
     return (
-      <OrcSchemaTable
+      <OrcSchemaPage
         page={data.schema}
         onPageChange={actions.loadSchemaPage}
-        height={height}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
       />
@@ -93,162 +122,77 @@ export function OrcStructureView({
   }
   if (route.page === "stripes") {
     return (
-      <OrcStripeTable
+      <OrcStripesPage
         page={data.stripes}
         onSelect={actions.selectStripe}
         onPageChange={actions.loadStripePage}
-        height={height}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
       />
     );
   }
+  // Stored payload is a typed child Route with its own view; the caller sends
+  // it there rather than through the structure switch.
+  if (route.page === "stream-stored-payload") return null;
 
-  const stripe = data.stripes?.items.find((item) => item.ordinal === route.stripe);
-  const columns = data.columns[route.stripe]?.items ?? [];
-  const allStreams = data.streams[`${route.stripe}:all`]?.items ?? [];
   if (route.page === "column") {
-    const column = columns.find((item) => item.columnId === route.column);
-    const streams = data.streams[`${route.stripe}:${route.column}`]?.items
-      ?? allStreams.filter((item) => item.columnId === route.column);
-    return column
-      ? (
-          <div className="native-detail-page is-table-stack orc-column-page">
-            <OrcColumnEvidence
-              column={column}
-              field={data.schema?.items.find((node) => node.columnId === column.columnId)}
-              streamCount={streams.length}
-            />
-            <OrcStreamTable
-              title={t("orc.streamsTitle")}
-              subtitle={t("orc.streamsForColumn", {
-                stripe: route.stripe,
-                column: route.column,
-              })}
-              rows={streams}
-              onSelect={actions.selectOrcStream}
-              height={height}
-              scrollTop={scrollTop}
-              onScrollTopChange={onScrollTopChange}
-            />
-          </div>
-        )
-      : <OrcMissingEvidence kind="column" />;
+    return (
+      <OrcColumnPage
+        stripe={route.stripe}
+        columnId={route.column}
+        column={data.columns[route.stripe]?.items.find((item) => item.columnId === route.column)}
+        field={data.schema?.items.find((node) => node.columnId === route.column)}
+        exact={data.streams[`${route.stripe}:${route.column}`] ?? null}
+        withinStripe={data.streams[`${route.stripe}:all`] ?? null}
+        onSelect={actions.selectOrcStream}
+        scrollTop={scrollTop}
+        onScrollTopChange={onScrollTopChange}
+      />
+    );
   }
   if (route.page === "stream") {
-    const stream = allStreams.find((item) => item.streamOrdinal === route.stream)
-      ?? Object.values(data.streams)
-        .flatMap((page) => page.items)
-        .find((item) => (
-          item.stripeOrdinal === route.stripe
-          && item.streamOrdinal === route.stream
-        ));
+    const key = `${route.stripe}:${route.stream}`;
+    const detail = data.streamDetails[key];
     return (
-      <OrcStreamEvidence
+      <OrcStreamPage
         stripe={route.stripe}
         streamOrdinal={route.stream}
-        stream={stream}
-        detail={data.streamDetails[`${route.stripe}:${route.stream}`]}
+        // The admitted detail carries the Stream descriptor the Session read,
+        // so an addressed Stream outside every retained window is still named
+        // rather than reported absent.
+        stream={findStream(data, route.stripe, route.stream) ?? detail?.stream}
+        detail={detail}
         detailState={data.streamDetail?.stripe === route.stripe
           && data.streamDetail.stream === route.stream
           ? data.streamDetail
           : null}
+        actions={actions}
         onOpenStoredPayload={onOpenStoredPayload}
       />
     );
   }
 
-  return stripe
-    ? (
-        <div className="native-detail-page is-dual-table-stack orc-stripe-page">
-          <OrcStripeEvidence stripe={stripe} />
-          <OrcColumnTable
-            rows={columns}
-            onSelect={actions.selectOrcColumn}
-            height={height}
-          />
-          <OrcStreamTable
-            title={t("orc.streamsTitle")}
-            subtitle={t("orc.streamsForStripe", {
-              stripe: route.stripe,
-              count: formats.number(allStreams.length),
-            })}
-            rows={allStreams}
-            onSelect={actions.selectOrcStream}
-            height={height}
-            scrollTop={scrollTop}
-            onScrollTopChange={onScrollTopChange}
-          />
-        </div>
-      )
-    : <OrcMissingEvidence kind="stripe" />;
-}
-
-export function OrcOverviewPanel({
-  overview,
-  onOpenSchema,
-  onOpenStripes,
-}: {
-  overview: OrcFileOverview;
-  onOpenSchema?(): void;
-  onOpenStripes?(): void;
-}) {
-  const { formats, t } = useI18n();
   return (
-    <div className="overview-panel orc-overview-panel">
-      <TargetHeader overview={overview} />
-      <OverviewMetricStrip
-        metrics={[
-          {
-            id: "rows",
-            icon: "results",
-            tone: "data",
-            label: t("orc.rows"),
-            value: formats.compact(overview.rowCount),
-            detail: t("orc.rowsDetail", { count: formats.number(overview.rowCount) }),
-          },
-          {
-            id: "stripes",
-            icon: "rowGroup",
-            tone: "row-group",
-            label: t("orc.stripes"),
-            value: formats.number(overview.stripeCount),
-            detail: t("orc.stripesDetail"),
-            action: onOpenStripes && {
-              label: t("orc.openStripes", { count: formats.number(overview.stripeCount) }),
-              onActivate: onOpenStripes,
-            },
-          },
-          {
-            id: "types",
-            icon: "schema",
-            tone: "schema",
-            label: t("orc.types"),
-            value: formats.number(overview.typeCount),
-            detail: t("orc.typesDetail"),
-            action: onOpenSchema && {
-              label: t("orc.openSchema", { count: formats.number(overview.typeCount) }),
-              onActivate: onOpenSchema,
-            },
-          },
-          {
-            id: "file-size",
-            icon: "dataFile",
-            tone: "file",
-            label: t("overview.fileSize"),
-            value: formats.bytes(overview.fileSize),
-            detail: t("orc.fileSizeDetail", { codec: overview.compression }),
-          },
-        ]}
-      />
-      <StructureLedger
-        label={t("orc.overviewLedger", { source: overview.sourceName })}
-        groups={orcOverviewGroups(overview, t)}
-      />
-    </div>
+    <OrcStripePage
+      stripe={route.stripe}
+      evidence={data.stripes?.items.find((item) => item.ordinal === route.stripe)}
+      columns={data.columns[route.stripe] ?? null}
+      streams={data.streams[`${route.stripe}:all`] ?? null}
+      onSelectColumn={actions.selectOrcColumn}
+      onSelectStream={actions.selectOrcStream}
+      scrollTop={scrollTop}
+      onScrollTopChange={onScrollTopChange}
+    />
   );
 }
 
+/**
+ * The retained byte sample of one Stream, re-presented without another read.
+ *
+ * One bytes card holding the existing viewer, in permanent focus: the page has
+ * exactly one account, so a focus affordance would promise a change that cannot
+ * happen.
+ */
 export function OrcStoredPayloadView({
   data,
   stripe,
@@ -267,112 +211,214 @@ export function OrcStoredPayloadView({
     && state.data
     ? state.data
     : data.streamDetails[`${stripe}:${stream}`];
+  const identity = (
+    <AccountSubjectBar
+      icon="dataFile"
+      tone="data"
+      kind={t("orc.storedPayload")}
+      name={t("orc.streamLabel", { stream })}
+      address={detail
+        ? t("orc.streamScope", { stripe, column: detail.stream.columnId, stream })
+        : t("orc.streamScopeWithoutColumn", { stripe, stream })}
+    />
+  );
+
   if (!detail) {
     return (
-      <div className="page-detail-state" role="status">
-        <strong>{t("orc.storedPayloadUnavailable")}</strong>
-        <p>{t("orc.storedPayloadUnavailableDetail")}</p>
-        <button type="button" onClick={onBack}>{t("orc.backToStream")}</button>
-      </div>
+      <AccountGridPage
+        pageKey={`orc:stored-payload:${stripe}:${stream}`}
+        className="orc-stored-payload-page"
+        identity={identity}
+      >
+        <AccountCard
+          id="orc-stored-payload"
+          wide
+          icon="dataFile"
+          tone="data"
+          title={t("orc.storedPayloadUnavailable")}
+          coverage={{
+            kind: "onDemand",
+            reason: t("orc.storedPayloadUnavailableDetail"),
+          }}
+          actions={(
+            <button type="button" className="ghost-button" onClick={onBack}>
+              {t("orc.backToStream")}
+            </button>
+          )}
+        />
+      </AccountGridPage>
     );
   }
+
   return (
-    <ByteSampleView
-      evidence={{
-        subject: t("orc.streamPayloadSubject", { kind: detail.stream.kind }),
-        hex: base64ToHex(detail.storedSampleBase64),
-        retainedBytes: detail.sampledBytes,
-        totalBytes: detail.stream.length,
-        sampleTruncated: detail.sampleTruncated,
-        codec: data.overview?.compression,
-      }}
-      backLabel={t("orc.backToStream")}
-      onBack={onBack}
-    />
+    <AccountGridPage
+      pageKey={`orc:stored-payload:${stripe}:${stream}`}
+      className="orc-stored-payload-page"
+      identity={identity}
+    >
+      <AccountCard
+        id="orc-stored-payload"
+        wide
+        icon="dataFile"
+        tone="data"
+        title={t("orc.storedPayload")}
+        question={t("orc.storedPayloadSubtitle")}
+        coverage={{
+          kind: "sample",
+          sampledBytes: detail.sampledBytes,
+          totalBytes: detail.stream.length,
+          truncated: detail.sampleTruncated,
+        }}
+        provenance="sourceArtifact"
+        focusable={false}
+      >
+        <ByteSampleView
+          evidence={{
+            subject: t("orc.streamPayloadSubject", { kind: detail.stream.kind }),
+            hex: base64ToHex(detail.storedSampleBase64),
+            retainedBytes: detail.sampledBytes,
+            totalBytes: detail.stream.length,
+            sampleTruncated: detail.sampleTruncated,
+            codec: data.overview?.compression,
+          }}
+          backLabel={t("orc.backToStream")}
+          onBack={onBack}
+        />
+      </AccountCard>
+    </AccountGridPage>
   );
 }
 
-function orcOverviewGroups(
-  overview: OrcFileOverview,
-  t: ReturnType<typeof useI18n>["t"],
-): EvidenceGroup[] {
-  return [
+function OrcOverviewPage({
+  overview,
+  onOpenSchema,
+  onOpenStripes,
+}: {
+  overview: OrcFileOverview;
+  onOpenSchema?(): void;
+  onOpenStripes?(): void;
+}) {
+  const { formats, t } = useI18n();
+  const claims: AccountClaim[] = [
     {
-      id: "orc-container",
-      icon: "dataFile",
-      tone: "file",
-      title: t("orc.container"),
-      subtitle: t("orc.containerSubtitle"),
-      rows: [
-        {
-          term: t("orc.formatVersion"),
-          rank: "lead",
-          value: overview.formatVersion.length
-            ? { kind: "code", value: overview.formatVersion.join(".") }
-            : { kind: "missing", label: t("inspector.notReported") },
-        },
-        {
-          term: t("overview.codec"),
-          value: {
-            kind: "rendered",
-            label: overview.compression,
-            content: <StorageCodecTag codec={overview.compression} />,
-          },
-        },
-        { term: t("orc.compressionBlock"), value: { kind: "bytes", value: overview.compressionBlockSize } },
-        { term: t("overview.revisionBinding"), rank: "trace", value: { kind: "text", value: t("overview.verified") } },
-      ],
+      id: "rows",
+      icon: "results",
+      tone: "data",
+      label: t("orc.rows"),
+      value: formats.compact(overview.rowCount),
+      of: t("orc.rowsDetail", { count: formats.number(overview.rowCount) }),
     },
     {
-      id: "orc-native-structure",
+      id: "stripes",
       icon: "rowGroup",
       tone: "row-group",
-      title: t("orc.nativeStructure"),
-      subtitle: t("orc.nativeStructureSubtitle"),
-      rows: [
-        { term: t("orc.stripes"), rank: "lead", value: { kind: "count", value: overview.stripeCount } },
-        { term: t("orc.streams"), value: { kind: "count", value: overview.streamCount } },
-        { term: t("orc.statistics"), value: { kind: "count", value: overview.statisticRecords } },
-        { term: t("orc.normalizedRecords"), rank: "trace", value: { kind: "count", value: overview.normalizedRecords } },
-      ],
+      label: t("orc.stripes"),
+      value: formats.number(overview.stripeCount),
+      of: t("orc.stripesDetail"),
+      action: onOpenStripes && {
+        label: t("orc.openStripes", { count: formats.number(overview.stripeCount) }),
+        onActivate: onOpenStripes,
+      },
     },
     {
-      id: "orc-index-coverage",
-      icon: "columnChunk",
-      tone: "column",
-      title: t("orc.indexCoverage"),
-      subtitle: t("orc.indexCoverageSubtitle"),
-      rows: [
-        { term: t("orc.rowIndexStreams"), rank: "lead", value: { kind: "count", value: overview.rowIndexStreams } },
-        { term: t("orc.rowIndexCoverage"), value: { kind: "count", value: overview.rowIndexCoverageRecords } },
-        { term: t("orc.bloomStreams"), value: { kind: "count", value: overview.bloomStreams } },
-        { term: t("orc.bloomCoverage"), value: { kind: "count", value: overview.bloomCoverageRecords } },
-      ],
+      id: "types",
+      icon: "schema",
+      tone: "schema",
+      label: t("orc.types"),
+      value: formats.number(overview.typeCount),
+      of: t("orc.typesDetail"),
+      action: onOpenSchema && {
+        label: t("orc.openSchema", { count: formats.number(overview.typeCount) }),
+        onActivate: onOpenSchema,
+      },
     },
     {
-      id: "orc-retention",
-      icon: "evidence",
+      id: "file-size",
+      icon: "dataFile",
       tone: "file",
-      title: t("orc.retention"),
-      subtitle: t("orc.retentionSubtitle"),
-      rows: [
-        { term: t("orc.userMetadata"), rank: "lead", value: { kind: "count", value: overview.userMetadataEntries } },
-        { term: t("orc.ownedStrings"), value: { kind: "bytes", value: overview.ownedStringBytes } },
-      ],
+      label: t("overview.fileSize"),
+      value: formats.bytes(overview.fileSize),
+      of: t("orc.fileSizeDetail", { codec: overview.compression }),
     },
   ];
+
+  const container = containerRows(overview, t);
+  const structure = nativeStructureRows(overview, t);
+  const index = indexCoverageRows(overview, t);
+  const retention = retentionRows(overview, t);
+
+  return (
+    <AccountGridPage
+      pageKey="orc:overview"
+      className="orc-overview-page"
+      identity={<TargetHeader overview={overview} />}
+      claims={claims}
+      boundary={(
+        <AccountBoundary
+          scope={t("account.scopeOpenAttempt")}
+          warnings={overview.warnings}
+        />
+      )}
+    >
+      <AccountCard
+        id="orc-container"
+        icon="dataFile"
+        tone="file"
+        title={t("orc.container")}
+        question={t("orc.containerSubtitle")}
+        coverage={{ kind: "complete", retained: container.length }}
+        provenance="decoderNative"
+      >
+        <AccountFacts label={t("orc.container")} rows={container} />
+      </AccountCard>
+
+      <AccountCard
+        id="orc-native-structure"
+        icon="rowGroup"
+        tone="row-group"
+        title={t("orc.nativeStructure")}
+        question={t("orc.nativeStructureSubtitle")}
+        coverage={{ kind: "complete", retained: structure.length }}
+        provenance="decoderNative"
+      >
+        <AccountFacts label={t("orc.nativeStructure")} rows={structure} />
+      </AccountCard>
+
+      <AccountCard
+        id="orc-index-coverage"
+        icon="columnChunk"
+        tone="column"
+        title={t("orc.indexCoverage")}
+        question={t("orc.indexCoverageSubtitle")}
+        coverage={{ kind: "complete", retained: index.length }}
+        provenance="decoderNative"
+      >
+        <AccountFacts label={t("orc.indexCoverage")} rows={index} />
+      </AccountCard>
+
+      <AccountCard
+        id="orc-retention"
+        icon="evidence"
+        tone="file"
+        title={t("orc.retention")}
+        question={t("orc.retentionSubtitle")}
+        coverage={{ kind: "complete", retained: retention.length }}
+        provenance="decoderNative"
+      >
+        <AccountFacts label={t("orc.retention")} rows={retention} />
+      </AccountCard>
+    </AccountGridPage>
+  );
 }
 
-function OrcSchemaTable({
+function OrcSchemaPage({
   page,
   onPageChange,
-  height,
   scrollTop,
   onScrollTopChange,
 }: {
   page: BoundedPage<OrcSchemaNode> | null;
   onPageChange(offset: number): Promise<void>;
-  height: ViewportHeight;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
 }) {
@@ -384,37 +430,63 @@ function OrcSchemaTable({
     { key: "children", label: t("orc.children"), width: 190, minWidth: 120, maxWidth: 360, grow: 1, render: (node) => node.children.length ? node.children.map((child) => `#${child}`).join(", ") : "—" },
     { key: "shape", label: t("orc.typeShape"), width: 170, minWidth: 120, maxWidth: 280, render: (node) => typeShape(node, formats, t) },
   ];
+
   return (
-    <PagedEvidenceTable
-      title={t("orc.schemaTitle")}
-      ariaLabel={t("orc.schemaAria")}
-      page={page}
-      columns={columns}
-      rowKey={(node) => node.columnId}
-      emptyLabel={t("orc.schemaEmpty")}
-      previousLabel={t("orc.previousSchemaPage")}
-      nextLabel={t("orc.nextSchemaPage")}
-      onPageChange={onPageChange}
-      height={height}
-      scrollTop={scrollTop}
-      onScrollTopChange={onScrollTopChange}
-      formatRange={(window) => t("orc.pageRange", { first: formats.number(window.first), last: formats.number(window.last), total: formats.number(page?.total ?? 0) })}
-    />
+    <AccountGridPage
+      pageKey="orc:schema"
+      className="orc-schema-page"
+      identity={(
+        <AccountSubjectBar
+          icon="schema"
+          tone="schema"
+          kind={t("orc.types")}
+          name={t("orc.schemaTitle")}
+          address={t("orc.typesDetail")}
+        />
+      )}
+    >
+      <AccountCard
+        id="orc-schema"
+        wide
+        icon="schema"
+        tone="schema"
+        title={t("orc.schemaTitle")}
+        question={t("orc.typesDetail")}
+        coverage={pageCoverage(page, {
+          kind: "notRetained",
+          reason: t("orc.typesNotRetained"),
+        })}
+        provenance="decoderNative"
+      >
+        {pageHasRows(page) ? (
+          <AccountCollection
+            ariaLabel={t("orc.schemaAria")}
+            page={page}
+            columns={columns}
+            rowKey={(node) => node.columnId}
+            emptyLabel={t("orc.schemaEmpty")}
+            previousLabel={t("orc.previousSchemaPage")}
+            nextLabel={t("orc.nextSchemaPage")}
+            onPageChange={onPageChange}
+            scrollTop={scrollTop}
+            onScrollTopChange={onScrollTopChange}
+          />
+        ) : undefined}
+      </AccountCard>
+    </AccountGridPage>
   );
 }
 
-function OrcStripeTable({
+function OrcStripesPage({
   page,
   onSelect,
   onPageChange,
-  height,
   scrollTop,
   onScrollTopChange,
 }: {
   page: BoundedPage<OrcStripe> | null;
   onSelect(stripe: OrcStripe): void | Promise<void>;
   onPageChange(offset: number): Promise<void>;
-  height: ViewportHeight;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
 }) {
@@ -430,52 +502,560 @@ function OrcStripeTable({
     measured.number({ key: "columns", label: t("orc.columns"), width: 104, value: (stripe) => stripe.columnCount }),
     measured.number({ key: "streams", label: t("orc.streams"), width: 104, value: (stripe) => stripe.streamCount }),
   ];
+
   return (
-    <PagedEvidenceTable
-      title={t("orc.stripesTitle")}
-      ariaLabel={t("orc.stripesAria")}
-      page={page}
-      columns={columns}
-      rowKey={(stripe) => stripe.stripeReference}
-      onSelect={onSelect}
-      emptyLabel={t("orc.stripesEmpty")}
-      previousLabel={t("orc.previousStripePage")}
-      nextLabel={t("orc.nextStripePage")}
-      onPageChange={onPageChange}
-      height={height}
-      scrollTop={scrollTop}
-      onScrollTopChange={onScrollTopChange}
-      formatRange={(window) => t("orc.pageRange", { first: formats.number(window.first), last: formats.number(window.last), total: formats.number(page?.total ?? 0) })}
-    />
+    <AccountGridPage
+      pageKey="orc:stripes"
+      className="orc-stripes-page"
+      identity={(
+        <AccountSubjectBar
+          icon="rowGroup"
+          tone="row-group"
+          kind={t("orc.stripes")}
+          name={t("orc.stripesTitle")}
+          address={t("orc.stripesDetail")}
+        />
+      )}
+    >
+      <AccountCard
+        id="orc-stripes"
+        wide
+        icon="rowGroup"
+        tone="row-group"
+        title={t("orc.stripesTitle")}
+        question={t("orc.stripesDetail")}
+        coverage={pageCoverage(page, {
+          kind: "notApplicable",
+          reason: t("orc.noStripes"),
+        })}
+        provenance="decoderNative"
+      >
+        {pageHasRows(page) ? (
+          <AccountCollection
+            ariaLabel={t("orc.stripesAria")}
+            page={page}
+            columns={columns}
+            rowKey={(stripe) => stripe.stripeReference}
+            onSelect={onSelect}
+            emptyLabel={t("orc.stripesEmpty")}
+            previousLabel={t("orc.previousStripePage")}
+            nextLabel={t("orc.nextStripePage")}
+            onPageChange={onPageChange}
+            scrollTop={scrollTop}
+            onScrollTopChange={onScrollTopChange}
+          />
+        ) : undefined}
+      </AccountCard>
+    </AccountGridPage>
   );
 }
 
-function OrcStripeEvidence({ stripe }: { stripe: OrcStripe }) {
+function OrcStripePage({
+  stripe,
+  evidence,
+  columns,
+  streams,
+  onSelectColumn,
+  onSelectStream,
+  scrollTop,
+  onScrollTopChange,
+}: {
+  stripe: number;
+  evidence?: OrcStripe;
+  columns: BoundedPage<OrcColumn> | null;
+  streams: BoundedPage<OrcStream> | null;
+  onSelectColumn(column: OrcColumn): void | Promise<void>;
+  onSelectStream(stream: OrcStream): void;
+  scrollTop?: number;
+  onScrollTopChange?(value: number): void;
+}) {
+  const { formats, t } = useI18n();
+  if (!evidence) {
+    return (
+      <OrcAbsentSubject
+        pageKey={`orc:stripe:${stripe}`}
+        icon="rowGroup"
+        tone="row-group"
+        kind={t("orc.stripe")}
+        name={t("orc.stripeLabel", { stripe })}
+        title={t("orc.stripeMissingTitle")}
+        reason={t("orc.stripeOutsideWindow")}
+        question={t("orc.stripeMissing")}
+      />
+    );
+  }
+  const identity = stripeIdentityRows(evidence, t);
+  const layout = stripeLayoutRows(evidence, t);
+
+  return (
+    <AccountGridPage
+      pageKey={`orc:stripe:${stripe}`}
+      className="orc-stripe-page"
+      identity={(
+        <AccountSubjectBar
+          icon="rowGroup"
+          tone="row-group"
+          kind={t("orc.stripe")}
+          name={t("orc.stripeLabel", { stripe })}
+          address={t("orc.stripeAddress", {
+            ordinal: evidence.ordinal,
+            offset: formats.bytes(evidence.offset),
+          })}
+        />
+      )}
+    >
+      <AccountCard
+        id="orc-stripe-identity"
+        icon="rowGroup"
+        tone="row-group"
+        title={t("orc.stripeIdentity")}
+        question={t("orc.stripeIdentitySubtitle")}
+        coverage={{ kind: "complete", retained: identity.length }}
+        provenance="decoderNative"
+      >
+        <AccountFacts
+          label={t("orc.stripeLedger", { stripe: evidence.ordinal })}
+          rows={identity}
+        />
+      </AccountCard>
+
+      <AccountCard
+        id="orc-stripe-layout"
+        icon="page"
+        tone="page"
+        title={t("orc.storedLayout")}
+        question={t("orc.storedLayoutSubtitle")}
+        coverage={{ kind: "complete", retained: layout.length }}
+        provenance="decoderNative"
+      >
+        <AccountFacts label={t("orc.storedLayout")} rows={layout} />
+      </AccountCard>
+
+      <AccountCard
+        id="orc-stripe-columns"
+        icon="columnChunk"
+        tone="column"
+        title={t("orc.columnsTitle")}
+        question={t("orc.childDirectorySubtitle")}
+        coverage={pageCoverage(columns, {
+          kind: "notRetained",
+          reason: t("orc.stripeColumnsNotRetained"),
+        })}
+        provenance="decoderNative"
+      >
+        {pageHasRows(columns)
+          ? <OrcColumnCollection page={columns} onSelect={onSelectColumn} />
+          : undefined}
+      </AccountCard>
+
+      <AccountCard
+        id="orc-stripe-streams"
+        icon="page"
+        tone="page"
+        title={t("orc.streamsTitle")}
+        // A window still opening has no retained count to state; saying zero
+        // would report an empty Stripe rather than an unfinished read.
+        question={streams
+          ? t("orc.streamsForStripe", { stripe, count: formats.number(streams.total) })
+          : t("orc.childDirectorySubtitle")}
+        coverage={pageCoverage(streams, {
+          kind: "notRetained",
+          reason: t("orc.stripeStreamsNotRetained"),
+        })}
+        provenance="decoderNative"
+      >
+        {pageHasRows(streams) ? (
+          <OrcStreamCollection
+            page={streams}
+            onSelect={onSelectStream}
+            scrollTop={scrollTop}
+            onScrollTopChange={onScrollTopChange}
+          />
+        ) : undefined}
+      </AccountCard>
+    </AccountGridPage>
+  );
+}
+
+function OrcColumnPage({
+  stripe,
+  columnId,
+  column,
+  field,
+  exact,
+  withinStripe,
+  onSelect,
+  scrollTop,
+  onScrollTopChange,
+}: {
+  stripe: number;
+  columnId: number;
+  column?: OrcColumn;
+  field?: OrcSchemaNode;
+  /** The Column's own retained Stream window, when the Session read one. */
+  exact: BoundedPage<OrcStream> | null;
+  withinStripe: BoundedPage<OrcStream> | null;
+  onSelect(stream: OrcStream): void;
+  scrollTop?: number;
+  onScrollTopChange?(value: number): void;
+}) {
   const { t } = useI18n();
+  if (!column) {
+    return (
+      <OrcAbsentSubject
+        pageKey={`orc:column:${stripe}:${columnId}`}
+        icon="columnChunk"
+        tone="column"
+        kind={t("orc.column")}
+        name={t("orc.columnLabel", { column: columnId })}
+        title={t("orc.columnMissingTitle")}
+        reason={t("orc.columnOutsideWindow")}
+        question={t("orc.columnMissing")}
+      />
+    );
+  }
+  const identity = columnIdentityRows(column, field, t);
+  const encoding = columnEncodingRows(column, t);
+  // Without a Stream window read for this exact Column, the listing is derived
+  // by narrowing the Stripe's window — a different reading with a different
+  // origin, so it says so rather than borrowing the decoder's name.
+  const streams = exact ?? deriveColumnStreams(withinStripe, columnId);
+
   return (
-    <StructureLedger
-      label={t("orc.stripeLedger", { stripe: stripe.ordinal })}
-      groups={[
-        { id: "orc-stripe-identity", icon: "rowGroup", tone: "row-group", title: t("orc.stripeIdentity"), subtitle: t("orc.stripeIdentitySubtitle"), rows: [
-          { term: t("orc.stripe"), rank: "lead", value: { kind: "code", value: `#${stripe.ordinal}` } },
-          { term: t("orc.rows"), value: { kind: "count", value: stripe.rows } },
-          { term: t("orc.fileOffset"), rank: "trace", value: { kind: "bytes", value: stripe.offset } },
-        ] },
-        { id: "orc-stripe-layout", icon: "page", tone: "page", title: t("orc.storedLayout"), subtitle: t("orc.storedLayoutSubtitle"), rows: [
-          { term: t("orc.indexBytes"), rank: "lead", value: { kind: "bytes", value: stripe.indexBytes } },
-          { term: t("orc.dataBytes"), value: { kind: "bytes", value: stripe.dataBytes } },
-          { term: t("orc.footerBytes"), value: { kind: "bytes", value: stripe.footerBytes } },
-        ] },
-        { id: "orc-stripe-children", icon: "columnChunk", tone: "column", title: t("orc.childDirectory"), subtitle: t("orc.childDirectorySubtitle"), rows: [
-          { term: t("orc.columns"), rank: "lead", value: { kind: "count", value: stripe.columnCount } },
-          { term: t("orc.streams"), value: { kind: "count", value: stripe.streamCount } },
-        ] },
-      ]}
-    />
+    <AccountGridPage
+      pageKey={`orc:column:${stripe}:${columnId}`}
+      className="orc-column-page"
+      identity={(
+        <AccountSubjectBar
+          icon="columnChunk"
+          tone="column"
+          kind={t("orc.column")}
+          name={t("orc.columnLabel", { column: column.columnId })}
+          address={t("orc.streamsForColumn", { stripe, column: column.columnId })}
+        />
+      )}
+    >
+      <AccountCard
+        id="orc-column-identity"
+        icon="columnChunk"
+        tone="column"
+        title={t("orc.columnIdentity", { column: column.columnId })}
+        question={t("orc.columnIdentitySubtitle", { stripe: column.stripeOrdinal })}
+        coverage={{ kind: "complete", retained: identity.length }}
+        provenance="decoderNative"
+      >
+        <AccountFacts
+          label={t("orc.columnLedger", { column: column.columnId })}
+          rows={identity}
+        />
+      </AccountCard>
+
+      <AccountCard
+        id="orc-column-encoding"
+        icon="page"
+        tone="page"
+        title={t("orc.columnEncoding")}
+        question={t("orc.columnEncodingSubtitle")}
+        coverage={{ kind: "complete", retained: encoding.length }}
+        provenance="decoderNative"
+      >
+        <AccountFacts label={t("orc.columnEncoding")} rows={encoding} />
+      </AccountCard>
+
+      <AccountCard
+        id="orc-column-streams"
+        icon="page"
+        tone="page"
+        title={t("orc.streamsTitle")}
+        question={t("orc.streamsForColumn", { stripe, column: column.columnId })}
+        coverage={pageCoverage(streams, {
+          kind: "notApplicable",
+          reason: t("orc.columnCarriesNoStreams"),
+        })}
+        provenance={!exact && streams ? "accountDerived" : "decoderNative"}
+      >
+        {pageHasRows(streams) ? (
+          <OrcStreamCollection
+            page={streams}
+            onSelect={onSelect}
+            scrollTop={scrollTop}
+            onScrollTopChange={onScrollTopChange}
+          />
+        ) : undefined}
+      </AccountCard>
+    </AccountGridPage>
   );
 }
 
-function OrcColumnTable({ rows, onSelect, height }: { rows: OrcColumn[]; onSelect(column: OrcColumn): void | Promise<void>; height: ViewportHeight }) {
+function OrcStreamPage({
+  stripe,
+  streamOrdinal,
+  stream,
+  detail,
+  detailState,
+  actions,
+  onOpenStoredPayload,
+}: {
+  stripe: number;
+  streamOrdinal: number;
+  stream?: OrcStream;
+  detail?: OrcStreamDetail;
+  detailState: OrcInspectorData["streamDetail"];
+  actions: Pick<OrcStructureActions, "introspectOrcStream">;
+  onOpenStoredPayload?(): void;
+}) {
+  const { t } = useI18n();
+  if (!stream) {
+    return (
+      <OrcAbsentSubject
+        pageKey={`orc:stream:${stripe}:${streamOrdinal}`}
+        icon="page"
+        tone="page"
+        kind={t("orc.stream")}
+        name={t("orc.streamLabel", { stream: streamOrdinal })}
+        title={t("orc.streamMissingTitle")}
+        reason={t("orc.streamOutsideWindow")}
+        question={t("orc.streamMissing")}
+      />
+    );
+  }
+
+  const busy = Boolean(detailState?.loading);
+  const failure = detailState?.error ?? null;
+  /**
+   * What a Detail-backed account says before it has been admitted. Introspect
+   * is a Live operation, so `pending` is honest here in a way it never is for
+   * open-time evidence, and a refused or failed read warns where a
+   * not-yet-invoked one stays neutral.
+   */
+  const unadmitted = (): AccountCoverage => {
+    if (busy) return { kind: "pending" };
+    if (failure) return { kind: "unavailable", reason: t("orc.streamDetailFailed") };
+    return { kind: "onDemand", reason: t("orc.introspectToAdmit") };
+  };
+  const introspect = detail
+    ? undefined
+    : (
+        <DataActionButton
+          kind="introspect"
+          busy={busy}
+          onInvoke={() => void actions.introspectOrcStream(stripe, streamOrdinal)}
+        />
+      );
+  // Every window of one Introspect result moves together, because one request
+  // offset produced all three.
+  const repage = (offset: number) => void actions.introspectOrcStream(
+    stripe,
+    streamOrdinal,
+    offset,
+  );
+
+  const descriptor = streamDescriptorRows(stream, t);
+  const payload: AccountCoverage = detail
+    ? {
+        kind: "sample",
+        sampledBytes: detail.sampledBytes,
+        totalBytes: stream.length,
+        truncated: detail.sampleTruncated,
+      }
+    : unadmitted();
+  const framing: AccountCoverage = !detail
+    ? unadmitted()
+    : detail.storageEntries.total === 0
+      ? { kind: "notRetained", reason: t("orc.storageEntriesNotRetained") }
+      : pageCoverage(detail.storageEntries, {
+          kind: "notRetained",
+          reason: t("orc.storageEntriesNotRetained"),
+        });
+  // Which posting family this Stream can yield at all is decided by its kind,
+  // not by whether anyone has introspected it yet — so a Stream of the wrong
+  // family is never offered a way in that could not produce anything.
+  const carriesRowIndex = stream.kind === "ROW_INDEX";
+  const carriesBloom = stream.kind.startsWith("BLOOM_FILTER");
+  const rowIndex = postingCoverage(
+    carriesRowIndex,
+    detail?.rowIndexEntries,
+    unadmitted,
+    t("orc.rowIndexNotApplicable"),
+    t("orc.rowIndexNotRetained"),
+  );
+  const bloom = postingCoverage(
+    carriesBloom,
+    detail?.bloomEntries,
+    unadmitted,
+    t("orc.bloomNotApplicable"),
+    t("orc.bloomNotRetained"),
+  );
+
+  return (
+    <AccountGridPage
+      pageKey={`orc:stream:${stripe}:${streamOrdinal}`}
+      className="orc-stream-page"
+      identity={(
+        <AccountSubjectBar
+          icon="page"
+          tone="page"
+          kind={t("orc.stream")}
+          name={t("orc.streamLabel", { stream: streamOrdinal })}
+          address={t("orc.streamScope", {
+            stripe,
+            column: stream.columnId,
+            stream: streamOrdinal,
+          })}
+          tags={<OrcStreamKindBadge kind={stream.kind} />}
+        />
+      )}
+      boundary={(
+        <AccountBoundary
+          scope={t("orc.scopeStreamIntrospect")}
+          warnings={[
+            ...(failure ? [failure] : []),
+            ...(detail?.warnings ?? []),
+          ]}
+        />
+      )}
+    >
+      <AccountCard
+        id="orc-stream-descriptor"
+        icon="page"
+        tone="page"
+        title={t("orc.streamDescriptor")}
+        question={t("orc.streamIdentitySubtitle", { stripe })}
+        coverage={{ kind: "complete", retained: descriptor.length }}
+        provenance="decoderNative"
+      >
+        <AccountFacts
+          label={t("orc.streamLedger", { stream: streamOrdinal })}
+          rows={descriptor}
+        />
+      </AccountCard>
+
+      <AccountCard
+        id="orc-stored-payload"
+        icon="dataFile"
+        tone="data"
+        title={t("orc.storedPayload")}
+        question={t("orc.storedPayloadSubtitle")}
+        coverage={payload}
+        provenance="sourceArtifact"
+        actions={detail && detail.sampledBytes > 0 && onOpenStoredPayload
+          ? (
+              <button type="button" className="ghost-button" onClick={onOpenStoredPayload}>
+                {t("pages.byteViewerInspect")}
+              </button>
+            )
+          : introspect}
+      >
+        {detail && coverageHasEvidence(payload)
+          ? (
+              <AccountFacts
+                label={t("orc.storedPayload")}
+                rows={storedPayloadRows(detail, stream, t)}
+              />
+            )
+          : undefined}
+      </AccountCard>
+
+      <AccountCard
+        id="orc-storage-entries"
+        icon="dataFile"
+        tone="data"
+        title={t("orc.storageEntriesTitle")}
+        question={t("orc.streamStorageSubtitle")}
+        coverage={framing}
+        provenance="decoderNative"
+        actions={introspect}
+      >
+        {detail && coverageHasEvidence(framing)
+          ? <OrcStorageCollection page={detail.storageEntries} onPageChange={repage} />
+          : undefined}
+      </AccountCard>
+
+      <AccountCard
+        id="orc-row-index-entries"
+        icon="pageIndex"
+        tone="column"
+        title={t("orc.rowIndexEntries")}
+        question={t("orc.indexDetailSubtitle")}
+        coverage={rowIndex}
+        provenance="decoderNative"
+        actions={carriesRowIndex ? introspect : undefined}
+      >
+        {detail && coverageHasEvidence(rowIndex)
+          ? <OrcRowIndexCollection page={detail.rowIndexEntries} onPageChange={repage} />
+          : undefined}
+      </AccountCard>
+
+      <AccountCard
+        id="orc-bloom-entries"
+        icon="pageIndex"
+        tone="column"
+        title={t("orc.bloomEntries")}
+        question={t("orc.indexDetailSubtitle")}
+        coverage={bloom}
+        provenance="decoderNative"
+        actions={carriesBloom ? introspect : undefined}
+      >
+        {detail && coverageHasEvidence(bloom)
+          ? <OrcBloomCollection page={detail.bloomEntries} onPageChange={repage} />
+          : undefined}
+      </AccountCard>
+    </AccountGridPage>
+  );
+}
+
+/**
+ * An addressed Stripe, Column, or Stream the retained window does not hold.
+ *
+ * Nothing failed and nothing was refused — the Session simply retained a
+ * different window — so the account states that reason and reads neutral.
+ */
+function OrcAbsentSubject({
+  pageKey,
+  icon,
+  tone,
+  kind,
+  name,
+  title,
+  reason,
+  question,
+}: {
+  pageKey: string;
+  icon: "rowGroup" | "columnChunk" | "page";
+  tone: "row-group" | "column" | "page";
+  kind: string;
+  name: string;
+  title: string;
+  reason: string;
+  question: string;
+}) {
+  return (
+    <AccountGridPage
+      pageKey={pageKey}
+      className="orc-absent-page"
+      identity={<AccountSubjectBar icon={icon} tone={tone} kind={kind} name={name} />}
+    >
+      <AccountCard
+        id="orc-absent-subject"
+        wide
+        icon={icon}
+        tone={tone}
+        title={title}
+        question={question}
+        coverage={{ kind: "notRetained", reason }}
+        provenance="decoderNative"
+      />
+    </AccountGridPage>
+  );
+}
+
+function OrcColumnCollection({
+  page,
+  onSelect,
+}: {
+  page: BoundedPage<OrcColumn> | null;
+  onSelect(column: OrcColumn): void | Promise<void>;
+}) {
   const { formats, t } = useI18n();
   const measured = evidenceColumns(formats);
   const columns: VirtualColumn<OrcColumn>[] = [
@@ -484,34 +1064,31 @@ function OrcColumnTable({ rows, onSelect, height }: { rows: OrcColumn[]; onSelec
     measured.number({ key: "dictionary", label: t("orc.dictionarySize"), width: 140, value: (column) => column.dictionarySize }),
     measured.number({ key: "bloom", label: t("orc.bloomEncoding"), width: 140, value: (column) => column.bloomEncoding }),
   ];
-  return <OrcFlatTable title={t("orc.columnsTitle")} subtitle={t("orc.retainedRecords", { count: formats.number(rows.length) })} ariaLabel={t("orc.columnsAria")} columns={columns} rows={rows} rowKey={(column) => column.columnReference} onSelect={onSelect} emptyLabel={t("orc.columnsEmpty")} height={height} />;
-}
-
-function OrcColumnEvidence({ column, field, streamCount }: { column: OrcColumn; field?: OrcSchemaNode; streamCount: number }) {
-  const { t } = useI18n();
   return (
-    <StructureLedger
-      label={t("orc.columnLedger", { column: column.columnId })}
-      groups={[
-        { id: "orc-column-identity", icon: "columnChunk", tone: "column", title: t("orc.columnIdentity", { column: column.columnId }), subtitle: t("orc.columnIdentitySubtitle", { stripe: column.stripeOrdinal }), rows: [
-          { term: t("orc.column"), rank: "lead", value: { kind: "code", value: `#${column.columnId}` } },
-          { term: t("orc.field"), value: field?.fieldName ? { kind: "code", value: field.fieldName } : { kind: "missing", label: t("inspector.notReported") } },
-          { term: t("orc.kind"), value: field
-            ? { kind: "rendered", label: field.kind, content: <StorageTypeTag value={field.kind} layer="physical" /> }
-            : { kind: "missing", label: t("inspector.notReported") } },
-        ] },
-        { id: "orc-column-encoding", icon: "page", tone: "page", title: t("orc.columnEncoding"), subtitle: t("orc.columnEncodingSubtitle"), rows: [
-          { term: t("orc.encoding"), rank: "lead", value: { kind: "rendered", label: column.encoding, content: <StorageEncodingTag encoding={column.encoding} /> } },
-          { term: t("orc.dictionarySize"), value: column.dictionarySize === undefined ? { kind: "missing", label: t("overview.notPresent") } : { kind: "count", value: column.dictionarySize } },
-          { term: t("orc.bloomEncoding"), value: column.bloomEncoding === undefined ? { kind: "missing", label: t("overview.notPresent") } : { kind: "count", value: column.bloomEncoding } },
-          { term: t("orc.streams"), value: { kind: "count", value: streamCount } },
-        ] },
-      ]}
+    <AccountCollection
+      ariaLabel={t("orc.columnsAria")}
+      page={page}
+      columns={columns}
+      rowKey={(column) => column.columnReference}
+      onSelect={onSelect}
+      emptyLabel={t("orc.columnsEmpty")}
+      previousLabel={t("orc.previousColumnPage")}
+      nextLabel={t("orc.nextColumnPage")}
     />
   );
 }
 
-function OrcStreamTable({ title, subtitle, rows, onSelect, height, scrollTop, onScrollTopChange }: { title: string; subtitle: string; rows: OrcStream[]; onSelect(stream: OrcStream): void; height: ViewportHeight; scrollTop?: number; onScrollTopChange?(value: number): void }) {
+function OrcStreamCollection({
+  page,
+  onSelect,
+  scrollTop,
+  onScrollTopChange,
+}: {
+  page: BoundedPage<OrcStream> | null;
+  onSelect(stream: OrcStream): void;
+  scrollTop?: number;
+  onScrollTopChange?(value: number): void;
+}) {
   const { formats, t } = useI18n();
   const measured = evidenceColumns(formats);
   const columns: VirtualColumn<OrcStream>[] = [
@@ -523,93 +1100,317 @@ function OrcStreamTable({ title, subtitle, rows, onSelect, height, scrollTop, on
     measured.bytes({ key: "bytes", label: t("orc.storedBytes"), width: 116, value: (stream) => stream.length }),
     measured.number({ key: "entries", label: t("orc.retainedEntries"), width: 134, value: (stream) => stream.retainedEntryCount }),
   ];
-  return <OrcFlatTable title={title} subtitle={subtitle} ariaLabel={t("orc.streamsAria")} columns={columns} rows={rows} rowKey={(stream) => stream.streamReference} onSelect={onSelect} emptyLabel={t("orc.streamsEmpty")} height={height} scrollTop={scrollTop} onScrollTopChange={onScrollTopChange} />;
-}
-
-function OrcStreamEvidence({ stripe, streamOrdinal, stream, detail, detailState, onOpenStoredPayload }: { stripe: number; streamOrdinal: number; stream?: OrcStream; detail?: OrcInspectorData["streamDetails"][string]; detailState: OrcInspectorData["streamDetail"]; onOpenStoredPayload?(): void }) {
-  const { formats, t } = useI18n();
-  if (!stream) return <OrcMissingEvidence kind="stream" />;
   return (
-    <div className="native-detail-page orc-stream-page">
-      <StructureLedger label={t("orc.streamLedger", { stream: streamOrdinal })} groups={[
-        { id: "orc-stream-identity", icon: "page", tone: "page", title: t("orc.streamIdentity", { stream: streamOrdinal }), subtitle: t("orc.streamIdentitySubtitle", { stripe }), rows: [
-          { term: t("orc.kind"), rank: "lead", value: { kind: "rendered", label: orcStreamKindLabel(stream.kind, t), content: <OrcStreamKindBadge kind={stream.kind} /> } },
-          { term: t("orc.streamKindToken"), rank: "trace", value: { kind: "code", value: stream.kind } },
-          { term: t("orc.column"), value: { kind: "code", value: `#${stream.columnId}` } },
-          { term: t("orc.section"), value: { kind: "text", value: orcStreamSectionLabel(stream.section, t) } },
-        ] },
-        { id: "orc-stream-storage", icon: "dataFile", tone: "data", title: t("orc.storedLayout"), subtitle: t("orc.streamStorageSubtitle"), rows: [
-          { term: t("orc.fileOffset"), rank: "lead", value: { kind: "bytes", value: stream.offset } },
-          { term: t("orc.storedBytes"), value: { kind: "bytes", value: stream.length } },
-          { term: t("orc.retainedEntries"), value: stream.retainedEntryCount === undefined ? { kind: "missing", label: t("inspector.notReported") } : { kind: "count", value: stream.retainedEntryCount } },
-        ] },
-      ]} />
-      {detailState?.error && (
-        <div className="page-detail-state is-error" role="alert">
-          <strong>{t("orc.streamDetailFailed")}</strong>
-          <p>{detailState.error}</p>
-        </div>
-      )}
-      {detail && (
-        <Fragment>
-          <StructureLedger label={t("orc.streamDetailLedger", { stream: streamOrdinal })} groups={[
-            { id: "orc-stored-payload", icon: "dataFile", tone: "data", title: t("orc.storedPayload"), subtitle: t("orc.storedPayloadSubtitle"), rows: [
-              { term: t("orc.sampledBytes"), rank: "lead", value: { kind: "bytes", value: detail.sampledBytes } },
-              { term: t("orc.sampleStatus"), value: { kind: "status", label: detail.sampleTruncated ? t("pages.detailSampleTruncated") : t("pages.detailSampleComplete"), tone: detail.sampleTruncated ? "warning" : "positive" } },
-            ] },
-            { id: "orc-index-detail", icon: "columnChunk", tone: "column", title: t("orc.indexDetail"), subtitle: t("orc.indexDetailSubtitle"), rows: [
-              { term: t("orc.rowIndexEntries"), rank: "lead", value: { kind: "count", value: detail.rowIndexEntries.total } },
-              { term: t("orc.bloomEntries"), value: { kind: "count", value: detail.bloomEntries.total } },
-              { term: t("orc.warnings"), value: { kind: "count", value: detail.warnings.length } },
-            ] },
-          ]} />
-          {detail.warnings.length > 0 && (
-            <details className="evidence-warnings is-standalone">
-              <summary>{t("preview.warnings", { count: formats.number(detail.warnings.length) })}</summary>
-              <ul>
-                {detail.warnings.map((warning, index) => (
-                  <li key={`${index}-${warning}`}>{warning}</li>
-                ))}
-              </ul>
-            </details>
-          )}
-          {detail.sampledBytes > 0 && onOpenStoredPayload && (
-            <button
-              type="button"
-              className="ghost-button"
-              onClick={onOpenStoredPayload}
-            >
-              {t("pages.byteViewerInspect")}
-            </button>
-          )}
-        </Fragment>
-      )}
-    </div>
+    <AccountCollection
+      ariaLabel={t("orc.streamsAria")}
+      page={page}
+      columns={columns}
+      rowKey={(stream) => stream.streamReference}
+      onSelect={onSelect}
+      emptyLabel={t("orc.streamsEmpty")}
+      previousLabel={t("orc.previousStreamPage")}
+      nextLabel={t("orc.nextStreamPage")}
+      scrollTop={scrollTop}
+      onScrollTopChange={onScrollTopChange}
+    />
   );
 }
 
-function OrcFlatTable<T>({ title, subtitle, ariaLabel, columns, rows, rowKey, onSelect, emptyLabel, height, scrollTop, onScrollTopChange }: {
-  title: string; subtitle: string; ariaLabel: string; columns: VirtualColumn<T>[]; rows: T[]; rowKey(item: T): string | number; onSelect?(item: T): void | Promise<void>; emptyLabel: string; height: ViewportHeight; scrollTop?: number; onScrollTopChange?(value: number): void;
+function OrcStorageCollection({
+  page,
+  onPageChange,
+}: {
+  page: BoundedPage<OrcStorageEntry>;
+  onPageChange(offset: number): void;
 }) {
+  const { formats, t } = useI18n();
+  const measured = evidenceColumns(formats);
+  const columns: VirtualColumn<OrcStorageEntry>[] = [
+    { key: "entry", label: t("orc.storageEntry"), width: 100, align: "end", sortValue: (entry) => entry.ordinal, render: (entry) => <code>#{entry.ordinal}</code> },
+    { key: "framing", label: t("orc.storageKind"), width: 176, minWidth: 148, maxWidth: 260, grow: 1, sortValue: (entry) => entry.kind, render: (entry) => <OrcStorageKindBadge kind={entry.kind} /> },
+    measured.bytes({ key: "relative", label: t("orc.streamRelativeOffset"), width: 142, value: (entry) => entry.streamRelativeOffset }),
+    measured.bytes({ key: "file", label: t("orc.fileOffset"), width: 130, value: (entry) => entry.fileOffset }),
+    measured.bytes({ key: "header", label: t("orc.headerBytes"), width: 118, value: (entry) => entry.headerBytes }),
+    measured.bytes({ key: "payload", label: t("orc.payloadBytes"), width: 124, value: (entry) => entry.payloadBytes }),
+    measured.bytes({ key: "stored", label: t("orc.storedBytes"), width: 120, value: (entry) => entry.storedBytes }),
+    measured.bytes({ key: "decoded", label: t("orc.decodedBytes"), width: 130, value: (entry) => entry.decodedBytes }),
+  ];
   return (
-    <Panel title={title} subtitle={subtitle} flush surface="metadata" className={height === "fill" ? "adaptive-data-panel" : ""}>
-      <VirtualTable ariaLabel={ariaLabel} columns={columns} rows={rows} rowKey={rowKey} onSelect={onSelect ? (item) => void onSelect(item) : undefined} emptyLabel={emptyLabel} height={height} scrollTop={scrollTop} onScrollTopChange={onScrollTopChange} />
-    </Panel>
+    <AccountCollection
+      ariaLabel={t("orc.storageEntriesAria")}
+      page={page}
+      columns={columns}
+      rowKey={(entry) => entry.ordinal}
+      emptyLabel={t("orc.storageEntriesEmpty")}
+      previousLabel={t("orc.previousStoragePage")}
+      nextLabel={t("orc.nextStoragePage")}
+      onPageChange={onPageChange}
+    />
   );
 }
 
-function OrcMissingEvidence({ kind }: { kind: "stripe" | "column" | "stream" }) {
-  const { t } = useI18n();
-  const title = kind === "stripe" ? t("orc.stripeMissingTitle") : kind === "column" ? t("orc.columnMissingTitle") : t("orc.streamMissingTitle");
-  const message = kind === "stripe" ? t("orc.stripeMissing") : kind === "column" ? t("orc.columnMissing") : t("orc.streamMissing");
-  return <Panel title={title} surface="metadata"><div className="page-detail-state" role="status"><strong>{message}</strong></div></Panel>;
+function OrcRowIndexCollection({
+  page,
+  onPageChange,
+}: {
+  page: BoundedPage<OrcRowIndexEntry>;
+  onPageChange(offset: number): void;
+}) {
+  const { formats, t } = useI18n();
+  const measured = evidenceColumns(formats);
+  const columns: VirtualColumn<OrcRowIndexEntry>[] = [
+    { key: "entry", label: t("orc.entry"), width: 100, align: "end", sortValue: (entry) => entry.ordinal, render: (entry) => <code>#{entry.ordinal}</code> },
+    { key: "positions", label: t("orc.positions"), width: 220, minWidth: 150, maxWidth: 420, grow: 1, render: (entry) => <code>{entry.positions.join(", ")}</code> },
+    measured.number({ key: "values", label: t("orc.values"), width: 120, value: (entry) => entry.valueCount }),
+    { key: "null", label: t("orc.hasNull"), width: 110, render: (entry) => entry.hasNull === undefined ? "—" : t(entry.hasNull ? "pages.detailYes" : "pages.detailNo") },
+    measured.bytes({ key: "disk", label: t("orc.storedBytes"), width: 128, value: (entry) => entry.bytesOnDisk }),
+  ];
+  return (
+    <AccountCollection
+      ariaLabel={t("orc.rowIndexAria")}
+      page={page}
+      columns={columns}
+      rowKey={(entry) => entry.ordinal}
+      emptyLabel={t("orc.rowIndexEmpty")}
+      previousLabel={t("orc.previousRowIndexPage")}
+      nextLabel={t("orc.nextRowIndexPage")}
+      onPageChange={onPageChange}
+    />
+  );
 }
 
-function typeShape(
-  node: OrcSchemaNode,
-  formats: ReturnType<typeof useI18n>["formats"],
-  t: ReturnType<typeof useI18n>["t"],
-): ReactNode {
+function OrcBloomCollection({
+  page,
+  onPageChange,
+}: {
+  page: BoundedPage<OrcBloomEntry>;
+  onPageChange(offset: number): void;
+}) {
+  const { formats, t } = useI18n();
+  const measured = evidenceColumns(formats);
+  const columns: VirtualColumn<OrcBloomEntry>[] = [
+    { key: "entry", label: t("orc.entry"), width: 100, align: "end", sortValue: (entry) => entry.ordinal, render: (entry) => <code>#{entry.ordinal}</code> },
+    measured.number({ key: "hash", label: t("orc.hashFunctions"), width: 150, value: (entry) => entry.hashFunctions }),
+    measured.number({ key: "words", label: t("orc.bitsetWords"), width: 150, grow: 1, value: (entry) => entry.bitsetWords }),
+    measured.bytes({ key: "utf8", label: t("orc.utf8BitsetBytes"), width: 168, value: (entry) => entry.utf8BitsetBytes }),
+  ];
+  return (
+    <AccountCollection
+      ariaLabel={t("orc.bloomAria")}
+      page={page}
+      columns={columns}
+      rowKey={(entry) => entry.ordinal}
+      emptyLabel={t("orc.bloomEmpty")}
+      previousLabel={t("orc.previousBloomPage")}
+      nextLabel={t("orc.nextBloomPage")}
+      onPageChange={onPageChange}
+    />
+  );
+}
+
+/**
+ * A posting family's coverage.
+ *
+ * ORC decodes Row Index postings only from a Row Index Stream and Bloom
+ * postings only from a Bloom Filter Stream, so a Data Stream has no such
+ * account to give — which is `notApplicable`, not a read that failed. Only a
+ * Stream of the right family can be empty *after* a decode, and that is a
+ * retention statement.
+ */
+function postingCoverage(
+  applies: boolean,
+  page: BoundedPage<unknown> | undefined,
+  unadmitted: () => AccountCoverage,
+  notApplicable: string,
+  notRetained: string,
+): AccountCoverage {
+  if (!applies) return { kind: "notApplicable", reason: notApplicable };
+  if (!page) return unadmitted();
+  return pageCoverage(page, { kind: "notRetained", reason: notRetained });
+}
+
+function findStream(
+  data: OrcInspectorData,
+  stripe: number,
+  stream: number,
+): OrcStream | undefined {
+  const withinStripe = data.streams[`${stripe}:all`]?.items
+    .find((item) => item.streamOrdinal === stream);
+  if (withinStripe) return withinStripe;
+  return Object.values(data.streams)
+    .flatMap((page) => page.items)
+    .find((item) => item.stripeOrdinal === stripe && item.streamOrdinal === stream);
+}
+
+function deriveColumnStreams(
+  withinStripe: BoundedPage<OrcStream> | null,
+  columnId: number,
+): BoundedPage<OrcStream> | null {
+  if (!withinStripe) return null;
+  const items = withinStripe.items.filter((item) => item.columnId === columnId);
+  return { offset: 0, limit: items.length, total: items.length, items };
+}
+
+function containerRows(overview: OrcFileOverview, t: Translate): EvidenceRow[] {
+  return [
+    {
+      term: t("orc.formatVersion"),
+      rank: "lead",
+      value: overview.formatVersion.length
+        ? { kind: "code", value: overview.formatVersion.join(".") }
+        : { kind: "missing", label: t("inspector.notReported") },
+    },
+    {
+      term: t("overview.codec"),
+      value: {
+        kind: "rendered",
+        label: overview.compression,
+        content: <StorageCodecTag codec={overview.compression} />,
+      },
+    },
+    { term: t("orc.compressionBlock"), value: { kind: "bytes", value: overview.compressionBlockSize } },
+    { term: t("overview.revisionBinding"), rank: "trace", value: { kind: "text", value: t("overview.verified") } },
+  ];
+}
+
+function nativeStructureRows(overview: OrcFileOverview, t: Translate): EvidenceRow[] {
+  return [
+    { term: t("orc.stripes"), rank: "lead", value: { kind: "count", value: overview.stripeCount } },
+    { term: t("orc.streams"), value: { kind: "count", value: overview.streamCount } },
+    { term: t("orc.statistics"), value: { kind: "count", value: overview.statisticRecords } },
+    { term: t("orc.normalizedRecords"), rank: "trace", value: { kind: "count", value: overview.normalizedRecords } },
+  ];
+}
+
+function indexCoverageRows(overview: OrcFileOverview, t: Translate): EvidenceRow[] {
+  // Index Streams are a share of every Stream in the file, and that share is
+  // the reading — how much of this ORC file is index rather than data.
+  return [
+    { term: t("orc.rowIndexStreams"), rank: "lead", value: { kind: "count", value: overview.rowIndexStreams, of: overview.streamCount } },
+    { term: t("orc.rowIndexCoverage"), value: { kind: "count", value: overview.rowIndexCoverageRecords } },
+    { term: t("orc.bloomStreams"), value: { kind: "count", value: overview.bloomStreams, of: overview.streamCount } },
+    { term: t("orc.bloomCoverage"), value: { kind: "count", value: overview.bloomCoverageRecords } },
+  ];
+}
+
+function retentionRows(overview: OrcFileOverview, t: Translate): EvidenceRow[] {
+  return [
+    { term: t("orc.userMetadata"), rank: "lead", value: { kind: "count", value: overview.userMetadataEntries } },
+    { term: t("orc.ownedStrings"), value: { kind: "bytes", value: overview.ownedStringBytes } },
+  ];
+}
+
+function stripeIdentityRows(stripe: OrcStripe, t: Translate): EvidenceRow[] {
+  return [
+    { term: t("orc.stripe"), rank: "lead", value: { kind: "code", value: `#${stripe.ordinal}` } },
+    { term: t("orc.rows"), value: { kind: "count", value: stripe.rows } },
+    { term: t("orc.fileOffset"), rank: "trace", value: { kind: "bytes", value: stripe.offset } },
+  ];
+}
+
+function stripeLayoutRows(stripe: OrcStripe, t: Translate): EvidenceRow[] {
+  // Index, data, and Footer are the whole of a Stripe's stored extent, so each
+  // part names that extent as its whole: the marks then read as ORC's own
+  // index/data split rather than as three unrelated sizes.
+  const stored = stripe.indexBytes + stripe.dataBytes + stripe.footerBytes;
+  return [
+    { term: t("orc.storedBytes"), rank: "lead", value: { kind: "bytes", value: stored, of: stored } },
+    { term: t("orc.indexBytes"), value: { kind: "bytes", value: stripe.indexBytes, of: stored } },
+    { term: t("orc.dataBytes"), value: { kind: "bytes", value: stripe.dataBytes, of: stored } },
+    { term: t("orc.footerBytes"), value: { kind: "bytes", value: stripe.footerBytes, of: stored } },
+  ];
+}
+
+function columnIdentityRows(
+  column: OrcColumn,
+  field: OrcSchemaNode | undefined,
+  t: Translate,
+): EvidenceRow[] {
+  return [
+    { term: t("orc.column"), rank: "lead", value: { kind: "code", value: `#${column.columnId}` } },
+    {
+      term: t("orc.field"),
+      value: field?.fieldName
+        ? { kind: "code", value: field.fieldName }
+        : { kind: "missing", label: t("inspector.notReported") },
+    },
+    {
+      term: t("orc.kind"),
+      value: field
+        ? { kind: "rendered", label: field.kind, content: <StorageTypeTag value={field.kind} layer="physical" /> }
+        : { kind: "missing", label: t("inspector.notReported") },
+    },
+  ];
+}
+
+function columnEncodingRows(column: OrcColumn, t: Translate): EvidenceRow[] {
+  return [
+    {
+      term: t("orc.encoding"),
+      rank: "lead",
+      value: { kind: "rendered", label: column.encoding, content: <StorageEncodingTag encoding={column.encoding} /> },
+    },
+    {
+      term: t("orc.dictionarySize"),
+      value: column.dictionarySize === undefined
+        ? { kind: "missing", label: t("overview.notPresent") }
+        : { kind: "count", value: column.dictionarySize },
+    },
+    {
+      term: t("orc.bloomEncoding"),
+      value: column.bloomEncoding === undefined
+        ? { kind: "missing", label: t("overview.notPresent") }
+        : { kind: "count", value: column.bloomEncoding },
+    },
+  ];
+}
+
+function streamDescriptorRows(stream: OrcStream, t: Translate): EvidenceRow[] {
+  return [
+    {
+      term: t("orc.kind"),
+      rank: "lead",
+      value: { kind: "rendered", label: orcStreamKindLabel(stream.kind, t), content: <OrcStreamKindBadge kind={stream.kind} /> },
+    },
+    { term: t("orc.streamKindToken"), rank: "trace", value: { kind: "code", value: stream.kind } },
+    { term: t("orc.column"), value: { kind: "code", value: `#${stream.columnId}` } },
+    // The plane this Stream was written on. ORC keeps index and data extents
+    // apart inside a Stripe, and which side a Stream sits on decides what it
+    // can be decoded into at all.
+    { term: t("orc.section"), value: { kind: "text", value: orcStreamSectionLabel(stream.section, t) } },
+    { term: t("orc.fileOffset"), value: { kind: "bytes", value: stream.offset } },
+    { term: t("orc.storedBytes"), value: { kind: "bytes", value: stream.length } },
+    {
+      term: t("orc.retainedEntries"),
+      value: stream.retainedEntryCount === undefined
+        ? { kind: "missing", label: t("inspector.notReported") }
+        : { kind: "count", value: stream.retainedEntryCount },
+    },
+  ];
+}
+
+function storedPayloadRows(
+  detail: OrcStreamDetail,
+  stream: OrcStream,
+  t: Translate,
+): EvidenceRow[] {
+  return [
+    { term: t("orc.sampledBytes"), rank: "lead", value: { kind: "bytes", value: detail.sampledBytes, of: stream.length } },
+    { term: t("orc.storedBytes"), value: { kind: "bytes", value: stream.length, of: stream.length } },
+    {
+      term: t("orc.sampleStatus"),
+      value: {
+        kind: "status",
+        label: detail.sampleTruncated
+          ? t("pages.detailSampleTruncated")
+          : t("pages.detailSampleComplete"),
+        tone: detail.sampleTruncated ? "warning" : "positive",
+      },
+    },
+  ];
+}
+
+function typeShape(node: OrcSchemaNode, formats: Formats, t: Translate): ReactNode {
   if (node.precision !== undefined) {
     return t("orc.typeShapePrecision", {
       precision: formats.number(node.precision),

@@ -2728,7 +2728,11 @@ describe("route height mode", () => {
     })).toBe("stack-fill");
   });
 
-  test("keeps a Paimon identity and its format-native fill collection inside one scroll owner", () => {
+  test("lets a nested ORC or Avro collection own its own height rather than the route", () => {
+    // ORC and Avro moved onto the Account Grid, where a collection measures
+    // itself against its own card. The route reserving a `fill` track for them
+    // — and `stack-fill` to keep the Paimon identity panel above it in the same
+    // scroll owner — is what those cards replaced, so every one of these flows.
     const dataFile = {
       page: "data-file" as const,
       dataFileIdentityReference: "id-1",
@@ -2746,7 +2750,7 @@ describe("route height mode", () => {
       expect(heightMode({
         root: "file",
         file: paimonRoute({ ...dataFile, physical }),
-      })).toBe("stack-fill");
+      })).toBe("flow");
     }
   });
 });
