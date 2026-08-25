@@ -271,7 +271,7 @@ describe("Inspector Workbench shell", () => {
 
     expect(markup).toContain('class="open-attempt-bar"');
     expect(markup).toContain('class="inspection-session-surface');
-    expect(markup).toContain('class="structure-ledger"');
+    expect(markup).toContain('class="structure-ledger account-facts"');
     expect(markup).not.toContain('role="dialog"');
     expect(markup).not.toContain('aria-modal="true"');
   });
@@ -443,7 +443,12 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("codicon-symbol-structure");
     expect(markup).toContain("codicon-table");
     expect(markup.match(/class="kpi__icon"/g)).toHaveLength(4);
-    expect(markup.match(/structure-ledger__group is-/g)).toHaveLength(3);
+    // The Overview's evidence is four account cards, each declaring its own
+    // coverage — the group column the shared ledger used to spend on labels is
+    // the card header now.
+    expect(markup.match(/class="account-card /g)).toHaveLength(4);
+    expect(markup.match(/account-chip--coverage/g)).toHaveLength(4);
+    expect(markup).not.toContain("structure-ledger__group");
   });
 
   test("gives a Paimon table row its own activation and disclosure controls", () => {
@@ -642,12 +647,13 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-label="Workspace column 1"');
     expect(markup).toContain('aria-label="Workspace column 2"');
     expect(markup).toContain("Execution Run");
-    expect(markup).toContain("panel--metadata");
+    // The left column's schema route is one wide account card, not a panel.
+    expect(markup).toContain('class="account-card is-schema is-wide"');
     expect(markup).toContain("storage-type-tag");
     expect(markup).not.toContain(">Compare<");
   });
 
-  test("assigns one scroll owner for flow, fill, and stacked inspection routes", () => {
+  test("assigns one scroll owner for flowed and filled inspection routes", () => {
     const overviewMarkup = renderWorkbench(
       [pane("pane-overview", session("session-overview", {
         root: "file",
@@ -682,7 +688,9 @@ describe("Inspector Workbench shell", () => {
     expect(overviewMarkup).toContain('class="session-page-scroll is-flow"');
     expect(resultsMarkup).toContain('class="session-page-scroll is-fill"');
     expect(resultsMarkup).toContain('class="virtual-table is-fill"');
-    expect(rowGroupMarkup).toContain('class="session-page-scroll is-stack-fill"');
+    // A Parquet Row Group is an Account Grid page: its cards own their heights,
+    // so the route reserves no track for them to stretch into.
+    expect(rowGroupMarkup).toContain('class="session-page-scroll is-flow"');
     expect(queryScanMarkup).toContain('class="session-page-scroll is-flow"');
   });
 
@@ -912,7 +920,7 @@ describe("Inspector Workbench shell", () => {
     expect(breadcrumbs).toContain('aria-current="page"');
   });
 
-  test("presents Column Chunks as physical columns instead of table rows", () => {
+  test("presents Column Chunks as one bounded table inside their Row Group's account", () => {
     const current = session("session-column-shelves", {
       root: "file",
       file: parquetRoute({ page: "row-group", rowGroup: 0 }),
@@ -928,10 +936,22 @@ describe("Inspector Workbench shell", () => {
       { kind: "pane", paneId: "pane-column-shelves" },
     );
 
-    expect(markup).toContain('class="column-chunk-grid"');
-    expect(markup).toContain('class="column-chunk-card"');
-    expect(markup).toContain("COLUMN #0");
+    // The page is a card grid, so a card grid of Column Chunks inside one card
+    // would be a second grammar for the same containment step. Every reading
+    // the cards carried survives as a column of the table its siblings use.
+    expect(markup).not.toContain('class="column-chunk-grid"');
+    expect(markup).not.toContain('class="column-chunk-card"');
+    expect(markup).toContain('role="table" aria-label="Column chunks for row group 0"');
     expect(markup).toContain('aria-label="Open column chunk vendor_id"');
+    expect(markup).toContain("storage-type-pair");
+    expect(markup).toContain("storage-codec-tag");
+    expect(markup).toContain("compression-ratio-indicator");
+    expect(markup).toContain("Data offset");
+    expect(markup).toContain("Min … max");
+    // Availability is evidence, not health: an absent structure reads as an
+    // absent value rather than as a warning dot.
+    expect(markup).toContain("Not present");
+    expect(markup).not.toContain("availability--notpresent");
   });
 
   test("keeps Schema sorting sibling-aware instead of flattening the structure", () => {
@@ -946,19 +966,24 @@ describe("Inspector Workbench shell", () => {
 
     expect(markup).toContain('aria-label="Sort sibling fields by Field / path"');
     expect(markup).not.toContain('aria-label="Sort current window by Field / path"');
-    expect(markup).toContain('class="panel__collapse-trigger"');
+    // The tree is one wide account card now; its disclosure buttons are the
+    // schema's own, and they keep their expanded state.
+    expect(markup).toContain('class="account-card is-schema is-wide"');
+    expect(markup).toContain('class="disclosure"');
+    expect(markup).toContain('aria-label="Collapse pickup_location"');
     expect(markup).toContain('aria-expanded="true"');
     expect(markup).toContain('aria-controls=');
   });
 
   test("gives every standard panel header the shared disclosure contract", () => {
-    // A level whose bounded window this fixture actually carries: a Row Group
-    // it has not read announces the wait instead, and a loading state owns no
-    // panel header to check.
-    const current = session("session-panel-disclosures", {
-      root: "file",
-      file: parquetRoute({ page: "row-groups" }),
-    });
+    // The Plan pane is one of the two surfaces ADR-0075 exempts on principle,
+    // so it is where a standard Panel header still lives: every evidence page
+    // is an Account Grid, whose cards declare coverage instead.
+    const current = session(
+      "session-panel-disclosures",
+      { root: "run", page: "plans" },
+      mockQueryResult,
+    );
     const markup = renderWorkbench(
       [pane("pane-1", current)],
       { kind: "pane", paneId: "pane-1" },
@@ -1074,7 +1099,7 @@ describe("Inspector Workbench shell", () => {
     );
 
     expect(markup).toContain("Physical Pages");
-    expect(markup).toContain("panel--metadata");
+    expect(markup).toContain('class="account-card is-page"');
     expect(markup).toContain("storage-encoding-tag");
     expect(markup).toContain("Dictionary Page");
     expect(markup).toContain("Data Page V1");
@@ -2706,7 +2731,7 @@ describe("route height mode", () => {
     }
   });
 
-  test("stacks a data file's detail above its collection, then follows the nested level", () => {
+  test("stacks a data file's own detail, then lets every nested Parquet level flow", () => {
     const dataFile = {
       page: "data-file" as const,
       dataFileIdentityReference: "id-1",
@@ -2718,14 +2743,16 @@ describe("route height mode", () => {
       root: "file",
       file: paimonRoute({ ...dataFile, within: null }),
     })).toBe("stack-fill");
+    // Parquet moved onto the Account Grid last, so no Parquet level — nested or
+    // standalone — asks the route for a track any more.
     expect(heightMode({
       root: "file",
       file: paimonRoute({ ...dataFile, within: { page: "row-groups" } }),
-    })).toBe("fill");
+    })).toBe("flow");
     expect(heightMode({
       root: "file",
       file: paimonRoute({ ...dataFile, within: { page: "row-group", rowGroup: 0 } }),
-    })).toBe("stack-fill");
+    })).toBe("flow");
   });
 
   test("lets a nested ORC or Avro collection own its own height rather than the route", () => {

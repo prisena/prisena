@@ -721,6 +721,11 @@ export const en = {
   "overview.structureNotice": "{count} structure notice",
   "overview.structureNotices": "{count} structure notices",
   "overview.allStructureNotices": "All {count} structure notices",
+
+  // Account Grid claims (ADR-0075). A claim names a denominator only where the
+  // reading is genuinely part of a larger whole; a row count is a total.
+  "overview.rowsDetail": "{count} declared logical rows",
+  "overview.compressedOf": "of {total} uncompressed · {ratio}",
   "orc.rows": "Rows",
   "orc.rowsDetail": "{count} declared logical rows",
   "orc.stripes": "Stripes",
@@ -1042,6 +1047,11 @@ export const en = {
   "schema.repetition": "Repetition",
   "schema.fieldId": "Field ID",
   "schema.ariaLabel": "Parquet schema",
+  "schema.kind": "Schema",
+  "schema.fieldKind": "Schema field",
+  "schema.declaredNodes": "{count} declared schema nodes",
+  "schema.leafField": "this field declares no children",
+  "schema.fieldNotInRevision": "the captured Revision's footer does not declare it",
 
   "rowGroups.title": "Row groups",
   "rowGroups.pageRange": "{first}–{last} of {total}",
@@ -1058,6 +1068,11 @@ export const en = {
   "rowGroups.nextPage": "Next row group page",
   "rowGroups.ariaLabel": "Parquet row groups",
   "rowGroups.open": "Open Row Group #{rowGroup}",
+  "rowGroups.kind": "Row group",
+  "rowGroups.address": "ordinal {ordinal} · file offset {offset}",
+  "rowGroups.empty": "No Row Group is inside the retained window.",
+  "rowGroups.noneDeclared": "this file declares no Row Groups",
+  "rowGroups.windowNotRetained": "the bounded Row Group window retained none",
 
   "columns.title": "Column chunks",
   "columns.subtitle": "Row Group #{rowGroup} · {count} physical leaves",
@@ -1078,6 +1093,10 @@ export const en = {
   "columns.ariaLabel": "Column chunks for row group {rowGroup}",
   "columns.open": "Open column chunk {path}",
   "columns.columnOrdinal": "COLUMN #{column}",
+  "columns.kind": "Column chunk",
+  "columns.ordinal": "Col",
+  "columns.statisticsIndexes": "Statistics & indexes",
+  "columns.windowNotRetained": "the bounded Column Chunk window retained none",
 
   "pages.title": "Physical Pages",
   "pages.pageRange": "{first}–{last} of {total} physical Pages",
@@ -1211,6 +1230,16 @@ export const en = {
   "pages.detailDecodedPhysicalValue": "Decoded physical value",
   "pages.detailValueTruncated": "Display truncated",
   "pages.detailNoPhysicalValue": "No physical value at this definition level",
+  "pages.pageLabel": "Page #{ordinal}",
+  "pages.pageAddress": "row group {rowGroup} · column {column} · file offset {offset}",
+  "pages.windowNotRetained": "the bounded physical Page window retained none",
+  "pages.scopePageMetadataRead": "this Column Chunk's Page metadata read",
+  "pages.scopePageIntrospect": "this Page's Introspect",
+  "pages.introspectToAdmit": "admitted by Page Introspect",
+  "pages.previewOnDemand": "read by Preview, never by this page",
+  "pages.layoutNotRetained": "this Introspect retained no payload section",
+  "pages.previousLayoutPage": "Previous payload section page",
+  "pages.nextLayoutPage": "Next payload section page",
 
   "preview.routeKicker": "STRUCTURAL PREVIEW",
   "preview.routeHelp": "Preview a bounded data window for this structural scope.",
