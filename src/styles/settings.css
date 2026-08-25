@@ -78,9 +78,18 @@
 }
 
 .settings-window__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--font-size-sm);
   font-weight: 500;
   color: inherit;
+}
+
+.settings-window__title .codicon {
+  font-size: 14px;
+  width: 14px;
+  opacity: .8;
 }
 
 .settings-window__controls {
@@ -93,17 +102,24 @@
 .settings-window__controls button {
   width: 26px;
   height: 24px;
+  display: grid;
+  place-items: center;
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--text-muted);
-  font-size: var(--font-size-base);
+  color: inherit;
+  opacity: .8;
   cursor: pointer;
+}
+
+.settings-window__controls .codicon {
+  font-size: 16px;
+  width: 16px;
 }
 
 .settings-window__controls button:hover {
   background: var(--surface-hover);
-  color: var(--text-primary);
+  opacity: 1;
 }
 
 .settings-window__controls button:focus-visible {
@@ -475,19 +491,23 @@
   font-style: italic;
 }
 
-/* Controls: 18px checkbox, 320px select, 200px number input. */
-.settings-control--boolean {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+/* A checkbox setting labels its own description: the 18px box sits at the head
+   of the description line with the upstream 9px gap, and there is no separate
+   value row beneath it. */
+.settings-row__description--bool {
+  display: flex;
   cursor: pointer;
 }
 
-.settings-control--boolean input {
+.settings-row__checkbox {
+  flex: none;
   width: 18px;
   height: 18px;
+  margin: 0 9px 0 0;
   accent-color: var(--accent);
 }
+
+/* Controls: 320px select, 200px number input. */
 
 .settings-control--enum {
   width: 320px;

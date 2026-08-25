@@ -179,7 +179,10 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
         className="settings-window__header"
         onDoubleClick={() => setMaximized((previous) => !previous)}
       >
-        <span className="settings-window__title">{t("settings.title")}</span>
+        <span className="settings-window__title">
+          <WorkbenchIcon name="settings" />
+          {t("settings.title")}
+        </span>
         <span className="settings-window__controls">
           <button
             type="button"
@@ -188,7 +191,7 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
             aria-label={t(maximized ? "settings.restore" : "settings.maximize")}
             onClick={() => setMaximized((previous) => !previous)}
           >
-            {maximized ? "⤡" : "⤢"}
+            <WorkbenchIcon name={maximized ? "restore" : "maximize"} />
           </button>
           <button
             type="button"
@@ -196,7 +199,7 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
             aria-label={t("settings.close")}
             onClick={onClose}
           >
-            ✕
+            <WorkbenchIcon name="close" />
           </button>
         </span>
       </header>
@@ -448,12 +451,28 @@ function SettingRow({
           </button>
         </span>
       </div>
-      <p className="settings-row__description">{t(descriptor.description)}</p>
-      <SettingControl
-        descriptor={descriptor}
-        value={projection.value as unknown}
-        onCommit={onCommit}
-      />
+      {descriptor.control.kind === "boolean" ? (
+        // A checkbox setting reads as one line: the box labels the description
+        // rather than sitting under it with a redundant On/Off caption.
+        <label className="settings-row__description settings-row__description--bool">
+          <input
+            type="checkbox"
+            className="settings-row__checkbox"
+            checked={projection.value === true}
+            onChange={(event) => onCommit(descriptor, event.target.checked)}
+          />
+          <span>{t(descriptor.description)}</span>
+        </label>
+      ) : (
+        <>
+          <p className="settings-row__description">{t(descriptor.description)}</p>
+          <SettingControl
+            descriptor={descriptor}
+            value={projection.value as unknown}
+            onCommit={onCommit}
+          />
+        </>
+      )}
       {descriptor.scopeNote ? (
         <p className="settings-row__note">{t(descriptor.scopeNote)}</p>
       ) : null}

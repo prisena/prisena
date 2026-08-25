@@ -21,10 +21,10 @@
   --font-size-md: 12px;
   --font-size-base: 13px;
   --font-size-lg: 14px;
-  /* The settings section heading. Adapted from the Code-OSS 1.132 settings
-   * group-title ramp (26/22/18px); Prisena's domain headings own their rows
-   * directly, which is the role upstream's 22px second level plays. */
-  --font-size-section: 22px;
+  /* The settings section heading, at the 26px first step of the Code-OSS 1.132
+   * group-title ramp. Prisena's domains are top-level groups whose rows sit
+   * directly beneath them — the same shape upstream's "Commonly Used" has. */
+  --font-size-section: 26px;
 
   /* ADR-0031 role planes: the shell backdrop carries chrome and gutters,
    * Editor carries dense evidence, Tool carries Explorer, and Action is
