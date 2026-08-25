@@ -10,10 +10,6 @@ import {
   parquetPageDetailIdentity,
 } from "../src/components/parquet/ParquetDetailInspector";
 import { ByteSampleView } from "../src/components/parquet/ByteSampleView";
-import {
-  ColumnChunkTable,
-  RowGroupTable,
-} from "../src/components/parquet/ParquetStructureViews";
 import { ParquetPageTable } from "../src/components/parquet/ParquetPageViews";
 import { I18nProvider } from "../src/i18n";
 import {
@@ -208,33 +204,6 @@ describe("ParquetDetailInspector", () => {
     expect(evidencePath(markup)).not.toContain("<button");
   });
 
-  test("drills into a Row Group only through its ordinal button", () => {
-    const ui: InspectorUiState = {
-      activeSection: "row-groups",
-      selectedRowGroup: null,
-      selectedColumn: null,
-      queryDraft: "SELECT * FROM data",
-      busy: null,
-      error: null,
-      errorCategory: null,
-    };
-    const markup = renderToStaticMarkup(
-      <I18nProvider locale="en">
-        <RowGroupTable data={data} ui={ui} actions={actions} height={96} />
-      </I18nProvider>,
-    );
-
-    expect(markup).toContain('role="table" aria-label="Parquet row groups"');
-    expect(markup).not.toContain('role="grid" aria-label="Parquet row groups"');
-    expect(markup).not.toContain("aria-activedescendant");
-    expect(markup).not.toContain("aria-selected");
-    expect(markup.match(/aria-label="Open Row Group #[0-9]+"/g))
-      .toHaveLength(data.rowGroups.length);
-    expect(markup).toContain('class="table-drill-link"');
-    expect(markup).toContain('aria-label="Sort current window by RG"');
-    expect(markup).toContain('aria-label="Resize RG column"');
-  });
-
   test("shows Column Chunk statistics and each auxiliary-structure state", () => {
     const markup = renderInspector({
       activeSection: "columns",
@@ -366,64 +335,6 @@ describe("ParquetDetailInspector", () => {
     expect(parquetPageDetailIdentity("file-tab-a", "session", page)).not.toBe(
       parquetPageDetailIdentity("file-tab-b", "session", page),
     );
-  });
-
-  test("marks full storage type pairs for overflow-aware scrolling in bounded Column cards", () => {
-    const ui: InspectorUiState = {
-      activeSection: "columns",
-      selectedRowGroup: 0,
-      selectedColumn: null,
-      queryDraft: "SELECT * FROM data",
-      busy: null,
-      error: null,
-      errorCategory: null,
-    };
-    const markup = renderToStaticMarkup(
-      <I18nProvider locale="en">
-        <ColumnChunkTable data={data} ui={ui} actions={actions} height={220} />
-      </I18nProvider>,
-    );
-
-    expect(markup).toContain("storage-type-pair is-scrollable");
-    expect(markup).not.toContain('role="region"');
-    expect(markup).not.toContain('tabindex="0"');
-    expect(markup).toContain(
-      'aria-label="BYTE_ARRAY → Dictionary(Int8, Utf8)"',
-    );
-    expect(markup).toContain(">Dictionary(Int8, Utf8)</code>");
-  });
-
-  test("announces every in-place table replacement as a live status", () => {
-    const busyUi: InspectorUiState = {
-      activeSection: "columns",
-      selectedRowGroup: 0,
-      selectedColumn: null,
-      queryDraft: "SELECT * FROM data",
-      busy: "columns",
-      error: null,
-      errorCategory: null,
-    };
-    const busyColumns = renderToStaticMarkup(
-      <I18nProvider locale="en">
-        <ColumnChunkTable
-          data={{ rowGroups: [], columnChunks: {} } as unknown as ParquetInspectorData}
-          ui={busyUi}
-          actions={actions}
-        />
-      </I18nProvider>,
-    );
-    const busyPages = renderToStaticMarkup(
-      <I18nProvider locale="en">
-        <ParquetPageTable
-          page={undefined}
-          ui={{ ...busyUi, busy: "pages" }}
-          actions={actions}
-        />
-      </I18nProvider>,
-    );
-
-    expect(busyColumns).toContain('<span class="loading-label" role="status">');
-    expect(busyPages).toContain('<span class="loading-label" role="status">');
   });
 
   test("shows an explicit empty row range without inventing first–first", () => {

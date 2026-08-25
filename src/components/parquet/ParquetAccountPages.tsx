@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
 import type {
@@ -20,9 +20,10 @@ import {
   AccountGridPage,
   AccountSubjectBar,
 } from "../primitives/AccountGridPage";
-import type {
-  AccountClaim,
-  AccountCoverage,
+import {
+  coverageDeclaredItems,
+  type AccountClaim,
+  type AccountCoverage,
 } from "../primitives/accountEvidence";
 import { DrillLink } from "../primitives/DrillLink";
 import { Spinner } from "../primitives/Spinner";
@@ -118,12 +119,50 @@ type ParquetStructureActions = Pick<
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
+/**
+ * What the Session's own read of one bounded Parquet arena is doing.
+ *
+ * These three states leave the *same hole* in the evidence: a Row Group the
+ * window does not hold looks exactly like one whose read failed and exactly
+ * like one whose read has not landed. Only the Session can tell them apart, so
+ * it says which — without this the views had to guess, and guessing "still
+ * reading" made a failure and a settled absence both read `pending` forever.
+ */
+export type ParquetArenaRead =
+  /** A bounded window for this arena is genuinely in flight. */
+  | { kind: "reading" }
+  /** The read failed, with the reason it gave and the way to ask again. */
+  | { kind: "failed"; error: string; retry(): void }
+  /** Nothing in flight, nothing failed: what is retained is all there is. */
+  | { kind: "settled" };
+
+/** The three bounded arenas a Parquet Route addresses a subject through. */
+export interface ParquetArenaReads {
+  rowGroups: ParquetArenaRead;
+  columnChunks: ParquetArenaRead;
+  pages: ParquetArenaRead;
+}
+
+/**
+ * What a caller that says nothing means.
+ *
+ * Silence is `settled`, never `reading`: an open-time arena either holds the
+ * subject or has a typed reason it does not, and "still reading" is not one of
+ * them (ADR-0075). A caller that has a read in flight must say so.
+ */
+const SETTLED_ARENA_READS: ParquetArenaReads = {
+  rowGroups: { kind: "settled" },
+  columnChunks: { kind: "settled" },
+  pages: { kind: "settled" },
+};
+
 export function ParquetStructureView({
   data,
   route,
   actions,
   ownerKey,
   subjectKey,
+  reads = SETTLED_ARENA_READS,
   scrollTop,
   onScrollTopChange,
   onOpenSchema,
@@ -139,6 +178,12 @@ export function ParquetStructureView({
   ownerKey: string;
   /** Keeps two data files at the same coordinates from sharing Page Detail. */
   subjectKey: string;
+  /**
+   * What the Session's read of each arena is doing, for the subject this Route
+   * addresses. The retained evidence cannot distinguish a hole a bound left
+   * from one a failure left, so the Workbench declares it.
+   */
+  reads?: ParquetArenaReads;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
   onOpenSchema?(): void;
@@ -186,6 +231,7 @@ export function ParquetStructureView({
       <ParquetRowGroupsPage
         page={rowGroupWindow(data)}
         declared={data.overview?.rowGroupCount}
+        read={reads.rowGroups}
         onSelect={actions.selectRowGroup}
         onPageChange={actions.loadRowGroupPage}
         scrollTop={scrollTop}
@@ -201,6 +247,7 @@ export function ParquetStructureView({
         ordinal={route.rowGroup}
         group={group}
         columns={data.columnChunks[route.rowGroup] ?? null}
+        reads={reads}
         onSelect={actions.selectColumn}
         onPageChange={(offset) => actions.loadColumnChunkPage(route.rowGroup, offset)}
         scrollTop={scrollTop}
@@ -220,6 +267,7 @@ export function ParquetStructureView({
         column={route.column}
         chunk={chunk}
         pages={pages}
+        reads={reads}
         onSelect={actions.selectParquetPage}
         onPageChange={(offset) => actions.loadParquetPagePage(
           route.rowGroup,
@@ -240,6 +288,7 @@ export function ParquetStructureView({
         rowGroup={route.rowGroup}
         column={route.column}
         page={parquetPage}
+        read={reads.pages}
         ownerKey={ownerKey}
         subjectKey={subjectKey}
         detailState={data.pageDetail}
@@ -255,6 +304,7 @@ export function ParquetStructureView({
       column={route.column}
       page={parquetPage}
       columnPath={chunk?.path}
+      read={reads.pages}
       ownerKey={ownerKey}
       subjectKey={subjectKey}
       detailState={data.pageDetail}
@@ -497,9 +547,12 @@ function ParquetSchemaFieldPage({
           />
         )}
       >
-        {/* The Route addresses a field the captured Revision's footer never
-          * declared. Nothing is on its way, so the account states the reason
-          * and renders no body rather than leaving the page blank. */}
+        {/* The Route addresses a field the bound Revision's footer never
+          * declared. Nothing was omitted, refused, or lost — this Revision has
+          * no such field — so it reads neutral: `unavailable` is reserved for a
+          * footer read that actually failed. And a card with no body and no
+          * reading names no origin, which would credit the decoder with
+          * evidence it never gave. */}
         <AccountCard
           id="parquet-schema-field"
           wide
@@ -507,8 +560,7 @@ function ParquetSchemaFieldPage({
           tone="schema"
           title={t("route.fieldMissingTitle")}
           question={t("route.fieldMissing")}
-          coverage={{ kind: "unavailable", reason: t("schema.fieldNotInRevision") }}
-          provenance="decoderNative"
+          coverage={{ kind: "notApplicable", reason: t("schema.fieldNotInRevision") }}
         />
       </AccountGridPage>
     );
@@ -584,6 +636,7 @@ function ParquetSchemaFieldPage({
 function ParquetRowGroupsPage({
   page,
   declared,
+  read,
   onSelect,
   onPageChange,
   scrollTop,
@@ -592,6 +645,7 @@ function ParquetRowGroupsPage({
   page: BoundedPage<RowGroup> | null;
   /** What the footer declared, which decides what an empty window means. */
   declared?: number;
+  read: ParquetArenaRead;
   onSelect(ordinal: number): void | Promise<void>;
   onPageChange(offset: number): void | Promise<void>;
   scrollTop?: number;
@@ -610,6 +664,16 @@ function ParquetRowGroupsPage({
     { key: "bloom", label: t("rowGroups.bloom"), width: 104, minWidth: 88, maxWidth: 180, sortValue: (row) => row.bloomCoverage, render: (row) => row.bloomCoverage ? <CoverageBar value={row.bloomCoverage} /> : <span className="muted">{t("overview.notPresent")}</span> },
     { key: "sort", label: t("rowGroups.sorting"), width: 160, minWidth: 120, maxWidth: 320, grow: 1, sortValue: (row) => row.sortKey, render: (row) => row.sortKey ? <SortingDirectionLabel value={row.sortKey} /> : "—" },
   ];
+  const noRowGroups = declared === 0;
+  const coverage = collectionCoverage(
+    page,
+    // A footer that declares no Row Groups has no read that could be in flight
+    // and none that could fail: the absence is what the file IS.
+    noRowGroups ? { kind: "settled" } : read,
+    noRowGroups
+      ? { kind: "notApplicable", reason: t("rowGroups.noneDeclared") }
+      : { kind: "notRetained", reason: t("rowGroups.windowNotRetained") },
+  );
 
   return (
     <AccountGridPage
@@ -634,9 +698,9 @@ function ParquetRowGroupsPage({
         question={page
           ? t("file.rowGroupSummary", { count: formats.number(page.total) })
           : undefined}
-        coverage={pageCoverage(page, declared === 0
-          ? { kind: "notApplicable", reason: t("rowGroups.noneDeclared") }
-          : { kind: "notRetained", reason: t("rowGroups.windowNotRetained") })}
+        coverage={coverage}
+        cut={collectionCut(coverage, page)}
+        actions={retryReadAction(read, t)}
         provenance="decoderNative"
       >
         {/* The ordinal is the only way in, so the table keeps `table`
@@ -665,6 +729,7 @@ function ParquetRowGroupPage({
   ordinal,
   group,
   columns,
+  reads,
   onSelect,
   onPageChange,
   scrollTop,
@@ -673,6 +738,7 @@ function ParquetRowGroupPage({
   ordinal: number;
   group?: RowGroup;
   columns: BoundedPage<ColumnChunk> | null;
+  reads: ParquetArenaReads;
   onSelect(chunk: ColumnChunk): void;
   onPageChange(offset: number): void | Promise<void>;
   scrollTop?: number;
@@ -696,30 +762,29 @@ function ParquetRowGroupPage({
 
   if (!group) {
     return (
-      <AccountGridPage
+      <ParquetAbsentSubject
         pageKey={`parquet:row-group:${ordinal}`}
         className="parquet-row-group-page"
+        cardId="parquet-row-group-structure"
+        icon="rowGroup"
+        tone="row-group"
         identity={identity}
-      >
-        {/* Route hydration, not an open-time reading: the addressed Row Group
-          * is on its way in the next bounded window. */}
-        <AccountCard
-          id="parquet-row-group-structure"
-          wide
-          icon="rowGroup"
-          tone="row-group"
-          title={t("inspector.structure")}
-          question={t("route.readingRowGroup")}
-          coverage={{ kind: "pending" }}
-          provenance="decoderNative"
-        />
-      </AccountGridPage>
+        read={reads.rowGroups}
+        title={t("rowGroups.missingTitle")}
+        outsideWindow={t("rowGroups.outsideWindow")}
+        readingQuestion={t("route.readingRowGroup")}
+        settledQuestion={t("rowGroups.missing")}
+      />
     );
   }
 
   const structure = rowGroupStructureRows(group, t);
   const layout = rowGroupLayoutRows(group, t, formats);
   const coverageRows = rowGroupIndexCoverageRows(group, t);
+  const columnsCoverage = collectionCoverage(columns, reads.columnChunks, {
+    kind: "notRetained",
+    reason: t("columns.windowNotRetained"),
+  });
 
   return (
     <AccountGridPage
@@ -780,10 +845,9 @@ function ParquetRowGroupPage({
               count: formats.number(columns.total),
             })
           : undefined}
-        coverage={pageCoverage(columns, {
-          kind: "notRetained",
-          reason: t("columns.windowNotRetained"),
-        })}
+        coverage={columnsCoverage}
+        cut={collectionCut(columnsCoverage, columns)}
+        actions={retryReadAction(reads.columnChunks, t)}
         provenance="decoderNative"
       >
         {pageHasRows(columns) ? (
@@ -806,6 +870,7 @@ function ParquetColumnChunkPage({
   column,
   chunk,
   pages,
+  reads,
   onSelect,
   onPageChange,
   scrollTop,
@@ -815,6 +880,7 @@ function ParquetColumnChunkPage({
   column: number;
   chunk?: ColumnChunk;
   pages: BoundedPage<ParquetPage> & { warnings: string[] } | null;
+  reads: ParquetArenaReads;
   onSelect(page: ParquetPage): void;
   onPageChange(offset: number): void | Promise<void>;
   scrollTop?: number;
@@ -833,22 +899,19 @@ function ParquetColumnChunkPage({
 
   if (!chunk) {
     return (
-      <AccountGridPage
+      <ParquetAbsentSubject
         pageKey={`parquet:column-chunk:${rowGroup}:${column}`}
         className="parquet-column-chunk-page"
+        cardId="parquet-column-chunk-identity"
+        icon="columnChunk"
+        tone="column"
         identity={identity}
-      >
-        <AccountCard
-          id="parquet-column-chunk-identity"
-          wide
-          icon="columnChunk"
-          tone="column"
-          title={t("inspector.identityEncoding")}
-          question={t("route.readingColumnChunk")}
-          coverage={{ kind: "pending" }}
-          provenance="decoderNative"
-        />
-      </AccountGridPage>
+        read={reads.columnChunks}
+        title={t("columns.missingTitle")}
+        outsideWindow={t("columns.outsideWindow")}
+        readingQuestion={t("route.readingColumnChunk")}
+        settledQuestion={t("columns.missing")}
+      />
     );
   }
 
@@ -861,6 +924,10 @@ function ParquetColumnChunkPage({
     ...columnChunkIndexRows(chunk, t),
   ];
   const layout = columnChunkLayoutRows(chunk, t, formats);
+  const pagesCoverage = collectionCoverage(pages, reads.pages, {
+    kind: "notRetained",
+    reason: t("pages.windowNotRetained"),
+  });
 
   return (
     <AccountGridPage
@@ -919,10 +986,9 @@ function ParquetColumnChunkPage({
         tone="page"
         title={t("pages.title")}
         question={t("pages.physicalOrdinalNote")}
-        coverage={pageCoverage(pages, {
-          kind: "notRetained",
-          reason: t("pages.windowNotRetained"),
-        })}
+        coverage={pagesCoverage}
+        cut={collectionCut(pagesCoverage, pages)}
+        actions={retryReadAction(reads.pages, t)}
         provenance="decoderNative"
       >
         {pageHasRows(pages) ? (
@@ -947,6 +1013,7 @@ function ParquetPagePage({
   column,
   page,
   columnPath,
+  read,
   ownerKey,
   subjectKey,
   detailState,
@@ -957,6 +1024,7 @@ function ParquetPagePage({
   column: number;
   page?: ParquetPage;
   columnPath?: string;
+  read: ParquetArenaRead;
   ownerKey: string;
   subjectKey: string;
   detailState: InspectionPageDetailState | null;
@@ -965,9 +1033,12 @@ function ParquetPagePage({
   const { formats, t } = useI18n();
   if (!page) {
     return (
-      <AccountGridPage
+      <ParquetAbsentSubject
         pageKey={`parquet:page:${rowGroup}:${column}:${ordinal}`}
         className="parquet-page-page"
+        cardId="parquet-page-identity"
+        icon="page"
+        tone="page"
         identity={(
           <AccountSubjectBar
             icon="page"
@@ -976,18 +1047,12 @@ function ParquetPagePage({
             name={t("pages.pageLabel", { ordinal })}
           />
         )}
-      >
-        <AccountCard
-          id="parquet-page-identity"
-          wide
-          icon="page"
-          tone="page"
-          title={t("pages.identity")}
-          question={t("route.readingPage")}
-          coverage={{ kind: "pending" }}
-          provenance="decoderNative"
-        />
-      </AccountGridPage>
+        read={read}
+        title={t("pages.missingTitle")}
+        outsideWindow={t("pages.outsideWindow")}
+        readingQuestion={t("route.readingPage")}
+        settledQuestion={t("pages.missing")}
+      />
     );
   }
 
@@ -1018,6 +1083,12 @@ function ParquetPagePage({
         items: detail.layout.sections,
       }
     : null;
+  const sectionsCoverage = detail
+    ? pageCoverage(sections, {
+        kind: "notRetained",
+        reason: t("pages.layoutNotRetained"),
+      })
+    : unadmitted();
 
   return (
     <AccountGridPage
@@ -1185,7 +1256,10 @@ function ParquetPagePage({
           : unadmitted()}
         provenance="sourceArtifact"
       >
-        {detail && onOpenStoredPayload
+        {/* The retained hex is the sample the header declares, so it renders
+          * whenever the Introspect landed; only the way into the full viewer
+          * depends on a child route existing. */}
+        {detail
           ? (
               <PagePayloadHexEvidence
                 detail={detail}
@@ -1203,12 +1277,8 @@ function ParquetPagePage({
         tone="page"
         title={t("pages.detailLayoutTitle")}
         question={t("pages.detailLayoutSubtitle")}
-        coverage={detail
-          ? pageCoverage(sections, {
-              kind: "notRetained",
-              reason: t("pages.layoutNotRetained"),
-            })
-          : unadmitted()}
+        coverage={sectionsCoverage}
+        cut={collectionCut(sectionsCoverage, sections)}
         provenance="decoderNative"
       >
         {detail && pageHasRows(sections)
@@ -1231,6 +1301,7 @@ function ParquetStoredPayloadPage({
   rowGroup,
   column,
   page,
+  read,
   ownerKey,
   subjectKey,
   detailState,
@@ -1240,6 +1311,7 @@ function ParquetStoredPayloadPage({
   rowGroup: number;
   column: number;
   page?: ParquetPage;
+  read: ParquetArenaRead;
   ownerKey: string;
   subjectKey: string;
   detailState: InspectionPageDetailState | null;
@@ -1267,31 +1339,46 @@ function ParquetStoredPayloadPage({
   const back = onBack ?? (() => undefined);
 
   if (!detail) {
+    // A Page the retained window does not hold cannot be introspected, so this
+    // absence belongs to the Page arena rather than to an Introspect nobody can
+    // invoke — the title says which of the two the reader is looking at.
+    const absent = !page;
     return (
       <AccountGridPage
         pageKey={`parquet:page-stored-payload:${rowGroup}:${column}:${ordinal}`}
         className="parquet-stored-payload-page"
         identity={identity}
       >
-        {/* Nothing failed: the bounded sample is admitted by Page Introspect
-          * and this reader has not invoked it. Without a viewer to carry the
-          * way back, the card's own action slot holds it. */}
+        {/* With the Page retained, nothing failed: the bounded sample is
+          * admitted by Page Introspect and this reader has not invoked it.
+          * Without a viewer to carry the way back, the card's own action slot
+          * holds it. */}
         <AccountCard
           id="parquet-page-stored-payload"
           wide
           icon="dataFile"
           tone="data"
-          title={t("introspect.bytesUnavailableTitle")}
-          question={t("introspect.bytesUnavailableMessage")}
-          coverage={{ kind: "onDemand", reason: t("pages.introspectToAdmit") }}
+          title={absent ? t("pages.missingTitle") : t("introspect.bytesUnavailableTitle")}
+          question={absent
+            ? absentSubjectQuestion(read, t("route.readingPage"), t("pages.missing"), t)
+            : t("introspect.bytesUnavailableMessage")}
+          coverage={absent
+            ? absenceCoverage(read, {
+                kind: "notRetained",
+                reason: t("pages.outsideWindow"),
+              })
+            : { kind: "onDemand", reason: t("pages.introspectToAdmit") }}
           actions={(
-            <button
-              type="button"
-              className="byte-sample-view__back"
-              onClick={back}
-            >
-              {t("pages.byteViewerBack")}
-            </button>
+            <>
+              {absent && retryReadAction(read, t)}
+              <button
+                type="button"
+                className="byte-sample-view__back"
+                onClick={back}
+              >
+                {t("pages.byteViewerBack")}
+              </button>
+            </>
           )}
         />
       </AccountGridPage>
@@ -1330,6 +1417,155 @@ function ParquetStoredPayloadPage({
           onBack={back}
         />
       </AccountCard>
+    </AccountGridPage>
+  );
+}
+
+/**
+ * What an addressed Row Group, Column Chunk, or physical Page the retained
+ * window does not hold reads as.
+ *
+ * The three arena states are three different absences and the grammar names
+ * them differently: a read still moving is `pending`, a read that failed is a
+ * warning carrying the reason the source gave, and a settled window that simply
+ * does not reach this ordinal is a bound the Session did not cross — the system
+ * working, so it reads neutral.
+ */
+function absenceCoverage(
+  read: ParquetArenaRead,
+  settled: AccountCoverage,
+): AccountCoverage {
+  switch (read.kind) {
+    case "reading":
+      return { kind: "pending" };
+    case "failed":
+      return { kind: "unavailable", reason: read.error };
+    case "settled":
+      return settled;
+  }
+}
+
+/** The reader question that goes with each of those three absences. */
+function absentSubjectQuestion(
+  read: ParquetArenaRead,
+  reading: string,
+  settled: string,
+  t: Translate,
+): string {
+  switch (read.kind) {
+    case "reading":
+      return reading;
+    case "failed":
+      return t("route.structureReadFailed");
+    case "settled":
+      return settled;
+  }
+}
+
+/**
+ * A bounded window's coverage, with the arena's read state deciding what an
+ * absent or empty one means.
+ *
+ * `pageCoverage` answers `pending` for a window it was never handed, which is
+ * true only while a read is in flight; a failed read and a settled window that
+ * retained nothing leave exactly the same hole. Reading either of those as
+ * "still reading" is the lie this wrapper exists to stop.
+ */
+function collectionCoverage(
+  page: BoundedPage<unknown> | null,
+  read: ParquetArenaRead,
+  settled: AccountCoverage,
+): AccountCoverage {
+  const absence = absenceCoverage(read, settled);
+  return page ? pageCoverage(page, absence) : absence;
+}
+
+/**
+ * How many rows a collection card's coverage declares that its body will not
+ * render.
+ *
+ * A window is exactly where the two can disagree: the header states `limit`
+ * rows between `offset` and `total` while the Session retained whatever the
+ * read actually returned. When a read comes back short the card would otherwise
+ * declare rows its table does not hold, which is the header lying about its own
+ * body — so the difference is counted on screen instead (ADR-0075).
+ */
+function collectionCut(
+  coverage: AccountCoverage,
+  page: BoundedPage<unknown> | null,
+): { hidden: number } | undefined {
+  const declared = coverageDeclaredItems(coverage);
+  if (declared === null || !page) return undefined;
+  const hidden = declared - page.items.length;
+  return hidden > 0 ? { hidden } : undefined;
+}
+
+/**
+ * The way to ask again, on the card whose account the failure emptied.
+ *
+ * A failed structural read is the one absence a reader can act on from here,
+ * and the coverage chip already carries the reason the source gave — so this is
+ * the control, not a second copy of the message. Every other read state offers
+ * nothing, because there is nothing to retry.
+ */
+function retryReadAction(read: ParquetArenaRead, t: Translate) {
+  if (read.kind !== "failed") return undefined;
+  return (
+    <button type="button" className="ghost-button" onClick={read.retry}>
+      {t("route.retryStructureRead")}
+    </button>
+  );
+}
+
+/**
+ * A Route addressing a level the Session does not hold, as one page.
+ *
+ * It carries no provenance chip: the card renders no body and reports no
+ * reading, and naming an origin for an absence would credit a decoder with
+ * evidence it never gave.
+ */
+function ParquetAbsentSubject({
+  pageKey,
+  className,
+  cardId,
+  icon,
+  tone,
+  identity,
+  read,
+  title,
+  outsideWindow,
+  readingQuestion,
+  settledQuestion,
+}: {
+  pageKey: string;
+  className: string;
+  cardId: string;
+  icon: "rowGroup" | "columnChunk" | "page";
+  tone: "row-group" | "column" | "page";
+  identity: ReactNode;
+  read: ParquetArenaRead;
+  title: string;
+  /** Why a settled window does not reach this ordinal. */
+  outsideWindow: string;
+  readingQuestion: string;
+  settledQuestion: string;
+}) {
+  const { t } = useI18n();
+  return (
+    <AccountGridPage pageKey={pageKey} className={className} identity={identity}>
+      <AccountCard
+        id={cardId}
+        wide
+        icon={icon}
+        tone={tone}
+        title={title}
+        question={absentSubjectQuestion(read, readingQuestion, settledQuestion, t)}
+        coverage={absenceCoverage(read, {
+          kind: "notRetained",
+          reason: outsideWindow,
+        })}
+        actions={retryReadAction(read, t)}
+      />
     </AccountGridPage>
   );
 }
