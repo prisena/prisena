@@ -76,6 +76,7 @@
  * 2px leading strip — still drawn in neutral tone so the accent stays budgeted. */
 .activity-bar { display: flex; flex-direction: column; justify-content: space-between; min-height: 0; padding: 0 var(--activitybar-gap) 4px 0; background: transparent; }
 .activity-bar__views { display: flex; flex-direction: column; align-items: stretch; }
+.activity-bar__global { display: flex; flex-direction: column; align-items: stretch; }
 .activity-bar__item { position: relative; display: grid; place-items: center; width: var(--activitybar-width); height: var(--activitybar-item-size); color: var(--text-muted); background: transparent; }
 .activity-bar__item::before { position: absolute; inset: 2px; border-radius: var(--radius-inner); content: ""; pointer-events: none; }
 .activity-bar__item svg { position: relative; width: 20px; height: 20px; }

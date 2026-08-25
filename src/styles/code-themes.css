@@ -1,0 +1,77 @@
+/*
+ * Code syntax palettes.
+ *
+ * The SQL editor and code evidence read their colours from the
+ * `--sql-syntax-*` tokens, so a theme is a token set rather than an editor
+ * extension. Every theme here ships both a light and a dark rendition from its
+ * own upstream palette; none is invented, so choosing a theme never leaves the
+ * code colours fighting the shell's appearance.
+ *
+ * Palettes are adapted from their published upstream definitions and are
+ * attributed in THIRD_PARTY_NOTICES.md. The workbench default lives in
+ * tokens.css and is adapted from the Code-OSS theme defaults per ADR-0032.
+ */
+
+/* Solarized — Ethan Schoonover. The canonical accent set is shared by both
+   renditions; only the base tones differ, which is the palette's whole idea. */
+:root[data-code-theme="solarized"][data-theme="dark"] {
+  --sql-syntax-keyword: #859900;
+  --sql-syntax-identifier: #268bd2;
+  --sql-syntax-string: #2aa198;
+  --sql-syntax-number: #d33682;
+  --sql-syntax-comment: #586e75;
+  --sql-syntax-operator: #839496;
+  --sql-syntax-punctuation: #839496;
+}
+
+:root[data-code-theme="solarized"][data-theme="light"] {
+  --sql-syntax-keyword: #859900;
+  --sql-syntax-identifier: #268bd2;
+  --sql-syntax-string: #2aa198;
+  --sql-syntax-number: #d33682;
+  --sql-syntax-comment: #93a1a1;
+  --sql-syntax-operator: #657b83;
+  --sql-syntax-punctuation: #657b83;
+}
+
+/* Gruvbox — morhetz. Dark uses the bright accents, light the faded ones. */
+:root[data-code-theme="gruvbox"][data-theme="dark"] {
+  --sql-syntax-keyword: #fb4934;
+  --sql-syntax-identifier: #83a598;
+  --sql-syntax-string: #b8bb26;
+  --sql-syntax-number: #d3869b;
+  --sql-syntax-comment: #928374;
+  --sql-syntax-operator: #ebdbb2;
+  --sql-syntax-punctuation: #ebdbb2;
+}
+
+:root[data-code-theme="gruvbox"][data-theme="light"] {
+  --sql-syntax-keyword: #9d0006;
+  --sql-syntax-identifier: #076678;
+  --sql-syntax-string: #79740e;
+  --sql-syntax-number: #8f3f71;
+  --sql-syntax-comment: #7c6f64;
+  --sql-syntax-operator: #3c3836;
+  --sql-syntax-punctuation: #3c3836;
+}
+
+/* GitHub — the Primer syntax scales. */
+:root[data-code-theme="github"][data-theme="dark"] {
+  --sql-syntax-keyword: #ff7b72;
+  --sql-syntax-identifier: #79c0ff;
+  --sql-syntax-string: #a5d6ff;
+  --sql-syntax-number: #79c0ff;
+  --sql-syntax-comment: #8b949e;
+  --sql-syntax-operator: #c9d1d9;
+  --sql-syntax-punctuation: #c9d1d9;
+}
+
+:root[data-code-theme="github"][data-theme="light"] {
+  --sql-syntax-keyword: #cf222e;
+  --sql-syntax-identifier: #0550ae;
+  --sql-syntax-string: #0a3069;
+  --sql-syntax-number: #0550ae;
+  --sql-syntax-comment: #6e7781;
+  --sql-syntax-operator: #24292f;
+  --sql-syntax-punctuation: #24292f;
+}

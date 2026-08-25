@@ -61,6 +61,8 @@ const OPEN_FOLDER_MENU_ID: &str = "prisena.file.open-folder";
 const NEW_WINDOW_MENU_ID: &str = "prisena.file.new-window";
 const OPEN_FILE_EVENT: &str = "prisena://native-menu/open-file";
 const OPEN_FOLDER_EVENT: &str = "prisena://native-menu/open-folder";
+const OPEN_SETTINGS_MENU_ID: &str = "prisena.app.settings";
+const OPEN_SETTINGS_EVENT: &str = "prisena://native-menu/open-settings";
 
 struct NativeFileMenuItem {
     id: &'static str,
@@ -145,7 +147,36 @@ fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         &open_folder,
         &separator,
     ])?;
+    install_settings_menu_item(app, &menu, &file_menu)?;
     Ok(menu)
+}
+
+/// Places `Settings…` where the platform expects it: in the application menu
+/// on macOS, right after About, and otherwise at the top of File. The item
+/// carries the same accelerator the Workbench already answers.
+fn install_settings_menu_item<R: Runtime>(
+    app: &AppHandle<R>,
+    menu: &Menu<R>,
+    file_menu: &Submenu<R>,
+) -> tauri::Result<()> {
+    let settings = MenuItem::with_id(
+        app,
+        OPEN_SETTINGS_MENU_ID,
+        "Settings…",
+        true,
+        Some("CmdOrCtrl+,"),
+    )?;
+    let separator = PredefinedMenuItem::separator(app)?;
+
+    if cfg!(target_os = "macos")
+        && let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.into_iter().next()
+    {
+        // Index 1 lands directly under the predefined About item.
+        app_menu.insert_items(&[&settings, &separator], 1)?;
+        return Ok(());
+    }
+    file_menu.prepend_items(&[&settings, &separator])?;
+    Ok(())
 }
 
 /// Run a native picker off the UI thread and normalize its result to a path.
@@ -1213,12 +1244,21 @@ async fn preview_paimon_file_rows<R: Runtime>(
 async fn run_query<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, NativeWindowDirectory>,
+    registry_state: State<'_, ApplicationRegistryState>,
     session_id: String,
     sql: String,
     preview_rows: usize,
 ) -> Result<QueryResult, SessionCommandError> {
     let workbench = state.workbench_for(&owner_window);
-    prisena_core::run_query_with_typed_error(&workbench, &session_id, sql, preview_rows).await
+    // Read once per Run, which is what makes Query Engine settings `nextRun`.
+    // An unavailable registry runs on the registered defaults rather than
+    // failing a query the user can otherwise execute.
+    let query_engine = registry_state
+        .query_engine_settings()
+        .await
+        .unwrap_or_default();
+    prisena_core::run_query_with_settings(&workbench, &session_id, sql, preview_rows, query_engine)
+        .await
 }
 
 #[derive(serde::Serialize)]
@@ -1318,6 +1358,12 @@ pub fn run() {
                 let _ = create_workbench_window(app, app.state::<NativeWindowDirectory>().inner());
                 return;
             }
+            if event.id().as_ref() == OPEN_SETTINGS_MENU_ID {
+                // The settings surface is Window-local presentation, so the
+                // menu only carries the intent; the focused WebView opens it.
+                let _ = app.emit(OPEN_SETTINGS_EVENT, ());
+                return;
+            }
             if let Some(event_name) = native_file_menu_event(event.id().as_ref()) {
                 let _ = app.emit(event_name, ());
             }
@@ -1377,6 +1423,9 @@ pub fn run() {
             export_connection_settings,
             import_connection_settings,
             reset_application_settings,
+            connection_runtime::read_application_settings,
+            connection_runtime::read_engine_options,
+            connection_runtime::apply_application_settings_mutation,
             connection_runtime::apply_connection_mutation,
             connection_runtime::check_connection,
             connection_runtime::discover_buckets,
@@ -2132,6 +2181,9 @@ mod tests {
 
         let app = mock_builder()
             .manage(directory)
+            // A Run without a readable settings document must still execute on
+            // the registered defaults rather than fail.
+            .manage(connection_runtime::unavailable_application_registry_for_test())
             .invoke_handler(tauri::generate_handler![
                 get_paimon_manifests,
                 get_paimon_current_revision_account,

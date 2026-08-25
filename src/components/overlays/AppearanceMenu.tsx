@@ -28,7 +28,11 @@ const modes: ReadonlyArray<{
 
 const modeValues = modes.map((item) => item.value);
 
-export function AppearanceMenu() {
+export function AppearanceMenu({
+  onOpenSettings,
+}: {
+  onOpenSettings?: () => void;
+} = {}) {
   const { t } = useI18n();
   const { mode, resolvedMode, setMode } = useTheme();
   const titleId = useId();
@@ -56,6 +60,7 @@ export function AppearanceMenu() {
           titleId={titleId}
           descriptionId={descriptionId}
           onModeChange={setMode}
+          onOpenSettings={onOpenSettings}
         />
       </Popover>
     </div>
@@ -68,12 +73,14 @@ export function AppearancePanel({
   titleId,
   descriptionId,
   onModeChange,
+  onOpenSettings,
 }: {
   mode: ThemeMode;
   resolvedMode: Exclude<ThemeMode, "system">;
   titleId: string;
   descriptionId: string;
   onModeChange(mode: ThemeMode): void;
+  onOpenSettings?: () => void;
 }) {
   const { t } = useI18n();
 
@@ -118,9 +125,13 @@ export function AppearancePanel({
           ))}
         </div>
       </fieldset>
-      <p className="appearance-popover__footer">
-        {t("appearance.sessionOnly")}
-      </p>
+      {onOpenSettings ? (
+        <p className="appearance-popover__footer">
+          <button type="button" onClick={onOpenSettings}>
+            {t("appearance.allSettings")}
+          </button>
+        </p>
+      ) : null}
     </>
   );
 }

@@ -48,6 +48,9 @@ import {
 import { AppChrome } from "./AppChrome";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { AppearanceMenu } from "../overlays/AppearanceMenu";
+import { SettingsWindow } from "../settings/SettingsWindow";
+import { isSettingsShortcut } from "../settings/settingsShortcut";
+import { connectNativeSettingsMenu } from "../../nativeSettingsMenu";
 import {
   WorkbenchPaneProjectionProvider,
   WorkbenchProjectionProvider,
@@ -317,6 +320,30 @@ function InspectorWorkbenchLayout({
   const activeRunResult = activeTabTools.activeTabKind === "run"
     ? activeTabTools.runResult
     : null;
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!isSettingsShortcut(event)) return;
+      event.preventDefault();
+      setSettingsOpen(true);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let active = true;
+    connectNativeSettingsMenu(() => setSettingsOpen(true))
+      .then((dispose) => {
+        if (active) unlisten = dispose;
+        else dispose();
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
   const previousRunningSessionId = useRef(runningSessionId);
   useEffect(() => {
     const previous = previousRunningSessionId.current;
@@ -381,10 +408,13 @@ function InspectorWorkbenchLayout({
               projection={dockProjection}
               onTransition={applyDockTransition}
             />
-            <AppearanceMenu />
+            <AppearanceMenu onOpenSettings={() => setSettingsOpen(true)} />
           </>
         )}
       />
+      {settingsOpen ? (
+        <SettingsWindow onClose={() => setSettingsOpen(false)} />
+      ) : null}
       <OpenConnectionQuickPickContext.Provider value={openFromConnection}>
         <WorkspaceEntryDragContext.Provider value={dragProjection}>
           <WorkbenchDockHost
@@ -397,6 +427,7 @@ function InspectorWorkbenchLayout({
               explorerVisible={explorerVisible}
               onSelectActivity={selectActivity}
               onToggleExplorer={toggleExplorer}
+              onOpenSettings={() => setSettingsOpen(true)}
             />
           )}
           primaryActivity={{

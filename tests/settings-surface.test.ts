@@ -1,0 +1,251 @@
+import { describe, expect, test } from "bun:test";
+import { DEFAULT_SETTINGS_VIEW, type SettingsDomain } from "../src/applicationSettings";
+import {
+  formatSettingValue,
+  SETTINGS_CATALOG,
+  SETTINGS_DOMAINS,
+  TIMING_BADGE,
+} from "../src/components/settings/settingsCatalog";
+import { en } from "../src/i18n/en";
+import {
+  filterSettings,
+  matchesSearchText,
+  parseNumberField,
+} from "../src/components/settings/settingsSearchModel";
+import { isSettingsShortcut } from "../src/components/settings/settingsShortcut";
+
+const guarded: ReadonlySet<SettingsDomain> = new Set(
+  SETTINGS_DOMAINS.filter((domain) => domain.guarded).map((domain) => domain.id),
+);
+const searchText = (descriptor: { id: string }) => descriptor.id;
+
+describe("Settings catalog", () => {
+  test("every admitted setting is registered exactly once", () => {
+    const ids = SETTINGS_CATALOG.map((descriptor) => descriptor.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toEqual([
+      "appearance.mode",
+      "appearance.codeTheme",
+      "queryEngine.memoryLimitMib",
+      "queryEngine.diskSpill",
+      "queryEngine.targetPartitions",
+      "queryEngine.batchSize",
+      "queryEngine.parquetPushdownFilters",
+      "openBudget.sessionRetainedMib",
+      "openBudget.processRetainedMib",
+      "openBudget.processSessions",
+      "openBudget.openDeadlineSeconds",
+    ]);
+  });
+
+  test("only appearance applies immediately and no setting needs a restart", () => {
+    for (const descriptor of SETTINGS_CATALOG) {
+      if (descriptor.domain === "appearance") {
+        expect(descriptor.timing).toBe("immediate");
+        expect(TIMING_BADGE[descriptor.timing]).toBeNull();
+      } else if (descriptor.domain === "queryEngine") {
+        expect(descriptor.timing).toBe("nextRun");
+      } else {
+        expect(descriptor.timing).toBe("nextOpen");
+      }
+    }
+  });
+
+  test("every descriptor reads a projection out of the default view", () => {
+    for (const descriptor of SETTINGS_CATALOG) {
+      const projection = descriptor.read(DEFAULT_SETTINGS_VIEW);
+      expect(projection.modified).toBe(false);
+      expect(projection.value).toEqual(projection.default);
+    }
+  });
+
+  test("resetting a setting maps to the default-restoring mutation", () => {
+    for (const descriptor of SETTINGS_CATALOG) {
+      const mutation = descriptor.mutate(null);
+      expect(mutation.kind).not.toBe("resetDomain");
+      if (mutation.kind !== "resetDomain") {
+        expect(mutation.value).toBeNull();
+      }
+    }
+  });
+
+  test("system appearance maps to the unset default rather than a stored value", () => {
+    const descriptor = SETTINGS_CATALOG[0]!;
+    expect(descriptor.mutate("system")).toEqual({
+      kind: "setAppearanceMode",
+      value: null,
+    });
+    expect(descriptor.mutate("dark")).toEqual({
+      kind: "setAppearanceMode",
+      value: "dark",
+    });
+  });
+
+  test("the mandatory scope disclosures stay attached to their settings", () => {
+    const byId = new Map(SETTINGS_CATALOG.map((entry) => [entry.id, entry]));
+    expect(byId.get("queryEngine.parquetPushdownFilters")?.scopeNote).toBe(
+      "settings.queryEngine.parquetPushdownNote",
+    );
+    expect(byId.get("queryEngine.diskSpill")?.scopeNote).toBe(
+      "settings.queryEngine.diskSpillNote",
+    );
+  });
+});
+
+describe("Stated default values", () => {
+  // A stated default must read as the same thing the control offers, so the
+  // user can recognise what "Restore" would put back.
+  const t = (key: keyof typeof en, values?: Record<string, string | number>) => {
+    const template = en[key];
+    return values
+      ? template.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name]))
+      : template;
+  };
+  const byId = new Map(SETTINGS_CATALOG.map((entry) => [entry.id, entry]));
+  const format = (id: string, value: unknown) =>
+    formatSettingValue(byId.get(id)!, value, t);
+
+  test("renders an absent bound as its empty label rather than a blank", () => {
+    expect(format("queryEngine.memoryLimitMib", null)).toBe("Unlimited");
+    expect(format("queryEngine.memoryLimitMib", 2048)).toBe("2048 MiB");
+  });
+
+  test("renders the engine's automatic choice by name, not as a bare zero", () => {
+    expect(format("queryEngine.targetPartitions", 0)).toBe("Automatic");
+    expect(format("queryEngine.targetPartitions", 4)).toBe("4");
+  });
+
+  test("renders booleans and enums with their control's own wording", () => {
+    expect(format("queryEngine.diskSpill", true)).toBe("On");
+    expect(format("queryEngine.diskSpill", false)).toBe("Off");
+    expect(format("appearance.mode", "system")).toBe("System");
+    expect(format("appearance.mode", "dark")).toBe("Dark");
+  });
+
+  test("carries the unit for every bounded numeric setting", () => {
+    expect(format("queryEngine.batchSize", 8192)).toBe("8192 rows");
+    expect(format("openBudget.sessionRetainedMib", 256)).toBe("256 MiB");
+    expect(format("openBudget.openDeadlineSeconds", 60)).toBe("60 s");
+    expect(format("openBudget.processSessions", 32)).toBe("32");
+  });
+
+  test("every registered default renders as non-empty text", () => {
+    for (const descriptor of SETTINGS_CATALOG) {
+      const projected = descriptor.read(DEFAULT_SETTINGS_VIEW);
+      expect(formatSettingValue(descriptor, projected.default, t)).not.toBe("");
+    }
+  });
+});
+
+describe("Settings search model", () => {
+  test("requires every search term to match", () => {
+    expect(matchesSearchText("queryEngine.batchSize Batch size", "batch")).toBe(true);
+    expect(matchesSearchText("queryEngine.batchSize Batch size", "batch size")).toBe(true);
+    expect(matchesSearchText("queryEngine.batchSize Batch size", "batch memory")).toBe(false);
+    expect(matchesSearchText("anything", "   ")).toBe(true);
+  });
+
+  test("a closed guard reports the matches it withholds", () => {
+    const result = filterSettings(
+      SETTINGS_CATALOG,
+      DEFAULT_SETTINGS_VIEW,
+      { text: "openBudget", modifiedOnly: false, category: "all" },
+      guarded,
+      new Set(),
+      searchText,
+    );
+    expect(result.matched).toHaveLength(4);
+    expect(result.visible).toHaveLength(0);
+    expect(result.hiddenByGuard).toBe(4);
+    expect(result.searching).toBe(true);
+  });
+
+  test("revealing the guarded domain shows its rows", () => {
+    const result = filterSettings(
+      SETTINGS_CATALOG,
+      DEFAULT_SETTINGS_VIEW,
+      { text: "", modifiedOnly: false, category: "all" },
+      guarded,
+      new Set<SettingsDomain>(["openBudget"]),
+      searchText,
+    );
+    expect(result.visible).toHaveLength(SETTINGS_CATALOG.length);
+    expect(result.hiddenByGuard).toBe(0);
+    expect(result.searching).toBe(false);
+  });
+
+  test("the modified filter hides every unstored setting", () => {
+    const view = structuredClone(DEFAULT_SETTINGS_VIEW);
+    view.queryEngine.batchSize.modified = true;
+    const result = filterSettings(
+      SETTINGS_CATALOG,
+      view,
+      { text: "", modifiedOnly: true, category: "all" },
+      guarded,
+      new Set(),
+      searchText,
+    );
+    expect(result.visible.map((entry) => entry.id)).toEqual([
+      "queryEngine.batchSize",
+    ]);
+  });
+
+  test("a category narrows the list to one domain", () => {
+    const result = filterSettings(
+      SETTINGS_CATALOG,
+      DEFAULT_SETTINGS_VIEW,
+      { text: "", modifiedOnly: false, category: "appearance" },
+      guarded,
+      new Set(),
+      searchText,
+    );
+    expect(result.visible.map((entry) => entry.id)).toEqual([
+      "appearance.mode",
+      "appearance.codeTheme",
+    ]);
+  });
+});
+
+describe("Number field parsing", () => {
+  test("rejects an out-of-range value rather than clamping it", () => {
+    expect(
+      parseNumberField("64", { min: 512, max: 65536, allowEmpty: false }),
+    ).toEqual({ ok: false, error: { kind: "between", min: 512, max: 65536 } });
+    expect(
+      parseNumberField("128", { min: 256, max: null, allowEmpty: true }),
+    ).toEqual({ ok: false, error: { kind: "atLeast", min: 256 } });
+  });
+
+  test("accepts an in-range whole number", () => {
+    expect(
+      parseNumberField(" 2048 ", { min: 512, max: 65536, allowEmpty: false }),
+    ).toEqual({ ok: true, value: 2048 });
+  });
+
+  test("empty means the default only where the field is nullable", () => {
+    expect(
+      parseNumberField("", { min: 256, max: null, allowEmpty: true }),
+    ).toEqual({ ok: true, value: null });
+    expect(
+      parseNumberField("", { min: 512, max: 65536, allowEmpty: false }).ok,
+    ).toBe(false);
+  });
+
+  test("refuses fractional and non-numeric drafts", () => {
+    expect(parseNumberField("2.5", { min: 0, max: 64, allowEmpty: false }).ok).toBe(false);
+    expect(parseNumberField("1e3", { min: 0, max: 64, allowEmpty: false }).ok).toBe(false);
+    expect(parseNumberField("abc", { min: 0, max: 64, allowEmpty: false }).ok).toBe(false);
+  });
+});
+
+describe("Settings shortcut", () => {
+  test("matches only an unmodified command-comma", () => {
+    const base = { altKey: false, ctrlKey: false, metaKey: true, shiftKey: false, key: "," };
+    expect(isSettingsShortcut(base)).toBe(true);
+    expect(isSettingsShortcut({ ...base, shiftKey: true })).toBe(false);
+    expect(isSettingsShortcut({ ...base, altKey: true })).toBe(false);
+    expect(isSettingsShortcut({ ...base, ctrlKey: true })).toBe(false);
+    expect(isSettingsShortcut({ ...base, metaKey: false })).toBe(false);
+    expect(isSettingsShortcut({ ...base, key: "." })).toBe(false);
+  });
+});

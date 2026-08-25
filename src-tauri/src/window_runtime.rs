@@ -3,6 +3,7 @@
 //! Tauri injects the invoking Window, so command payloads never select a
 //! Workbench or cross a Window boundary with a renderer-supplied identifier.
 
+use prisena_core::model::OpenBudgetPolicy;
 use prisena_core::workspace_root::{
     LocalWorkspaceRoot, LocalWorkspaceRootIdentity, MountedWorkspaceRootIdentity,
     PreparedLocalWorkspaceRoot, PreparedMountedWorkspaceRoot,
@@ -38,6 +39,9 @@ pub(crate) struct NativeWindowDirectory {
     workbenches: Arc<Mutex<BTreeMap<String, Arc<Workbench>>>>,
     root_owners: Arc<tokio::sync::Mutex<RootOwners>>,
     next_window_sequence: Arc<AtomicU64>,
+    /// The committed Open budget policy a newly created Window adopts, so a
+    /// Window opened after a settings change does not start on the defaults.
+    open_budget_policy: Arc<Mutex<OpenBudgetPolicy>>,
 }
 
 #[derive(Default)]
@@ -101,6 +105,7 @@ impl Default for NativeWindowDirectory {
             workbenches: Arc::new(Mutex::new(BTreeMap::new())),
             root_owners: Arc::new(tokio::sync::Mutex::new(RootOwners::default())),
             next_window_sequence: Arc::new(AtomicU64::new(0)),
+            open_budget_policy: Arc::new(Mutex::new(OpenBudgetPolicy::default())),
         }
     }
 }
@@ -114,11 +119,22 @@ impl NativeWindowDirectory {
     }
 
     pub(crate) fn workbench_for_label(&self, owner_window_label: &str) -> Arc<Workbench> {
+        let policy = self
+            .open_budget_policy
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         let mut workbenches = self.lock_workbenches();
         Arc::clone(
             workbenches
                 .entry(owner_window_label.to_owned())
-                .or_insert_with(|| Arc::new(self.process_runtime.new_window_workbench())),
+                .or_insert_with(|| {
+                    Arc::new(
+                        self.process_runtime
+                            .new_window_workbench_with_policy(policy)
+                            .unwrap_or_else(|_| self.process_runtime.new_window_workbench()),
+                    )
+                }),
         )
     }
 
@@ -346,5 +362,94 @@ impl NativeWindowDirectory {
         self.workbenches
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Routes one committed Open budget policy to every Window. Replacement
+    /// affects later Open Attempts only, so an attempt already running and a
+    /// published Session keep the policy version they froze.
+    pub(crate) async fn replace_open_budget_policy(&self, policy: &OpenBudgetPolicy) {
+        let workbenches: Vec<Arc<Workbench>> = {
+            *self
+                .open_budget_policy
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = policy.clone();
+            self.lock_workbenches().values().map(Arc::clone).collect()
+        };
+        for workbench in workbenches {
+            // A refused policy leaves that Window on its previous one rather
+            // than failing the commit the user already made.
+            let _ = workbench.replace_open_budget_policy(policy.clone()).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prisena_core::application_preferences::EffectiveOpenBudget;
+    use prisena_core::open_budget_config::open_budget_policy;
+
+    const MEBIBYTE: u64 = 1024 * 1024;
+
+    fn committed_policy(process_sessions: u32) -> OpenBudgetPolicy {
+        open_budget_policy(EffectiveOpenBudget {
+            session_retained_mib: 192,
+            process_retained_mib: 512,
+            process_sessions,
+            open_deadline_seconds: 45,
+        })
+    }
+
+    /// Opening & Resources applies natively rather than in the WebView, so a
+    /// commit has to reach every Window that already exists.
+    #[tokio::test]
+    async fn a_committed_policy_reaches_every_open_window() {
+        let directory = NativeWindowDirectory::default();
+        let first = directory.workbench_for_label("window-1");
+        let second = directory.workbench_for_label("window-2");
+        assert_eq!(first.open_budget_policy().await.process.sessions, 32);
+        assert_eq!(second.open_budget_policy().await.process.sessions, 32);
+
+        directory
+            .replace_open_budget_policy(&committed_policy(8))
+            .await;
+
+        for workbench in [&first, &second] {
+            let policy = workbench.open_budget_policy().await;
+            assert_eq!(policy.process.sessions, 8);
+            assert_eq!(policy.common.session_retained_bytes, 192 * MEBIBYTE);
+            assert_eq!(policy.common.deadline_millis, 45_000);
+        }
+    }
+
+    /// A Window opened after the commit must not start on the defaults.
+    #[tokio::test]
+    async fn a_window_opened_later_adopts_the_committed_policy() {
+        let directory = NativeWindowDirectory::default();
+        directory
+            .replace_open_budget_policy(&committed_policy(4))
+            .await;
+
+        let opened_later = directory.workbench_for_label("window-late");
+        assert_eq!(opened_later.open_budget_policy().await.process.sessions, 4);
+    }
+
+    /// Closing one Window releases only its own Workbench; the rest keep the
+    /// policy they adopted.
+    #[tokio::test]
+    async fn closing_one_window_leaves_the_others_on_the_committed_policy() {
+        let directory = NativeWindowDirectory::default();
+        let kept = directory.workbench_for_label("window-kept");
+        directory.workbench_for_label("window-closed");
+        directory
+            .replace_open_budget_policy(&committed_policy(6))
+            .await;
+
+        assert!(directory.close_window("window-closed").await);
+        assert_eq!(kept.open_budget_policy().await.process.sessions, 6);
+
+        // Reopening that label gets a fresh Workbench on the committed policy.
+        let reopened = directory.workbench_for_label("window-closed");
+        assert_eq!(reopened.open_budget_policy().await.process.sessions, 6);
     }
 }

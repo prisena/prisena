@@ -1,8 +1,10 @@
 export type WorkbenchIconName =
   | "arrow"
   | "check"
+  | "clearAll"
   | "close"
   | "chevron"
+  | "filter"
   | "chevronDown"
   | "columns"
   | "connections"
@@ -48,6 +50,7 @@ export type WorkbenchIconName =
   | "run"
   | "schema"
   | "search"
+  | "settings"
   | "snapshot"
   | "customizeLayout"
   | "primarySidebar"
@@ -59,8 +62,10 @@ const codiconByName: Partial<Record<WorkbenchIconName, string>> = {
   check: "check",
   chevron: "chevron-right",
   chevronDown: "chevron-down",
+  clearAll: "clear-all",
   close: "close",
   columns: "split-horizontal",
+  filter: "filter",
   connections: "plug",
   duplicate: "copy",
   bottomPanel: "layout-panel",
@@ -99,6 +104,7 @@ const codiconByName: Partial<Record<WorkbenchIconName, string>> = {
   run: "run",
   schema: "symbol-structure",
   search: "search",
+  settings: "settings-gear",
   snapshot: "history",
   customizeLayout: "layout",
   primarySidebar: "layout-sidebar-left",

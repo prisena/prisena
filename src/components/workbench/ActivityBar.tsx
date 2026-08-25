@@ -10,11 +10,13 @@ export function ActivityBar({
   explorerVisible,
   onSelectActivity,
   onToggleExplorer,
+  onOpenSettings,
 }: {
   activeActivity: WorkbenchActivity;
   explorerVisible: boolean;
   onSelectActivity(activity: WorkbenchActivity): void;
   onToggleExplorer(): void;
+  onOpenSettings(): void;
 }) {
   const { t } = useI18n();
   const activate = (activity: WorkbenchActivity) => {
@@ -85,6 +87,20 @@ export function ActivityBar({
           onKeyDown={(event) => handleKeyDown(event, 1)}
         >
           <WorkbenchIcon name="connections" />
+        </button>
+      </div>
+      {/* Settings is an application-wide surface rather than an Activity, so it
+          sits below the view rail and stays outside the tablist. */}
+      <div className="activity-bar__global">
+        <button
+          id="activity-settings"
+          type="button"
+          className="activity-bar__item"
+          aria-label={t("settings.open")}
+          title={`${t("settings.open")} (⌘,)`}
+          onClick={onOpenSettings}
+        >
+          <WorkbenchIcon name="settings" />
         </button>
       </div>
     </nav>

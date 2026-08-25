@@ -14,6 +14,7 @@
     "prototype:docking-workbench": "vite --open '/docking-workbench-prototype.html?variant=A'",
     "prototype:paimon-deep": "vite --open '/paimon-deep-inspection-prototype.html?variant=A'",
     "prototype:icon-glass": "vite --open '/icon-glass-prototype.html'",
+    "prototype:settings-page": "vite --open '/settings-page-prototype.html?variant=A'",
     "build": "tsc -b && vite build",
     "typecheck:prototypes": "tsc -p tsconfig.prototypes.json",
     "icon": "bun run scripts/generate-app-icon.ts",
