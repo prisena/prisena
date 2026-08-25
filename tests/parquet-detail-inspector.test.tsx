@@ -257,8 +257,14 @@ describe("ParquetDetailInspector", () => {
     expect(markup).toContain("Column index");
     expect(markup).toContain("Offset index");
     expect(markup).toContain("Bloom filter");
-    expect(markup.match(/availability--notloaded/g)).toHaveLength(2);
-    expect(markup.match(/availability--notpresent/g)).toHaveLength(1);
+    // Availability is evidence about what the writer wrote and what this
+    // Session has read, not a health check: a structure that was never written
+    // reads as an absent value, and a bound this Session has not crossed reads
+    // as plain text. Neither borrows a warning.
+    expect(markup.match(/Not loaded/g)).toHaveLength(2);
+    expect(markup).toContain('<span class="structure-ledger__missing">Not present</span>');
+    expect(markup).not.toContain("availability--");
+    expect(markup).not.toContain("tag--warning");
     expect(markup).toContain("compression-ratio-indicator");
     expect(markup).not.toContain("Back to Row Group");
     expect(evidencePath(markup)).not.toContain("<button");
@@ -385,6 +391,39 @@ describe("ParquetDetailInspector", () => {
       'aria-label="BYTE_ARRAY → Dictionary(Int8, Utf8)"',
     );
     expect(markup).toContain(">Dictionary(Int8, Utf8)</code>");
+  });
+
+  test("announces every in-place table replacement as a live status", () => {
+    const busyUi: InspectorUiState = {
+      activeSection: "columns",
+      selectedRowGroup: 0,
+      selectedColumn: null,
+      queryDraft: "SELECT * FROM data",
+      busy: "columns",
+      error: null,
+      errorCategory: null,
+    };
+    const busyColumns = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <ColumnChunkTable
+          data={{ rowGroups: [], columnChunks: {} } as unknown as ParquetInspectorData}
+          ui={busyUi}
+          actions={actions}
+        />
+      </I18nProvider>,
+    );
+    const busyPages = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <ParquetPageTable
+          page={undefined}
+          ui={{ ...busyUi, busy: "pages" }}
+          actions={actions}
+        />
+      </I18nProvider>,
+    );
+
+    expect(busyColumns).toContain('<span class="loading-label" role="status">');
+    expect(busyPages).toContain('<span class="loading-label" role="status">');
   });
 
   test("shows an explicit empty row range without inventing first–first", () => {

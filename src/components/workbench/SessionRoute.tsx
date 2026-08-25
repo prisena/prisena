@@ -26,7 +26,6 @@ import type {
   ParquetPreviewScope,
   QueryResult,
   RunRoutePage,
-  SchemaField,
 } from "../../types";
 import {
   addressedParquetPage,
@@ -62,26 +61,17 @@ import {
   parquetPageCollectionKey,
   parquetPreviewScopeForFileRoute,
 } from "../../workbench/previewScope";
-import { findSchemaTrace } from "../../workbench/schemaTrace";
 import {
   ColumnChunkTable,
-  OverviewPanel,
   RowGroupTable,
-  SchemaTree,
 } from "../parquet/ParquetStructureViews";
+import { ParquetStructureView } from "../parquet/ParquetAccountPages";
 import {
   ArrowPanel,
   QueryEditor,
 } from "../query/QueryViews";
-import { Panel } from "../primitives/Panel";
 import { DataActionButton } from "../primitives/DataActionButton";
-import { DrillLink } from "../primitives/DrillLink";
-import { OverviewMetricStrip } from "../primitives/OverviewMetrics";
-import { StructureLedger } from "../primitives/StructureLedger";
-import type { EvidenceRow } from "../primitives/structureEvidence";
-import { Tag } from "../primitives/Tag";
 import { SqlHighlightedCode, sqlCompletionFields } from "../sql-editor/SqlEditor";
-import { StorageTypeTag } from "../primitives/StorageSemantics";
 import {
   ColumnChunkDetails,
   matchingParquetPageDetailState,
@@ -271,24 +261,18 @@ function withPaimonIdentityPanel(mode: RouteHeightMode): RouteHeightMode {
   return mode === "fill" ? "stack-fill" : mode;
 }
 
+/**
+ * Every format has now moved onto the Account Grid, where a collection measures
+ * itself against its own card rather than against a track the route reserved.
+ * Every route therefore flows, and these three oracles are what the cards
+ * replaced — they survive only until the last caller of the height mode goes.
+ */
 function parquetLevelHeightMode(
-  page: ParquetFileRoute | null,
+  _page: ParquetFileRoute | null,
 ): RouteHeightMode {
-  if (!page) return "flow";
-  if (page.page === "schema" || page.page === "row-groups") return "fill";
-  if (page.page === "row-group" || page.page === "column-chunk") {
-    return "stack-fill";
-  }
   return "flow";
 }
 
-/**
- * ORC and Avro have moved onto the Account Grid, where a collection measures
- * itself against its own card rather than against a track the route reserved.
- * Every one of their routes therefore flows; the oracles that used to pick
- * `fill` and `stack-fill` for them are gone, and this pair goes with the last
- * format to move.
- */
 function orcRouteHeightMode(_page: import("../../types").OrcFileRoute): RouteHeightMode {
   return "flow";
 }
@@ -554,171 +538,53 @@ function SessionRouteView({
   if (data.targetKind !== "parquetFile" || actions.targetKind !== "parquetFile") return null;
   const page = parquetRoutePage(route.file);
   if (!page) return null;
-  const overview = data.overview;
-  if (!overview) return null;
   const subjectKey = addressedParquetSubjectKey(route);
   if (!subjectKey) return null;
-  const tableHeight = "fill";
   const previewScope = page.page === "page-stored-payload"
     ? null
     : parquetPreviewScopeForFileRoute(page);
-  let routeContent: ReactNode;
-  if (page.page === "overview") {
-    routeContent = (
-      // No separate row of entry cards: the Row groups and Leaf columns metrics
-      // already carry those counts, so they carry the way in too.
-      <div className="file-overview-page">
-        <OverviewPanel
-          overview={overview}
-          onOpenSchema={() => onNavigate({
-            root: "file",
-            file: parquetRoute({ page: "schema" }),
-          })}
-          onOpenRowGroups={() => onNavigate({
-            root: "file",
-            file: parquetRoute({ page: "row-groups" }),
-          })}
-        />
-      </div>
-    );
-  } else if (page.page === "schema") {
-    routeContent = (
-      <SchemaTree
-        schema={overview.schema}
-        height={tableHeight}
-        scrollTop={tableScroll}
-        onScrollTopChange={rememberTableScroll}
-        onOpenField={(field) => onNavigate({
-          root: "file",
-          file: parquetRoute({ page: "schema-field", fieldId: field.id }),
-        })}
-      />
-    );
-  } else if (page.page === "schema-field") {
-    const trace = findSchemaTrace(overview.schema, page.fieldId);
-    routeContent = trace
-      ? <SchemaFieldPage trace={trace} onNavigate={onNavigate} />
-      : (
-          <AbsentRoute
-            icon="schema"
-            title={t("route.fieldMissingTitle")}
-            message={t("route.fieldMissing")}
-          />
-        );
-  } else if (page.page === "row-groups") {
-    routeContent = (
-      <RowGroupTable
-        data={data}
-        ui={ui}
-        actions={actions}
-        height={tableHeight}
-        scrollTop={tableScroll}
-        onScrollTopChange={rememberTableScroll}
-      />
-    );
-  } else {
-    const group = data.rowGroups.find((item) => item.ordinal === page.rowGroup);
-    if (!group) {
-      routeContent = <MissingRoute title={t("route.loadingTitle")} message={t("route.readingRowGroup")} />;
-    } else if (page.page === "row-group") {
-      routeContent = (
-        <div className="native-detail-page is-table-stack">
-          <RowGroupDetails
-            group={group}
-            showColumnsAction={false}
-            actions={actions}
-            embedded
-          />
-          <ColumnChunkTable
-            data={data}
-            ui={ui}
-            actions={actions}
-            height={tableHeight}
-            scrollTop={tableScroll}
-            onScrollTopChange={rememberTableScroll}
-          />
-        </div>
-      );
-    } else {
-      const column = data.columnChunks[page.rowGroup]?.items.find(
-        (item) => item.ordinal === page.column,
-      );
-      if (!column) {
-        routeContent = <MissingRoute title={t("route.loadingTitle")} message={t("route.readingColumnChunk")} />;
-      } else {
-        const pages = data.pages[parquetPageCollectionKey(
-          page.rowGroup,
-          page.column,
-        )];
-        if (page.page === "column-chunk") {
-          routeContent = (
-            <div className="native-detail-page is-column-page-stack">
-              <ColumnChunkDetails chunk={column} embedded />
-              <ParquetPageTable
-                page={pages}
-                ui={ui}
-                actions={actions}
-                height={tableHeight}
-                scrollTop={tableScroll}
-                onScrollTopChange={rememberTableScroll}
-              />
-            </div>
-          );
-        } else {
-          const parquetPage = pages?.items.find(
-            (item) => item.ordinal === page.parquetPage,
-          );
-          if (!parquetPage) {
-            routeContent = <MissingRoute title={t("route.loadingTitle")} message={t("route.readingPage")} />;
-          } else if (page.page === "page-stored-payload") {
-            routeContent = (
-              <StoredPayloadRoute
-                ownerKey={session.tab.tabId}
-                subjectKey={subjectKey}
-                page={parquetPage}
-                detailState={data.pageDetail}
-                onBack={() => onNavigate(routeToParquetLevel(route, {
-                  page: "page",
-                  rowGroup: page.rowGroup,
-                  column: page.column,
-                  parquetPage: page.parquetPage,
-                }))}
-              />
-            );
-          } else {
-            routeContent = (
-              <div className="native-detail-page">
-                <ParquetPageDetails
-                  ownerKey={session.tab.tabId}
-                  subjectKey={subjectKey}
-                  page={parquetPage}
-                  columnPath={column.path}
-                  embedded
-                />
-                <InlineParquetPageDetail
-                  ownerKey={session.tab.tabId}
-                  subjectKey={subjectKey}
-                  page={parquetPage}
-                  detailState={data.pageDetail}
-                  onOpenStoredPayload={() => onNavigate(routeToParquetLevel(route, {
-                    page: "page-stored-payload",
-                    rowGroup: page.rowGroup,
-                    column: page.column,
-                    parquetPage: page.parquetPage,
-                  }))}
-                  onRetry={() => void actions.loadParquetPageDetail(
-                    page.rowGroup,
-                    page.column,
-                    page.parquetPage,
-                  )}
-                />
-              </div>
-            );
-          }
-        }
-      }
-    }
-  }
+  // Composition belongs to the format module, the way it does for every other
+  // format: this branch owns only the Route vocabulary — which level is
+  // addressed, and where each drill leads.
+  const routeContent = (
+    <ParquetStructureView
+      data={data}
+      route={page}
+      actions={actions}
+      ownerKey={session.tab.tabId}
+      subjectKey={subjectKey}
+      scrollTop={tableScroll}
+      onScrollTopChange={rememberTableScroll}
+      onOpenSchema={() => onNavigate({
+        root: "file",
+        file: parquetRoute({ page: "schema" }),
+      })}
+      onOpenRowGroups={() => onNavigate({
+        root: "file",
+        file: parquetRoute({ page: "row-groups" }),
+      })}
+      onOpenSchemaField={(fieldId) => onNavigate({
+        root: "file",
+        file: parquetRoute({ page: "schema-field", fieldId }),
+      })}
+      onOpenStoredPayload={page.page === "page"
+        ? () => onNavigate(routeToParquetLevel(route, {
+            page: "page-stored-payload",
+            rowGroup: page.rowGroup,
+            column: page.column,
+            parquetPage: page.parquetPage,
+          }))
+        : undefined}
+      onBackToPage={page.page === "page-stored-payload"
+        ? () => onNavigate(routeToParquetLevel(route, {
+            page: "page",
+            rowGroup: page.rowGroup,
+            column: page.column,
+            parquetPage: page.parquetPage,
+          }))
+        : undefined}
+    />
+  );
 
   // Every Parquet level has readable rows, so the scope is never absent here.
   if (!previewScope) return routeContent;
@@ -1353,20 +1219,12 @@ function dataFileRouteContent({
   }
   if (!within || !nested) {
     if (identity.fileFormat !== "parquet") return identityPanel;
+    // `nested` is null on this path by construction, so there is no retained
+    // Row Group window to show — only the file's own identity and statistics.
     return (
       <div className="native-detail-page">
         <PaimonDataFileIdentityPanel identity={identity} actions={actions} />
         {rawValueView}
-        {nested && (
-          <RowGroupTable
-            data={nested}
-            ui={ui}
-            actions={actions}
-            height={tableHeight}
-            scrollTop={tableScroll}
-            onScrollTopChange={rememberTableScroll}
-          />
-        )}
       </div>
     );
   }
@@ -1748,91 +1606,6 @@ function StructureRoutePage({
   );
 }
 
-function SchemaFieldPage({
-  trace,
-  onNavigate,
-}: {
-  trace: SchemaField[];
-  onNavigate(route: InspectionRoute): void;
-}) {
-  const { formats, t } = useI18n();
-  const field = trace.at(-1)!;
-  const path = trace.map((item) => item.name).join(".");
-  return (
-    <div className="native-detail-page">
-      <StructureLedger
-        label={t("schema.fieldLedger", { path })}
-        groups={[{
-          id: "schema-field",
-          icon: "schema",
-          tone: "schema",
-          title: field.name,
-          subtitle: t("file.schemaFieldNative"),
-          rows: [
-            {
-              term: t("schema.fieldPath"),
-              rank: "lead",
-              value: { kind: "code", value: path },
-            },
-            {
-              term: t("schema.logicalType"),
-              value: {
-                kind: "rendered",
-                label: field.logicalType,
-                content: <StorageTypeTag value={field.logicalType} layer="logical" />,
-              },
-            },
-            {
-              term: t("schema.physicalType"),
-              value: {
-                kind: "rendered",
-                label: field.physicalType,
-                content: <StorageTypeTag value={field.physicalType} layer="physical" />,
-              },
-            },
-            // Repetition is a declared property of the field, not a judgement
-            // about it, so it reads as text — here and in the schema table,
-            // which used to tone a raw Tag off the value and so implied
-            // REQUIRED and OPTIONAL differ in standing.
-            { term: t("schema.repetition"), value: { kind: "text", value: field.repetition } },
-            {
-              term: t("schema.fieldId"),
-              rank: "trace",
-              value: field.fieldId === undefined
-                ? { kind: "missing", label: t("schema.fieldIdNotReported") }
-                : { kind: "code", value: String(field.fieldId) },
-            },
-          ],
-        }]}
-      />
-      {Boolean(field.children?.length) && (
-        <Panel
-          title={t("file.childFields")}
-          subtitle={t("file.childFieldsSummary", {
-            count: formats.number(field.children?.length ?? 0),
-          })}
-          surface="metadata"
-        >
-          <div className="child-field-list">
-            {field.children?.map((child) => (
-              <DrillLink
-                key={child.id}
-                aria-label={t("schema.openField", { path: `${path}.${child.name}` })}
-                onClick={() => onNavigate({
-                  root: "file",
-                  file: parquetRoute({ page: "schema-field", fieldId: child.id }),
-                })}
-              >
-                <span>{child.name}</span>
-                <StorageTypeTag value={child.logicalType} layer="logical" />
-              </DrillLink>
-            ))}
-          </div>
-        </Panel>
-      )}
-    </div>
-  );
-}
 /**
  * A level the route addresses while its bounded window is still arriving. The
  * title comes from the caller because the same wait happens under Paimon,
@@ -1848,25 +1621,3 @@ function MissingRoute({ title, message }: { title: string; message: string }) {
   );
 }
 
-/**
- * A level the route addresses that the captured Revision does not contain.
- * Distinct from {@link MissingRoute}: nothing is on its way, so announcing a
- * wait would promise evidence that is never going to arrive.
- */
-function AbsentRoute({
-  icon,
-  title,
-  message,
-}: {
-  icon: WorkbenchIconName;
-  title: string;
-  message: string;
-}) {
-  return (
-    <div className="page-detail-state" role="status">
-      <WorkbenchIcon name={icon} />
-      <strong>{title}</strong>
-      <p>{message}</p>
-    </div>
-  );
-}

@@ -474,7 +474,14 @@ function openRowGroupMetadata(
   requestAnimationFrame(() => scrollOwner?.scrollTo({ top: 0 }));
 }
 
-function PageRowRange({ page }: { page: ParquetPage }) {
+/**
+ * One Page's logical row range, with the evidence that established it.
+ *
+ * Shared by the Page collection in the Account Grid and the legacy table a
+ * Paimon-nested Parquet file still renders, because a row range that reads two
+ * ways in one window is how a Page's provenance quietly stops meaning anything.
+ */
+export function PageRowRange({ page }: { page: ParquetPage }) {
   const { formats, t } = useI18n();
   if (page.rowCount === 0) {
     return <span className="muted">{t("pages.zeroRows")}</span>;
