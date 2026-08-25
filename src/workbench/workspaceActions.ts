@@ -17,6 +17,7 @@ import type {
   PaimonAccountPage,
   PaimonAccountPageRequest,
   PaimonCurrentRevisionRoot,
+  PaimonOutlineStructureRequest,
   PaimonRetainedValueWindow,
   PaneId,
   ParquetDataPreview,
@@ -31,6 +32,7 @@ import type {
   WorkspaceSplitDirection,
 } from "../types";
 import type { InspectionSessionSeed, SessionOpenPlacement } from "./workspaceState";
+import type { PaimonOutlineStructureResult } from "./paimonOutlineStructureState";
 
 export type InspectorWorkspaceAction =
   | { type: "workspace/open-started"; openRequestId?: string }
@@ -404,6 +406,29 @@ export type InspectorWorkspaceAction =
       targetRevision: string;
       retainedValueReference: string;
       requestId: string;
+      error: string;
+    }
+  | {
+      type: "paimon-outline/structure-started";
+      sessionId: string;
+      targetRevision: string;
+      requestId: string;
+      request: PaimonOutlineStructureRequest;
+    }
+  | {
+      type: "paimon-outline/structure-loaded";
+      sessionId: string;
+      targetRevision: string;
+      requestId: string;
+      request: PaimonOutlineStructureRequest;
+      result: PaimonOutlineStructureResult;
+    }
+  | {
+      type: "paimon-outline/structure-failed";
+      sessionId: string;
+      targetRevision: string;
+      requestId: string;
+      request: PaimonOutlineStructureRequest;
       error: string;
     }
   | {

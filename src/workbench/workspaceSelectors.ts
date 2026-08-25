@@ -36,6 +36,7 @@ import {
   type SessionOpenPlacement,
   type WorkspaceRootState,
 } from "./workspaceState";
+import { projectPaimonOutlineStructure } from "./paimonOutlineStructureState";
 
 export interface ProjectedInspectionSession {
   tab: InspectionTabBinding;
@@ -318,6 +319,9 @@ export function projectSessionState(
           currentRevisionPageError:
             session.paimonCurrentRevision.routePage.error,
           outlineAccountPages: session.paimonCurrentRevision.outlinePages,
+          outlineStructure: projectPaimonOutlineStructure(
+            session.paimonOutlineStructure,
+          ),
           retainedText: {
             snapshotJson: {
               committed: session.paimonCurrentRevision.retainedText.snapshotJson.committed,
@@ -499,7 +503,11 @@ export function inspectionSessionBusy(
   if (metadataBusy !== null) return metadataBusy;
   // Outline uses an independent request lane. It must disable conflicting
   // Session actions without replacing the ready Editor Route with a loader.
-  if (session.pendingOutlineColumn || session.pendingOutlinePage) {
+  if (
+    session.pendingOutlineColumn
+    || session.pendingOutlinePage
+    || Object.keys(session.paimonOutlineStructure.pending).length > 0
+  ) {
     return "outline-pages";
   }
   return tab.kind === "file" && tab.preview?.loading ? "preview" : null;
@@ -610,6 +618,7 @@ export function sessionHasPendingActivity(
     session?.pendingMetadata
     || session?.pendingOutlineColumn
     || session?.pendingOutlinePage
+    || Object.keys(session?.paimonOutlineStructure.pending ?? {}).length > 0
     || session?.closeRequest
   ) return true;
   return Object.values(state.tabs).some(

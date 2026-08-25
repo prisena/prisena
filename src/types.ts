@@ -1798,6 +1798,120 @@ export interface CsvInspectorData {
   query: QueryResult | null;
 }
 
+/**
+ * One Current Revision data-file address retained for the Tab Outline.
+ *
+ * The required identity and File Reference make this narrower than the
+ * historical `data-file` Route: only an admitted physical child can own a
+ * stable Outline structure branch.
+ */
+export type PaimonOutlineDataFileRoute = Extract<
+  PaimonTableRoute,
+  { page: "data-file" }
+> & {
+  dataFileIdentityReference: PaimonDataFileIdentityReference;
+  fileReference: string;
+};
+
+/** A route-independent, bounded request for one Paimon child structure. */
+export type PaimonOutlineStructureRequest =
+  | {
+      kind: "parquetRowGroups";
+      dataFile: PaimonOutlineDataFileRoute;
+      offset: number;
+    }
+  | {
+      kind: "parquetColumnChunks";
+      dataFile: PaimonOutlineDataFileRoute;
+      rowGroup: number;
+      offset: number;
+    }
+  | {
+      kind: "parquetPages";
+      dataFile: PaimonOutlineDataFileRoute;
+      rowGroup: number;
+      column: number;
+      offset: number;
+    }
+  | {
+      kind: "orcSchema";
+      dataFile: PaimonOutlineDataFileRoute;
+      offset: number;
+    }
+  | {
+      kind: "orcStripes";
+      dataFile: PaimonOutlineDataFileRoute;
+      offset: number;
+    }
+  | {
+      kind: "orcColumns";
+      dataFile: PaimonOutlineDataFileRoute;
+      stripe: number;
+      offset: number;
+    }
+  | {
+      kind: "orcStreams";
+      dataFile: PaimonOutlineDataFileRoute;
+      stripe: number;
+      column: number;
+      offset: number;
+    }
+  | {
+      kind: "avroSchema";
+      dataFile: PaimonOutlineDataFileRoute;
+      offset: number;
+    }
+  | {
+      kind: "avroBlocks";
+      dataFile: PaimonOutlineDataFileRoute;
+      offset: number;
+    };
+
+export type PaimonOutlineDataFileStructure =
+  | {
+      kind: "parquetFile";
+      rowGroupPages: readonly BoundedPage<RowGroup>[];
+      columnChunkPages: readonly {
+        rowGroup: number;
+        page: ColumnChunkPage;
+      }[];
+      pagePages: readonly ParquetPagePage[];
+    }
+  | {
+      kind: "orcFile";
+      schemaPages: readonly BoundedPage<OrcSchemaNode>[];
+      stripePages: readonly BoundedPage<OrcStripe>[];
+      columnPages: readonly {
+        stripe: number;
+        page: BoundedPage<OrcColumn>;
+      }[];
+      streamPages: readonly {
+        stripe: number;
+        column: number;
+        page: BoundedPage<OrcStream>;
+      }[];
+    }
+  | {
+      kind: "avroFile";
+      schemaPages: readonly BoundedPage<AvroSchemaNode>[];
+      blockPages: readonly BoundedPage<AvroBlock>[];
+    };
+
+export interface PaimonOutlineDataFileProjection {
+  dataFile: PaimonOutlineDataFileRoute;
+  structure: PaimonOutlineDataFileStructure;
+}
+
+/**
+ * Session-owned structure windows for the Tab Outline. They are independent
+ * from the File Tab's mutable Editor Route and its route-local live evidence.
+ */
+export interface PaimonOutlineStructureProjection {
+  files: readonly PaimonOutlineDataFileProjection[];
+  pending: readonly PaimonOutlineStructureRequest[];
+  errors: Readonly<Record<string, string>>;
+}
+
 export interface PaimonSessionProjection {
   currentRevision: PaimonCurrentRevisionRoot | null;
   currentRevisionRootPending: boolean;
@@ -1809,6 +1923,7 @@ export interface PaimonSessionProjection {
   } | null;
   currentRevisionPageError: string | null;
   outlineAccountPages: Record<string, PaimonAccountPage>;
+  outlineStructure: PaimonOutlineStructureProjection;
   retainedText: Record<"snapshotJson" | "schemaJson", {
     committed: string | null;
     pending: boolean;
@@ -1918,6 +2033,7 @@ export interface PaimonInspectorActions
     request: PaimonAccountPageRequest,
     owner?: "route" | "outline",
   ): Promise<void>;
+  loadOutlineStructure(request: PaimonOutlineStructureRequest): Promise<void>;
   revealDataFileIdentity(
     dataFileIdentityReference: PaimonDataFileIdentityReference,
     revealPath: PaimonDataFileRevealPath,

@@ -140,6 +140,7 @@ export function App() {
     findPaimonDataFileIdentityByFileReference,
     loadPaimonCurrentRevisionRawValue,
     loadPaimonCurrentRevisionText,
+    loadPaimonOutlineStructure,
     loadOrcSchemaPage,
     loadOrcStripePage,
     loadAvroSchemaPage,
@@ -475,6 +476,9 @@ export function App() {
       loadCurrentRevisionPage(request, owner = "route") {
         return loadPaimonAccountPage(sessionId, request, owner);
       },
+      loadOutlineStructure(request) {
+        return loadPaimonOutlineStructure(sessionId, request);
+      },
       async revealDataFileIdentity(dataFileIdentityReference, revealPath) {
         const sourceTab = getTabState(workspaceRef.current, tabId);
         if (sourceTab?.kind !== "file" || sourceTab.sessionId !== sessionId) return;
@@ -675,6 +679,7 @@ export function App() {
     loadAvroBlockPage,
     loadPaimonCurrentRevisionText,
     loadPaimonCurrentRevisionRawValue,
+    loadPaimonOutlineStructure,
     loadParquetPagePage,
     loadParquetPageDetail,
     loadPreview,

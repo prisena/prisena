@@ -3260,6 +3260,7 @@ function paimonSession(
       currentRevisionPagePending: null,
       currentRevisionPageError: null,
       outlineAccountPages: {},
+      outlineStructure: { files: [], pending: [], errors: {} },
       retainedText: {
         snapshotJson: {
           committed: overview.snapshotJson ?? null,
@@ -3502,6 +3503,7 @@ function currentRevisionPaimonSession(): InspectionSessionBinding {
         outlineAccountPages: {
           [paimonAccountPageKey(occurrenceRequest)]: occurrences,
         },
+        outlineStructure: { files: [], pending: [], errors: {} },
         retainedText: {
           snapshotJson: { committed: null, pending: false, error: null },
           schemaJson: { committed: null, pending: false, error: null },
@@ -3515,6 +3517,7 @@ function currentRevisionPaimonSession(): InspectionSessionBinding {
       ...paimonActions,
       async loadCurrentRevisionRoot() {},
       async loadCurrentRevisionPage() {},
+      async loadOutlineStructure() {},
       async revealDataFileIdentity() {},
       async loadCurrentRevisionRawValue() {},
       async loadCurrentRevisionText() {},

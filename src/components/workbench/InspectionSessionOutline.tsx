@@ -247,6 +247,9 @@ export function loadInspectionOutlineRow(
     );
   }
   if (session.actions.targetKind !== "paimonTable") return;
+  if (load.kind === "paimonStructure") {
+    return session.actions.loadOutlineStructure(load.request);
+  }
   if (load.kind === "manifests") {
     return session.actions.loadManifestPage(load.offset);
   }

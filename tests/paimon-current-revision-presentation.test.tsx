@@ -100,6 +100,7 @@ function data(page: PaimonInspectorData["sessionProjection"]["currentRevisionPag
       currentRevisionPagePending: null,
       currentRevisionPageError: null,
       outlineAccountPages: {},
+      outlineStructure: { files: [], pending: [], errors: {} },
       retainedText: {
         snapshotJson: { committed: null, pending: false, error: null },
         schemaJson: { committed: null, pending: false, error: null },

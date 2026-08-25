@@ -71,6 +71,14 @@ import {
   startWorkspaceEntryLoad,
   synchronizeNativeWorkspaceRoot,
 } from "./workspaceRootReducer";
+import {
+  createPaimonOutlineStructureState,
+  failPaimonOutlineStructureRequest,
+  finishPaimonOutlineStructureRequest,
+  retainPaimonOutlineStructureObservation,
+  retainPaimonOutlineRoute,
+  startPaimonOutlineStructureRequest,
+} from "./paimonOutlineStructureState";
 
 const INITIAL_PANE_ID = "pane-1";
 const DEFAULT_PAGE_SIZE = 100;
@@ -300,6 +308,11 @@ export function inspectorWorkspaceReducer(
     case "orc/schema-loaded":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
+        paimonOutlineStructure: retainPaimonOutlineStructureObservation(
+          session.paimonOutlineStructure,
+          action.subjectKey,
+          { kind: "orcSchema", page: action.page },
+        ),
         error: null,
         errorCategory: null,
         metadata: { ...formatMetadataForSubject(session.metadata, action.subjectKey), orcSchema: action.page },
@@ -307,6 +320,11 @@ export function inspectorWorkspaceReducer(
     case "orc/stripes-loaded":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
+        paimonOutlineStructure: retainPaimonOutlineStructureObservation(
+          session.paimonOutlineStructure,
+          action.subjectKey,
+          { kind: "orcStripes", page: action.page },
+        ),
         error: null,
         errorCategory: null,
         metadata: { ...formatMetadataForSubject(session.metadata, action.subjectKey), orcStripes: action.page },
@@ -314,6 +332,11 @@ export function inspectorWorkspaceReducer(
     case "orc/columns-loaded":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
+        paimonOutlineStructure: retainPaimonOutlineStructureObservation(
+          session.paimonOutlineStructure,
+          action.subjectKey,
+          { kind: "orcColumns", stripe: action.stripe, page: action.page },
+        ),
         error: null,
         errorCategory: null,
         metadata: {
@@ -327,6 +350,16 @@ export function inspectorWorkspaceReducer(
     case "orc/streams-loaded":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
+        paimonOutlineStructure: retainPaimonOutlineStructureObservation(
+          session.paimonOutlineStructure,
+          action.subjectKey,
+          {
+            kind: "orcStreams",
+            stripe: Number(action.key.split(":")[0]),
+            column: null,
+            page: action.page,
+          },
+        ),
         error: null,
         errorCategory: null,
         metadata: {
@@ -461,6 +494,15 @@ export function inspectorWorkspaceReducer(
     case "avro/structure-loaded":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
+        paimonOutlineStructure: retainPaimonOutlineStructureObservation(
+          retainPaimonOutlineStructureObservation(
+            session.paimonOutlineStructure,
+            action.subjectKey,
+            { kind: "avroSchema", page: action.schema },
+          ),
+          action.subjectKey,
+          { kind: "avroBlocks", page: action.blocks },
+        ),
         error: null,
         errorCategory: null,
         metadata: {
@@ -473,6 +515,11 @@ export function inspectorWorkspaceReducer(
     case "avro/schema-loaded":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
+        paimonOutlineStructure: retainPaimonOutlineStructureObservation(
+          session.paimonOutlineStructure,
+          action.subjectKey,
+          { kind: "avroSchema", page: action.page },
+        ),
         error: null,
         errorCategory: null,
         metadata: {
@@ -483,6 +530,11 @@ export function inspectorWorkspaceReducer(
     case "avro/blocks-loaded":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
+        paimonOutlineStructure: retainPaimonOutlineStructureObservation(
+          session.paimonOutlineStructure,
+          action.subjectKey,
+          { kind: "avroBlocks", page: action.page },
+        ),
         error: null,
         errorCategory: null,
         metadata: {
@@ -856,6 +908,71 @@ export function inspectorWorkspaceReducer(
           },
         };
       });
+    case "paimon-outline/structure-started":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+        ) return session;
+        const next = startPaimonOutlineStructureRequest(
+          session.paimonOutlineStructure,
+          action.requestId,
+          action.request,
+        );
+        return next === session.paimonOutlineStructure
+          ? session
+          : {
+              ...session,
+              paimonOutlineStructure: next,
+              error: null,
+              errorCategory: null,
+            };
+      });
+    case "paimon-outline/structure-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+        ) return session;
+        const next = finishPaimonOutlineStructureRequest(
+          session.paimonOutlineStructure,
+          action.requestId,
+          action.request,
+          action.result,
+        );
+        return next === session.paimonOutlineStructure
+          ? session
+          : {
+              ...session,
+              paimonOutlineStructure: next,
+              error: null,
+              errorCategory: null,
+            };
+      });
+    case "paimon-outline/structure-failed":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.overview.targetKind !== "paimonTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+        ) return session;
+        const next = failPaimonOutlineStructureRequest(
+          session.paimonOutlineStructure,
+          action.requestId,
+          action.request,
+          action.error,
+        );
+        return next === session.paimonOutlineStructure
+          ? session
+          : {
+              ...session,
+              paimonOutlineStructure: next,
+              error: action.error,
+              errorCategory: "metadata",
+            };
+      });
     case "session/set-scroll":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
@@ -887,6 +1004,11 @@ export function inspectorWorkspaceReducer(
         const sameSubject = session.metadata.parquetSubjectKey === action.subjectKey;
         return {
           ...session,
+          paimonOutlineStructure: retainPaimonOutlineStructureObservation(
+            session.paimonOutlineStructure,
+            action.subjectKey,
+            { kind: "parquetRowGroups", page: action.page },
+          ),
           pendingMetadata: null,
           pendingOutlineColumn: sameSubject
             ? session.pendingOutlineColumn
@@ -1040,6 +1162,15 @@ export function inspectorWorkspaceReducer(
         })) return session;
         return {
           ...session,
+          paimonOutlineStructure: retainPaimonOutlineStructureObservation(
+            session.paimonOutlineStructure,
+            action.subjectKey,
+            {
+              kind: "parquetColumnChunks",
+              rowGroup: action.rowGroup,
+              page: action.page,
+            },
+          ),
           pendingMetadata: null,
           error: null,
           errorCategory: null,
@@ -1179,6 +1310,11 @@ export function inspectorWorkspaceReducer(
           && containsCurrentPage;
         return {
           ...session,
+          paimonOutlineStructure: retainPaimonOutlineStructureObservation(
+            session.paimonOutlineStructure,
+            addressedParquetSubjectKey(action.route) ?? "",
+            { kind: "parquetPages", page: action.page },
+          ),
           pendingMetadata: null,
           error: null,
           errorCategory: null,
@@ -1599,6 +1735,10 @@ function openSession(
       ?? defaultQueryForOverview(action.session.overview),
     latestRun,
     paimonCurrentRevision: createPaimonCurrentRevisionState(),
+    paimonOutlineStructure: retainPaimonOutlineRoute(
+      createPaimonOutlineStructureState(),
+      normalizeFileTabRoute(candidateRoute, action.session.overview),
+    ),
     pendingMetadata: null,
     pendingOutlineColumn: null,
     pendingOutlinePage: null,
@@ -1760,7 +1900,7 @@ function navigateWorkspaceTab(
   const route = normalizeFileTabRoute(requestedRoute, session.overview);
   const previousScope = parquetPreviewScopeKeyForRoute(fileTab.route);
   const nextScope = parquetPreviewScopeKeyForRoute(route);
-  const navigated = updateAndActivateTab(state, fileTab.id, {
+  const withNavigatedTab = updateAndActivateTab(state, fileTab.id, {
     ...fileTab,
     route,
     preview: previousScope === nextScope ? fileTab.preview : null,
@@ -1772,6 +1912,14 @@ function navigateWorkspaceTab(
       ? fileTab.pageDetail
       : null,
   });
+  const navigated = session.overview.targetKind === "paimonTable"
+    ? updateSession(withNavigatedTab, session.id, (current) => {
+        const next = retainPaimonOutlineRoute(current.paimonOutlineStructure, route);
+        return next === current.paimonOutlineStructure
+          ? current
+          : { ...current, paimonOutlineStructure: next };
+      })
+    : withNavigatedTab;
   const cancelRoutePages = session.pendingMetadata?.kind === "pages"
     && inspectionRouteKey(session.pendingMetadata.route) !== inspectionRouteKey(route);
   const nextSubjectKey = session.overview.targetKind === "parquetFile"

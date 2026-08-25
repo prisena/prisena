@@ -1387,7 +1387,7 @@ describe("Outline disclosure ownership and accessibility", () => {
     expect(tabs.get("tab-manifest")?.expandedIds.has("entry")).toBe(true);
   });
 
-  test("a switched-away data file drops disclosure state when it has no renderable children", () => {
+  test("the legacy projection never attributes the current file's evidence to a sibling", () => {
     const manifest = manifestAt(0);
     const entries = [entryAt(0), entryAt(1)];
     const route: InspectionRoute = {

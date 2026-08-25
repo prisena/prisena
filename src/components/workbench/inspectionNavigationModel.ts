@@ -98,6 +98,11 @@ export interface InspectionNavigationNode {
   children: InspectionNavigationNode[];
   /** Closed retained-page request used only when Outline discloses this node. */
   loadRequest?: PaimonAccountPageRequest;
+  /** Format-native child admission carried by a Current Revision identity. */
+  dataFileStructure?: {
+    format: PaimonDataFileIdentityItem["fileFormat"];
+    availability: PaimonDataFileIdentityItem["structureAvailability"];
+  };
 }
 
 export interface InspectionNavigationItem {
@@ -460,18 +465,25 @@ function projectPaimonFile(
         item.fileName,
         routeForPaimonDataFileIdentity(item, request, revealPath),
       );
+      const described = {
+        ...node,
+        dataFileStructure: {
+          format: item.fileFormat,
+          availability: item.structureAvailability,
+        },
+      };
       return page?.page === "data-file"
         && page.dataFileIdentityReference === item.dataFileIdentityReference
         && activeDataFileRevealPath !== null
         && paimonDataFileRevealPathKey(activeDataFileRevealPath)
           === paimonDataFileRevealPathKey(revealPath)
         ? {
-            ...node,
+            ...described,
             children: page.physical
               ? projectNestedFormat(session, labels, page)
               : projectNestedParquet(session, labels, page),
           }
-        : node;
+        : described;
     };
     const identities = rootAccountPage("dataFileIdentities");
     const identityChildren = identities?.kind === "dataFileIdentities"
@@ -497,6 +509,32 @@ function projectPaimonFile(
         children: page.physical
           ? projectNestedFormat(session, labels, page)
           : projectNestedParquet(session, labels, page),
+      });
+    }
+    for (const retained of projection?.outlineStructure?.files ?? []) {
+      const identity = retained.dataFile.dataFileIdentityReference;
+      if (identityChildren.some((node) => (
+        node.id === `account-data-file:${identity}`
+      ))) continue;
+      identityChildren.push({
+        id: `account-data-file:${identity}`,
+        label: retained.dataFile.dataFileName ?? labels.dataFile,
+        route: {
+          root: "file",
+          file: paimonRoute({
+            ...retained.dataFile,
+            revealPath: { kind: "dataFileMembership" },
+          }),
+        },
+        children: [],
+        dataFileStructure: {
+          format: retained.structure.kind === "orcFile"
+            ? "orc"
+            : retained.structure.kind === "avroFile"
+              ? "avro"
+              : "parquet",
+          availability: { status: "available" },
+        },
       });
     }
     const dataFilesNode: InspectionNavigationNode = {

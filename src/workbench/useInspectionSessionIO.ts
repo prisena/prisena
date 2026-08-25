@@ -4,6 +4,7 @@ import { errorMessage } from "../shared/errors";
 import type {
   InspectionRoute,
   PaimonAccountPageRequest,
+  PaimonOutlineStructureRequest,
   ParquetPreviewScope,
 } from "../types";
 import {
@@ -31,6 +32,7 @@ import {
   PARQUET_PAGE_SIZE,
   ROW_GROUP_PAGE_SIZE,
 } from "./inspectionPaging";
+import { paimonOutlineStructureRequestKey } from "./paimonOutlineStructureState";
 
 /** Matches the backend's own manifest and entry page defaults. */
 const MANIFEST_PAGE_SIZE = 100;
@@ -664,6 +666,161 @@ function createInspectionSessionIOCallbacks({
             subjectKey,
             offset,
             limit: ROW_GROUP_PAGE_SIZE,
+            error: errorMessage(error),
+          });
+        }
+      },
+    );
+  };
+
+  const loadPaimonOutlineStructure = (
+    sessionId: string,
+    request: PaimonOutlineStructureRequest,
+  ) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "paimonTable" || session.closeRequest) {
+      return Promise.resolve();
+    }
+    const targetRevision = session.overview.sourceRevision;
+    const requestKey = paimonOutlineStructureRequestKey(request);
+    const coordinatorKey = metadataRequestKey(
+      "paimonOutlineStructure",
+      sessionId,
+      targetRevision,
+      requestKey,
+    );
+    return metadataRequests.run(
+      `${sessionId}:paimon-outline-structure`,
+      coordinatorKey,
+      () => Boolean(getSessionState(workspaceRef.current, sessionId)
+        ?.paimonOutlineStructure.pending[requestKey]),
+      async () => {
+        sequences.metadata += 1;
+        const requestId = `paimon-outline-structure-${sequences.metadata}`;
+        if (!dispatch({
+          type: "paimon-outline/structure-started",
+          sessionId,
+          targetRevision,
+          requestId,
+          request,
+        })) return;
+        const fileReference = request.dataFile.fileReference;
+        try {
+          const result = await (async () => {
+            switch (request.kind) {
+              case "parquetRowGroups":
+                return {
+                  kind: request.kind,
+                  page: await inspectorApi.getRowGroups(
+                    sessionId,
+                    request.offset,
+                    ROW_GROUP_PAGE_SIZE,
+                    fileReference,
+                  ),
+                };
+              case "parquetColumnChunks":
+                return {
+                  kind: request.kind,
+                  page: await inspectorApi.getColumnChunks(
+                    sessionId,
+                    request.rowGroup,
+                    request.offset,
+                    COLUMN_CHUNK_PAGE_SIZE,
+                    fileReference,
+                  ),
+                };
+              case "parquetPages":
+                return {
+                  kind: request.kind,
+                  page: await inspectorApi.getParquetPages(
+                    sessionId,
+                    request.rowGroup,
+                    request.column,
+                    request.offset,
+                    PARQUET_PAGE_SIZE,
+                    fileReference,
+                  ),
+                };
+              case "orcSchema":
+                return {
+                  kind: request.kind,
+                  page: await inspectorApi.getOrcSchema(
+                    sessionId,
+                    request.offset,
+                    ORC_STRUCTURE_PAGE_SIZE,
+                    fileReference,
+                  ),
+                };
+              case "orcStripes":
+                return {
+                  kind: request.kind,
+                  page: await inspectorApi.getOrcStripes(
+                    sessionId,
+                    request.offset,
+                    ORC_STRUCTURE_PAGE_SIZE,
+                    fileReference,
+                  ),
+                };
+              case "orcColumns":
+                return {
+                  kind: request.kind,
+                  page: await inspectorApi.getOrcStripeColumns(
+                    sessionId,
+                    request.stripe,
+                    request.offset,
+                    ORC_STRUCTURE_PAGE_SIZE,
+                    fileReference,
+                  ),
+                };
+              case "orcStreams":
+                return {
+                  kind: request.kind,
+                  page: await inspectorApi.getOrcStreams(
+                    sessionId,
+                    request.stripe,
+                    request.column,
+                    request.offset,
+                    ORC_STRUCTURE_PAGE_SIZE,
+                    fileReference,
+                  ),
+                };
+              case "avroSchema":
+                return {
+                  kind: request.kind,
+                  page: await inspectorApi.getAvroSchema(
+                    sessionId,
+                    request.offset,
+                    AVRO_STRUCTURE_PAGE_SIZE,
+                    fileReference,
+                  ),
+                };
+              case "avroBlocks":
+                return {
+                  kind: request.kind,
+                  page: await inspectorApi.getAvroBlocks(
+                    sessionId,
+                    request.offset,
+                    AVRO_STRUCTURE_PAGE_SIZE,
+                    fileReference,
+                  ),
+                };
+            }
+          })();
+          dispatch({
+            type: "paimon-outline/structure-loaded",
+            sessionId,
+            targetRevision,
+            requestId,
+            request,
+            result,
+          });
+        } catch (error) {
+          dispatch({
+            type: "paimon-outline/structure-failed",
+            sessionId,
+            targetRevision,
+            requestId,
+            request,
             error: errorMessage(error),
           });
         }
@@ -1415,6 +1572,7 @@ function createInspectionSessionIOCallbacks({
         && !physical
         && identity?.fileFormat === "parquet"
         && identity.structureAvailability.status === "available"
+        && paimonPage.within === null
       ) {
         const session = getSessionState(workspaceRef.current, sessionId);
         if (
@@ -1748,6 +1906,7 @@ function createInspectionSessionIOCallbacks({
     findPaimonDataFileIdentityByFileReference,
     loadPaimonCurrentRevisionRawValue,
     loadPaimonCurrentRevisionText,
+    loadPaimonOutlineStructure,
     loadOrcSchemaPage,
     loadOrcStripePage,
     loadAvroSchemaPage,

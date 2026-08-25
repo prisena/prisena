@@ -533,7 +533,7 @@ The clickable rendering of the active File Tab's File-or-Query Route or active R
 _Avoid_: Browser history, canonical native ancestry
 
 **Tab Outline**:
-The single shared Tool View projection of the active Pane's active Tab hierarchy, expressed as a complete but bounded and lazily expanded address tree that is collapsed by default. It may also project the active Plans selection, but owns no Tab, Route, Revision, Run, Plan evidence, selected-node identity, or native lifetime.
+The single shared Tool View projection of the active Pane's active Tab hierarchy, expressed as a complete but bounded and lazily expanded address tree that is collapsed by default. Changing the active Route changes its current-location indication, not the disclosed revision-bound structure; it may also project the active Plans selection, but owns no Tab, Route, Revision, Run, Plan evidence, selected-node identity, or native lifetime.
 _Avoid_: Session Outline, Explorer Outline, Open Tabs, lifecycle surface
 
 **Tool Dock Layout**:

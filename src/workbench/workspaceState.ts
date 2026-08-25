@@ -31,6 +31,7 @@ import type {
   WorkspaceSplitNode,
 } from "../types";
 import type { PaimonCurrentRevisionState } from "./paimonCurrentRevisionState";
+import type { PaimonOutlineStructureState } from "./paimonOutlineStructureState";
 
 const ROOT_COLLECTION_KEY = "@root";
 
@@ -152,6 +153,8 @@ export interface InspectionSessionState {
   latestRun: QueryResult | null;
   /** Immutable Session-owned Paimon account projection and bounded page windows. */
   paimonCurrentRevision: PaimonCurrentRevisionState;
+  /** Route-independent, Session-owned child structure windows for Tab Outline. */
+  paimonOutlineStructure: PaimonOutlineStructureState;
   /** Admission and completion authority for route-owned metadata effects. */
   pendingMetadata: InspectionMetadataRequest | null;
   /** Independent from route-owned metadata so disclosure cannot swallow navigation. */

@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
+  mockAvroBlockPage,
+  mockAvroSchemaPage,
+  mockOrcColumnPage,
+  mockOrcSchemaPage,
+  mockOrcStreamPage,
+  mockOrcStripePage,
+} from "../src/api/formatBrowserFixtures";
+import {
   browserPaimonAccountPage,
   browserPaimonCurrentRevisionRoot,
 } from "../src/api/paimonBrowserFixtures";
@@ -13,26 +21,40 @@ import {
   projectQuickInspectionNavigation,
   type InspectionNavigationNode,
 } from "../src/components/workbench/inspectionNavigationModel";
-import { mockPaimonOverview } from "../src/mockData";
+import {
+  makeMockColumnChunks,
+  makeMockParquetPages,
+  mockPaimonOverview,
+  mockRowGroups,
+} from "../src/mockData";
 import type {
   InspectionNavigationLabels,
 } from "../src/components/workbench/inspectionNavigationModel";
 import type {
   InspectionSessionBinding,
   PaimonAccountPage,
+  PaimonInspectorData,
   PaimonInspectorActions,
+  PaimonOutlineStructureProjection,
 } from "../src/types";
 import {
   paimonAccountRequestForRoute,
   paimonRoute,
   routeForPaimonBucketCoordinate,
   routeForPaimonDeletionVector,
+  routeForPaimonDataFileIdentity,
   routeForPaimonIndexEntry,
 } from "../src/workbench/inspectionRoute";
 import {
   formatPaimonPartitionValues,
   paimonAccountPageKey,
 } from "../src/workbench/paimonCurrentRevisionState";
+import { paimonOutlineDataFileRoute } from "../src/workbench/paimonOutlineStructureState";
+import {
+  createInspectorWorkspaceState,
+  inspectorWorkspaceReducer,
+} from "../src/workbench/workspaceReducer";
+import { projectSessionState } from "../src/workbench/workspaceSelectors";
 
 const labels: InspectionNavigationLabels = {
   ariaLabel: "Paimon outline",
@@ -52,6 +74,10 @@ const labels: InspectionNavigationLabels = {
   page: String,
   pageRange: (a, b) => `${a}-${b}`,
   storedPayload: "Stored payload",
+  orcStripes: "Stripes",
+  orcStripe: (value) => `Stripe ${value}`,
+  orcColumn: (value) => `Column ${value}`,
+  orcStream: (value) => `Stream ${value}`,
   loading: "Loading",
   snapshot: "Snapshot metadata",
   currentRevision: "Bound Revision",
@@ -79,6 +105,8 @@ function session(options: {
   route?: InspectionSessionBinding["route"];
   routePage?: PaimonAccountPage | null;
   outlinePages?: Record<string, PaimonAccountPage>;
+  outlineStructure?: PaimonOutlineStructureProjection;
+  nested?: PaimonInspectorData["nested"];
   actions?: PaimonInspectorActions;
 } = {}): InspectionSessionBinding {
   const route = options.route
@@ -120,6 +148,8 @@ function session(options: {
         currentRevisionPagePending: null,
         currentRevisionPageError: null,
         outlineAccountPages: options.outlinePages ?? {},
+        outlineStructure: options.outlineStructure
+          ?? { files: [], pending: [], errors: {} },
         retainedText: {
           snapshotJson: { committed: null, pending: false, error: null },
           schemaJson: { committed: null, pending: false, error: null },
@@ -130,7 +160,7 @@ function session(options: {
       },
       manifests: null,
       manifestEntries: {},
-      nested: null,
+      nested: options.nested ?? null,
       preview: null,
       pageDetail: null,
       query: null,
@@ -218,6 +248,504 @@ describe("Bound Revision Outline projection", () => {
 
     expect(inspectionOutlineAncestorIds(session({ route, routePage: identities })))
       .toEqual(["file", "current-revision", "current-state", "data-files"]);
+  });
+
+  test("keeps an opened data-file structure expandable after the Editor moves away", async () => {
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const identities = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identities.items.find((item) => item.fileFormat === "parquet")!;
+    const openedRoute = {
+      root: "file" as const,
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: identity.dataFileIdentityReference,
+        dataFileName: identity.fileName,
+        fileReference: identity.fileReference,
+        within: null,
+        accountRequest: request,
+      }),
+    };
+    const levels: NonNullable<PaimonInspectorData["nested"]> = {
+      rowGroups: [],
+      rowGroupOffset: 0,
+      rowGroupLimit: 100,
+      rowGroupTotal: 2,
+      columnPaths: {},
+      columnChunks: {},
+      pages: {},
+    };
+    const expandedIds = new Set([
+      "file",
+      "current-revision",
+      "current-state",
+      "data-files",
+      `account-data-file:${identity.dataFileIdentityReference}`,
+    ]);
+    const opened = session({ route: openedRoute, routePage: identities, nested: levels });
+    expect(projectInspectionOutline(opened, labels, expandedIds).find((row) => (
+      row.id === `account-data-file:${identity.dataFileIdentityReference}`
+    ))).toMatchObject({ expandable: true, expanded: true });
+
+    const dataFile = paimonOutlineDataFileRoute(openedRoute);
+    if (!dataFile) throw new Error("Outline data file route");
+    const structureRequests: unknown[] = [];
+    const movedAway = session({
+      route: { root: "file", file: paimonRoute({ page: "snapshot" }) },
+      routePage: null,
+      outlinePages: {},
+      outlineStructure: {
+        files: [{
+          dataFile,
+          structure: {
+            kind: "parquetFile",
+            rowGroupPages: [],
+            columnChunkPages: [],
+            pagePages: [],
+          },
+        }],
+        pending: [],
+        errors: {},
+      },
+      actions: {
+        targetKind: "paimonTable",
+        async loadOutlineStructure(request) {
+          structureRequests.push(request);
+        },
+      } as PaimonInspectorActions,
+    });
+    const rows = projectInspectionOutline(movedAway, labels, expandedIds);
+    expect(rows.find((row) => (
+      row.id === `account-data-file:${identity.dataFileIdentityReference}`
+    ))).toMatchObject({ expandable: true, expanded: true });
+    const rowGroups = rows.find((row) => (
+      row.id === `paimon-row-groups:${identity.dataFileIdentityReference}`
+    ));
+    expect(rowGroups).toMatchObject({
+      depth: 5,
+      expandable: true,
+      loadOnExpand: { kind: "paimonStructure" },
+    });
+    const navigated: unknown[] = [];
+    await loadInspectionOutlineRow(
+      movedAway,
+      rowGroups!,
+      (route) => navigated.push(route),
+    );
+    expect(structureRequests).toEqual([
+      rowGroups?.loadOnExpand && "request" in rowGroups.loadOnExpand
+        ? rowGroups.loadOnExpand.request
+        : null,
+    ]);
+    expect(navigated).toEqual([]);
+  });
+
+  test("projects one cached Paimon child through Row Group, Column Chunk, Page, and Stored payload", () => {
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const identities = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identities.items.find((item) => item.fileFormat === "parquet")!;
+    const dataFile = paimonOutlineDataFileRoute({
+      root: "file",
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: identity.dataFileIdentityReference,
+        dataFileName: identity.fileName,
+        fileReference: identity.fileReference,
+        within: null,
+        accountRequest: request,
+      }),
+    });
+    if (!dataFile) throw new Error("Outline data file route");
+    const columns = makeMockColumnChunks(0);
+    const pages = makeMockParquetPages(0, 0);
+    const outlineStructure: PaimonOutlineStructureProjection = {
+      files: [{
+        dataFile,
+        structure: {
+          kind: "parquetFile",
+          rowGroupPages: [{
+            offset: 0,
+            limit: 100,
+            total: 1,
+            items: [mockRowGroups[0]],
+          }],
+          columnChunkPages: [{
+            rowGroup: 0,
+            page: {
+              status: "available",
+              offset: 0,
+              limit: 256,
+              total: columns.length,
+              items: columns,
+            },
+          }],
+          pagePages: [{
+            status: "available",
+            rowGroup: 0,
+            column: 0,
+            offset: 0,
+            limit: 100,
+            total: pages.length,
+            items: pages,
+            warnings: [],
+          }],
+        },
+      }],
+      pending: [],
+      errors: {},
+    };
+    const identityId = identity.dataFileIdentityReference;
+    const expanded = new Set([
+      "file",
+      "current-revision",
+      "current-state",
+      "data-files",
+      `account-data-file:${identityId}`,
+      `paimon-row-groups:${identityId}`,
+      `paimon-row-group:${identityId}:0`,
+      `paimon-column:${identityId}:0:0`,
+      `paimon-page:${identityId}:0:0:0`,
+    ]);
+    const structuralRows = (route: InspectionSessionBinding["route"]) => (
+      projectInspectionOutline(
+        session({ route, routePage: null, outlineStructure }),
+        labels,
+        expanded,
+      ).map(({ id, depth, expandable, expanded: isExpanded }) => ({
+        id,
+        depth,
+        expandable,
+        expanded: isExpanded,
+      }))
+    );
+    const snapshotRows = structuralRows({
+      root: "file",
+      file: paimonRoute({ page: "snapshot" }),
+    });
+    expect(snapshotRows).toContainEqual(expect.objectContaining({
+      id: `paimon-row-group:${identityId}:0`,
+      expandable: true,
+      expanded: true,
+    }));
+    expect(snapshotRows).toContainEqual(expect.objectContaining({
+      id: `paimon-column:${identityId}:0:0`,
+      expandable: true,
+      expanded: true,
+    }));
+    expect(snapshotRows).toContainEqual(expect.objectContaining({
+      id: `paimon-page:${identityId}:0:0:0`,
+      expandable: true,
+      expanded: true,
+    }));
+    expect(snapshotRows).toContainEqual(expect.objectContaining({
+      id: `paimon-page:${identityId}:0:0:0:stored-payload`,
+      expandable: false,
+    }));
+    expect(structuralRows({ root: "query" })).toEqual(snapshotRows);
+
+    const storedRoute: InspectionSessionBinding["route"] = {
+      root: "file",
+      file: paimonRoute({
+        ...dataFile,
+        within: {
+          page: "page-stored-payload",
+          rowGroup: 0,
+          column: 0,
+          parquetPage: 0,
+        },
+      }),
+    };
+    const storedSession = session({
+      route: storedRoute,
+      routePage: null,
+      outlineStructure,
+    });
+    expect(inspectionOutlineAncestorIds(storedSession)).toEqual([
+      "file",
+      "current-revision",
+      "current-state",
+      "data-files",
+      `account-data-file:${identityId}`,
+      `paimon-row-groups:${identityId}`,
+      `paimon-row-group:${identityId}:0`,
+      `paimon-column:${identityId}:0:0`,
+      `paimon-page:${identityId}:0:0:0`,
+    ]);
+    expect(projectInspectionOutline(
+      storedSession,
+      labels,
+      new Set(inspectionOutlineAncestorIds(storedSession)),
+    ).find((row) => row.id === `paimon-page:${identityId}:0:0:0:stored-payload`))
+      .toMatchObject({ current: true });
+  });
+
+  test("keeps an opened Row Group branch after another Row Group replaces the Editor window", () => {
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const identities = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identities.items.find((item) => (
+      item.fileFormat === "parquet"
+      && item.structureAvailability.status === "available"
+      && item.fileReference !== null
+    ));
+    if (!identity) throw new Error("Parquet identity");
+    const dataFile = paimonOutlineDataFileRoute(
+      routeForPaimonDataFileIdentity(identity, request),
+    );
+    if (!dataFile) throw new Error("Outline data file route");
+    const routeForColumn = (rowGroup: number) => ({
+      root: "file" as const,
+      file: paimonRoute({
+        ...dataFile,
+        within: { page: "column-chunk" as const, rowGroup, column: 0 },
+      }),
+    });
+    const sessionId = "session-outline-row-groups";
+    let state = inspectorWorkspaceReducer(createInspectorWorkspaceState(), {
+      type: "session/opened",
+      placement: "current",
+      session: {
+        overview: { ...mockPaimonOverview, sessionId },
+        openedAt: "2026-08-25T00:00:00Z",
+        route: routeForColumn(0),
+      },
+    });
+    const dispatch = (action: Parameters<typeof inspectorWorkspaceReducer>[1]) => {
+      state = inspectorWorkspaceReducer(state, action);
+    };
+    const loadRowGroups = () => {
+      dispatch({
+        type: "metadata/row-groups-started",
+        sessionId,
+        requestId: "rows",
+        subjectKey: `file:${identity.fileReference}`,
+        offset: 0,
+        limit: 100,
+      });
+      dispatch({
+        type: "metadata/row-groups-loaded",
+        sessionId,
+        requestId: "rows",
+        subjectKey: `file:${identity.fileReference}`,
+        page: {
+          offset: 0,
+          limit: 100,
+          total: 2,
+          items: [
+            { ...mockRowGroups[0], ordinal: 0 },
+            { ...mockRowGroups[0], ordinal: 1 },
+          ],
+        },
+      });
+    };
+    const loadColumns = (rowGroup: number, requestId: string) => {
+      const columns = makeMockColumnChunks(rowGroup);
+      dispatch({
+        type: "metadata/column-chunks-started",
+        sessionId,
+        requestId,
+        subjectKey: `file:${identity.fileReference}`,
+        rowGroup,
+        offset: 0,
+        limit: 256,
+      });
+      dispatch({
+        type: "metadata/column-chunks-loaded",
+        sessionId,
+        requestId,
+        subjectKey: `file:${identity.fileReference}`,
+        rowGroup,
+        page: {
+          status: "available",
+          offset: 0,
+          limit: 256,
+          total: columns.length,
+          items: columns,
+        },
+      });
+    };
+    const loadPages = (rowGroup: number, requestId: string) => {
+      const route = routeForColumn(rowGroup);
+      const pages = makeMockParquetPages(rowGroup, 0);
+      dispatch({
+        type: "metadata/pages-started",
+        sessionId,
+        requestId,
+        route,
+        rowGroup,
+        column: 0,
+        offset: 0,
+        limit: 100,
+      });
+      dispatch({
+        type: "metadata/pages-loaded",
+        sessionId,
+        requestId,
+        route,
+        page: {
+          status: "available",
+          rowGroup,
+          column: 0,
+          offset: 0,
+          limit: 100,
+          total: pages.length,
+          items: pages,
+          warnings: [],
+        },
+      });
+    };
+
+    loadRowGroups();
+    loadColumns(0, "columns-a");
+    loadPages(0, "pages-a");
+    dispatch({
+      type: "tab/navigate",
+      sourceTabId: sessionId,
+      route: routeForColumn(1),
+    });
+    loadColumns(1, "columns-b");
+
+    const projected = projectSessionState(state, sessionId);
+    if (!projected || projected.data.targetKind !== "paimonTable") {
+      throw new Error("Projected Paimon session");
+    }
+    const identityId = identity.dataFileIdentityReference;
+    const rows = projectInspectionOutline(
+      projected as InspectionSessionBinding,
+      labels,
+      new Set([
+        "file",
+        "current-revision",
+        "current-state",
+        "data-files",
+        `account-data-file:${identityId}`,
+        `paimon-row-groups:${identityId}`,
+        `paimon-row-group:${identityId}:0`,
+        `paimon-column:${identityId}:0:0`,
+        `paimon-row-group:${identityId}:1`,
+      ]),
+    );
+    expect(rows.find((row) => row.id === `paimon-row-group:${identityId}:0`))
+      .toMatchObject({ expanded: true });
+    expect(rows.some((row) => row.id === `paimon-column:${identityId}:0:0`))
+      .toBe(true);
+    expect(rows.some((row) => row.id === `paimon-page:${identityId}:0:0:0`))
+      .toBe(true);
+    expect(rows.some((row) => row.id === `paimon-column:${identityId}:1:0`))
+      .toBe(true);
+  });
+
+  test("keeps cached ORC and Avro child hierarchies format-native after moving to Query", () => {
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const identities = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const admitted = (format: "orc" | "avro") => {
+      const identity = identities.items.find((item) => (
+        item.fileFormat === format
+        && item.structureAvailability.status === "available"
+        && item.fileReference !== null
+      ));
+      if (!identity) throw new Error(`${format} identity`);
+      const dataFile = paimonOutlineDataFileRoute(
+        routeForPaimonDataFileIdentity(identity, request),
+      );
+      if (!dataFile) throw new Error(`${format} Outline data file`);
+      return { identity, dataFile };
+    };
+    const orc = admitted("orc");
+    const avroIdentityReference = `${orc.identity.dataFileIdentityReference}-avro` as
+      typeof orc.identity.dataFileIdentityReference;
+    const avro = {
+      identity: { dataFileIdentityReference: avroIdentityReference },
+      dataFile: {
+        ...orc.dataFile,
+        dataFileIdentityReference: avroIdentityReference,
+        dataFileName: "data-browser.avro",
+        fileReference: `${orc.dataFile.fileReference}-avro`,
+        physical: { kind: "avroFile" as const, page: { page: "header" as const } },
+      },
+    };
+    const outlineStructure: PaimonOutlineStructureProjection = {
+      files: [
+        {
+          dataFile: orc.dataFile,
+          structure: {
+            kind: "orcFile",
+            schemaPages: [mockOrcSchemaPage(0, 100)],
+            stripePages: [mockOrcStripePage(0, 100)],
+            columnPages: [{ stripe: 0, page: mockOrcColumnPage(0, 100) }],
+            streamPages: [{
+              stripe: 0,
+              column: 1,
+              page: mockOrcStreamPage(1, 0, 100),
+            }],
+          },
+        },
+        {
+          dataFile: avro.dataFile,
+          structure: {
+            kind: "avroFile",
+            schemaPages: [mockAvroSchemaPage(0, 100)],
+            blockPages: [mockAvroBlockPage(0, 100)],
+          },
+        },
+      ],
+      pending: [],
+      errors: {},
+    };
+    const expanded = new Set([
+      "file",
+      "current-revision",
+      "current-state",
+      "data-files",
+      `account-data-file:${orc.identity.dataFileIdentityReference}`,
+      `paimon-orc-schema:${orc.identity.dataFileIdentityReference}`,
+      `paimon-orc-stripes:${orc.identity.dataFileIdentityReference}`,
+      `paimon-orc-stripe:${orc.identity.dataFileIdentityReference}:0`,
+      `paimon-orc-column:${orc.identity.dataFileIdentityReference}:0:1`,
+      `paimon-orc-stream:${orc.identity.dataFileIdentityReference}:0:1`,
+      `account-data-file:${avro.identity.dataFileIdentityReference}`,
+      `paimon-avro-schema:${avro.identity.dataFileIdentityReference}`,
+      `paimon-avro-blocks:${avro.identity.dataFileIdentityReference}`,
+      `paimon-avro-block:${avro.identity.dataFileIdentityReference}:0`,
+    ]);
+    const rows = projectInspectionOutline(
+      session({ route: { root: "query" }, routePage: null, outlineStructure }),
+      labels,
+      expanded,
+    );
+
+    expect(rows.find((row) => (
+      row.id === `paimon-orc-stream:${orc.identity.dataFileIdentityReference}:0:1:stored-payload`
+    ))).toMatchObject({ expandable: false });
+    expect(rows.find((row) => (
+      row.id === `paimon-avro-block:${avro.identity.dataFileIdentityReference}:0:stored-payload`
+    ))).toMatchObject({ expandable: false });
+    expect(rows.some((row) => row.id.includes("row-group") && (
+      row.id.includes(orc.identity.dataFileIdentityReference)
+      || row.id.includes(avro.identity.dataFileIdentityReference)
+    ))).toBe(false);
   });
 
   test("keeps unloaded retained sections expandable with closed page requests", async () => {
