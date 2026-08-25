@@ -1879,6 +1879,48 @@ impl From<ConnectionMutationRequest> for ConnectionChangeIntent {
 
 #[cfg(test)]
 mod tests {
+
+    /// Settings are application-wide, so a commit in one Window has to reach
+    /// every other Window. Emitting from the owner Window instead of the app
+    /// handle would silently make the broadcast Window-local.
+    #[test]
+    fn a_committed_settings_change_reaches_a_second_window() {
+        use prisena_core::application_preferences::{
+            AppearanceSection, OpenBudgetSection, QueryEngineSection,
+        };
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tauri::Listener;
+
+        let app = mock_builder()
+            .build(mock_context(noop_assets()))
+            .expect("mock Tauri app should build");
+        let owner = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+            .build()
+            .expect("owner Window should build");
+        let other = WebviewWindowBuilder::new(&app, "second", WebviewUrl::default())
+            .build()
+            .expect("second Window should build");
+
+        let seen_by_other = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&seen_by_other);
+        other.listen(APPLICATION_SETTINGS_CHANGED_EVENT, move |_| {
+            counter.fetch_add(1, Ordering::Relaxed);
+        });
+
+        let view = ApplicationSettingsView {
+            document_revision: 7,
+            appearance: AppearanceSection::default().project(),
+            query_engine: QueryEngineSection::default().project(),
+            open_budget: OpenBudgetSection::default().project(),
+        };
+        emit_application_settings_changed(&owner, &view);
+
+        assert_eq!(
+            seen_by_other.load(Ordering::Relaxed),
+            1,
+            "a Window that did not make the change must still be told about it"
+        );
+    }
     use super::*;
     use prisena_core::application_settings::SettingsStartup;
     use prisena_core::connection_registry::{

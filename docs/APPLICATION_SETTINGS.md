@@ -2,13 +2,20 @@
 
 - **Status:** Implemented on `claude/settings-page-design-02bc6a`. All seven
   steps in §10 have landed with their automated gates passing. Native
-  acceptance is partial: the settings document's migration, commit and reload
-  behavior is verified against a real shipped V1 document
+  acceptance covers the document and the multi-Window contract: migration,
+  commit and reload are verified against a real shipped V1 document
   (`crates/prisena-core/tests/settings_migration_contract.rs`) and by running
-  the real application against one, which left it untouched at V1 as designed.
-  Driving the settings window itself in the native macOS window — two-window
-  propagation, keyboard traversal, light/dark parity in WKWebView — remains
-  unperformed and is the outstanding acceptance item.
+  the real application against one, which left it untouched at V1 as designed;
+  a committed Open budget policy is asserted to reach every open Window, to be
+  adopted by a Window opened later, and to survive one Window closing
+  (`src-tauri/src/window_runtime.rs`); and a committed settings change is
+  asserted to reach a second Window that did not make it
+  (`src-tauri/src/connection_runtime.rs`), which is what would break if the
+  broadcast were emitted from the owner Window instead of the app handle.
+  **Outstanding:** the visual pass inside the native macOS window — keyboard
+  traversal and light/dark parity in WKWebView — still needs a human at the
+  screen; it cannot be automated here because macOS withholds assistive access
+  from the harness.
 - **Provenance:** map
   [Specify application-wide appearance and DataFusion settings](https://github.com/prisena/prisena/issues/25),
   resolved through
