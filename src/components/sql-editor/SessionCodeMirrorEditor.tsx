@@ -223,7 +223,7 @@ function editorExtensions(
       },
       ".cm-content": {
         caretColor: "var(--accent)",
-        fontFamily: "SFMono-Regular, Menlo, monospace",
+        fontFamily: "var(--font-mono)",
         fontSize: "10.5px",
         lineHeight: "19px",
       },

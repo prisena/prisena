@@ -1,6 +1,7 @@
 import { useI18n } from "../../i18n";
 import { Tag } from "./Tag";
-import { WorkbenchIcon, type WorkbenchIconName } from "./WorkbenchIcon";
+import { WorkbenchIcon } from "./WorkbenchIcon";
+import { targetKindIcon } from "./targetKindIcon";
 import type { FileOverview } from "../../types";
 
 /**
@@ -9,21 +10,14 @@ import type { FileOverview } from "../../types";
  * `InspectionTargetIdentity` is already the format-agnostic contract — name,
  * path, revision, size — and every target's overview extends it, so the header
  * reads that contract rather than any one format's shape. A new format gets
- * this band by extending the union and naming an icon; the exhaustive map below
- * turns "forgot to" into a type error rather than a blank square.
+ * this band by extending the union and naming an icon in `targetKindIcon`,
+ * whose exhaustiveness turns "forgot to" into a type error rather than a blank
+ * square.
  *
  * Readiness stays a caller decision. `Metadata ready` is a claim about what was
  * decoded at open, and only the format knows whether its own open succeeded —
  * a Paimon table whose containment walk was rejected must not print it.
  */
-const iconByTargetKind: Record<FileOverview["targetKind"], WorkbenchIconName> = {
-  parquetFile: "parquet",
-  orcFile: "orc",
-  avroFile: "avro",
-  csvFile: "csv",
-  paimonTable: "paimon",
-};
-
 export function TargetHeader({
   overview,
   status,
@@ -43,7 +37,7 @@ export function TargetHeader({
   return (
     <div className={`source-heading is-${overview.targetKind}`}>
       <div className="file-emblem" aria-hidden="true">
-        <WorkbenchIcon name={iconByTargetKind[overview.targetKind]} />
+        <WorkbenchIcon name={targetKindIcon[overview.targetKind]} />
       </div>
       <div className="source-heading__copy">
         <div className="eyebrow">{t("source.revision")}</div>

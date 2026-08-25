@@ -169,18 +169,6 @@ describe("VS Code-shaped Shell visual contract", () => {
     );
   });
 
-  test("keeps unavailable Paimon file structure status in one aligned capability row", () => {
-    expect(styles).toMatch(
-      /\.paimon-data-file__structure \{[^}]*grid-template-columns: 196px minmax\(0, 1fr\)[^}]*border-left: 2px solid var\(--semantic-data\)/,
-    );
-    expect(styles).toMatch(
-      /\.drill-in-state\.is-unavailable \{[^}]*grid-template-columns: auto minmax\(0, 1fr\)/,
-    );
-    expect(styles).toMatch(
-      /\.drill-in-state\.is-unavailable > \.tag \{[^}]*max-width: 100%;[^}]*white-space: normal;/,
-    );
-  });
-
   test("keeps Explorer row paint stable throughout pointer activation", () => {
     expect(styles).not.toMatch(
       /\.workspace-explorer-entry:active(?:[^\{]*)\{[^}]*background(?:-color)?:/,
@@ -499,26 +487,24 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(
       /\.kpi__icon > \.workbench-icon \{[^}]*width: 16px; height: 16px;[^}]*line-height: 16px/,
     );
-    expect(styles).toMatch(
-      /@container workspace-pane \(min-width: 1101px\) \{[\s\S]*?\.paimon-overview-metric-strip \{[^}]*grid-template-columns: repeat\(5, minmax\(0, 1fr\)\)/,
-    );
-    expect(styles).toMatch(
-      /\.paimon-overview-metric-strip > \.kpi:nth-child\(5n\) \{ border-right: 0; \}/,
-    );
-    expect(styles).toMatch(
-      /\.paimon-overview-metric-strip > \.kpi:nth-child\(n \+ 6\) \{ border-top: 1px solid var\(--border-subtle\); \}/,
-    );
+    // The strip holds four metrics for every format, so no format's stylesheet
+    // may re-cut its columns to fit a longer list.
+    expect(styles).not.toMatch(/\.[a-z-]+-overview-metric-strip/);
   });
 
-  test("makes Current Revision cards one coherent entry target and contains capability text", () => {
+  test("leaves no format with a stylesheet of its own", () => {
+    // Paimon was the last one. Its entry cards, capability grid and account
+    // ledger each re-cut a shared primitive; they now reach for the ledger, the
+    // virtual table and the notice band that every other format uses, so no
+    // `.paimon-*` rule is left to fall out of step with them.
+    expect(styles).not.toMatch(/\.paimon-[a-z-]+\s*[,{:]/);
+    // What survived the deletion is vocabulary no format owns: an icon inside
+    // the shared low-weight action, and a payload shown exactly as retained
+    // because guessing its format is the thing being refused.
+    expect(styles).toMatch(/\.ghost-button \{[^}]*gap: 6px/);
+    expect(styles).toMatch(/\.ghost-button > \.workbench-icon \{[^}]*width: 13px/);
     expect(styles).toMatch(
-      /\.paimon-account-section__entry \{[^}]*width: 100%;[^}]*grid-template-columns: auto minmax\(0, 1fr\) 34px/,
-    );
-    expect(styles).toMatch(
-      /\.paimon-account-section__affordance \{[^}]*align-self: stretch[^}]*border-left: 1px solid var\(--border-subtle\)/,
-    );
-    expect(styles).toMatch(
-      /\.paimon-capability-ledger__cell \{[^}]*min-width: 0;[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/,
+      /\.retained-payload \{[^}]*white-space: pre-wrap; word-break: break-all/,
     );
   });
 
@@ -527,10 +513,10 @@ describe("VS Code-shaped Shell visual contract", () => {
       /\.data-tool-view__sql-scroll \{[^}]*max-height: 168px[^}]*overflow: auto/,
     );
     expect(styles).toMatch(
-      /\.data-tool-view__grid--preview > \.parquet-inline-preview--tool \{[^}]*height: 100%/,
+      /\.data-tool-view__grid--preview > \.data-inline-preview--tool \{[^}]*height: 100%/,
     );
     expect(styles).toMatch(
-      /\.parquet-inline-preview--tool \{[^}]*display: grid[^}]*grid-template-rows: auto minmax\(0, 1fr\) auto/,
+      /\.data-inline-preview--tool \{[^}]*display: grid[^}]*grid-template-rows: auto minmax\(0, 1fr\) auto/,
     );
     expect(styles).toMatch(
       /\.data-tool-view__context-navigation \{[^}]*display: grid[^}]*grid-template-columns: auto minmax\(0, 1fr\)/,
@@ -539,7 +525,7 @@ describe("VS Code-shaped Shell visual contract", () => {
       /\.data-tool-view__context-dismiss \{[^}]*width: 24px[^}]*place-items: center/,
     );
     expect(styles).toMatch(
-      /\.preview-scope-trail \{[^}]*display: flex[^}]*overflow: hidden/,
+      /\.parquet-scope-trail__list \{[^}]*display: flex[^}]*flex-wrap: wrap/,
     );
     expect(styles).not.toContain(".data-tool-view__sql > code");
     expect(styles).not.toContain("-webkit-line-clamp");

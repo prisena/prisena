@@ -13,7 +13,7 @@ import type {
   InspectorErrorCategory,
   InspectorData,
   OrcColumn,
-  OrcPage,
+  BoundedPage,
   OrcSchemaNode,
   OrcStream,
   OrcStreamDetail,
@@ -63,15 +63,15 @@ export interface InspectionSessionMetadataState {
    */
   manifests: PaimonManifestPage | null;
   manifestEntries: Record<string, PaimonManifestEntryPage>;
-  orcSchema: OrcPage<OrcSchemaNode> | null;
-  orcStripes: OrcPage<OrcStripe> | null;
-  orcColumns: Record<number, OrcPage<OrcColumn>>;
-  orcStreams: Record<string, OrcPage<OrcStream>>;
+  orcSchema: BoundedPage<OrcSchemaNode> | null;
+  orcStripes: BoundedPage<OrcStripe> | null;
+  orcColumns: Record<number, BoundedPage<OrcColumn>>;
+  orcStreams: Record<string, BoundedPage<OrcStream>>;
   orcStreamDetails: Record<string, OrcStreamDetail>;
   orcStreamDetail: InspectionOrcStreamDetailState | null;
   avroHeader: AvroHeaderEvidence | null;
-  avroSchema: OrcPage<AvroSchemaNode> | null;
-  avroBlocks: OrcPage<AvroBlock> | null;
+  avroSchema: BoundedPage<AvroSchemaNode> | null;
+  avroBlocks: BoundedPage<AvroBlock> | null;
   avroBlockDetails: Record<number, AvroBlockDetail>;
   avroBlockDetail: InspectionAvroBlockDetailState | null;
 }

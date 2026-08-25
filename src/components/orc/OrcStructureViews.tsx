@@ -1,13 +1,13 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
-import { pageWindow } from "../../shared/paging";
+import { base64ToHex } from "../../shared/bytes";
 import type {
+  BoundedPage,
   OrcColumn,
   OrcFileOverview,
   OrcFileRoute,
   OrcInspectorActions,
   OrcInspectorData,
-  OrcPage,
   OrcSchemaNode,
   OrcStream,
   OrcStripe,
@@ -17,18 +17,26 @@ import { OverviewMetricStrip } from "../primitives/OverviewMetrics";
 import { Panel } from "../primitives/Panel";
 import { StructureLedger } from "../primitives/StructureLedger";
 import type { EvidenceGroup } from "../primitives/structureEvidence";
-import { Tag } from "../primitives/Tag";
 import { TargetHeader } from "../primitives/TargetHeader";
-import { StorageTypeTag } from "../primitives/StorageSemantics";
+import {
+  StorageCodecTag,
+  StorageEncodingTag,
+  StorageTypeTag,
+} from "../primitives/StorageSemantics";
 import { ByteSampleView } from "../parquet/ByteSampleView";
-import { Pager } from "../table/Pager";
 import { evidenceColumns } from "../table/columns";
+import { PagedEvidenceTable } from "../table/PagedEvidenceTable";
 import { TABLE_HEIGHT } from "../table/tableGeometry";
 import {
   VirtualTable,
   type ViewportHeight,
   type VirtualColumn,
 } from "../table/VirtualTable";
+import {
+  OrcStreamKindBadge,
+  orcStreamKindLabel,
+  orcStreamSectionLabel,
+} from "./OrcStreamKindBadge";
 
 type OrcStructureActions = Pick<
   OrcInspectorActions,
@@ -152,7 +160,7 @@ export function OrcStructureView({
 
   return stripe
     ? (
-        <div className="native-detail-page is-table-stack orc-stripe-page">
+        <div className="native-detail-page is-dual-table-stack orc-stripe-page">
           <OrcStripeEvidence stripe={stripe} />
           <OrcColumnTable
             rows={columns}
@@ -197,7 +205,7 @@ export function OrcOverviewPanel({
             tone: "data",
             label: t("orc.rows"),
             value: formats.compact(overview.rowCount),
-            detail: t("orc.rowsDetail"),
+            detail: t("orc.rowsDetail", { count: formats.number(overview.rowCount) }),
           },
           {
             id: "stripes",
@@ -299,9 +307,18 @@ function orcOverviewGroups(
         {
           term: t("orc.formatVersion"),
           rank: "lead",
-          value: { kind: "code", value: overview.formatVersion.join(".") || t("inspector.notReported") },
+          value: overview.formatVersion.length
+            ? { kind: "code", value: overview.formatVersion.join(".") }
+            : { kind: "missing", label: t("inspector.notReported") },
         },
-        { term: t("overview.codec"), value: { kind: "chips", values: [overview.compression] } },
+        {
+          term: t("overview.codec"),
+          value: {
+            kind: "rendered",
+            label: overview.compression,
+            content: <StorageCodecTag codec={overview.compression} />,
+          },
+        },
         { term: t("orc.compressionBlock"), value: { kind: "bytes", value: overview.compressionBlockSize } },
         { term: t("overview.revisionBinding"), rank: "trace", value: { kind: "text", value: t("overview.verified") } },
       ],
@@ -353,7 +370,7 @@ function OrcSchemaTable({
   scrollTop,
   onScrollTopChange,
 }: {
-  page: OrcPage<OrcSchemaNode> | null;
+  page: BoundedPage<OrcSchemaNode> | null;
   onPageChange(offset: number): Promise<void>;
   height: ViewportHeight;
   scrollTop?: number;
@@ -365,10 +382,10 @@ function OrcSchemaTable({
     { key: "field", label: t("orc.field"), width: 220, minWidth: 150, maxWidth: 420, grow: 2, sortValue: (node) => node.fieldName, render: (node) => node.fieldName ?? <span className="muted">{t("orc.rootType")}</span> },
     { key: "kind", label: t("orc.kind"), width: 170, minWidth: 120, maxWidth: 280, sortValue: (node) => node.kind, render: (node) => <StorageTypeTag value={node.kind} layer="physical" /> },
     { key: "children", label: t("orc.children"), width: 190, minWidth: 120, maxWidth: 360, grow: 1, render: (node) => node.children.length ? node.children.map((child) => `#${child}`).join(", ") : "—" },
-    { key: "shape", label: t("orc.typeShape"), width: 170, minWidth: 120, maxWidth: 280, render: (node) => typeShape(node) },
+    { key: "shape", label: t("orc.typeShape"), width: 170, minWidth: 120, maxWidth: 280, render: (node) => typeShape(node, formats, t) },
   ];
   return (
-    <OrcPagedTable
+    <PagedEvidenceTable
       title={t("orc.schemaTitle")}
       ariaLabel={t("orc.schemaAria")}
       page={page}
@@ -394,7 +411,7 @@ function OrcStripeTable({
   scrollTop,
   onScrollTopChange,
 }: {
-  page: OrcPage<OrcStripe> | null;
+  page: BoundedPage<OrcStripe> | null;
   onSelect(stripe: OrcStripe): void | Promise<void>;
   onPageChange(offset: number): Promise<void>;
   height: ViewportHeight;
@@ -414,7 +431,7 @@ function OrcStripeTable({
     measured.number({ key: "streams", label: t("orc.streams"), width: 104, value: (stripe) => stripe.streamCount }),
   ];
   return (
-    <OrcPagedTable
+    <PagedEvidenceTable
       title={t("orc.stripesTitle")}
       ariaLabel={t("orc.stripesAria")}
       page={page}
@@ -463,7 +480,7 @@ function OrcColumnTable({ rows, onSelect, height }: { rows: OrcColumn[]; onSelec
   const measured = evidenceColumns(formats);
   const columns: VirtualColumn<OrcColumn>[] = [
     { key: "column", label: t("orc.column"), width: 108, minWidth: 88, maxWidth: 160, tone: "encoded", sortValue: (column) => column.columnId, render: (column) => <DrillLink aria-label={t("orc.openColumn", { column: column.columnId })} onClick={() => void onSelect(column)}><code>#{column.columnId}</code></DrillLink> },
-    { key: "encoding", label: t("orc.encoding"), width: 200, minWidth: 140, maxWidth: 320, grow: 1, sortValue: (column) => column.encoding, render: (column) => <Tag tone="accent">{column.encoding}</Tag> },
+    { key: "encoding", label: t("orc.encoding"), width: 200, minWidth: 140, maxWidth: 320, grow: 1, sortValue: (column) => column.encoding, render: (column) => <StorageEncodingTag encoding={column.encoding} /> },
     measured.number({ key: "dictionary", label: t("orc.dictionarySize"), width: 140, value: (column) => column.dictionarySize }),
     measured.number({ key: "bloom", label: t("orc.bloomEncoding"), width: 140, value: (column) => column.bloomEncoding }),
   ];
@@ -479,10 +496,12 @@ function OrcColumnEvidence({ column, field, streamCount }: { column: OrcColumn; 
         { id: "orc-column-identity", icon: "columnChunk", tone: "column", title: t("orc.columnIdentity", { column: column.columnId }), subtitle: t("orc.columnIdentitySubtitle", { stripe: column.stripeOrdinal }), rows: [
           { term: t("orc.column"), rank: "lead", value: { kind: "code", value: `#${column.columnId}` } },
           { term: t("orc.field"), value: field?.fieldName ? { kind: "code", value: field.fieldName } : { kind: "missing", label: t("inspector.notReported") } },
-          { term: t("orc.kind"), value: field ? { kind: "chips", values: [field.kind] } : { kind: "missing", label: t("inspector.notReported") } },
+          { term: t("orc.kind"), value: field
+            ? { kind: "rendered", label: field.kind, content: <StorageTypeTag value={field.kind} layer="physical" /> }
+            : { kind: "missing", label: t("inspector.notReported") } },
         ] },
         { id: "orc-column-encoding", icon: "page", tone: "page", title: t("orc.columnEncoding"), subtitle: t("orc.columnEncodingSubtitle"), rows: [
-          { term: t("orc.encoding"), rank: "lead", value: { kind: "chips", values: [column.encoding] } },
+          { term: t("orc.encoding"), rank: "lead", value: { kind: "rendered", label: column.encoding, content: <StorageEncodingTag encoding={column.encoding} /> } },
           { term: t("orc.dictionarySize"), value: column.dictionarySize === undefined ? { kind: "missing", label: t("overview.notPresent") } : { kind: "count", value: column.dictionarySize } },
           { term: t("orc.bloomEncoding"), value: column.bloomEncoding === undefined ? { kind: "missing", label: t("overview.notPresent") } : { kind: "count", value: column.bloomEncoding } },
           { term: t("orc.streams"), value: { kind: "count", value: streamCount } },
@@ -498,8 +517,8 @@ function OrcStreamTable({ title, subtitle, rows, onSelect, height, scrollTop, on
   const columns: VirtualColumn<OrcStream>[] = [
     { key: "stream", label: t("orc.stream"), width: 106, minWidth: 86, maxWidth: 160, tone: "page", sortValue: (stream) => stream.streamOrdinal, render: (stream) => <DrillLink aria-label={t("orc.openStream", { stream: stream.streamOrdinal })} onClick={() => onSelect(stream)}><code>#{stream.streamOrdinal}</code></DrillLink> },
     measured.number({ key: "column", label: t("orc.column"), width: 100, value: (stream) => stream.columnId }),
-    { key: "kind", label: t("orc.kind"), width: 180, minWidth: 130, maxWidth: 300, grow: 1, sortValue: (stream) => stream.kind, render: (stream) => <Tag tone={stream.section === "index" ? "accent" : "neutral"}>{stream.kind}</Tag> },
-    { key: "section", label: t("orc.section"), width: 110, sortValue: (stream) => stream.section, render: (stream) => stream.section },
+    { key: "kind", label: t("orc.kind"), width: 180, minWidth: 130, maxWidth: 300, grow: 1, sortValue: (stream) => stream.kind, render: (stream) => <OrcStreamKindBadge kind={stream.kind} /> },
+    { key: "section", label: t("orc.section"), width: 110, sortValue: (stream) => stream.section, render: (stream) => orcStreamSectionLabel(stream.section, t) },
     measured.bytes({ key: "offset", label: t("orc.fileOffset"), width: 128, value: (stream) => stream.offset }),
     measured.bytes({ key: "bytes", label: t("orc.storedBytes"), width: 116, value: (stream) => stream.length }),
     measured.number({ key: "entries", label: t("orc.retainedEntries"), width: 134, value: (stream) => stream.retainedEntryCount }),
@@ -508,15 +527,16 @@ function OrcStreamTable({ title, subtitle, rows, onSelect, height, scrollTop, on
 }
 
 function OrcStreamEvidence({ stripe, streamOrdinal, stream, detail, detailState, onOpenStoredPayload }: { stripe: number; streamOrdinal: number; stream?: OrcStream; detail?: OrcInspectorData["streamDetails"][string]; detailState: OrcInspectorData["streamDetail"]; onOpenStoredPayload?(): void }) {
-  const { t } = useI18n();
+  const { formats, t } = useI18n();
   if (!stream) return <OrcMissingEvidence kind="stream" />;
   return (
     <div className="native-detail-page orc-stream-page">
       <StructureLedger label={t("orc.streamLedger", { stream: streamOrdinal })} groups={[
         { id: "orc-stream-identity", icon: "page", tone: "page", title: t("orc.streamIdentity", { stream: streamOrdinal }), subtitle: t("orc.streamIdentitySubtitle", { stripe }), rows: [
-          { term: t("orc.kind"), rank: "lead", value: { kind: "chips", values: [stream.kind] } },
+          { term: t("orc.kind"), rank: "lead", value: { kind: "rendered", label: orcStreamKindLabel(stream.kind, t), content: <OrcStreamKindBadge kind={stream.kind} /> } },
+          { term: t("orc.streamKindToken"), rank: "trace", value: { kind: "code", value: stream.kind } },
           { term: t("orc.column"), value: { kind: "code", value: `#${stream.columnId}` } },
-          { term: t("orc.section"), value: { kind: "text", value: stream.section } },
+          { term: t("orc.section"), value: { kind: "text", value: orcStreamSectionLabel(stream.section, t) } },
         ] },
         { id: "orc-stream-storage", icon: "dataFile", tone: "data", title: t("orc.storedLayout"), subtitle: t("orc.streamStorageSubtitle"), rows: [
           { term: t("orc.fileOffset"), rank: "lead", value: { kind: "bytes", value: stream.offset } },
@@ -531,7 +551,7 @@ function OrcStreamEvidence({ stripe, streamOrdinal, stream, detail, detailState,
         </div>
       )}
       {detail && (
-        <div className="native-detail-page is-table-stack orc-stream-detail">
+        <Fragment>
           <StructureLedger label={t("orc.streamDetailLedger", { stream: streamOrdinal })} groups={[
             { id: "orc-stored-payload", icon: "dataFile", tone: "data", title: t("orc.storedPayload"), subtitle: t("orc.storedPayloadSubtitle"), rows: [
               { term: t("orc.sampledBytes"), rank: "lead", value: { kind: "bytes", value: detail.sampledBytes } },
@@ -543,29 +563,28 @@ function OrcStreamEvidence({ stripe, streamOrdinal, stream, detail, detailState,
               { term: t("orc.warnings"), value: { kind: "count", value: detail.warnings.length } },
             ] },
           ]} />
+          {detail.warnings.length > 0 && (
+            <details className="evidence-warnings is-standalone">
+              <summary>{t("preview.warnings", { count: formats.number(detail.warnings.length) })}</summary>
+              <ul>
+                {detail.warnings.map((warning, index) => (
+                  <li key={`${index}-${warning}`}>{warning}</li>
+                ))}
+              </ul>
+            </details>
+          )}
           {detail.sampledBytes > 0 && onOpenStoredPayload && (
             <button
               type="button"
-              className="ghost-button orc-stream-detail__stored-payload"
+              className="ghost-button"
               onClick={onOpenStoredPayload}
             >
               {t("pages.byteViewerInspect")}
             </button>
           )}
-        </div>
+        </Fragment>
       )}
     </div>
-  );
-}
-
-function OrcPagedTable<T>({ title, ariaLabel, page, columns, rowKey, onSelect, emptyLabel, previousLabel, nextLabel, onPageChange, height, scrollTop, onScrollTopChange, formatRange }: {
-  title: string; ariaLabel: string; page: OrcPage<T> | null; columns: VirtualColumn<T>[]; rowKey(item: T): string | number; onSelect?(item: T): void | Promise<void>; emptyLabel: string; previousLabel: string; nextLabel: string; onPageChange(offset: number): Promise<void>; height: ViewportHeight; scrollTop?: number; onScrollTopChange?(value: number): void; formatRange(window: ReturnType<typeof pageWindow>): string;
-}) {
-  const window = pageWindow({ offset: page?.offset ?? 0, limit: page?.limit ?? 100, total: page?.total ?? 0, itemCount: page?.items.length ?? 0 });
-  return (
-    <Panel title={title} subtitle={formatRange(window)} flush surface="metadata" className={height === "fill" ? "adaptive-data-panel" : ""} actions={<Pager offset={page?.offset ?? 0} limit={page?.limit ?? 100} total={page?.total ?? 0} itemCount={page?.items.length ?? 0} disabled={page === null} previousLabel={previousLabel} nextLabel={nextLabel} onPageChange={(offset) => void onPageChange(offset)} />}>
-      <VirtualTable ariaLabel={ariaLabel} columns={columns} rows={page?.items ?? []} rowKey={rowKey} onSelect={onSelect ? (item) => void onSelect(item) : undefined} emptyLabel={emptyLabel} height={height} scrollTop={scrollTop} onScrollTopChange={onScrollTopChange} />
-    </Panel>
   );
 }
 
@@ -583,21 +602,20 @@ function OrcMissingEvidence({ kind }: { kind: "stripe" | "column" | "stream" }) 
   const { t } = useI18n();
   const title = kind === "stripe" ? t("orc.stripeMissingTitle") : kind === "column" ? t("orc.columnMissingTitle") : t("orc.streamMissingTitle");
   const message = kind === "stripe" ? t("orc.stripeMissing") : kind === "column" ? t("orc.columnMissing") : t("orc.streamMissing");
-  return <Panel title={title} surface="metadata"><div className="preview-tool-surface__state is-error" role="status"><strong>{message}</strong></div></Panel>;
+  return <Panel title={title} surface="metadata"><div className="page-detail-state" role="status"><strong>{message}</strong></div></Panel>;
 }
 
-function typeShape(node: OrcSchemaNode): ReactNode {
-  if (node.precision !== undefined) return `${node.precision} / ${node.scale ?? 0}`;
-  if (node.maximumLength !== undefined) return node.maximumLength.toLocaleString();
-  return "—";
-}
-
-function base64ToHex(value: string): string {
-  try {
-    return Array.from(atob(value), (character) => (
-      character.charCodeAt(0).toString(16).padStart(2, "0")
-    )).join("");
-  } catch {
-    return "";
+function typeShape(
+  node: OrcSchemaNode,
+  formats: ReturnType<typeof useI18n>["formats"],
+  t: ReturnType<typeof useI18n>["t"],
+): ReactNode {
+  if (node.precision !== undefined) {
+    return t("orc.typeShapePrecision", {
+      precision: formats.number(node.precision),
+      scale: formats.number(node.scale ?? 0),
+    });
   }
+  if (node.maximumLength !== undefined) return formats.number(node.maximumLength);
+  return "—";
 }

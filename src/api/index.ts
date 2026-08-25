@@ -30,7 +30,7 @@ import {
   normalizeManifestEntry,
   normalizeMountedRootCheckResponse,
   normalizeOrcColumn,
-  normalizeOrcPage,
+  normalizeBoundedPage,
   normalizeOrcSchemaNode,
   normalizeOrcStream,
   normalizeOrcStreamDetail,
@@ -139,7 +139,7 @@ import type {
   FileOverview,
   OpenAttemptSnapshot,
   OrcColumn,
-  OrcPage,
+  BoundedPage,
   OrcSchemaNode,
   OrcStream,
   OrcStripe,
@@ -924,23 +924,23 @@ export const inspectorApi = {
     return normalizeAvroHeader(await invoke<unknown>("get_avro_header", { sessionId, fileReference }));
   },
 
-  async getAvroSchema(sessionId: string, offset = 0, limit = 100, fileReference?: string): Promise<OrcPage<AvroSchemaNode>> {
+  async getAvroSchema(sessionId: string, offset = 0, limit = 100, fileReference?: string): Promise<BoundedPage<AvroSchemaNode>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockAvroSchemaPage(offset, limit), 80);
     }
-    return normalizeOrcPage(
+    return normalizeBoundedPage(
       await invoke<unknown>("get_avro_schema", { sessionId, fileReference, offset, limit }),
       normalizeAvroSchemaNode,
     );
   },
 
-  async getAvroBlocks(sessionId: string, offset = 0, limit = 100, fileReference?: string): Promise<OrcPage<AvroBlock>> {
+  async getAvroBlocks(sessionId: string, offset = 0, limit = 100, fileReference?: string): Promise<BoundedPage<AvroBlock>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockAvroBlockPage(offset, limit), 80);
     }
-    return normalizeOrcPage(
+    return normalizeBoundedPage(
       await invoke<unknown>("get_avro_blocks", { sessionId, fileReference, offset, limit }),
       normalizeAvroBlock,
     );
@@ -967,12 +967,12 @@ export const inspectorApi = {
     offset = 0,
     limit = 100,
     fileReference?: string,
-  ): Promise<OrcPage<OrcSchemaNode>> {
+  ): Promise<BoundedPage<OrcSchemaNode>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
       return mockDelay(mockOrcSchemaPage(offset, limit), 80);
     }
-    return normalizeOrcPage(
+    return normalizeBoundedPage(
       await invoke<unknown>("get_orc_schema", { sessionId, fileReference, offset, limit }),
       normalizeOrcSchemaNode,
     );
@@ -983,12 +983,12 @@ export const inspectorApi = {
     offset = 0,
     limit = 100,
     fileReference?: string,
-  ): Promise<OrcPage<OrcStripe>> {
+  ): Promise<BoundedPage<OrcStripe>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
       return mockDelay(mockOrcStripePage(offset, limit), 80);
     }
-    return normalizeOrcPage(
+    return normalizeBoundedPage(
       await invoke<unknown>("get_orc_stripes", { sessionId, fileReference, offset, limit }),
       normalizeOrcStripe,
     );
@@ -1000,13 +1000,13 @@ export const inspectorApi = {
     offset = 0,
     limit = 100,
     fileReference?: string,
-  ): Promise<OrcPage<OrcColumn>> {
+  ): Promise<BoundedPage<OrcColumn>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
       if (stripeOrdinal !== 0) throw new Error("Browser Mock ORC Stripe is unknown");
       return mockDelay(mockOrcColumnPage(offset, limit), 80);
     }
-    return normalizeOrcPage(
+    return normalizeBoundedPage(
       await invoke<unknown>("get_orc_stripe_columns", {
         sessionId,
         fileReference,
@@ -1025,13 +1025,13 @@ export const inspectorApi = {
     offset = 0,
     limit = 100,
     fileReference?: string,
-  ): Promise<OrcPage<OrcStream>> {
+  ): Promise<BoundedPage<OrcStream>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
       if (stripeOrdinal !== 0) throw new Error("Browser Mock ORC Stripe is unknown");
       return mockDelay(mockOrcStreamPage(columnId, offset, limit), 80);
     }
-    return normalizeOrcPage(
+    return normalizeBoundedPage(
       await invoke<unknown>("get_orc_streams", {
         sessionId,
         fileReference,

@@ -155,7 +155,7 @@ export function readonlyJsonExtensions(ariaLabel: string) {
       },
       ".cm-content": {
         caretColor: "transparent",
-        fontFamily: "SFMono-Regular, Menlo, monospace",
+        fontFamily: "var(--font-mono)",
         fontSize: "11px",
         lineHeight: "19px",
       },

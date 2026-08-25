@@ -1,6 +1,9 @@
 import { useI18n, type MessageKey } from "../../i18n";
 import type { TargetKind } from "../../types";
 import { inspectionRouteKey } from "../../workbench/inspectionRoute";
+import { EvidenceValueView } from "../primitives/StructureLedger";
+import type { EvidenceValue } from "../primitives/structureEvidence";
+import { inspectorBusyMessageKey } from "./inspectorBusyLabels";
 import {
   useWorkbenchLayout,
 } from "./WorkbenchProjectionContext";
@@ -18,13 +21,17 @@ import { projectActiveRunContext } from "./activeRunContext";
  * log, timestamps, evidence cache, native call, or shell/process surface.
  */
 export function ActiveEvidenceView() {
-  const { t, formats } = useI18n();
+  const { t } = useI18n();
   const { paneMap, activePaneId } = useWorkbenchLayout();
   const session = paneMap.get(activePaneId)?.activeSession ?? null;
 
   if (!session) {
     return (
-      <div className="active-evidence-view is-empty" aria-label={t("evidence.ariaLabel")}>
+      <div
+        className="active-evidence-view is-empty"
+        role="status"
+        aria-label={t("evidence.ariaLabel")}
+      >
         <strong>{t("evidence.emptyTitle")}</strong>
         <p>{t("evidence.emptyMessage")}</p>
       </div>
@@ -45,35 +52,69 @@ export function ActiveEvidenceView() {
     : runContext?.query ?? null;
 
   return (
-    <div className="active-evidence-view" aria-label={t("evidence.ariaLabel")}>
+    <div
+      className="active-evidence-view"
+      role="region"
+      aria-label={t("evidence.ariaLabel")}
+    >
       <header>
         <strong>{workbenchTabTitle(session.tab, t)}</strong>
         <span>{session.tab.kind === "run" ? t("commandCenter.runTab") : t("commandCenter.fileTab")}</span>
       </header>
+      {/* The rail keeps its own two-column list rather than the ledger grid,
+        * which needs more width than a Tool rail has. What it does share is how
+        * a reading is spelled, so the values are typed and rendered by the
+        * ledger's own value renderer. */}
       <dl>
-        <EvidenceFact label={t("evidence.source")} value={session.tab.sourceName} />
+        <EvidenceFact
+          label={t("evidence.source")}
+          value={{ kind: "text", value: session.tab.sourceName }}
+        />
         <EvidenceFact
           label={t("evidence.target")}
-          value={t(evidenceTargetLabelKey(session.tab.targetKind))}
+          value={{ kind: "text", value: t(evidenceTargetLabelKey(session.tab.targetKind)) }}
         />
-        <EvidenceFact label={t("evidence.revision")} value={session.tab.sourceRevision} code />
-        <EvidenceFact label={t("evidence.route")} value={route?.label ?? routeKey} />
-        <EvidenceFact label={t("evidence.session")} value={session.tab.sessionId} code />
+        <EvidenceFact
+          label={t("evidence.revision")}
+          value={{ kind: "code", value: session.tab.sourceRevision }}
+        />
+        <EvidenceFact
+          label={t("evidence.route")}
+          value={{ kind: "text", value: route?.label ?? routeKey }}
+        />
+        <EvidenceFact
+          label={t("evidence.session")}
+          value={{ kind: "code", value: session.tab.sessionId }}
+        />
         <EvidenceFact
           label={t("evidence.state")}
-          value={session.ui.busy ?? t("evidence.ready")}
+          value={{
+            kind: "text",
+            value: session.ui.busy === null
+              ? t("evidence.ready")
+              : t(inspectorBusyMessageKey(session.ui.busy)),
+          }}
         />
       </dl>
       {session.ui.error && (
-        <p className="active-evidence-view__error">{session.ui.error}</p>
+        <p className="active-evidence-view__error" role="alert">{session.ui.error}</p>
       )}
       {query ? (
         <section>
           <h3>{t(session.tab.kind === "run" ? "evidence.runSnapshot" : "evidence.latestRun")}</h3>
           <dl>
-            <EvidenceFact label={t("run.summaryTitle")} value={query.runId} code />
-            <EvidenceFact label={t("evidence.outputRows")} value={formats.number(query.totalRows)} />
-            <EvidenceFact label={t("evidence.outputBatches")} value={formats.number(query.totalBatches)} />
+            <EvidenceFact
+              label={t("run.summaryTitle")}
+              value={{ kind: "code", value: query.runId }}
+            />
+            <EvidenceFact
+              label={t("evidence.outputRows")}
+              value={{ kind: "count", value: query.totalRows }}
+            />
+            <EvidenceFact
+              label={t("evidence.outputBatches")}
+              value={{ kind: "count", value: query.totalBatches }}
+            />
           </dl>
         </section>
       ) : (
@@ -97,16 +138,14 @@ export function evidenceTargetLabelKey(targetKind: TargetKind): MessageKey {
 function EvidenceFact({
   label,
   value,
-  code = false,
 }: {
   label: string;
-  value: string;
-  code?: boolean;
+  value: EvidenceValue;
 }) {
   return (
     <div>
       <dt>{label}</dt>
-      <dd>{code ? <code>{value}</code> : value}</dd>
+      <dd><EvidenceValueView value={value} /></dd>
     </div>
   );
 }

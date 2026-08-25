@@ -360,9 +360,9 @@ export interface OrcStreamDetail {
   storedSampleBase64: string;
   sampledBytes: number;
   sampleTruncated: boolean;
-  storageEntries: OrcPage<OrcStorageEntry>;
-  rowIndexEntries: OrcPage<OrcRowIndexEntry>;
-  bloomEntries: OrcPage<OrcBloomEntry>;
+  storageEntries: BoundedPage<OrcStorageEntry>;
+  rowIndexEntries: BoundedPage<OrcRowIndexEntry>;
+  bloomEntries: BoundedPage<OrcBloomEntry>;
   warnings: string[];
   remoteReadSummary?: RemoteReadSummary;
 }
@@ -379,7 +379,13 @@ export interface InspectionOrcStreamDetailState {
   error: string | null;
 }
 
-export interface OrcPage<T> {
+/**
+ * A bounded window over a sequence: where it starts, how wide it is, how long
+ * the sequence is, and the items actually in hand. Nothing about it is any one
+ * format's — ORC, Avro, and Paimon all page the same way — so the name says
+ * what the shape is rather than which reader happened to introduce it.
+ */
+export interface BoundedPage<T> {
   offset: number;
   limit: number;
   total: number;
@@ -455,6 +461,16 @@ export interface PaimonTableOverview extends InspectionTargetIdentity {
 export type FileOverview = ParquetFileOverview | OrcFileOverview | AvroFileOverview | CsvFileOverview | PaimonTableOverview;
 
 export type PaimonManifestRole = "base" | "delta" | "changelog" | "index";
+
+/**
+ * The Current Revision account walks manifest artifacts only, and an index
+ * manifest is not one: it is reached off the snapshot rather than declared by a
+ * manifest list, so it contributes no occurrence and no entry. The narrower
+ * union is what makes `paimon.manifestRole.*` provably total over the roles
+ * that can actually reach a label — widening these rows to
+ * `PaimonManifestRole` would name a role the account can never carry.
+ */
+export type PaimonAccountManifestRole = Exclude<PaimonManifestRole, "index">;
 
 export type PaimonEntryAvailability =
   | { status: "decoded" }
@@ -818,7 +834,7 @@ export interface PaimonAccountItemEvidence {
 export interface PaimonManifestOccurrenceItem extends PaimonAccountItemEvidence {
   manifestOccurrenceReference: PaimonManifestOccurrenceReference;
   manifestArtifactReference: PaimonManifestArtifactReference;
-  role: "base" | "delta" | "changelog";
+  role: PaimonAccountManifestRole;
   declaringManifestList: string;
   sourceOrdinal: number;
   manifestFileName: string;
@@ -889,7 +905,7 @@ export interface PaimonManifestEntryItem extends PaimonAccountItemEvidence {
   manifestEntryReference: PaimonManifestEntryReference;
   manifestArtifactReference: PaimonManifestArtifactReference;
   sourceOrdinal: number;
-  role: "base" | "delta" | "changelog";
+  role: PaimonAccountManifestRole;
   changeKind: "add" | "delete" | "unknown";
   dataFileIdentityReference: PaimonDataFileIdentityReference | null;
   membership: PaimonMembership | null;
@@ -1707,10 +1723,10 @@ export interface ParquetInspectorData extends ParquetLevels {
 export interface OrcInspectorData {
   targetKind: "orcFile";
   overview: OrcFileOverview | null;
-  schema: OrcPage<OrcSchemaNode> | null;
-  stripes: OrcPage<OrcStripe> | null;
-  columns: Record<number, OrcPage<OrcColumn>>;
-  streams: Record<string, OrcPage<OrcStream>>;
+  schema: BoundedPage<OrcSchemaNode> | null;
+  stripes: BoundedPage<OrcStripe> | null;
+  columns: Record<number, BoundedPage<OrcColumn>>;
+  streams: Record<string, BoundedPage<OrcStream>>;
   streamDetails: Record<string, OrcStreamDetail>;
   streamDetail: InspectionOrcStreamDetailState | null;
   preview: InspectionPreviewState | null;
@@ -1722,8 +1738,8 @@ export interface AvroInspectorData {
   targetKind: "avroFile";
   overview: AvroFileOverview | null;
   header: AvroHeaderEvidence | null;
-  schema: OrcPage<AvroSchemaNode> | null;
-  blocks: OrcPage<AvroBlock> | null;
+  schema: BoundedPage<AvroSchemaNode> | null;
+  blocks: BoundedPage<AvroBlock> | null;
   blockDetails: Record<number, AvroBlockDetail>;
   blockDetail: InspectionAvroBlockDetailState | null;
   preview: InspectionPreviewState | null;
@@ -1883,6 +1899,37 @@ export interface PaimonInspectorActions
   openDataFileAsTarget(entry: PaimonManifestEntry): Promise<void>;
   /** Open one Current Revision identity through its walk-minted reference. */
   openDataFileReferenceAsTarget(fileReference: string): Promise<void>;
+}
+
+/**
+ * Where one retained Current Revision reading leads.
+ *
+ * These arrive separately from `PaimonInspectorActions` because nothing here
+ * reads a source: each is a destination, and which Route shape a reading earns
+ * — plus which bounded page has to travel with it so the destination can
+ * restore the collection the reference was read from — is knowledge the
+ * navigation layer holds. The account views take the item a reader activated
+ * and hand it straight back, so no view has to name a Route to offer a drill.
+ */
+export interface PaimonAccountDrills {
+  openManifestOccurrence(item: PaimonManifestOccurrenceItem): void;
+  /** Replaces the retained page in place; a shared artifact has no page. */
+  openManifestArtifact(item: PaimonManifestArtifactItem): void;
+  openManifestEntry(item: PaimonManifestEntryItem): void;
+  openDataFileIdentity(item: PaimonDataFileIdentityItem): void;
+  openPartition(item: PaimonPartitionItem): void;
+  openBucketCoordinate(item: PaimonBucketCoordinateItem): void;
+  openChangelogEntry(item: PaimonChangelogEntryItem): void;
+  openIndexEntry(item: PaimonIndexEntryItem): void;
+  openDeletionVector(item: PaimonDeletionVectorItem): void;
+  /**
+   * Resolves the identity a Manifest claim names without leaving the claim:
+   * the occurrence and the identity are separate evidence, and conflating them
+   * is what the Current Revision account exists to prevent.
+   */
+  revealDataFileIdentity(
+    dataFileIdentityReference: PaimonDataFileIdentityReference,
+  ): void;
 }
 
 export type InspectorActions =

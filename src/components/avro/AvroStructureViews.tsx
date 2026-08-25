@@ -1,5 +1,5 @@
 import { useI18n } from "../../i18n";
-import { pageWindow } from "../../shared/paging";
+import { base64ToHex } from "../../shared/bytes";
 import type {
   AvroBlock,
   AvroFileOverview,
@@ -7,22 +7,30 @@ import type {
   AvroInspectorActions,
   AvroInspectorData,
   AvroSchemaNode,
-  OrcPage,
+  BoundedPage,
 } from "../../types";
+import { ReadonlyJsonCodeViewer } from "../code/ReadonlyJsonCodeViewer";
 import { ByteSampleView } from "../parquet/ByteSampleView";
 import { DrillLink } from "../primitives/DrillLink";
 import { OverviewMetricStrip } from "../primitives/OverviewMetrics";
 import { Panel } from "../primitives/Panel";
-import { StructureLedger } from "../primitives/StructureLedger";
-import { Tag } from "../primitives/Tag";
-import { TargetHeader } from "../primitives/TargetHeader";
-import { Pager } from "../table/Pager";
-import { evidenceColumns } from "../table/columns";
-import { TABLE_HEIGHT } from "../table/tableGeometry";
+import { Spinner } from "../primitives/Spinner";
 import {
-  VirtualTable,
-  type ViewportHeight,
-  type VirtualColumn,
+  StorageCodecTag,
+  StorageTypeTag,
+} from "../primitives/StorageSemantics";
+import { StructureLedger } from "../primitives/StructureLedger";
+import type {
+  EvidenceRow,
+  EvidenceValue,
+} from "../primitives/structureEvidence";
+import { TargetHeader } from "../primitives/TargetHeader";
+import { evidenceColumns } from "../table/columns";
+import { PagedEvidenceTable } from "../table/PagedEvidenceTable";
+import { TABLE_HEIGHT } from "../table/tableGeometry";
+import type {
+  ViewportHeight,
+  VirtualColumn,
 } from "../table/VirtualTable";
 
 type AvroStructureActions = Pick<
@@ -182,8 +190,8 @@ export function AvroOverviewPanel({
             title: t("avro.container"),
             subtitle: t("avro.containerSubtitle"),
             rows: [
-              { term: t("avro.containerTerm"), rank: "lead", value: { kind: "text", value: "Avro OCF" } },
-              { term: t("overview.codec"), value: { kind: "chips", values: [overview.codec] } },
+              { term: t("avro.containerTerm"), rank: "lead", value: { kind: "text", value: t("avro.containerValue") } },
+              { term: t("overview.codec"), value: codecEvidence(overview.codec) },
               { term: t("avro.header"), value: { kind: "bytes", value: overview.headerBytes } },
               { term: t("avro.metadataEntries"), value: { kind: "count", value: overview.metadataEntryCount } },
             ],
@@ -268,9 +276,9 @@ function AvroHeaderView({ data }: { data: AvroInspectorData }) {
             title: t("avro.header"),
             subtitle: t("avro.headerSubtitle"),
             rows: [
-              { term: t("avro.headerBytes"), rank: "lead", value: overview ? { kind: "bytes", value: overview.headerBytes } : { kind: "missing", label: t("inspector.notReported") } },
-              { term: t("avro.metadataEntries"), value: overview ? { kind: "count", value: overview.metadataEntryCount } : { kind: "missing", label: t("inspector.notReported") } },
-              { term: t("overview.codec"), value: overview ? { kind: "chips", values: [overview.codec] } : { kind: "missing", label: t("inspector.notReported") } },
+              { term: t("avro.headerBytes"), rank: "lead", value: overviewFact(overview, t, (it) => ({ kind: "bytes", value: it.headerBytes })) },
+              { term: t("avro.metadataEntries"), value: overviewFact(overview, t, (it) => ({ kind: "count", value: it.metadataEntryCount })) },
+              { term: t("overview.codec"), value: overviewFact(overview, t, (it) => codecEvidence(it.codec)) },
             ],
           },
           {
@@ -280,21 +288,39 @@ function AvroHeaderView({ data }: { data: AvroInspectorData }) {
             title: t("avro.writerSchemaBinding"),
             subtitle: t("avro.writerSchemaBindingSubtitle"),
             rows: [
-              { term: t("avro.schemaNodes"), rank: "lead", value: overview ? { kind: "count", value: overview.schemaNodeCount } : { kind: "missing", label: t("inspector.notReported") } },
-              { term: t("avro.schemaJson"), value: data.header ? { kind: "status", label: t("avro.retained"), tone: "positive" } : { kind: "missing", label: t("avro.loading") } },
+              { term: t("avro.schemaNodes"), rank: "lead", value: overviewFact(overview, t, (it) => ({ kind: "count", value: it.schemaNodeCount })) },
+              // The ledger only states what the Header reported, and retained
+              // JSON is neutral presence rather than good news. While the read
+              // is still in flight the row says nothing at all — the Panel
+              // below carries the wait, so the ledger never has to spell a
+              // load state as absent evidence.
+              ...(data.header
+                ? [{ term: t("avro.schemaJson"), value: { kind: "text", value: t("avro.retained") } } satisfies EvidenceRow]
+                : []),
             ],
           },
         ]}
       />
       <Panel title={t("avro.writerSchemaJson")} subtitle={t("avro.writerSchemaJsonSubtitle")} surface="metadata">
-        <pre className="raw-evidence-block">{data.header?.writerSchemaJson ?? t("avro.loadingHeader")}</pre>
+        {data.header
+          ? (
+              <ReadonlyJsonCodeViewer
+                value={data.header.writerSchemaJson}
+                ariaLabel={t("avro.writerSchemaJsonLabel")}
+              />
+            )
+          : (
+              <span className="loading-label" role="status">
+                <Spinner /> {t("avro.loadingHeader")}
+              </span>
+            )}
       </Panel>
     </div>
   );
 }
 
 function AvroSchemaTable({ page, height, scrollTop, onScrollTopChange, onPageChange }: {
-  page: OrcPage<AvroSchemaNode> | null;
+  page: BoundedPage<AvroSchemaNode> | null;
   height: ViewportHeight;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
@@ -303,11 +329,11 @@ function AvroSchemaTable({ page, height, scrollTop, onScrollTopChange, onPageCha
   const { formats, t } = useI18n();
   const columns: VirtualColumn<AvroSchemaNode>[] = [
     { key: "pointer", label: t("avro.pointer"), width: 280, minWidth: 180, maxWidth: 520, grow: 2, sortValue: (node) => node.pointer, render: (node) => <code>{node.pointer}</code> },
-    { key: "kind", label: t("avro.kind"), width: 190, minWidth: 130, maxWidth: 300, sortValue: (node) => node.kind, render: (node) => <Tag tone="accent">{node.kind}</Tag> },
+    { key: "kind", label: t("avro.kind"), width: 190, minWidth: 130, maxWidth: 300, sortValue: (node) => node.kind, render: (node) => <StorageTypeTag value={node.kind} layer="physical" /> },
     { key: "name", label: t("avro.name"), width: 240, minWidth: 150, maxWidth: 440, grow: 1, sortValue: (node) => node.name, render: (node) => node.name ? <code>{node.name}</code> : <span className="muted">—</span> },
   ];
   return (
-    <AvroPagedTable
+    <PagedEvidenceTable
       title={t("avro.writerSchema")}
       ariaLabel={t("avro.schemaAria")}
       page={page}
@@ -326,7 +352,7 @@ function AvroSchemaTable({ page, height, scrollTop, onScrollTopChange, onPageCha
 }
 
 function AvroBlockTable({ page, onSelect, height, scrollTop, onScrollTopChange, onPageChange }: {
-  page: OrcPage<AvroBlock> | null;
+  page: BoundedPage<AvroBlock> | null;
   onSelect(block: AvroBlock): void | Promise<void>;
   height: ViewportHeight;
   scrollTop?: number;
@@ -357,7 +383,7 @@ function AvroBlockTable({ page, onSelect, height, scrollTop, onScrollTopChange, 
     measured.bytes({ key: "sync", label: t("avro.syncOffset"), width: 132, value: (block) => block.syncOffset }),
   ];
   return (
-    <AvroPagedTable
+    <PagedEvidenceTable
       title={t("avro.blocksTitle")}
       ariaLabel={t("avro.blocksAria")}
       page={page}
@@ -388,7 +414,10 @@ function AvroBlockView({ overview, blockOrdinal, block, detail, detailState, onO
   if (!block) {
     return (
       <Panel title={t("avro.blockLabel", { block: blockOrdinal })} surface="metadata">
-        <div className="preview-tool-surface__state is-error" role="status">
+        {/* An unresolved Block is a directory the reader has not opened yet,
+            not a failed read, so it stays in the neutral state family rather
+            than borrowing the error one. */}
+        <div className="page-detail-state" role="status">
           <strong>{t("avro.blockMissing")}</strong>
         </div>
       </Panel>
@@ -408,7 +437,7 @@ function AvroBlockView({ overview, blockOrdinal, block, detail, detailState, onO
             rows: [
               { term: t("avro.dataBlock"), rank: "lead", value: { kind: "code", value: `#${block.ordinal}` } },
               { term: t("avro.objects"), value: { kind: "count", value: block.objectCount } },
-              { term: t("overview.codec"), value: overview ? { kind: "chips", values: [overview.codec] } : { kind: "missing", label: t("inspector.notReported") } },
+              { term: t("overview.codec"), value: overviewFact(overview, t, (it) => codecEvidence(it.codec)) },
             ],
           },
           {
@@ -428,6 +457,7 @@ function AvroBlockView({ overview, blockOrdinal, block, detail, detailState, onO
       />
       {detailState?.loading && (
         <div className="page-detail-state" role="status" aria-busy="true">
+          <Spinner />
           <strong>{t("avro.detailLoadingTitle")}</strong>
           <p>{t("avro.detailLoadingMessage")}</p>
         </div>
@@ -460,77 +490,44 @@ function AvroBlockView({ overview, blockOrdinal, block, detail, detailState, onO
         />
       )}
       {detail && detail.sampledBytes > 0 && onOpenStoredPayload && (
-        <button type="button" className="ghost-button avro-block-detail__stored-payload" onClick={onOpenStoredPayload}>
-          {t("avro.inspectStoredPayload")}
+        <button
+          type="button"
+          className="ghost-button"
+          onClick={onOpenStoredPayload}
+        >
+          {t("pages.byteViewerInspect")}
         </button>
       )}
     </div>
   );
 }
 
-function AvroPagedTable<T>({ title, ariaLabel, page, columns, rowKey, onSelect, emptyLabel, previousLabel, nextLabel, onPageChange, height, scrollTop, onScrollTopChange, formatRange }: {
-  title: string;
-  ariaLabel: string;
-  page: OrcPage<T> | null;
-  columns: VirtualColumn<T>[];
-  rowKey(item: T): string | number;
-  onSelect?(item: T): void | Promise<void>;
-  emptyLabel: string;
-  previousLabel: string;
-  nextLabel: string;
-  onPageChange?(offset: number): void | Promise<void>;
-  height: ViewportHeight;
-  scrollTop?: number;
-  onScrollTopChange?(value: number): void;
-  formatRange(window: ReturnType<typeof pageWindow>): string;
-}) {
-  const window = pageWindow({
-    offset: page?.offset ?? 0,
-    limit: page?.limit ?? 100,
-    total: page?.total ?? 0,
-    itemCount: page?.items.length ?? 0,
-  });
-  return (
-    <Panel
-      title={title}
-      subtitle={formatRange(window)}
-      flush
-      surface="metadata"
-      className={height === "fill" ? "adaptive-data-panel" : ""}
-      actions={(
-        <Pager
-          offset={page?.offset ?? 0}
-          limit={page?.limit ?? 100}
-          total={page?.total ?? 0}
-          itemCount={page?.items.length ?? 0}
-          disabled={page === null || !onPageChange}
-          previousLabel={previousLabel}
-          nextLabel={nextLabel}
-          onPageChange={(offset) => void onPageChange?.(offset)}
-        />
-      )}
-    >
-      <VirtualTable
-        ariaLabel={ariaLabel}
-        columns={columns}
-        rows={page?.items ?? []}
-        rowKey={rowKey}
-        onSelect={onSelect ? (item) => void onSelect(item) : undefined}
-        emptyLabel={emptyLabel}
-        height={height}
-        scrollTop={scrollTop}
-        onScrollTopChange={onScrollTopChange}
-      />
-    </Panel>
-  );
+/**
+ * A codec names how the bytes were stored, not whether that was a good idea,
+ * so it renders through the shared storage vocabulary rather than as a bare
+ * chip: the same codec has to read identically whether the reader arrived from
+ * a Parquet chunk, an ORC stripe, or this Avro Block.
+ */
+function codecEvidence(codec: string): EvidenceValue {
+  return { kind: "rendered", label: codec, content: <StorageCodecTag codec={codec} /> };
 }
 
-function base64ToHex(value: string): string {
-  try {
-    return Array.from(atob(value), (character) => (
-      character.charCodeAt(0).toString(16).padStart(2, "0")
-    )).join("");
-  } catch {
-    return "";
-  }
+/**
+ * Header-derived readings live on the overview, which only the standalone Avro
+ * target carries: the same OCF opened as a Paimon table's nested arena is a
+ * retained-structure projection with no overview read at all.
+ *
+ * The absent case therefore must not say "Not reported". An OCF header always
+ * declares its codec, entry count, and writer schema, so claiming the source
+ * stayed silent would assert something false about the file; what is true is
+ * that this reading is taken on the Avro target.
+ */
+function overviewFact(
+  overview: AvroFileOverview | null,
+  t: ReturnType<typeof useI18n>["t"],
+  read: (overview: AvroFileOverview) => EvidenceValue,
+): EvidenceValue {
+  return overview
+    ? read(overview)
+    : { kind: "missing", label: t("avro.readOnAvroTarget") };
 }

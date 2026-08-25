@@ -725,14 +725,21 @@ describe("Inspector Workbench shell", () => {
       ))],
       { kind: "pane", paneId: "pane-summary" },
     );
-    const destinations = markup.match(
-      /<div class="run-destination-grid">[\s\S]*?<\/div>/,
-    )?.[0];
+    // The Run's own readings carry the way in, so a destination is a metric
+    // action label rather than a card in a separate entry row.
+    expect(markup).toContain('class="kpi-strip overview-metric-strip"');
+    const metrics = markup.slice(
+      markup.indexOf('class="kpi-strip'),
+      markup.indexOf("run-sql-evidence"),
+    );
 
-    expect(destinations).toBeDefined();
-    expect(destinations).toContain(">Plans</strong>");
-    expect(destinations).toContain(">Arrow</strong>");
-    expect(destinations).not.toContain(">Results</strong>");
+    expect(metrics).toMatch(/aria-label="Open [\d,]+ Plan artifacts"/);
+    expect(metrics).toMatch(/aria-label="Open [\d,]+ retained Arrow batches"/);
+    expect(metrics).toContain('aria-label="Open the Query Scan Account"');
+    expect(metrics).not.toContain("Results");
+    // The strip carries exactly the four Overview readings, so a Results
+    // destination cannot reappear as a fifth cell beside them.
+    expect(metrics.match(/class="kpi overview-metric/g)).toHaveLength(4);
     expect(extractSharedOutline(markup)).not.toContain(">Results</button>");
   });
 
@@ -933,9 +940,12 @@ describe("Inspector Workbench shell", () => {
   });
 
   test("gives every standard panel header the shared disclosure contract", () => {
+    // A level whose bounded window this fixture actually carries: a Row Group
+    // it has not read announces the wait instead, and a loading state owns no
+    // panel header to check.
     const current = session("session-panel-disclosures", {
       root: "file",
-      file: parquetRoute({ page: "row-group", rowGroup: 0 }),
+      file: parquetRoute({ page: "row-groups" }),
     });
     const markup = renderWorkbench(
       [pane("pane-1", current)],
@@ -1154,7 +1164,7 @@ describe("Inspector Workbench shell", () => {
     expect(previewTool).toContain(mockOverview.sourceRevision);
     expect(previewTool).toContain("1–2 of 4 · rows represented by this Data Page");
     expect(previewTool).toContain('class="data-tool-view__grid data-tool-view__grid--preview"');
-    expect(previewTool).toContain("parquet-inline-preview--tool");
+    expect(previewTool).toContain("data-inline-preview--tool");
     expect(previewTool).not.toContain("panel--data");
     expect(previewTool).not.toContain("panel__header");
     expect(previewTool).not.toContain("No Run or Plan is created");
@@ -1166,7 +1176,7 @@ describe("Inspector Workbench shell", () => {
     expect(previewTool).toContain('data-column-tone="page"');
     expect(previewTool).not.toContain('aria-label="Sort current window by Physical Page"');
     expect(previewTool).not.toContain("Column Chunk row offset");
-    expect(previewTool).not.toContain("parquet-inline-preview__evidence");
+    expect(previewTool).not.toContain("data-inline-preview__evidence");
     expect(previewRail).toContain("Column");
     expect(previewRail).toContain("vendor_id");
     expect(previewRail).toContain("Data type");
@@ -1407,7 +1417,7 @@ describe("Inspector Workbench shell", () => {
     );
 
     expect(markup).toContain('class="data-tool-view is-preview"');
-    expect(markup).not.toContain('class="parquet-route-page__preview"');
+    expect(markup).not.toContain('class="data-route-page__preview"');
     expect(markup).not.toContain('class="column-value-vector ');
     expect(markup).toContain("Column Chunk #6");
     expect(markup).not.toContain("Page #");
@@ -2500,7 +2510,7 @@ describe("the Preview data control across every route", () => {
       disabled: Boolean(button?.includes("disabled")),
       label: button ?? "",
       toolbar: markup.match(
-        /<div class="parquet-route-page__toolbar">[\s\S]*?<\/div>\s*<\/div>/,
+        /<div class="data-route-page__toolbar">[\s\S]*?<\/div>\s*<\/div>/,
       )?.[0] ?? "",
     };
   }
@@ -2574,7 +2584,9 @@ describe("Snapshot and Schema pages", () => {
 
   test("Snapshot reads the declared fields and the file's own text", () => {
     const markup = markupAt({ root: "file", file: paimonRoute({ page: "snapshot" }) });
-    expect(markup).toContain("What this snapshot declares");
+    // The ledger is the page: its caption names the subject and its row groups
+    // carry the framing a wrapping Panel used to repeat.
+    expect(markup).toContain("What snapshot 4 declares");
     expect(markup).toContain("Commit identifier");
     // The file remains authoritative, while the default presentation is a
     // lossless, immutable formatted projection with exact Source available.
@@ -2599,25 +2611,22 @@ describe("Snapshot and Schema pages", () => {
     expect(markup).not.toContain("readonly-json-viewer");
   });
 
-  test("Schema gives each column its own card, marked by role", () => {
+  test("Schema gives each column one row, marked by role", () => {
     const markup = markupAt({ root: "file", file: paimonRoute({ page: "schema" }) });
-    expect(markup).toContain('class="paimon-field-grid"');
-    expect(markup).toContain("FIELD 0");
+    expect(markup).toContain('aria-label="Paimon table fields"');
     expect(markup).toContain("vendor_id");
     expect(markup).toContain("BIGINT NOT NULL");
-    expect(markup).toContain("is-primary-key");
-    // The stat block is what makes a column readable at a glance, and the key
-    // ordinal says which position it holds rather than only that it is one.
-    expect(markup).toContain("<dt>Role</dt><dd>Primary key</dd>");
-    expect(markup).toContain("<dt>Nullability</dt><dd>not null</dd>");
-    expect(markup).toContain("<dt>Nullability</dt><dd>nullable</dd>");
-    expect(markup).toContain("Key #2");
+    // The role cell says which position a key holds rather than only that it is
+    // one, which is what a composite primary key needs stated.
+    expect(markup).toContain("Primary key #2");
+    expect(markup).toContain("not null");
+    expect(markup).toContain("nullable");
     expect(markup).toContain("2 in the primary key");
   });
 
   test("Schema shows the schema file's own text, as Snapshot does", () => {
     const markup = markupAt({ root: "file", file: paimonRoute({ page: "schema" }) });
-    // The typed cards are decoder output; the file's text is the authoritative
+    // The typed rows are decoder output; the file's text is the authoritative
     // evidence behind them, and ADR-0024 wants it reachable on both routes.
     expect(markup).toContain("Schema file");
     expect(markup).toContain("Authoritative source");
@@ -2672,11 +2681,12 @@ describe("Paimon session outline", () => {
       /<nav[^>]*class="inspection-session-outline[\s\S]*?<\/nav>/,
     )?.[0];
 
-    // The entry cards restated counts the metrics already carry, so the metrics
-    // that name a route carry the way in and the row is gone.
+    // The entry cards restated counts the page already carries, so the reading
+    // that names a route carries the way in and the row is gone: a headline
+    // metric where the reading is a headline, a ledger row where it is not.
     expect(markup).not.toContain("structure-entrypoints");
     expect(markup).toContain('aria-label="Browse snapshot 4"');
-    expect(markup).toContain('aria-label="Browse 1 manifests"');
+    expect(markup).toContain('aria-label="Open Manifests"');
 
     // Query has no metric that names it, so it must still be reachable —
     // losing a destination is not a simplification. The native levels under

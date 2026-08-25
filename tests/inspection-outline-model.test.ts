@@ -288,6 +288,22 @@ describe("full Inspection Outline projection", () => {
     )).toEqual({ icon: "query", tone: "query" });
   });
 
+  test("states the structural level of a range row instead of leaving it to the id", () => {
+    const parquet = session();
+    const rows = projectInspectionOutline(
+      parquet,
+      labels,
+      new Set(["file", "row-groups"]),
+    );
+    const range = rows.find((row) => row.id === "row-group-range:0:99")!;
+    expect(range).toMatchObject({ route: null, level: "row-group" });
+    expect(inspectionOutlineRowVisual(parquet, range))
+      .toEqual({ icon: "rowGroup", tone: "row-group" });
+    // Renaming the id must not repaint the row: the declared level decides.
+    expect(inspectionOutlineRowVisual(parquet, { ...range, id: "span:0:99" }))
+      .toEqual({ icon: "rowGroup", tone: "row-group" });
+  });
+
   test("keeps 320 Row Group addresses reachable behind bounded ranges", () => {
     const rows = projectInspectionOutline(
       session(),
@@ -974,6 +990,34 @@ describe("paged Paimon Outline addresses", () => {
     expect(rows.find(
       (row) => row.id === `data-file:${manifest.reference}:142`,
     )).toMatchObject({ current: true });
+  });
+
+  test("levels Schema fields and entry ranges by what they are, not what their id spells", () => {
+    // The Manifest reference is part of every entry id below, so an id-matched
+    // level would read these data-file ranges as Manifests.
+    const manifest = { ...manifestAt(0), reference: "manifest-0000.avro" };
+    const current = paimonSession({
+      data: {
+        overview: { ...mockPaimonOverview, manifestCount: 1 },
+        manifests: { offset: 0, limit: 100, total: 1, items: [manifest] },
+      },
+    });
+    const rows = projectInspectionOutline(current, labels, new Set([
+      "file",
+      "schema",
+      "manifests",
+      `manifest:${manifest.reference}`,
+    ]));
+    const field = rows.find((row) => row.id === "paimon-schema-field:0")!;
+    expect(field).toMatchObject({ route: null, level: "schema" });
+    expect(inspectionOutlineRowVisual(current, field))
+      .toEqual({ icon: "schema", tone: "schema" });
+    const range = rows.find(
+      (row) => row.id === `entry-page:${manifest.reference}:0:99`,
+    )!;
+    expect(range).toMatchObject({ route: null, level: "data-file" });
+    expect(inspectionOutlineRowVisual(current, range))
+      .toEqual({ icon: "dataFile", tone: "data-file" });
   });
 });
 

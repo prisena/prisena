@@ -94,7 +94,7 @@ function LedgerValueCell({ value }: { value: EvidenceValue }) {
 
   return (
     <td className="structure-ledger__value">
-      <LedgerValue value={value} />
+      <EvidenceValueView value={value} />
       {marked && magnitude && <LedgerMark magnitude={magnitude} formats={formats} t={t} /> }
     </td>
   );
@@ -138,7 +138,20 @@ function LedgerMark({
   );
 }
 
-function LedgerValue({ value }: { value: EvidenceValue }): ReactNode {
+/**
+ * One typed reading, rendered without the grid around it.
+ *
+ * The ledger is the right frame for a route's evidence, but the same readings
+ * also appear where a full table cannot go — a context rail beside a tool, a
+ * summary strip a few characters wide. Those surfaces had been re-deciding what
+ * a count or an absent value looks like, which is how the same fact came to
+ * read three ways in one window. Exporting the value renderer alone lets a
+ * cramped surface keep its own layout and still spell evidence the one way.
+ *
+ * Deliberately not exported with the magnitude mark: a mark is a comparison
+ * against the column it sits in, and outside the ledger there is no column.
+ */
+export function EvidenceValueView({ value }: { value: EvidenceValue }): ReactNode {
   const { formats } = useI18n();
 
   switch (value.kind) {

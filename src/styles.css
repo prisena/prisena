@@ -5,6 +5,11 @@
  * same order — the order IS the cascade, so an import may be edited but not
  * reordered. Tokens come first because everything after is written in them;
  * layout-modes.css comes last because its media queries override.
+ *
+ * That last sentence has to stay literally true, or it stops being a rule a
+ * reader can predict wins with. A sheet appended below layout-modes.css looks
+ * like an exception whether or not it behaves as one, so a new split belongs
+ * above it unless it genuinely needs to override those media queries.
  */
 @import "./styles/tokens.css";
 @import "./styles/chrome.css";
@@ -15,6 +20,5 @@
 @import "./styles/workbench.css";
 @import "./styles/explorer.css";
 @import "./styles/panes.css";
-@import "./styles/layout-modes.css";
-@import "./styles/paimon.css";
 @import "./styles/code-viewer.css";
+@import "./styles/layout-modes.css";

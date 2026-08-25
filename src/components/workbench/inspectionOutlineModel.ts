@@ -83,6 +83,26 @@ export type InspectionOutlineActivation =
       readonly entry: number;
     };
 
+/**
+ * The structural level a row stands for when no Route can answer for it.
+ *
+ * Group and range rows address a span of the tree rather than a page, so they
+ * carry no Route to read a level off. The level used to be recovered by
+ * matching substrings of the row id — which mislabels any id that merely
+ * contains "page", and silently repaints the tree when an id is renamed. The
+ * projector knows the level at the moment it builds the row; it states it here.
+ *
+ * Named after the Outline's own tone vocabulary rather than the ledger's, so
+ * the two chrome surfaces that already share these names keep sharing them.
+ */
+export type InspectionOutlineLevel =
+  | "schema"
+  | "manifest"
+  | "data-file"
+  | "row-group"
+  | "column-chunk"
+  | "page";
+
 export interface InspectionOutlineRow {
   readonly id: string;
   readonly label: string;
@@ -94,6 +114,8 @@ export interface InspectionOutlineRow {
   readonly loadOnExpand?: InspectionOutlineLoad;
   readonly activation?: InspectionOutlineActivation;
   readonly placeholder?: boolean;
+  /** Declared only where the Route cannot name the level. */
+  readonly level?: InspectionOutlineLevel;
 }
 
 /**
@@ -571,6 +593,7 @@ function appendPaimonSchema(
     depth,
     expandedIds,
     rows,
+    level: "schema",
     rangeLabel: labels.columnRange,
     appendItem: (field, _index, itemDepth) => {
       rows.push({
@@ -581,6 +604,7 @@ function appendPaimonSchema(
         current: false,
         expandable: false,
         expanded: false,
+        level: "schema",
       });
     },
   });
@@ -630,6 +654,7 @@ function appendPaimonManifests(
       depth: 2,
       expandedIds,
       rows,
+      level: "manifest",
       loading: session.ui.busy === "manifests",
       loadingLabel: labels.loading,
       rangeLabel: labels.manifestRange,
@@ -762,6 +787,7 @@ function appendPaimonEntries(
       depth,
       expandedIds,
       rows,
+      level: "data-file",
       loading: session.ui.busy === "manifests",
       loadingLabel: labels.loading,
       rangeLabel: labels.entryRange,
@@ -931,6 +957,7 @@ function appendPagedOutlineCollection<T, C = T>(options: {
   readonly depth: number;
   readonly expandedIds: ReadonlySet<string>;
   readonly rows: InspectionOutlineRow[];
+  readonly level: InspectionOutlineLevel;
   readonly loading: boolean;
   readonly loadingLabel: string;
   readonly rangeLabel: (start: number, end: number) => string;
@@ -964,6 +991,7 @@ function appendPagedOutlineCollection<T, C = T>(options: {
           current: false,
           expandable: true,
           expanded: options.expandedIds.has(id),
+          level: options.level,
         });
         if (options.expandedIds.has(id)) {
           appendPageRange(pageStart, pageEnd, depth + 1);
@@ -991,6 +1019,7 @@ function appendPagedOutlineCollection<T, C = T>(options: {
         expandable: true,
         expanded: options.expandedIds.has(id),
         loadOnExpand: loaded ? undefined : options.load(offset),
+        level: options.level,
       });
       if (!options.expandedIds.has(id)) continue;
       let childCount = 0;
@@ -1033,6 +1062,7 @@ function appendBoundedKnownItems<T>(
     readonly depth: number;
     readonly expandedIds: ReadonlySet<string>;
     readonly rows: InspectionOutlineRow[];
+    readonly level: InspectionOutlineLevel;
     readonly rangeLabel: (start: number, end: number) => string;
     readonly appendItem: (item: T, index: number, depth: number) => void;
   },
@@ -1063,6 +1093,7 @@ function appendBoundedKnownItems<T>(
       current: false,
       expandable: true,
       expanded: options.expandedIds.has(id),
+      level: options.level,
     });
     if (options.expandedIds.has(id)) {
       appendBoundedKnownItems(items, {
@@ -1088,6 +1119,7 @@ function appendSchemaCollection(
     depth,
     expandedIds,
     rows,
+    level: "schema",
     rangeLabel: labels.columnRange,
     appendItem: (field, _index, itemDepth) => {
       const id = `schema-field:${field.id}`;
@@ -1236,6 +1268,7 @@ function appendAddressCollection({
         current: false,
         expandable: true,
         expanded: expandedIds.has(id),
+        level: addressLevel(kind),
         loadOnExpand: kind === "column" && rowGroup !== undefined
           ? columnPathLoad(
               projection,
@@ -1435,6 +1468,7 @@ function appendPageCollection(
         current: false,
         expandable: true,
         expanded: expandedIds.has(id),
+        level: "page",
       });
       if (expandedIds.has(id)) {
         if (end - start > DIRECT_CHILD_LIMIT) {
@@ -1495,6 +1529,7 @@ function appendPageRange(
       current: false,
       expandable: true,
       expanded: expandedIds.has(id),
+      level: "page",
     });
     if (expandedIds.has(id)) {
       appendPageRange(
@@ -1565,6 +1600,17 @@ function appendPages(
       });
     }
   }
+}
+
+function addressLevel(
+  kind: "row-group" | "column" | "page",
+): InspectionOutlineLevel {
+  if (kind === "row-group") return "row-group";
+  // The address space calls the level "column"; the chrome that draws it calls
+  // the same level "column-chunk". Translating here keeps the two names from
+  // meeting anywhere else.
+  if (kind === "column") return "column-chunk";
+  return "page";
 }
 
 function rangeLabel(

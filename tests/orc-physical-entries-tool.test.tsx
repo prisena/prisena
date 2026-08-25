@@ -110,9 +110,20 @@ describe("ORC Physical entries Tool", () => {
 
     expect(markup).toContain('aria-label="ORC physical Stream entries"');
     expect(markup).toContain("Stream 0");
-    expect(markup).toContain("ROW_INDEX");
+    // The rail states the Stream kind in the reader's language, not the raw
+    // proto spelling the file carries — but the spelling stays recoverable,
+    // because `orc-tools meta` and the ORC spec both print the enum token and
+    // a reader cross-referencing them has nothing else to match on.
+    expect(markup).toContain("Row Index");
+    expect(markup).not.toContain(">ROW_INDEX<");
+    expect(markup).toContain('title="ROW_INDEX"');
     expect(markup).toContain('aria-label="ORC Stream storage framing entries"');
+    // Framing is a format token, so it wears the kind-badge grammar its
+    // neighbouring Stream-kind cell uses. A `Tag` would band it as a
+    // judgement — compressed reading as good news against a neutral rest.
     expect(markup).toContain("Compressed chunk");
+    expect(markup).toContain('title="compressedChunk"');
+    expect(markup).not.toMatch(/class="tag tag--\w+">Compressed chunk/);
     expect(markup).toContain("Header bytes");
     expect(markup).toContain("Payload bytes");
     expect(markup).toContain('class="pager"');

@@ -8,12 +8,25 @@ import type {
   OrcFileRoute,
   PaimonAccountPage,
   PaimonAccountPageRequest,
+  PaimonBucketCoordinateItem,
+  PaimonChangelogEntryItem,
+  PaimonCurrentRevisionSectionKey,
   PaimonDataFileIdentityItem,
+  PaimonDeletionVectorItem,
+  PaimonIndexEntryItem,
+  PaimonManifestEntryItem,
+  PaimonManifestOccurrenceItem,
+  PaimonPartitionItem,
+  PaimonPartitionReference,
   PaimonTableRoute,
   ParquetFileRoute,
   QueryResult,
   SchemaField,
 } from "../types";
+import {
+  formatPaimonPartitionValues,
+  PAIMON_ACCOUNT_PAGE_LIMIT,
+} from "./paimonCurrentRevisionState";
 
 /** Wraps a Parquet page as a Parquet-kind File Route. */
 export function parquetRoute(page: ParquetFileRoute): FileRoute {
@@ -148,6 +161,202 @@ export function routeForPaimonDataFileIdentity(
       accountRequest,
     }),
   };
+}
+
+/**
+ * The account page that owns one Current Revision section's evidence, or null
+ * when this build has no page for it.
+ *
+ * Deletion-vector declarations resolve to the Index account on purpose: an
+ * Index entry is what declares them, so there is no page of their own to send a
+ * reader to. Revision roots and the provider cross-check are read in place.
+ */
+export function routeForPaimonCurrentRevisionSection(
+  key: PaimonCurrentRevisionSectionKey,
+): InspectionRoute | null {
+  switch (key) {
+    case "manifestLedger":
+      return { root: "file", file: paimonRoute({ page: "manifests" }) };
+    case "activeFiles":
+      return { root: "file", file: paimonRoute({ page: "data-files" }) };
+    case "layout":
+      return { root: "file", file: paimonRoute({ page: "layout" }) };
+    case "changelog":
+      return { root: "file", file: paimonRoute({ page: "changelog" }) };
+    case "indexes":
+    case "deletionVectors":
+      return { root: "file", file: paimonRoute({ page: "index" }) };
+    case "revisionRoots":
+    case "providerInventory":
+      return null;
+  }
+}
+
+/**
+ * Where one retained Current Revision reading leads.
+ *
+ * Each builder takes the account item a reader activated and nothing else, so
+ * the Route shape — and the bounded restoration hint it carries — is decided
+ * once here rather than at every drill affordance. An `accountRequest` naming a
+ * *child* collection means the destination page opens onto that collection; one
+ * naming the caller's own page means the destination has to be able to restore
+ * the page the reference was read from.
+ */
+export function routeForPaimonManifestOccurrence(
+  item: PaimonManifestOccurrenceItem,
+): InspectionRoute {
+  return {
+    root: "file",
+    file: paimonRoute({
+      page: "manifest",
+      manifest: item.manifestFileName,
+      manifestOccurrenceReference: item.manifestOccurrenceReference,
+      accountRequest: {
+        kind: "manifestEntries",
+        parent: {
+          kind: "manifestArtifact",
+          manifestArtifactReference: item.manifestArtifactReference,
+        },
+        offset: 0,
+        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      },
+    }),
+  };
+}
+
+export function routeForPaimonManifestEntry(
+  item: PaimonManifestEntryItem,
+  accountRequest?: PaimonAccountPageRequest,
+): InspectionRoute {
+  return {
+    root: "file",
+    file: paimonRoute({
+      page: "manifest-entry",
+      manifestEntryReference: item.manifestEntryReference,
+      accountRequest,
+    }),
+  };
+}
+
+/**
+ * The typed partition label travels on the Route because the Bucket page shows
+ * it while holding a bucket collection that never carries the partition's own
+ * typed values.
+ */
+export function routeForPaimonPartition(
+  item: PaimonPartitionItem,
+): InspectionRoute {
+  return {
+    root: "file",
+    file: paimonRoute({
+      page: "layout",
+      partitionReference: item.partitionReference,
+      partitionLabel: item.typedValues.status === "available"
+        ? formatPaimonPartitionValues(item.typedValues.values)
+        : item.rawBinaryRowHex,
+      accountRequest: {
+        kind: "bucketCoordinates",
+        parent: { kind: "partition", partitionReference: item.partitionReference },
+        offset: 0,
+        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      },
+    }),
+  };
+}
+
+/**
+ * The typed partition label a Layout Route already carries, when it names this
+ * same partition. A bucket collection holds no typed partition values, so this
+ * is the only way a Bucket Route keeps the label the reader arrived with rather
+ * than falling back to the raw binary row.
+ */
+export function paimonPartitionLabelForRoute(
+  route: InspectionRoute,
+  partitionReference: PaimonPartitionReference,
+): string | undefined {
+  if (route.root !== "file" || route.file.kind !== "paimonTable") return undefined;
+  const page = route.file.page;
+  return page.page === "layout" && page.partitionReference === partitionReference
+    ? page.partitionLabel
+    : undefined;
+}
+
+export function routeForPaimonBucketCoordinate(
+  item: PaimonBucketCoordinateItem,
+  partitionLabel?: string,
+  accountRequest?: PaimonAccountPageRequest,
+): InspectionRoute {
+  return {
+    root: "file",
+    file: paimonRoute({
+      page: "layout",
+      partitionReference: item.partitionReference,
+      partitionLabel,
+      bucketReference: item.bucketCoordinateReference,
+      accountRequest,
+    }),
+  };
+}
+
+export function routeForPaimonChangelogEntry(
+  item: PaimonChangelogEntryItem,
+  accountRequest?: PaimonAccountPageRequest,
+): InspectionRoute {
+  return {
+    root: "file",
+    file: paimonRoute({
+      page: "changelog",
+      manifestEntryReference: item.manifestEntryReference,
+      accountRequest,
+    }),
+  };
+}
+
+export function routeForPaimonIndexEntry(
+  item: PaimonIndexEntryItem,
+): InspectionRoute {
+  return {
+    root: "file",
+    file: paimonRoute({
+      page: "index",
+      indexEntryReference: item.indexEntryReference,
+      accountRequest: {
+        kind: "deletionVectors",
+        parent: { kind: "indexEntry", indexEntryReference: item.indexEntryReference },
+        offset: 0,
+        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      },
+    }),
+  };
+}
+
+export function routeForPaimonDeletionVector(
+  item: PaimonDeletionVectorItem,
+  accountRequest?: PaimonAccountPageRequest,
+): InspectionRoute {
+  return {
+    root: "file",
+    file: paimonRoute({
+      page: "deletion-vector",
+      declarationReference: item.declarationReference,
+      accountRequest,
+    }),
+  };
+}
+
+/**
+ * The bounded page a Route's own drill affordances were read from, so a
+ * destination can restore the collection its reference came out of.
+ */
+export function paimonAccountRequestForPage(
+  page: PaimonAccountPage,
+): PaimonAccountPageRequest {
+  return {
+    kind: page.kind,
+    parent: page.parent,
+    offset: page.offset,
+    limit: page.limit,
+  } as PaimonAccountPageRequest;
 }
 
 /** The Paimon page inside a File Route, or null when the Route is Parquet-kind. */

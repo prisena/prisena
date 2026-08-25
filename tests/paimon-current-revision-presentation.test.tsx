@@ -9,7 +9,6 @@ import {
   PaimonCurrentRevisionView,
   PaimonDataFileIdentityPanel,
   PaimonRawValueWindowView,
-  paimonCurrentRevisionSectionRoute,
   projectPaimonRawValuePresentation,
   rowsForPaimonAccountPage,
 } from "../src/components/paimon/PaimonCurrentRevisionViews";
@@ -17,13 +16,22 @@ import {
   PaimonSchemaTable,
   PaimonSnapshotPanel,
 } from "../src/components/paimon/PaimonStructureViews";
-import { I18nProvider } from "../src/i18n";
+import { I18nProvider, useI18n } from "../src/i18n";
 import { mockPaimonOverview } from "../src/mockData";
 import type {
-  InspectionRoute,
+  PaimonAccountDrills,
+  PaimonAccountPage,
   PaimonInspectorActions,
   PaimonInspectorData,
 } from "../src/types";
+import {
+  paimonPartitionLabelForRoute,
+  routeForPaimonBucketCoordinate,
+  routeForPaimonCurrentRevisionSection,
+  routeForPaimonDataFileIdentity,
+  routeForPaimonManifestOccurrence,
+  routeForPaimonPartition,
+} from "../src/workbench/inspectionRoute";
 import { formatPaimonPartitionValues } from "../src/workbench/paimonCurrentRevisionState";
 
 const actions = {
@@ -31,6 +39,53 @@ const actions = {
   async loadCurrentRevisionRoot() {},
   async loadCurrentRevisionPage() {},
 } as unknown as PaimonInspectorActions;
+
+/**
+ * The real catalog and formatters, taken from the provider rather than rebuilt,
+ * so a test can never disagree with the interpolation the app performs.
+ */
+function i18n() {
+  let captured: ReturnType<typeof useI18n> | null = null;
+  function Probe() {
+    captured = useI18n();
+    return null;
+  }
+  renderToStaticMarkup(<I18nProvider><Probe /></I18nProvider>);
+  if (!captured) throw new Error("i18n probe");
+  return captured;
+}
+
+type DrillCall = [keyof PaimonAccountDrills, unknown];
+
+function recordingDrills(): { calls: DrillCall[]; drills: PaimonAccountDrills } {
+  const calls: DrillCall[] = [];
+  const record = (name: keyof PaimonAccountDrills) => (item: unknown) => {
+    calls.push([name, item]);
+  };
+  return {
+    calls,
+    drills: {
+      openManifestOccurrence: record("openManifestOccurrence"),
+      openManifestArtifact: record("openManifestArtifact"),
+      openManifestEntry: record("openManifestEntry"),
+      openDataFileIdentity: record("openDataFileIdentity"),
+      openPartition: record("openPartition"),
+      openBucketCoordinate: record("openBucketCoordinate"),
+      openChangelogEntry: record("openChangelogEntry"),
+      openIndexEntry: record("openIndexEntry"),
+      openDeletionVector: record("openDeletionVector"),
+      revealDataFileIdentity: record("revealDataFileIdentity"),
+    } as unknown as PaimonAccountDrills,
+  };
+}
+
+function rowsFor(
+  page: PaimonAccountPage,
+  drills: PaimonAccountDrills,
+) {
+  const { formats, t } = i18n();
+  return rowsForPaimonAccountPage(page, { t, formats, drills });
+}
 
 function data(page: PaimonInspectorData["sessionProjection"]["currentRevisionPage"] = null): PaimonInspectorData {
   return {
@@ -63,7 +118,7 @@ function data(page: PaimonInspectorData["sessionProjection"]["currentRevisionPag
 
 describe("Paimon Current Revision Evidence Spine", () => {
   test("routes Active files to Data files while keeping a Manifest occurrence separate from its identity", () => {
-    expect(paimonCurrentRevisionSectionRoute("activeFiles")).toEqual({
+    expect(routeForPaimonCurrentRevisionSection("activeFiles")).toEqual({
       root: "file",
       file: { kind: "paimonTable", page: { page: "data-files" } },
     });
@@ -74,12 +129,14 @@ describe("Paimon Current Revision Evidence Spine", () => {
       limit: 100,
     });
     if (occurrences.kind !== "manifestOccurrences") throw new Error("occurrence page");
-    const occurrenceRoutes: unknown[] = [];
-    rowsForPaimonAccountPage(occurrences)[0]?.onActivate?.(
-      actions,
-      (route) => occurrenceRoutes.push(route),
-    );
-    expect(occurrenceRoutes).toMatchObject([{
+    const occurrenceDrills = recordingDrills();
+    rowsFor(occurrences, occurrenceDrills.drills)[0]?.onActivate?.();
+    expect(occurrenceDrills.calls).toEqual([
+      ["openManifestOccurrence", occurrences.items[0]!],
+    ]);
+    // The occurrence page opens onto that artifact's entries, not onto the
+    // identities they claim: the two are separate evidence.
+    expect(routeForPaimonManifestOccurrence(occurrences.items[0]!)).toMatchObject({
       file: {
         page: {
           page: "manifest",
@@ -92,7 +149,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
           },
         },
       },
-    }]);
+    });
     const artifacts = browserPaimonAccountPage(mockPaimonOverview, {
       kind: "manifestArtifacts",
       parent: null,
@@ -112,63 +169,38 @@ describe("Paimon Current Revision Evidence Spine", () => {
     if (page.kind !== "manifestEntries") throw new Error("entry page");
     const entry = page.items.find((item) => item.dataFileIdentityReference !== null);
     if (!entry?.dataFileIdentityReference) throw new Error("identity-linked entry");
-    const revealed: string[] = [];
-    const navigation: unknown[] = [];
-    const revealActions = {
-      ...actions,
-      revealDataFileIdentity(reference: string) {
-        revealed.push(reference);
-        return Promise.resolve();
-      },
-    } as PaimonInspectorActions;
-    const row = rowsForPaimonAccountPage(page).find((candidate) => (
+    const entryDrills = recordingDrills();
+    const row = rowsFor(page, entryDrills.drills).find((candidate) => (
       candidate.key === entry.manifestEntryReference
     ));
-    row?.onActivate?.(revealActions, (route) => navigation.push(route));
-    expect(navigation).toMatchObject([{
-      file: {
-        page: {
-          page: "manifest-entry",
-          manifestEntryReference: entry.manifestEntryReference,
-        },
-      },
-    }]);
-    expect(revealed).toEqual([]);
+    row?.onActivate?.();
+    expect(entryDrills.calls).toEqual([["openManifestEntry", entry]]);
 
-    row?.actions?.find((action) => action.key === "reveal-identity")
-      ?.onInvoke(revealActions, (route) => navigation.push(route));
-    expect(revealed).toEqual([entry.dataFileIdentityReference]);
+    row?.actions?.find((action) => action.key === "reveal-identity")?.onInvoke();
+    expect(entryDrills.calls[1]).toEqual([
+      "revealDataFileIdentity",
+      entry.dataFileIdentityReference,
+    ]);
 
     const occurrenceMarkup = renderToStaticMarkup(
       <I18nProvider>
         <PaimonAccountPageView
           data={data(page)}
-          actions={revealActions}
-          onNavigate={() => {}}
-          route={{
-            root: "file",
-            file: {
-              kind: "paimonTable",
-              page: {
-                page: "manifest-entry",
-                manifestEntryReference: entry.manifestEntryReference,
-                accountRequest: {
-                  kind: page.kind,
-                  parent: page.parent,
-                  offset: page.offset,
-                  limit: page.limit,
-                },
-              },
-            },
-          }}
+          actions={actions}
+          drills={entryDrills.drills}
+          selectedManifestEntryReference={entry.manifestEntryReference}
         />
       </I18nProvider>,
     );
     expect(occurrenceMarkup).toContain("Manifest entry occurrence");
     expect(occurrenceMarkup).toContain("not itself a current data file");
-    expect(occurrenceMarkup).toContain("Reveal current data identity");
+    // The reveal is attached to the very reference it resolves, so the reader
+    // sees which identity the claim points at before following it.
     expect(occurrenceMarkup).toMatch(
-      /<div class="is-wide"><dt>Membership<\/dt>/,
+      /aria-label="Reveal current data identity" type="button" class="table-drill-link"/,
+    );
+    expect(occurrenceMarkup).toContain(
+      '<th scope="row" class="structure-ledger__term">Membership</th>',
     );
   });
 
@@ -184,12 +216,11 @@ describe("Paimon Current Revision Evidence Spine", () => {
     const partitionLabel = partition.typedValues.status === "available"
       ? formatPaimonPartitionValues(partition.typedValues.values)
       : partition.rawBinaryRowHex;
-    const partitionRoutes: InspectionRoute[] = [];
-    rowsForPaimonAccountPage(partitions)[0]?.onActivate?.(
-      actions,
-      (route) => partitionRoutes.push(route),
-    );
-    const partitionRoute = partitionRoutes[0]!;
+    const partitionDrills = recordingDrills();
+    rowsFor(partitions, partitionDrills.drills)[0]?.onActivate?.();
+    expect(partitionDrills.calls).toEqual([["openPartition", partition]]);
+
+    const partitionRoute = routeForPaimonPartition(partition);
     expect(partitionRoute).toMatchObject({
       file: { page: { page: "layout", partitionLabel } },
     });
@@ -204,14 +235,20 @@ describe("Paimon Current Revision Evidence Spine", () => {
       limit: 100,
     };
     const buckets = browserPaimonAccountPage(mockPaimonOverview, request);
-    const bucketRoutes: InspectionRoute[] = [];
-    rowsForPaimonAccountPage(buckets, partitionRoute)[0]?.onActivate?.(
-      actions,
-      (route) => bucketRoutes.push(route),
+    if (buckets.kind !== "bucketCoordinates") throw new Error("bucket page");
+    const bucketDrills = recordingDrills();
+    rowsFor(buckets, bucketDrills.drills)[0]?.onActivate?.();
+    expect(bucketDrills.calls).toEqual([["openBucketCoordinate", buckets.items[0]!]]);
+
+    // A bucket collection carries no typed partition values, so the label a
+    // Bucket Route shows can only come from the Route that opened the partition.
+    const carried = paimonPartitionLabelForRoute(
+      partitionRoute,
+      partition.partitionReference,
     );
-    expect(bucketRoutes[0]).toMatchObject({
-      file: { page: { page: "layout", partitionLabel } },
-    });
+    expect(carried).toBe(partitionLabel);
+    expect(routeForPaimonBucketCoordinate(buckets.items[0]!, carried, request))
+      .toMatchObject({ file: { page: { page: "layout", partitionLabel } } });
   });
 
   test("projects the selected Changelog occurrence above its retained ledger", () => {
@@ -229,18 +266,8 @@ describe("Paimon Current Revision Evidence Spine", () => {
         <PaimonAccountPageView
           data={data(page)}
           actions={actions}
-          onNavigate={() => {}}
-          route={{
-            root: "file",
-            file: {
-              kind: "paimonTable",
-              page: {
-                page: "changelog",
-                manifestEntryReference: item.manifestEntryReference,
-                accountRequest: request,
-              },
-            },
-          }}
+          drills={recordingDrills().drills}
+          selectedChangelogEntryReference={item.manifestEntryReference}
         />
       </I18nProvider>,
     );
@@ -264,13 +291,14 @@ describe("Paimon Current Revision Evidence Spine", () => {
       item.fileFormat === "orc" && item.structureAvailability.status === "available"
     ));
     if (!identity) throw new Error("active ORC identity");
-    const routes: unknown[] = [];
+    const drills = recordingDrills();
 
-    rowsForPaimonAccountPage(page).find((row) => (
+    rowsFor(page, drills.drills).find((row) => (
       row.key === identity.dataFileIdentityReference
-    ))?.onActivate?.(actions, (route) => routes.push(route));
+    ))?.onActivate?.();
 
-    expect(routes).toMatchObject([{
+    expect(drills.calls).toEqual([["openDataFileIdentity", identity]]);
+    expect(routeForPaimonDataFileIdentity(identity)).toMatchObject({
       file: {
         page: {
           page: "data-file",
@@ -278,7 +306,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
           physical: { kind: "orcFile", page: { page: "stripes" } },
         },
       },
-    }]);
+    });
 
     const avro = {
       ...identity,
@@ -287,52 +315,102 @@ describe("Paimon Current Revision Evidence Spine", () => {
       fileFormat: "avro" as const,
       fileReference: "paimon-file-avro-route-0",
     };
-    const avroPage = { ...page, items: [avro] };
-    const avroRoutes: unknown[] = [];
-    rowsForPaimonAccountPage(avroPage)[0]?.onActivate?.(
-      actions,
-      (route) => avroRoutes.push(route),
-    );
-    expect(avroRoutes).toMatchObject([{
+    expect(routeForPaimonDataFileIdentity(avro)).toMatchObject({
       file: {
         page: {
           page: "data-file",
           physical: { kind: "avroFile", page: { page: "header" } },
         },
       },
-    }]);
+    });
   });
 
   test("shows question, exact binding, provenance, coverage, and causal limits", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider>
-        <PaimonCurrentRevisionView data={data()} actions={actions} onNavigate={() => {}} />
+        <PaimonCurrentRevisionView
+          data={data()}
+          actions={actions}
+          onOpenManifests={() => {}}
+          onOpenDataFiles={() => {}}
+          onOpenLayout={() => {}}
+          onOpenChangelog={() => {}}
+          onOpenIndexes={() => {}}
+        />
       </I18nProvider>,
     );
     expect(markup).toContain("What does this bound Revision contain");
     expect(markup).toContain(mockPaimonOverview.sourceRevision);
-    expect(markup).toContain("browserMock");
+    // The evidence origin is a reading, not a source token, so it is stated in
+    // the reader's language rather than echoed as an enum name.
+    expect(markup).toContain("Browser mock");
+    expect(markup).not.toContain(">browserMock<");
     expect(markup).toContain("Manifest ledger");
     expect(markup).toContain("accountDerived");
     expect(markup).toContain("Physical records are not logical table rows");
     expect(markup).not.toContain("Query Scan Account");
 
-    // Navigable accounts use the complete card as one coherent entry target;
-    // a detached arrow-only square in the top-right is too small and visually
-    // unrelated to the evidence it opens.
-    expect(markup.match(/paimon-account-section__entry/g)).toHaveLength(6);
-    expect(markup).toContain("paimon-account-section__affordance");
-    expect(markup).toContain("codicon-chevron-right");
-    expect(markup).not.toContain(">→</button>");
+    // A section sinks into the ledger as a row that drills, in the same
+    // vocabulary the Overview page uses; the two sections with no account
+    // behind them offer no entry at all.
+    expect(markup.match(/class="table-drill-link"/g)).toHaveLength(6);
+    expect(markup).toContain('aria-label="Open Manifest ledger"');
+    expect(markup).not.toContain('aria-label="Open Revision roots"');
 
-    // Every capability value owns its grid track. Long support reasons and
-    // dependency revisions are titled cells so CSS can truncate them without
+    // Every capability value owns its own column. Long bases and dependency
+    // revisions stay titled so the shared table can truncate them without
     // painting over their neighbours.
     const capabilityCount = data().sessionProjection.currentRevision!.capabilities.length;
-    expect(markup.match(/class="paimon-capability-ledger__cell/g))
-      .toHaveLength(capabilityCount * 5);
-    expect(markup.match(/role="cell"/g)).toHaveLength(capabilityCount * 5);
-    expect(markup).toContain('class="paimon-capability-ledger__cell is-status"');
+    expect(markup).toContain(
+      `aria-label="Physical artifact capabilities" aria-colcount="5" aria-rowcount="${capabilityCount + 1}"`,
+    );
+    expect(markup).toContain('<span title="semantic">semantic</span>');
+    expect(markup).toContain('<span title="pinnedDependency">pinnedDependency</span>');
+    expect(markup).toContain("Implemented");
+  });
+
+  test("a section the walk never retained offers no entry into an account it cannot show", () => {
+    const projection = data();
+    const root = projection.sessionProjection.currentRevision!;
+    projection.sessionProjection.currentRevision = {
+      ...root,
+      sections: {
+        ...root.sections,
+        changelog: {
+          status: "notRetained",
+          coverage: {
+            status: "notRetained",
+            policyVersion: root.policyVersion,
+            phase: "open",
+            axis: "changelogEntries",
+            attempted: 4096,
+            limit: 1024,
+            unit: "entries",
+          },
+          provenance: root.sections.changelog.provenance,
+        },
+      },
+    };
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonCurrentRevisionView
+          data={projection}
+          actions={actions}
+          onOpenManifests={() => {}}
+          onOpenDataFiles={() => {}}
+          onOpenLayout={() => {}}
+          onOpenChangelog={() => {}}
+          onOpenIndexes={() => {}}
+        />
+      </I18nProvider>,
+    );
+    expect(markup.match(/class="table-drill-link"/g)).toHaveLength(5);
+    expect(markup).not.toContain('aria-label="Open Changelog account"');
+    // A bound that was hit reads as absent evidence, never as a count of zero,
+    // and states which axis stopped the walk.
+    expect(markup).toContain(
+      '<span class="structure-ledger__missing">changelogEntries: 4,096 of 1,024 retained</span>',
+    );
   });
 
   test("renders one bounded identity ledger with compact row-local raw actions", () => {
@@ -345,21 +423,109 @@ describe("Paimon Current Revision Evidence Spine", () => {
     const page = browserPaimonAccountPage(mockPaimonOverview, request);
     const markup = renderToStaticMarkup(
       <I18nProvider>
-        <PaimonAccountPageView data={data(page)} actions={actions} onNavigate={() => {}} />
+        <PaimonAccountPageView
+          data={data(page)}
+          actions={actions}
+          drills={recordingDrills().drills}
+        />
       </I18nProvider>,
     );
     expect(markup).toContain("Data File identities");
-    expect(markup).toContain("Evidence");
-    expect(markup).toContain("Value");
-    expect(markup).toContain("Provenance");
-    expect(markup).toContain("Coverage");
-    expect(markup).toContain("Actions");
-    expect(markup).toContain("physical records");
-    expect(markup).toContain("browserMock");
-    expect(markup).toContain("Open raw evidence");
-    expect(markup).toContain("paimon-account-ledger__raw");
-    expect(markup).not.toContain("paimon-raw-actions");
     expect(markup).toContain("native-detail-page paimon-account-page");
+    // Each reading owns a column, so a physical record count can no longer be
+    // read as part of the identifier beside it — and a count lands in a
+    // measured cell rather than in the same prose as an opaque reference.
+    for (const column of [
+      "Evidence",
+      "Membership",
+      "Format",
+      "Internal structure",
+      "Provider readability",
+      "Physical records",
+      "Provenance",
+      "Actions",
+    ]) {
+      expect(markup).toContain(
+        `<span class="virtual-table__header-label">${column}</span>`,
+      );
+    }
+    expect(markup).toMatch(/<div class="virtual-table__cell is-number" role="cell">1,420<\/div>/);
+
+    // Coverage and origin qualify the whole page equally, so they are stated
+    // once in the subtitle instead of repeated down a column of one value.
+    expect(markup).toContain("1–3 of 3 retained items · Complete · Browser mock");
+    expect(markup).not.toContain(
+      '<span class="virtual-table__header-label">Coverage</span>',
+    );
+
+    // A single retained page is not a window, so it is offered no pager.
+    expect(markup).not.toContain('class="pager"');
+
+    expect(markup).toContain("Open raw evidence");
+    expect(markup).not.toContain("paimon-account-ledger");
+  });
+
+  test("offers a pager only over a window, and says a page is being replaced", () => {
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const page = browserPaimonAccountPage(mockPaimonOverview, request);
+    // The fixture retains fewer identities than one page holds, so the window
+    // has to be declared rather than discovered: a total beyond the limit is
+    // exactly the condition that makes the page a slice of something larger.
+    const windowed = { ...page, limit: 2, total: 9 };
+    const projection = data(windowed);
+    projection.sessionProjection.currentRevisionPagePending = {
+      requestId: "paimon-account-request-0",
+      request: { ...request, offset: 2, limit: 2 },
+    };
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonAccountPageView
+          data={projection}
+          actions={actions}
+          drills={recordingDrills().drills}
+        />
+      </I18nProvider>,
+    );
+    expect(markup).toContain('class="pager"');
+    expect(markup).toContain("1–3 of 9 retained items");
+    // A page arriving is a status, never an absent reading, and it never
+    // removes the page already on screen.
+    expect(markup).toContain('class="loading-label" role="status"');
+    expect(markup).toContain("the previous page remains visible");
+    expect(markup).toContain("spinner");
+    expect(markup).toContain("bucket-0/data-browser-orc-0.orc");
+  });
+
+  test("keeps a Current Revision account that is still opening out of the alert family", () => {
+    const opening = data();
+    opening.sessionProjection.currentRevision = null;
+    opening.sessionProjection.currentRevisionRootPending = true;
+    const openingMarkup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonCurrentRevisionView data={opening} actions={actions} />
+      </I18nProvider>,
+    );
+    expect(openingMarkup).toContain('role="status" aria-busy="true"');
+    expect(openingMarkup).toContain("spinner");
+    expect(openingMarkup).not.toContain('role="alert"');
+
+    const failed = data();
+    failed.sessionProjection.currentRevision = null;
+    failed.sessionProjection.currentRevisionRootError = "retained projection refused";
+    const failedMarkup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonCurrentRevisionView data={failed} actions={actions} />
+      </I18nProvider>,
+    );
+    expect(failedMarkup).toContain('class="page-detail-state is-error" role="alert"');
+    expect(failedMarkup).toContain("retained projection refused");
+    expect(failedMarkup).toContain("Retry retained projection");
+    expect(failedMarkup).not.toContain("spinner");
   });
 
   test("presents strict text bytes as UTF-8 and leaves binary evidence in Base64", () => {
@@ -399,6 +565,61 @@ describe("Paimon Current Revision Evidence Spine", () => {
       </I18nProvider>,
     );
     expect(markup).toBe("");
+  });
+
+  test("frames one retained window as a panel and leaves unprovable bytes verbatim", () => {
+    const reference = "paimon-retained-value-current-0";
+    const opening = data();
+    opening.sessionProjection.currentRevisionRawValue = {
+      reference,
+      pending: true,
+      error: null,
+      data: null,
+    };
+    const openingMarkup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonRawValueWindowView data={opening} expectedReference={reference} />
+      </I18nProvider>,
+    );
+    // A window that has not opened yet is not a window the source failed to
+    // report, so no absent reading stands in for it.
+    expect(openingMarkup).toContain("Retained value reference");
+    expect(openingMarkup).not.toContain("Retained window");
+    expect(openingMarkup).toContain('class="loading-label" role="status"');
+
+    const loaded = data();
+    loaded.sessionProjection.currentRevisionRawValue = {
+      reference,
+      pending: false,
+      error: null,
+      data: {
+        reference,
+        kind: "manifestEntryBinary",
+        offset: 0,
+        limit: 64 * 1024,
+        total: 4,
+        bytesBase64: "AAECAw==",
+      },
+    };
+    const loadedMarkup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonRawValueWindowView
+          data={loaded}
+          expectedReference={reference}
+          evidenceLabel="Add · data-browser-east-0.parquet"
+        />
+      </I18nProvider>,
+    );
+    // The window is a bounded tool surface, so it takes the shared panel frame
+    // and the shared ledger; only the payload itself keeps its own presentation,
+    // because a viewer would have to guess a format the bytes never declared.
+    expect(loadedMarkup).toContain('class="panel panel--metadata"');
+    expect(loadedMarkup).toContain("Bounded raw evidence");
+    expect(loadedMarkup).toContain("Add · data-browser-east-0.parquet");
+    expect(loadedMarkup).toContain("structure-ledger__term");
+    expect(loadedMarkup).toContain("manifestEntryBinary · bytes 0–4 of 4 · Base64");
+    expect(loadedMarkup).toContain('class="retained-payload"');
+    expect(loadedMarkup).toContain("AAECAw==");
   });
 
   test("renders retained Snapshot and Schema text without relying on Overview raw fields", () => {
@@ -459,7 +680,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
         <PaimonDataFileIdentityPanel identity={page.items[0]!} />
       </I18nProvider>,
     );
-    expect(markup).toContain("available · 1 typed fields");
+    expect(markup).toContain("Available · 1 typed fields");
     expect(markup).toContain("Raw statistics reference");
     expect(markup).toContain("paimon-retained-value-");
   });
@@ -487,7 +708,9 @@ describe("Paimon Current Revision Evidence Spine", () => {
       </I18nProvider>,
     );
     expect(authorizedMarkup).toContain("Open in new tab");
-    expect(authorizedMarkup).toContain("paimon-open-standalone");
+    expect(authorizedMarkup).toContain(
+      'class="ghost-button" title="Open this walk-authorized file as an independent format-native Inspection Target."',
+    );
     expect(unavailableMarkup).not.toContain("Open in new tab");
   });
 
@@ -516,7 +739,14 @@ describe("Paimon Current Revision Evidence Spine", () => {
     expect(activeMarkup).toContain("Structure ready");
     expect(activeMarkup).toContain("Provider readable");
     expect(inactiveMarkup).toContain("Metadata only");
-    expect(inactiveMarkup).toContain("Inactive in this Revision");
+    // Membership is a judgement about the evidence, so it keeps its tone — and
+    // it is now stated exactly once, because the status band that used to
+    // restate the ledger row above it is gone.
+    expect(inactiveMarkup.match(/Inactive in this Revision/g)).toHaveLength(1);
+    expect(inactiveMarkup).toContain(
+      '<span class="tag tag--neutral">Inactive in this Revision</span>',
+    );
+    expect(inactiveMarkup).not.toContain(">inactive<");
     expect(inactiveMarkup).toContain("Inactive identities do not receive child read authority");
   });
 
@@ -534,10 +764,178 @@ describe("Paimon Current Revision Evidence Spine", () => {
         <PaimonAccountPageView
           data={inspectorData}
           actions={actions}
-          onNavigate={() => {}}
+          drills={recordingDrills().drills}
         />
       </I18nProvider>,
     );
     expect(markup).toContain("optional_region=NULL");
+  });
+});
+
+describe("Paimon account readings keep their own reading", () => {
+  function identityPageWithRecordCounts(declared: readonly (string | null)[]) {
+    const page = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "dataFileIdentities",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (page.kind !== "dataFileIdentities") throw new Error("identity page");
+    return {
+      ...page,
+      items: page.items.map((item, index) => ({
+        ...item,
+        physicalRecords: declared[index] ?? null,
+      })),
+    };
+  }
+
+  test("an int64 record count beyond a safe integer keeps its digits instead of borrowing another row's silence", () => {
+    // One row for each reading a `Physical records` column can hold: a count
+    // that crosses into a JavaScript number, a Manifest disagreement, and an
+    // exact int64 that does not.
+    const page = identityPageWithRecordCounts([
+      "1000",
+      null,
+      "99999999999999999999",
+    ]);
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonAccountPageView
+          data={data(page)}
+          actions={actions}
+          drills={recordingDrills().drills}
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain(">1,000<");
+    // The exact digits survive: this is the whole point of keeping an
+    // unrepresentable magnitude as its source text.
+    expect(markup).toContain("99999999999999999999");
+    // The conflict is a claim about exactly one identity — the one that
+    // reported no count. A second row wearing it would be the page asserting
+    // something false about evidence it was handed.
+    expect(markup.match(/Conflicting identity metadata/g)).toHaveLength(1);
+  });
+
+  test("a term whose readings all share one kind still earns its measured column", () => {
+    const page = identityPageWithRecordCounts(["1000", "2000", "3000"]);
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonAccountPageView
+          data={data(page)}
+          actions={actions}
+          drills={recordingDrills().drills}
+        />
+      </I18nProvider>,
+    );
+
+    // Widening is the price of disagreement, not the new default: uniform
+    // counts keep the end alignment a reader compares magnitudes by.
+    expect(markup).toContain(
+      '<div class="virtual-table__cell is-number" role="cell">1,000</div>',
+    );
+    expect(markup).toContain(
+      '<div class="virtual-table__cell is-number" role="cell">3,000</div>',
+    );
+    expect(markup).not.toContain("Conflicting identity metadata");
+  });
+
+  test("reports a deletion vector's range as two exact ends rather than one rounded size", () => {
+    const page = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "deletionVectors",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (page.kind !== "deletionVectors") throw new Error("deletion vector page");
+    const ranged = {
+      ...page,
+      items: page.items.map((item) => ({
+        ...item,
+        offset: "4096",
+        length: "1048576",
+      })),
+    };
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonAccountPageView
+          data={data(ranged)}
+          actions={actions}
+          drills={recordingDrills().drills}
+        />
+      </I18nProvider>,
+    );
+
+    // Offset and length are one byte range in one artifact. A rounded length
+    // cannot be added to an exact offset, so the reader could no longer say
+    // where the vector ends.
+    expect(markup).toContain("Range offset (bytes)");
+    expect(markup).toContain("Range length (bytes)");
+    expect(markup).toContain(">4,096<");
+    expect(markup).toContain(">1,048,576<");
+    expect(markup).not.toContain("MiB");
+  });
+});
+
+describe("Paimon Current Revision qualifications stay legible", () => {
+  test("keeps an unavailable section distinguishable from a conflicting one", () => {
+    const projection = data();
+    const root = projection.sessionProjection.currentRevision!;
+    // The same reason on both statuses is the ordinary case, and it is exactly
+    // the case a reason-only line collapsed: only one of these two is a
+    // data-integrity signal.
+    const reason = "The Manifest list and the snapshot disagree";
+    projection.sessionProjection.currentRevision = {
+      ...root,
+      sections: {
+        ...root.sections,
+        layout: {
+          status: "unavailable",
+          coverage: { status: "unavailable", code: null, reason },
+          provenance: root.sections.layout.provenance,
+        },
+        indexes: {
+          status: "conflict",
+          coverage: { status: "conflict", code: null, reason },
+          provenance: root.sections.indexes.provenance,
+        },
+      },
+    };
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonCurrentRevisionView
+          data={projection}
+          actions={actions}
+          onOpenLayout={() => {}}
+          onOpenIndexes={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain(
+      '<span class="structure-ledger__missing">Coverage unavailable: The Manifest list and the snapshot disagree</span>',
+    );
+    expect(markup).toContain(
+      '<span class="structure-ledger__missing">Coverage conflict: The Manifest list and the snapshot disagree</span>',
+    );
+  });
+
+  test("shows the causal limits without asking for a click", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonCurrentRevisionView data={data()} actions={actions} />
+      </I18nProvider>,
+    );
+
+    // Each limit bounds every reading above it, so a reader who never opened
+    // the disclosure would take those readings as unqualified.
+    expect(markup).toContain(
+      '<details class="evidence-warnings is-standalone" open="">',
+    );
+    expect(markup).toContain(
+      "Current means this Session&#x27;s bound Revision, not wall-clock latest.",
+    );
   });
 });

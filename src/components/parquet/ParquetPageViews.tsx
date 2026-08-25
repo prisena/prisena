@@ -183,7 +183,7 @@ export function ParquetPageTable({
       actions={
         <Fragment>
           {ui.busy === "pages" && (
-            <span className="loading-label"><Spinner /> {t("pages.reading")}</span>
+            <span className="loading-label" role="status"><Spinner /> {t("pages.reading")}</span>
           )}
           {page && page.total > page.limit && (
             <Pager
@@ -228,7 +228,16 @@ export function ParquetPageTable({
   );
 }
 
-export function ParquetInlinePreview({
+/**
+ * The one Preview surface, for every target kind.
+ *
+ * It reads rows a Parquet, Paimon, ORC, Avro or CSV Session already fetched, so
+ * its name and its class family carry no format: a `parquet-` prefix on the
+ * grid that lays out a CSV preview claimed an ownership that never existed, and
+ * the prefix was load-bearing CSS rather than namespacing. Scope-specific
+ * columns are opted into by the caller instead of being inferred from a format.
+ */
+export function DataInlinePreview({
   state,
   actions,
   height = TABLE_HEIGHT.inlinePreview,
@@ -248,8 +257,8 @@ export function ParquetInlinePreview({
 
   if (state.loading) {
     return (
-      <section className="parquet-inline-preview parquet-inline-preview--tool is-state">
-        <div className="parquet-inline-preview__state" role="status">
+      <section className="data-inline-preview data-inline-preview--tool is-state">
+        <div className="data-inline-preview__state" role="status">
           <Spinner /> <span>{t("preview.loading")}</span>
         </div>
       </section>
@@ -258,9 +267,9 @@ export function ParquetInlinePreview({
 
   if (state.error) {
     return (
-      <section className="parquet-inline-preview parquet-inline-preview--tool is-state">
+      <section className="data-inline-preview data-inline-preview--tool is-state">
         <div
-          className="parquet-inline-preview__state is-error"
+          className="data-inline-preview__state is-error"
           role="alert"
           data-error-category="preview"
         >
@@ -274,8 +283,8 @@ export function ParquetInlinePreview({
   if (!data) return null;
   if (data.kind === "unavailable") {
     return (
-      <section className="parquet-inline-preview parquet-inline-preview--tool is-state">
-        <div className="parquet-inline-preview__state is-unavailable" role="status">
+      <section className="data-inline-preview data-inline-preview--tool is-state">
+        <div className="data-inline-preview__state is-unavailable" role="status">
           <span aria-hidden="true">∅</span>
           <div>
             <strong>{t("preview.unavailable")}</strong>
@@ -406,16 +415,16 @@ export function ParquetInlinePreview({
     ? [...rowGroupColumn, ...structuralColumns, ...dataColumns]
     : dataColumns;
   return (
-    <section className="parquet-inline-preview parquet-inline-preview--tool">
+    <section className="data-inline-preview data-inline-preview--tool">
       {data.semantics === "physicalFileRows" && (
-        <div className="parquet-inline-preview__bands">
+        <div className="data-inline-preview__bands">
           <div className="physical-rows-notice">
             <strong>{t("paimon.physicalFileRows")}</strong>
             <span>{t("paimon.physicalFileRowsDetail")}</span>
           </div>
         </div>
       )}
-      <div className="parquet-inline-preview__data">
+      <div className="data-inline-preview__data">
         <VirtualTable
           ariaLabel={t("preview.ariaLabel")}
           columns={columns}
@@ -486,10 +495,10 @@ function PageRowRange({ page }: { page: ParquetPage }) {
 }
 
 function EvidenceWarnings({ warnings }: { warnings: string[] }) {
-  const { t } = useI18n();
+  const { formats, t } = useI18n();
   return (
-    <details className="parquet-evidence-warnings">
-      <summary>{t("preview.warnings", { count: warnings.length })}</summary>
+    <details className="evidence-warnings">
+      <summary>{t("preview.warnings", { count: formats.number(warnings.length) })}</summary>
       <ul>
         {warnings.map((warning, index) => (
           <li key={`${index}-${warning}`}>{warning}</li>

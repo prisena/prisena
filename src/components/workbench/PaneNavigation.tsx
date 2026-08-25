@@ -1,6 +1,7 @@
 import { memo } from "react";
-import { useI18n } from "../../i18n";
+import { useI18n, type MessageKey } from "../../i18n";
 import type {
+  AvroFileRoute,
   FileRoute,
   InspectionRoute,
   InspectionSessionBinding,
@@ -37,6 +38,7 @@ import {
   WorkbenchIcon,
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
+import { targetKindIcon } from "../primitives/targetKindIcon";
 import {
   useWorkbenchActions,
   useWorkbenchPane,
@@ -130,7 +132,7 @@ export const PaneNavigation = memo(function PaneNavigation({
                     >
                       <span aria-hidden="true"><TabGlyph tab={tab} /></span>
                       <strong>{title}</strong>
-                      {active && <i aria-hidden="true">✓</i>}
+                      {active && <i aria-hidden="true"><WorkbenchIcon name="check" /></i>}
                     </DropdownMenuItem>
                   );
                 })}
@@ -148,7 +150,6 @@ export const PaneNavigation = memo(function PaneNavigation({
                   >
                     <span aria-hidden="true"><WorkbenchIcon name="split" /></span>
                     <strong>{t("workspace.openLatestOther")}</strong>
-                    <i aria-hidden="true" />
                   </DropdownMenuItem>
                 )}
               </DropdownMenu>
@@ -232,13 +233,17 @@ function WorkbenchTab({
 }) {
   const { formats, t } = useI18n();
   const title = workbenchTabTitle(tab, t);
+  const fact = (label: MessageKey, value: string) => t("workspace.tabTooltipFact", {
+    label: t(label),
+    value,
+  });
   const tooltip = [
     title,
     tab.sourcePath,
-    `${t("workspace.targetRevision")}: ${tab.sourceRevision}`,
-    `${t("overview.fileSize")}: ${formats.bytes(tab.fileSize)}`,
-    `${t("workspace.modifiedAt")}: ${formats.sourceDateTime(tab.modifiedAt)}`,
-    `${t("workspace.openedAt")}: ${formats.sourceDateTime(tab.openedAt)}`,
+    fact("workspace.targetRevision", tab.sourceRevision),
+    fact("overview.fileSize", formats.bytes(tab.fileSize)),
+    fact("workspace.modifiedAt", formats.sourceDateTime(tab.modifiedAt)),
+    fact("workspace.openedAt", formats.sourceDateTime(tab.openedAt)),
   ].join("\n");
   return (
     <SortableWorkspaceTab
@@ -351,17 +356,7 @@ type Translate = ReturnType<typeof useI18n>["t"];
 
 function TabGlyph({ tab }: { tab: InspectionTabBinding }) {
   if (tab.kind === "run") return <WorkbenchIcon name="run" />;
-  return <WorkbenchIcon name={
-    tab.targetKind === "paimonTable"
-      ? "paimon"
-      : tab.targetKind === "parquetFile"
-        ? "parquet"
-        : tab.targetKind === "orcFile"
-          ? "orc"
-          : tab.targetKind === "avroFile"
-            ? "avro"
-            : "csv"
-  } />;
+  return <WorkbenchIcon name={targetKindIcon[tab.targetKind]} />;
 }
 
 function SessionNavigation({
@@ -391,7 +386,6 @@ interface BreadcrumbItem {
     | "row-group"
     | "column-chunk"
     | "page"
-    | "introspect"
     | "query"
     | "run";
   route?: InspectionRoute;
@@ -474,7 +468,7 @@ function breadcrumbIcon(
 ): WorkbenchIconName {
   switch (tone) {
     case "file":
-      return session.data.targetKind === "paimonTable" ? "paimon" : "parquet";
+      return targetKindIcon[session.data.targetKind];
     case "schema":
       return "schema";
     case "manifest":
@@ -487,8 +481,6 @@ function breadcrumbIcon(
       return "columnChunk";
     case "page":
       return "page";
-    case "introspect":
-      return "introspect";
     case "query":
       return "query";
     case "run":
@@ -614,9 +606,7 @@ function breadcrumbItems(
     const page = route.file.page;
     if (page.page === "block-stored-payload") {
       return [...items, {
-        key: `avro-block-${page.block}`,
-        label: `Block ${page.block}`,
-        tone: "row-group" as const,
+        ...avroBreadcrumbItem({ page: "block", block: page.block }, t),
         route: {
           root: "file" as const,
           file: avroRoute({ page: "block", block: page.block }),
@@ -627,15 +617,11 @@ function breadcrumbItems(
         tone: "page" as const,
       }];
     }
-    return [...items, {
-      key: page.page,
-      label: page.page === "block" ? `Block ${page.block}` : page.page,
-      tone: page.page === "schema" ? "schema" : "row-group",
-    }];
+    return [...items, avroBreadcrumbItem(page, t)];
   }
   if (session.data.targetKind === "csvFile") {
     if (route.file.kind !== "csvFile" || route.file.page.page === "overview") return items;
-    return [...items, { key: "csv-contract", label: "Read Contract", tone: "schema" }];
+    return [...items, { key: "csv-contract", label: t("csv.readContract"), tone: "schema" }];
   }
 
   const file = parquetRoutePage(route.file);
@@ -659,6 +645,33 @@ function breadcrumbItems(
       t,
     ),
   ];
+}
+
+/**
+ * The crumb for one addressed Avro page. Exhaustive over the Route union so a
+ * page added later cannot fall through to its own route identifier — which is
+ * what an untranslated default label amounts to. Shared by a standalone Avro
+ * Route and a Paimon data file's physical Avro Route, which name the same
+ * levels.
+ */
+function avroBreadcrumbItem(
+  page: Exclude<AvroFileRoute, { page: "overview" | "block-stored-payload" }>,
+  t: Translate,
+): BreadcrumbItem {
+  switch (page.page) {
+    case "header":
+      return { key: "avro-header", label: t("avro.header"), tone: "row-group" };
+    case "schema":
+      return { key: "avro-schema", label: t("nav.schema"), tone: "schema" };
+    case "blocks":
+      return { key: "avro-blocks", label: t("avro.dataBlocks"), tone: "row-group" };
+    case "block":
+      return {
+        key: `avro-block-${page.block}`,
+        label: t("avro.blockLabel", { block: page.block }),
+        tone: "row-group",
+      };
+  }
 }
 
 /**
@@ -1154,11 +1167,11 @@ function paimonBreadcrumbItems(
         physical: { kind: "avroFile", page: next },
       }),
     });
+    // The physical Overview is the data-file crumb itself, so it adds no level.
+    if (physicalPage.page === "overview") return items;
     if (physicalPage.page === "block-stored-payload") {
       return [...items, {
-        key: `avro-block-${physicalPage.block}`,
-        label: `Block ${physicalPage.block}`,
-        tone: "row-group" as const,
+        ...avroBreadcrumbItem({ page: "block", block: physicalPage.block }, t),
         route: physicalRoute({ page: "block", block: physicalPage.block }),
       }, {
         key: `avro-block-stored-${physicalPage.block}`,
@@ -1166,11 +1179,7 @@ function paimonBreadcrumbItems(
         tone: "page" as const,
       }];
     }
-    return [...items, {
-      key: `avro-${physicalPage.page}`,
-      label: physicalPage.page === "block" ? `Block ${physicalPage.block}` : physicalPage.page,
-      tone: physicalPage.page === "schema" ? "schema" : "row-group",
-    }];
+    return [...items, avroBreadcrumbItem(physicalPage, t)];
   }
 
   const within = addressedParquetPage(route);

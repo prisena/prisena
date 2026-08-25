@@ -129,7 +129,7 @@ describe("ActivePreviewContextRail", () => {
     expect(markup).toContain("Browser mock");
     expect(markup).toContain('aria-label="Next preview page"');
     expect(markup).not.toContain("data-tool-view__context-actions");
-    expect(markup).not.toContain("parquet-inline-preview__close");
+    expect(markup).not.toContain("data-inline-preview__close");
   });
 });
 

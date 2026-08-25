@@ -24,6 +24,21 @@ export function PhysicalEntriesToolView() {
   if (!context || !session) return null;
   const state = context.detailState;
   const isPage = context.kind === "pageDetail";
+  // The rail and the entries table page the same bounded Introspect window, so
+  // they advance it through one callback rather than two that could disagree.
+  const orcContext = context.kind === "orcStreamDetail" ? context : null;
+  const introspectStreamPage = (offset: number) => {
+    if (!orcContext) return;
+    if (
+      session.actions.targetKind !== "orcFile"
+      && session.actions.targetKind !== "paimonTable"
+    ) return;
+    void session.actions.introspectOrcStream(
+      orcContext.stripe,
+      orcContext.stream,
+      offset,
+    );
+  };
   return (
     <div
       className="data-tool-view is-physical-entries"
@@ -45,18 +60,7 @@ export function PhysicalEntriesToolView() {
           : (
               <ActiveOrcStreamDetailContextRail
                 context={context}
-                onPageChange={(offset) => {
-                  if (
-                    session.actions.targetKind === "orcFile"
-                    || session.actions.targetKind === "paimonTable"
-                  ) {
-                    void session.actions.introspectOrcStream(
-                      context.stripe,
-                      context.stream,
-                      offset,
-                    );
-                  }
-                }}
+                onPageChange={introspectStreamPage}
                 onDismiss={() => {
                   if (
                     session.actions.targetKind === "orcFile"
@@ -98,6 +102,7 @@ export function PhysicalEntriesToolView() {
                     detail={context.detailState.data!}
                     height="fill"
                     showMetadataColumns={metadataColumnsVisible}
+                    onPageChange={introspectStreamPage}
                   />
                 )
           ) : null}

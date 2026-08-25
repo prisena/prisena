@@ -14,7 +14,7 @@ import type {
   CsvFileOverview,
   OrcColumn,
   OrcFileOverview,
-  OrcPage,
+  BoundedPage,
   OrcSchemaNode,
   OrcStream,
   OrcStreamDetail,
@@ -159,15 +159,15 @@ export const mockCsvOverview: CsvFileOverview = {
 
 export const mockPaimonOrcFileReference = "paimon-file-format-browser-0";
 
-export function mockOrcSchemaPage(offset: number, limit: number): OrcPage<OrcSchemaNode> {
+export function mockOrcSchemaPage(offset: number, limit: number): BoundedPage<OrcSchemaNode> {
   return page(mockOrcSchema, offset, limit);
 }
 
-export function mockOrcStripePage(offset: number, limit: number): OrcPage<OrcStripe> {
+export function mockOrcStripePage(offset: number, limit: number): BoundedPage<OrcStripe> {
   return page(mockOrcStripes, offset, limit);
 }
 
-export function mockOrcColumnPage(offset: number, limit: number): OrcPage<OrcColumn> {
+export function mockOrcColumnPage(offset: number, limit: number): BoundedPage<OrcColumn> {
   return page(mockOrcColumns, offset, limit);
 }
 
@@ -175,7 +175,7 @@ export function mockOrcStreamPage(
   columnId: number | undefined,
   offset: number,
   limit: number,
-): OrcPage<OrcStream> {
+): BoundedPage<OrcStream> {
   return page(
     columnId === undefined
       ? mockOrcStreams
@@ -216,11 +216,11 @@ export function mockOrcStreamDetail(
   };
 }
 
-export function mockAvroSchemaPage(offset: number, limit: number): OrcPage<AvroSchemaNode> {
+export function mockAvroSchemaPage(offset: number, limit: number): BoundedPage<AvroSchemaNode> {
   return page(mockAvroSchema, offset, limit);
 }
 
-export function mockAvroBlockPage(offset: number, limit: number): OrcPage<AvroBlock> {
+export function mockAvroBlockPage(offset: number, limit: number): BoundedPage<AvroBlock> {
   return page(mockAvroBlocks, offset, limit);
 }
 
@@ -272,7 +272,7 @@ export function mockFormatPreview(
   };
 }
 
-function page<T>(items: T[], offset: number, limit: number): OrcPage<T> {
+function page<T>(items: T[], offset: number, limit: number): BoundedPage<T> {
   const start = Math.min(offset, items.length);
   return {
     offset: start,

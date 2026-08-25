@@ -1,8 +1,16 @@
 # Prisena 前端设计统一迁移方案
 
+> **状态：已执行完毕。** 本文写于迁移开始前，描述的是当时的现状与计划，保留作为决策记录。
+> 下面各阶段均已落地并验证（`tsc` 干净、`vite build` 干净、708 项测试通过）。
+> 执行期间对本文的三处结论做了修正，理由见 git 历史：
+> `.ghost-button` 未换成 `DataActionButton`（stored-payload 按钮不读取数据，且 ORC stream 页已有一个 introspect 按钮，换了会重复）；
+> Coverage 列被移除的真正理由是它渲染的是页级属性而非行级属性；
+> `PaimonInspectorActions` 未扩展，改为并列的 `PaimonAccountDrills`，因为前者的实例在 `App.tsx` 构造。
+> 迁移后经三视角终检发现并修复了 22 项问题，其中含一个正确性 bug（账目表派生列会把某行的值渲染成另一行的 missing 标签）。
+
 ---
 
-## 1. 现状总览
+## 1. 现状总览（迁移前）
 
 | 区域 | 评级 | 一句话理由 |
 |---|---|---|

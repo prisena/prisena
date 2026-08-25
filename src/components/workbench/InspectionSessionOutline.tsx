@@ -13,9 +13,11 @@ import {
   WorkbenchIcon,
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
+import { targetKindIcon } from "../primitives/targetKindIcon";
 import {
   inspectionOutlineAncestorIds,
   projectInspectionOutline,
+  type InspectionOutlineLevel,
   type InspectionOutlineLoad,
   type InspectionOutlineRow,
 } from "./inspectionOutlineModel";
@@ -54,6 +56,15 @@ export interface InspectionOutlineVisual {
 }
 
 const EMPTY_OUTLINE_IDS: ReadonlySet<string> = new Set();
+
+const visualByLevel: Record<InspectionOutlineLevel, InspectionOutlineVisual> = {
+  schema: { icon: "schema", tone: "schema" },
+  manifest: { icon: "manifest", tone: "manifest" },
+  "data-file": { icon: "dataFile", tone: "data-file" },
+  "row-group": { icon: "rowGroup", tone: "row-group" },
+  "column-chunk": { icon: "columnChunk", tone: "column-chunk" },
+  page: { icon: "page", tone: "page" },
+};
 
 /**
  * Adapts typed structure addresses to the pinned Codicon grammar. Colors name
@@ -107,30 +118,8 @@ export function inspectionOutlineRowVisual(
     return { icon: "paimon", tone: "file" };
   }
 
-  const id = row.id;
-  if (id.includes("schema") || id.includes("field")) {
-    return { icon: "schema", tone: "schema" };
-  }
-  if (id.includes("manifest")) return { icon: "manifest", tone: "manifest" };
-  if (id.includes("entry") || id.includes("data-file")) {
-    return { icon: "dataFile", tone: "data-file" };
-  }
-  if (id.includes("row-group")) return { icon: "rowGroup", tone: "row-group" };
-  if (id.includes("column")) return { icon: "columnChunk", tone: "column-chunk" };
-  if (id.includes("page")) return { icon: "page", tone: "page" };
-  if (id.includes("range")) return { icon: "range", tone: "range" };
-  return {
-    icon: session.data.targetKind === "paimonTable"
-      ? "paimon"
-      : session.data.targetKind === "parquetFile"
-        ? "parquet"
-        : session.data.targetKind === "orcFile"
-          ? "orc"
-          : session.data.targetKind === "avroFile"
-            ? "avro"
-            : "csv",
-    tone: "file",
-  };
+  if (row.level) return visualByLevel[row.level];
+  return { icon: targetKindIcon[session.data.targetKind], tone: "file" };
 }
 
 function parquetOutlineVisual(

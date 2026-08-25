@@ -7,7 +7,7 @@ import type {
   InspectionRoute,
   InspectorErrorCategory,
   OrcColumn,
-  OrcPage,
+  BoundedPage,
   OrcSchemaNode,
   OrcStream,
   OrcStreamDetail,
@@ -136,21 +136,21 @@ export type InspectorWorkspaceAction =
   | { type: "tab/activate"; paneId: PaneId; tabId: string }
   | { type: "tab/navigate"; sourceTabId: string; route: InspectionRoute }
   | { type: "session/set-query-draft"; sessionId: string; sql: string }
-  | { type: "orc/schema-loaded"; sessionId: string; subjectKey: string; page: OrcPage<OrcSchemaNode> }
-  | { type: "orc/stripes-loaded"; sessionId: string; subjectKey: string; page: OrcPage<OrcStripe> }
+  | { type: "orc/schema-loaded"; sessionId: string; subjectKey: string; page: BoundedPage<OrcSchemaNode> }
+  | { type: "orc/stripes-loaded"; sessionId: string; subjectKey: string; page: BoundedPage<OrcStripe> }
   | {
       type: "orc/columns-loaded";
       sessionId: string;
       subjectKey: string;
       stripe: number;
-      page: OrcPage<OrcColumn>;
+      page: BoundedPage<OrcColumn>;
     }
   | {
       type: "orc/streams-loaded";
       sessionId: string;
       subjectKey: string;
       key: string;
-      page: OrcPage<OrcStream>;
+      page: BoundedPage<OrcStream>;
     }
   | { type: "orc/metadata-failed"; sessionId: string; error: string }
   | {
@@ -158,20 +158,20 @@ export type InspectorWorkspaceAction =
       sessionId: string;
       subjectKey: string;
       header: AvroHeaderEvidence;
-      schema: OrcPage<AvroSchemaNode>;
-      blocks: OrcPage<AvroBlock>;
+      schema: BoundedPage<AvroSchemaNode>;
+      blocks: BoundedPage<AvroBlock>;
     }
   | {
       type: "avro/schema-loaded";
       sessionId: string;
       subjectKey: string;
-      page: OrcPage<AvroSchemaNode>;
+      page: BoundedPage<AvroSchemaNode>;
     }
   | {
       type: "avro/blocks-loaded";
       sessionId: string;
       subjectKey: string;
-      page: OrcPage<AvroBlock>;
+      page: BoundedPage<AvroBlock>;
     }
   | {
       type: "avro/block-detail-started";

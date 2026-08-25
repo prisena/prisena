@@ -21,7 +21,7 @@ import type {
   OpenAttemptSnapshot,
   OrcColumn,
   OrcFileOverview,
-  OrcPage,
+  BoundedPage,
   OrcSchemaNode,
   OrcStream,
   OrcStreamDetail,
@@ -554,7 +554,7 @@ export function normalizeOrcStreamDetail(value: unknown): OrcStreamDetail {
   ) {
     throw new Error("ORC Stream detail returned an invalid stored sample");
   }
-  const storageEntries = normalizeOrcPage(
+  const storageEntries = normalizeBoundedPage(
     raw.storageEntries,
     (item) => normalizeOrcStorageEntry(item, stream),
   );
@@ -565,7 +565,7 @@ export function normalizeOrcStreamDetail(value: unknown): OrcStreamDetail {
     sampledBytes,
     sampleTruncated: raw.sampleTruncated === true,
     storageEntries,
-    rowIndexEntries: normalizeOrcPage(raw.rowIndexEntries, (item) => {
+    rowIndexEntries: normalizeBoundedPage(raw.rowIndexEntries, (item) => {
       const entry = record(item);
       return {
         ordinal: number(entry.ordinal),
@@ -575,7 +575,7 @@ export function normalizeOrcStreamDetail(value: unknown): OrcStreamDetail {
         bytesOnDisk: optionalNumber(entry.bytesOnDisk),
       };
     }),
-    bloomEntries: normalizeOrcPage(raw.bloomEntries, (item) => {
+    bloomEntries: normalizeBoundedPage(raw.bloomEntries, (item) => {
       const entry = record(item);
       return {
         ordinal: number(entry.ordinal),
@@ -640,7 +640,7 @@ function normalizeOrcStorageEntry(
   return entry;
 }
 
-function validateOrcPageWindow<T>(page: OrcPage<T>, label: string) {
+function validateOrcPageWindow<T>(page: BoundedPage<T>, label: string) {
   if (
     !isNonNegativeInteger(page.offset)
     || !isNonNegativeInteger(page.limit)
@@ -666,10 +666,10 @@ function decodedBase64Length(value: string): number {
   }
 }
 
-export function normalizeOrcPage<T>(
+export function normalizeBoundedPage<T>(
   value: unknown,
   normalizeItem: (item: unknown) => T,
-): OrcPage<T> {
+): BoundedPage<T> {
   const raw = record(value);
   return {
     offset: number(raw.offset),
