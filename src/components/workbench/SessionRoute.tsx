@@ -110,6 +110,7 @@ import type { ViewportHeight } from "../table/VirtualTable";
 import { PlanPane } from "../plan/PlanPane";
 import {
   QueryScanAccountPage,
+  RunResultsPage,
   RunSummaryPage,
 } from "../run/RunAccountPages";
 import {
@@ -360,13 +361,7 @@ function SessionRouteView({
       return <QueryScanAccountPage query={data.query} />;
     }
     if (route.page === "results") {
-      return (
-        <div className="run-result-tool-bridge" role="status">
-          <WorkbenchIcon name="results" />
-          <strong>{t("results.title")}</strong>
-          <p>{t("results.openInTool")}</p>
-        </div>
-      );
+      return <RunResultsPage query={data.query} />;
     }
     return <ArrowPanel query={data.query} height="fill" />;
   }
@@ -753,13 +748,11 @@ function PaimonRouteView({
       // Same merge as the Parquet overview. Schema and Query keep their Outline
       // and Breadcrumb routes: no metric here names either of them, and giving
       // one a destination it does not describe would be worse than no shortcut.
-      <div className="file-overview-page">
-        <PaimonOverviewPanel
-          overview={overview}
-          currentRevision={sessionProjection?.currentRevision}
-          onOpenRevisionDestination={openOverviewRevisionDestination}
-        />
-      </div>,
+      <PaimonOverviewPanel
+        overview={overview}
+        currentRevision={sessionProjection?.currentRevision}
+        onOpenRevisionDestination={openOverviewRevisionDestination}
+      />,
     );
   }
   if (page.page === "snapshot") {
@@ -1022,8 +1015,7 @@ function dataFileRouteContent({
       const storedPage = physical.page;
       if (!currentDataFilePage) return <MissingRoute title={t("route.loadingTitle")} message={t("route.readingFile")} />;
       return (
-        <div className="native-detail-page is-table-stack">
-          {identityPanel}
+        <>
           <OrcStoredPayloadView
             data={nestedOrc ?? {
               targetKind: "orcFile",
@@ -1056,13 +1048,12 @@ function dataFileRouteContent({
               }),
             })}
           />
-        </div>
+        </>
       );
     }
     const streamPage = physical.page.page === "stream" ? physical.page : null;
     return (
-      <div className="native-detail-page is-table-stack">
-        {identityPanel}
+      <>
         {nestedOrc
           ? (
               <OrcStructureView
@@ -1091,7 +1082,7 @@ function dataFileRouteContent({
               />
             )
           : <MissingRoute title={t("route.loadingTitle")} message={t("route.readingFile")} />}
-      </div>
+      </>
     );
   }
   if (physical?.kind === "avroFile") {
@@ -1099,8 +1090,7 @@ function dataFileRouteContent({
       if (!currentDataFilePage) return <MissingRoute title={t("route.loadingTitle")} message={t("route.readingFile")} />;
       const storedPage = physical.page;
       return (
-        <div className="native-detail-page is-table-stack">
-          {identityPanel}
+        <>
           <AvroStoredPayloadView
             data={nestedAvro ?? {
               targetKind: "avroFile",
@@ -1127,7 +1117,7 @@ function dataFileRouteContent({
               }),
             })}
           />
-        </div>
+        </>
       );
     }
     const blockPage = physical.page.page === "block" ? physical.page : null;
@@ -1143,8 +1133,7 @@ function dataFileRouteContent({
       });
     };
     return (
-      <div className="native-detail-page is-table-stack">
-        {identityPanel}
+      <>
         {nestedAvro
           ? (
               <AvroStructureView
@@ -1166,7 +1155,7 @@ function dataFileRouteContent({
               />
             )
           : <MissingRoute title={t("route.loadingTitle")} message={t("route.readingFile")} />}
-      </div>
+      </>
     );
   }
   if (!within || !nested) {
@@ -1174,132 +1163,47 @@ function dataFileRouteContent({
     // `nested` is null on this path by construction, so there is no retained
     // Row Group window to show — only the file's own identity and statistics.
     return (
-      <div className="native-detail-page">
+      <>
         <PaimonDataFileIdentityPanel identity={identity} actions={actions} />
         {rawValueView}
-      </div>
+      </>
     );
   }
 
-  if (within.page === "row-groups" || within.page === "overview") {
-    return (
-      <RowGroupTable
-        data={nested}
-        ui={ui}
-        actions={actions}
-        height={tableHeight}
-        scrollTop={tableScroll}
-        onScrollTopChange={rememberTableScroll}
-      />
-    );
-  }
-  const group = nested.rowGroups.find(
-    (item) => item.ordinal === rowGroupOf(within),
-  );
-  if (!group) return <MissingRoute title={t("route.loadingTitle")} message={t("route.readingRowGroup")} />;
-  if (within.page === "row-group") {
-    return (
-      <div className="native-detail-page is-table-stack">
-        <RowGroupDetails
-          group={group}
-          showColumnsAction={false}
-          actions={actions}
-          embedded
-        />
-        <ColumnChunkTable
-          data={nested}
-          ui={ui}
-          actions={actions}
-          height={tableHeight}
-          scrollTop={tableScroll}
-          onScrollTopChange={rememberTableScroll}
-        />
-      </div>
-    );
-  }
-  if (
-    within.page === "column-chunk"
-    || within.page === "page"
-    || within.page === "page-stored-payload"
-  ) {
-    const column = nested.columnChunks[within.rowGroup]?.items.find(
-      (item) => item.ordinal === within.column,
-    );
-    if (!column) return <MissingRoute title={t("route.loadingTitle")} message={t("route.readingColumnChunk")} />;
-    const pages = nested.pages[parquetPageCollectionKey(
-      within.rowGroup,
-      within.column,
-    )];
-    if (within.page === "column-chunk") {
-      return (
-        <div className="native-detail-page is-column-page-stack">
-          <ColumnChunkDetails chunk={column} embedded />
-          <ParquetPageTable
-            page={pages}
-            ui={ui}
-            actions={actions}
-            height={tableHeight}
-            scrollTop={tableScroll}
-            onScrollTopChange={rememberTableScroll}
-          />
-        </div>
-      );
-    }
-    const parquetPage = pages?.items.find(
-      (item) => item.ordinal === within.parquetPage,
-    );
-    if (!subjectKey) return <MissingRoute title={t("route.loadingTitle")} message={t("route.readingPage")} />;
-    if (!parquetPage) return <MissingRoute title={t("route.loadingTitle")} message={t("route.readingPage")} />;
-    if (within.page === "page-stored-payload") {
-      return (
-        <StoredPayloadRoute
-          ownerKey={ownerKey}
-          subjectKey={subjectKey}
-          page={parquetPage}
-          detailState={nested.pageDetail}
-          onBack={() => onNavigate(routeToParquetLevel(route, {
-            page: "page",
-            rowGroup: within.rowGroup,
-            column: within.column,
-            parquetPage: within.parquetPage,
-          }))}
-        />
-      );
-    }
-    return (
-      <div className="native-detail-page">
-        <ParquetPageDetails
-          ownerKey={ownerKey}
-          subjectKey={subjectKey}
-          page={parquetPage}
-          columnPath={column.path}
-          embedded
-        />
-        <InlineParquetPageDetail
-          ownerKey={ownerKey}
-          subjectKey={subjectKey}
-          page={parquetPage}
-          detailState={nested.pageDetail}
-          onOpenStoredPayload={() => onNavigate(routeToParquetLevel(route, {
+  // The nested Parquet levels are the same Parquet, so they are the same
+  // pages. Composing them a second time here is what let the standalone and
+  // in-Paimon readings of one row group drift apart, and it is also what made
+  // every level restate the parent identity the Breadcrumb already carries.
+  return (
+    <ParquetStructureView
+      data={nested}
+      route={within}
+      actions={actions}
+      ownerKey={ownerKey}
+      subjectKey={subjectKey ?? identity.dataFileIdentityReference}
+      scrollTop={tableScroll}
+      onScrollTopChange={rememberTableScroll}
+      onOpenSchemaField={(fieldId) => onNavigate(routeToParquetLevel(route, {
+        page: "schema-field",
+        fieldId,
+      }))}
+      onOpenStoredPayload={within.page === "page"
+        ? () => onNavigate(routeToParquetLevel(route, {
             page: "page-stored-payload",
             rowGroup: within.rowGroup,
             column: within.column,
             parquetPage: within.parquetPage,
-          }))}
-          onRetry={() => void actions.loadParquetPageDetail(
-            within.rowGroup,
-            within.column,
-            within.parquetPage,
-          )}
-        />
-      </div>
-    );
-  }
-  return (
-    <>
-      <PaimonDataFileIdentityPanel identity={identity} actions={actions} />
-      {rawValueView}
-    </>
+          }))
+        : undefined}
+      onBackToPage={within.page === "page-stored-payload"
+        ? () => onNavigate(routeToParquetLevel(route, {
+            page: "page",
+            rowGroup: within.rowGroup,
+            column: within.column,
+            parquetPage: within.parquetPage,
+          }))
+        : undefined}
+    />
   );
 }
 

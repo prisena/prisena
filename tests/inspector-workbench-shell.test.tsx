@@ -733,7 +733,13 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('data-workbench-dock-tab-view="runResult"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="evidence"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="preview"');
-    expect(markup).toContain('class="run-result-tool-bridge"');
+    // The Editor still says the rows are not its to hold, but as an account
+    // whose coverage carries the reason rather than as a bare signpost — the
+    // undeclared frame the Account Grid replaced.
+    expect(markup).toContain("account-page run-results-page");
+    expect(markup).toContain("not applicable");
+    expect(markup).toContain("This Run&#x27;s rows are shown in the Run Result Tool View.");
+    expect(markup).not.toContain('class="run-result-tool-bridge"');
   });
 
   test("keeps Results out of Run Summary navigation because the Tool owns it", () => {

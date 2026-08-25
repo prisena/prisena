@@ -213,14 +213,11 @@
 .session-page-scroll.is-fill { overflow: hidden; scrollbar-gutter: auto; }
 .session-page-content.is-fill { height: 100%; min-height: 0; grid-template-rows: minmax(0, 1fr); }
 .session-page-content > * { min-height: 0; }
-.file-overview-page,
-.native-detail-page,
-.run-overview-page { min-width: 0; min-height: 100%; display: grid; align-content: start; gap: var(--space-3); }
-.run-overview-page { align-content: space-between; }
-.native-detail-page.is-table-stack { grid-template-rows: auto minmax(260px, 1fr); align-content: stretch; }
-.native-detail-page.is-column-page-stack { grid-template-rows: auto minmax(280px, 1fr); align-content: stretch; }
-.native-detail-page.is-table-stack:has(> .panel.is-collapsed),
-.native-detail-page.is-column-page-stack:has(> .panel.is-collapsed) { min-height: 0; grid-template-rows: auto auto; align-content: start; }
+/* The four page containers this file used to hold — .file-overview-page,
+ * .native-detail-page and its two stack modifiers, and .run-overview-page —
+ * are gone with ADR-0075. One .account-page shell replaces all of them, and a
+ * collection measures against its own card rather than against a track the
+ * route reserved for whichever single table it guessed wanted to fill. */
 .adaptive-data-panel { height: 100%; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .adaptive-data-panel > .panel__body { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
 .adaptive-data-panel.is-collapsed { height: auto; align-self: start; grid-template-rows: auto; }

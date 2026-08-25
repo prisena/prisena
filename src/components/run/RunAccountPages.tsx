@@ -220,6 +220,45 @@ export function QueryScanAccountPage({ query }: { query: QueryResult | null }) {
   );
 }
 
+/**
+ * The Run's rows are not this page's to hold.
+ *
+ * Preview and the Run Result Tool View are the only homes for logical data
+ * rows, so this route has no evidence of its own — but a route that renders a
+ * bare signpost is the undeclared frame the grammar exists to remove. One card
+ * states the same thing as a coverage reason: the account is not applicable
+ * here because its owner is elsewhere.
+ */
+export function RunResultsPage({ query }: { query: QueryResult | null }) {
+  const { formats, t } = useI18n();
+  return (
+    <AccountGridPage
+      pageKey="run:results"
+      className="run-results-page"
+      identity={
+        <AccountSubjectBar
+          icon="results"
+          tone="data"
+          kind={t("results.title")}
+          name={query?.runId ?? t("run.emptyTitle")}
+          address={query
+            ? t("run.rowsDetail", { count: formats.number(query.totalRows) })
+            : undefined}
+        />
+      }
+    >
+      <AccountCard
+        id="run-results"
+        icon="results"
+        tone="data"
+        wide
+        title={t("results.title")}
+        coverage={{ kind: "notApplicable", reason: t("results.openInTool") }}
+      />
+    </AccountGridPage>
+  );
+}
+
 type Translate = ReturnType<typeof useI18n>["t"];
 type Formats = ReturnType<typeof useI18n>["formats"];
 
