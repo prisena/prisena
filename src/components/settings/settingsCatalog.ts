@@ -244,6 +244,33 @@ export const SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
   },
 ];
 
+/**
+ * Renders one setting value the way its control presents it, so a stated
+ * default reads as the same thing the user would pick — "Unlimited" rather
+ * than an empty string, "Automatic" rather than a bare 0.
+ */
+export function formatSettingValue(
+  descriptor: SettingDescriptor,
+  value: unknown,
+  t: (key: MessageKey, values?: Record<string, string | number>) => string,
+): string {
+  const control = descriptor.control;
+  if (control.kind === "boolean") {
+    return t(value === true ? "settings.value.on" : "settings.value.off");
+  }
+  if (control.kind === "enum") {
+    const option = control.options.find((entry) => entry.value === value);
+    return option ? t(option.label) : String(value);
+  }
+  if (value === null || value === undefined) {
+    return control.emptyLabel ? t(control.emptyLabel) : "";
+  }
+  if (control.automaticAt !== undefined && value === control.automaticAt) {
+    return t("settings.value.automatic");
+  }
+  return control.unit ? `${value} ${t(control.unit)}` : String(value);
+}
+
 export const TIMING_BADGE: Record<
   EffectTimingClass,
   { label: MessageKey; title: MessageKey } | null

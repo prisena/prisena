@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_SETTINGS_VIEW, type SettingsDomain } from "../src/applicationSettings";
 import {
+  formatSettingValue,
   SETTINGS_CATALOG,
   SETTINGS_DOMAINS,
   TIMING_BADGE,
 } from "../src/components/settings/settingsCatalog";
+import { en } from "../src/i18n/en";
 import {
   filterSettings,
   matchesSearchText,
@@ -86,6 +88,51 @@ describe("Settings catalog", () => {
     expect(byId.get("queryEngine.diskSpill")?.scopeNote).toBe(
       "settings.queryEngine.diskSpillNote",
     );
+  });
+});
+
+describe("Stated default values", () => {
+  // A stated default must read as the same thing the control offers, so the
+  // user can recognise what "Restore" would put back.
+  const t = (key: keyof typeof en, values?: Record<string, string | number>) => {
+    const template = en[key];
+    return values
+      ? template.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name]))
+      : template;
+  };
+  const byId = new Map(SETTINGS_CATALOG.map((entry) => [entry.id, entry]));
+  const format = (id: string, value: unknown) =>
+    formatSettingValue(byId.get(id)!, value, t);
+
+  test("renders an absent bound as its empty label rather than a blank", () => {
+    expect(format("queryEngine.memoryLimitMib", null)).toBe("Unlimited");
+    expect(format("queryEngine.memoryLimitMib", 2048)).toBe("2048 MiB");
+  });
+
+  test("renders the engine's automatic choice by name, not as a bare zero", () => {
+    expect(format("queryEngine.targetPartitions", 0)).toBe("Automatic");
+    expect(format("queryEngine.targetPartitions", 4)).toBe("4");
+  });
+
+  test("renders booleans and enums with their control's own wording", () => {
+    expect(format("queryEngine.diskSpill", true)).toBe("On");
+    expect(format("queryEngine.diskSpill", false)).toBe("Off");
+    expect(format("appearance.mode", "system")).toBe("System");
+    expect(format("appearance.mode", "dark")).toBe("Dark");
+  });
+
+  test("carries the unit for every bounded numeric setting", () => {
+    expect(format("queryEngine.batchSize", 8192)).toBe("8192 rows");
+    expect(format("openBudget.sessionRetainedMib", 256)).toBe("256 MiB");
+    expect(format("openBudget.openDeadlineSeconds", 60)).toBe("60 s");
+    expect(format("openBudget.processSessions", 32)).toBe("32");
+  });
+
+  test("every registered default renders as non-empty text", () => {
+    for (const descriptor of SETTINGS_CATALOG) {
+      const projected = descriptor.read(DEFAULT_SETTINGS_VIEW);
+      expect(formatSettingValue(descriptor, projected.default, t)).not.toBe("");
+    }
   });
 });
 

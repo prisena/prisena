@@ -233,8 +233,14 @@ element and sash stack that ADR-0032 keeps out.
   1000ms after the last keystroke — upstream's slow-update tier. Enter and
   blur only flush that pending commit early, and closing the surface flushes
   it rather than dropping it, so a typed value can never be silently lost.
-  The feedback that a change landed is the modified gutter bar plus the
-  enabled Reset action; a refused commit surfaces as a notice instead.
+  The feedback that a change landed is the modified gutter bar, and a refused
+  commit surfaces as a notice instead.
+- **Returning to a default:** a setting the document stores shows one line
+  naming its registered default in the control's own wording — "Unlimited"
+  rather than a blank, "Automatic" rather than a bare `0` — with a Restore
+  action beside it. That line appears only while the setting is modified, so
+  an untouched surface stays quiet, and the enum control additionally marks
+  its default option so it is identifiable while choosing.
 - **Guarded disclosure:** Opening & Resources renders as a warning card
   behind an explicit "Show advanced capacity settings" reveal; in search mode
   the guard reports how many matches it is hiding. Reveal state is

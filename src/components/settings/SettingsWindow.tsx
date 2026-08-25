@@ -18,6 +18,7 @@ import {
   type SettingsDomain,
 } from "../../applicationSettings";
 import {
+  formatSettingValue,
   SETTINGS_CATALOG,
   SETTINGS_DOMAINS,
   TIMING_BADGE,
@@ -424,22 +425,11 @@ function SettingRow({
             {t(badge.label)}
           </span>
         ) : null}
-        {projection.modified ? (
-          <span className="settings-row__modified" title={t("settings.modifiedIndicator")} />
-        ) : null}
         <span
           className="settings-row__tools"
           role="toolbar"
           aria-label={t(descriptor.label)}
         >
-          <button
-            type="button"
-            disabled={!projection.modified}
-            title={t("settings.resetTitle")}
-            onClick={() => onCommit(descriptor, null)}
-          >
-            {t("settings.reset")}
-          </button>
           <button
             type="button"
             title={t("settings.copyIdTitle")}
@@ -469,10 +459,30 @@ function SettingRow({
           <SettingControl
             descriptor={descriptor}
             value={projection.value as unknown}
+            defaultValue={projection.default as unknown}
             onCommit={onCommit}
           />
         </>
       )}
+      {/* Only a setting the document actually stores needs its default spelled
+          out, and only then is restoring it an action worth offering. */}
+      {projection.modified ? (
+        <p className="settings-row__default">
+          <span>
+            {t("settings.defaultValue", {
+              value: formatSettingValue(descriptor, projection.default, t),
+            })}
+          </span>
+          <button
+            type="button"
+            className="settings-row__restore"
+            title={t("settings.resetTitle")}
+            onClick={() => onCommit(descriptor, null)}
+          >
+            {t("settings.restoreDefault")}
+          </button>
+        </p>
+      ) : null}
       {descriptor.scopeNote ? (
         <p className="settings-row__note">{t(descriptor.scopeNote)}</p>
       ) : null}
@@ -483,10 +493,12 @@ function SettingRow({
 function SettingControl({
   descriptor,
   value,
+  defaultValue,
   onCommit,
 }: {
   descriptor: SettingDescriptor;
   value: unknown;
+  defaultValue: unknown;
   onCommit(
     descriptor: SettingDescriptor,
     next: string | number | boolean | null,
@@ -511,6 +523,8 @@ function SettingControl({
   }
 
   if (control.kind === "enum") {
+    // Upstream decorates the default option so it is identifiable while
+    // choosing, not only after a change has been made.
     return (
       <select
         className="settings-control settings-control--enum"
@@ -520,7 +534,9 @@ function SettingControl({
       >
         {control.options.map((option) => (
           <option key={option.value} value={option.value}>
-            {t(option.label)}
+            {option.value === defaultValue
+              ? t("settings.optionDefault", { label: t(option.label) })
+              : t(option.label)}
           </option>
         ))}
       </select>
