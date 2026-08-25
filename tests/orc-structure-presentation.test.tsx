@@ -342,6 +342,9 @@ describe("ORC structure presentation", () => {
     // different numbers and call both the Stripe's Streams.
     expect(markup).toContain("complete · 3");
     expect(markup).toContain("2 of 6 retained");
+    // The four Streams the read did not reach are counted on the card rather
+    // than left as the gap between two numbers on screen.
+    expect(card(markup, "ORC Streams")).toContain("2 on this card · 4 more are not");
     expect(markup).not.toContain("is-dual-table-stack");
     expect(markup).not.toContain("native-detail-page");
   });
@@ -380,6 +383,101 @@ describe("ORC structure presentation", () => {
     // The retained window's own total is a property of the read, not of the
     // Stripe, so it is never the denominator on screen.
     expect(columns).not.toContain("of 5 retained");
+    // And the Column the read did not reach is a number on the card, not the
+    // difference between two figures the reader has to subtract.
+    expect(columns).toContain("2 on this card · 1 more are not");
+  });
+
+  test("counts the rows it renders when a Stripe Footer undercounts its children", () => {
+    const markup = render({ page: "stripe", stripe: 0 }, {
+      stripes: {
+        offset: 0,
+        limit: 100,
+        total: 1,
+        items: [{
+          stripeReference: "orc-stripe-0",
+          ordinal: 0,
+          offset: 3,
+          indexBytes: 63,
+          dataBytes: 17,
+          footerBytes: 63,
+          rows: 2,
+          columnCount: 3,
+          // Fewer than the read returned: the two disagree, and the rows are
+          // the ones on screen.
+          streamCount: 1,
+        }],
+      },
+    });
+    const streams = card(markup, "ORC Streams");
+
+    expect(streams).toContain("complete · 2");
+    expect(streams).not.toContain("complete · 1");
+    expect(streams).not.toContain("on this card");
+  });
+
+  test("counts, and does not advertise, the remainder a Stripe read never reached", () => {
+    // The audited case: a Stripe Footer declaring 160 Streams whose read
+    // returned the first 100.
+    const markup = render({ page: "stripe", stripe: 0 }, {
+      stripes: {
+        offset: 0,
+        limit: 100,
+        total: 1,
+        items: [{
+          stripeReference: "orc-stripe-0",
+          ordinal: 0,
+          offset: 3,
+          indexBytes: 63,
+          dataBytes: 17,
+          footerBytes: 63,
+          rows: 2,
+          columnCount: 3,
+          streamCount: 160,
+        }],
+      },
+      streams: {
+        "0:all": {
+          offset: 0,
+          limit: 100,
+          total: 160,
+          items: Array.from({ length: 100 }, (_, index) => ({
+            ...dataStream,
+            streamReference: `orc-stream-${index}`,
+            streamOrdinal: index,
+          })),
+        },
+      },
+    });
+    const streams = card(markup, "ORC Streams");
+
+    expect(streams).toContain("100 of 160 retained");
+    // The 60 Streams outside the read are the whole point: a settled chip over
+    // an uncounted remainder is the card's own header contradicting its body.
+    expect(streams).toContain("100 on this card · 60 more are not");
+    // No typed action moves this window, so there is no page 2 to offer. A
+    // Pager here would advertise a next page and then refuse to go there.
+    expect(streams).not.toContain("account-collection__pager");
+    expect(streams).not.toContain("Next ORC Stream page");
+    expect(streams).toContain("virtual-table");
+  });
+
+  test("holds a Stripe listing at pending only while its route read is in flight", () => {
+    const markup = render({ page: "stripe", stripe: 0 }, { columns: {}, streams: {} });
+    const columns = card(markup, "ORC Columns");
+
+    // Selecting a Stripe is what reads both listings, so before they land the
+    // page is genuinely hydrating — the one place `pending` is honest. Saying
+    // "none retained" here would report an empty Stripe rather than an
+    // unfinished read.
+    expect(columns).toContain("reading…");
+    expect(columns).toContain("account-chip--coverage is-pending");
+    expect(columns).not.toContain("retained none");
+    // Nothing has been read, so there is no body, no window to page, and no
+    // origin to credit.
+    expect(columns).not.toContain("virtual-table");
+    expect(columns).not.toContain("account-collection__pager");
+    expect(columns).not.toContain("account-chip--provenance");
   });
 
   test("names the Stripe's summed extent as its own derivation", () => {
@@ -408,7 +506,7 @@ describe("ORC structure presentation", () => {
     expect(derived).toContain("account derived");
   });
 
-  test("never lets a listing narrowed from a window claim to be complete", () => {
+  test("never lets a narrowed listing borrow the Stripe's total as its own", () => {
     const markup = render({ page: "column", stripe: 0, column: 2 }, {
       streams: {
         "0:all": { offset: 0, limit: 1, total: 5, items: [dataStream] },
@@ -416,12 +514,80 @@ describe("ORC structure presentation", () => {
     });
     const streams = card(markup, "ORC Streams");
 
-    // The Stripe's own window held one Stream of five. Filtering it cannot
-    // discover the other four, so the derived listing stays bounded by the
-    // window it was drawn from rather than declaring itself the whole.
-    expect(streams).toContain("window 0–0 of 5");
-    expect(streams).not.toContain("complete · 1");
+    // A Column is not the Stripe: those five Streams belong to every Column in
+    // it, so denominating this Column against them states a whole the Column
+    // never declared — and under a Pager that cannot move, it pointed the
+    // reader at four Streams that were never this account's to reach.
+    expect(streams).not.toContain("window 0–0 of 5");
+    expect(streams).not.toContain("of 5 retained");
+    expect(streams).not.toContain("account-collection__pager");
+    // What the narrowing can account for is itself, and the question names the
+    // window it was drawn from so its scope is not read as the Column's own.
+    expect(streams).toContain("complete · 1");
+    expect(streams).toContain("narrowed from the 1 of 5 Streams this Stripe&#x27;s window held");
     expect(streams).toContain("account derived");
+  });
+
+  test("does not call a Column absent from a partial Stripe window Stream-less", () => {
+    const partial = render({ page: "column", stripe: 0, column: 2 }, {
+      columns: {
+        0: {
+          offset: 0,
+          limit: 100,
+          total: 3,
+          items: [
+            { columnReference: "orc-column-2", stripeOrdinal: 0, columnId: 2, encoding: "DIRECT_V2" },
+          ],
+        },
+      },
+      streams: {
+        "0:all": { offset: 0, limit: 1, total: 5, items: [rowIndexStream] },
+      },
+    });
+
+    // The Stripe's window held one Stream, and it belongs to another Column.
+    // That is a bound the read hit, not a discovery about this Column's type —
+    // "not applicable" would report the ORC file as flatter than it is.
+    expect(card(partial, "ORC Streams"))
+      .toContain("not retained · the Stripe&#x27;s retained Stream window holds none for this Column");
+    expect(card(partial, "ORC Streams")).not.toContain("carries no Streams in this Stripe");
+
+    const whole = render({ page: "column", stripe: 0, column: 2 }, {
+      columns: {
+        0: {
+          offset: 0,
+          limit: 100,
+          total: 3,
+          items: [
+            { columnReference: "orc-column-2", stripeOrdinal: 0, columnId: 2, encoding: "DIRECT_V2" },
+          ],
+        },
+      },
+      streams: {
+        "0:all": { offset: 0, limit: 100, total: 1, items: [rowIndexStream] },
+      },
+    });
+
+    // Out of a window that held the whole Stripe, the same emptiness is a
+    // statement about the Column's type after all.
+    expect(card(whole, "ORC Streams")).toContain("carries no Streams in this Stripe");
+  });
+
+  test("counts the remainder of a Column's own retained Stream window", () => {
+    const markup = render({ page: "column", stripe: 0, column: 1 }, {
+      streams: {
+        "0:1": { offset: 0, limit: 1, total: 4, items: [rowIndexStream] },
+      },
+    });
+    const streams = card(markup, "ORC Streams");
+
+    // A Column declares no Stream count of its own, so the read's total is the
+    // only population there is — and the three it did not return are counted
+    // rather than implied.
+    expect(streams).toContain("1 of 4 retained");
+    expect(streams).toContain("1 on this card · 3 more are not");
+    expect(streams).not.toContain("account-collection__pager");
+    expect(streams).toContain("decoder native");
   });
 
   test("keeps Introspect-gated Stream detail unrendered until it is admitted", () => {
@@ -440,6 +606,44 @@ describe("ORC structure presentation", () => {
     // An unadmitted account is the system working: neutral, never a warning.
     expect(markup).toContain("account-chip--coverage is-declared");
     expect(markup).not.toContain("account-chip--coverage is-warning");
+  });
+
+  test("names no origin for a reading Introspect has not made", () => {
+    const before = unadmitted(1);
+
+    // A provenance chip says where a reading came from. Before Introspect runs
+    // there is no reading, so the chip would credit a decoder that was never
+    // asked — and after the read failed, one that answered nothing.
+    for (const title of ["Stored payload", "Stored framing inventory"]) {
+      expect(card(before, title)).not.toContain("account-chip--provenance");
+    }
+    // The Stream kind that rules a posting family out is itself a
+    // decoder-native reading, so a not-applicable account keeps its origin.
+    expect(card(before, "Row Index entries")).toContain("account-chip--provenance");
+
+    const failed = render(
+      { page: "stream", stripe: 0, stream: 1 },
+      {
+        streamDetails: {},
+        streamDetail: {
+          requestId: "orc-detail-4",
+          subjectKey: "session",
+          stripe: 0,
+          stream: 1,
+          offset: 0,
+          limit: 100,
+          data: null,
+          loading: false,
+          error: "The Stream extent exceeded this Session's decode budget.",
+        },
+      },
+    );
+    expect(card(failed, "Stored payload")).not.toContain("account-chip--provenance");
+
+    // Admission is what earns the chip, and it arrives with the evidence.
+    const after = render({ page: "stream", stripe: 0, stream: 0 });
+    expect(card(after, "Stored payload")).toContain("source artifact");
+    expect(card(after, "Stored framing inventory")).toContain("decoder native");
   });
 
   test("admits Stream detail as collection cards once Introspect has run", () => {

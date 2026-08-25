@@ -16,7 +16,7 @@ import type {
   OrcStreamDetail,
   OrcStripe,
 } from "../../types";
-import { AccountCard } from "../primitives/AccountCard";
+import { AccountCard, useAccountCardFocused } from "../primitives/AccountCard";
 import {
   AccountBoundary,
   AccountGridPage,
@@ -26,6 +26,7 @@ import {
   coverageHasEvidence,
   type AccountClaim,
   type AccountCoverage,
+  type AccountProvenance,
 } from "../primitives/accountEvidence";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { DrillLink } from "../primitives/DrillLink";
@@ -40,12 +41,13 @@ import { TargetHeader } from "../primitives/TargetHeader";
 import { ByteSampleView } from "../parquet/ByteSampleView";
 import {
   AccountCollection,
-  derivedCoverage,
+  GRID_CELL_ROWS,
+  accountRowHeight,
   pageCoverage,
   pageHasRows,
 } from "../table/AccountCollection";
 import { evidenceColumns } from "../table/columns";
-import type { VirtualColumn } from "../table/VirtualTable";
+import { VirtualTable, type VirtualColumn } from "../table/VirtualTable";
 import { OrcStorageKindBadge } from "./OrcStorageKindBadge";
 import {
   OrcStreamKindBadge,
@@ -425,6 +427,10 @@ function OrcSchemaPage({
   onScrollTopChange?(value: number): void;
 }) {
   const { formats, t } = useI18n();
+  const coverage = pageCoverage(page, {
+    kind: "notRetained",
+    reason: t("orc.typesNotRetained"),
+  });
   const columns: VirtualColumn<OrcSchemaNode>[] = [
     { key: "column", label: t("orc.column"), width: 96, minWidth: 78, maxWidth: 140, align: "end", tone: "encoded", sortValue: (node) => node.columnId, render: (node) => <code>#{node.columnId}</code> },
     { key: "field", label: t("orc.field"), width: 220, minWidth: 150, maxWidth: 420, grow: 2, sortValue: (node) => node.fieldName, render: (node) => node.fieldName ?? <span className="muted">{t("orc.rootType")}</span> },
@@ -454,11 +460,8 @@ function OrcSchemaPage({
         tone="schema"
         title={t("orc.schemaTitle")}
         question={t("orc.typesDetail")}
-        coverage={pageCoverage(page, {
-          kind: "notRetained",
-          reason: t("orc.typesNotRetained"),
-        })}
-        provenance="decoderNative"
+        coverage={coverage}
+        provenance={readingOrigin(coverage, "decoderNative")}
       >
         {pageHasRows(page) ? (
           <AccountCollection
@@ -493,6 +496,10 @@ function OrcStripesPage({
   onScrollTopChange?(value: number): void;
 }) {
   const { formats, t } = useI18n();
+  const coverage = pageCoverage(page, {
+    kind: "notApplicable",
+    reason: t("orc.noStripes"),
+  });
   const measured = evidenceColumns(formats);
   const columns: VirtualColumn<OrcStripe>[] = [
     { key: "stripe", label: t("orc.stripe"), width: 106, minWidth: 88, maxWidth: 160, tone: "row-group", sortValue: (stripe) => stripe.ordinal, render: (stripe) => <DrillLink aria-label={t("orc.openStripe", { stripe: stripe.ordinal })} onClick={() => void onSelect(stripe)}><code>#{stripe.ordinal}</code></DrillLink> },
@@ -526,11 +533,8 @@ function OrcStripesPage({
         tone="row-group"
         title={t("orc.stripesTitle")}
         question={t("orc.stripesDetail")}
-        coverage={pageCoverage(page, {
-          kind: "notApplicable",
-          reason: t("orc.noStripes"),
-        })}
-        provenance="decoderNative"
+        coverage={coverage}
+        provenance={readingOrigin(coverage, "decoderNative")}
       >
         {pageHasRows(page) ? (
           <AccountCollection
@@ -588,6 +592,16 @@ function OrcStripePage({
   }
   const identity = stripeIdentityRows(evidence, t);
   const layout = stripeLayoutRows(evidence, t);
+  const columnListing = retainedListing(
+    columns,
+    { kind: "notRetained", reason: t("orc.stripeColumnsNotRetained") },
+    evidence.columnCount,
+  );
+  const streamListing = retainedListing(
+    streams,
+    { kind: "notRetained", reason: t("orc.stripeStreamsNotRetained") },
+    evidence.streamCount,
+  );
 
   return (
     <AccountGridPage
@@ -649,12 +663,9 @@ function OrcStripePage({
               count: formats.number(evidence.columnCount),
             })
           : t("orc.columnsSubtitle")}
-        coverage={retainedListingCoverage(
-          columns,
-          { kind: "notRetained", reason: t("orc.stripeColumnsNotRetained") },
-          evidence.columnCount,
-        )}
-        provenance="decoderNative"
+        coverage={columnListing.coverage}
+        cut={columnListing.cut}
+        provenance={readingOrigin(columnListing.coverage, "decoderNative")}
       >
         {pageHasRows(columns)
           ? <OrcColumnCollection page={columns} onSelect={onSelectColumn} />
@@ -672,12 +683,9 @@ function OrcStripePage({
               count: formats.number(evidence.streamCount),
             })
           : t("orc.streamsSubtitle")}
-        coverage={retainedListingCoverage(
-          streams,
-          { kind: "notRetained", reason: t("orc.stripeStreamsNotRetained") },
-          evidence.streamCount,
-        )}
-        provenance="decoderNative"
+        coverage={streamListing.coverage}
+        cut={streamListing.cut}
+        provenance={readingOrigin(streamListing.coverage, "decoderNative")}
       >
         {pageHasRows(streams) ? (
           <OrcStreamCollection
@@ -714,7 +722,7 @@ function OrcColumnPage({
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
 }) {
-  const { t } = useI18n();
+  const { formats, t } = useI18n();
   if (!column) {
     return (
       <OrcAbsentSubject
@@ -736,19 +744,26 @@ function OrcColumnPage({
   // origin, so it says so rather than borrowing the decoder's name.
   const derived = exact ? null : deriveColumnStreams(withinStripe, columnId);
   const streams = exact ?? derived;
-  const carriesNoStreams: AccountCoverage = {
-    kind: "notApplicable",
-    reason: t("orc.columnCarriesNoStreams"),
-  };
-  // A listing narrowed out of the Stripe's window is never complete: the parts
-  // that matched are only the parts that window held, so the derived account
-  // stays bounded by the window it was drawn from. The Column's own retained
-  // window, like the Stripe's, has no action that moves it.
-  const streamsCoverage = exact
+  const streamListing: RetainedListing = exact
     // Unlike a Stripe, an ORC Column declares no Stream count of its own, so
     // the retained window's total is the only population there is to state.
-    ? retainedListingCoverage(exact, carriesNoStreams, exact.total)
-    : derivedCoverage(withinStripe, derived?.items.length ?? 0, carriesNoStreams);
+    ? retainedListing(
+        exact,
+        { kind: "notApplicable", reason: t("orc.columnCarriesNoStreams") },
+        exact.total,
+      )
+    : { coverage: derivedListingCoverage(withinStripe, derived?.items.length ?? 0, t) };
+  // A narrowed listing is an account of the source window, so the question
+  // names that window. Without it the reader has a count on screen and no way
+  // to tell which read it is a count of.
+  const streamsQuestion = exact || !withinStripe
+    ? t("orc.streamsForColumn", { stripe, column: column.columnId })
+    : t("orc.streamsNarrowedFromStripeWindow", {
+        stripe,
+        column: column.columnId,
+        retained: formats.number(withinStripe.items.length),
+        total: formats.number(withinStripe.total),
+      });
 
   return (
     <AccountGridPage
@@ -796,9 +811,13 @@ function OrcColumnPage({
         icon="page"
         tone="page"
         title={t("orc.streamsTitle")}
-        question={t("orc.streamsForColumn", { stripe, column: column.columnId })}
-        coverage={streamsCoverage}
-        provenance={!exact && streams ? "accountDerived" : "decoderNative"}
+        question={streamsQuestion}
+        coverage={streamListing.coverage}
+        cut={streamListing.cut}
+        provenance={readingOrigin(
+          streamListing.coverage,
+          !exact && streams ? "accountDerived" : "decoderNative",
+        )}
       >
         {pageHasRows(streams) ? (
           <OrcStreamCollection
@@ -987,7 +1006,7 @@ function OrcStreamPage({
         title={t("orc.storedPayload")}
         question={t("orc.storedPayloadSubtitle")}
         coverage={payload}
-        provenance="sourceArtifact"
+        provenance={readingOrigin(payload, "sourceArtifact")}
         // Opening the retained bytes is a route, not the operation, so it is
         // the one affordance that stays on a card of its own.
         actions={detail && detail.sampledBytes > 0 && onOpenStoredPayload
@@ -1019,7 +1038,7 @@ function OrcStreamPage({
         title={t("orc.storageFramingInventory")}
         question={t("orc.storageFramingInventorySubtitle")}
         coverage={framing}
-        provenance="decoderNative"
+        provenance={readingOrigin(framing, "decoderNative")}
       >
         {detail && rendersWindow(framing)
           ? <OrcStorageCollection page={detail.storageEntries} onPageChange={repage} />
@@ -1035,7 +1054,7 @@ function OrcStreamPage({
         question={carriesRowIndex ? t("orc.indexDetailSubtitle") : undefined}
         title={t("orc.rowIndexEntries")}
         coverage={rowIndex}
-        provenance="decoderNative"
+        provenance={readingOrigin(rowIndex, "decoderNative")}
       >
         {detail && rendersWindow(rowIndex)
           ? <OrcRowIndexCollection page={detail.rowIndexEntries} onPageChange={repage} />
@@ -1049,7 +1068,7 @@ function OrcStreamPage({
         title={t("orc.bloomEntries")}
         question={carriesBloom ? t("orc.indexDetailSubtitle") : undefined}
         coverage={bloom}
-        provenance="decoderNative"
+        provenance={readingOrigin(bloom, "decoderNative")}
       >
         {detail && rendersWindow(bloom)
           ? <OrcBloomCollection page={detail.bloomEntries} onPageChange={repage} />
@@ -1105,6 +1124,57 @@ function OrcAbsentSubject({
   );
 }
 
+/**
+ * A listing read once, with no typed action that can move it.
+ *
+ * `AccountCollection` always renders a Pager, and a Pager under a total the
+ * page cannot reach advertises a next page that does not exist: the reader
+ * presses it and the same rows stay. ORC reads a Stripe's Columns and Streams
+ * when the Stripe is selected and exposes no offset action for either, so these
+ * listings render the table alone — the card header states how much of the
+ * declared population is on screen and the cut line counts the rest.
+ *
+ * It keeps the collection body's class, and so its height contract: a whole
+ * number of rows in a grid cell, the track it is given once focused.
+ */
+function OrcRetainedListing<T>({
+  ariaLabel,
+  page,
+  columns,
+  rowKey,
+  onSelect,
+  emptyLabel,
+  scrollTop,
+  onScrollTopChange,
+}: {
+  ariaLabel: string;
+  page: BoundedPage<T> | null;
+  columns: VirtualColumn<T>[];
+  rowKey(item: T): string | number;
+  onSelect?(item: T): void | Promise<void>;
+  emptyLabel: string;
+  scrollTop?: number;
+  onScrollTopChange?(value: number): void;
+}) {
+  const focused = useAccountCardFocused();
+  return (
+    <div className="account-collection">
+      <VirtualTable
+        ariaLabel={ariaLabel}
+        columns={columns}
+        rows={page?.items ?? []}
+        rowKey={rowKey}
+        onSelect={onSelect ? (item) => void onSelect(item) : undefined}
+        emptyLabel={emptyLabel}
+        height={focused ? "fill" : GRID_CELL_ROWS * accountRowHeight()}
+        rowHeight={accountRowHeight()}
+        scrollTop={scrollTop}
+        onScrollTopChange={onScrollTopChange}
+      />
+    </div>
+  );
+}
+
 function OrcColumnCollection({
   page,
   onSelect,
@@ -1121,15 +1191,13 @@ function OrcColumnCollection({
     measured.number({ key: "bloom", label: t("orc.bloomEncoding"), width: 140, value: (column) => column.bloomEncoding }),
   ];
   return (
-    <AccountCollection
+    <OrcRetainedListing
       ariaLabel={t("orc.columnsAria")}
       page={page}
       columns={columns}
       rowKey={(column) => column.columnReference}
       onSelect={onSelect}
       emptyLabel={t("orc.columnsEmpty")}
-      previousLabel={t("orc.previousColumnPage")}
-      nextLabel={t("orc.nextColumnPage")}
     />
   );
 }
@@ -1157,15 +1225,13 @@ function OrcStreamCollection({
     measured.number({ key: "entries", label: t("orc.retainedEntries"), width: 134, value: (stream) => stream.retainedEntryCount }),
   ];
   return (
-    <AccountCollection
+    <OrcRetainedListing
       ariaLabel={t("orc.streamsAria")}
       page={page}
       columns={columns}
       rowKey={(stream) => stream.streamReference}
       onSelect={onSelect}
       emptyLabel={t("orc.streamsEmpty")}
-      previousLabel={t("orc.previousStreamPage")}
-      nextLabel={t("orc.nextStreamPage")}
       scrollTop={scrollTop}
       onScrollTopChange={onScrollTopChange}
     />
@@ -1311,6 +1377,29 @@ function jointWindowCoverage(
 }
 
 /**
+ * The origin of a reading, for accounts that may not have one yet.
+ *
+ * A card carries a provenance chip because it reports something. Before
+ * Introspect runs — and after it failed — a Detail-backed account reports
+ * nothing, so naming an origin would credit a decoder that was never asked.
+ * A Stream kind that rules a posting family out is itself a decoder-native
+ * reading, which is why `notApplicable` keeps its origin.
+ */
+function readingOrigin(
+  coverage: AccountCoverage,
+  provenance: AccountProvenance,
+): AccountProvenance | undefined {
+  switch (coverage.kind) {
+    case "pending":
+    case "onDemand":
+    case "unavailable":
+      return undefined;
+    default:
+      return provenance;
+  }
+}
+
+/**
  * Whether an account renders its collection.
  *
  * Rows to show is the ordinary case. An empty window is the other one: it is
@@ -1319,6 +1408,20 @@ function jointWindowCoverage(
  */
 function rendersWindow(coverage: AccountCoverage): boolean {
   return coverage.kind === "complete" || coverage.kind === "window";
+}
+
+/**
+ * What a retained listing declares, and what it leaves off the card.
+ *
+ * The two travel together because neither is honest alone: a coverage that
+ * names a population larger than the rows beneath it owes the reader the
+ * difference, and a difference with no declared population to be a part of is
+ * a number with no meaning.
+ */
+interface RetainedListing {
+  coverage: AccountCoverage;
+  /** Absent when every declared item is on screen. */
+  cut?: { hidden: number };
 }
 
 /**
@@ -1335,18 +1438,58 @@ function rendersWindow(coverage: AccountCoverage): boolean {
  * property of the read, not of the Stripe. Without it the page would print the
  * Footer's count on one card and the window's on another and call both the
  * Stripe's Streams.
+ *
+ * When the read stopped short of that declaration the remainder is counted as
+ * a cut. A Stripe declaring 160 Streams whose read returned 100 is not a
+ * settled account of 160; it is a settled account of the 100 it holds, and the
+ * 60 it does not hold have to be on screen as a number rather than as the gap
+ * between two figures the reader is left to subtract.
  */
-function retainedListingCoverage(
+function retainedListing(
   page: BoundedPage<unknown> | null,
   empty: AccountCoverage,
   declared: number,
+): RetainedListing {
+  if (!page) return { coverage: { kind: "pending" } };
+  const retained = page.items.length;
+  if (page.total === 0 || retained === 0) return { coverage: empty };
+  // A read that returned at least the declaration states what is on screen,
+  // never the declaration: the two agree in every ordinary case, and where a
+  // Footer undercounts its own children the rows are the evidence and the
+  // count above them has to match them.
+  if (retained >= declared) {
+    return { coverage: { kind: "complete", retained } };
+  }
+  return {
+    coverage: { kind: "complete", retained, of: declared },
+    cut: { hidden: declared - retained },
+  };
+}
+
+/**
+ * A Column's Stream listing narrowed out of the Stripe's retained window.
+ *
+ * The Stripe's total counts every Column's Streams, so borrowing it as this
+ * Column's denominator states a whole this Column never declared — and under a
+ * Pager that cannot move it, the reader is pointed at a remainder that was
+ * never this account's to reach. What the narrowing can account for is itself:
+ * every Stream of this Column the source window held is on screen, and the
+ * card's question names that window so its scope is not read as the Column's.
+ *
+ * A narrowing that matched nothing is `notApplicable` only when the source
+ * window held the whole Stripe. Out of a partial window it is a bound that was
+ * hit, which is a statement about the read and not about the Column.
+ */
+function derivedListingCoverage(
+  source: BoundedPage<OrcStream> | null,
+  derivedCount: number,
+  t: Translate,
 ): AccountCoverage {
-  if (!page) return { kind: "pending" };
-  if (page.total === 0 || page.items.length === 0) return empty;
-  if (page.offset > 0) return pageCoverage(page, empty);
-  return page.items.length >= declared
-    ? { kind: "complete", retained: declared }
-    : { kind: "complete", retained: page.items.length, of: declared };
+  if (!source) return { kind: "pending" };
+  if (derivedCount > 0) return { kind: "complete", retained: derivedCount };
+  return source.offset === 0 && source.items.length >= source.total
+    ? { kind: "notApplicable", reason: t("orc.columnCarriesNoStreams") }
+    : { kind: "notRetained", reason: t("orc.columnStreamsOutsideStripeWindow") };
 }
 
 function findStream(
