@@ -7,7 +7,7 @@
 use crate::macos_credential_sheet::native_static_credential_presenter;
 use crate::window_runtime::{CallerWorkbench, NativeWindowDirectory};
 use prisena_core::application_preferences::{
-    AppearanceMode, ApplicationSettingsView, EffectiveQueryEngine, OpenBudgetSetting,
+    AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveQueryEngine, OpenBudgetSetting,
     QueryEngineSetting, SettingsDomain,
 };
 use prisena_core::application_settings::{
@@ -838,6 +838,7 @@ fn safe_settings_recovery_error(error: SettingsRecoveryError) -> String {
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum PreferenceMutationRequest {
     SetAppearanceMode { value: Option<AppearanceMode> },
+    SetCodeTheme { value: Option<CodeTheme> },
     SetMemoryLimitMib { value: Option<u64> },
     SetDiskSpill { value: Option<bool> },
     SetTargetPartitions { value: Option<u32> },
@@ -855,6 +856,9 @@ impl From<PreferenceMutationRequest> for PreferenceMutation {
         match request {
             PreferenceMutationRequest::SetAppearanceMode { value } => {
                 Self::SetAppearanceMode { mode: value }
+            }
+            PreferenceMutationRequest::SetCodeTheme { value } => {
+                Self::SetCodeTheme { theme: value }
             }
             PreferenceMutationRequest::SetMemoryLimitMib { value } => Self::SetQueryEngineSetting {
                 setting: QueryEngineSetting::MemoryLimitMib(value),

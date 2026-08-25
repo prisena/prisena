@@ -8,7 +8,7 @@
 //! AppKit/Security.framework dependency bundle is composed.
 
 use crate::application_preferences::{
-    AppearanceMode, ApplicationSettingsView, EffectiveOpenBudget, EffectiveQueryEngine,
+    AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveOpenBudget, EffectiveQueryEngine,
     OpenBudgetSetting, QueryEngineSetting, SettingsDomain,
 };
 use crate::application_settings::{
@@ -59,6 +59,7 @@ pub struct ConnectionRegistrySnapshot {
 #[non_exhaustive]
 pub enum PreferenceMutation {
     SetAppearanceMode { mode: Option<AppearanceMode> },
+    SetCodeTheme { theme: Option<CodeTheme> },
     SetQueryEngineSetting { setting: QueryEngineSetting },
     SetOpenBudgetSetting { setting: OpenBudgetSetting },
     ResetSettingsDomain { domain: SettingsDomain },
@@ -715,6 +716,7 @@ impl ConnectionAuthority {
             PreferenceMutation::SetAppearanceMode { mode } => {
                 SettingsMutation::SetAppearanceMode { mode }
             }
+            PreferenceMutation::SetCodeTheme { theme } => SettingsMutation::SetCodeTheme { theme },
             PreferenceMutation::SetQueryEngineSetting { setting } => {
                 SettingsMutation::SetQueryEngineSetting { setting }
             }

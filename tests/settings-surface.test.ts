@@ -25,6 +25,7 @@ describe("Settings catalog", () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toEqual([
       "appearance.mode",
+      "appearance.codeTheme",
       "queryEngine.memoryLimitMib",
       "queryEngine.diskSpill",
       "queryEngine.targetPartitions",
@@ -198,7 +199,10 @@ describe("Settings search model", () => {
       new Set(),
       searchText,
     );
-    expect(result.visible.map((entry) => entry.id)).toEqual(["appearance.mode"]);
+    expect(result.visible.map((entry) => entry.id)).toEqual([
+      "appearance.mode",
+      "appearance.codeTheme",
+    ]);
   });
 });
 

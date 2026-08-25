@@ -69,12 +69,29 @@ pub enum AppearanceMode {
     Dark,
 }
 
+/// The syntax palette the SQL editor and code evidence use. Each theme
+/// defines both a light and a dark rendition, so the code colours always
+/// resolve against whichever appearance the shell is showing.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum CodeTheme {
+    /// The workbench's own palette, adapted from the Code-OSS defaults.
+    #[default]
+    Workbench,
+    Solarized,
+    Gruvbox,
+    Github,
+}
+
 /// The stored Appearance section. An absent field means the default.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AppearanceSection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<AppearanceMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_theme: Option<CodeTheme>,
 }
 
 /// The stored Query Engine section. An absent field means the default.
@@ -143,6 +160,7 @@ pub enum PreferenceValidationError {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EffectiveAppearance {
     pub mode: AppearanceMode,
+    pub code_theme: CodeTheme,
 }
 
 /// Every Query Engine value in effect, with defaults resolved.
@@ -200,6 +218,7 @@ impl<T: Copy + PartialEq> SettingProjection<T> {
 #[serde(rename_all = "camelCase")]
 pub struct AppearanceProjection {
     pub mode: SettingProjection<AppearanceMode>,
+    pub code_theme: SettingProjection<CodeTheme>,
 }
 
 /// The Query Engine domain as the settings surface sees it.
@@ -238,18 +257,20 @@ impl AppearanceSection {
     /// Reports whether every field is absent, so the section itself can be
     /// dropped from the document instead of persisting as an empty object.
     pub const fn is_default(&self) -> bool {
-        self.mode.is_none()
+        self.mode.is_none() && self.code_theme.is_none()
     }
 
     pub fn effective(&self) -> EffectiveAppearance {
         EffectiveAppearance {
             mode: self.mode.unwrap_or_default(),
+            code_theme: self.code_theme.unwrap_or_default(),
         }
     }
 
     pub fn project(&self) -> AppearanceProjection {
         AppearanceProjection {
             mode: SettingProjection::new(self.mode, AppearanceMode::default()),
+            code_theme: SettingProjection::new(self.code_theme, CodeTheme::default()),
         }
     }
 
@@ -259,6 +280,15 @@ impl AppearanceSection {
         let stored = mode.filter(|mode| *mode != AppearanceMode::default());
         let changed = self.mode != stored;
         self.mode = stored;
+        changed
+    }
+
+    /// Applies one code-theme assignment, unsetting the field when the value
+    /// equals the registered default. Reports whether the section changed.
+    pub fn set_code_theme(&mut self, theme: Option<CodeTheme>) -> bool {
+        let stored = theme.filter(|theme| *theme != CodeTheme::default());
+        let changed = self.code_theme != stored;
+        self.code_theme = stored;
         changed
     }
 }

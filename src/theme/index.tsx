@@ -23,6 +23,9 @@ interface ThemeContextValue {
   setMode(mode: ThemeMode): void;
 }
 
+/** The code palette in effect, projected onto the document for the CSS tokens. */
+export type CodeTheme = "workbench" | "solarized" | "gruvbox" | "github";
+
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 const darkModeQuery = "(prefers-color-scheme: dark)";
 
@@ -33,6 +36,7 @@ const darkModeQuery = "(prefers-color-scheme: dark)";
  */
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>("system");
+  const [codeTheme, setCodeTheme] = useState<CodeTheme>("workbench");
   const [documentRevision, setDocumentRevision] = useState(0);
   const [systemMode, setSystemMode] = useState<ResolvedTheme>(readSystemMode);
   const resolvedMode = mode === "system" ? systemMode : mode;
@@ -51,6 +55,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       .then((view) => {
         if (!active) return;
         setModeState(view.appearance.mode.value);
+        setCodeTheme(view.appearance.codeTheme.value);
         setDocumentRevision(view.documentRevision);
       })
       .catch(() => {
@@ -67,6 +72,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     let active = true;
     connectApplicationSettingsChanges((view) => {
       setModeState(view.appearance.mode.value);
+      setCodeTheme(view.appearance.codeTheme.value);
       setDocumentRevision(view.documentRevision);
     })
       .then((dispose) => {
@@ -84,8 +90,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement;
     root.dataset.theme = resolvedMode;
     root.dataset.themePreference = mode;
+    root.dataset.codeTheme = codeTheme;
     root.style.colorScheme = resolvedMode;
-  }, [mode, resolvedMode]);
+  }, [codeTheme, mode, resolvedMode]);
 
   const setMode = useCallback(
     (next: ThemeMode) => {
@@ -98,6 +105,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       })
         .then((view) => {
           setModeState(view.appearance.mode.value);
+          setCodeTheme(view.appearance.codeTheme.value);
           setDocumentRevision(view.documentRevision);
         })
         .catch(() => {
@@ -106,6 +114,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           readApplicationSettings()
             .then((view) => {
               setModeState(view.appearance.mode.value);
+              setCodeTheme(view.appearance.codeTheme.value);
               setDocumentRevision(view.documentRevision);
             })
             .catch(() => undefined);

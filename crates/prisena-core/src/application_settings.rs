@@ -9,7 +9,7 @@
 //! is written at the next commit.
 
 use crate::application_preferences::{
-    AppearanceMode, AppearanceSection, ApplicationSettingsView, OpenBudgetSection,
+    AppearanceMode, AppearanceSection, ApplicationSettingsView, CodeTheme, OpenBudgetSection,
     OpenBudgetSetting, PreferenceValidationError, QueryEngineSection, QueryEngineSetting,
     SettingsDomain,
 };
@@ -156,6 +156,8 @@ pub enum SettingsMutation {
     },
     /// Assigns the shell appearance. `None` restores the registered default.
     SetAppearanceMode { mode: Option<AppearanceMode> },
+    /// Assigns the code syntax palette. `None` restores the default.
+    SetCodeTheme { theme: Option<CodeTheme> },
     /// Assigns one Query Engine field. A default value unsets the field.
     SetQueryEngineSetting { setting: QueryEngineSetting },
     /// Assigns one Opening & Resources field. A default value unsets the field.
@@ -1189,6 +1191,13 @@ fn apply_settings_mutation(
         SettingsMutation::SetAppearanceMode { mode } => {
             let mut section = document.appearance.clone().unwrap_or_default();
             let changed = section.set_mode(mode);
+            document.appearance = Some(section);
+            prune_empty_preference_sections(document);
+            Ok(changed)
+        }
+        SettingsMutation::SetCodeTheme { theme } => {
+            let mut section = document.appearance.clone().unwrap_or_default();
+            let changed = section.set_code_theme(theme);
             document.appearance = Some(section);
             prune_empty_preference_sections(document);
             Ok(changed)
@@ -2236,6 +2245,45 @@ mod tests {
             settings.snapshot().appearance().effective().mode,
             AppearanceMode::Light
         );
+    }
+
+    #[test]
+    fn the_code_theme_shares_the_appearance_section_with_the_mode() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        let mut settings = open_ready(directory.path());
+
+        let receipt = settings
+            .apply(
+                0,
+                SettingsMutation::SetCodeTheme {
+                    theme: Some(CodeTheme::Gruvbox),
+                },
+            )
+            .expect("commit a code theme");
+        assert_eq!(
+            primary_json(directory.path())["appearance"]["codeTheme"],
+            "gruvbox"
+        );
+
+        settings
+            .apply(
+                receipt.document_revision(),
+                SettingsMutation::SetAppearanceMode {
+                    mode: Some(AppearanceMode::Dark),
+                },
+            )
+            .expect("commit a mode alongside it");
+        let committed = primary_json(directory.path());
+        assert_eq!(committed["appearance"]["codeTheme"], "gruvbox");
+        assert_eq!(committed["appearance"]["mode"], "dark");
+
+        // Restoring the default theme unsets only that field.
+        settings
+            .apply(2, SettingsMutation::SetCodeTheme { theme: None })
+            .expect("restore the default theme");
+        let committed = primary_json(directory.path());
+        assert!(committed["appearance"].get("codeTheme").is_none());
+        assert_eq!(committed["appearance"]["mode"], "dark");
     }
 
     #[test]

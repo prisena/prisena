@@ -11,6 +11,7 @@ export const APPLICATION_SETTINGS_CHANGED_EVENT =
   "prisena://application-settings/changed";
 
 export type AppearanceMode = "system" | "light" | "dark";
+export type CodeTheme = "workbench" | "solarized" | "gruvbox" | "github";
 export type SettingsDomain = "appearance" | "queryEngine" | "openBudget";
 
 /**
@@ -31,6 +32,7 @@ export interface ApplicationSettingsView {
   documentRevision: number;
   appearance: {
     mode: SettingProjection<AppearanceMode>;
+    codeTheme: SettingProjection<CodeTheme>;
   };
   queryEngine: {
     memoryLimitMib: SettingProjection<number | null>;
@@ -53,6 +55,7 @@ export interface ApplicationSettingsView {
  */
 export type SettingsMutation =
   | { kind: "setAppearanceMode"; value: AppearanceMode | null }
+  | { kind: "setCodeTheme"; value: CodeTheme | null }
   | { kind: "setMemoryLimitMib"; value: number | null }
   | { kind: "setDiskSpill"; value: boolean | null }
   | { kind: "setTargetPartitions"; value: number | null }
@@ -68,6 +71,7 @@ export const DEFAULT_SETTINGS_VIEW: ApplicationSettingsView = {
   documentRevision: 0,
   appearance: {
     mode: { value: "system", modified: false, default: "system" },
+    codeTheme: { value: "workbench", modified: false, default: "workbench" },
   },
   queryEngine: {
     memoryLimitMib: { value: null, modified: false, default: null },
@@ -302,6 +306,7 @@ const MOCK_MUTATION_TARGETS: Record<
   { domain: SettingsDomain; field: string }
 > = {
   setAppearanceMode: { domain: "appearance", field: "mode" },
+  setCodeTheme: { domain: "appearance", field: "codeTheme" },
   setMemoryLimitMib: { domain: "queryEngine", field: "memoryLimitMib" },
   setDiskSpill: { domain: "queryEngine", field: "diskSpill" },
   setTargetPartitions: { domain: "queryEngine", field: "targetPartitions" },

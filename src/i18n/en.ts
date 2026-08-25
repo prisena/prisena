@@ -329,6 +329,13 @@ export const en = {
   "settings.appearance.mode": "Mode",
   "settings.appearance.modeDescription": "Follow the system appearance or force light or dark. Applies to every Prisena window as soon as the change commits.",
 
+  "settings.appearance.codeTheme": "Code colors",
+  "settings.appearance.codeThemeDescription": "Syntax palette for the SQL editor and code evidence. Each theme ships its own light and dark rendition, so the colors follow the appearance mode.",
+  "settings.codeTheme.workbench": "Workbench",
+  "settings.codeTheme.solarized": "Solarized",
+  "settings.codeTheme.gruvbox": "Gruvbox",
+  "settings.codeTheme.github": "GitHub",
+
   "settings.queryEngine.memoryLimit": "Memory limit",
   "settings.queryEngine.memoryLimitDescription": "Upper bound for one query run's execution memory. Unlimited keeps the current behavior; a bound turns runaway memory into visible disk spill or a typed resources-exhausted error naming the top consumers.",
   "settings.queryEngine.memoryLimitEmpty": "Unlimited",

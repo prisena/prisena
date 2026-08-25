@@ -99,6 +99,29 @@ export const SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
     }),
   },
   {
+    id: "appearance.codeTheme",
+    domain: "appearance",
+    label: "settings.appearance.codeTheme",
+    description: "settings.appearance.codeThemeDescription",
+    timing: "immediate",
+    control: {
+      kind: "enum",
+      options: [
+        { value: "workbench", label: "settings.codeTheme.workbench" },
+        { value: "github", label: "settings.codeTheme.github" },
+        { value: "gruvbox", label: "settings.codeTheme.gruvbox" },
+        { value: "solarized", label: "settings.codeTheme.solarized" },
+      ],
+    },
+    read: (view) => project(view.appearance.codeTheme),
+    mutate: (value) => ({
+      kind: "setCodeTheme",
+      value: value === null || value === "workbench"
+        ? null
+        : (value as "solarized" | "gruvbox" | "github"),
+    }),
+  },
+  {
     id: "queryEngine.memoryLimitMib",
     engineKey: "datafusion.runtime.memory_limit",
     domain: "queryEngine",

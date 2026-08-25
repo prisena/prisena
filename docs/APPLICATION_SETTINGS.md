@@ -67,6 +67,7 @@ enter the document. "Modified" is exactly "key present in the document".
 | Key | Type | Default | Validation | Timing | Disclosure |
 | --- | --- | --- | --- | --- | --- |
 | `appearance.mode` | enum `system` / `light` / `dark` | `system` | closed enum | immediate | — |
+| `appearance.codeTheme` | enum `workbench` / `github` / `gruvbox` / `solarized` | `workbench` | closed enum | immediate | each theme ships its own light and dark rendition, so code colours always follow the appearance mode |
 | `queryEngine.memoryLimitMib` | nullable integer | `null` (Unlimited — today's behavior) | ≥ 256 when set; no ceiling | nextRun | flipping the default to a bound is a future product decision |
 | `queryEngine.diskSpill` | boolean | `true` | — | nextRun | note: no effect while Memory Limit is Unlimited |
 | `queryEngine.targetPartitions` | integer | `0` (Automatic = all cores) | 0..=64 | nextRun | — |
