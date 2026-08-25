@@ -46,23 +46,28 @@ describe("structure evidence magnitude", () => {
 });
 
 describe("Paimon snapshot ledger", () => {
-  test("splits the snapshot's declarations into three labelled row groups", () => {
+  // The snapshot page moved onto the Account Grid (ADR-0075), so its three
+  // groups are three cards and the ledger inside each one drops the group
+  // column its card header already carries. The readings below are unchanged,
+  // which is the point: the same rows keep the same marks in either frame.
+  test("splits the snapshot's declarations into three named accounts", () => {
     const markup = renderSnapshot();
 
     expect(markup).toContain("structure-ledger");
-    expect(markup.match(/structure-ledger__group is-/g)).toHaveLength(3);
-    expect(markup).toContain('scope="rowgroup"');
-    expect(markup).toContain(">Identity</strong>");
-    expect(markup).toContain(">Commit</strong>");
-    expect(markup).toContain(">Records</strong>");
+    expect(markup.match(/class="structure-ledger account-facts"/g)).toHaveLength(3);
+    expect(markup).toContain('class="account-card__title">Identity<');
+    expect(markup).toContain('class="account-card__title">Commit<');
+    expect(markup).toContain('class="account-card__title">Records<');
   });
 
-  test("spans each group label across exactly its own rows", () => {
+  test("spends no column on a group label the card header already states", () => {
     const markup = renderSnapshot();
-    const spans = [...markup.matchAll(/scope="rowgroup" rowspan="(\d+)"/gi)]
-      .map((match) => Number(match[1]));
 
-    expect(spans).toEqual([3, 4, 3]);
+    expect(markup).not.toContain('scope="rowgroup"');
+    // Identity, Commit and Records declare how many readings each holds, and
+    // the snapshot file's own text closes the page as a fourth account.
+    expect(markup.match(/complete · \d+/g))
+      .toEqual(["complete · 3", "complete · 4", "complete · 3", "complete · 1"]);
   });
 
   test("marks delta against total, and total as the scale rather than a reading", () => {

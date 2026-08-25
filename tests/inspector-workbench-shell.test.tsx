@@ -2874,9 +2874,10 @@ describe("Snapshot and Schema pages", () => {
     // carry the framing a wrapping Panel used to repeat.
     expect(markup).toContain("What snapshot 4 declares");
     expect(markup).toContain("Commit identifier");
-    // The file remains authoritative, while the default presentation is a
-    // lossless, immutable formatted projection with exact Source available.
-    expect(markup).toContain("Authoritative source");
+    // The file remains authoritative — stated by the card's provenance chip
+    // under ADR-0075 — while the default presentation is a lossless, immutable
+    // formatted projection with exact Source available.
+    expect(markup).toContain('class="account-chip account-chip--provenance">source artifact<');
     expect(markup).toContain("readonly-json-viewer");
     expect(markup).toContain("Formatted");
     expect(markup).toContain("Source");
@@ -2914,8 +2915,10 @@ describe("Snapshot and Schema pages", () => {
     const markup = markupAt({ root: "file", file: paimonRoute({ page: "schema" }) });
     // The typed rows are decoder output; the file's text is the authoritative
     // evidence behind them, and ADR-0024 wants it reachable on both routes.
+    // Under ADR-0075 that claim is the card's provenance chip rather than a tag
+    // the panel drew for itself.
     expect(markup).toContain("Schema file");
-    expect(markup).toContain("Authoritative source");
+    expect(markup).toContain('class="account-chip account-chip--provenance">source artifact<');
     expect(markup).toContain("readonly-json-viewer");
     expect(markup).toContain("&quot;primaryKeys&quot;");
   });
