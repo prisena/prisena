@@ -50,6 +50,7 @@ import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { AppearanceMenu } from "../overlays/AppearanceMenu";
 import { SettingsWindow } from "../settings/SettingsWindow";
 import { isSettingsShortcut } from "../settings/settingsShortcut";
+import { connectNativeSettingsMenu } from "../../nativeSettingsMenu";
 import {
   WorkbenchPaneProjectionProvider,
   WorkbenchProjectionProvider,
@@ -329,6 +330,20 @@ function InspectorWorkbenchLayout({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let active = true;
+    connectNativeSettingsMenu(() => setSettingsOpen(true))
+      .then((dispose) => {
+        if (active) unlisten = dispose;
+        else dispose();
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
   const previousRunningSessionId = useRef(runningSessionId);
   useEffect(() => {
     const previous = previousRunningSessionId.current;
@@ -412,6 +427,7 @@ function InspectorWorkbenchLayout({
               explorerVisible={explorerVisible}
               onSelectActivity={selectActivity}
               onToggleExplorer={toggleExplorer}
+              onOpenSettings={() => setSettingsOpen(true)}
             />
           )}
           primaryActivity={{

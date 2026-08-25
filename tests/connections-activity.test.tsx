@@ -184,6 +184,7 @@ describe("Connections Activity", () => {
           explorerVisible
           onSelectActivity={() => {}}
           onToggleExplorer={() => {}}
+          onOpenSettings={() => {}}
         />
       </I18nProvider>,
     );
@@ -200,6 +201,30 @@ describe("Connections Activity", () => {
     );
     expect(markup).not.toContain('role="dialog"');
     expect(markup).not.toContain('aria-modal="true"');
+  });
+
+  test("offers Settings below the rail without making it an Activity", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <ActivityBar
+          activeActivity="explorer"
+          explorerVisible
+          onSelectActivity={() => {}}
+          onToggleExplorer={() => {}}
+          onOpenSettings={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain('id="activity-settings"');
+    expect(markup).toContain('aria-label="Open Settings"');
+    // Settings is application-wide, so it must not join the view tablist or
+    // claim a selected state alongside Explorer and Connections.
+    expect(markup).toContain('class="activity-bar__global"');
+    expect(markup.match(/role="tab"/g) ?? []).toHaveLength(2);
+    expect(markup).not.toContain(
+      'id="activity-settings" type="button" role="tab"',
+    );
   });
 
   test("replaces only the effective Primary Sidebar projection", () => {

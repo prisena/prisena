@@ -61,6 +61,8 @@ const OPEN_FOLDER_MENU_ID: &str = "prisena.file.open-folder";
 const NEW_WINDOW_MENU_ID: &str = "prisena.file.new-window";
 const OPEN_FILE_EVENT: &str = "prisena://native-menu/open-file";
 const OPEN_FOLDER_EVENT: &str = "prisena://native-menu/open-folder";
+const OPEN_SETTINGS_MENU_ID: &str = "prisena.app.settings";
+const OPEN_SETTINGS_EVENT: &str = "prisena://native-menu/open-settings";
 
 struct NativeFileMenuItem {
     id: &'static str,
@@ -145,7 +147,36 @@ fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         &open_folder,
         &separator,
     ])?;
+    install_settings_menu_item(app, &menu, &file_menu)?;
     Ok(menu)
+}
+
+/// Places `Settings…` where the platform expects it: in the application menu
+/// on macOS, right after About, and otherwise at the top of File. The item
+/// carries the same accelerator the Workbench already answers.
+fn install_settings_menu_item<R: Runtime>(
+    app: &AppHandle<R>,
+    menu: &Menu<R>,
+    file_menu: &Submenu<R>,
+) -> tauri::Result<()> {
+    let settings = MenuItem::with_id(
+        app,
+        OPEN_SETTINGS_MENU_ID,
+        "Settings…",
+        true,
+        Some("CmdOrCtrl+,"),
+    )?;
+    let separator = PredefinedMenuItem::separator(app)?;
+
+    if cfg!(target_os = "macos")
+        && let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.into_iter().next()
+    {
+        // Index 1 lands directly under the predefined About item.
+        app_menu.insert_items(&[&settings, &separator], 1)?;
+        return Ok(());
+    }
+    file_menu.prepend_items(&[&settings, &separator])?;
+    Ok(())
 }
 
 /// Run a native picker off the UI thread and normalize its result to a path.
@@ -1325,6 +1356,12 @@ pub fn run() {
         .on_menu_event(|app, event| {
             if event.id().as_ref() == NEW_WINDOW_MENU_ID {
                 let _ = create_workbench_window(app, app.state::<NativeWindowDirectory>().inner());
+                return;
+            }
+            if event.id().as_ref() == OPEN_SETTINGS_MENU_ID {
+                // The settings surface is Window-local presentation, so the
+                // menu only carries the intent; the focused WebView opens it.
+                let _ = app.emit(OPEN_SETTINGS_EVENT, ());
                 return;
             }
             if let Some(event_name) = native_file_menu_event(event.id().as_ref()) {

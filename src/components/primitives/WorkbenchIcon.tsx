@@ -47,6 +47,7 @@ export type WorkbenchIconName =
   | "run"
   | "schema"
   | "search"
+  | "settings"
   | "snapshot"
   | "customizeLayout"
   | "primarySidebar"
@@ -97,6 +98,7 @@ const codiconByName: Partial<Record<WorkbenchIconName, string>> = {
   run: "run",
   schema: "symbol-structure",
   search: "search",
+  settings: "settings-gear",
   snapshot: "history",
   customizeLayout: "layout",
   primarySidebar: "layout-sidebar-left",
