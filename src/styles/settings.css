@@ -260,17 +260,27 @@
 }
 
 .settings-group {
-  margin-bottom: 6px;
+  margin-bottom: 10px;
 }
 
+/*
+ * The section heading carries no resting band. It sticks to the top of the
+ * scrolling list and paints the surface only while stuck, so rows never show
+ * through it — the same relationship upstream gets from sticky-scroll rows.
+ */
 .settings-group__title {
-  margin: 14px 0 6px;
-  padding: 7px 12px;
-  border-radius: var(--radius-inner);
-  background: var(--surface-hover);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 10px 10px 10px 15px;
+  background: var(--surface-overlay);
   color: var(--text-heading);
-  font-size: var(--font-size-lg);
+  font-size: var(--font-size-section);
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .settings-group--connections p {
@@ -280,10 +290,10 @@
   max-width: 72ch;
 }
 
-/* Setting rows: 12/14/18px padding rhythm with a 2px modified gutter bar. */
+/* Setting rows: the upstream 12px top / 14px side / 18px bottom rhythm. */
 .settings-row {
   position: relative;
-  padding: 12px 14px 14px 18px;
+  padding: 12px 14px 18px;
   border: 1px solid transparent;
   border-radius: var(--radius-inner);
 }
@@ -296,15 +306,16 @@
   border-color: var(--accent);
 }
 
+/* The modified gutter bar: a 6px box drawing a 2px left border, inset exactly
+   as upstream places it against the row's own padding. */
 .settings-row.is-modified::before {
   content: "";
   position: absolute;
   left: 5px;
   top: 15px;
   bottom: 18px;
-  width: 2px;
-  border-radius: 1px;
-  background: var(--accent);
+  width: 6px;
+  border-left: 2px solid var(--accent);
 }
 
 .settings-row__head {
@@ -315,6 +326,7 @@
 }
 
 .settings-row__title {
+  padding-bottom: 2px;
   font-weight: 600;
   color: var(--text-heading);
 }
@@ -370,8 +382,10 @@
   cursor: default;
 }
 
+/* Upstream pulls the description one pixel up under the title and puts a 9px
+   gap between it and the control. */
 .settings-row__description {
-  margin: 2px 0 8px;
+  margin: -1px 0 9px;
   color: var(--text-secondary);
   max-width: 72ch;
 }
