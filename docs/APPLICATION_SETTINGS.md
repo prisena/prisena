@@ -189,10 +189,17 @@ SHA-256
 `2fef90c59fdad1688868e322f5a7560943d6f6226fac9854f95707a56a6faeba`, a future
 `docs/UPSTREAM_VSCODE.md` manifest input: 4px gutters doubled at window
 edges, 1px surface border, 8px large corner radius, transparent title/status
-bars over an editor-colored backdrop) with its own header — icon plus
-"Settings" title on the left; maximize/restore and close controls on the
-right. It opens floating at `min(1400px, content − gutters)`, maximizes to
-the content area, and closes with the × control or Esc.
+bars over an editor-colored backdrop) with its own header — a "Settings" title
+on the left; maximize/restore and close controls on the right.
+
+Its geometry follows the upstream modal editor rather than being invented:
+a fixed full-viewport block dims the Workbench behind a 50% black scrim, and
+the window opens at 80% of the viewport on each axis, clamped to 1400×900 and
+floored at 400×300, centred on both axes. Maximizing keeps that centring and
+leaves the upstream 16px gutter. It closes with the × control, Esc, or a click
+on the dimmed area, and double-clicking the header toggles maximize. Dragging
+and edge-resizing are deliberately excluded: they need the upstream resizable
+element and sash stack that ADR-0032 keeps out.
 
 - **Entry points:** a Command Center "Open Settings" command (actions group),
   the ⌘, shortcut, and an "All Settings…" footer link in the

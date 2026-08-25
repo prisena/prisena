@@ -148,17 +148,28 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
   };
 
   return (
-    <section
-      className={cx("settings-window", maximized && "is-maximized")}
-      role="dialog"
-      aria-modal="false"
-      aria-label={t("settings.title")}
-      tabIndex={-1}
-      ref={(node) => {
-        dialogRef.current = node;
+    <div
+      className="settings-modal-block"
+      // Clicking the dimmed Workbench behind the window dismisses it, the way
+      // the surrounding block behaves upstream.
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
       }}
     >
-      <header className="settings-window__header">
+      <section
+        className={cx("settings-window", maximized && "is-maximized")}
+        role="dialog"
+        aria-modal="false"
+        aria-label={t("settings.title")}
+        tabIndex={-1}
+        ref={(node) => {
+          dialogRef.current = node;
+        }}
+      >
+      <header
+        className="settings-window__header"
+        onDoubleClick={() => setMaximized((previous) => !previous)}
+      >
         <span className="settings-window__title">{t("settings.title")}</span>
         <span className="settings-window__controls">
           <button
@@ -319,7 +330,8 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
           </div>
         </div>
       )}
-    </section>
+      </section>
+    </div>
   );
 }
 
