@@ -1,0 +1,178 @@
+import type { WorkbenchIconName } from "./WorkbenchIcon";
+import type { OverviewMetricTone } from "./OverviewMetrics";
+
+/**
+ * The Account Grid vocabulary (ADR-0075).
+ *
+ * Every middle page is a grid of account cards, and every account card
+ * declares two things its body cannot: how much of the subject is on screen,
+ * and where the reading came from. Those two declarations are what make a card
+ * an *account* rather than a panel, so they are types rather than copy.
+ *
+ * `AccountCoverage` mirrors the glossary's Structure Availability vocabulary
+ * rather than inventing a parallel one, and adds only the two bounding states
+ * presentation genuinely owns (a paged window, a byte sample) plus the two
+ * lifecycle states a page can be in before evidence exists (`pending`,
+ * `onDemand`). Widening it is a domain decision: a new state means the product
+ * admitted a new way for evidence to be incomplete.
+ */
+export type AccountCoverage =
+  /**
+   * Every retained item is on screen. `of` names the population this account
+   * was drawn from when that population is larger than what the account keeps
+   * — a merged active set out of a full audit set, say. Omitting it says the
+   * retained count *is* the whole.
+   */
+  | { kind: "complete"; retained: number; of?: number }
+  /** One bounded window of a larger retained population. */
+  | { kind: "window"; offset: number; limit: number; total: number }
+  /** One bounded byte sample of a larger stored extent. */
+  | { kind: "sample"; sampledBytes: number; totalBytes: number; truncated: boolean }
+  /** Optional evidence deliberately omitted, with the reason it was omitted. */
+  | { kind: "notRetained"; reason: string }
+  /** A deliberate product cut, not a failure. */
+  | { kind: "notImplemented"; reason: string }
+  /**
+   * The subject has no such account to give. Distinct from every other state:
+   * nothing was omitted, refused, or lost — CSV simply declares no
+   * substructure. Reading this as a failure would teach that the format is
+   * broken rather than that it is flat.
+   */
+  | { kind: "notApplicable"; reason: string }
+  /** A containment or authorization refusal. */
+  | { kind: "rejected"; reason: string }
+  /** Retained and readable, but not part of the current state. */
+  | { kind: "inactive"; reason: string }
+  /** Two retained sources disagree, and neither wins by default. */
+  | { kind: "conflict"; reason: string }
+  /** The source did not report this, or the read that would have failed. */
+  | { kind: "unavailable"; reason: string }
+  /**
+   * In-flight route hydration or a Live operation. Never an open-time subject:
+   * open-time evidence either exists in the Session or has a typed reason it
+   * does not, and "still reading" is not one of them.
+   */
+  | { kind: "pending" }
+  /** Admitted only by an explicit action, which has not been invoked. */
+  | { kind: "onDemand"; reason: string };
+
+/**
+ * How a coverage state reads, which is not the same as which state it is.
+ *
+ * `declared` is the load-bearing one: a bound that was deliberately not
+ * crossed is the system working, so painting `notRetained` or a product cut in
+ * warning colour trains a reader to see policy as damage. Only a refusal or a
+ * failed read warns, and only a disagreement between sources is dangerous.
+ */
+export type CoverageTone =
+  | "settled"
+  | "bounded"
+  | "declared"
+  | "pending"
+  | "warning"
+  | "danger";
+
+export function coverageTone(coverage: AccountCoverage): CoverageTone {
+  switch (coverage.kind) {
+    case "complete":
+      return "settled";
+    case "window":
+      return "bounded";
+    case "sample":
+      return coverage.truncated ? "bounded" : "settled";
+    case "notRetained":
+    case "notImplemented":
+    case "notApplicable":
+    case "inactive":
+    case "onDemand":
+      return "declared";
+    case "pending":
+      return "pending";
+    case "rejected":
+    case "unavailable":
+      return "warning";
+    case "conflict":
+      return "danger";
+  }
+}
+
+/**
+ * Whether an account holds evidence a reader can act on. A card whose coverage
+ * is anything else states a reason instead of a body, so callers can skip
+ * building evidence that will not be shown.
+ */
+export function coverageHasEvidence(coverage: AccountCoverage): boolean {
+  switch (coverage.kind) {
+    case "complete":
+    case "window":
+    case "sample":
+    case "inactive":
+    case "conflict":
+      return true;
+    case "notRetained":
+    case "notImplemented":
+    case "notApplicable":
+    case "rejected":
+    case "unavailable":
+    case "pending":
+    case "onDemand":
+      return false;
+  }
+}
+
+/**
+ * How many items a windowed account declares are on screen. The card honesty
+ * law — rendered rows are a subset of declared coverage, and the difference is
+ * always counted on screen — needs this number to compute the difference, so
+ * it is derived here rather than restated by each caller.
+ */
+export function coverageDeclaredItems(coverage: AccountCoverage): number | null {
+  switch (coverage.kind) {
+    case "complete":
+      return coverage.retained;
+    case "window":
+      return Math.max(0, Math.min(coverage.limit, coverage.total - coverage.offset));
+    default:
+      return null;
+  }
+}
+
+/**
+ * Where a reading came from.
+ *
+ * This generalizes Paimon's provenance classes across every format, and adds
+ * `applicationContract` for the one case neither the source nor a decoder can
+ * claim: a versioned interpretation Prisena itself fixes, like the CSV Read
+ * Contract. Browser Mock is deliberately absent — an illustrative origin is a
+ * property of the build, not of the evidence, and giving it a provenance value
+ * would let a mock reading claim a source it never had.
+ */
+export type AccountProvenance =
+  | "sourceArtifact"
+  | "decoderNative"
+  | "accountDerived"
+  | "applicationContract"
+  | "observedRead";
+
+/**
+ * One headline reading on a page, with the whole it is a part of.
+ *
+ * The tone union is the metric strip's, not the card's: a claim *is* a metric,
+ * and the claims band is that strip. The two unions have drifted apart
+ * (`data-file` on one side, `column`/`page` on the other); reconciling them is
+ * its own change and must not ride along with a page-composition migration.
+ */
+export interface AccountClaim {
+  id: string;
+  icon: WorkbenchIconName;
+  tone: OverviewMetricTone;
+  label: string;
+  value: string;
+  /**
+   * The whole this reading is a part of. Required only when the reading is
+   * genuinely partial: a row count is a total, not a share, and inventing a
+   * denominator for it would state a coverage figure the evidence never made.
+   */
+  of?: string;
+  action?: { label: string; onActivate(): void };
+}

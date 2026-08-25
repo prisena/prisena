@@ -1,10 +1,26 @@
 import type { CsvFileRoute, CsvInspectorData } from "../../types";
 import { useI18n } from "../../i18n";
-import { OverviewMetricStrip } from "../primitives/OverviewMetrics";
-import { StructureLedger } from "../primitives/StructureLedger";
-import type { EvidenceGroup } from "../primitives/structureEvidence";
+import { AccountCard } from "../primitives/AccountCard";
+import {
+  AccountBoundary,
+  AccountGridPage,
+  AccountSubjectBar,
+} from "../primitives/AccountGridPage";
+import { AccountFacts } from "../primitives/StructureLedger";
+import type { AccountClaim } from "../primitives/accountEvidence";
+import type { EvidenceRow } from "../primitives/structureEvidence";
 import { TargetHeader } from "../primitives/TargetHeader";
 
+/**
+ * CSV under the Account Grid (ADR-0075).
+ *
+ * CSV is the format that proves the grammar can say "there is nothing here"
+ * without saying "zero": it declares no substructure at all, so its physical
+ * account carries a reason rather than an empty collection. Its evidence is
+ * almost entirely the Read Contract, which is neither decoder-native nor
+ * account-derived — it is the versioned interpretation Prisena fixes, which is
+ * what `applicationContract` provenance exists to say.
+ */
 export function CsvStructureView({ data, route }: {
   data: CsvInspectorData;
   route: CsvFileRoute;
@@ -12,190 +28,240 @@ export function CsvStructureView({ data, route }: {
   const { formats, t } = useI18n();
   const overview = data.overview;
   if (!overview) return null;
+  const contract = overview.contract;
+
   if (route.page === "overview") {
+    const claims: AccountClaim[] = [
+      {
+        id: "rows",
+        icon: "results",
+        tone: "data",
+        label: t("csv.rows"),
+        value: formats.compact(overview.rowCount),
+        of: t("csv.rowsDetail", { count: formats.number(overview.rowCount) }),
+      },
+      {
+        id: "columns",
+        icon: "schema",
+        tone: "schema",
+        label: t("csv.columns"),
+        value: formats.number(overview.columnCount),
+        of: t("csv.columnsDetail"),
+      },
+      {
+        id: "record-ending",
+        icon: "page",
+        tone: "data-file",
+        label: t("csv.recordEnding"),
+        value: overview.recordEnding,
+        of: t("csv.recordEndingDetail"),
+      },
+      {
+        id: "file-size",
+        icon: "csv",
+        tone: "file",
+        label: t("overview.fileSize"),
+        value: formats.bytes(overview.fileSize),
+        of: t("csv.fileSizeDetail"),
+      },
+    ];
+
     return (
-      <div className="overview-panel csv-overview-panel">
-        <TargetHeader overview={overview} />
-        <OverviewMetricStrip
-          metrics={[
-            {
-              id: "rows",
-              icon: "results",
-              tone: "data",
-              label: t("csv.rows"),
-              value: formats.compact(overview.rowCount),
-              detail: t("csv.rowsDetail", { count: formats.number(overview.rowCount) }),
-            },
-            {
-              id: "columns",
-              icon: "schema",
-              tone: "schema",
-              label: t("csv.columns"),
-              value: formats.number(overview.columnCount),
-              detail: t("csv.columnsDetail"),
-            },
-            {
-              id: "record-ending",
-              icon: "page",
-              tone: "data-file",
-              label: t("csv.recordEnding"),
-              value: overview.recordEnding,
-              detail: t("csv.recordEndingDetail"),
-            },
-            {
-              id: "file-size",
-              icon: "csv",
-              tone: "file",
-              label: t("overview.fileSize"),
-              value: formats.bytes(overview.fileSize),
-              detail: t("csv.fileSizeDetail"),
-            },
-          ]}
+      <AccountGridPage
+        pageKey="csv:overview"
+        className="csv-overview-page"
+        identity={<TargetHeader overview={overview} />}
+        claims={claims}
+        boundary={
+          <AccountBoundary
+            scope={t("account.scopeOpenAttempt")}
+            warnings={overview.warnings}
+          />
+        }
+      >
+        <AccountCard
+          id="csv-read-contract"
+          icon="csv"
+          tone="file"
+          title={t("csv.readContract")}
+          question={t("csv.readContractSubtitle")}
+          coverage={{ kind: "complete", retained: 4 }}
+          provenance="applicationContract"
+        >
+          <AccountFacts label={t("csv.readContract")} rows={readContractRows(overview, t)} />
+        </AccountCard>
+
+        <AccountCard
+          id="csv-logical-rows"
+          icon="results"
+          tone="data"
+          title={t("csv.logicalRows")}
+          question={t("csv.logicalRowsSubtitle")}
+          coverage={{ kind: "complete", retained: 4 }}
+          provenance="decoderNative"
+        >
+          <AccountFacts label={t("csv.logicalRows")} rows={logicalRowsRows(overview, t)} />
+        </AccountCard>
+
+        <AccountCard
+          id="csv-text-envelope"
+          icon="dataFile"
+          tone="file"
+          title={t("csv.textEnvelope")}
+          question={t("csv.textEnvelopeSubtitle")}
+          coverage={{ kind: "complete", retained: 4 }}
+          provenance="decoderNative"
+        >
+          <AccountFacts label={t("csv.textEnvelope")} rows={textEnvelopeRows(overview, t)} />
+        </AccountCard>
+
+        {/* The account that exists precisely to hold a reason. CSV has no
+          * stripes, row groups, or blocks to page through, and an empty
+          * collection here would read as "we looked and found none". */}
+        <AccountCard
+          id="csv-physical-structure"
+          icon="rowGroup"
+          tone="row-group"
+          title={t("csv.physicalStructure")}
+          coverage={{ kind: "notApplicable", reason: t("csv.noSubstructure") }}
+          provenance="decoderNative"
         />
-        <StructureLedger
-          label={t("csv.overviewLedger", { source: overview.sourceName })}
-          groups={csvOverviewGroups(overview, t)}
-        />
-      </div>
+      </AccountGridPage>
     );
   }
+
   return (
-    <div className="native-detail-page csv-contract-page">
-      <StructureLedger
-        label={t("csv.contractLedger", { source: overview.sourceName })}
-        groups={csvContractGroups(overview, t)}
-      />
-    </div>
+    <AccountGridPage
+      pageKey="csv:contract"
+      className="csv-contract-page"
+      identity={
+        <AccountSubjectBar
+          icon="csv"
+          tone="file"
+          kind={t("csv.readContract")}
+          name={contract.contractId}
+          address={overview.sourceName}
+        />
+      }
+    >
+      <AccountCard
+        id="csv-contract-identity"
+        icon="csv"
+        tone="file"
+        title={t("csv.contractIdentity")}
+        question={t("csv.contractIdentitySubtitle")}
+        coverage={{ kind: "complete", retained: 4 }}
+        provenance="applicationContract"
+      >
+        <AccountFacts label={t("csv.contractIdentity")} rows={contractIdentityRows(overview, t)} />
+      </AccountCard>
+
+      <AccountCard
+        id="csv-contract-syntax"
+        icon="page"
+        tone="page"
+        title={t("csv.syntax")}
+        question={t("csv.syntaxSubtitle")}
+        coverage={{ kind: "complete", retained: 4 }}
+        provenance="applicationContract"
+      >
+        <AccountFacts label={t("csv.syntax")} rows={contractSyntaxRows(overview, t)} />
+      </AccountCard>
+
+      <AccountCard
+        id="csv-contract-logical"
+        icon="schema"
+        tone="schema"
+        title={t("csv.logicalInterpretation")}
+        question={t("csv.logicalInterpretationSubtitle")}
+        coverage={{ kind: "complete", retained: 4 }}
+        provenance="applicationContract"
+      >
+        <AccountFacts
+          label={t("csv.logicalInterpretation")}
+          rows={contractLogicalRows(overview, t)}
+        />
+      </AccountCard>
+    </AccountGridPage>
   );
 }
 
-function csvOverviewGroups(
-  overview: NonNullable<CsvInspectorData["overview"]>,
-  t: ReturnType<typeof useI18n>["t"],
-): EvidenceGroup[] {
+type CsvOverview = NonNullable<CsvInspectorData["overview"]>;
+type Translate = ReturnType<typeof useI18n>["t"];
+
+function readContractRows(overview: CsvOverview, t: Translate): EvidenceRow[] {
   const contract = overview.contract;
   return [
+    { term: t("csv.contract"), rank: "lead", value: { kind: "code", value: contract.contractId } },
+    { term: t("csv.encoding"), value: { kind: "chips", values: [contract.encoding] } },
+    { term: t("csv.schema"), value: { kind: "chips", values: [contract.schema] } },
     {
-      id: "csv-read-contract",
-      icon: "csv",
-      tone: "file",
-      title: t("csv.readContract"),
-      subtitle: t("csv.readContractSubtitle"),
-      rows: [
-        {
-          term: t("csv.contract"),
-          rank: "lead",
-          value: { kind: "code", value: contract.contractId },
-        },
-        { term: t("csv.encoding"), value: { kind: "chips", values: [contract.encoding] } },
-        { term: t("csv.schema"), value: { kind: "chips", values: [contract.schema] } },
-        {
-          term: t("overview.revisionBinding"),
-          rank: "trace",
-          value: { kind: "text", value: t("csv.verifiedAtOpen") },
-        },
-      ],
-    },
-    {
-      id: "csv-logical-rows",
-      icon: "results",
-      tone: "data",
-      title: t("csv.logicalRows"),
-      subtitle: t("csv.logicalRowsSubtitle"),
-      rows: [
-        {
-          term: t("csv.rows"),
-          rank: "lead",
-          value: { kind: "count", value: overview.rowCount },
-        },
-        { term: t("csv.columns"), value: { kind: "count", value: overview.columnCount } },
-        {
-          term: t("csv.headerFields"),
-          value: overview.fields.length > 0
-            ? { kind: "chips", values: overview.fields }
-            : { kind: "missing", label: t("csv.noRetainedFields") },
-        },
-        { term: t("csv.emptyField"), value: { kind: "text", value: contract.emptyField } },
-      ],
-    },
-    {
-      id: "csv-text-envelope",
-      icon: "dataFile",
-      tone: "file",
-      title: t("csv.textEnvelope"),
-      subtitle: t("csv.textEnvelopeSubtitle"),
-      rows: [
-        {
-          term: t("csv.recordEnding"),
-          rank: "lead",
-          value: { kind: "code", value: overview.recordEnding },
-        },
-        { term: t("csv.utf8Bom"), value: { kind: "text", value: overview.bom } },
-        { term: t("csv.delimiter"), value: { kind: "code", value: contract.delimiter } },
-        { term: t("csv.quote"), value: { kind: "text", value: contract.quote } },
-      ],
+      term: t("overview.revisionBinding"),
+      rank: "trace",
+      value: { kind: "text", value: t("csv.verifiedAtOpen") },
     },
   ];
 }
 
-function csvContractGroups(
-  overview: NonNullable<CsvInspectorData["overview"]>,
-  t: ReturnType<typeof useI18n>["t"],
-): EvidenceGroup[] {
+function logicalRowsRows(overview: CsvOverview, t: Translate): EvidenceRow[] {
+  return [
+    { term: t("csv.rows"), rank: "lead", value: { kind: "count", value: overview.rowCount } },
+    { term: t("csv.columns"), value: { kind: "count", value: overview.columnCount } },
+    {
+      term: t("csv.headerFields"),
+      value: overview.fields.length > 0
+        ? { kind: "chips", values: overview.fields }
+        : { kind: "missing", label: t("csv.noRetainedFields") },
+    },
+    { term: t("csv.emptyField"), value: { kind: "text", value: overview.contract.emptyField } },
+  ];
+}
+
+function textEnvelopeRows(overview: CsvOverview, t: Translate): EvidenceRow[] {
   const contract = overview.contract;
   return [
     {
-      id: "csv-contract-identity",
-      icon: "csv",
-      tone: "file",
-      title: t("csv.contractIdentity"),
-      subtitle: t("csv.contractIdentitySubtitle"),
-      rows: [
-        {
-          term: t("csv.contract"),
-          rank: "lead",
-          value: { kind: "code", value: contract.contractId },
-        },
-        { term: t("csv.encoding"), value: { kind: "chips", values: [contract.encoding] } },
-        { term: t("csv.header"), value: { kind: "text", value: contract.header } },
-        { term: t("csv.schema"), value: { kind: "chips", values: [contract.schema] } },
-      ],
+      term: t("csv.recordEnding"),
+      rank: "lead",
+      value: { kind: "code", value: overview.recordEnding },
     },
+    { term: t("csv.utf8Bom"), value: { kind: "text", value: overview.bom } },
+    { term: t("csv.delimiter"), value: { kind: "code", value: contract.delimiter } },
+    { term: t("csv.quote"), value: { kind: "text", value: contract.quote } },
+  ];
+}
+
+function contractIdentityRows(overview: CsvOverview, t: Translate): EvidenceRow[] {
+  const contract = overview.contract;
+  return [
+    { term: t("csv.contract"), rank: "lead", value: { kind: "code", value: contract.contractId } },
+    { term: t("csv.encoding"), value: { kind: "chips", values: [contract.encoding] } },
+    { term: t("csv.header"), value: { kind: "text", value: contract.header } },
+    { term: t("csv.schema"), value: { kind: "chips", values: [contract.schema] } },
+  ];
+}
+
+function contractSyntaxRows(overview: CsvOverview, t: Translate): EvidenceRow[] {
+  const contract = overview.contract;
+  return [
+    { term: t("csv.delimiter"), rank: "lead", value: { kind: "code", value: contract.delimiter } },
+    { term: t("csv.quote"), value: { kind: "text", value: contract.quote } },
+    { term: t("csv.escape"), value: { kind: "text", value: contract.escape } },
+    { term: t("csv.comments"), value: { kind: "text", value: contract.comments } },
+  ];
+}
+
+function contractLogicalRows(overview: CsvOverview, t: Translate): EvidenceRow[] {
+  return [
     {
-      id: "csv-contract-syntax",
-      icon: "page",
-      tone: "page",
-      title: t("csv.syntax"),
-      subtitle: t("csv.syntaxSubtitle"),
-      rows: [
-        {
-          term: t("csv.delimiter"),
-          rank: "lead",
-          value: { kind: "code", value: contract.delimiter },
-        },
-        { term: t("csv.quote"), value: { kind: "text", value: contract.quote } },
-        { term: t("csv.escape"), value: { kind: "text", value: contract.escape } },
-        { term: t("csv.comments"), value: { kind: "text", value: contract.comments } },
-      ],
+      term: t("csv.headerFields"),
+      rank: "lead",
+      value: overview.fields.length > 0
+        ? { kind: "chips", values: overview.fields }
+        : { kind: "missing", label: t("csv.noRetainedFields") },
     },
-    {
-      id: "csv-contract-logical",
-      icon: "schema",
-      tone: "schema",
-      title: t("csv.logicalInterpretation"),
-      subtitle: t("csv.logicalInterpretationSubtitle"),
-      rows: [
-        {
-          term: t("csv.headerFields"),
-          rank: "lead",
-          value: overview.fields.length > 0
-            ? { kind: "chips", values: overview.fields }
-            : { kind: "missing", label: t("csv.noRetainedFields") },
-        },
-        { term: t("csv.emptyField"), value: { kind: "text", value: contract.emptyField } },
-        { term: t("csv.recordEnding"), value: { kind: "code", value: overview.recordEnding } },
-        { term: t("csv.utf8Bom"), value: { kind: "text", value: overview.bom } },
-      ],
-    },
+    { term: t("csv.emptyField"), value: { kind: "text", value: overview.contract.emptyField } },
+    { term: t("csv.recordEnding"), value: { kind: "code", value: overview.recordEnding } },
+    { term: t("csv.utf8Bom"), value: { kind: "text", value: overview.bom } },
   ];
 }

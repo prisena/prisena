@@ -21,6 +21,7 @@
 @import "./styles/workbench.css";
 @import "./styles/explorer.css";
 @import "./styles/panes.css";
+@import "./styles/account-grid.css";
 @import "./styles/code-viewer.css";
 @import "./styles/settings.css";
 @import "./styles/layout-modes.css";

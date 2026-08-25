@@ -1,0 +1,422 @@
+/*
+ * The Account Grid middle page (ADR-0075).
+ *
+ * One page shell for every File and Run route: identity bar, claims band,
+ * a grid of account cards, an optional boundary account. A card is a declared
+ * evidence scope — its header states coverage — which is what distinguishes it
+ * from the undeclared generic route frames the flattening rule still bans.
+ *
+ * Elevation stays on the Action plane: cards get fill, a hairline, and a tone
+ * edge, never a shadow. Accent stays on focus, selection, and the primary
+ * action: structure tone, coverage, and status carry their own palettes.
+ */
+
+.account-page {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+  min-height: 0;
+}
+
+/* ---- identity bar ------------------------------------------------------- */
+
+.account-page__identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border-editor);
+}
+
+/* The identity band is TargetHeader, restyled into bar form in place so its
+ * readiness, remote-guarded, cleartext, and revision tags survive. */
+.account-page__identity .source-heading {
+  flex: 1;
+  min-width: 0;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.account-page__identity .file-emblem {
+  width: 30px;
+  height: 30px;
+}
+
+.account-page__identity .source-heading h1 {
+  font-size: var(--font-size-lg);
+  line-height: 1.3;
+}
+
+.account-subject {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+}
+
+.account-subject.is-column { --account-tone: var(--level-column-chunk); }
+.account-subject.is-data { --account-tone: var(--semantic-data); }
+.account-subject.is-file { --account-tone: var(--level-file); }
+.account-subject.is-manifest { --account-tone: var(--level-manifest); }
+.account-subject.is-page { --account-tone: var(--level-page); }
+.account-subject.is-row-group { --account-tone: var(--level-row-group); }
+.account-subject.is-schema { --account-tone: var(--level-schema); }
+.account-subject.is-snapshot { --account-tone: var(--semantic-metadata); }
+
+.account-subject__emblem {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-inner);
+  border: 1px solid color-mix(in srgb, var(--account-tone) 36%, transparent);
+  background: color-mix(in srgb, var(--account-tone) 11%, transparent);
+  color: var(--account-tone);
+  flex-shrink: 0;
+}
+
+.account-subject__copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.account-subject__copy h1 {
+  margin: 0;
+  color: var(--text-heading);
+  font-size: var(--font-size-lg);
+  font-weight: 720;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-subject__address {
+  margin-inline-start: auto;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- facts body --------------------------------------------------------- */
+
+.account-facts {
+  width: 100%;
+}
+
+.account-page__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+/* ---- claims band -------------------------------------------------------- */
+
+.account-page__claims > .kpi-strip {
+  margin: 0;
+}
+
+/* ---- card grid ---------------------------------------------------------- */
+
+.account-page__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--space-2);
+  align-items: start;
+  min-height: 0;
+}
+
+.account-card {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-width: 0;
+  border: 1px solid var(--card-border);
+  border-top: 2px solid var(--account-tone, var(--border-strong));
+  border-radius: var(--radius-inner);
+  background: var(--surface-panel);
+}
+
+.account-card.is-column { --account-tone: var(--level-column-chunk); }
+.account-card.is-data { --account-tone: var(--semantic-data); }
+.account-card.is-file { --account-tone: var(--level-file); }
+.account-card.is-manifest { --account-tone: var(--level-manifest); }
+.account-card.is-page { --account-tone: var(--level-page); }
+.account-card.is-row-group { --account-tone: var(--level-row-group); }
+.account-card.is-schema { --account-tone: var(--level-schema); }
+.account-card.is-snapshot { --account-tone: var(--semantic-metadata); }
+
+/* A focused card owns the full page width and, with it, the height its
+ * collection measures against. This replaces the per-route height oracle: the
+ * page no longer has to guess which single collection wanted to fill. */
+.account-card.is-focused {
+  grid-column: 1 / -1;
+}
+
+.account-card__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--border-row);
+}
+
+.account-card__disclose {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  padding: 6px 11px;
+  border: 0;
+  border-radius: var(--radius-inner) 0 0 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.account-card__disclose:not(.is-static):hover {
+  background: var(--surface-hover-neutral);
+}
+
+.account-card__icon {
+  display: inline-flex;
+  color: var(--account-tone, var(--text-muted));
+}
+
+.account-card__title {
+  color: var(--text-heading);
+  font-size: var(--font-size-base);
+  font-weight: 680;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-card__focus-mark {
+  margin-inline-start: auto;
+  display: inline-flex;
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+
+.account-card__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline-end: var(--space-2);
+  flex-shrink: 0;
+}
+
+.account-card__body {
+  padding: var(--space-2) 11px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Horizontal truncation is honest only when it can be scrolled to. */
+.account-card__body > .structure-ledger,
+.account-card__body > .virtual-table,
+.account-card__body > table {
+  max-width: 100%;
+}
+
+.account-card__cut {
+  display: block;
+  width: 100%;
+  margin-top: var(--space-1);
+  padding: 3px var(--space-2);
+  border: 0;
+  border-top: 1px dashed var(--border-strong);
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-2xs);
+  text-align: center;
+}
+
+.account-card__cut:hover:not(:disabled) {
+  background: var(--surface-hover-neutral);
+  color: var(--text-primary);
+}
+
+.account-card__footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px 11px 6px;
+  border-top: 1px solid var(--border-row);
+  min-width: 0;
+}
+
+.account-card__question {
+  color: var(--text-faint);
+  font-size: var(--font-size-2xs);
+  font-style: italic;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- chips -------------------------------------------------------------- */
+
+.account-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: var(--font-size-2xs);
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.account-chip--coverage {
+  margin-inline-start: auto;
+}
+
+.account-card__focus-mark ~ .account-chip--coverage {
+  margin-inline-start: 0;
+}
+
+.account-chip--coverage.is-settled {
+  border-color: var(--status-success-border);
+  color: var(--status-success);
+}
+
+/* A bound that was declared and honoured is not an alarm; it reads in the
+ * coverage palette, which is independent of accent by contract. */
+.account-chip--coverage.is-bounded {
+  border-color: color-mix(in srgb, var(--coverage-fill) 45%, transparent);
+  color: var(--coverage-fill);
+}
+
+/* Deliberate omission is the system working. Neutral, never warning. */
+.account-chip--coverage.is-declared {
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+}
+
+.account-chip--coverage.is-pending {
+  border-color: var(--border-strong);
+  color: var(--text-faint);
+}
+
+.account-chip--coverage.is-warning {
+  border-color: var(--status-warning-border);
+  color: var(--status-warning);
+}
+
+.account-chip--coverage.is-danger {
+  border-color: var(--status-danger-border);
+  color: var(--status-danger);
+}
+
+/* ---- boundary account --------------------------------------------------- */
+
+.account-boundary {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-inner);
+}
+
+.account-boundary__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.account-boundary__title span[aria-hidden] {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+
+.account-boundary__scope {
+  color: var(--text-faint);
+  font-size: var(--font-size-2xs);
+}
+
+.account-boundary__reads {
+  margin: 0;
+  display: grid;
+  gap: 0;
+}
+
+.account-boundary__reads > div {
+  display: grid;
+  grid-template-columns: minmax(140px, 240px) 1fr;
+  gap: var(--space-3);
+  align-items: baseline;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--border-row);
+}
+
+.account-boundary__reads > div:last-child {
+  border-bottom: 0;
+}
+
+.account-boundary__reads dt {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.account-boundary__reads dd {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.account-boundary__reads > div.is-rank-lead dd {
+  color: var(--text-heading);
+  font-weight: 680;
+}
+
+.account-boundary__reads > div.is-rank-trace dt,
+.account-boundary__reads > div.is-rank-trace dd {
+  color: var(--text-muted);
+}
+
+/* ---- narrow panes ------------------------------------------------------- */
+
+/*
+ * The frame's own pane breakpoints. Below them the grid is one column, so a
+ * focused card is already full width and its affordance would promise a change
+ * that cannot happen — the mark is dropped rather than left lying.
+ */
+@container workspace-pane (max-width: 680px) {
+  .account-page__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .account-card__focus-mark {
+    display: none;
+  }
+
+  .account-card__body {
+    overflow-x: auto;
+  }
+}
+
+@container workspace-pane (max-width: 500px) {
+  .account-page__identity {
+    flex-wrap: wrap;
+  }
+
+  .account-card__footer .account-card__question {
+    display: none;
+  }
+}

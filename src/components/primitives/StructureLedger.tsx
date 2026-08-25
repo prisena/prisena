@@ -6,6 +6,7 @@ import {
   evidenceMagnitude,
   type EvidenceGroup,
   type EvidenceMagnitude,
+  type EvidenceRow,
   type EvidenceValue,
 } from "./structureEvidence";
 import { cx } from "../../shared/classNames";
@@ -80,6 +81,43 @@ export function StructureLedger({
           ))}
         </tbody>
       ))}
+    </table>
+  );
+}
+
+/**
+ * The ledger's rows without the group column, for use inside an account card.
+ *
+ * A card header already names the group and states its coverage, so a grouped
+ * ledger inside one prints the label twice and spends a column on the
+ * repetition. This keeps the table semantics, the shared value column, and the
+ * magnitude marks — the parts that make readings comparable — and drops only
+ * the grouping the card has already expressed.
+ */
+export function AccountFacts({
+  rows,
+  label,
+  className = "",
+}: {
+  rows: readonly EvidenceRow[];
+  /** Accessible name; the card title is usually the right one. */
+  label: string;
+  className?: string;
+}) {
+  return (
+    <table className={cx("structure-ledger", "account-facts", className)}>
+      <caption className="visually-hidden">{label}</caption>
+      <tbody>
+        {rows.map((row) => (
+          <tr
+            key={row.term}
+            className={cx("structure-ledger__row", `is-rank-${row.rank ?? "support"}`)}
+          >
+            <th scope="row" className="structure-ledger__term">{row.term}</th>
+            <LedgerValueCell value={row.value} />
+          </tr>
+        ))}
+      </tbody>
     </table>
   );
 }
