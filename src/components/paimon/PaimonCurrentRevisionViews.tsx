@@ -1324,7 +1324,21 @@ export function PaimonDataFileIdentityPanel({
     : [];
 
   return (
-    <>
+    <AccountGridPage
+      pageKey={`paimon:data-file:${identity.dataFileIdentityReference}`}
+      className="paimon-data-file-page"
+      identity={(
+        <AccountSubjectBar
+          icon="dataFile"
+          tone="data"
+          kind={t("paimon.dataFileKind")}
+          name={identity.fileName}
+          address={t("paimon.dataFileAddress", {
+            format: identity.fileFormat.toUpperCase(),
+          })}
+        />
+      )}
+    >
       <AccountCard
         id="paimon-identity-facts"
         icon="dataFile"
@@ -1399,7 +1413,7 @@ export function PaimonDataFileIdentityPanel({
           ? <AccountFacts label={t("paimon.statistics")} rows={statisticsRows} />
           : undefined}
       </AccountCard>
-    </>
+    </AccountGridPage>
   );
 }
 

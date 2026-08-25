@@ -29,6 +29,13 @@ const sqlEditor = await Bun.file(
   new URL("../src/components/sql-editor/SessionCodeMirrorEditor.tsx", import.meta.url),
 ).text();
 const packageJson = await Bun.file(new URL("../package.json", import.meta.url)).json();
+const accountPages = await Bun.file(
+  new URL("../src/components/parquet/ParquetAccountPages.tsx", import.meta.url),
+).text();
+const physicalEntriesTool = await Bun.file(
+  new URL("../src/components/workbench/PhysicalEntriesToolView.tsx", import.meta.url),
+).text();
+
 const sources = (await Array.fromAsync(
   new Bun.Glob("src/**/*.tsx").scan({ cwd: new URL("..", import.meta.url).pathname }),
 ).then((paths) => Promise.all(
@@ -263,7 +270,13 @@ describe("VS Code-shaped Shell visual contract", () => {
 
   test("keeps Page Detail inline while decoded entries use a conditional peer Tool", () => {
     expect(styles).toContain(".parquet-page-decoded-entries");
-    expect(sources).toContain("showDecodedEntries={false}");
+    // Decoded entries belong to the Physical entries Tool View. Under the
+    // Account Grid the middle page no longer passes a flag to suppress them —
+    // it simply never composes them, so the contract is that the one component
+    // that renders them has exactly one caller, and it is the Tool.
+    const decodedEntryCallers = accountPages.match(/DecodedEntr/g) ?? [];
+    expect(decodedEntryCallers).toHaveLength(0);
+    expect(physicalEntriesTool).toContain("ParquetPageDecodedEntries");
     expect(inspectorWorkbench).toContain('view === "physicalEntries"');
     expect(inspectorWorkbench).toContain("<PhysicalEntriesToolView />");
     expect(styles).toContain(".workspace-column.is-level-page-stored-payload");

@@ -124,37 +124,6 @@ export function QueryEditor({
   );
 }
 
-export function ResultTable({
-  query,
-  height = TABLE_HEIGHT.runResult,
-}: {
-  query: QueryResult | null;
-  height?: ViewportHeight;
-}) {
-  const { formats, t } = useI18n();
-  if (!query) {
-    return (
-      <UnavailablePanel
-        title={t("results.title")}
-        message={t("results.unavailableMessage")}
-        surface="data"
-      />
-    );
-  }
-  return (
-    <Panel
-      title={t("results.title")}
-      subtitle={t("results.captureSummary", { captured: formats.number(query.rows.length), total: formats.number(query.totalRows) })}
-      flush
-      surface="data"
-      className={height === "fill" ? "adaptive-data-panel" : ""}
-      actions={<Tag tone="accent">{t("results.boundedPreview")}</Tag>}
-    >
-      <ResultGrid query={query} height={height} />
-    </Panel>
-  );
-}
-
 /** The bounded data grid without route-level Panel chrome. */
 export function ResultGrid({
   query,
@@ -196,80 +165,4 @@ export function ResultGrid({
   );
 }
 
-export function ArrowPanel({
-  query,
-  height = TABLE_HEIGHT.arrowBatches,
-}: {
-  query: QueryResult | null;
-  height?: ViewportHeight;
-}) {
-  const { formats, t } = useI18n();
-  if (!query) {
-    return (
-      <UnavailablePanel
-        title={t("arrow.unavailableTitle")}
-        message={t("arrow.unavailableMessage")}
-        surface="metadata"
-      />
-    );
-  }
-  const column = evidenceColumns(formats);
-  const columns: VirtualColumn<ArrowBatchSummary>[] = [
-    { key: "id", label: t("arrow.batch"), width: "150px", minWidth: 110, maxWidth: 280, grow: 2, sortValue: (batch) => batch.id, render: (batch) => <code>{batch.id}</code> },
-    column.number({ key: "partition", label: t("arrow.partition"), width: "88px", minWidth: 72, maxWidth: 130, value: (batch) => batch.partition }),
-    column.number({ key: "sequence", label: t("arrow.sequence"), width: "64px", minWidth: 56, maxWidth: 110, value: (batch) => batch.sequence }),
-    column.number({ key: "rows", label: t("arrow.rows"), width: "96px", minWidth: 74, maxWidth: 150, value: (batch) => batch.rows }),
-    column.number({ key: "columns", label: t("arrow.columns"), width: "96px", minWidth: 80, maxWidth: 160, value: (batch) => batch.columns }),
-    column.bytes({ key: "span", label: t("arrow.logicalSpan"), width: "118px", minWidth: 92, maxWidth: 180, value: (batch) => batch.logicalBytes }),
-    column.bytes({ key: "allocation", label: t("arrow.knownAllocation"), width: "138px", minWidth: 104, maxWidth: 210, value: (batch) => batch.allocationBytes }),
-    column.number({ key: "nulls", label: t("arrow.physicalNulls"), width: "116px", minWidth: 92, maxWidth: 180, value: (batch) => batch.nullCount }),
-    { key: "schema", label: t("arrow.schemaFingerprint"), width: "166px", minWidth: 120, maxWidth: 260, grow: 1, sortValue: (batch) => batch.schemaFingerprint, render: (batch) => <code>{batch.schemaFingerprint}</code> },
-    { key: "layout", label: t("arrow.layoutSignature"), width: "154px", minWidth: 120, maxWidth: 260, sortValue: (batch) => batch.layoutSignature, render: (batch) => <code>{batch.layoutSignature}</code> },
-  ];
-  return (
-    <Panel
-      title={t("arrow.observationsTitle")}
-      subtitle={t("arrow.subtitle")}
-      flush
-      surface="metadata"
-      className={height === "fill" ? "adaptive-data-panel" : ""}
-      actions={<Tag tone="accent">{t("arrow.boundedCapture", {
-        captured: formats.number(query.batches.length),
-        total: formats.number(query.totalBatches),
-      })}</Tag>}
-    >
-      <VirtualTable
-        ariaLabel={t("arrow.ariaLabel")}
-        columns={columns}
-        rows={query.batches}
-        rowKey={(batch) => batch.id}
-        height={height}
-        emptyLabel={t("arrow.empty")}
-      />
-    </Panel>
-  );
-}
 
-/**
- * Stands in for a panel whose reading does not exist yet, on the surface that
- * panel will occupy — the placeholder is labelled as the same kind of evidence
- * so the surface does not change identity once a run fills it.
- */
-function UnavailablePanel({
-  title,
-  message,
-  surface,
-}: {
-  title: string;
-  message: string;
-  surface: "metadata" | "data";
-}) {
-  return (
-    <Panel title={title} surface={surface}>
-      <div className="unavailable-panel" role="status">
-        <span aria-hidden="true">∅</span>
-        <p>{message}</p>
-      </div>
-    </Panel>
-  );
-}

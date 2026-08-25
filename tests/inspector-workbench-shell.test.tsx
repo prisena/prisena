@@ -684,14 +684,26 @@ describe("Inspector Workbench shell", () => {
       ))],
       { kind: "pane", paneId: "pane-query-scan" },
     );
+    const plansMarkup = renderWorkbench(
+      [pane("pane-plans", session(
+        "session-plans",
+        { root: "run", page: "plans" },
+        mockQueryResult,
+      ))],
+      { kind: "pane", paneId: "pane-plans" },
+    );
 
     expect(overviewMarkup).toContain('class="session-page-scroll is-flow"');
-    expect(resultsMarkup).toContain('class="session-page-scroll is-fill"');
-    expect(resultsMarkup).toContain('class="virtual-table is-fill"');
-    // A Parquet Row Group is an Account Grid page: its cards own their heights,
-    // so the route reserves no track for them to stretch into.
+    // Every Account Grid page flows: its cards own their heights, so the route
+    // reserves no track for any one of them to stretch into. Only the two
+    // surfaces ADR-0075 exempts still fill.
     expect(rowGroupMarkup).toContain('class="session-page-scroll is-flow"');
     expect(queryScanMarkup).toContain('class="session-page-scroll is-flow"');
+    expect(resultsMarkup).toContain('class="session-page-scroll is-flow"');
+    // The filling table on the Results route belongs to the Run Result Tool
+    // View, which is where the rows live — not to the Editor.
+    expect(resultsMarkup).toContain('class="virtual-table is-fill"');
+    expect(plansMarkup).toContain('class="session-page-scroll is-fill"');
   });
 
   test("keeps bounded result cells in the Run Result Tool instead of the Editor", () => {
@@ -2740,7 +2752,7 @@ describe("route height mode", () => {
     }
   });
 
-  test("stacks a data file's own detail, then lets every nested Parquet level flow", () => {
+  test("lets every File route flow now that cards own their own height", () => {
     const dataFile = {
       page: "data-file" as const,
       dataFileIdentityReference: "id-1",
@@ -2748,20 +2760,21 @@ describe("route height mode", () => {
       entry: 0,
       fileReference: "df-0",
     };
-    expect(heightMode({
-      root: "file",
-      file: paimonRoute({ ...dataFile, within: null }),
-    })).toBe("stack-fill");
-    // Parquet moved onto the Account Grid last, so no Parquet level — nested or
-    // standalone — asks the route for a track any more.
-    expect(heightMode({
-      root: "file",
-      file: paimonRoute({ ...dataFile, within: { page: "row-groups" } }),
-    })).toBe("flow");
-    expect(heightMode({
-      root: "file",
-      file: paimonRoute({ ...dataFile, within: { page: "row-group", rowGroup: 0 } }),
-    })).toBe("flow");
+    // The data file's own page, and every nested Parquet level under it, are
+    // Account Grids: a collection measures against its own card, so none of
+    // them asks the route to reserve a track. `stack-fill` existed only to
+    // carry a Paimon identity panel above a filling table, and that panel is
+    // now a card like any other.
+    for (const within of [
+      null,
+      { page: "row-groups" as const },
+      { page: "row-group" as const, rowGroup: 0 },
+    ]) {
+      expect(heightMode({
+        root: "file",
+        file: paimonRoute({ ...dataFile, within }),
+      })).toBe("flow");
+    }
   });
 
   test("lets a nested ORC or Avro collection own its own height rather than the route", () => {

@@ -92,12 +92,17 @@ describe("Run pages under the Account Grid", () => {
 
     const available = renderScan({
       status: "available",
-      accountSchemaVersion: 3,
+      accountSchemaVersion: 7,
       policyVersion: "scan-account-v2",
       claimDeadlineMillis: 30_000,
     });
-    expect(available).toContain("complete");
     expect(available).toContain("account-chip--coverage is-settled");
+    // The coverage counts the readings the card renders. A schema version is a
+    // version, not a count of anything retained, and printing it as one would
+    // make the chip disagree with the ledger under it.
+    expect(available).toContain("complete · 3");
+    expect(available).not.toContain("complete · 7");
+    expect(available).toContain("7");
   });
 
   test("never paints a deliberate cut or an absent account as a failure", () => {

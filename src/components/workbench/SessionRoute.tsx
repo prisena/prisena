@@ -67,7 +67,6 @@ import {
 } from "../parquet/ParquetStructureViews";
 import { ParquetStructureView } from "../parquet/ParquetAccountPages";
 import {
-  ArrowPanel,
   QueryEditor,
 } from "../query/QueryViews";
 import { DataActionButton } from "../primitives/DataActionButton";
@@ -109,6 +108,7 @@ import {
 import type { ViewportHeight } from "../table/VirtualTable";
 import { PlanPane } from "../plan/PlanPane";
 import {
+  ArrowAccountPage,
   QueryScanAccountPage,
   RunResultsPage,
   RunSummaryPage,
@@ -182,103 +182,22 @@ function ScrollablePage({
   );
 }
 
-type RouteHeightMode = "flow" | "fill" | "stack-fill";
+/**
+ * Whether a route hands its body a definite height to measure against.
+ *
+ * Every File and Run page is an Account Grid now, and an Account Grid flows:
+ * a collection measures against its own card, which is what replaced the
+ * per-format oracle this used to be — 110 lines that guessed which single
+ * table on each route wanted to fill, and rendered it at zero height when the
+ * guess was wrong. Only the two surfaces ADR-0075 exempts still fill, because
+ * a code editor and a plan canvas are instruments rather than accounts and
+ * both own their whole track.
+ */
+type RouteHeightMode = "flow" | "fill";
 
-function routeHeightMode(
-  route: InspectionRoute,
-): RouteHeightMode {
+function routeHeightMode(route: InspectionRoute): RouteHeightMode {
   if (route.root === "query") return "fill";
-  if (route.root === "run") return runRouteHeightMode(route.page);
-  if (route.file.kind === "paimonTable") {
-    return paimonRouteHeightMode(route.file.page);
-  }
-  if (route.file.kind === "orcFile") return orcRouteHeightMode(route.file.page);
-  if (route.file.kind === "avroFile") return avroRouteHeightMode(route.file.page);
-  if (route.file.kind === "csvFile") return "flow";
-  return parquetLevelHeightMode(parquetRoutePage(route.file));
-}
-
-function runRouteHeightMode(page: RunRoutePage): RouteHeightMode {
-  switch (page) {
-    case "summary":
-    case "query-scan-account":
-      return "flow";
-    case "plans":
-    case "results":
-    case "arrow":
-      return "fill";
-  }
-}
-
-/**
- * A route that fills gives its collection a definite height to measure against.
- * A route that flows does not, so a collection inside it must size to its own
- * content — getting this wrong renders the collection at zero height rather
- * than failing visibly.
- */
-function paimonRouteHeightMode(page: PaimonTableRoute): RouteHeightMode {
-  switch (page.page) {
-    case "overview":
-    case "snapshot":
-    // The Schema table sizes to its own row count rather than filling the
-    // page, so the route must not hand it a height to stretch into.
-    case "schema":
-      return "flow";
-    case "current-revision":
-      return "flow";
-    case "capabilities":
-      return "flow";
-    case "data-files":
-    case "manifests":
-    case "manifest":
-    case "manifest-entry":
-    case "layout":
-    case "changelog":
-    case "index":
-    case "deletion-vector":
-      // Phase 1 Account pages own bounded ordinary rows rather than a
-      // height-measured VirtualTable. Let them wrap their evidence and raw
-      // inspector instead of stretching a short ledger across the Editor.
-      return "flow";
-    case "data-file":
-      if (page.within) return parquetLevelHeightMode(page.within);
-      if (page.physical?.kind === "orcFile") {
-        return withPaimonIdentityPanel(orcRouteHeightMode(page.physical.page));
-      }
-      if (page.physical?.kind === "avroFile") {
-        return withPaimonIdentityPanel(avroRouteHeightMode(page.physical.page));
-      }
-      return "stack-fill";
-  }
-}
-
-/**
- * A format-native `fill` collection owns a standalone file's whole Editor.
- * Inside Paimon it follows the retained Data File Identity panel, so the
- * Session scroll owner must be allowed to carry the composed stack instead of
- * clipping everything beyond the viewport-sized fill track.
- */
-function withPaimonIdentityPanel(mode: RouteHeightMode): RouteHeightMode {
-  return mode === "fill" ? "stack-fill" : mode;
-}
-
-/**
- * Every format has now moved onto the Account Grid, where a collection measures
- * itself against its own card rather than against a track the route reserved.
- * Every route therefore flows, and these three oracles are what the cards
- * replaced — they survive only until the last caller of the height mode goes.
- */
-function parquetLevelHeightMode(
-  _page: ParquetFileRoute | null,
-): RouteHeightMode {
-  return "flow";
-}
-
-function orcRouteHeightMode(_page: import("../../types").OrcFileRoute): RouteHeightMode {
-  return "flow";
-}
-
-function avroRouteHeightMode(_page: import("../../types").AvroFileRoute): RouteHeightMode {
+  if (route.root === "run") return route.page === "plans" ? "fill" : "flow";
   return "flow";
 }
 
@@ -363,7 +282,7 @@ function SessionRouteView({
     if (route.page === "results") {
       return <RunResultsPage query={data.query} />;
     }
-    return <ArrowPanel query={data.query} height="fill" />;
+    return <ArrowAccountPage query={data.query} />;
   }
 
   if (data.targetKind === "paimonTable" && actions.targetKind === "paimonTable") {
@@ -1216,6 +1135,11 @@ function rowGroupOf(page: ParquetFileRoute): number {
     : -1;
 }
 
+/**
+ * Whether the one Page Detail request in flight is for this exact Page. The
+ * state is Session-wide and a Page's coordinates repeat across data files, so
+ * the subject key is what keeps two Tabs from sharing a spinner.
+ */
 function pageDetailIsLoading(
   state: InspectionPageDetailState | null,
   subjectKey: string,
@@ -1229,144 +1153,6 @@ function pageDetailIsLoading(
     && state.rowGroup === rowGroup
     && state.column === column
     && state.page === page,
-  );
-}
-
-/**
- * Page Detail is a lazy local section of the current physical Page. The
- * toolbar action admits its request; rendering this section never starts I/O.
- * Stored payload is the one typed child route and reuses the retained sample.
- */
-function InlineParquetPageDetail({
-  ownerKey,
-  subjectKey,
-  page,
-  detailState,
-  onOpenStoredPayload,
-  onRetry,
-}: {
-  ownerKey: string;
-  subjectKey: string;
-  page: ParquetPage;
-  detailState: InspectionPageDetailState | null;
-  onOpenStoredPayload(): void;
-  onRetry(): void;
-}) {
-  const { t } = useI18n();
-  const matchingDetail = matchingParquetPageDetailState(
-    detailState,
-    page,
-    subjectKey,
-  );
-
-  if (matchingDetail?.loading) {
-    return (
-      <WorkbenchLoadingState
-        className="is-page-detail"
-        title={t("introspect.loadingTitle")}
-        message={t("introspect.loadingMessage")}
-      />
-    );
-  }
-  if (!matchingDetail) return null;
-  if (matchingDetail.error) {
-    return (
-      <div className="page-detail-state is-error" role="alert">
-        <WorkbenchIcon name="error" />
-        <strong>{t("pages.detailFailed")}</strong>
-        <p>{matchingDetail.error}</p>
-        <DataActionButton
-          kind="introspect"
-          busy={false}
-          onInvoke={onRetry}
-        />
-      </div>
-    );
-  }
-  if (!matchingDetail.data) {
-    return (
-      <div className="page-detail-state" role="status">
-        <WorkbenchIcon name="introspect" />
-        <strong>{t("introspect.unavailableTitle")}</strong>
-        <p>{t("introspect.unavailableMessage")}</p>
-        <DataActionButton
-          kind="introspect"
-          busy={false}
-          onInvoke={onRetry}
-        />
-      </div>
-    );
-  }
-
-  return (
-    <section
-      className="parquet-page-inline-detail"
-      aria-label={t("pages.detailTitle", {
-        ordinal: page.ordinal,
-        kind: matchingDetail.data.header.kind,
-      })}
-    >
-      <ParquetPageDetailEvidence
-        ownerKey={ownerKey}
-        subjectKey={subjectKey}
-        detail={matchingDetail.data}
-        page={page}
-        onInspectStoredBytes={onOpenStoredPayload}
-        showDecodedEntries={false}
-        embedded
-      />
-    </section>
-  );
-}
-
-function StoredPayloadRoute({
-  ownerKey,
-  subjectKey,
-  page,
-  detailState,
-  onBack,
-}: {
-  ownerKey: string;
-  subjectKey: string;
-  page: ParquetPage;
-  detailState: InspectionPageDetailState | null;
-  onBack(): void;
-}) {
-  const { t } = useI18n();
-  const matchingDetail = matchingParquetPageDetailState(
-    detailState,
-    page,
-    subjectKey,
-  );
-  if (!matchingDetail?.data) {
-    return (
-      <div className="page-detail-state" role="status">
-        <WorkbenchIcon name="pageData" />
-        <strong>{t("introspect.bytesUnavailableTitle")}</strong>
-        <p>{t("introspect.bytesUnavailableMessage")}</p>
-        {/* The state this falls back from is the byte viewer, so its way back
-          * is the byte viewer's own back control rather than a second grammar
-          * for the same hop. */}
-        <button
-          type="button"
-          className="byte-sample-view__back"
-          onClick={onBack}
-        >
-          {t("pages.byteViewerBack")}
-        </button>
-      </div>
-    );
-  }
-  return (
-    <ByteSampleView
-      evidence={storedByteSample(matchingDetail.data, t)}
-      returnFocusId={pageStoredBytesTriggerId(parquetPageDetailIdentity(
-        ownerKey,
-        subjectKey,
-        page,
-      ))}
-      onBack={onBack}
-    />
   );
 }
 

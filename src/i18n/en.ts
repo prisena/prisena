@@ -1578,6 +1578,12 @@ export const en = {
   "arrow.physicalNulls": "Physical nulls",
   "arrow.schemaFingerprint": "Schema fingerprint",
   "arrow.layoutSignature": "Layout signature",
+  // The Arrow capture is one bounded window with no action that moves it, so
+  // the Pager reads as a statement of where the window sits rather than as a
+  // control — but it is still labelled, because a disabled control that names
+  // nothing is worse than one that names what it would do.
+  "arrow.previousPage": "Previous Arrow batch page",
+  "arrow.nextPage": "Next Arrow batch page",
   "arrow.observationsTitle": "Arrow batch observations",
   "arrow.subtitle": "Descriptors are lightweight; buffers remain in Rust",
   "arrow.boundedCapture": "{captured} of {total} batches retained",
@@ -1876,6 +1882,8 @@ export const en = {
   "paimon.dataFileIdentitySubtitle": "One full format-native identity and its separate child-read capability",
   "paimon.dataFileIdentityTitle": "Data file identity",
   "paimon.dataFileIdentityLedger": "What this Revision knows about {file}",
+  "paimon.dataFileKind": "Data file",
+  "paimon.dataFileAddress": "{format} within this Bound Revision",
   "paimon.identityFacts": "Identity",
   "paimon.identityFactsSubtitle": "As this Revision's Manifests record the file",
   "paimon.structureReason": "Capability basis",

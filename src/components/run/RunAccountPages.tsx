@@ -1,5 +1,10 @@
 import { useI18n, type MessageKey } from "../../i18n";
-import type { InspectionRoute, QueryResult, RemoteReadSummary } from "../../types";
+import type {
+  ArrowBatchSummary,
+  InspectionRoute,
+  QueryResult,
+  RemoteReadSummary,
+} from "../../types";
 import { AccountCard } from "../primitives/AccountCard";
 import {
   AccountBoundary,
@@ -10,6 +15,9 @@ import { AccountFacts } from "../primitives/StructureLedger";
 import type { AccountClaim, AccountCoverage } from "../primitives/accountEvidence";
 import type { EvidenceRow } from "../primitives/structureEvidence";
 import { SqlHighlightedCode } from "../sql-editor/SqlEditor";
+import { AccountCollection } from "../table/AccountCollection";
+import { evidenceColumns } from "../table/columns";
+import type { VirtualColumn } from "../table/VirtualTable";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
 /**
@@ -259,6 +267,118 @@ export function RunResultsPage({ query }: { query: QueryResult | null }) {
   );
 }
 
+/**
+ * The Arrow batches the Run captured.
+ *
+ * `batches.length` and `totalBatches` are the two halves of one reading: a Run
+ * that produced more batches than the capture budget admitted keeps only the
+ * first N, and the card has to say so rather than letting the table's row count
+ * pass for the whole.
+ */
+export function ArrowAccountPage({ query }: { query: QueryResult | null }) {
+  const { formats, t } = useI18n();
+
+  if (!query) {
+    return (
+      <AccountGridPage
+        pageKey="run:arrow:empty"
+        className="run-arrow-page"
+        identity={
+          <AccountSubjectBar
+            icon="arrow"
+            tone="data"
+            kind={t("arrow.observationsTitle")}
+            name={t("run.emptyTitle")}
+          />
+        }
+      >
+        <AccountCard
+          id="run-arrow"
+          icon="arrow"
+          tone="data"
+          wide
+          title={t("arrow.observationsTitle")}
+          coverage={{ kind: "notApplicable", reason: t("arrow.unavailableMessage") }}
+        />
+      </AccountGridPage>
+    );
+  }
+
+  const captured = query.batches.length;
+  const hidden = Math.max(0, query.totalBatches - captured);
+  const columns: VirtualColumn<ArrowBatchSummary>[] = arrowColumns(formats, t);
+
+  return (
+    <AccountGridPage
+      pageKey="run:arrow"
+      className="run-arrow-page"
+      identity={
+        <AccountSubjectBar
+          icon="arrow"
+          tone="data"
+          kind={t("arrow.observationsTitle")}
+          name={query.runId}
+          address={t("arrow.subtitle")}
+        />
+      }
+    >
+      <AccountCard
+        id="run-arrow"
+        icon="arrow"
+        tone="data"
+        wide
+        title={t("arrow.observationsTitle")}
+        question={t("arrow.subtitle")}
+        coverage={captured === 0
+          ? { kind: "notRetained", reason: t("arrow.empty") }
+          : hidden > 0
+            ? { kind: "complete", retained: captured, of: query.totalBatches }
+            : { kind: "complete", retained: captured }}
+        provenance="observedRead"
+        cut={hidden > 0 ? { hidden } : undefined}
+      >
+        {captured > 0
+          ? (
+              <AccountCollection
+                ariaLabel={t("arrow.ariaLabel")}
+                page={{
+                  offset: 0,
+                  limit: captured,
+                  total: captured,
+                  items: query.batches,
+                }}
+                columns={columns}
+                rowKey={(batch) => batch.id}
+                emptyLabel={t("arrow.empty")}
+                previousLabel={t("arrow.previousPage")}
+                nextLabel={t("arrow.nextPage")}
+              />
+            )
+          : undefined}
+      </AccountCard>
+    </AccountGridPage>
+  );
+}
+
+function arrowColumns(
+  formats: Formats,
+  t: Translate,
+): VirtualColumn<ArrowBatchSummary>[] {
+  const column = evidenceColumns(formats);
+  return [
+    { key: "id", label: t("arrow.batch"), width: "150px", minWidth: 110, maxWidth: 280, grow: 2, sortValue: (batch) => batch.id, render: (batch) => <code>{batch.id}</code> },
+    column.number({ key: "partition", label: t("arrow.partition"), width: "88px", minWidth: 72, maxWidth: 130, value: (batch) => batch.partition }),
+    column.number({ key: "sequence", label: t("arrow.sequence"), width: "64px", minWidth: 56, maxWidth: 110, value: (batch) => batch.sequence }),
+    column.number({ key: "rows", label: t("arrow.rows"), width: "96px", minWidth: 74, maxWidth: 150, value: (batch) => batch.rows }),
+    column.number({ key: "columns", label: t("arrow.columns"), width: "96px", minWidth: 80, maxWidth: 160, value: (batch) => batch.columns }),
+    column.bytes({ key: "span", label: t("arrow.logicalSpan"), width: "118px", minWidth: 92, maxWidth: 180, value: (batch) => batch.logicalBytes }),
+    column.bytes({ key: "allocation", label: t("arrow.knownAllocation"), width: "138px", minWidth: 104, maxWidth: 210, value: (batch) => batch.allocationBytes }),
+    column.number({ key: "nulls", label: t("arrow.physicalNulls"), width: "116px", minWidth: 92, maxWidth: 180, value: (batch) => batch.nullCount }),
+    { key: "schema", label: t("arrow.schemaFingerprint"), width: "166px", minWidth: 120, maxWidth: 260, grow: 1, sortValue: (batch) => batch.schemaFingerprint, render: (batch) => <code>{batch.schemaFingerprint}</code> },
+    { key: "layout", label: t("arrow.layoutSignature"), width: "154px", minWidth: 120, maxWidth: 260, sortValue: (batch) => batch.layoutSignature, render: (batch) => <code>{batch.layoutSignature}</code> },
+  ];
+}
+
 type Translate = ReturnType<typeof useI18n>["t"];
 type Formats = ReturnType<typeof useI18n>["formats"];
 
@@ -315,28 +435,30 @@ function scanAccountReading(
         ],
       };
     }
-    case "available":
-      return {
-        coverage: { kind: "complete", retained: availability.accountSchemaVersion },
-        rows: [
-          {
-            term: t("run.queryScanAccountSchema"),
-            value: { kind: "count", value: availability.accountSchemaVersion },
+    case "available": {
+      // The schema version is a version, not a count of anything retained.
+      // It stays the row it already is, and the coverage counts the readings
+      // the card actually renders.
+      const rows: EvidenceRow[] = [
+        {
+          term: t("run.queryScanAccountSchema"),
+          value: { kind: "count", value: availability.accountSchemaVersion },
+        },
+        {
+          term: t("run.queryScanPolicy"),
+          rank: "lead",
+          value: { kind: "code", value: availability.policyVersion },
+        },
+        {
+          term: t("run.queryScanClaimWindow"),
+          value: {
+            kind: "text",
+            value: formats.duration(availability.claimDeadlineMillis),
           },
-          {
-            term: t("run.queryScanPolicy"),
-            rank: "lead",
-            value: { kind: "code", value: availability.policyVersion },
-          },
-          {
-            term: t("run.queryScanClaimWindow"),
-            value: {
-              kind: "text",
-              value: formats.duration(availability.claimDeadlineMillis),
-            },
-          },
-        ],
-      };
+        },
+      ];
+      return { coverage: { kind: "complete", retained: rows.length }, rows };
+    }
   }
 }
 
