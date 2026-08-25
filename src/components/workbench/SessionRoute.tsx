@@ -119,6 +119,10 @@ import {
 import type { ViewportHeight } from "../table/VirtualTable";
 import { PlanPane } from "../plan/PlanPane";
 import {
+  QueryScanAccountPage,
+  RunSummaryPage,
+} from "../run/RunAccountPages";
+import {
   WorkbenchIcon,
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
@@ -363,13 +367,13 @@ function SessionRouteView({
   }
   if (route.root === "run") {
     if (route.page === "summary") {
-      return <RunSummary query={data.query} onNavigate={onNavigate} />;
+      return <RunSummaryPage query={data.query} onNavigate={onNavigate} />;
     }
     if (route.page === "plans") {
       return <PlanPane query={data.query} height="fill" tabId={session.tab.tabId} />;
     }
     if (route.page === "query-scan-account") {
-      return <QueryScanAccountPanel query={data.query} />;
+      return <QueryScanAccountPage query={data.query} />;
     }
     if (route.page === "results") {
       return (
@@ -1829,259 +1833,6 @@ function SchemaFieldPage({
     </div>
   );
 }
-
-function RunSummary({
-  query,
-  onNavigate,
-}: {
-  query: QueryResult | null;
-  onNavigate(route: InspectionRoute): void;
-}) {
-  const { formats, t } = useI18n();
-  if (!query) {
-    return (
-      <Panel title={t("run.emptyTitle")}>
-        <div className="run-empty-state">
-          <span aria-hidden="true"><WorkbenchIcon name="run" /></span>
-          <p>{t("run.emptyMessage")}</p>
-          <button type="button" onClick={() => onNavigate({ root: "query" })}>
-            {t("run.openQuery")}
-          </button>
-        </div>
-      </Panel>
-    );
-  }
-  const artifacts = query.planEvidence.artifacts.length;
-  return (
-    <div className="run-overview-page">
-      <Panel
-        title={t("run.summaryTitle")}
-        subtitle={query.runId}
-        presentation="editorSection"
-        actions={(
-          <Tag tone="positive">
-            {t("nav.completed", { duration: formats.duration(query.durationMs) })}
-          </Tag>
-        )}
-      >
-        {/* The Run's own readings carry the way in: a separate row of entry
-          * cards restated the artifact and batch counts these metrics already
-          * hold. Results has no metric here because the Run Result Tool owns
-          * it, and the Outline still reaches every Run page. */}
-        <OverviewMetricStrip
-          metrics={[
-            {
-              id: "rows",
-              icon: "results",
-              tone: "data",
-              label: t("run.rows"),
-              value: formats.compact(query.totalRows),
-              detail: t("run.rowsDetail", { count: formats.number(query.totalRows) }),
-            },
-            {
-              id: "batches",
-              icon: "arrow",
-              tone: "data-file",
-              label: t("run.batches"),
-              value: formats.compact(query.totalBatches),
-              detail: t("run.arrowSummary", {
-                captured: formats.number(query.batches.length),
-                total: formats.number(query.totalBatches),
-              }),
-              action: {
-                label: t("run.openArrow", { count: formats.number(query.batches.length) }),
-                onActivate: () => onNavigate({ root: "run", page: "arrow" }),
-              },
-            },
-            {
-              id: "artifacts",
-              icon: "plan",
-              tone: "manifest",
-              label: t("run.artifacts"),
-              value: formats.compact(artifacts),
-              detail: t("run.planSummary", { count: formats.number(artifacts) }),
-              action: {
-                label: t("run.openPlans", { count: formats.number(artifacts) }),
-                onActivate: () => onNavigate({ root: "run", page: "plans" }),
-              },
-            },
-            {
-              id: "query-scan-account",
-              icon: "evidence",
-              tone: "snapshot",
-              label: t("nav.queryScanAccount"),
-              value: t(queryScanAccountStateKey(query)),
-              detail: queryScanAccountSummary(query, t),
-              action: {
-                label: t("run.openQueryScanAccount"),
-                onActivate: () => onNavigate({ root: "run", page: "query-scan-account" }),
-              },
-            },
-          ]}
-        />
-        <SqlHighlightedCode className="run-sql-evidence" value={query.sql} />
-      </Panel>
-    </div>
-  );
-}
-
-function QueryScanAccountPanel({ query }: { query: QueryResult | null }) {
-  const { formats, t } = useI18n();
-  if (!query) {
-    return (
-      <Panel title={t("run.queryScanTitle")}>
-        <div className="run-empty-state">
-          <p>{t("run.queryScanNoRun")}</p>
-        </div>
-      </Panel>
-    );
-  }
-  const availability = query.queryScanAccountAvailability;
-  const accountLedger = (rows: readonly EvidenceRow[]) => (
-    <StructureLedger
-      label={t("run.queryScanLedger", { runId: query.runId })}
-      groups={[{
-        id: "query-scan-account",
-        icon: "evidence",
-        tone: "data",
-        title: t("run.queryScanTitle"),
-        subtitle: queryScanAccountSummary(query, t),
-        rows,
-      }]}
-    />
-  );
-  if (availability.status === "noPaimonScan") {
-    return (
-      <Panel
-        title={t("run.queryScanTitle")}
-        subtitle={query.runId}
-        actions={<Tag tone="neutral">{t("run.queryScanNoPaimonBadge")}</Tag>}
-      >
-        <p>{t("run.queryScanNoPaimon")}</p>
-      </Panel>
-    );
-  }
-  if (availability.status === "notImplemented") {
-    return (
-      <Panel
-        title={t("run.queryScanTitle")}
-        subtitle={query.runId}
-        actions={<Tag tone="warning">{t("run.queryScanNotImplementedBadge")}</Tag>}
-      >
-        <div className="native-detail-page">
-          <strong>{t("run.queryScanObserverUnavailable")}</strong>
-          <p>{t("run.queryScanObserverDetail")}</p>
-          {accountLedger([
-            {
-              term: t("run.queryScanDependencyRevision"),
-              rank: "lead",
-              value: { kind: "code", value: availability.dependencyRevision },
-            },
-          ])}
-        </div>
-      </Panel>
-    );
-  }
-  if (availability.status === "notRetained") {
-    const capacityUnit = t(availability.unit === "bytes"
-      ? "run.queryScanUnitBytes"
-      : "run.queryScanUnitItems");
-    return (
-      <Panel
-        title={t("run.queryScanTitle")}
-        subtitle={query.runId}
-        actions={<Tag tone="warning">{t("run.queryScanNotRetainedBadge")}</Tag>}
-      >
-        <p>{t("run.queryScanNotRetained")}</p>
-        {accountLedger([
-          {
-            term: t("run.queryScanPolicy"),
-            value: { kind: "code", value: availability.policyVersion },
-          },
-          {
-            term: t("run.queryScanPhase"),
-            value: { kind: "code", value: availability.phase },
-          },
-          {
-            term: t("run.queryScanAxis"),
-            value: { kind: "code", value: availability.axis },
-          },
-          {
-            // The refusal is about how the attempt stood against the declared
-            // limit, so the attempt carries `of` and the limit is its own row:
-            // the pair earns the mark instead of a composed "a / b" string, and
-            // the unit rides on the terms because a count has no unit of its own.
-            term: t("run.queryScanAttempted", { unit: capacityUnit }),
-            rank: "lead",
-            value: {
-              kind: "count",
-              value: availability.attempted,
-              of: availability.limit,
-            },
-          },
-          {
-            term: t("run.queryScanLimit", { unit: capacityUnit }),
-            value: {
-              kind: "count",
-              value: availability.limit,
-              of: availability.limit,
-            },
-          },
-        ])}
-      </Panel>
-    );
-  }
-  return (
-    <Panel
-      title={t("run.queryScanTitle")}
-      subtitle={query.runId}
-      actions={<Tag tone="positive">{t("run.queryScanAvailableBadge")}</Tag>}
-    >
-      <p>{t("run.queryScanAvailable")}</p>
-      {accountLedger([
-        {
-          term: t("run.queryScanAccountSchema"),
-          value: { kind: "count", value: availability.accountSchemaVersion },
-        },
-        {
-          term: t("run.queryScanPolicy"),
-          rank: "lead",
-          value: { kind: "code", value: availability.policyVersion },
-        },
-        {
-          term: t("run.queryScanClaimWindow"),
-          value: {
-            kind: "text",
-            value: formats.duration(availability.claimDeadlineMillis),
-          },
-        },
-      ])}
-    </Panel>
-  );
-}
-
-function queryScanAccountSummary(
-  query: QueryResult,
-  t: ReturnType<typeof useI18n>["t"],
-): string {
-  switch (query.queryScanAccountAvailability.status) {
-    case "noPaimonScan": return t("run.queryScanNoPaimonSummary");
-    case "notImplemented": return t("run.queryScanNotImplementedSummary");
-    case "notRetained": return t("run.queryScanNotRetainedSummary");
-    case "available": return t("run.queryScanAvailableSummary");
-  }
-}
-
-/** The Account's state in the few words a metric can hold. */
-function queryScanAccountStateKey(query: QueryResult): MessageKey {
-  switch (query.queryScanAccountAvailability.status) {
-    case "noPaimonScan": return "run.queryScanNoPaimonBadge";
-    case "notImplemented": return "run.queryScanNotImplementedBadge";
-    case "notRetained": return "run.queryScanNotRetainedBadge";
-    case "available": return "run.queryScanAvailableBadge";
-  }
-}
-
 /**
  * A level the route addresses while its bounded window is still arriving. The
  * title comes from the caller because the same wait happens under Paimon,
