@@ -1,0 +1,647 @@
+//! Non-secret application preference sections of the settings document.
+//!
+//! Three Settings Domains — Appearance, Query Engine, and Opening & Resources —
+//! are stored as optional document sections whose absent fields mean the
+//! registered default. Committing a value equal to its default unsets the field,
+//! so a stored key always means "modified" and the document never accumulates
+//! redundant entries. Validation rejects an out-of-range value rather than
+//! clamping it. Effect Timing is a presentation concern and is not stored here.
+
+use serde::{Deserialize, Serialize};
+use std::fmt;
+
+/// The registered default for `queryEngine.memoryLimitMib`: no bound.
+pub const DEFAULT_MEMORY_LIMIT_MIB: Option<u64> = None;
+/// The registered default for `queryEngine.diskSpill`.
+pub const DEFAULT_DISK_SPILL: bool = true;
+/// The registered default for `queryEngine.targetPartitions`: engine automatic.
+pub const DEFAULT_TARGET_PARTITIONS: u32 = 0;
+/// The registered default for `queryEngine.batchSize`.
+pub const DEFAULT_BATCH_SIZE: u32 = 8_192;
+/// The registered default for `queryEngine.parquetPushdownFilters`.
+pub const DEFAULT_PARQUET_PUSHDOWN_FILTERS: bool = false;
+
+/// The registered defaults for Opening & Resources, mirroring the shipped
+/// `OpenBudgetPolicy` defaults expressed at MiB and second granularity.
+pub const DEFAULT_SESSION_RETAINED_MIB: u64 = 256;
+pub const DEFAULT_PROCESS_RETAINED_MIB: u64 = 1_024;
+pub const DEFAULT_PROCESS_SESSIONS: u32 = 32;
+pub const DEFAULT_OPEN_DEADLINE_SECONDS: u64 = 60;
+
+const MIN_MEMORY_LIMIT_MIB: u64 = 256;
+const MAX_TARGET_PARTITIONS: u32 = 64;
+const MIN_BATCH_SIZE: u32 = 512;
+const MAX_BATCH_SIZE: u32 = 65_536;
+// The Open budget policy's own cross-field invariants bound these two: one
+// Parquet subject's fixed 192 MiB retention is a floor for a Session, and the
+// fixed 512 MiB attempt high-water mark is its ceiling. A wider range would
+// admit values the policy then refuses, so the surface stops where it does.
+pub const MIN_SESSION_RETAINED_MIB: u64 = 192;
+pub const MAX_SESSION_RETAINED_MIB: u64 = 512;
+pub const MIN_PROCESS_RETAINED_MIB: u64 = 192;
+pub const MAX_PROCESS_RETAINED_MIB: u64 = 4_096;
+const MIN_PROCESS_SESSIONS: u32 = 1;
+const MAX_PROCESS_SESSIONS: u32 = 64;
+// The Paimon history capture deadline (15s) must fit inside the Open deadline
+// alongside its final-validation reserve (10s), so anything under 25s is a
+// value the policy refuses.
+pub const MIN_OPEN_DEADLINE_SECONDS: u64 = 25;
+pub const MAX_OPEN_DEADLINE_SECONDS: u64 = 120;
+
+/// One admitted group of application-wide settings.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum SettingsDomain {
+    Appearance,
+    QueryEngine,
+    OpenBudget,
+}
+
+/// The appearance the shell follows.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AppearanceMode {
+    /// Follows the operating-system appearance.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// The syntax palette the SQL editor and code evidence use. Each theme
+/// defines both a light and a dark rendition, so the code colours always
+/// resolve against whichever appearance the shell is showing.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum CodeTheme {
+    /// The workbench's own palette, adapted from the Code-OSS defaults.
+    #[default]
+    Workbench,
+    Solarized,
+    Gruvbox,
+    Github,
+}
+
+/// The stored Appearance section. An absent field means the default.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AppearanceSection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<AppearanceMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_theme: Option<CodeTheme>,
+}
+
+/// The stored Query Engine section. An absent field means the default.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QueryEngineSection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_limit_mib: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_spill: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_partitions: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_size: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parquet_pushdown_filters: Option<bool>,
+}
+
+/// The stored Opening & Resources section. An absent field means the default.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OpenBudgetSection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_retained_mib: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_retained_mib: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_sessions: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_deadline_seconds: Option<u64>,
+}
+
+/// One typed Query Engine field assignment. `None` restores the default.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum QueryEngineSetting {
+    /// `None` is the Unlimited default rather than a distinct stored value.
+    MemoryLimitMib(Option<u64>),
+    DiskSpill(Option<bool>),
+    TargetPartitions(Option<u32>),
+    BatchSize(Option<u32>),
+    ParquetPushdownFilters(Option<bool>),
+}
+
+/// One typed Opening & Resources field assignment. `None` restores the default.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum OpenBudgetSetting {
+    SessionRetainedMib(Option<u64>),
+    ProcessRetainedMib(Option<u64>),
+    ProcessSessions(Option<u32>),
+    OpenDeadlineSeconds(Option<u64>),
+}
+
+/// A preference value that the registered schema does not admit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum PreferenceValidationError {
+    /// One field fell outside its registered range.
+    OutOfRange { field: &'static str },
+    /// Two fields disagree in a way the registered schema forbids.
+    Incoherent { field: &'static str },
+}
+
+/// Every Appearance value in effect, with defaults resolved.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EffectiveAppearance {
+    pub mode: AppearanceMode,
+    pub code_theme: CodeTheme,
+}
+
+/// Every Query Engine value in effect, with defaults resolved.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EffectiveQueryEngine {
+    /// `None` means the execution memory pool stays unbounded.
+    pub memory_limit_mib: Option<u64>,
+    pub disk_spill: bool,
+    /// `0` means the engine chooses the partition count.
+    pub target_partitions: u32,
+    pub batch_size: u32,
+    pub parquet_pushdown_filters: bool,
+}
+
+impl Default for EffectiveQueryEngine {
+    /// The registered defaults, resolved through the same path a stored
+    /// section uses so the two can never disagree.
+    fn default() -> Self {
+        QueryEngineSection::default().effective()
+    }
+}
+
+/// Every Opening & Resources value in effect, with defaults resolved.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EffectiveOpenBudget {
+    pub session_retained_mib: u64,
+    pub process_retained_mib: u64,
+    pub process_sessions: u32,
+    pub open_deadline_seconds: u64,
+}
+
+/// One projected setting: the value in effect, whether the document stores it,
+/// and the registered default a reset restores.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingProjection<T> {
+    pub value: T,
+    /// True exactly when the document stores this field.
+    pub modified: bool,
+    pub default: T,
+}
+
+impl<T: Copy + PartialEq> SettingProjection<T> {
+    fn new(stored: Option<T>, default: T) -> Self {
+        Self {
+            value: stored.unwrap_or(default),
+            modified: stored.is_some(),
+            default,
+        }
+    }
+}
+
+/// The Appearance domain as the settings surface sees it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppearanceProjection {
+    pub mode: SettingProjection<AppearanceMode>,
+    pub code_theme: SettingProjection<CodeTheme>,
+}
+
+/// The Query Engine domain as the settings surface sees it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryEngineProjection {
+    pub memory_limit_mib: SettingProjection<Option<u64>>,
+    pub disk_spill: SettingProjection<bool>,
+    pub target_partitions: SettingProjection<u32>,
+    pub batch_size: SettingProjection<u32>,
+    pub parquet_pushdown_filters: SettingProjection<bool>,
+}
+
+/// The Opening & Resources domain as the settings surface sees it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenBudgetProjection {
+    pub session_retained_mib: SettingProjection<u64>,
+    pub process_retained_mib: SettingProjection<u64>,
+    pub process_sessions: SettingProjection<u32>,
+    pub open_deadline_seconds: SettingProjection<u64>,
+}
+
+/// Every application-wide setting together with the Settings Document Revision
+/// a later mutation must present. This carries no Connection or secret material.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplicationSettingsView {
+    pub document_revision: u64,
+    pub appearance: AppearanceProjection,
+    pub query_engine: QueryEngineProjection,
+    pub open_budget: OpenBudgetProjection,
+}
+
+impl AppearanceSection {
+    /// Reports whether every field is absent, so the section itself can be
+    /// dropped from the document instead of persisting as an empty object.
+    pub const fn is_default(&self) -> bool {
+        self.mode.is_none() && self.code_theme.is_none()
+    }
+
+    pub fn effective(&self) -> EffectiveAppearance {
+        EffectiveAppearance {
+            mode: self.mode.unwrap_or_default(),
+            code_theme: self.code_theme.unwrap_or_default(),
+        }
+    }
+
+    pub fn project(&self) -> AppearanceProjection {
+        AppearanceProjection {
+            mode: SettingProjection::new(self.mode, AppearanceMode::default()),
+            code_theme: SettingProjection::new(self.code_theme, CodeTheme::default()),
+        }
+    }
+
+    /// Applies one mode assignment, unsetting the field when the value equals
+    /// the registered default. Reports whether the section changed.
+    pub fn set_mode(&mut self, mode: Option<AppearanceMode>) -> bool {
+        let stored = mode.filter(|mode| *mode != AppearanceMode::default());
+        let changed = self.mode != stored;
+        self.mode = stored;
+        changed
+    }
+
+    /// Applies one code-theme assignment, unsetting the field when the value
+    /// equals the registered default. Reports whether the section changed.
+    pub fn set_code_theme(&mut self, theme: Option<CodeTheme>) -> bool {
+        let stored = theme.filter(|theme| *theme != CodeTheme::default());
+        let changed = self.code_theme != stored;
+        self.code_theme = stored;
+        changed
+    }
+}
+
+impl QueryEngineSection {
+    pub const fn is_default(&self) -> bool {
+        self.memory_limit_mib.is_none()
+            && self.disk_spill.is_none()
+            && self.target_partitions.is_none()
+            && self.batch_size.is_none()
+            && self.parquet_pushdown_filters.is_none()
+    }
+
+    pub fn effective(&self) -> EffectiveQueryEngine {
+        EffectiveQueryEngine {
+            memory_limit_mib: self.memory_limit_mib.or(DEFAULT_MEMORY_LIMIT_MIB),
+            disk_spill: self.disk_spill.unwrap_or(DEFAULT_DISK_SPILL),
+            target_partitions: self.target_partitions.unwrap_or(DEFAULT_TARGET_PARTITIONS),
+            batch_size: self.batch_size.unwrap_or(DEFAULT_BATCH_SIZE),
+            parquet_pushdown_filters: self
+                .parquet_pushdown_filters
+                .unwrap_or(DEFAULT_PARQUET_PUSHDOWN_FILTERS),
+        }
+    }
+
+    pub fn project(&self) -> QueryEngineProjection {
+        QueryEngineProjection {
+            memory_limit_mib: SettingProjection {
+                value: self.memory_limit_mib,
+                modified: self.memory_limit_mib.is_some(),
+                default: DEFAULT_MEMORY_LIMIT_MIB,
+            },
+            disk_spill: SettingProjection::new(self.disk_spill, DEFAULT_DISK_SPILL),
+            target_partitions: SettingProjection::new(
+                self.target_partitions,
+                DEFAULT_TARGET_PARTITIONS,
+            ),
+            batch_size: SettingProjection::new(self.batch_size, DEFAULT_BATCH_SIZE),
+            parquet_pushdown_filters: SettingProjection::new(
+                self.parquet_pushdown_filters,
+                DEFAULT_PARQUET_PUSHDOWN_FILTERS,
+            ),
+        }
+    }
+
+    /// Applies one typed field assignment, unsetting fields whose value equals
+    /// the registered default. Reports whether the section changed.
+    pub fn set(&mut self, setting: QueryEngineSetting) -> bool {
+        match setting {
+            QueryEngineSetting::MemoryLimitMib(value) => {
+                // The Unlimited default is the absent field, so no filter applies.
+                let changed = self.memory_limit_mib != value;
+                self.memory_limit_mib = value;
+                changed
+            }
+            QueryEngineSetting::DiskSpill(value) => {
+                let stored = value.filter(|value| *value != DEFAULT_DISK_SPILL);
+                let changed = self.disk_spill != stored;
+                self.disk_spill = stored;
+                changed
+            }
+            QueryEngineSetting::TargetPartitions(value) => {
+                let stored = value.filter(|value| *value != DEFAULT_TARGET_PARTITIONS);
+                let changed = self.target_partitions != stored;
+                self.target_partitions = stored;
+                changed
+            }
+            QueryEngineSetting::BatchSize(value) => {
+                let stored = value.filter(|value| *value != DEFAULT_BATCH_SIZE);
+                let changed = self.batch_size != stored;
+                self.batch_size = stored;
+                changed
+            }
+            QueryEngineSetting::ParquetPushdownFilters(value) => {
+                let stored = value.filter(|value| *value != DEFAULT_PARQUET_PUSHDOWN_FILTERS);
+                let changed = self.parquet_pushdown_filters != stored;
+                self.parquet_pushdown_filters = stored;
+                changed
+            }
+        }
+    }
+
+    /// Rejects any stored field that falls outside its registered range.
+    pub fn validate(&self) -> Result<(), PreferenceValidationError> {
+        if let Some(memory_limit_mib) = self.memory_limit_mib
+            && memory_limit_mib < MIN_MEMORY_LIMIT_MIB
+        {
+            return Err(PreferenceValidationError::OutOfRange {
+                field: "queryEngine.memoryLimitMib",
+            });
+        }
+        if let Some(target_partitions) = self.target_partitions
+            && target_partitions > MAX_TARGET_PARTITIONS
+        {
+            return Err(PreferenceValidationError::OutOfRange {
+                field: "queryEngine.targetPartitions",
+            });
+        }
+        if let Some(batch_size) = self.batch_size
+            && !(MIN_BATCH_SIZE..=MAX_BATCH_SIZE).contains(&batch_size)
+        {
+            return Err(PreferenceValidationError::OutOfRange {
+                field: "queryEngine.batchSize",
+            });
+        }
+        Ok(())
+    }
+}
+
+impl OpenBudgetSection {
+    pub const fn is_default(&self) -> bool {
+        self.session_retained_mib.is_none()
+            && self.process_retained_mib.is_none()
+            && self.process_sessions.is_none()
+            && self.open_deadline_seconds.is_none()
+    }
+
+    pub fn effective(&self) -> EffectiveOpenBudget {
+        EffectiveOpenBudget {
+            session_retained_mib: self
+                .session_retained_mib
+                .unwrap_or(DEFAULT_SESSION_RETAINED_MIB),
+            process_retained_mib: self
+                .process_retained_mib
+                .unwrap_or(DEFAULT_PROCESS_RETAINED_MIB),
+            process_sessions: self.process_sessions.unwrap_or(DEFAULT_PROCESS_SESSIONS),
+            open_deadline_seconds: self
+                .open_deadline_seconds
+                .unwrap_or(DEFAULT_OPEN_DEADLINE_SECONDS),
+        }
+    }
+
+    pub fn project(&self) -> OpenBudgetProjection {
+        OpenBudgetProjection {
+            session_retained_mib: SettingProjection::new(
+                self.session_retained_mib,
+                DEFAULT_SESSION_RETAINED_MIB,
+            ),
+            process_retained_mib: SettingProjection::new(
+                self.process_retained_mib,
+                DEFAULT_PROCESS_RETAINED_MIB,
+            ),
+            process_sessions: SettingProjection::new(
+                self.process_sessions,
+                DEFAULT_PROCESS_SESSIONS,
+            ),
+            open_deadline_seconds: SettingProjection::new(
+                self.open_deadline_seconds,
+                DEFAULT_OPEN_DEADLINE_SECONDS,
+            ),
+        }
+    }
+
+    /// Applies one typed field assignment, unsetting fields whose value equals
+    /// the registered default. Reports whether the section changed.
+    pub fn set(&mut self, setting: OpenBudgetSetting) -> bool {
+        match setting {
+            OpenBudgetSetting::SessionRetainedMib(value) => {
+                let stored = value.filter(|value| *value != DEFAULT_SESSION_RETAINED_MIB);
+                let changed = self.session_retained_mib != stored;
+                self.session_retained_mib = stored;
+                changed
+            }
+            OpenBudgetSetting::ProcessRetainedMib(value) => {
+                let stored = value.filter(|value| *value != DEFAULT_PROCESS_RETAINED_MIB);
+                let changed = self.process_retained_mib != stored;
+                self.process_retained_mib = stored;
+                changed
+            }
+            OpenBudgetSetting::ProcessSessions(value) => {
+                let stored = value.filter(|value| *value != DEFAULT_PROCESS_SESSIONS);
+                let changed = self.process_sessions != stored;
+                self.process_sessions = stored;
+                changed
+            }
+            OpenBudgetSetting::OpenDeadlineSeconds(value) => {
+                let stored = value.filter(|value| *value != DEFAULT_OPEN_DEADLINE_SECONDS);
+                let changed = self.open_deadline_seconds != stored;
+                self.open_deadline_seconds = stored;
+                changed
+            }
+        }
+    }
+
+    /// Rejects out-of-range fields and the one incoherent combination the
+    /// registered schema forbids: a process pool smaller than one Session's.
+    pub fn validate(&self) -> Result<(), PreferenceValidationError> {
+        if let Some(session_retained_mib) = self.session_retained_mib
+            && !(MIN_SESSION_RETAINED_MIB..=MAX_SESSION_RETAINED_MIB)
+                .contains(&session_retained_mib)
+        {
+            return Err(PreferenceValidationError::OutOfRange {
+                field: "openBudget.sessionRetainedMib",
+            });
+        }
+        if let Some(process_retained_mib) = self.process_retained_mib
+            && !(MIN_PROCESS_RETAINED_MIB..=MAX_PROCESS_RETAINED_MIB)
+                .contains(&process_retained_mib)
+        {
+            return Err(PreferenceValidationError::OutOfRange {
+                field: "openBudget.processRetainedMib",
+            });
+        }
+        if let Some(process_sessions) = self.process_sessions
+            && !(MIN_PROCESS_SESSIONS..=MAX_PROCESS_SESSIONS).contains(&process_sessions)
+        {
+            return Err(PreferenceValidationError::OutOfRange {
+                field: "openBudget.processSessions",
+            });
+        }
+        if let Some(open_deadline_seconds) = self.open_deadline_seconds
+            && !(MIN_OPEN_DEADLINE_SECONDS..=MAX_OPEN_DEADLINE_SECONDS)
+                .contains(&open_deadline_seconds)
+        {
+            return Err(PreferenceValidationError::OutOfRange {
+                field: "openBudget.openDeadlineSeconds",
+            });
+        }
+        let effective = self.effective();
+        if effective.process_retained_mib < effective.session_retained_mib {
+            return Err(PreferenceValidationError::Incoherent {
+                field: "openBudget.processRetainedMib",
+            });
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for PreferenceValidationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OutOfRange { field } => {
+                write!(formatter, "Setting `{field}` is outside its allowed range")
+            }
+            Self::Incoherent { field } => write!(
+                formatter,
+                "Setting `{field}` conflicts with another current setting"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for PreferenceValidationError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writing_a_default_value_unsets_the_field() {
+        let mut section = QueryEngineSection::default();
+        assert!(section.set(QueryEngineSetting::BatchSize(Some(4_096))));
+        assert_eq!(section.batch_size, Some(4_096));
+
+        assert!(section.set(QueryEngineSetting::BatchSize(Some(DEFAULT_BATCH_SIZE))));
+        assert_eq!(section.batch_size, None);
+        assert!(section.is_default());
+    }
+
+    #[test]
+    fn unsetting_an_absent_field_reports_no_change() {
+        let mut section = QueryEngineSection::default();
+        assert!(!section.set(QueryEngineSetting::DiskSpill(None)));
+        assert!(!section.set(QueryEngineSetting::DiskSpill(Some(DEFAULT_DISK_SPILL))));
+        assert!(section.is_default());
+    }
+
+    #[test]
+    fn an_unlimited_memory_limit_is_the_absent_field() {
+        let mut section = QueryEngineSection::default();
+        assert!(section.set(QueryEngineSetting::MemoryLimitMib(Some(2_048))));
+        assert_eq!(section.effective().memory_limit_mib, Some(2_048));
+
+        assert!(section.set(QueryEngineSetting::MemoryLimitMib(None)));
+        assert_eq!(section.memory_limit_mib, None);
+        assert_eq!(section.effective().memory_limit_mib, None);
+    }
+
+    #[test]
+    fn an_absent_section_resolves_to_registered_defaults() {
+        let effective = QueryEngineSection::default().effective();
+        assert_eq!(effective.memory_limit_mib, None);
+        assert!(effective.disk_spill);
+        assert_eq!(effective.target_partitions, DEFAULT_TARGET_PARTITIONS);
+        assert_eq!(effective.batch_size, DEFAULT_BATCH_SIZE);
+        assert!(!effective.parquet_pushdown_filters);
+
+        let budget = OpenBudgetSection::default().effective();
+        assert_eq!(budget.session_retained_mib, DEFAULT_SESSION_RETAINED_MIB);
+        assert_eq!(budget.process_retained_mib, DEFAULT_PROCESS_RETAINED_MIB);
+        assert_eq!(budget.process_sessions, DEFAULT_PROCESS_SESSIONS);
+        assert_eq!(budget.open_deadline_seconds, DEFAULT_OPEN_DEADLINE_SECONDS);
+
+        assert_eq!(
+            AppearanceSection::default().effective().mode,
+            AppearanceMode::System
+        );
+    }
+
+    #[test]
+    fn out_of_range_values_are_rejected_rather_than_clamped() {
+        let mut section = QueryEngineSection::default();
+        section.set(QueryEngineSetting::MemoryLimitMib(Some(64)));
+        assert_eq!(
+            section.validate(),
+            Err(PreferenceValidationError::OutOfRange {
+                field: "queryEngine.memoryLimitMib"
+            })
+        );
+        assert_eq!(
+            section.memory_limit_mib,
+            Some(64),
+            "validation must not rewrite the rejected value"
+        );
+
+        let mut section = QueryEngineSection::default();
+        section.set(QueryEngineSetting::BatchSize(Some(128)));
+        assert!(section.validate().is_err());
+        let mut section = QueryEngineSection::default();
+        section.set(QueryEngineSetting::TargetPartitions(Some(4_096)));
+        assert!(section.validate().is_err());
+    }
+
+    #[test]
+    fn a_process_pool_smaller_than_one_session_is_incoherent() {
+        let mut section = OpenBudgetSection::default();
+        section.set(OpenBudgetSetting::SessionRetainedMib(Some(512)));
+        section.set(OpenBudgetSetting::ProcessRetainedMib(Some(256)));
+        assert_eq!(
+            section.validate(),
+            Err(PreferenceValidationError::Incoherent {
+                field: "openBudget.processRetainedMib"
+            })
+        );
+    }
+
+    #[test]
+    fn shipped_defaults_are_coherent_and_in_range() {
+        assert!(QueryEngineSection::default().validate().is_ok());
+        assert!(OpenBudgetSection::default().validate().is_ok());
+    }
+
+    #[test]
+    fn absent_fields_are_omitted_from_the_serialized_section() {
+        let mut section = QueryEngineSection::default();
+        section.set(QueryEngineSetting::TargetPartitions(Some(4)));
+        let json = serde_json::to_string(&section).expect("section serializes");
+        assert_eq!(json, r#"{"targetPartitions":4}"#);
+    }
+
+    #[test]
+    fn an_unknown_section_field_is_rejected() {
+        let parsed = serde_json::from_str::<QueryEngineSection>(r#"{"unknownField":1}"#);
+        assert!(parsed.is_err());
+    }
+}

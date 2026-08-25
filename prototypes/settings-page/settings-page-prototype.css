@@ -1,0 +1,802 @@
+/* PROPOSED · MOCK styles for the settings page prototype (prisena/prisena#194,
+   amended to the floating-window presentation). Geometry adapted from the
+   Code-OSS 1.132 settings editor and Modern UI floating panels per the
+   bounded-reuse study (docs/research/code-oss-1.132-settings-editor.md and
+   src/vs/workbench/browser/media/floatingPanels.css @ 1.132.0): floating cards
+   with 4px gutters (8px at window edges), 1px surface border, 8px large corner
+   radius, transparent title/status bars over an editor-colored backdrop;
+   settings body keeps the 1400px centered column, 24px gutters, 22px TOC rows,
+   12/14/18px row padding, 2px modified gutter bar, 18px checkbox, 200/320px
+   control widths, TOC hidden under 700px. Selector trees are Prisena-owned. */
+
+body.spp-body {
+  margin: 0;
+}
+
+.spp-page {
+  --spp-bg: #ececea;
+  --spp-surface: #f8f8f6;
+  --spp-raised: #ffffff;
+  --spp-text: #1f1f1f;
+  --spp-text-muted: #57575c;
+  --spp-border: rgba(0, 0, 0, 0.12);
+  --spp-hover: rgba(0, 0, 0, 0.06);
+  --spp-active: rgba(0, 0, 0, 0.16);
+  --spp-row-hover: rgba(0, 0, 0, 0.04);
+  --spp-band: rgba(0, 0, 0, 0.05);
+  --spp-row-focus-border: #2469aa;
+  --spp-accent: #2469aa;
+  --spp-accent-fg: #ffffff;
+  --spp-modified: #1a7ac4;
+  --spp-warning-bg: rgba(176, 121, 11, 0.12);
+  --spp-warning-border: rgba(176, 121, 11, 0.45);
+  --spp-error: #b3261e;
+  --spp-shadow: 0 10px 34px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.1);
+  color-scheme: light;
+
+  height: 100vh;
+  overflow: hidden;
+  background: var(--spp-bg);
+  color: var(--spp-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+}
+
+.spp-page[data-spp-theme="dark"] {
+  --spp-bg: #1a1b1e;
+  --spp-surface: #232529;
+  --spp-raised: #2a2c31;
+  --spp-text: #e8e8e6;
+  --spp-text-muted: #a5a5ad;
+  --spp-border: rgba(255, 255, 255, 0.14);
+  --spp-hover: rgba(255, 255, 255, 0.08);
+  --spp-active: rgba(255, 255, 255, 0.22);
+  --spp-row-hover: rgba(255, 255, 255, 0.05);
+  --spp-band: rgba(255, 255, 255, 0.06);
+  --spp-row-focus-border: #62a7f6;
+  --spp-accent: #62a7f6;
+  --spp-accent-fg: #10233a;
+  --spp-modified: #4ec1f0;
+  --spp-warning-bg: rgba(224, 180, 90, 0.14);
+  --spp-warning-border: rgba(224, 180, 90, 0.5);
+  --spp-error: #ff8a80;
+  --spp-shadow: 0 10px 34px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  .spp-page:not([data-spp-theme="light"]):not([data-spp-theme="dark"]) {
+    --spp-bg: #1a1b1e;
+    --spp-surface: #232529;
+    --spp-raised: #2a2c31;
+    --spp-text: #e8e8e6;
+    --spp-text-muted: #a5a5ad;
+    --spp-border: rgba(255, 255, 255, 0.14);
+    --spp-hover: rgba(255, 255, 255, 0.08);
+    --spp-active: rgba(255, 255, 255, 0.22);
+    --spp-row-hover: rgba(255, 255, 255, 0.05);
+    --spp-band: rgba(255, 255, 255, 0.06);
+    --spp-row-focus-border: #62a7f6;
+    --spp-accent: #62a7f6;
+    --spp-accent-fg: #10233a;
+    --spp-modified: #4ec1f0;
+    --spp-warning-bg: rgba(224, 180, 90, 0.14);
+    --spp-warning-border: rgba(224, 180, 90, 0.5);
+    --spp-error: #ff8a80;
+    --spp-shadow: 0 10px 34px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+    color-scheme: dark;
+  }
+}
+
+/* --- Mock Workbench shell: bars blend into the backdrop (floating panels). --- */
+
+.spp-shell-titlebar {
+  height: 36px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  gap: 12px;
+}
+
+.spp-traffic {
+  display: inline-flex;
+  gap: 7px;
+}
+
+.spp-traffic i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--spp-active);
+}
+
+/* Inside the native window the real traffic lights render over this corner. */
+.spp-page.is-desktop .spp-traffic {
+  visibility: hidden;
+}
+
+.spp-command-pill {
+  margin: 0 auto;
+  width: min(38vw, 600px);
+  height: 22px;
+  line-height: 22px;
+  text-align: center;
+  border: 1px solid var(--spp-border);
+  border-radius: 6px;
+  background: var(--spp-hover);
+  color: var(--spp-text-muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spp-shell-statusbar {
+  height: 26px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  color: var(--spp-text-muted);
+  font-size: 11px;
+}
+
+.spp-shell-spacer {
+  flex: 1;
+}
+
+.spp-shell-content {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The workbench behind the settings window: one dimmed floating editor card. */
+.spp-backdrop-card {
+  position: absolute;
+  inset: 0 8px 4px;
+  border: 1px solid var(--spp-border);
+  border-radius: 8px;
+  background: var(--spp-surface);
+  opacity: 0.75;
+  overflow: hidden;
+}
+
+.spp-backdrop-tabs {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--spp-border);
+}
+
+.spp-tab {
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--spp-text-muted);
+}
+
+.spp-tab.is-active {
+  background: var(--spp-active);
+  color: var(--spp-text);
+}
+
+.spp-backdrop-lines {
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.spp-backdrop-lines i {
+  height: 9px;
+  border-radius: 4px;
+  background: var(--spp-hover);
+}
+
+/* --- The floating Settings window. --- */
+
+.spp-window {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(1400px, calc(100% - 112px));
+  height: calc(100% - 40px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--spp-border);
+  border-radius: 8px;
+  background: var(--spp-raised);
+  box-shadow: var(--spp-shadow);
+  z-index: 3;
+  transition: width 160ms ease, height 160ms ease, top 160ms ease;
+}
+
+.spp-window.is-maximized {
+  top: 0;
+  width: calc(100% - 16px);
+  height: calc(100% - 4px);
+}
+
+.spp-window-header {
+  flex: none;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--spp-border);
+}
+
+.spp-window-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.spp-window-controls {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 4px;
+}
+
+.spp-window-controls button {
+  width: 26px;
+  height: 24px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--spp-text-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.spp-window-controls button:hover {
+  background: var(--spp-hover);
+  color: var(--spp-text);
+}
+
+.spp-reopen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--spp-text-muted);
+  z-index: 3;
+}
+
+.spp-reopen button {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--spp-border);
+  border-radius: 6px;
+  background: var(--spp-raised);
+  color: var(--spp-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.spp-reopen kbd {
+  font-family: inherit;
+  color: var(--spp-text-muted);
+  margin-left: 4px;
+}
+
+/* --- Settings editor body inside the window. --- */
+
+.spp-editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  max-width: 1400px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 24px;
+  box-sizing: border-box;
+}
+
+.spp-header {
+  margin-top: 11px;
+  flex: none;
+}
+
+.spp-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.spp-search {
+  flex: 1;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--spp-border);
+  border-radius: 4px;
+  background: var(--spp-surface);
+  color: var(--spp-text);
+  font: inherit;
+}
+
+.spp-search:focus-visible {
+  outline: 1px solid var(--spp-accent);
+  outline-offset: -1px;
+}
+
+.spp-filter-chip {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--spp-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--spp-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.spp-filter-chip:hover {
+  background: var(--spp-hover);
+}
+
+.spp-filter-chip.is-selected {
+  background: var(--spp-accent);
+  border-color: var(--spp-accent);
+  color: var(--spp-accent-fg);
+}
+
+.spp-count {
+  font-size: 12px;
+  color: var(--spp-text-muted);
+  white-space: nowrap;
+}
+
+.spp-editor-body {
+  display: flex;
+  flex-direction: column;
+  margin-top: 14px;
+  flex: 1;
+  min-height: 0;
+}
+
+.spp-editor-body.has-toc {
+  flex-direction: row;
+  gap: 16px;
+}
+
+/* Category TOC (variant A): 200px reset width, 22px rows, neutral styling;
+   selected entry carries an accent outline pill (Modern UI treatment). */
+.spp-toc {
+  width: 200px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-top: 2px;
+}
+
+.spp-toc button {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  height: 22px;
+  line-height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  outline: 1px solid transparent;
+  outline-offset: -1px;
+  background: transparent;
+  color: var(--spp-text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.spp-toc button:hover {
+  color: var(--spp-text);
+  background: var(--spp-hover);
+}
+
+.spp-toc button.is-selected {
+  color: var(--spp-text);
+  font-weight: 700;
+  outline-color: var(--spp-accent);
+}
+
+/* Category chips (variant B). */
+.spp-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  position: sticky;
+  top: 0;
+  background: var(--spp-raised);
+  z-index: 2;
+}
+
+.spp-chips button {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--spp-border);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--spp-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.spp-chips button:hover {
+  background: var(--spp-hover);
+  color: var(--spp-text);
+}
+
+.spp-chips button.is-selected {
+  background: var(--spp-active);
+  border-color: transparent;
+  color: var(--spp-text);
+  font-weight: 600;
+}
+
+.spp-cat-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spp-cat-guard {
+  margin-left: auto;
+  flex: none;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--spp-text-muted);
+}
+
+.spp-chips .spp-cat-guard {
+  margin-left: 0;
+}
+
+.spp-cat-count {
+  color: var(--spp-text-muted);
+  font-size: 11px;
+}
+
+.spp-list {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding-bottom: 32px;
+}
+
+.spp-group {
+  margin-bottom: 6px;
+}
+
+/* Domain heading as a full-width band, echoing the 2026 section headers. */
+.spp-group-title {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 14px 0 6px;
+  padding: 7px 12px;
+  border-radius: 6px;
+  background: var(--spp-band);
+}
+
+/* Setting rows: 12/14/18 padding rhythm, hover wash, focus-within border,
+   2px modified gutter bar at left 5px / top 15px / bottom 18px. */
+.spp-row {
+  position: relative;
+  padding: 12px 14px 14px 18px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+}
+
+.spp-row:hover {
+  background: var(--spp-row-hover);
+}
+
+.spp-row:focus-within {
+  border-color: var(--spp-row-focus-border);
+}
+
+.spp-row.is-configured::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 15px;
+  bottom: 18px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--spp-modified);
+}
+
+.spp-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.spp-row-title {
+  font-weight: 600;
+}
+
+.spp-timing {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 1px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--spp-border);
+  color: var(--spp-text-muted);
+}
+
+.spp-row-tools {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.spp-row:hover .spp-row-tools,
+.spp-row:focus-within .spp-row-tools {
+  opacity: 1;
+}
+
+.spp-row-tools button {
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--spp-border);
+  border-radius: 4px;
+  background: var(--spp-raised);
+  color: var(--spp-text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.spp-row-tools button:hover:enabled {
+  background: var(--spp-hover);
+}
+
+.spp-row-tools button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.spp-row-description {
+  margin: 2px 0 8px;
+  color: var(--spp-text-muted);
+  max-width: 72ch;
+}
+
+.spp-row-scope {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-style: italic;
+  color: var(--spp-text-muted);
+}
+
+/* Controls: 18px checkbox, 320px select, 200px number input. */
+.spp-bool {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.spp-bool input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--spp-accent);
+}
+
+.spp-select {
+  width: 320px;
+  max-width: 100%;
+  height: 26px;
+  border: 1px solid var(--spp-border);
+  border-radius: 4px;
+  background: var(--spp-surface);
+  color: var(--spp-text);
+  font: inherit;
+  padding: 0 6px;
+}
+
+.spp-number {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.spp-number input {
+  width: 200px;
+  height: 26px;
+  border: 1px solid var(--spp-border);
+  border-radius: 4px;
+  background: var(--spp-surface);
+  color: var(--spp-text);
+  font: inherit;
+  padding: 0 8px;
+}
+
+.spp-number input[aria-invalid="true"] {
+  border-color: var(--spp-error);
+}
+
+.spp-unit {
+  color: var(--spp-text-muted);
+  font-size: 12px;
+}
+
+.spp-error {
+  color: var(--spp-error);
+  font-size: 12px;
+}
+
+/* Guarded advanced section. */
+.spp-guard {
+  border: 1px solid var(--spp-warning-border);
+  background: var(--spp-warning-bg);
+  border-radius: 6px;
+  padding: 12px 14px;
+  max-width: 72ch;
+}
+
+.spp-guard p {
+  margin: 0 0 8px;
+  color: var(--spp-text-muted);
+}
+
+.spp-guard-title {
+  font-weight: 700;
+  color: var(--spp-text);
+}
+
+.spp-guard-reveal {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--spp-border);
+  border-radius: 4px;
+  background: var(--spp-raised);
+  color: var(--spp-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.spp-guard-reveal:hover {
+  background: var(--spp-hover);
+}
+
+.spp-connections p {
+  color: var(--spp-text-muted);
+  max-width: 72ch;
+  padding: 0 12px;
+}
+
+.spp-connections a {
+  color: var(--spp-accent);
+}
+
+.spp-empty {
+  margin-top: 32px;
+  text-align: center;
+  color: var(--spp-text-muted);
+}
+
+.spp-empty button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--spp-border);
+  border-radius: 4px;
+  background: var(--spp-raised);
+  color: var(--spp-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Mock document panel. */
+.spp-document {
+  position: fixed;
+  right: 16px;
+  bottom: 56px;
+  width: min(420px, calc(100vw - 32px));
+  background: var(--spp-raised);
+  border: 1px solid var(--spp-border);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  z-index: 4;
+}
+
+.spp-document summary {
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--spp-text-muted);
+  user-select: none;
+}
+
+.spp-document pre {
+  margin: 0;
+  padding: 0 12px 12px;
+  font-size: 11px;
+  max-height: 320px;
+  overflow: auto;
+}
+
+/* Prototype switcher, matching the shared component's expectations. */
+.prototype-switcher {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 34px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--spp-border);
+  border-radius: 8px;
+  background: var(--spp-raised);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+  z-index: 4;
+}
+
+.prototype-switcher button {
+  height: 24px;
+  width: 28px;
+  border: 1px solid var(--spp-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--spp-text);
+  cursor: pointer;
+}
+
+.prototype-switcher button:hover {
+  background: var(--spp-hover);
+}
+
+.prototype-switcher div {
+  display: flex;
+  flex-direction: column;
+  font-size: 11px;
+  color: var(--spp-text-muted);
+}
+
+.prototype-switcher strong {
+  font-size: 12px;
+  color: var(--spp-text);
+}
+
+/* Narrow: drop the TOC below 700px, like upstream. */
+@media (max-width: 700px) {
+  .spp-toc {
+    display: none;
+  }
+}

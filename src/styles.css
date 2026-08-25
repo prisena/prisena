@@ -17,3 +17,6 @@
 @import "./styles/panes.css";
 @import "./styles/layout-modes.css";
 @import "./styles/paimon.css";
+@import "./styles/settings.css";
+/* Last: a chosen code theme overrides the default syntax tokens. */
+@import "./styles/code-themes.css";

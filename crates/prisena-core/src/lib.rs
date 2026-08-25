@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use datafusion::arrow::datatypes::SchemaRef;
 use datafusion::arrow::util::display::array_value_to_string;
-use datafusion::prelude::{ParquetReadOptions, SQLOptions, SessionContext};
+use datafusion::prelude::{ParquetReadOptions, SQLOptions};
 use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
@@ -21,12 +21,15 @@ use tokio::sync::{Mutex, RwLock};
 
 const TABLE_NAME: &str = "data";
 
+pub mod application_preferences;
 pub mod application_settings;
 mod avro_query;
 pub mod connection_registry;
 mod csv_query;
+pub mod open_budget_config;
 mod orc_query;
 mod paimon_lifecycle;
+pub mod query_engine_config;
 pub mod remote_access;
 mod remote_format_io;
 mod remote_parquet_query;
@@ -166,6 +169,16 @@ impl ProcessWorkbenchRuntime {
     pub fn new_window_workbench(&self) -> Workbench {
         Workbench::with_process_runtime(self.clone(), OpenBudgetPolicy::default())
             .expect("the repository's default Open budget policy must be valid")
+    }
+
+    /// Creates one Window-owned Workbench that starts on an already-committed
+    /// Open budget policy, so a Window opened after a settings change does not
+    /// begin on the registered defaults.
+    pub fn new_window_workbench_with_policy(
+        &self,
+        policy: OpenBudgetPolicy,
+    ) -> CommandResult<Workbench> {
+        Workbench::with_process_runtime(self.clone(), policy)
     }
 }
 
@@ -3335,6 +3348,26 @@ pub async fn run_query_with_typed_error(
     sql: String,
     preview_rows: usize,
 ) -> Result<QueryResult, SessionCommandError> {
+    run_query_with_settings(
+        state,
+        session_id,
+        sql,
+        preview_rows,
+        application_preferences::QueryEngineSection::default().effective(),
+    )
+    .await
+}
+
+/// Runs one query with the Query Engine settings in effect. Those settings are
+/// read once per Run by the caller that owns the settings document, which is
+/// what makes their Effect Timing Class `nextRun`.
+pub async fn run_query_with_settings(
+    state: &Workbench,
+    session_id: &str,
+    sql: String,
+    preview_rows: usize,
+    query_engine: application_preferences::EffectiveQueryEngine,
+) -> Result<QueryResult, SessionCommandError> {
     let sql = sql.trim().to_string();
     if sql.is_empty() {
         return Err(SessionCommandError::Local("SQL is empty".to_string()));
@@ -3351,7 +3384,8 @@ pub async fn run_query_with_typed_error(
     let run_id = make_scoped_id("run", run_number);
     let started = Instant::now();
 
-    let context = SessionContext::new();
+    let context = query_engine_config::build_session_context(query_engine)
+        .map_err(|error| SessionCommandError::Local(error.to_string()))?;
     let mut remote_query_guard = None;
     let mut remote_format_query_guard = None;
     let mut remote_paimon_query_guard = None;

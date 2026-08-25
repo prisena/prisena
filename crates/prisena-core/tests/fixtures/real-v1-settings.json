@@ -1,0 +1,42 @@
+{
+  "format": "prisena.application-settings",
+  "schemaVersion": 1,
+  "documentRevision": 16,
+  "connections": [
+    {
+      "connectionId": "connection.00000000000000000000000000000001",
+      "displayName": "Fixture connection",
+      "presentationOrder": 0,
+      "connectionRevision": "revision.00000000000000000000000000000001",
+      "endpoint": {
+        "kind": "custom",
+        "baseUrl": "https://s3.fixture.invalid",
+        "signingRegion": "us-east-1",
+        "defaultBucketRegion": "us-east-1"
+      },
+      "addressing": "pathStyle",
+      "transport": "httpsSystemTrust",
+      "credentialBinding": {
+        "bindingId": "binding.00000000000000000000000000000001",
+        "source": {
+          "kind": "sharedStaticProfile",
+          "profileName": "default"
+        }
+      }
+    }
+  ],
+  "mountedRoots": [
+    {
+      "mountId": "mount.00000000000000000000000000000001",
+      "connectionId": "connection.00000000000000000000000000000001",
+      "displayName": "Fixture mount",
+      "bucket": "fixture-bucket",
+      "prefix": "",
+      "regionBinding": {
+        "kind": "connectionDefault"
+      }
+    }
+  ],
+  "connectionDeletionTombstones": [],
+  "credentialCleanupTombstones": []
+}

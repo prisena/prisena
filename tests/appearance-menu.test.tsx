@@ -65,7 +65,36 @@ describe("Appearance menu", () => {
     expect(markup).toContain("Follow macOS");
     expect(markup).toContain("Light surfaces");
     expect(markup).toContain("Dark surfaces");
-    expect(markup).toContain("Changes apply to this session only.");
+    expect(markup).not.toContain("Changes apply to this session only.");
+  });
+
+  test("offers the full settings surface only when the shell can open it", () => {
+    const withEntry = renderToStaticMarkup(
+      <I18nProvider>
+        <AppearancePanel
+          mode="system"
+          resolvedMode="dark"
+          titleId="appearance-title"
+          descriptionId="appearance-description"
+          onModeChange={() => {}}
+          onOpenSettings={() => {}}
+        />
+      </I18nProvider>,
+    );
+    expect(withEntry).toContain("All Settings…");
+
+    const withoutEntry = renderToStaticMarkup(
+      <I18nProvider>
+        <AppearancePanel
+          mode="system"
+          resolvedMode="dark"
+          titleId="appearance-title"
+          descriptionId="appearance-description"
+          onModeChange={() => {}}
+        />
+      </I18nProvider>,
+    );
+    expect(withoutEntry).not.toContain("All Settings…");
   });
 
   test("keeps radio keyboard movement consistent across WebViews", () => {

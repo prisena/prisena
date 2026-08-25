@@ -1,0 +1,321 @@
+import type { MessageKey } from "../../i18n";
+import {
+  SETTING_RANGES,
+  type ApplicationSettingsView,
+  type EffectTimingClass,
+  type SettingProjection,
+  type SettingsDomain,
+  type SettingsMutation,
+} from "../../applicationSettings";
+
+/**
+ * The registered settings contract, adapted from the Code-OSS configuration
+ * registry grammar: one declarative descriptor per admitted setting drives the
+ * surface, so the GUI cannot drift from what the document accepts. Adding a
+ * setting here does not widen the native command surface — every descriptor
+ * maps to one already-admitted typed mutation.
+ */
+
+export interface EnumOption<T extends string> {
+  value: T;
+  label: MessageKey;
+}
+
+export type ControlSpec =
+  | { kind: "enum"; options: ReadonlyArray<EnumOption<string>> }
+  | { kind: "boolean" }
+  | {
+    kind: "number";
+    min: number;
+    max: number | null;
+    unit?: MessageKey;
+    /** Rendered when the field is empty; only nullable numbers accept empty. */
+    emptyLabel?: MessageKey;
+    /** Label shown for a value the engine treats as "choose for me". */
+    automaticAt?: number;
+  };
+
+export interface SettingDescriptor {
+  /** The stable setting identifier, also shown by Copy ID. */
+  id: string;
+  /**
+   * The pinned engine's own configuration key, shown so a value here can be
+   * matched against DataFusion's documentation and against
+   * `information_schema.df_settings`. Absent where a setting selects engine
+   * machinery that has no configuration key of its own.
+   */
+  engineKey?: string;
+  domain: SettingsDomain;
+  label: MessageKey;
+  description: MessageKey;
+  /** Absent for `immediate`, which needs no badge. */
+  timing: EffectTimingClass;
+  /** A mandatory disclosure the catalog requires next to the control. */
+  scopeNote?: MessageKey;
+  control: ControlSpec;
+  read(view: ApplicationSettingsView): SettingProjection<never>;
+  /** `null` restores the registered default. */
+  mutate(value: string | number | boolean | null): SettingsMutation;
+}
+
+export interface DomainDescriptor {
+  id: SettingsDomain;
+  label: MessageKey;
+  /** A guarded domain hides behind an explicit reveal. */
+  guarded: boolean;
+}
+
+export const SETTINGS_DOMAINS: ReadonlyArray<DomainDescriptor> = [
+  { id: "appearance", label: "settings.domain.appearance", guarded: false },
+  { id: "queryEngine", label: "settings.domain.queryEngine", guarded: false },
+  { id: "openBudget", label: "settings.domain.openBudget", guarded: true },
+];
+
+// `read` is projected through a permissive cast because each descriptor reads a
+// differently-typed projection out of one view; the control spec is what keeps
+// rendering honest.
+type AnyProjection = SettingProjection<never>;
+const project = (value: unknown): AnyProjection => value as AnyProjection;
+
+export const SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
+  {
+    id: "appearance.mode",
+    domain: "appearance",
+    label: "settings.appearance.mode",
+    description: "settings.appearance.modeDescription",
+    timing: "immediate",
+    control: {
+      kind: "enum",
+      options: [
+        { value: "system", label: "appearance.system" },
+        { value: "light", label: "appearance.light" },
+        { value: "dark", label: "appearance.dark" },
+      ],
+    },
+    read: (view) => project(view.appearance.mode),
+    mutate: (value) => ({
+      kind: "setAppearanceMode",
+      value: value === null || value === "system" ? null : (value as "light" | "dark"),
+    }),
+  },
+  {
+    id: "appearance.codeTheme",
+    domain: "appearance",
+    label: "settings.appearance.codeTheme",
+    description: "settings.appearance.codeThemeDescription",
+    timing: "immediate",
+    control: {
+      kind: "enum",
+      options: [
+        { value: "workbench", label: "settings.codeTheme.workbench" },
+        { value: "github", label: "settings.codeTheme.github" },
+        { value: "gruvbox", label: "settings.codeTheme.gruvbox" },
+        { value: "solarized", label: "settings.codeTheme.solarized" },
+      ],
+    },
+    read: (view) => project(view.appearance.codeTheme),
+    mutate: (value) => ({
+      kind: "setCodeTheme",
+      value: value === null || value === "workbench"
+        ? null
+        : (value as "solarized" | "gruvbox" | "github"),
+    }),
+  },
+  {
+    id: "queryEngine.memoryLimitMib",
+    engineKey: "datafusion.runtime.memory_limit",
+    domain: "queryEngine",
+    label: "settings.queryEngine.memoryLimit",
+    description: "settings.queryEngine.memoryLimitDescription",
+    timing: "nextRun",
+    control: {
+      kind: "number",
+      min: SETTING_RANGES.memoryLimitMib.min,
+      max: SETTING_RANGES.memoryLimitMib.max,
+      unit: "settings.unit.mib",
+      emptyLabel: "settings.queryEngine.memoryLimitEmpty",
+    },
+    read: (view) => project(view.queryEngine.memoryLimitMib),
+    mutate: (value) => ({
+      kind: "setMemoryLimitMib",
+      value: value === null ? null : Number(value),
+    }),
+  },
+  {
+    id: "queryEngine.diskSpill",
+    domain: "queryEngine",
+    label: "settings.queryEngine.diskSpill",
+    description: "settings.queryEngine.diskSpillDescription",
+    timing: "nextRun",
+    scopeNote: "settings.queryEngine.diskSpillNote",
+    control: { kind: "boolean" },
+    read: (view) => project(view.queryEngine.diskSpill),
+    mutate: (value) => ({ kind: "setDiskSpill", value: value as boolean | null }),
+  },
+  {
+    id: "queryEngine.targetPartitions",
+    engineKey: "datafusion.execution.target_partitions",
+    domain: "queryEngine",
+    label: "settings.queryEngine.targetPartitions",
+    description: "settings.queryEngine.targetPartitionsDescription",
+    timing: "nextRun",
+    control: {
+      kind: "number",
+      min: SETTING_RANGES.targetPartitions.min,
+      max: SETTING_RANGES.targetPartitions.max,
+      automaticAt: 0,
+    },
+    read: (view) => project(view.queryEngine.targetPartitions),
+    mutate: (value) => ({
+      kind: "setTargetPartitions",
+      value: value === null ? null : Number(value),
+    }),
+  },
+  {
+    id: "queryEngine.batchSize",
+    engineKey: "datafusion.execution.batch_size",
+    domain: "queryEngine",
+    label: "settings.queryEngine.batchSize",
+    description: "settings.queryEngine.batchSizeDescription",
+    timing: "nextRun",
+    control: {
+      kind: "number",
+      min: SETTING_RANGES.batchSize.min,
+      max: SETTING_RANGES.batchSize.max,
+      unit: "settings.unit.rows",
+    },
+    read: (view) => project(view.queryEngine.batchSize),
+    mutate: (value) => ({
+      kind: "setBatchSize",
+      value: value === null ? null : Number(value),
+    }),
+  },
+  {
+    id: "queryEngine.parquetPushdownFilters",
+    engineKey: "datafusion.execution.parquet.pushdown_filters",
+    domain: "queryEngine",
+    label: "settings.queryEngine.parquetPushdown",
+    description: "settings.queryEngine.parquetPushdownDescription",
+    timing: "nextRun",
+    scopeNote: "settings.queryEngine.parquetPushdownNote",
+    control: { kind: "boolean" },
+    read: (view) => project(view.queryEngine.parquetPushdownFilters),
+    mutate: (value) => ({
+      kind: "setParquetPushdownFilters",
+      value: value as boolean | null,
+    }),
+  },
+  {
+    id: "openBudget.sessionRetainedMib",
+    domain: "openBudget",
+    label: "settings.openBudget.sessionRetained",
+    description: "settings.openBudget.sessionRetainedDescription",
+    timing: "nextOpen",
+    control: {
+      kind: "number",
+      min: SETTING_RANGES.sessionRetainedMib.min,
+      max: SETTING_RANGES.sessionRetainedMib.max,
+      unit: "settings.unit.mib",
+    },
+    read: (view) => project(view.openBudget.sessionRetainedMib),
+    mutate: (value) => ({
+      kind: "setSessionRetainedMib",
+      value: value === null ? null : Number(value),
+    }),
+  },
+  {
+    id: "openBudget.processRetainedMib",
+    domain: "openBudget",
+    label: "settings.openBudget.processRetained",
+    description: "settings.openBudget.processRetainedDescription",
+    timing: "nextOpen",
+    control: {
+      kind: "number",
+      min: SETTING_RANGES.processRetainedMib.min,
+      max: SETTING_RANGES.processRetainedMib.max,
+      unit: "settings.unit.mib",
+    },
+    read: (view) => project(view.openBudget.processRetainedMib),
+    mutate: (value) => ({
+      kind: "setProcessRetainedMib",
+      value: value === null ? null : Number(value),
+    }),
+  },
+  {
+    id: "openBudget.processSessions",
+    domain: "openBudget",
+    label: "settings.openBudget.processSessions",
+    description: "settings.openBudget.processSessionsDescription",
+    timing: "nextOpen",
+    control: {
+      kind: "number",
+      min: SETTING_RANGES.processSessions.min,
+      max: SETTING_RANGES.processSessions.max,
+    },
+    read: (view) => project(view.openBudget.processSessions),
+    mutate: (value) => ({
+      kind: "setProcessSessions",
+      value: value === null ? null : Number(value),
+    }),
+  },
+  {
+    id: "openBudget.openDeadlineSeconds",
+    domain: "openBudget",
+    label: "settings.openBudget.openDeadline",
+    description: "settings.openBudget.openDeadlineDescription",
+    timing: "nextOpen",
+    control: {
+      kind: "number",
+      min: SETTING_RANGES.openDeadlineSeconds.min,
+      max: SETTING_RANGES.openDeadlineSeconds.max,
+      unit: "settings.unit.seconds",
+    },
+    read: (view) => project(view.openBudget.openDeadlineSeconds),
+    mutate: (value) => ({
+      kind: "setOpenDeadlineSeconds",
+      value: value === null ? null : Number(value),
+    }),
+  },
+];
+
+/**
+ * Renders one setting value the way its control presents it, so a stated
+ * default reads as the same thing the user would pick — "Unlimited" rather
+ * than an empty string, "Automatic" rather than a bare 0.
+ */
+export function formatSettingValue(
+  descriptor: SettingDescriptor,
+  value: unknown,
+  t: (key: MessageKey, values?: Record<string, string | number>) => string,
+): string {
+  const control = descriptor.control;
+  if (control.kind === "boolean") {
+    return t(value === true ? "settings.value.on" : "settings.value.off");
+  }
+  if (control.kind === "enum") {
+    const option = control.options.find((entry) => entry.value === value);
+    return option ? t(option.label) : String(value);
+  }
+  if (value === null || value === undefined) {
+    return control.emptyLabel ? t(control.emptyLabel) : "";
+  }
+  if (control.automaticAt !== undefined && value === control.automaticAt) {
+    return t("settings.value.automatic");
+  }
+  return control.unit ? `${value} ${t(control.unit)}` : String(value);
+}
+
+export const TIMING_BADGE: Record<
+  EffectTimingClass,
+  { label: MessageKey; title: MessageKey } | null
+> = {
+  immediate: null,
+  nextRun: {
+    label: "settings.timing.nextRun",
+    title: "settings.timing.nextRunTitle",
+  },
+  nextOpen: {
+    label: "settings.timing.nextOpen",
+    title: "settings.timing.nextOpenTitle",
+  },
+};

@@ -80,6 +80,14 @@ _Avoid_: Workspace snapshot, localStorage, Connection database
 The monotonic optimistic-concurrency token of one durably committed Application Settings Document. A stale mutation is rejected rather than merged implicitly; this token is neither the document's schema version nor a Connection Revision.
 _Avoid_: schema version, Connection Revision, Root generation
 
+**Settings Domain**:
+One of the three admitted groups of application-wide settings — Appearance, Query Engine, and Opening & Resources — each bound to one Application Settings Document section and one primary Effect Timing Class. Fixed implementation policy, parser-safety limits, evidence bounds, and the read-only SQL guard are never settings and belong to no domain.
+_Avoid_: preference category, fixed policy, Connection settings, theme pack
+
+**Effect Timing Class**:
+The closed vocabulary declaring when one committed application setting becomes observable: `immediate` in every Prisena Window on commit, `nextRun` at the next query Run construction, or `nextOpen` at the next Open Attempt. Every admitted setting declares exactly one class; no restart class exists, and introducing one amends the settings decision rather than defaulting into it.
+_Avoid_: restart required, hot reload, eventual consistency, debounce
+
 **Connection Revocation**:
 The native decision that forbids every new remote I/O attempt and Credential Generation refresh through selected Connection Revisions. Explicit prior-Revision revocation preserves the current Revision and is process-local because old Revisions and their Sessions are never restored; Connection deletion durably revokes every Revision through its tombstone and removes discovery Roots. Neither form closes an existing Inspection Session nor discards evidence already retained by one; an already-sent request cannot be retracted, but its late result is not admitted.
 _Avoid_: Session close, Connection edit, credential expiry

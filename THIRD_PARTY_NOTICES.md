@@ -44,3 +44,26 @@ adapter; the packaged font and glyph artwork are unmodified.
 Visual Studio Code, VS Code, and Microsoft marks belong to Microsoft. Their use
 as upstream identification here does not imply sponsorship or endorsement.
 
+
+## Code syntax palettes
+
+Prisena's optional code themes adapt colour values from three published
+open-source palettes into its own `--sql-syntax-*` tokens in
+`src/styles/code-themes.css`. No upstream theme package, editor extension, or
+stylesheet is vendored; only the colour values are referenced, and each theme's
+light and dark renditions come from that palette's own definitions rather than
+being derived by Prisena.
+
+- **Solarized** by Ethan Schoonover —
+  [ethanschoonover/solarized](https://github.com/altercation/solarized), MIT.
+- **Gruvbox** by Pavel Pertsev —
+  [morhetz/gruvbox](https://github.com/morhetz/gruvbox), MIT.
+- **GitHub** — the Primer syntax scales by GitHub, Inc.,
+  [primer/primitives](https://github.com/primer/primitives), MIT.
+
+The default "Workbench" palette is not third-party in this sense: it is adapted
+from the Code-OSS theme defaults already recorded in
+[docs/UPSTREAM_VSCODE.md](docs/UPSTREAM_VSCODE.md) under ADR-0032.
+
+Theme names are used to identify the palette a user is choosing. Their use here
+does not imply sponsorship or endorsement by their authors.
