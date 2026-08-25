@@ -1012,7 +1012,12 @@ export function PagePayloadHexEvidence({
 }: {
   detail: ParquetPageDetail;
   inspectButtonId: string;
-  onInspect(): void;
+  /**
+   * Where the full byte viewer lives. Optional because the retained hex IS the
+   * evidence: a caller with no child route to offer still shows the sample it
+   * declared, rather than withholding a body its coverage chip promised.
+   */
+  onInspect?(): void;
 }) {
   const { t } = useI18n();
   const segments = pagePayloadHexSegments(detail);
@@ -1027,10 +1032,12 @@ export function PagePayloadHexEvidence({
           <strong>{t("pages.byteViewerStoredLayer")}</strong>
           <small>{t("pages.byteViewerRepresentation")}</small>
         </span>
-        <button id={inspectButtonId} type="button" onClick={onInspect}>
-          {t("pages.byteViewerInspect")}
-          <span aria-hidden="true">›</span>
-        </button>
+        {onInspect && (
+          <button id={inspectButtonId} type="button" onClick={onInspect}>
+            {t("pages.byteViewerInspect")}
+            <span aria-hidden="true">›</span>
+          </button>
+        )}
       </div>
       <pre
         className="parquet-page-detail__hex"

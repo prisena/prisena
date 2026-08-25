@@ -14,6 +14,7 @@ import type {
   ParquetInspectorData,
   SchemaField,
 } from "../src/types";
+import type { ParquetArenaReads } from "../src/components/parquet/ParquetAccountPages";
 
 const chunks = makeMockColumnChunks(0);
 const pages = makeMockParquetPages(0, 6);
@@ -50,7 +51,11 @@ const base: ParquetInspectorData = {
   query: null,
 };
 
-function render(route: ParquetFileRoute, data: ParquetInspectorData = base) {
+function render(
+  route: ParquetFileRoute,
+  data: ParquetInspectorData = base,
+  reads?: Partial<ParquetArenaReads>,
+) {
   return renderToStaticMarkup(
     <I18nProvider locale="en">
       <ParquetStructureView
@@ -59,6 +64,12 @@ function render(route: ParquetFileRoute, data: ParquetInspectorData = base) {
         actions={actions}
         ownerKey="file-tab-a"
         subjectKey="session"
+        reads={reads && {
+          rowGroups: { kind: "settled" },
+          columnChunks: { kind: "settled" },
+          pages: { kind: "settled" },
+          ...reads,
+        }}
         onOpenSchema={() => undefined}
         onOpenRowGroups={() => undefined}
         onOpenSchemaField={() => undefined}
@@ -251,9 +262,15 @@ describe("Parquet structure presentation", () => {
 
     expect(markup).toContain("account-page parquet-schema-field-page");
     expect(markup).toContain("Field not in this Revision");
-    expect(markup).toContain("unavailable");
+    // The bound Revision simply has no such field: nothing was omitted,
+    // refused, or lost, so it reads neutral. `unavailable` stays reserved for a
+    // footer read that actually failed.
+    expect(markup).toContain("not applicable");
     expect(markup).toContain("the captured Revision&#x27;s footer does not declare it");
-    expect(markup).toContain("account-chip--coverage is-warning");
+    expect(markup).toContain("account-chip--coverage is-declared");
+    expect(markup).not.toContain("is-warning");
+    // No body and no reading, so the card credits no decoder with an origin.
+    expect(markup).not.toContain("account-chip--provenance");
   });
 
   test("presents the Row Group directory as one wide bounded collection", () => {
@@ -284,6 +301,65 @@ describe("Parquet structure presentation", () => {
     expect(markup).not.toContain('role="table" aria-label="Parquet row groups"');
   });
 
+  test("does not call an unread Row Group directory a bound that was hit", () => {
+    const unread: ParquetInspectorData = { ...base, rowGroups: [], rowGroupTotal: 0 };
+
+    const reading = render({ page: "row-groups" }, unread, {
+      rowGroups: { kind: "reading" },
+    });
+    expect(reading).toContain("account-chip--coverage is-pending");
+    expect(reading).not.toContain("the bounded Row Group window retained none");
+
+    const failed = render({ page: "row-groups" }, unread, {
+      rowGroups: {
+        kind: "failed",
+        error: "The footer read was refused",
+        retry: () => undefined,
+      },
+    });
+    expect(failed).toContain("unavailable · The footer read was refused");
+    expect(failed).toContain("account-chip--coverage is-warning");
+    expect(failed).toContain("Retry this read");
+    expect(failed).not.toContain("reading…");
+    expect(failed).not.toContain("the bounded Row Group window retained none");
+  });
+
+  test("counts the rows a short window declares but does not hold", () => {
+    // The window states four rows between offset 0 and total 320; the Session
+    // retained two. Without the count the header would be lying about its own
+    // body, which is the one thing an account card may never do.
+    const markup = render({ page: "row-groups" }, {
+      ...base,
+      rowGroups: mockRowGroups.slice(0, 2),
+    });
+
+    expect(markup).toContain("window 0–3 of 320");
+    expect(markup).toContain("account-card__cut");
+    expect(markup).toContain("showing fewer than the 4 declared — 2 more, open to view");
+  });
+
+  test("says nothing about a cut when the window holds everything it declares", () => {
+    const markup = render({ page: "row-groups" });
+
+    expect(markup).toContain("window 0–3 of 320");
+    expect(markup).not.toContain("account-card__cut");
+  });
+
+  // Moved off the pre-migration `RowGroupTable`, which no route renders any
+  // more. The assertions are the same; only the page they land on changed.
+  test("drills into a Row Group only through its ordinal button", () => {
+    const markup = render({ page: "row-groups" });
+
+    expect(markup).toContain('role="table" aria-label="Parquet row groups"');
+    expect(markup).not.toContain('role="grid" aria-label="Parquet row groups"');
+    expect(markup).not.toContain("aria-activedescendant");
+    expect(markup).not.toContain("aria-selected");
+    expect(markup.match(/aria-label="Open Row Group #[0-9]+"/g)).toHaveLength(4);
+    expect(markup).toContain('class="table-drill-link"');
+    expect(markup).toContain('aria-label="Sort current window by RG"');
+    expect(markup).toContain('aria-label="Resize RG column"');
+  });
+
   test("composes a Row Group as its own subject with a Column Chunk table", () => {
     const markup = render({ page: "row-group", rowGroup: 0 });
 
@@ -306,13 +382,148 @@ describe("Parquet structure presentation", () => {
     expect(markup).not.toContain("column-chunk-card");
   });
 
-  test("announces a Row Group still arriving as route hydration, not as absence", () => {
+  // Moved off the pre-migration `ColumnChunkTable`'s card grid, whose column
+  // cards this page replaced with the shared table.
+  test("marks full storage type pairs for overflow-aware scrolling", () => {
+    const markup = render({ page: "row-group", rowGroup: 0 });
+
+    expect(markup).toContain("storage-type-pair is-scrollable");
+    // A scrollable pair is a presentation overflow, not a landmark, and it
+    // never becomes its own tab stop. The check is scoped to the pair itself
+    // now that the surrounding table contributes keyboard-operable resize
+    // separators the old card grid had no equivalent of.
+    expect(markup).not.toContain('role="region"');
+    const pairs = markup.match(/<[a-z]+ class="storage-type-pair[^>]*>/g) ?? [];
+    expect(pairs.length).toBeGreaterThan(0);
+    for (const pair of pairs) expect(pair).not.toContain("tabindex");
+    expect(markup).toContain('aria-label="BYTE_ARRAY → Dictionary(Int8, Utf8)"');
+    expect(markup).toContain(">Dictionary(Int8, Utf8)</code>");
+  });
+
+  // Moved off `ColumnChunkTable` and `ParquetPageTable`, whose in-place spinner
+  // this grammar replaced with a coverage declaration: the card that would hold
+  // the window says the read is moving, rather than a stale window standing
+  // there looking current. The route-level ARIA live region that accompanies it
+  // is `WorkbenchLoadingState`, covered by tests/inspector-workbench-shell.
+  test("declares an in-flight window read on the card that would hold it", () => {
+    const columns = render({ page: "row-group", rowGroup: 0 }, {
+      ...base,
+      columnChunks: {},
+    }, { columnChunks: { kind: "reading" } });
+
+    expect(columns).toContain("Column chunks");
+    expect(columns).toContain("account-chip--coverage is-pending");
+    expect(columns).not.toContain("the bounded Column Chunk window retained none");
+    expect(columns).not.toContain('role="table" aria-label="Column chunks for row group 0"');
+
+    const pages = render({ page: "column-chunk", rowGroup: 0, column: 6 }, {
+      ...base,
+      pages: {},
+    }, { pages: { kind: "reading" } });
+
+    expect(pages).toContain("Physical Pages");
+    expect(pages).toContain("account-chip--coverage is-pending");
+    expect(pages).not.toContain("the bounded physical Page window retained none");
+  });
+
+  test("names the retained window when a settled Row Group read does not reach the ordinal", () => {
     const markup = render({ page: "row-group", rowGroup: 311 });
+
+    // Nothing is in flight, so nothing reads "reading…": the Session retained a
+    // different window, which is the system working and reads neutral.
+    expect(markup).toContain("Row Group unavailable");
+    expect(markup).toContain("not retained");
+    expect(markup).toContain("the retained Row Group window does not contain it");
+    expect(markup).toContain("account-chip--coverage is-declared");
+    expect(markup).not.toContain("reading…");
+    expect(markup).not.toContain("is-warning");
+    // A card with no body and no reading names no origin.
+    expect(markup).not.toContain("account-chip--provenance");
+    expect(markup).not.toContain("Column chunks");
+  });
+
+  test("carries a failed Row Group read as the reason it gave, with the way to ask again", () => {
+    const markup = render({ page: "row-group", rowGroup: 311 }, base, {
+      rowGroups: {
+        kind: "failed",
+        error: "The bounded Row Group read was refused",
+        retry: () => undefined,
+      },
+    });
+
+    expect(markup).toContain("account-chip--coverage is-warning");
+    expect(markup).toContain("unavailable · The bounded Row Group read was refused");
+    expect(markup).toContain("Retry this read");
+    expect(markup).not.toContain("reading…");
+    expect(markup).not.toContain("not retained");
+  });
+
+  test("reserves pending for a Row Group read that is genuinely in flight", () => {
+    const markup = render({ page: "row-group", rowGroup: 311 }, base, {
+      rowGroups: { kind: "reading" },
+    });
 
     expect(markup).toContain("reading…");
     expect(markup).toContain("account-chip--coverage is-pending");
+    expect(markup).toContain("Reading the requested Row Group metadata…");
     expect(markup).not.toContain("is-warning");
-    expect(markup).not.toContain("Column chunks");
+    expect(markup).not.toContain("Retry this read");
+  });
+
+  test("gives a Column Chunk and a physical Page the same three absences", () => {
+    const settledChunk = render({ page: "column-chunk", rowGroup: 0, column: 99 });
+    expect(settledChunk).toContain("Column Chunk unavailable");
+    expect(settledChunk).toContain("the retained Column Chunk window does not contain it");
+    expect(settledChunk).toContain("account-chip--coverage is-declared");
+    expect(settledChunk).not.toContain("reading…");
+
+    const failedChunk = render(
+      { page: "column-chunk", rowGroup: 0, column: 99 },
+      base,
+      {
+        columnChunks: {
+          kind: "failed",
+          error: "Column Chunk metadata could not be read",
+          retry: () => undefined,
+        },
+      },
+    );
+    expect(failedChunk).toContain("unavailable · Column Chunk metadata could not be read");
+    expect(failedChunk).toContain("Retry this read");
+
+    const settledPage = render({
+      page: "page",
+      rowGroup: 0,
+      column: 6,
+      parquetPage: 404,
+    });
+    expect(settledPage).toContain("Physical Page unavailable");
+    expect(settledPage).toContain("the retained physical Page window does not contain it");
+    expect(settledPage).not.toContain("reading…");
+    expect(settledPage).not.toContain("account-chip--provenance");
+
+    const readingPage = render(
+      { page: "page", rowGroup: 0, column: 6, parquetPage: 404 },
+      base,
+      { pages: { kind: "reading" } },
+    );
+    expect(readingPage).toContain("account-chip--coverage is-pending");
+  });
+
+  test("states a Page the window never held instead of offering an Introspect for it", () => {
+    const markup = render({
+      page: "page-stored-payload",
+      rowGroup: 0,
+      column: 6,
+      parquetPage: 404,
+    });
+
+    // A Page outside the retained window cannot be introspected, so the card
+    // states the bound rather than an admission nobody can invoke.
+    expect(markup).toContain("Physical Page unavailable");
+    expect(markup).toContain("the retained physical Page window does not contain it");
+    expect(markup).not.toContain("admitted by Page Introspect");
+    expect(markup).toContain("Back to Page");
   });
 
   test("reads a Column Chunk's index availability as evidence, never as a warning", () => {
@@ -344,6 +555,29 @@ describe("Parquet structure presentation", () => {
     expect(markup).toContain("Boundary account");
     expect(markup).toContain("this Column Chunk&#x27;s Page metadata read");
     expect(markup).toContain("Page headers beyond the retained window were not read");
+  });
+
+  // `PageRowRange` reaches production only through this collection now, so the
+  // empty-range check is pinned here as well as on its own component.
+  test("shows an explicit empty row range without inventing first–first", () => {
+    const markup = render({ page: "column-chunk", rowGroup: 0, column: 6 }, {
+      ...base,
+      pages: {
+        "0:6": {
+          status: "available",
+          rowGroup: 0,
+          column: 6,
+          offset: 0,
+          limit: 100,
+          total: 1,
+          items: [{ ...pages[1], firstRowIndex: 100, rowCount: 0 }],
+          warnings: [],
+        },
+      },
+    });
+
+    expect(markup).toContain("0 rows");
+    expect(markup).not.toContain("100–100");
   });
 
   test("gates every Page Detail account behind Introspect without repeating the control", () => {
@@ -407,6 +641,40 @@ describe("Parquet structure presentation", () => {
     expect(markup).toContain("Inspect bytes");
     expect(markup).not.toContain("admitted by Page Introspect");
     expect(markup).not.toContain("Decoded physical entries");
+  });
+
+  test("shows the sample its header declares even with no byte-viewer route", () => {
+    // The coverage chip states a retained byte sample; withholding the hex
+    // because the child route is absent would make the header a promise the
+    // card never keeps. Only the way into the full viewer is conditional.
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <ParquetStructureView
+          data={{
+            ...base,
+            pageDetail: {
+              requestId: "page-detail-1",
+              subjectKey: "session",
+              rowGroup: 0,
+              column: 6,
+              page: 1,
+              data: makeMockParquetPageDetail(0, 6, 1),
+              loading: false,
+              error: null,
+            },
+          }}
+          route={{ page: "page", rowGroup: 0, column: 6, parquetPage: 1 }}
+          actions={actions}
+          ownerKey="file-tab-a"
+          subjectKey="session"
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain("On-disk Page payload");
+    expect(markup).toContain("parquet-page-detail__hex-evidence");
+    expect(markup).toContain("sampled of");
+    expect(markup).not.toContain("Inspect bytes");
   });
 
   test("announces a failed Page Introspect as a live alert and a warning coverage", () => {

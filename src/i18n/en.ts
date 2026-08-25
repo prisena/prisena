@@ -660,6 +660,11 @@ export const en = {
   "route.readingRowGroup": "Reading the requested Row Group metadata…",
   "route.readingColumnChunk": "Reading the requested Column Chunk metadata…",
   "route.readingPage": "Reading the requested physical Page metadata…",
+  // A failed structural read is the one absence that has a way forward on the
+  // card itself, so its copy points at the control rather than at a window the
+  // reader would have to find.
+  "route.structureReadFailed": "This structural read failed. Ask for it again, or step back to a level this Session already retained.",
+  "route.retryStructureRead": "Retry this read",
   "route.readingFile": "Reading the requested format-native file metadata…",
 
   "source.emptyTitle": "Open a local Parquet file",
@@ -1083,6 +1088,9 @@ export const en = {
   "rowGroups.empty": "No Row Group is inside the retained window.",
   "rowGroups.noneDeclared": "this file declares no Row Groups",
   "rowGroups.windowNotRetained": "the bounded Row Group window retained none",
+  "rowGroups.missingTitle": "Row Group unavailable",
+  "rowGroups.missing": "Load the retained Row Group window containing this Row Group.",
+  "rowGroups.outsideWindow": "the retained Row Group window does not contain it",
 
   "columns.title": "Column chunks",
   "columns.subtitle": "Row Group #{rowGroup} · {count} physical leaves",
@@ -1107,6 +1115,9 @@ export const en = {
   "columns.ordinal": "Col",
   "columns.statisticsIndexes": "Statistics & indexes",
   "columns.windowNotRetained": "the bounded Column Chunk window retained none",
+  "columns.missingTitle": "Column Chunk unavailable",
+  "columns.missing": "Load the retained Column Chunk window containing this Column Chunk.",
+  "columns.outsideWindow": "the retained Column Chunk window does not contain it",
 
   "pages.title": "Physical Pages",
   "pages.pageRange": "{first}–{last} of {total} physical Pages",
@@ -1243,6 +1254,9 @@ export const en = {
   "pages.pageLabel": "Page #{ordinal}",
   "pages.pageAddress": "row group {rowGroup} · column {column} · file offset {offset}",
   "pages.windowNotRetained": "the bounded physical Page window retained none",
+  "pages.missingTitle": "Physical Page unavailable",
+  "pages.missing": "Load the retained physical Page window containing this Page.",
+  "pages.outsideWindow": "the retained physical Page window does not contain it",
   "pages.scopePageMetadataRead": "this Column Chunk's Page metadata read",
   "pages.scopePageIntrospect": "this Page's Introspect",
   "pages.introspectToAdmit": "admitted by Page Introspect",
