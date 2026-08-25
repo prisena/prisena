@@ -285,6 +285,7 @@
 
 @container workspace-pane (max-width: 680px) {
   .workspace-welcome__commands { grid-template-columns: minmax(0, 1fr); }
+  .overview-destination-directory { grid-template-columns: minmax(0, 1fr); }
 }
 
 @container workspace-pane (max-width: 430px) {

@@ -376,6 +376,18 @@ _Avoid_: Directory-backed dataset, Workspace Root, folder
 The complete, provenance-bearing explanation of one Paimon Inspection Session's bound Target Revision: its selected Snapshot and Schema, Manifest and index ledgers, active-file and layout state, and section coverage. “Current” means current for that immutable Revision, never latest after Open.
 _Avoid_: latest table state, mutable table status, Query scan account
 
+**Bound Revision**:
+The user-facing immutable Paimon scope fixed when one Inspection Session opens, naming its branch, selected Snapshot, and bound Schema while projecting its Current Revision Account. “Bound” never means wall-clock latest.
+_Avoid_: Current Revision, latest Snapshot, mutable table state
+
+**Paimon Metadata Lineage View**:
+The Structure View that follows one Bound Revision's authoritative Snapshot, bound Schema, Manifest-list declarations, Manifest occurrences and artifacts, and Entry Occurrences. References from an Entry to a Data File Identity are Reveals rather than file ownership.
+_Avoid_: current-state tree, filesystem tree, Manifest file list
+
+**Paimon Current State View**:
+The Structure View that projects one Bound Revision's merged data-file membership, physical Layout, changelog artifacts, and table-index state. Its groupings reference the same identities retained by Metadata Lineage and never create duplicate evidence owners.
+_Avoid_: metadata lineage, query result, latest table state
+
 **Revision Change Account**:
 A coverage-bearing difference derived from two independently admitted Current Revision Accounts by stable field IDs and exact format-native comparison keys; process-local references and source ordinals never align Revisions. It is not history selection, a logical row changelog, compaction lineage, or a cross-Session Comparison relationship.
 _Avoid_: table history, row diff, compaction graph, Comparison
@@ -423,6 +435,10 @@ _Avoid_: row changelog, logical diff, ordinary active-file set
 **Paimon Index Account**:
 The revision-bound ledger of every selected Index Manifest Entry Occurrence together with the ADD occurrences visible to the exact pinned provider. It describes persisted index presence and declared coverage, not index use, pruning, or result completeness.
 _Avoid_: active index count, index hit, Query scan evidence
+
+**Paimon Layout Account**:
+The revision-bound physical layout whose independent populations are Paimon Partition Identities and their child Paimon Bucket Coordinates, with aggregates over active identities. It never collapses the two populations into one count.
+_Avoid_: Partitions & buckets, partition list, bucket count
 
 **Paimon Partition Identity**:
 One revision-scoped partition value identified by the selected Schema's ordered partition field IDs and types together with its exact retained BinaryRow. Typed values are a decoder-derived projection; a directory spelling or remote object prefix is not the identity.

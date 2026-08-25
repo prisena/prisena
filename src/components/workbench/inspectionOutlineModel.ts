@@ -1,6 +1,7 @@
 import type {
   InspectionRoute,
   InspectionSessionBinding,
+  PaimonAccountPage,
   PaimonAccountPageRequest,
   PaimonInspectorData,
   PaimonManifest,
@@ -29,6 +30,7 @@ import {
   PAIMON_ACCOUNT_PAGE_LIMIT,
   samePaimonAccountPageRequest,
 } from "../../workbench/paimonCurrentRevisionState";
+import { paimonStableAncestorIds } from "../paimon/paimonInformationArchitecture";
 import {
   projectInspectionNavigation,
   type InspectionNavigationLabels,
@@ -291,27 +293,60 @@ export function inspectionOutlineAncestorIds(
       return [];
     }
     const page = session.route.file.page;
-    if (page.page === "overview") return [];
-    if (page.page === "manifest" || page.page === "manifest-entry") {
-      return ["file", "manifests"];
+    const stable = paimonStableAncestorIds(
+      page,
+      session.data.overview?.snapshotId !== undefined,
+    );
+    const accountPages = [
+      session.data.sessionProjection?.currentRevisionPage,
+      ...Object.values(session.data.sessionProjection?.outlineAccountPages ?? {}),
+    ].filter((candidate): candidate is PaimonAccountPage => candidate != null);
+    const occurrences = accountPages.find((candidate) => (
+      candidate.kind === "manifestOccurrences" && candidate.parent === null
+    ));
+    if (page.page === "manifest" && occurrences?.kind === "manifestOccurrences") {
+      const occurrence = occurrences.items.find((item) => (
+        item.manifestOccurrenceReference === page.manifestOccurrenceReference
+      ));
+      return occurrence
+        ? [...stable, `manifest-list:${occurrence.role}:${occurrence.declaringManifestList}`]
+        : stable;
     }
-    if (page.page === "data-file") return ["file", "data-files"];
+    if (page.page === "manifest-entry") {
+      const entryPage = accountPages.find((candidate) => (
+        candidate.kind === "manifestEntries"
+        && candidate.items.some((item) => (
+          item.manifestEntryReference === page.manifestEntryReference
+        ))
+      ));
+      const entry = entryPage?.kind === "manifestEntries"
+        ? entryPage.items.find((item) => (
+            item.manifestEntryReference === page.manifestEntryReference
+          ))
+        : null;
+      const occurrence = entry && occurrences?.kind === "manifestOccurrences"
+        ? occurrences.items.find((item) => (
+            item.manifestArtifactReference === entry.manifestArtifactReference
+          ))
+        : null;
+      return occurrence
+        ? [
+            ...stable,
+            `manifest-list:${occurrence.role}:${occurrence.declaringManifestList}`,
+            `account-manifest:${occurrence.manifestOccurrenceReference}`,
+            `manifest-artifact-view:${occurrence.manifestOccurrenceReference}:${occurrence.manifestArtifactReference}`,
+          ]
+        : stable;
+    }
     if (page.page === "layout" && (page.partitionReference || page.bucketReference)) {
       return [
-        "file",
-        "layout",
+        ...stable,
         ...(page.partitionReference && page.bucketReference
           ? [`account-partition:${page.partitionReference}`]
           : []),
       ];
     }
-    if (page.page === "changelog" && page.manifestEntryReference) {
-      return ["file", "changelog"];
-    }
-    if (page.page === "index" && page.indexEntryReference) {
-      return ["file", "indexes"];
-    }
-    return ["file"];
+    return stable;
   }
   if (session.data.targetKind !== "parquetFile") return [];
   if (session.route.root !== "file") return [];
@@ -439,6 +474,7 @@ function appendCurrentPaimonNavigationNode(
 function currentPaimonOutlineRequest(
   node: InspectionNavigationNode,
 ): PaimonAccountPageRequest | null {
+  if (node.loadRequest) return node.loadRequest;
   switch (node.id) {
     case "data-files":
       return {

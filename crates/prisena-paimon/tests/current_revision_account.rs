@@ -26,7 +26,7 @@ async fn current_revision_root_and_manifest_occurrences_are_session_scoped() {
 
     let root = serde_json::to_value(first.current_revision_root())
         .expect("Current Revision root should serialize");
-    assert_eq!(root["accountSchemaVersion"], 1);
+    assert_eq!(root["accountSchemaVersion"], 2);
     assert_eq!(root["origin"]["kind"], "native");
     assert_eq!(root["targetRevision"]["branch"], "main");
     assert_eq!(root["targetRevision"]["snapshotId"], "2");
@@ -824,6 +824,11 @@ async fn partitioned_layout_keeps_raw_authority_and_typed_values_separate() {
     let session = open_paimon_table(fixture("partitioned_buckets"), 12)
         .await
         .expect("partitioned_buckets should open");
+    let root = serde_json::to_value(session.current_revision_root())
+        .expect("Current Revision root should serialize");
+    assert_eq!(root["layoutPopulations"]["partitionIdentities"], 2);
+    assert_eq!(root["layoutPopulations"]["bucketCoordinates"], 4);
+    assert_eq!(root["sections"]["layout"]["total"], 4);
     let partitions = serde_json::to_value(
         session
             .current_account_page(page_request(PaimonAccountPageKind::Partitions))
@@ -1185,6 +1190,8 @@ async fn current_revision_optional_limits_publish_terminal_whole_sections_withou
         "dataFileIdentityReferences"
     );
     assert_eq!(root["sections"]["layout"]["capacity"]["unit"], "items");
+    assert!(root["layoutPopulations"]["partitionIdentities"].is_null());
+    assert!(root["layoutPopulations"]["bucketCoordinates"].is_null());
     let identities = serde_json::to_value(
         count_limited
             .current_account_page(page_request(PaimonAccountPageKind::DataFileIdentities))

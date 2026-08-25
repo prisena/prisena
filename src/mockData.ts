@@ -59,6 +59,13 @@ export function makeMockPaimonResourceVector(
   };
 }
 
+/** One browser-only Paimon Parquet child, shared by identity and structure fixtures. */
+export const mockPaimonParquetIdentity = {
+  fileName: "region=east/bucket-0/data-browser-east-0.parquet",
+  fileSize: 81_920,
+  physicalRecords: 1_420,
+} as const;
+
 const schema: SchemaField[] = [
   {
     id: "vendor_id",
@@ -188,6 +195,57 @@ const schema: SchemaField[] = [
   },
 ];
 
+const paimonParquetSchema: SchemaField[] = [
+  {
+    id: "vendor_id",
+    name: "vendor_id",
+    logicalType: "Int32",
+    physicalType: "INT32",
+    repetition: "REQUIRED",
+    fieldId: 0,
+  },
+  {
+    id: "trip_id",
+    name: "trip_id",
+    logicalType: "UInt64",
+    physicalType: "INT64",
+    repetition: "REQUIRED",
+    fieldId: 1,
+  },
+  {
+    id: "pickup_at",
+    name: "pickup_at",
+    logicalType: "Timestamp(Microsecond)",
+    physicalType: "INT64",
+    repetition: "OPTIONAL",
+    fieldId: 2,
+  },
+  {
+    id: "passengers",
+    name: "passengers",
+    logicalType: "Int32",
+    physicalType: "INT32",
+    repetition: "OPTIONAL",
+    fieldId: 3,
+  },
+  {
+    id: "fare_amount",
+    name: "fare_amount",
+    logicalType: "Decimal128(10, 2)",
+    physicalType: "FIXED_LEN_BYTE_ARRAY(5)",
+    repetition: "OPTIONAL",
+    fieldId: 4,
+  },
+  {
+    id: "payment_type",
+    name: "payment_type",
+    logicalType: "Utf8",
+    physicalType: "BYTE_ARRAY",
+    repetition: "OPTIONAL",
+    fieldId: 5,
+  },
+];
+
 export const mockOverview: ParquetFileOverview = {
   targetKind: "parquetFile",
   sessionId: "session_local_01",
@@ -211,6 +269,31 @@ export const mockOverview: ParquetFileOverview = {
   hasBloomFilter: false,
   schema,
   warnings: ["Bloom filters are not present in 12/12 leaf columns"],
+};
+
+export const mockPaimonParquetOverview: ParquetFileOverview = {
+  targetKind: "parquetFile",
+  sessionId: "session_paimon_data_file_01",
+  sourceName: mockPaimonParquetIdentity.fileName,
+  sourcePath: `/Users/you/Data/warehouse/analytics.db/trips_by_vendor/${mockPaimonParquetIdentity.fileName}`,
+  sourceRevision: "paimon-data-file-identity-browser-0",
+  sourceAccess: { kind: "local" },
+  fileSize: mockPaimonParquetIdentity.fileSize,
+  parquetVersion: "2.6",
+  createdBy: "paimon-browser-fixture",
+  rowCount: mockPaimonParquetIdentity.physicalRecords,
+  rowGroupCount: 1,
+  leafColumnCount: 6,
+  compressedBytes: 69_632,
+  uncompressedBytes: 183_296,
+  footerBytes: 2_048,
+  modifiedAt: "2026-08-05 09:41:22",
+  codecSummary: ["ZSTD", "PLAIN", "RLE"],
+  hasColumnIndex: true,
+  hasOffsetIndex: true,
+  hasBloomFilter: false,
+  schema: paimonParquetSchema,
+  warnings: ["Browser preview uses one coherent illustrative Paimon Parquet child."],
 };
 
 export const mockRemoteOverview: ParquetFileOverview = {
@@ -265,7 +348,9 @@ export const mockPaimonOverview: PaimonTableOverview = {
   changelogRecordCount: 0,
   manifestCount: 3,
   manifestEntryCount: 9,
-  dataFileCount: 7,
+  // The native overview reports the merged active-identity count, not Manifest
+  // entry occurrences or every retained inactive/conflicting identity.
+  dataFileCount: 2,
   primaryKeys: ["vendor_id", "trip_id"],
   partitionKeys: [],
   fields: [
@@ -731,7 +816,22 @@ export const mockRowGroups: RowGroup[] = Array.from({ length: 320 }, (_, ordinal
   };
 });
 
-const leafFields = [
+export const mockPaimonParquetRowGroups: RowGroup[] = [{
+  ordinal: 0,
+  rows: mockPaimonParquetIdentity.physicalRecords,
+  columns: mockPaimonParquetOverview.leafColumnCount,
+  compressedBytes: mockPaimonParquetOverview.compressedBytes,
+  uncompressedBytes: mockPaimonParquetOverview.uncompressedBytes,
+  offset: 4,
+  totalByteSize: mockPaimonParquetOverview.compressedBytes + 1_024,
+  indexCoverage: 1,
+  bloomCoverage: 0,
+  sortKey: "vendor_id ASC NULLS LAST, trip_id ASC NULLS LAST",
+}];
+
+type MockLeafField = readonly [path: string, physicalType: string, logicalType: string];
+
+const leafFields: readonly MockLeafField[] = [
   ["vendor_id", "INT32", "Int32"],
   ["pickup_at", "INT64", "Timestamp(μs, UTC)"],
   ["dropoff_at", "INT64", "Timestamp(μs, UTC)"],
@@ -746,9 +846,43 @@ const leafFields = [
   ["trip_id", "INT64", "UInt64"],
 ] as const;
 
-export function makeMockColumnChunks(rowGroup: number): ColumnChunk[] {
-  const group = mockRowGroups[rowGroup] ?? mockRowGroups[0];
-  return leafFields.map(([path, physicalType, logicalType], ordinal) => {
+const paimonParquetLeafFields: readonly MockLeafField[] = [
+  ["vendor_id", "INT32", "Int32"],
+  ["trip_id", "INT64", "UInt64"],
+  ["pickup_at", "INT64", "Timestamp(Microsecond)"],
+  ["passengers", "INT32", "Int32"],
+  ["fare_amount", "FIXED_LEN_BYTE_ARRAY", "Decimal128(10, 2)"],
+  ["payment_type", "BYTE_ARRAY", "Utf8"],
+] as const;
+
+export interface MockParquetStructureFixture {
+  overview: ParquetFileOverview;
+  rowGroups: readonly RowGroup[];
+  leafFields: readonly MockLeafField[];
+  schema: readonly SchemaField[];
+}
+
+export const mockParquetStructureFixture: MockParquetStructureFixture = {
+  overview: mockOverview,
+  rowGroups: mockRowGroups,
+  leafFields,
+  schema,
+};
+
+export const mockPaimonParquetStructureFixture: MockParquetStructureFixture = {
+  overview: mockPaimonParquetOverview,
+  rowGroups: mockPaimonParquetRowGroups,
+  leafFields: paimonParquetLeafFields,
+  schema: paimonParquetSchema,
+};
+
+export function makeMockColumnChunks(
+  rowGroup: number,
+  fixture: MockParquetStructureFixture = mockParquetStructureFixture,
+): ColumnChunk[] {
+  const group = fixture.rowGroups[rowGroup] ?? fixture.rowGroups[0];
+  if (!group) throw new Error("Mock Parquet fixture has no Row Groups");
+  return fixture.leafFields.map(([path, physicalType, logicalType], ordinal) => {
     const share = 0.035 + ((ordinal * 13) % 17) * 0.006;
     const compressedBytes = Math.round(group.compressedBytes * share);
     const uncompressedBytes = Math.round(compressedBytes * (2.3 + (ordinal % 4) * 0.43));
@@ -778,10 +912,12 @@ export function makeMockColumnChunks(rowGroup: number): ColumnChunk[] {
 export function makeMockParquetPages(
   rowGroup: number,
   column: number,
+  fixture: MockParquetStructureFixture = mockParquetStructureFixture,
 ): ParquetPage[] {
-  const chunk = makeMockColumnChunks(rowGroup)[column]
-    ?? makeMockColumnChunks(rowGroup)[0];
-  const group = mockRowGroups[rowGroup] ?? mockRowGroups[0];
+  const chunks = makeMockColumnChunks(rowGroup, fixture);
+  const chunk = chunks[column] ?? chunks[0];
+  const group = fixture.rowGroups[rowGroup] ?? fixture.rowGroups[0];
+  if (!chunk || !group) throw new Error("Mock Parquet fixture has no physical structure");
   const rowsPerPage = 64_000;
   const dataPages = Math.max(1, Math.ceil(group.rows / rowsPerPage));
   const dictionaryBytes = chunk.encodings.includes("RLE_DICTIONARY") ? 5_120 : 0;
@@ -841,17 +977,20 @@ export function makeMockParquetPageDetail(
   rowGroup: number,
   column: number,
   pageOrdinal: number,
+  fixture: MockParquetStructureFixture = mockParquetStructureFixture,
 ): ParquetPageDetail {
-  const chunk = makeMockColumnChunks(rowGroup)[column]
-    ?? makeMockColumnChunks(rowGroup)[0];
-  const page = makeMockParquetPages(rowGroup, column)
+  const chunks = makeMockColumnChunks(rowGroup, fixture);
+  const chunk = chunks[column] ?? chunks[0];
+  if (!chunk) throw new Error("Mock Parquet fixture has no Column Chunks");
+  const page = makeMockParquetPages(rowGroup, column, fixture)
     .find((candidate) => candidate.ordinal === pageOrdinal);
   if (!page) {
     throw new Error(
       `Mock physical Page ${pageOrdinal} does not exist in row group ${rowGroup}, column ${column}`,
     );
   }
-  const leaf = flattenMockSchema(schema)[column] ?? flattenMockSchema(schema)[0];
+  const leaves = flattenMockSchema([...fixture.schema]);
+  const leaf = leaves[column] ?? leaves[0];
   const maxDefinitionLevel = leaf?.field.repetition === "REQUIRED" ? 0 : 1;
   const maxRepetitionLevel = leaf?.field.repetition === "REPEATED" ? 1 : 0;
   const valueEncoding = page.encoding;
@@ -994,9 +1133,10 @@ export function makeMockParquetPreview(
   offset: number,
   limit: number,
   overview: ParquetFileOverview = mockOverview,
+  fixture: MockParquetStructureFixture = mockParquetStructureFixture,
 ): ParquetDataPreview {
   if (scope.kind === "page") {
-    const page = makeMockParquetPages(scope.rowGroup, scope.column)
+    const page = makeMockParquetPages(scope.rowGroup, scope.column, fixture)
       .find((item) => item.ordinal === scope.page);
     if (!page?.previewAvailable || page.rowCount === undefined) {
       return {
@@ -1013,16 +1153,16 @@ export function makeMockParquetPreview(
   const group = scope.kind === "rowGroup"
     || scope.kind === "columnChunk"
     || scope.kind === "page"
-    ? mockRowGroups[scope.rowGroup] ?? mockRowGroups[0]
+    ? fixture.rowGroups[scope.rowGroup] ?? fixture.rowGroups[0]
     : null;
   const page = scope.kind === "page"
-    ? makeMockParquetPages(scope.rowGroup, scope.column)
+    ? makeMockParquetPages(scope.rowGroup, scope.column, fixture)
       .find((item) => item.ordinal === scope.page)
     : null;
   const total = page?.rowCount ?? group?.rows ?? overview.rowCount;
   const start = Math.min(Math.max(0, offset), total);
   const end = Math.min(total, start + Math.max(1, limit));
-  const allLeaves = flattenMockSchema(schema);
+  const allLeaves = flattenMockSchema([...fixture.schema]);
   const selectedLeaves = scope.kind === "schemaField"
     ? allLeaves.filter((leaf) => (
         leaf.path === scope.fieldPath
@@ -1042,17 +1182,19 @@ export function makeMockParquetPreview(
   const groupBase = scope.kind === "rowGroup"
     || scope.kind === "columnChunk"
     || scope.kind === "page"
-    ? scope.rowGroup * (mockRowGroups[scope.rowGroup]?.rows ?? 0)
+    ? fixture.rowGroups
+      .slice(0, scope.rowGroup)
+      .reduce((total, rowGroup) => total + rowGroup.rows, 0)
     : 0;
   const rows = Array.from({ length: end - start }, (_, relative) => {
     const row = groupBase + baseRow + start + relative;
     return selectedLeaves.map((leaf) => mockPreviewValue(leaf.path, row));
   });
   const rowGroupOrdinals = scope.kind === "file" || scope.kind === "schemaField"
-    ? mockPreviewRowGroupOrdinals(start, rows.length, overview.rowGroupCount)
+    ? mockPreviewRowGroupOrdinals(start, rows.length, overview.rowGroupCount, fixture)
     : Array.from({ length: rows.length }, () => scope.rowGroup);
-  const pageOrdinals = mockPreviewPageOrdinals(scope, start, rows.length);
-  const pageRowOffsets = mockPreviewPageRowOffsets(scope, start, rows.length);
+  const pageOrdinals = mockPreviewPageOrdinals(scope, start, rows.length, fixture);
+  const pageRowOffsets = mockPreviewPageRowOffsets(scope, start, rows.length, fixture);
   const semantics = scope.kind === "columnChunk"
     ? "columnValues" as const
     : scope.kind === "page"
@@ -1084,6 +1226,7 @@ function mockPreviewPageRowOffsets(
   scope: ParquetPreviewScope,
   start: number,
   count: number,
+  fixture: MockParquetStructureFixture,
 ): Array<number | null> {
   if (scope.kind === "page") {
     return Array.from({ length: count }, (_, relative) => start + relative);
@@ -1091,7 +1234,7 @@ function mockPreviewPageRowOffsets(
   if (scope.kind !== "columnChunk") {
     return Array.from({ length: count }, () => null);
   }
-  const pages = makeMockParquetPages(scope.rowGroup, scope.column);
+  const pages = makeMockParquetPages(scope.rowGroup, scope.column, fixture);
   return Array.from({ length: count }, (_, relative) => {
     const rowIndex = start + relative;
     const matching = pages.filter((page) => (
@@ -1111,6 +1254,7 @@ function mockPreviewPageOrdinals(
   scope: ParquetPreviewScope,
   start: number,
   count: number,
+  fixture: MockParquetStructureFixture,
 ): Array<number | null> {
   if (scope.kind === "page") {
     return Array.from({ length: count }, () => scope.page);
@@ -1119,7 +1263,7 @@ function mockPreviewPageOrdinals(
     return Array.from({ length: count }, () => null);
   }
 
-  const pages = makeMockParquetPages(scope.rowGroup, scope.column);
+  const pages = makeMockParquetPages(scope.rowGroup, scope.column, fixture);
   return Array.from({ length: count }, (_, relative) => {
     const rowIndex = start + relative;
     const matching = pages.filter((page) => (
@@ -1137,11 +1281,12 @@ function mockPreviewRowGroupOrdinals(
   start: number,
   count: number,
   rowGroupCount: number,
+  fixture: MockParquetStructureFixture,
 ): number[] {
   const end = start + count;
   let cursor = 0;
   const ordinals: number[] = [];
-  for (const group of mockRowGroups.slice(0, rowGroupCount)) {
+  for (const group of fixture.rowGroups.slice(0, rowGroupCount)) {
     const groupEnd = cursor + group.rows;
     const overlap = Math.max(0, Math.min(end, groupEnd) - Math.max(start, cursor));
     for (let index = 0; index < overlap; index += 1) ordinals.push(group.ordinal);

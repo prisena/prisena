@@ -212,9 +212,32 @@
 .overview-detail-card > header { min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 8px; margin: 0 -11px 2px; padding: 7px 10px; background: color-mix(in srgb, var(--overview-card-tone) 7%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--overview-card-tone) 18%, var(--border-subtle)); }
 .overview-detail-card > header > span { width: 27px; height: 27px; flex: 0 0 auto; display: grid; place-items: center; color: var(--overview-card-tone); background: color-mix(in srgb, var(--overview-card-tone) 11%, transparent); border-radius: var(--radius-control); }
 .overview-detail-card > header .workbench-icon { width: 15px; height: 15px; font-size: 15px; }
-.overview-detail-card > header > div { min-width: 0; display: grid; gap: 2px; }
+.overview-detail-card > header > div { min-width: 0; flex: 1; display: grid; gap: 2px; }
 .overview-detail-card h3 { margin: 0; color: var(--text-primary); font-size: 11px; font-weight: 680; }
 .overview-detail-card header small { overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.overview-detail-card__open { width: 28px; height: 28px; flex: 0 0 auto; display: grid; place-items: center; color: var(--overview-card-tone); background: transparent; border: 0; border-radius: var(--radius-control); }
+.overview-detail-card__open:hover { background: var(--surface-hover); }
+.overview-detail-card__open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.overview-detail-card__open .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
+.overview-detail-card__stack { display: grid; gap: 12px; padding-top: 8px; }
+.overview-destination-directory { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.overview-destination-directory__group { min-width: 0; overflow: hidden; background: var(--surface-table-footer); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); }
+.overview-destination-directory__group > header { display: grid; gap: 2px; padding: 8px 10px; border-bottom: 1px solid var(--border-subtle); }
+.overview-destination-directory__group > header strong { color: var(--text-primary); font-size: 11px; }
+.overview-destination-directory__group > header small { color: var(--text-faint); font-size: 11px; }
+.overview-destination-directory__group > div { display: grid; }
+.overview-destination-directory__group button { min-width: 0; min-height: 42px; display: grid; grid-template-columns: 24px minmax(0, 1fr) 14px; align-items: center; gap: 8px; padding: 6px 9px; color: var(--text-secondary); text-align: left; background: transparent; border: 0; border-radius: 0; }
+.overview-destination-directory__group button + button { border-top: 1px solid var(--border-subtle); }
+.overview-destination-directory__group button:hover { background: var(--surface-hover); }
+.overview-destination-directory__group button:focus-visible { position: relative; outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.overview-destination-directory__group button > span:first-child { width: 24px; height: 24px; display: grid; place-items: center; color: var(--semantic-metadata); background: var(--semantic-metadata-soft); border-radius: var(--radius-control); }
+.overview-destination-directory__group.is-current-state button > span:first-child { color: var(--semantic-data); background: var(--semantic-data-soft); }
+.overview-destination-directory__group button > span:nth-child(2) { min-width: 0; display: grid; gap: 2px; }
+.overview-destination-directory__group button strong,
+.overview-destination-directory__group button small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overview-destination-directory__group button strong { color: var(--text-primary); font-size: 11px; font-weight: 620; }
+.overview-destination-directory__group button small { color: var(--text-faint); font-size: 11px; }
+.overview-destination-directory__group button > .workbench-icon:last-child { color: var(--text-faint); }
 .notice-row { display: flex; align-items: center; gap: 10px; padding: 9px 11px; color: var(--status-warning-fg); background: var(--status-warning-soft); border: 1px solid var(--status-warning-border); border-radius: var(--radius-inner); }
 .notice-row svg { width: 16px; color: var(--status-warning); }
 .notice-row div { display: flex; flex-direction: column; gap: 2px; }

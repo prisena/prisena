@@ -14,8 +14,7 @@ import { inspectionRouteKey } from "../../workbench/inspectionRoute";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { inspectionNavigationLabels } from "./inspectionNavigationLabels";
 import {
-  flattenInspectionNavigation,
-  projectInspectionNavigation,
+  projectQuickInspectionNavigation,
 } from "./inspectionNavigationModel";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 
@@ -53,12 +52,14 @@ export function StructuralQuickNavigation({
   const inputRef = useRef<HTMLInputElement>(null);
   const listboxId = `${useId()}-structure-results`;
   const identity = `${session.tab.tabId}:${inspectionRouteKey(session.route)}`;
-  const items = useMemo(() => flattenInspectionNavigation(
-    projectInspectionNavigation(session, inspectionNavigationLabels(session, t)),
-  ).filter(isStructuralQuickNavigationItem), [session, t]);
+  const items = useMemo(() => projectQuickInspectionNavigation(
+    session,
+    inspectionNavigationLabels(session, t),
+  ), [session, t]);
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const filtered = useMemo(() => items.filter((item) => (
-    !normalizedQuery || item.label.toLocaleLowerCase().includes(normalizedQuery)
+    !normalizedQuery
+    || `${item.label} ${item.path}`.toLocaleLowerCase().includes(normalizedQuery)
   )).slice(0, 32), [items, normalizedQuery]);
   const selectedIndex = Math.min(highlighted, Math.max(filtered.length - 1, 0));
   const selected = filtered[selectedIndex] ?? null;
@@ -159,7 +160,10 @@ export function StructuralQuickNavigation({
                 onClick={() => execute(item.route)}
               >
                 <WorkbenchIcon name="navigate" />
-                <span>{item.label}</span>
+                <span className="structural-quick-navigation__copy">
+                  <span>{item.label}</span>
+                  <small>{item.path}</small>
+                </span>
               </button>
             ))}
           </div>
@@ -182,5 +186,5 @@ export function StructuralQuickNavigation({
 export function isStructuralQuickNavigationItem(
   item: { id: string },
 ): boolean {
-  return !item.id.startsWith("account-");
+  return !item.id.startsWith("manifest-artifact-view:");
 }

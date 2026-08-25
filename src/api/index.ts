@@ -95,7 +95,7 @@ import {
   browserConnectionRegistry,
   browserMountedWorkspaceRoots,
   browserPaimonSession,
-  browserParquetOverview,
+  browserParquetFixture,
   browserSession,
   browserSessions,
   browserWorkspaceCursors,
@@ -122,9 +122,9 @@ import {
   mockPaimonFileReferences,
   mockPaimonManifests,
   mockPaimonOverview,
+  mockPaimonParquetOverview,
   mockQueryResult,
   mockRemoteWorkspaceEntries,
-  mockRowGroups,
   mockWorkspaceEntriesByParent,
   mockWorkspaceOverviewByEntry,
   mockWorkspaceRoot,
@@ -1360,11 +1360,13 @@ export const inspectorApi = {
           "That file reference was not produced by this session's validated walk",
         );
       }
+      const fixture = browserParquetFixture(sessionId, fileReference);
       const preview = makeMockParquetPreview(
         { kind: "file" },
         offset,
         limitToSend,
-        mockOverview,
+        fixture.overview,
+        fixture,
       );
       if (preview.kind === "rows") preview.semantics = "physicalFileRows";
       return mockDelay(preview, 360);
@@ -1405,7 +1407,7 @@ export const inspectorApi = {
       return mockDelay(freshMockOverview(
         fileReference === mockPaimonOrcFileReference
           ? mockOrcOverview
-          : mockOverview,
+          : mockPaimonParquetOverview,
         null,
       ), 340);
     }
@@ -1478,16 +1480,17 @@ export const inspectorApi = {
     fileReference?: string,
   ): Promise<Page<RowGroup>> {
     if (!isTauri()) {
+      const fixture = browserParquetFixture(sessionId, fileReference);
       const total = Math.min(
-        browserParquetOverview(sessionId).rowGroupCount,
-        mockRowGroups.length,
+        fixture.overview.rowGroupCount,
+        fixture.rowGroups.length,
       );
       return mockDelay({
         status: "available" as const,
         offset,
         limit,
         total,
-        items: mockRowGroups.slice(offset, Math.min(total, offset + limit)),
+        items: fixture.rowGroups.slice(offset, Math.min(total, offset + limit)),
       });
     }
     const raw = record(
@@ -1509,8 +1512,9 @@ export const inspectorApi = {
     fileReference?: string,
   ): Promise<Page<ColumnChunk>> {
     if (!isTauri()) {
-      const leafColumnCount = browserParquetOverview(sessionId).leafColumnCount;
-      const allItems = makeMockColumnChunks(rowGroup);
+      const fixture = browserParquetFixture(sessionId, fileReference);
+      const leafColumnCount = fixture.overview.leafColumnCount;
+      const allItems = makeMockColumnChunks(rowGroup, fixture);
       const items = leafColumnCount === undefined
         ? allItems
         : allItems.slice(0, leafColumnCount);
@@ -1557,14 +1561,15 @@ export const inspectorApi = {
       "requested Page window limit",
     );
     if (!isTauri()) {
-      const overview = browserParquetOverview(sessionId);
+      const fixture = browserParquetFixture(sessionId, fileReference);
+      const overview = fixture.overview;
       if (rowGroup >= overview.rowGroupCount) {
         throw new Error(`Mock row group ${rowGroup} does not exist`);
       }
       if (column >= overview.leafColumnCount) {
         throw new Error(`Mock Column Chunk ${column} does not exist`);
       }
-      const pages = makeMockParquetPages(rowGroup, column);
+      const pages = makeMockParquetPages(rowGroup, column, fixture);
       const start = Math.min(offset, pages.length);
       return mockDelay({
         status: "available" as const,
@@ -1616,19 +1621,20 @@ export const inspectorApi = {
       ) {
         throw new Error("Mock Page Detail received an invalid file reference");
       }
-      const overview = browserParquetOverview(sessionId);
+      const fixture = browserParquetFixture(sessionId, fileReference);
+      const overview = fixture.overview;
       if (rowGroup >= overview.rowGroupCount) {
         throw new Error(`Mock row group ${rowGroup} does not exist`);
       }
       if (column >= overview.leafColumnCount) {
         throw new Error(`Mock Column Chunk ${column} does not exist`);
       }
-      const pages = makeMockParquetPages(rowGroup, column);
+      const pages = makeMockParquetPages(rowGroup, column, fixture);
       if (!pages.some((candidate) => candidate.ordinal === page)) {
         throw new Error(`Mock physical Page ${page} does not exist`);
       }
       return mockDelay(
-        makeMockParquetPageDetail(rowGroup, column, page),
+        makeMockParquetPageDetail(rowGroup, column, page, fixture),
         280,
       );
     }
@@ -1662,7 +1668,8 @@ export const inspectorApi = {
       "requested preview limit",
     );
     if (!isTauri()) {
-      const overview = browserParquetOverview(sessionId);
+      const fixture = browserParquetFixture(sessionId, fileReference);
+      const overview = fixture.overview;
       validateMockPreviewScope(overview, scope);
       const normalizedScope = scope.kind === "schemaField"
         ? { ...scope, fieldPath: scope.fieldPath.trim() }
@@ -1672,6 +1679,7 @@ export const inspectorApi = {
         offset,
         effectiveLimit,
         overview,
+        fixture,
       );
       // A read through a File Reference is a read of one Paimon data file,
       // whatever sub-scope produced it.

@@ -6,6 +6,7 @@ import {
 } from "../src/api/paimonBrowserFixtures";
 import {
   PaimonAccountPageView,
+  PaimonCapabilitiesView,
   PaimonCurrentRevisionView,
   PaimonDataFileIdentityPanel,
   PaimonRawValueWindowView,
@@ -117,6 +118,49 @@ function data(page: PaimonInspectorData["sessionProjection"]["currentRevisionPag
 }
 
 describe("Paimon Current Revision Evidence Spine", () => {
+  test("renders build capabilities on their own non-Revision page", () => {
+    const projection = data();
+    const capabilityCount = projection.sessionProjection.currentRevision!.capabilities.length;
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonCapabilitiesView data={projection} actions={actions} />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain("Paimon reader support");
+    expect(markup).toContain("Build support is not Revision metadata");
+    expect(markup).toContain(
+      `aria-label="Physical artifact capabilities" aria-colcount="5" aria-rowcount="${capabilityCount + 1}"`,
+    );
+  });
+
+  test("uses Bound Revision as two bounded views rather than a build-capability dump", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonCurrentRevisionView
+          data={data()}
+          actions={actions}
+          onOpenSnapshot={() => {}}
+          onOpenSchema={() => {}}
+          onOpenManifests={() => {}}
+          onOpenDataFiles={() => {}}
+          onOpenLayout={() => {}}
+          onOpenChangelog={() => {}}
+          onOpenIndexes={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain("Bound Revision");
+    expect(markup).toContain("Bound at open");
+    expect(markup).toContain('aria-label="Open Snapshot 4"');
+    expect(markup).toContain('aria-label="Open Schema 1"');
+    expect(markup).toContain("Current state");
+    expect(markup).toContain("Metadata lineage");
+    expect(markup).not.toContain('aria-label="Physical artifact capabilities"');
+    expect(markup).not.toContain("Section provenance");
+  });
+
   test("routes Active files to Data files while keeping a Manifest occurrence separate from its identity", () => {
     expect(routeForPaimonCurrentRevisionSection("activeFiles")).toEqual({
       root: "file",
@@ -325,7 +369,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
     });
   });
 
-  test("shows question, exact binding, provenance, coverage, and causal limits", () => {
+  test("shows exact binding, admission, Account coverage, and causal limits", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider>
         <PaimonCurrentRevisionView
@@ -345,28 +389,28 @@ describe("Paimon Current Revision Evidence Spine", () => {
     // the reader's language rather than echoed as an enum name.
     expect(markup).toContain("Browser mock");
     expect(markup).not.toContain(">browserMock<");
-    expect(markup).toContain("Manifest ledger");
-    expect(markup).toContain("accountDerived");
+    expect(markup).toContain("Manifest occurrences");
+    expect(markup).toContain("Current state");
+    expect(markup).toContain("Metadata lineage");
+    expect(markup).toContain("Revision qualifications");
+    expect(markup).toContain("Deletion-vector declarations");
+    expect(markup).toContain("Provider inventory cross-check");
+    expect(markup).toContain("Bound at open");
+    expect(markup).toContain("Provider agrees");
+    expect(markup).toContain("Query enabled");
     expect(markup).toContain("Physical records are not logical table rows");
     expect(markup).not.toContain("Query Scan Account");
 
-    // A section sinks into the ledger as a row that drills, in the same
-    // vocabulary the Overview page uses; the two sections with no account
-    // behind them offer no entry at all.
-    expect(markup.match(/class="table-drill-link"/g)).toHaveLength(6);
-    expect(markup).toContain('aria-label="Open Manifest ledger"');
+    // Only the five canonical Account children drill. Supporting declarations
+    // and provider cross-checks remain visible qualifications, not siblings.
+    expect(markup.match(/class="table-drill-link"/g)).toHaveLength(5);
+    expect(markup).toContain('aria-label="Open Manifest occurrences"');
+    expect(markup).toContain('aria-label="Open Data file membership"');
+    expect(markup).not.toContain('aria-label="Open Deletion-vector declarations"');
+    expect(markup).not.toContain('aria-label="Open Provider inventory cross-check"');
     expect(markup).not.toContain('aria-label="Open Revision roots"');
 
-    // Every capability value owns its own column. Long bases and dependency
-    // revisions stay titled so the shared table can truncate them without
-    // painting over their neighbours.
-    const capabilityCount = data().sessionProjection.currentRevision!.capabilities.length;
-    expect(markup).toContain(
-      `aria-label="Physical artifact capabilities" aria-colcount="5" aria-rowcount="${capabilityCount + 1}"`,
-    );
-    expect(markup).toContain('<span title="semantic">semantic</span>');
-    expect(markup).toContain('<span title="pinnedDependency">pinnedDependency</span>');
-    expect(markup).toContain("Implemented");
+    expect(markup).not.toContain('aria-label="Physical artifact capabilities"');
   });
 
   test("a section the walk never retained offers no entry into an account it cannot show", () => {
@@ -404,8 +448,8 @@ describe("Paimon Current Revision Evidence Spine", () => {
         />
       </I18nProvider>,
     );
-    expect(markup.match(/class="table-drill-link"/g)).toHaveLength(5);
-    expect(markup).not.toContain('aria-label="Open Changelog account"');
+    expect(markup.match(/class="table-drill-link"/g)).toHaveLength(4);
+    expect(markup).not.toContain('aria-label="Open Changelog artifacts"');
     // A bound that was hit reads as absent evidence, never as a count of zero,
     // and states which axis stopped the walk.
     expect(markup).toContain(
@@ -430,7 +474,8 @@ describe("Paimon Current Revision Evidence Spine", () => {
         />
       </I18nProvider>,
     );
-    expect(markup).toContain("Data File identities");
+    expect(markup).toContain("Data file membership");
+    expect(markup).toContain("2 active · 1 inactive · 0 conflicting identities");
     expect(markup).toContain("native-detail-page paimon-account-page");
     // Each reading owns a column, so a physical record count can no longer be
     // read as part of the identifier beside it — and a count lands in a
@@ -889,6 +934,10 @@ describe("Paimon Current Revision qualifications stay legible", () => {
     const reason = "The Manifest list and the snapshot disagree";
     projection.sessionProjection.currentRevision = {
       ...root,
+      layoutPopulations: {
+        partitionIdentities: null,
+        bucketCoordinates: null,
+      },
       sections: {
         ...root.sections,
         layout: {

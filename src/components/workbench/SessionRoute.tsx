@@ -25,6 +25,7 @@ import type {
   ParquetPage,
   ParquetPreviewScope,
   QueryResult,
+  RunRoutePage,
   SchemaField,
 } from "../../types";
 import {
@@ -51,7 +52,10 @@ import {
   routeForPaimonPartition,
   routeToParquetLevel,
 } from "../../workbench/inspectionRoute";
-import { PAIMON_ACCOUNT_PAGE_LIMIT } from "../../workbench/paimonCurrentRevisionState";
+import {
+  formatPaimonPartitionValues,
+  PAIMON_ACCOUNT_PAGE_LIMIT,
+} from "../../workbench/paimonCurrentRevisionState";
 import {
   parquetPageCollectionKey,
   parquetPreviewScopeForFileRoute,
@@ -92,6 +96,7 @@ import {
   PaimonOverviewPanel,
   PaimonSchemaTable,
   PaimonSnapshotPanel,
+  type PaimonOverviewRevisionDestination,
 } from "../paimon/PaimonStructureViews";
 import {
   OrcStoredPayloadView,
@@ -104,6 +109,7 @@ import {
 import { CsvStructureView } from "../csv/CsvStructureViews";
 import {
   PaimonAccountPageView,
+  PaimonCapabilitiesView,
   PaimonCurrentRevisionView,
   PaimonDataFileIdentityPanel,
   PaimonRawValueWindowView,
@@ -185,7 +191,7 @@ function routeHeightMode(
   route: InspectionRoute,
 ): RouteHeightMode {
   if (route.root === "query") return "fill";
-  if (route.root === "run") return route.page === "summary" ? "flow" : "fill";
+  if (route.root === "run") return runRouteHeightMode(route.page);
   if (route.file.kind === "paimonTable") {
     return paimonRouteHeightMode(route.file.page);
   }
@@ -193,6 +199,18 @@ function routeHeightMode(
   if (route.file.kind === "avroFile") return avroRouteHeightMode(route.file.page);
   if (route.file.kind === "csvFile") return "flow";
   return parquetLevelHeightMode(parquetRoutePage(route.file));
+}
+
+function runRouteHeightMode(page: RunRoutePage): RouteHeightMode {
+  switch (page) {
+    case "summary":
+    case "query-scan-account":
+      return "flow";
+    case "plans":
+    case "results":
+    case "arrow":
+      return "fill";
+  }
 }
 
 /**
@@ -211,6 +229,8 @@ function paimonRouteHeightMode(page: PaimonTableRoute): RouteHeightMode {
       return "flow";
     case "current-revision":
       return "flow";
+    case "capabilities":
+      return "flow";
     case "data-files":
     case "manifests":
     case "manifest":
@@ -226,13 +246,23 @@ function paimonRouteHeightMode(page: PaimonTableRoute): RouteHeightMode {
     case "data-file":
       if (page.within) return parquetLevelHeightMode(page.within);
       if (page.physical?.kind === "orcFile") {
-        return orcRouteHeightMode(page.physical.page);
+        return withPaimonIdentityPanel(orcRouteHeightMode(page.physical.page));
       }
       if (page.physical?.kind === "avroFile") {
-        return avroRouteHeightMode(page.physical.page);
+        return withPaimonIdentityPanel(avroRouteHeightMode(page.physical.page));
       }
       return "stack-fill";
   }
+}
+
+/**
+ * A format-native `fill` collection owns a standalone file's whole Editor.
+ * Inside Paimon it follows the retained Data File Identity panel, so the
+ * Session scroll owner must be allowed to carry the composed stack instead of
+ * clipping everything beyond the viewport-sized fill track.
+ */
+function withPaimonIdentityPanel(mode: RouteHeightMode): RouteHeightMode {
+  return mode === "fill" ? "stack-fill" : mode;
 }
 
 function parquetLevelHeightMode(
@@ -810,7 +840,13 @@ function PaimonRouteView({
     openDataFileIdentity: (item) => onNavigate(
       routeForPaimonDataFileIdentity(item, accountRequest),
     ),
-    openPartition: (item) => onNavigate(routeForPaimonPartition(item)),
+    openPartition: (item) => onNavigate(routeForPaimonPartition(
+      item,
+      item.typedValues.status === "available"
+        ? formatPaimonPartitionValues(item.typedValues.values)
+          || t("paimon.unpartitioned")
+        : item.rawBinaryRowHex,
+    )),
     openBucketCoordinate: (item) => onNavigate(routeForPaimonBucketCoordinate(
       item,
       paimonPartitionLabelForRoute(route, item.partitionReference),
@@ -829,6 +865,29 @@ function PaimonRouteView({
     const destination = routeForPaimonCurrentRevisionSection(key);
     if (destination) onNavigate(destination);
   };
+  const openOverviewRevisionDestination = (
+    destination: PaimonOverviewRevisionDestination,
+  ) => {
+    switch (destination) {
+      case "currentRevision":
+        onNavigate({
+          root: "file",
+          file: paimonRoute({ page: "current-revision" }),
+        });
+        return;
+      case "snapshot":
+        onNavigate({ root: "file", file: paimonRoute({ page: "snapshot" }) });
+        return;
+      case "schema":
+        onNavigate({ root: "file", file: paimonRoute({ page: "schema" }) });
+        return;
+      case "manifests": openSection("manifestLedger"); return;
+      case "dataFiles": openSection("activeFiles"); return;
+      case "layout": openSection("layout"); return;
+      case "changelog": openSection("changelog"); return;
+      case "indexes": openSection("indexes");
+    }
+  };
 
   if (page.page === "overview") {
     return atTableLevel(
@@ -839,30 +898,7 @@ function PaimonRouteView({
         <PaimonOverviewPanel
           overview={overview}
           currentRevision={sessionProjection?.currentRevision}
-          onOpenSnapshot={() => onNavigate({
-            root: "file",
-            file: paimonRoute({ page: "snapshot" }),
-          })}
-          onOpenManifests={() => onNavigate({
-            root: "file",
-            file: paimonRoute({ page: "manifests" }),
-          })}
-          onOpenDataFiles={() => onNavigate({
-            root: "file",
-            file: paimonRoute({ page: "data-files" }),
-          })}
-          onOpenLayout={() => onNavigate({
-            root: "file",
-            file: paimonRoute({ page: "layout" }),
-          })}
-          onOpenChangelog={() => onNavigate({
-            root: "file",
-            file: paimonRoute({ page: "changelog" }),
-          })}
-          onOpenIndexes={() => onNavigate({
-            root: "file",
-            file: paimonRoute({ page: "index" }),
-          })}
+          onOpenRevisionDestination={openOverviewRevisionDestination}
         />
       </div>,
     );
@@ -889,12 +925,26 @@ function PaimonRouteView({
       <PaimonCurrentRevisionView
         data={data}
         actions={actions}
+        onOpenSnapshot={() => onNavigate({
+          root: "file",
+          file: paimonRoute({ page: "snapshot" }),
+        })}
+        onOpenSchema={() => onNavigate({
+          root: "file",
+          file: paimonRoute({ page: "schema" }),
+        })}
         onOpenManifests={() => openSection("manifestLedger")}
         onOpenDataFiles={() => openSection("activeFiles")}
         onOpenLayout={() => openSection("layout")}
         onOpenChangelog={() => openSection("changelog")}
         onOpenIndexes={() => openSection("indexes")}
       />,
+    );
+  }
+  if (page.page === "capabilities") {
+    if (!sessionProjection) return <MissingRoute title={t("route.loadingTitle")} message={t("paimon.currentRevisionUnavailable")} />;
+    return atTableLevel(
+      <PaimonCapabilitiesView data={data} actions={actions} />,
     );
   }
   if (page.page !== "data-file") {

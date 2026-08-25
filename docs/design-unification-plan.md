@@ -1,12 +1,71 @@
 # Prisena 前端设计统一迁移方案
 
 > **状态：已执行完毕。** 本文写于迁移开始前，描述的是当时的现状与计划，保留作为决策记录。
-> 下面各阶段均已落地并验证（`tsc` 干净、`vite build` 干净、708 项测试通过）。
+> 下面各阶段均已落地并验证（`tsc` 干净、`vite build` 干净、763 项测试通过）。
 > 执行期间对本文的三处结论做了修正，理由见 git 历史：
 > `.ghost-button` 未换成 `DataActionButton`（stored-payload 按钮不读取数据，且 ORC stream 页已有一个 introspect 按钮，换了会重复）；
 > Coverage 列被移除的真正理由是它渲染的是页级属性而非行级属性；
 > `PaimonInspectorActions` 未扩展，改为并列的 `PaimonAccountDrills`，因为前者的实例在 `App.tsx` 构造。
 > 迁移后经三视角终检发现并修复了 22 项问题，其中含一个正确性 bug（账目表派生列会把某行的值渲染成另一行的 missing 标签）。
+
+## 迁移后补充：Paimon 信息架构收敛（2026-08-25）
+
+视觉 anatomy 统一不等于领域层级照搬 Parquet。Paimon 打开的是 Table
+Format Target；内部 Current Revision Account 仍是证据所有者，而用户看到的
+immutable scope 统一命名为 Bound Revision。最终采用一份 evidence graph 和
+多种一致投影：
+
+```text
+Paimon table
+├─ Bound Revision
+│  ├─ Current state
+│  │  ├─ Data file membership
+│  │  │  └─ Data File Identity → format-native physical structure
+│  │  ├─ Physical layout
+│  │  │  └─ Partition Identity
+│  │  │     └─ Bucket Coordinate
+│  │  │        ↪ Reveal Data File Identity
+│  │  ├─ Changelog artifacts
+│  │  └─ Table indexes
+│  └─ Metadata lineage
+│     ├─ Snapshot metadata
+│     ├─ Bound schema
+│     └─ Manifest occurrences
+│        └─ Base / Delta / Changelog Manifest List
+│           └─ Occurrence → Shared artifact → Entry occurrence
+│              ↪ Reveal Data File Identity
+└─ Query
+
+Application Quick Access
+└─ Paimon reader support
+```
+
+- Overview 先回答表身份，再以一个可进入的 Bound Revision surface 包住四个
+  头条读数，以及 Current state / Metadata lineage 两组紧凑任务入口；它不复制
+  各 Account 的证据内容。
+- Outline、Quick Navigation、Breadcrumb 和 Overview 共用稳定 destination、
+  View、Route 与 typed relation 描述，但各自投影适合当前任务：Outline 持有
+  lazy evidence address tree；Quick Navigation 只放稳定入口和当前 trace；
+  Breadcrumb 保持紧凑，不把纯分组标题当作身份。
+- Snapshot metadata 与 Bound schema 是 Metadata lineage 的 authoritative
+  roots；Manifest List、Occurrence、Shared Artifact 和 Entry Occurrence 保留
+  各自语义，不再把 Manifest 文件名和 Data File Identity 混为一层。
+- Bound Revision landing 只呈现绑定状态、两个 View 的 Account
+  availability/count 和 causal limits。Section provenance 留在具体证据页。
+- Physical Artifact Capability 是 build/dependency 事实，不是某个 Revision
+  的 metadata，独立为 Quick Access 中的 Paimon reader support 页面，不进入
+  table Outline。
+- `dataFileCount` 明确采用 merged active-identity 口径；Data File identities
+  页面仍保留 active/inactive/conflict 的完整审计集合，并明确显示当前窗口的
+  membership 分解。
+- Layout Account 分别报告 Partition Identity 与 Bucket Coordinate population；
+  UI 层级固定为 `Physical layout → Partition Identity → Bucket Coordinate`。
+  Bucket 下的 Data File 是显式 Reveal 链接，canonical identity 仍归 Data file
+  membership 所有。
+- `paimonInformationArchitecture.ts` 是稳定 View/destination 词汇 seam；
+  `projectInspectionNavigation` 是 Outline 的 lazy adapter，Quick Navigation
+  从中只筛稳定入口和当前 trace；`routeForPaimon*` builders 继续单独拥有 Route
+  构造。
 
 ---
 

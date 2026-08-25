@@ -15,6 +15,7 @@ import {
   phaseOneCapabilityDisposition,
 } from "./paimonDecode";
 import { mockPaimonOrcFileReference } from "./formatBrowserFixtures";
+import { mockPaimonParquetIdentity } from "../mockData";
 
 function arenaFor(sessionId: string) {
   return sessionId.replace(/[^A-Za-z0-9._-]/g, "-") || "browser";
@@ -25,11 +26,19 @@ function ref(namespace: string, arena: string, ordinal: number) {
 }
 
 /** Browser-only counterpart of the Session arena's walk-minted authority. */
+export function browserPaimonOwnsParquetFileReference(
+  overview: PaimonTableOverview,
+  fileReference: string,
+): boolean {
+  return fileReference === ref("file", arenaFor(overview.sessionId), 0);
+}
+
+/** Browser-only counterpart of every format-native child authority. */
 export function browserPaimonOwnsFileReference(
   overview: PaimonTableOverview,
   fileReference: string,
 ): boolean {
-  return fileReference === ref("file", arenaFor(overview.sessionId), 0)
+  return browserPaimonOwnsParquetFileReference(overview, fileReference)
     || fileReference === mockPaimonOrcFileReference;
 }
 
@@ -156,7 +165,7 @@ export function browserPaimonCurrentRevisionWire(
     provenance: provenance(className),
   });
   return {
-    accountSchemaVersion: 1,
+    accountSchemaVersion: 2,
     policyVersion: "paimon-open-v2",
     targetRevision: {
       branch: overview.branch,
@@ -175,6 +184,10 @@ export function browserPaimonCurrentRevisionWire(
       indexes: section(1, "decoderNative"),
       deletionVectors: section(1, "decoderNative"),
       providerInventory: section(1, "providerDerived"),
+    },
+    layoutPopulations: {
+      partitionIdentities: 2,
+      bucketCoordinates: 2,
     },
     providerInventory: {
       status: "agrees",
@@ -285,7 +298,7 @@ export function browserPaimonAccountPageWire(
       kind: "add",
       dataFileIdentityReference: identity0,
       membership: "active",
-      fileName: "region=east/bucket-0/data-browser-east-0.parquet",
+      fileName: mockPaimonParquetIdentity.fileName,
       fileFormat: "parquet",
       retainedValueReference: ref("retained-value", arena, 2),
       retainedValuePreview: "{\"kind\":\"ADD\"}",
@@ -325,14 +338,14 @@ export function browserPaimonAccountPageWire(
       manifestEntryReferences: [entry0],
       membership: "active",
       metadataStatus: "available",
-      fileName: "region=east/bucket-0/data-browser-east-0.parquet",
+      fileName: mockPaimonParquetIdentity.fileName,
       fileFormat: "parquet",
       fileReference: file0,
       partitionReference: partition0,
       bucketCoordinateReference: bucket0,
       level: 0,
-      fileSize: "81920",
-      physicalRecords: "1420",
+      fileSize: String(mockPaimonParquetIdentity.fileSize),
+      physicalRecords: String(mockPaimonParquetIdentity.physicalRecords),
       deleteRecords: "0",
       minSequenceNumber: "1",
       maxSequenceNumber: "1",
@@ -462,9 +475,9 @@ export function browserPaimonAccountPageWire(
           isNull: true,
         }],
       },
-      activeFiles: 1,
-      physicalBytes: "81920",
-      physicalRecords: "1420",
+      activeFiles: 2,
+      physicalBytes: String(mockPaimonParquetIdentity.fileSize + 345),
+      physicalRecords: String(mockPaimonParquetIdentity.physicalRecords + 2),
       provenance: derived([partition0, identity0]),
       rawProvenance: decoder([partition0]),
       typedProvenance: derived([partition0]),
@@ -488,9 +501,9 @@ export function browserPaimonAccountPageWire(
           isNull: false,
         }],
       },
-      activeFiles: 1,
-      physicalBytes: "40960",
-      physicalRecords: "720",
+      activeFiles: 0,
+      physicalBytes: "0",
+      physicalRecords: "0",
       provenance: derived([partition1, identity1]),
       rawProvenance: decoder([partition1]),
       typedProvenance: derived([partition1]),
@@ -503,9 +516,9 @@ export function browserPaimonAccountPageWire(
       mode: "fixed",
       bucketId: 0,
       fileWrittenTotalBuckets: 2,
-      activeFiles: 1,
-      physicalBytes: "81920",
-      physicalRecords: "1420",
+      activeFiles: 2,
+      physicalBytes: String(mockPaimonParquetIdentity.fileSize + 345),
+      physicalRecords: String(mockPaimonParquetIdentity.physicalRecords + 2),
       deleteRecords: "0",
       provenance: derived([partition0, bucket0, identity0]),
     }, {
@@ -515,9 +528,9 @@ export function browserPaimonAccountPageWire(
       mode: "fixed",
       bucketId: 1,
       fileWrittenTotalBuckets: 2,
-      activeFiles: 1,
-      physicalBytes: "40960",
-      physicalRecords: "720",
+      activeFiles: 0,
+      physicalBytes: "0",
+      physicalRecords: "0",
       deleteRecords: "720",
       provenance: derived([partition1, bucket1, identity1]),
     }],
@@ -563,7 +576,7 @@ export function browserPaimonAccountPageWire(
       rangeOrdinal: 0,
       dataFileIdentityReference: identity0,
       association: "exact",
-      declaredDataFileName: "region=east/bucket-0/data-browser-east-0.parquet",
+      declaredDataFileName: mockPaimonParquetIdentity.fileName,
       offset: "0",
       length: "16",
       cardinality: "1",
@@ -610,6 +623,11 @@ function filterForParent(
   }
   if (kind === "bucketCoordinates" && parent?.kind === "partition") {
     return items.filter((item) => item.partitionReference === parent.partitionReference);
+  }
+  if (kind === "dataFileIdentities" && parent?.kind === "bucketCoordinate") {
+    return items.filter(
+      (item) => item.bucketCoordinateReference === parent.bucketCoordinateReference,
+    );
   }
   if (kind === "deletionVectors" && parent?.kind === "indexEntry") {
     return items.filter((item) => item.indexEntryReference === parent.indexEntryReference);

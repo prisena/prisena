@@ -36,7 +36,7 @@ const availableSection = {
 
 function rootLiteral() {
   return {
-    accountSchemaVersion: 1,
+    accountSchemaVersion: 2,
     policyVersion: "paimon-open-v2",
     origin: { kind: "native" },
     targetRevision: {
@@ -68,6 +68,10 @@ function rootLiteral() {
       indexes: availableSection,
       deletionVectors: availableSection,
       providerInventory: availableSection,
+    },
+    layoutPopulations: {
+      partitionIdentities: 1,
+      bucketCoordinates: 1,
     },
     providerInventory: {
       status: "agrees",
@@ -127,7 +131,11 @@ function manifestPageLiteral() {
 describe("Paimon Current Revision root normalization", () => {
   test("normalizes one exact native root and assigns origin at the adapter", () => {
     expect(normalizePaimonCurrentRevisionRoot(rootLiteral(), "native")).toMatchObject({
-      accountSchemaVersion: 1,
+      accountSchemaVersion: 2,
+      layoutPopulations: {
+        partitionIdentities: 1,
+        bucketCoordinates: 1,
+      },
       origin: "native",
       causalLimits: [
         "physicalRecordsAreNotLogicalRows",
@@ -167,7 +175,7 @@ describe("Paimon Current Revision root normalization", () => {
 
   test("rejects unknown schema, capability, and support/reason combinations", () => {
     expect(() => normalizePaimonCurrentRevisionRoot(
-      { ...rootLiteral(), accountSchemaVersion: 2 },
+      { ...rootLiteral(), accountSchemaVersion: 1 },
       "native",
     )).toThrow("account schema version");
 
@@ -186,6 +194,34 @@ describe("Paimon Current Revision root normalization", () => {
     incomplete.capabilities.pop();
     expect(() => normalizePaimonCurrentRevisionRoot(incomplete, "native"))
       .toThrow("not exhaustive");
+  });
+
+  test("requires separate Layout populations and matches the Bucket Coordinate total", () => {
+    const missing = rootLiteral() as Record<string, unknown>;
+    delete missing.layoutPopulations;
+    expect(() => normalizePaimonCurrentRevisionRoot(missing, "native"))
+      .toThrow("layoutPopulations");
+
+    const mismatched = rootLiteral();
+    mismatched.layoutPopulations.bucketCoordinates = 2;
+    expect(() => normalizePaimonCurrentRevisionRoot(mismatched, "native"))
+      .toThrow("Layout populations are inconsistent");
+
+    const terminal = rootLiteral();
+    terminal.sections.layout = {
+      status: "unavailable",
+      total: 0,
+      coverage: { status: "unavailable", code: null, reason: "layout unavailable" },
+      provenance,
+    } as never;
+    expect(() => normalizePaimonCurrentRevisionRoot(terminal, "native"))
+      .toThrow("terminal Layout");
+    terminal.layoutPopulations = {
+      partitionIdentities: null,
+      bucketCoordinates: null,
+    } as never;
+    expect(normalizePaimonCurrentRevisionRoot(terminal, "native").layoutPopulations)
+      .toEqual({ partitionIdentities: null, bucketCoordinates: null });
   });
 
   test("rejects a generically legal disposition in the wrong Phase 1 cell", () => {

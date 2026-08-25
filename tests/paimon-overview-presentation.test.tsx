@@ -10,6 +10,102 @@ import { mockOverview, mockPaimonOverview } from "../src/mockData";
 import { browserPaimonCurrentRevisionRoot } from "../src/api/paimonBrowserFixtures";
 
 describe("Paimon overview presentation", () => {
+  test("keeps the Browser Mock overview count on the native active-identity axis", () => {
+    const root = browserPaimonCurrentRevisionRoot(mockPaimonOverview);
+    if (root.sections.activeFiles.status !== "available") {
+      throw new Error("active-file fixture section");
+    }
+    expect(mockPaimonOverview.dataFileCount).toBe(root.sections.activeFiles.total);
+  });
+
+  test("renders Current state and Metadata lineage inside one Bound Revision parent", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <PaimonOverviewPanel
+          overview={mockPaimonOverview}
+          currentRevision={browserPaimonCurrentRevisionRoot(mockPaimonOverview)}
+          onOpenRevisionDestination={() => undefined}
+        />
+      </I18nProvider>,
+    );
+
+    const gatewayStart = markup.indexOf("paimon-current-revision-gateway");
+    const tableFactsStart = markup.indexOf(">Table shape</strong>");
+    expect(gatewayStart).toBeGreaterThanOrEqual(0);
+    expect(tableFactsStart).toBeGreaterThan(gatewayStart);
+    expect(markup).toContain('aria-label="Open Bound Revision"');
+    expect(markup).toContain(">Current state</strong>");
+    expect(markup).toContain(">Metadata lineage</strong>");
+    for (const child of [
+      "Snapshot metadata",
+      "Bound schema",
+      "Manifest occurrences",
+      "Data file membership",
+      "Physical layout",
+      "Changelog artifacts",
+      "Table indexes",
+    ]) {
+      expect(markup).toContain(`aria-label="Open ${child}"`);
+    }
+
+    // Summary readings live inside the parent and no longer pretend that the
+    // parent itself is a peer KPI beside its children.
+    expect(markup).not.toContain('class="kpi overview-metric is-snapshot');
+    expect(markup).not.toContain(">Bound Revision</span><strong");
+  });
+
+  test("keeps Layout's Partition and Bucket Coordinate populations distinct", () => {
+    const root = browserPaimonCurrentRevisionRoot(mockPaimonOverview);
+    if (root.sections.layout.status !== "available") throw new Error("layout section");
+    const divergent = {
+      ...root,
+      sections: {
+        ...root.sections,
+        layout: { ...root.sections.layout, total: 4 },
+      },
+      layoutPopulations: {
+        partitionIdentities: 2,
+        bucketCoordinates: 4,
+      },
+    };
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <PaimonOverviewPanel
+          overview={mockPaimonOverview}
+          currentRevision={divergent}
+          onOpenRevisionDestination={() => undefined}
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain(">Physical layout</strong>");
+    expect(markup).toContain("2 partition identities · 4 bucket coordinates");
+    expect(markup).not.toContain(">Partitions &amp; buckets</th>");
+    expect(markup).toContain('aria-label="Open Physical layout"');
+  });
+
+  test("keeps Revision facts and navigation inside the primary metadata gateway", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <PaimonOverviewPanel
+          overview={mockPaimonOverview}
+          currentRevision={browserPaimonCurrentRevisionRoot(mockPaimonOverview)}
+          onOpenRevisionDestination={() => undefined}
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain(">Bound Revision<");
+    expect(markup).toContain('aria-label="Open Bound Revision"');
+    expect(markup).toContain(">Active files<");
+    expect(markup).toContain(">2<");
+    expect(markup).toContain('aria-label="Open Snapshot metadata"');
+    expect(markup).toContain('aria-label="Open Bound schema"');
+    expect(markup).not.toContain(">Sections</strong>");
+    expect(markup).toContain('aria-label="Open Manifest occurrences"');
+    expect(markup).toContain('aria-label="Open Data file membership"');
+  });
+
   test("uses the shared icon metric contract for every overview KPI", () => {
     const markup = renderOverview();
 
@@ -23,45 +119,17 @@ describe("Paimon overview presentation", () => {
     expect(markup).toContain("codicon-history");
     expect(markup).toContain("codicon-table");
     expect(markup).toContain("codicon-file-binary");
-    expect(markup).toContain("is-snapshot");
     expect(markup).toContain("is-data-file");
     expect(markup).toContain("is-file");
 
-    // The four headline readings state a compact value and the exact one
-    // beside it; the sections they used to crowd out moved into the ledger.
-    expect(markup).toContain(">Snapshot<");
-    expect(markup).toContain(">Records<");
-    expect(markup).toContain(">Data files<");
+    // The card header names the parent; its metric strip contains only readings
+    // owned by that Revision, never another peer Current Revision KPI.
+    expect(markup).toContain(">Bound Revision<");
+    expect(markup).toContain(">Physical records<");
+    expect(markup).toContain(">Active files<");
+    expect(markup).toContain(">Physical layout<");
     expect(markup).toContain(">Declared size<");
-  });
-
-  test("reaches every Account section from a ledger row rather than a metric", () => {
-    const markup = renderToStaticMarkup(
-      <I18nProvider locale="en">
-        <PaimonOverviewPanel
-          overview={mockPaimonOverview}
-          currentRevision={browserPaimonCurrentRevisionRoot(mockPaimonOverview)}
-          onOpenManifests={() => undefined}
-          onOpenLayout={() => undefined}
-          onOpenChangelog={() => undefined}
-          onOpenIndexes={() => undefined}
-        />
-      </I18nProvider>,
-    );
-    const sections = markup.slice(markup.indexOf(">Sections</strong>"));
-
-    for (const section of [
-      "Manifests",
-      "Partitions &amp; buckets",
-      "Changelog",
-      "Indexes",
-      "Deletion vectors",
-    ]) {
-      expect(sections).toContain(`aria-label="Open ${section}"`);
-    }
-    // Manifest entries name no route of their own, so the row is a reading
-    // rather than a way in — better than two rows sharing one destination.
-    expect(sections).toContain(">Manifest entries</th><td class=\"structure-ledger__value\">");
+    expect(markup).not.toContain('class="kpi overview-metric is-snapshot');
   });
 
   test("places exact table options beside the other overview facts", () => {
@@ -71,10 +139,9 @@ describe("Paimon overview presentation", () => {
 
     expect(ledgerStart).toBeGreaterThanOrEqual(0);
     expect(optionsStart).toBeGreaterThan(ledgerStart);
-    // Binding, Table shape, Validated walk, Table options — the same four
-    // groupings the cards carried, now as row groups in one aligned ledger,
-    // plus the Sections group the metric strip handed down.
-    expect(markup.match(/structure-ledger__group is-/g)).toHaveLength(5);
+    // The Overview directory is task-oriented; only Table shape and Options
+    // remain in the separate table-definition ledger.
+    expect(markup.match(/structure-ledger__group is-/g)).toHaveLength(2);
     expect(markup).not.toContain("panel__collapse-title\">Table options");
     expect(markup).toContain(
       '<th scope="row" class="structure-ledger__term">bucket</th><td class="structure-ledger__value"><code>4</code></td>',
@@ -89,52 +156,21 @@ describe("Paimon overview presentation", () => {
         <PaimonOverviewPanel
           overview={mockPaimonOverview}
           currentRevision={browserPaimonCurrentRevisionRoot(mockPaimonOverview)}
-          onOpenSnapshot={() => undefined}
-          onOpenManifests={() => undefined}
-          onOpenDataFiles={() => undefined}
-          onOpenLayout={() => undefined}
-          onOpenChangelog={() => undefined}
-          onOpenIndexes={() => undefined}
+          onOpenRevisionDestination={() => undefined}
         />
       </I18nProvider>,
     );
-    // Snapshot and Data files are headline readings that also name a route;
-    // Records and Declared size name none, so they stay inert.
-    expect(markup.match(/overview-metric is-[a-z-]+ is-actionable/g)).toHaveLength(2);
-    expect(markup).toContain('aria-label="Browse snapshot 4"');
-    expect(markup).toContain('aria-label="Open Data files"');
-    expect(markup).toContain('aria-label="Open Indexes"');
-    expect(markup).toContain('aria-label="Open Deletion vectors"');
-    expect(markup).toContain('aria-label="Open Partitions &amp; buckets"');
-    expect(markup).toContain('aria-label="Open Changelog"');
-  });
-
-  test("says a section was not retained rather than calling it empty", () => {
-    const root = browserPaimonCurrentRevisionRoot(mockPaimonOverview);
-    const markup = renderToStaticMarkup(
-      <I18nProvider locale="en">
-        <PaimonOverviewPanel
-          overview={mockPaimonOverview}
-          currentRevision={{
-            ...root,
-            sections: {
-              ...root.sections,
-              changelog: {
-                status: "notRetained",
-                coverage: { kind: "notRetained", reason: "Bounded out of this walk" },
-                provenance: root.sections.changelog.provenance,
-              },
-            },
-          }}
-          onOpenChangelog={() => undefined}
-        />
-      </I18nProvider>,
-    );
-    const changelog = markup.slice(markup.indexOf(">Changelog</th>"));
-
-    expect(changelog.slice(0, 160)).toContain("structure-ledger__missing");
-    expect(changelog.slice(0, 160)).toContain("Not retained");
-    expect(markup).not.toContain('aria-label="Open Changelog"');
+    // Metrics are readings inside the parent. Navigation belongs to the parent
+    // header and the exact seven task tiles.
+    expect(markup).not.toContain("overview-metric is-actionable");
+    expect(markup.match(/class="overview-detail-card__open"/g)).toHaveLength(1);
+    expect(markup.match(/overview-destination-directory__group is-/g)).toHaveLength(2);
+    expect(markup.match(/aria-label="Open /g)).toHaveLength(8);
+    expect(markup).toContain('aria-label="Open Bound Revision"');
+    expect(markup).toContain('aria-label="Open Snapshot metadata"');
+    expect(markup).toContain('aria-label="Open Bound schema"');
+    expect(markup).toContain('aria-label="Open Manifest occurrences"');
+    expect(markup).toContain('aria-label="Open Data file membership"');
   });
 
   test("marks only the numbers that are shares of a declared whole", () => {

@@ -615,7 +615,7 @@ export function normalizePaimonCurrentRevisionRoot(
   origin: PaimonEvidenceOrigin,
 ): PaimonCurrentRevisionRoot {
   const raw = object(value, "Current Revision root");
-  if (raw.accountSchemaVersion !== 1) {
+  if (raw.accountSchemaVersion !== 2) {
     throw new Error("Paimon Current Revision account schema version is unsupported");
   }
   if (origin === "native") {
@@ -631,6 +631,33 @@ export function normalizePaimonCurrentRevisionRoot(
     PaimonCurrentRevisionSectionStatus
   >;
   for (const key of SECTION_KEYS) sections[key] = normalizeSection(rawSections[key]);
+  const rawLayoutPopulations = object(
+    raw.layoutPopulations,
+    "Current Revision layoutPopulations",
+  );
+  const partitionIdentities = rawLayoutPopulations.partitionIdentities === null
+    ? null
+    : unsignedInteger(
+        rawLayoutPopulations.partitionIdentities,
+        "Current Revision partitionIdentities",
+      );
+  const bucketCoordinates = rawLayoutPopulations.bucketCoordinates === null
+    ? null
+    : unsignedInteger(
+        rawLayoutPopulations.bucketCoordinates,
+        "Current Revision bucketCoordinates",
+      );
+  if (sections.layout.status === "available") {
+    if (
+      partitionIdentities === null
+      || bucketCoordinates === null
+      || sections.layout.total !== bucketCoordinates
+    ) {
+      throw new Error("Paimon available Layout populations are inconsistent");
+    }
+  } else if (partitionIdentities !== null || bucketCoordinates !== null) {
+    throw new Error("Paimon terminal Layout cannot report complete populations");
+  }
   const capabilities = list(raw.capabilities, "capabilities").map(normalizeCapability);
   const expectedCapabilityCount = PAIMON_ARTIFACT_FAMILIES.length
     * PAIMON_ARTIFACT_SURFACES.length;
@@ -647,7 +674,7 @@ export function normalizePaimonCurrentRevisionRoot(
     throw new Error("Paimon capability matrix is not exhaustive and unique");
   }
   return {
-    accountSchemaVersion: 1,
+    accountSchemaVersion: 2,
     policyVersion: string(raw.policyVersion, "Current Revision policyVersion"),
     origin,
     targetRevision: {
@@ -664,6 +691,7 @@ export function normalizePaimonCurrentRevisionRoot(
       schemaValue: normalizeRetainedTextValue(target.schemaValue, "schemaJson"),
     },
     sections,
+    layoutPopulations: { partitionIdentities, bucketCoordinates },
     providerInventory: normalizeProviderInventory(raw.providerInventory),
     capabilities,
     causalLimits: list(raw.causalLimits, "causalLimits").map(normalizeCausalLimit),

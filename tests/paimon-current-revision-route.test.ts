@@ -16,6 +16,7 @@ describe("Paimon Current Revision routes", () => {
   test("gives every account destination and opaque subject a distinct key", () => {
     const routes: InspectionRoute[] = [
       { root: "file", file: paimonRoute({ page: "current-revision" }) },
+      { root: "file", file: paimonRoute({ page: "capabilities" } as never) },
       { root: "file", file: paimonRoute({ page: "data-files" }) },
       { root: "file", file: paimonRoute({ page: "layout" }) },
       { root: "file", file: paimonRoute({
@@ -31,7 +32,16 @@ describe("Paimon Current Revision routes", () => {
     ];
     const keys = routes.map(inspectionRouteKey);
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys[3]).toContain("paimon-partition-arena7-0");
+    expect(keys[4]).toContain("paimon-partition-arena7-0");
+  });
+
+  test("keeps build capabilities outside every revision Account request", () => {
+    const route = {
+      root: "file" as const,
+      file: paimonRoute({ page: "capabilities" } as never),
+    };
+    expect(inspectionRouteKey(route)).toBe("file/capabilities");
+    expect(paimonAccountRequestForRoute(route)).toBeNull();
   });
 
   test("keeps a Partition label out of Route identity", () => {

@@ -245,15 +245,18 @@ export function routeForPaimonManifestEntry(
  */
 export function routeForPaimonPartition(
   item: PaimonPartitionItem,
+  partitionLabel?: string,
 ): InspectionRoute {
   return {
     root: "file",
     file: paimonRoute({
       page: "layout",
       partitionReference: item.partitionReference,
-      partitionLabel: item.typedValues.status === "available"
-        ? formatPaimonPartitionValues(item.typedValues.values)
-        : item.rawBinaryRowHex,
+      partitionLabel: partitionLabel ?? (
+        item.typedValues.status === "available"
+          ? formatPaimonPartitionValues(item.typedValues.values)
+          : item.rawBinaryRowHex
+      ),
       accountRequest: {
         kind: "bucketCoordinates",
         parent: { kind: "partition", partitionReference: item.partitionReference },
@@ -448,6 +451,8 @@ function paimonRouteKey(page: PaimonTableRoute): string {
     }
     case "data-files":
       return "file/current-revision/data-files";
+    case "capabilities":
+      return "file/capabilities";
     case "layout":
       return [
         "file/current-revision/layout",
@@ -521,6 +526,7 @@ export function paimonAccountRequestForRoute(
     case "snapshot":
     case "schema":
     case "current-revision":
+    case "capabilities":
       return null;
   }
 }
@@ -553,6 +559,7 @@ function accountRequestMatchesPaimonRoute(
     case "snapshot":
     case "schema":
     case "current-revision":
+    case "capabilities":
     case "manifests":
       return false;
   }
@@ -621,6 +628,7 @@ export function paimonRouteMatchesAccountPage(
     case "snapshot":
     case "schema":
     case "current-revision":
+    case "capabilities":
       return false;
   }
 }
@@ -915,6 +923,8 @@ function normalizePaimonRoute(
   if (!page) return { root: "file", file: paimonRoute({ page: "overview" }) };
   const hasSnapshot = overview.snapshotId !== undefined;
   switch (page.page) {
+    case "capabilities":
+      return route;
     case "snapshot":
     case "current-revision":
     case "data-files":

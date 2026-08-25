@@ -180,10 +180,21 @@ describe("Paimon Current Revision inspector API", () => {
     await get("dataFileIdentities");
     const partitions = await get("partitions");
     if (partitions.kind !== "partitions") throw new Error("wrong page");
-    await get("bucketCoordinates", {
+    const buckets = await get("bucketCoordinates", {
       kind: "partition",
       partitionReference: partitions.items[0]!.partitionReference,
     });
+    if (buckets.kind !== "bucketCoordinates") throw new Error("wrong page");
+    const bucket = buckets.items[0]!;
+    const bucketIdentities = await get("dataFileIdentities", {
+      kind: "bucketCoordinate",
+      bucketCoordinateReference: bucket.bucketCoordinateReference,
+    });
+    if (bucketIdentities.kind !== "dataFileIdentities") throw new Error("wrong page");
+    expect(bucketIdentities.items.length).toBeGreaterThan(0);
+    expect(bucketIdentities.items.every((item) => (
+      item.bucketCoordinateReference === bucket.bucketCoordinateReference
+    ))).toBe(true);
     await get("changelogEntries");
     const indexes = await get("indexEntries");
     if (indexes.kind !== "indexEntries") throw new Error("wrong page");
@@ -199,6 +210,7 @@ describe("Paimon Current Revision inspector API", () => {
       occurrences,
       artifacts,
       partitions,
+      bucketIdentities,
       indexes,
     ].every((page) => page.origin === "browserMock")).toBe(true);
   });

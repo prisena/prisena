@@ -759,7 +759,7 @@ export interface PaimonRetainedTextValue {
 }
 
 export interface PaimonCurrentRevisionRoot {
-  accountSchemaVersion: 1;
+  accountSchemaVersion: 2;
   policyVersion: string;
   origin: PaimonEvidenceOrigin;
   targetRevision: {
@@ -774,6 +774,10 @@ export interface PaimonCurrentRevisionRoot {
     PaimonCurrentRevisionSectionKey,
     PaimonCurrentRevisionSectionStatus
   >;
+  layoutPopulations: {
+    partitionIdentities: number | null;
+    bucketCoordinates: number | null;
+  };
   providerInventory: PaimonProviderInventoryOutcome;
   capabilities: PhysicalArtifactCapability[];
   causalLimits: PaimonCausalLimit[];
@@ -2066,14 +2070,16 @@ export type ParquetFileRoute =
     };
 
 /**
- * The native snapshot to manifest to data-file chain. Partition and bucket are
- * attributes of an entry, not levels of the route.
+ * One Paimon Table Target's Overview, its revision-scoped metadata routes, and
+ * the build-scoped capabilities peer. Partition and bucket are attributes of
+ * an entry, not levels of the native snapshot-to-data-file route.
  */
 export type PaimonTableRoute =
   | { page: "overview" }
   | { page: "snapshot" }
   | { page: "schema" }
   | { page: "current-revision" }
+  | { page: "capabilities" }
   | { page: "data-files" }
   | { page: "manifests" }
   | {

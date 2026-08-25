@@ -816,15 +816,18 @@ function paimonBreadcrumbItems(
   const data = session.data;
 
   if (page.page === "overview") return items;
-  if (page.page === "snapshot") {
-    items.push({ key: "snapshot", label: t("paimon.snapshotTitle"), tone: "file" });
+  if (page.page === "capabilities") {
+    items.push({
+      key: "capabilities",
+      label: t("paimon.readerSupportTitle"),
+      tone: "file",
+    });
     return items;
   }
-  if (page.page === "schema") {
-    items.push({ key: "schema", label: t("paimon.schemaTitle"), tone: "schema" });
+  if (page.page === "schema" && data.overview?.snapshotId === undefined) {
+    items.push({ key: "schema", label: t("paimon.boundSchemaTitle"), tone: "schema" });
     return items;
   }
-
   const currentRoute: InspectionRoute = {
     root: "file",
     file: paimonRoute({ page: "current-revision" }),
@@ -832,20 +835,29 @@ function paimonBreadcrumbItems(
   if (page.page === "current-revision") {
     items.push({
       key: "current-revision",
-      label: t("paimon.currentRevisionTitle"),
+      label: t("paimon.boundRevisionTitle"),
       tone: "manifest",
     });
     return items;
   }
   items.push({
     key: "current-revision",
-    label: t("paimon.currentRevisionTitle"),
+    label: t("paimon.boundRevisionTitle"),
     tone: "manifest",
     route: currentRoute,
   });
 
+  if (page.page === "snapshot") {
+    items.push({ key: "snapshot", label: t("paimon.snapshotMetadataTitle"), tone: "file" });
+    return items;
+  }
+  if (page.page === "schema") {
+    items.push({ key: "schema", label: t("paimon.boundSchemaTitle"), tone: "schema" });
+    return items;
+  }
+
   if (page.page === "data-files") {
-    items.push({ key: "data-files", label: t("paimon.dataFiles"), tone: "data-file" });
+    items.push({ key: "data-files", label: t("paimon.dataFileMembershipTitle"), tone: "data-file" });
     return items;
   }
 
@@ -856,7 +868,7 @@ function paimonBreadcrumbItems(
     };
     items.push({
       key: "layout",
-      label: t("paimon.layoutTitle"),
+      label: t("paimon.physicalLayoutTitle"),
       tone: "data-file",
       route: page.partitionReference || page.bucketReference ? layoutRoute : undefined,
     });
@@ -880,6 +892,7 @@ function paimonBreadcrumbItems(
     const partitionLabel = page.partitionLabel ?? (partition
       ? partition.typedValues.status === "available"
         ? formatPaimonPartitionValues(partition.typedValues.values)
+          || t("paimon.unpartitioned")
         : partition.rawBinaryRowHex
       : t("paimon.partitionIdentity"));
     const partitionRoute: InspectionRoute = {
@@ -926,7 +939,7 @@ function paimonBreadcrumbItems(
     };
     items.push({
       key: "changelog",
-      label: t("paimon.changelogTitle"),
+      label: t("paimon.changelogArtifactsTitle"),
       tone: "manifest",
       route: page.manifestEntryReference ? changelogRoute : undefined,
     });
@@ -956,7 +969,7 @@ function paimonBreadcrumbItems(
   if (page.page === "index" || page.page === "deletion-vector") {
     items.push({
       key: "indexes",
-      label: t("paimon.indexesTitle"),
+      label: t("paimon.tableIndexesTitle"),
       tone: "manifest",
       route: page.page === "deletion-vector"
         ? { root: "file", file: paimonRoute({ page: "index" }) }
@@ -979,31 +992,104 @@ function paimonBreadcrumbItems(
   if (page.page !== "data-file") {
     items.push({
       key: "manifests",
-      label: t("paimon.manifestsTitle"),
+      label: t("paimon.manifestOccurrencesTitle"),
       tone: "manifest",
       route: manifestsRoute,
     });
   }
   if (page.page === "manifests") return items;
 
+  const manifestAccountPages = [
+    data.sessionProjection?.currentRevisionPage,
+    ...Object.values(data.sessionProjection?.outlineAccountPages ?? {}),
+  ];
+  const occurrencePage = manifestAccountPages.find((candidate) => (
+    candidate?.kind === "manifestOccurrences" && candidate.parent === null
+  ));
+
   if (page.page === "manifest") {
-    const manifestPage = data.sessionProjection?.currentRevisionPage;
-    const manifestLabel = manifestPage?.kind === "manifestOccurrences"
-      ? manifestPage.items.find((item) => (
+    const occurrence = occurrencePage?.kind === "manifestOccurrences"
+      ? occurrencePage.items.find((item) => (
           item.manifestOccurrenceReference === page.manifestOccurrenceReference
-        ))?.manifestFileName
-      : data.manifests?.items.find((item) => item.reference === page.manifest)?.fileName;
+        ))
+      : undefined;
+    if (occurrence) {
+      items.push({
+        key: `manifest-list:${occurrence.role}:${occurrence.declaringManifestList}`,
+        label: t(`paimon.manifestList.${occurrence.role}` as const),
+        tone: "manifest",
+      });
+    }
     items.push({
       key: `manifest:${page.manifestOccurrenceReference}`,
-      label: manifestLabel ?? page.manifest,
+      label: occurrence
+        ? t("paimon.manifestOccurrenceLabel", {
+            ordinal: occurrence.sourceOrdinal,
+            manifest: occurrence.manifestFileName,
+          })
+        : page.manifest,
       tone: "manifest",
     });
     return items;
   }
   if (page.page === "manifest-entry") {
+    const entryPage = manifestAccountPages.find((candidate) => (
+      candidate?.kind === "manifestEntries"
+      && candidate.items.some((item) => (
+        item.manifestEntryReference === page.manifestEntryReference
+      ))
+    ));
+    const entry = entryPage?.kind === "manifestEntries"
+      ? entryPage.items.find((item) => (
+          item.manifestEntryReference === page.manifestEntryReference
+        ))
+      : undefined;
+    const occurrence = entry && occurrencePage?.kind === "manifestOccurrences"
+      ? occurrencePage.items.find((item) => (
+          item.manifestArtifactReference === entry.manifestArtifactReference
+        ))
+      : undefined;
+    if (occurrence) {
+      items.push({
+        key: `manifest-list:${occurrence.role}:${occurrence.declaringManifestList}`,
+        label: t(`paimon.manifestList.${occurrence.role}` as const),
+        tone: "manifest",
+      }, {
+        key: `manifest:${occurrence.manifestOccurrenceReference}`,
+        label: t("paimon.manifestOccurrenceLabel", {
+          ordinal: occurrence.sourceOrdinal,
+          manifest: occurrence.manifestFileName,
+        }),
+        tone: "manifest",
+        route: {
+          root: "file",
+          file: paimonRoute({
+            page: "manifest",
+            manifest: occurrence.manifestFileName,
+            manifestOccurrenceReference: occurrence.manifestOccurrenceReference,
+            accountRequest: entryPage?.kind === "manifestEntries"
+              ? {
+                  kind: entryPage.kind,
+                  parent: entryPage.parent,
+                  offset: entryPage.offset,
+                  limit: entryPage.limit,
+                }
+              : undefined,
+          }),
+        },
+      }, {
+        key: `manifest-artifact:${occurrence.manifestArtifactReference}`,
+        label: t("paimon.sharedManifestArtifactLabel", {
+          manifest: occurrence.manifestFileName,
+        }),
+        tone: "manifest",
+      });
+    }
     items.push({
       key: `manifest-entry:${page.manifestEntryReference}`,
-      label: t("paimon.entriesTitle"),
+      label: entry
+        ? `${entry.changeKind} · ${entry.fileName}`
+        : t("paimon.entriesTitle"),
       tone: "manifest",
     });
     return items;
@@ -1019,7 +1105,7 @@ function paimonBreadcrumbItems(
     const legacyEntryOrdinal = page.entry;
     items.push({
       key: "manifests",
-      label: t("paimon.manifestsTitle"),
+      label: t("paimon.manifestOccurrencesTitle"),
       tone: "manifest",
       route: manifestsRoute,
     });
@@ -1059,7 +1145,7 @@ function paimonBreadcrumbItems(
 
   items.push({
     key: "data-files",
-    label: t("paimon.dataFiles"),
+    label: t("paimon.dataFileMembershipTitle"),
     tone: "data-file",
     route: { root: "file", file: paimonRoute({ page: "data-files" }) },
   });

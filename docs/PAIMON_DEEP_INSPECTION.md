@@ -1004,17 +1004,23 @@ destinations:
 
 | Route | Owner and evidence | Behavior |
 | --- | --- | --- |
-| Current Revision | active Paimon Session | Explanation landing over retained Current Revision Account; zero source I/O. |
+| Bound Revision | active Paimon Session | User-facing immutable scope over the retained Current Revision Account; groups Current state and Metadata lineage with zero source I/O. |
+| Current state | Bound Revision projection | Data-file membership, Physical layout, changelog artifacts, and table indexes over shared retained identities. |
+| Metadata lineage | Bound Revision projection | Snapshot metadata, bound Schema, and role-preserving Manifest List → Occurrence → Shared Artifact → Entry Occurrence evidence. |
 | History | source Paimon Session | Retained complete-or-terminal Inventory and opaque Open actions; selecting a row never rebinds the Tab. |
 | Revision Change | one Ordered Revision Relationship, shown from an endpoint File Tab | Pure derived Account. It disappears when either Session closes and does not create Comparison or synchronized layout. |
-| Partitions & buckets | Current Revision Account | Partition Identity and Bucket Coordinate ledgers with physical aggregates; Physical File Rows remain in Preview. |
-| Changelog | Current Revision/physical artifact ancestry | Changelog occurrence/artifact semantics and, where admitted, nested physical structure/detail. |
-| Indexes and DV declarations | Current Revision Account | Presence/coverage/declaration evidence; never query-use evidence. |
+| Physical layout | Current state projection | Partition Identity and child Bucket Coordinate ledgers with independent populations and physical aggregates; Bucket-to-file relations Reveal the canonical Data File Identity. Physical File Rows remain in Preview. |
+| Changelog artifacts | Current state/physical artifact ancestry | Changelog occurrence/artifact semantics and, where admitted, nested physical structure/detail. |
+| Table indexes and DV declarations | Current state projection | Presence/coverage/declaration evidence; never query-use evidence. |
 | Physical artifact | current Paimon Session plus File/Paimon Artifact Reference | Family-native retained hierarchy and explicit detail action. Paimon ancestry remains in Breadcrumb and Outline. |
 
 Collection rows navigate by opaque reference. Breadcrumb labels may show
 source-declared names, Snapshot IDs, partition values, bucket IDs, and family
 labels, but those labels are never accepted back as identity.
+
+Build-level format capability is exposed as **Paimon reader support** through
+application Quick Access. It is deliberately absent from the table Outline and
+is not evidence owned by one Bound Revision.
 
 ### 8.3 Run-owned route
 

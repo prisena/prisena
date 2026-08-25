@@ -8,8 +8,11 @@ import {
   projectInspectionOutline,
 } from "../src/components/workbench/inspectionOutlineModel";
 import { loadInspectionOutlineRow } from "../src/components/workbench/InspectionSessionOutline";
-import { projectInspectionNavigation } from "../src/components/workbench/inspectionNavigationModel";
-import { isStructuralQuickNavigationItem } from "../src/components/workbench/StructuralQuickNavigation";
+import {
+  projectInspectionNavigation,
+  projectQuickInspectionNavigation,
+  type InspectionNavigationNode,
+} from "../src/components/workbench/inspectionNavigationModel";
 import { mockPaimonOverview } from "../src/mockData";
 import type {
   InspectionNavigationLabels,
@@ -31,7 +34,7 @@ import {
 const labels: InspectionNavigationLabels = {
   ariaLabel: "Paimon outline",
   fileOverview: "File",
-  schema: "Schema",
+  schema: "Bound schema",
   rowGroups: "Row Groups",
   query: "Query",
   run: "Run",
@@ -47,16 +50,23 @@ const labels: InspectionNavigationLabels = {
   pageRange: (a, b) => `${a}-${b}`,
   storedPayload: "Stored payload",
   loading: "Loading",
-  snapshot: "Snapshot",
-  currentRevision: "Current Revision",
-  manifests: "Manifests",
-  dataFiles: "Data files",
+  snapshot: "Snapshot metadata",
+  currentRevision: "Bound Revision",
+  metadataLineage: "Metadata lineage",
+  currentState: "Current state",
+  manifests: "Manifest occurrences",
+  manifestList: (role) => `${role} Manifest List`,
+  manifestOccurrence: (ordinal, manifest) => `Occurrence ${ordinal} · ${manifest}`,
+  sharedManifestArtifact: (manifest) => `Shared artifact · ${manifest}`,
+  dataFiles: "Data file membership",
   dataFile: "Data File",
-  layout: "Partitions & buckets",
+  revealDataFileIdentity: (fileName) => `Reveal data file · ${fileName}`,
+  layout: "Physical layout",
   partitionIdentity: "Partition identity",
+  unpartitioned: "Unpartitioned",
   bucketCoordinate: (mode, bucket) => `${mode} · bucket ${bucket}`,
-  changelog: "Changelog",
-  indexes: "Indexes",
+  changelog: "Changelog artifacts",
+  indexes: "Table indexes",
   deletionVectors: "Deletion vectors",
   manifestRange: (a, b) => `${a}-${b}`,
   entryRange: (a, b) => `${a}-${b}`,
@@ -137,7 +147,76 @@ function session(options: {
   };
 }
 
-describe("Current Revision Outline projection", () => {
+function findNavigationNode(
+  nodes: readonly InspectionNavigationNode[],
+  id: string,
+): InspectionNavigationNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    const child = findNavigationNode(node.children, id);
+    if (child) return child;
+  }
+  return null;
+}
+
+describe("Bound Revision Outline projection", () => {
+  test("uses one table hierarchy with every revision-scoped destination under Bound Revision", () => {
+    const current = session({ routePage: null });
+    const rows = projectInspectionOutline(
+      current,
+      labels,
+      new Set(["file", "current-revision", "current-state", "metadata-lineage"]),
+    );
+    const root = rows.find((row) => row.id === "file")!;
+    const revision = rows.find((row) => row.id === "current-revision")!;
+    const revisionChildren = rows.filter((row) => row.depth === 2).map((row) => row.id);
+    const destinations = rows.filter((row) => row.depth === 3).map((row) => row.id);
+
+    expect(root.label).toBe(mockPaimonOverview.sourceName);
+    expect(revision).toMatchObject({ depth: 1, expandable: true, expanded: true });
+    expect(revisionChildren).toEqual(["current-state", "metadata-lineage"]);
+    expect(destinations).toEqual([
+      "data-files",
+      "layout",
+      "changelog",
+      "indexes",
+      "snapshot",
+      "schema",
+      "manifests",
+    ]);
+    expect(rows.filter((row) => row.depth === 1).map((row) => row.id))
+      .toEqual(["current-revision"]);
+  });
+
+  test("expands Bound Revision before the addressed data-file identity", () => {
+    const identities = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "dataFileIdentities",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identities.items[0]!;
+    const route = {
+      root: "file" as const,
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: identity.dataFileIdentityReference,
+        fileReference: identity.fileReference,
+        within: null,
+        accountRequest: {
+          kind: identities.kind,
+          parent: identities.parent,
+          offset: identities.offset,
+          limit: identities.limit,
+        },
+      }),
+    };
+
+    expect(inspectionOutlineAncestorIds(session({ route, routePage: identities })))
+      .toEqual(["file", "current-revision", "current-state", "data-files"]);
+  });
+
   test("keeps unloaded retained sections expandable with closed page requests", async () => {
     const calls: Array<[
       Parameters<PaimonInspectorActions["loadCurrentRevisionPage"]>[0],
@@ -152,7 +231,11 @@ describe("Current Revision Outline projection", () => {
         },
       } as PaimonInspectorActions,
     });
-    const rows = projectInspectionOutline(current, labels, new Set(["file"]));
+    const rows = projectInspectionOutline(
+      current,
+      labels,
+      new Set(["file", "current-revision", "current-state", "metadata-lineage"]),
+    );
     const dataFiles = rows.find((row) => row.id === "data-files")!;
     const manifests = rows.find((row) => row.id === "manifests")!;
 
@@ -186,14 +269,50 @@ describe("Current Revision Outline projection", () => {
     const rows = projectInspectionOutline(
       current,
       labels,
-      new Set(["file", "layout"]),
+      new Set([
+        "file",
+        "current-revision",
+        "current-state",
+        "metadata-lineage",
+        "layout",
+      ]),
     );
     expect(rows.map((row) => row.id)).toContain("current-revision");
     expect(rows.map((row) => row.id)).toContain("manifests");
     expect(rows.map((row) => row.id)).toContain("changelog");
     expect(rows.map((row) => row.id)).toContain("indexes");
     expect(rows.some((row) => row.id.startsWith("account-partition:"))).toBe(true);
-    expect(inspectionOutlineAncestorIds(current)).toEqual(["file"]);
+    expect(inspectionOutlineAncestorIds(current)).toEqual([
+      "file",
+      "current-revision",
+      "current-state",
+    ]);
+  });
+
+  test("keeps an unpartitioned identity as the parent of its Bucket Coordinates", () => {
+    const partitions = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "partitions",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (partitions.kind !== "partitions") throw new Error("partition page");
+    const item = partitions.items[0]!;
+    const unpartitioned: PaimonAccountPage = {
+      ...partitions,
+      total: 1,
+      items: [{
+        ...item,
+        typedValues: { status: "available", values: [] },
+      }],
+    };
+    const rows = projectInspectionOutline(
+      session({ routePage: unpartitioned }),
+      labels,
+      new Set(["file", "current-revision", "current-state", "layout"]),
+    );
+    expect(rows.find((row) => row.id === `account-partition:${item.partitionReference}`))
+      .toMatchObject({ label: "Unpartitioned", depth: 4 });
   });
 
   test("pins the addressed Partition and Bucket chain when the root Partition page was replaced", () => {
@@ -236,6 +355,8 @@ describe("Current Revision Outline projection", () => {
 
     expect(inspectionOutlineAncestorIds(current)).toEqual([
       "file",
+      "current-revision",
+      "current-state",
       "layout",
       partitionId,
     ]);
@@ -250,8 +371,63 @@ describe("Current Revision Outline projection", () => {
     });
     expect(rows.find((row) => row.id === bucketId)).toMatchObject({
       current: true,
-      depth: 3,
+      depth: 5,
     });
+  });
+
+  test("reveals data-file identities beneath their exact Bucket Coordinate", () => {
+    const partitions = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "partitions",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (partitions.kind !== "partitions") throw new Error("partition page");
+    const partition = partitions.items[0]!;
+    const bucketRequest = {
+      kind: "bucketCoordinates" as const,
+      parent: {
+        kind: "partition" as const,
+        partitionReference: partition.partitionReference,
+      },
+      offset: 0,
+      limit: 100,
+    };
+    const buckets = browserPaimonAccountPage(mockPaimonOverview, bucketRequest);
+    if (buckets.kind !== "bucketCoordinates") throw new Error("bucket page");
+    const bucket = buckets.items[0]!;
+    const identitiesRequest = {
+      kind: "dataFileIdentities" as const,
+      parent: {
+        kind: "bucketCoordinate" as const,
+        bucketCoordinateReference: bucket.bucketCoordinateReference,
+      },
+      offset: 0,
+      limit: 100,
+    };
+    const identities = browserPaimonAccountPage(mockPaimonOverview, identitiesRequest);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const current = session({
+      routePage: partitions,
+      outlinePages: {
+        [paimonAccountPageKey(bucketRequest)]: buckets,
+        [paimonAccountPageKey(identitiesRequest)]: identities,
+      },
+    });
+    const bucketNode = findNavigationNode(
+      projectInspectionNavigation(current, labels),
+      `account-bucket:${bucket.bucketCoordinateReference}`,
+    );
+
+    expect(bucketNode?.loadRequest).toEqual(identitiesRequest);
+    expect(bucketNode?.children).toHaveLength(identities.items.length);
+    expect(bucketNode?.children[0]?.label).toStartWith("Reveal data file · ");
+    expect(bucketNode?.children.every((node) => (
+      node.id.startsWith(`account-bucket-file:${bucket.bucketCoordinateReference}:`)
+      && node.route?.root === "file"
+      && node.route.file.kind === "paimonTable"
+      && node.route.file.page.page === "data-file"
+    ))).toBe(true);
   });
 
   test("merges the route page and retained Outline pages into an occurrence-to-entry chain", () => {
@@ -288,10 +464,22 @@ describe("Current Revision Outline projection", () => {
       },
     });
     const occurrenceId = `account-manifest:${occurrence.manifestOccurrenceReference}`;
+    const listId = `manifest-list:${occurrence.role}:${occurrence.declaringManifestList}`;
+    const artifactId = `manifest-artifact-view:${occurrence.manifestOccurrenceReference}:${occurrence.manifestArtifactReference}`;
     const rows = projectInspectionOutline(
       current,
       labels,
-      new Set(["file", "layout", "manifests", occurrenceId]),
+      new Set([
+        "file",
+        "current-revision",
+        "current-state",
+        "metadata-lineage",
+        "layout",
+        "manifests",
+        listId,
+        occurrenceId,
+        artifactId,
+      ]),
     );
     const occurrenceRow = rows.find((row) => row.id === occurrenceId)!;
 
@@ -306,13 +494,20 @@ describe("Current Revision Outline projection", () => {
       .toEqual(entriesRequest);
 
     const navigation = projectInspectionNavigation(current, labels);
-    const manifestSection = navigation[0]!.children.find((node) => node.id === "manifests")!;
-    const entryNode = manifestSection.children[0]?.children[0];
+    const manifestSection = findNavigationNode(navigation, "manifests")!;
+    const entryNode = findNavigationNode(navigation, entries.kind === "manifestEntries"
+      ? `account-manifest-entry:${entries.items[0]?.manifestEntryReference}`
+      : "missing");
     expect(entryNode?.id).toStartWith("account-manifest-entry:");
-    expect(isStructuralQuickNavigationItem(entryNode!)).toBe(false);
-    expect(isStructuralQuickNavigationItem(manifestSection.children[0]!)).toBe(false);
-    expect(isStructuralQuickNavigationItem({ id: "account-data-file:identity-0" })).toBe(false);
-    expect(isStructuralQuickNavigationItem(manifestSection)).toBe(true);
+    const quick = projectQuickInspectionNavigation(current, labels);
+    expect(quick.some((item) => item.id.startsWith("account-manifest-entry:"))).toBe(false);
+    expect(quick.some((item) => item.id.startsWith("account-manifest:"))).toBe(false);
+    expect(quick.some((item) => item.id.startsWith("account-data-file:"))).toBe(false);
+    expect(quick.some((item) => item.id === manifestSection.id)).toBe(true);
+    expect(quick.find((item) => item.id === manifestSection.id)?.path).toBe(
+      `${mockPaimonOverview.sourceName} › ${labels.currentRevision} › ${labels.metadataLineage} › ${labels.manifests}`,
+    );
+    expect(quick.some((item) => item.id === "capabilities")).toBe(false);
   });
 
   test("projects active ORC identities with their format-native root route", () => {
@@ -331,7 +526,7 @@ describe("Current Revision Outline projection", () => {
     const current = session({ routePage: identities });
 
     const navigation = projectInspectionNavigation(current, labels);
-    const dataFiles = navigation[0]!.children.find((node) => node.id === "data-files")!;
+    const dataFiles = findNavigationNode(navigation, "data-files")!;
     const node = dataFiles.children.find((candidate) => (
       candidate.id === `account-data-file:${orc.dataFileIdentityReference}`
     ));
@@ -370,10 +565,11 @@ describe("Current Revision Outline projection", () => {
       } as PaimonInspectorActions,
     });
     const occurrenceId = `account-manifest:${occurrence.manifestOccurrenceReference}`;
+    const listId = `manifest-list:${occurrence.role}:${occurrence.declaringManifestList}`;
     const row = projectInspectionOutline(
       current,
       labels,
-      new Set(["file", "manifests"]),
+      new Set(["file", "current-revision", "metadata-lineage", "manifests", listId]),
     ).find((candidate) => candidate.id === occurrenceId)!;
     const navigated: unknown[] = [];
 

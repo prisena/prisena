@@ -25,7 +25,7 @@ use super::{
     ProviderInventoryStatus, RetainedValue, ValidatedWalk, WalkedManifest,
 };
 
-pub const PAIMON_CURRENT_REVISION_ACCOUNT_SCHEMA_VERSION: u32 = 1;
+pub const PAIMON_CURRENT_REVISION_ACCOUNT_SCHEMA_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -787,6 +787,13 @@ pub enum PaimonCausalLimit {
     ProviderInventoryIsNotQueryExecution,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaimonLayoutPopulations {
+    pub partition_identities: Option<usize>,
+    pub bucket_coordinates: Option<usize>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaimonCurrentRevisionRoot {
@@ -795,6 +802,7 @@ pub struct PaimonCurrentRevisionRoot {
     pub origin: PaimonEvidenceOrigin,
     pub target_revision: PaimonCurrentTargetRevision,
     pub sections: PaimonCurrentRevisionSections,
+    pub layout_populations: PaimonLayoutPopulations,
     pub provider_inventory: PaimonProviderInventoryOutcome,
     pub capabilities: Vec<PhysicalArtifactCapability>,
     pub causal_limits: Vec<PaimonCausalLimit>,
@@ -1381,6 +1389,7 @@ impl CurrentRevisionArena {
             &mut retained_values,
             &mut layout_retained_references,
         );
+        let partition_identity_count = partitions.len();
         pages.insert(PageKey::root(PaimonAccountPageKind::Partitions), partitions);
         let buckets = bucket_items(
             walk,
@@ -1390,6 +1399,7 @@ impl CurrentRevisionArena {
             &bucket_references,
             bucket_mode,
         );
+        let bucket_coordinate_count = buckets.len();
         pages.insert(
             PageKey::root(PaimonAccountPageKind::BucketCoordinates),
             buckets,
@@ -1580,7 +1590,18 @@ impl CurrentRevisionArena {
                 provenance: PaimonEvidenceProvenance::account_derived(),
             }
         } else {
-            PaimonSectionSummary::available(bucket_references.len())
+            PaimonSectionSummary::available(bucket_coordinate_count)
+        };
+        let layout_populations = if active_membership_unavailable.is_some() {
+            PaimonLayoutPopulations {
+                partition_identities: None,
+                bucket_coordinates: None,
+            }
+        } else {
+            PaimonLayoutPopulations {
+                partition_identities: Some(partition_identity_count),
+                bucket_coordinates: Some(bucket_coordinate_count),
+            }
         };
         let manifest_ledger_section = if let Some(reason) = manifest_ledger_unavailable {
             PaimonSectionSummary::Unavailable {
@@ -1628,6 +1649,7 @@ impl CurrentRevisionArena {
                 deletion_vectors: deletion_vector_section,
                 provider_inventory,
             },
+            layout_populations,
             provider_inventory: provider_outcome,
             capabilities: physical_capabilities(),
             causal_limits: vec![
@@ -2188,6 +2210,10 @@ impl CurrentRevisionArena {
         }
         self.remove_retained_references(self.layout_retained_references.clone());
         self.root.sections.layout = PaimonSectionSummary::not_retained(attempted, capacity);
+        self.root.layout_populations = PaimonLayoutPopulations {
+            partition_identities: None,
+            bucket_coordinates: None,
+        };
     }
 
     fn drop_changelog_projection(

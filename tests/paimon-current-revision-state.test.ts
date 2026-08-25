@@ -29,7 +29,7 @@ const complete = {
 const section = { status: "available", total: 0, coverage: complete, provenance };
 
 const root = normalizePaimonCurrentRevisionRoot({
-  accountSchemaVersion: 1,
+  accountSchemaVersion: 2,
   policyVersion: "paimon-open-v2",
   origin: { kind: "native" },
   targetRevision: {
@@ -61,6 +61,10 @@ const root = normalizePaimonCurrentRevisionRoot({
     indexes: section,
     deletionVectors: section,
     providerInventory: section,
+  },
+  layoutPopulations: {
+    partitionIdentities: 0,
+    bucketCoordinates: 0,
   },
   providerInventory: {
     status: "agrees",
