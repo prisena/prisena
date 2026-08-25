@@ -198,34 +198,44 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
         </div>
       ) : (
         <div className="settings-editor">
+          {/* The count and the filter toggle live inside the search field's
+              right edge, the way the upstream search container composes them,
+              rather than as separate boxes beside it. */}
           <div className="settings-editor__header">
-            <input
-              className="settings-editor__search"
-              type="search"
-              aria-label={t("settings.search")}
-              placeholder={t("settings.search")}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-            />
-            <button
-              type="button"
-              className={cx(
-                "settings-editor__chip",
-                modifiedOnly && "is-selected",
-              )}
-              aria-pressed={modifiedOnly}
-              title={t("settings.modifiedFilterTitle")}
-              onClick={() => setModifiedOnly((previous) => !previous)}
-            >
-              {t("settings.modifiedFilter")}
-            </button>
-            {result.searching ? (
-              <span className="settings-editor__count" role="status">
-                {result.visible.length === 1
-                  ? t("settings.resultCountOne")
-                  : t("settings.resultCount", { count: result.visible.length })}
-              </span>
-            ) : null}
+            <div className="settings-search">
+              <input
+                className="settings-search__input"
+                type="search"
+                aria-label={t("settings.search")}
+                placeholder={t("settings.search")}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+              />
+              <div className="settings-search__widgets">
+                {result.searching ? (
+                  <span className="settings-search__count" role="status">
+                    {result.visible.length === 1
+                      ? t("settings.resultCountOne")
+                      : t("settings.resultCount", {
+                        count: result.visible.length,
+                      })}
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  className={cx(
+                    "settings-search__toggle",
+                    modifiedOnly && "is-selected",
+                  )}
+                  aria-pressed={modifiedOnly}
+                  aria-label={t("settings.modifiedFilterTitle")}
+                  title={t("settings.modifiedFilterTitle")}
+                  onClick={() => setModifiedOnly((previous) => !previous)}
+                >
+                  {t("settings.modifiedFilter")}
+                </button>
+              </div>
+            </div>
           </div>
 
           {notice ? (

@@ -134,53 +134,77 @@
 .settings-editor__header {
   flex: none;
   margin-top: 11px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  padding-top: 3px;
 }
 
-.settings-editor__search {
-  flex: 1;
-  height: 26px;
+/* One composed search field: the widgets sit against its inner right edge. */
+.settings-search {
+  position: relative;
+}
+
+.settings-search__input {
+  width: 100%;
+  height: 30px;
   padding: 0 8px;
   border: 1px solid var(--border-action);
   border-radius: var(--radius-control);
   background: var(--surface-raised);
   color: var(--text-primary);
   font: inherit;
+  box-sizing: border-box;
 }
 
-.settings-editor__search:focus-visible {
+.settings-search__input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.settings-search:focus-within {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
+  border-radius: var(--radius-control);
 }
 
-.settings-editor__chip {
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--border-action);
+.settings-search__input:focus-visible {
+  outline: none;
+}
+
+.settings-search__widgets {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 100%;
+  margin-right: 1px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+}
+
+.settings-search__count {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+.settings-search__toggle {
+  padding: 2px 6px;
+  border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--text-primary);
+  color: var(--text-secondary);
+  font: inherit;
   font-size: var(--font-size-sm);
-  font-weight: 600;
   cursor: pointer;
 }
 
-.settings-editor__chip:hover {
+.settings-search__toggle:hover {
   background: var(--surface-hover);
+  color: var(--text-primary);
 }
 
-.settings-editor__chip.is-selected {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-fg);
-}
-
-.settings-editor__count {
-  font-size: var(--font-size-sm);
-  color: var(--text-muted);
-  white-space: nowrap;
+.settings-search__toggle.is-selected {
+  background: var(--surface-selection-neutral);
+  color: var(--text-primary);
 }
 
 .settings-editor__notice {
@@ -198,7 +222,6 @@
   flex: 1;
   min-height: 0;
   display: flex;
-  gap: 16px;
   margin-top: 14px;
 }
 
@@ -215,7 +238,7 @@
 .settings-toc button {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: 3px;
   height: 22px;
   line-height: 22px;
   padding: 0 8px;
@@ -224,7 +247,10 @@
   outline: 1px solid transparent;
   outline-offset: -1px;
   background: transparent;
-  color: var(--text-secondary);
+  /* Upstream keeps unselected entries at full foreground, softened by opacity
+     rather than dropped to a muted grey. */
+  color: var(--text-primary);
+  opacity: .9;
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -234,13 +260,14 @@
 
 .settings-toc button:hover {
   background: var(--surface-hover);
-  color: var(--text-primary);
+  opacity: 1;
 }
 
+/* Upstream marks the selected entry with weight alone; the accent box is the
+   keyboard-focus affordance, not a resting state. */
 .settings-toc button.is-selected {
-  color: var(--text-heading);
+  color: var(--text-primary);
   font-weight: 700;
-  outline-color: var(--accent);
 }
 
 .settings-toc button:focus-visible {
@@ -266,11 +293,15 @@
   font-size: var(--font-size-xs);
 }
 
+/* Upstream insets every row and heading 24px inside the tree pane before the
+   row's own padding, which is what keeps the content column off the table of
+   contents instead of crowding it. */
 .settings-list {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding-bottom: 24px;
+  padding: 0 24px 24px;
+  line-height: 1.4;
 }
 
 .settings-list__empty {
@@ -363,15 +394,19 @@
   color: var(--text-heading);
 }
 
+/*
+ * Setting indicators follow the upstream badge: a soft filled label in italics
+ * with no border, no uppercase and no tracking. An outlined, capitalised chip
+ * repeated down every row reads far louder than the setting titles it annotates.
+ */
 .settings-row__timing {
-  padding: 1px 6px;
-  border: 1px solid var(--border-action);
+  margin-right: 4px;
+  padding: 0 4px 2px;
   border-radius: var(--radius-control);
-  color: var(--text-muted);
+  color: var(--text-secondary);
+  background: var(--surface-hover);
   font-size: var(--font-size-2xs);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .05em;
+  font-style: italic;
 }
 
 .settings-row__modified {
