@@ -30,8 +30,12 @@ export const en = {
   "provenance.observedRead": "observed read",
   "account.focus": "Give {title} the full page",
   "account.restore": "Return {title} to the grid",
-  "account.cut": "{hidden} more on this page — open to view",
-  "account.cutOfDeclared": "showing fewer than the {declared} declared — {hidden} more, open to view",
+  // The cut line counts what the card does not hold. It promises no way to
+  // reach it, because a card can fall short of its declaration for two reasons
+  // — a body clamped to fit, and a read that stopped short of the population it
+  // declares — and only the first is reversible from here.
+  "account.cut": "{hidden} more are not on this card",
+  "account.cutOfDeclared": "{declared} on this card · {hidden} more are not",
   "account.boundary": "Boundary account",
   "account.boundaryWarnings": "{count} caveat(s) on this reading",
   "account.scopeOpenAttempt": "this Session's Open Attempt",
@@ -822,6 +826,10 @@ export const en = {
   "orc.streamsAria": "ORC Streams",
   "orc.streamsTitle": "ORC Streams",
   "orc.streamsForColumn": "Stripe {stripe} · Column {column}",
+  // A narrowed listing is an account of the window it was narrowed from, so
+  // that window is named rather than left for the reader to infer from a
+  // provenance chip.
+  "orc.streamsNarrowedFromStripeWindow": "Stripe {stripe} · Column {column} · narrowed from the {retained} of {total} Streams this Stripe's window held",
   "orc.streamsForStripe": "Stripe {stripe} · {count} declared Streams",
   "orc.streamsSubtitle": "Ordered Streams retained for this Stripe",
   "orc.columnsForStripe": "Stripe {stripe} · {count} declared Columns",
@@ -905,6 +913,10 @@ export const en = {
   "orc.stripeColumnsNotRetained": "the bounded Stripe Column window retained none",
   "orc.stripeStreamsNotRetained": "the bounded Stripe Stream window retained none",
   "orc.columnCarriesNoStreams": "this Column's type carries no Streams in this Stripe",
+  // Distinct from the reason above on purpose: a Column absent from a partial
+  // Stripe window has not been shown to carry no Streams, only to have none
+  // inside the window that was read.
+  "orc.columnStreamsOutsideStripeWindow": "the Stripe's retained Stream window holds none for this Column",
   "orc.stripeAddress": "ordinal {ordinal} · file offset {offset}",
   "orc.streamDescriptor": "Stream descriptor",
   "orc.scopeStreamIntrospect": "this Stream's Introspect",
@@ -917,10 +929,6 @@ export const en = {
   "orc.stripeOutsideWindow": "the retained Stripe window does not contain it",
   "orc.columnOutsideWindow": "the retained Stripe Column window does not contain it",
   "orc.streamOutsideWindow": "the retained Stripe Stream window does not contain it",
-  "orc.previousColumnPage": "Previous ORC Column page",
-  "orc.nextColumnPage": "Next ORC Column page",
-  "orc.previousStreamPage": "Previous ORC Stream page",
-  "orc.nextStreamPage": "Next ORC Stream page",
   "orc.previousRowIndexPage": "Previous ORC Row Index page",
   "orc.nextRowIndexPage": "Next ORC Row Index page",
   "orc.previousBloomPage": "Previous ORC Bloom page",
