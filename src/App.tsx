@@ -62,6 +62,7 @@ import {
 import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
 import { useWorkspaceReducer } from "./workbench/useWorkspaceReducer";
 import { useWorkspaceSources } from "./workbench/useWorkspaceSources";
+import { paimonDataFileRevealPathForRoute } from "./components/paimon/paimonInformationArchitecture";
 import { connectNativeFileMenu } from "./nativeFileMenu";
 
 const browser = !isTauri();
@@ -474,7 +475,7 @@ export function App() {
       loadCurrentRevisionPage(request, owner = "route") {
         return loadPaimonAccountPage(sessionId, request, owner);
       },
-      async revealDataFileIdentity(dataFileIdentityReference) {
+      async revealDataFileIdentity(dataFileIdentityReference, revealPath) {
         const sourceTab = getTabState(workspaceRef.current, tabId);
         if (sourceTab?.kind !== "file" || sourceTab.sessionId !== sessionId) return;
         const sourceRouteKey = inspectionRouteKey(sourceTab.route);
@@ -506,7 +507,11 @@ export function App() {
             }
             return;
           }
-          const route = routeForPaimonDataFileIdentity(found.item, found.request);
+          const route = routeForPaimonDataFileIdentity(
+            found.item,
+            found.request,
+            revealPath,
+          );
           navigate(tabId, route);
         } catch (error) {
           if (isCurrent()) {
@@ -550,6 +555,10 @@ export function App() {
           });
           return;
         }
+        const revealPath = paimonDataFileRevealPathForRoute(routeOf() ?? {
+          root: "file",
+          file: paimonRoute({ page: "data-files" }),
+        });
         try {
           const found = await findPaimonDataFileIdentityByFileReference(
             sessionId,
@@ -563,7 +572,11 @@ export function App() {
             });
             return;
           }
-          navigate(tabId, routeForPaimonDataFileIdentity(found.item, found.request));
+          navigate(tabId, routeForPaimonDataFileIdentity(
+            found.item,
+            found.request,
+            revealPath,
+          ));
         } catch (error) {
           dispatch({
             type: "workspace/set-error",

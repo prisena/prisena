@@ -1046,6 +1046,28 @@ async fn current_revision_retains_selected_index_entries_and_dv_declarations() {
     );
 }
 
+#[tokio::test]
+async fn showcase_snapshot_five_exposes_one_non_empty_deletion_vector() {
+    let session = open_paimon_table(fixture("showcase_pk_dv"), 141)
+        .await
+        .expect("the tracked showcase DV table should open");
+    let root = serde_json::to_value(session.current_revision_root())
+        .expect("showcase Current Revision root should serialize");
+    assert_eq!(root["targetRevision"]["snapshotId"], "5");
+
+    let declarations = serde_json::to_value(
+        session
+            .current_account_page(page_request(PaimonAccountPageKind::DeletionVectors))
+            .expect("showcase DV declarations should page"),
+    )
+    .expect("showcase DV page should serialize");
+    assert_eq!(declarations["total"], 1);
+    assert_eq!(declarations["items"][0]["offset"], "1");
+    assert_eq!(declarations["items"][0]["length"], "22");
+    assert_eq!(declarations["items"][0]["cardinality"], "1");
+    assert!(declarations["items"][0]["dataFileIdentityReference"].is_string());
+}
+
 fn file_references(session: &prisena_paimon::PaimonSession) -> Vec<String> {
     let page = serde_json::to_value(
         session

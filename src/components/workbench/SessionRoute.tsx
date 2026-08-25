@@ -36,6 +36,7 @@ import {
   orcRoute,
   paimonAccountRequestForPage,
   paimonAccountRequestForRoute,
+  paimonIndexLabelForRoute,
   paimonPartitionLabelForRoute,
   paimonRouteMatchesAccountPage,
   paimonRoute,
@@ -56,6 +57,7 @@ import {
   formatPaimonPartitionValues,
   PAIMON_ACCOUNT_PAGE_LIMIT,
 } from "../../workbench/paimonCurrentRevisionState";
+import { paimonDataFileRevealPathForRoute } from "../paimon/paimonInformationArchitecture";
 import {
   parquetPageCollectionKey,
   parquetPreviewScopeForFileRoute,
@@ -834,11 +836,23 @@ function PaimonRouteView({
       offset: 0,
       limit: PAIMON_ACCOUNT_PAGE_LIMIT,
     }),
-    openManifestEntry: (item) => onNavigate(
-      routeForPaimonManifestEntry(item, accountRequest),
-    ),
+    openManifestEntry: (item) => {
+      const revealPath = paimonDataFileRevealPathForRoute(
+        route,
+        { kind: "manifestEntry", item },
+      );
+      onNavigate(routeForPaimonManifestEntry(
+        item,
+        accountRequest,
+        revealPath.kind === "manifestEntry" ? revealPath : undefined,
+      ));
+    },
     openDataFileIdentity: (item) => onNavigate(
-      routeForPaimonDataFileIdentity(item, accountRequest),
+      routeForPaimonDataFileIdentity(
+        item,
+        accountRequest,
+        paimonDataFileRevealPathForRoute(route),
+      ),
     ),
     openPartition: (item) => onNavigate(routeForPaimonPartition(
       item,
@@ -850,16 +864,22 @@ function PaimonRouteView({
     openBucketCoordinate: (item) => onNavigate(routeForPaimonBucketCoordinate(
       item,
       paimonPartitionLabelForRoute(route, item.partitionReference),
-      accountRequest,
     )),
     openChangelogEntry: (item) => onNavigate(
       routeForPaimonChangelogEntry(item, accountRequest),
     ),
     openIndexEntry: (item) => onNavigate(routeForPaimonIndexEntry(item)),
     openDeletionVector: (item) => onNavigate(
-      routeForPaimonDeletionVector(item, accountRequest),
+      routeForPaimonDeletionVector(
+        item,
+        accountRequest,
+        paimonIndexLabelForRoute(route, item.indexEntryReference),
+      ),
     ),
-    revealDataFileIdentity: (reference) => void actions.revealDataFileIdentity(reference),
+    revealDataFileIdentity: (reference, source) => void actions.revealDataFileIdentity(
+      reference,
+      paimonDataFileRevealPathForRoute(route, source),
+    ),
   };
   const openSection = (key: PaimonCurrentRevisionSectionKey) => {
     const destination = routeForPaimonCurrentRevisionSection(key);
@@ -967,6 +987,9 @@ function PaimonRouteView({
           : null}
         selectedChangelogEntryReference={page.page === "changelog"
           ? page.manifestEntryReference ?? null
+          : null}
+        selectedDeletionVectorReference={page.page === "deletion-vector"
+          ? page.declarationReference
           : null}
       />,
     );

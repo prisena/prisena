@@ -1033,6 +1033,45 @@ export interface PaimonDeletionVectorItem extends PaimonAccountItemEvidence {
   cardinality: string | null;
 }
 
+/**
+ * The typed Structure View path through which one Data File Identity was
+ * reached. It is presentation address, not evidence identity, source authority,
+ * or visit history; one identity may have several valid Reveal Paths.
+ */
+export type PaimonDataFileRevealPath =
+  | { kind: "dataFileMembership" }
+  | {
+      kind: "bucketCoordinate";
+      partitionReference: PaimonPartitionReference;
+      partitionLabel: string;
+      bucketCoordinateReference: PaimonBucketCoordinateReference;
+      bucketMode: PaimonBucketCoordinateItem["mode"];
+      bucketId: number;
+    }
+  | {
+      kind: "manifestEntry";
+      manifestRole: PaimonAccountManifestRole;
+      declaringManifestList: string;
+      manifestOccurrenceReference: PaimonManifestOccurrenceReference;
+      manifestFileName: string;
+      sourceOrdinal: number;
+      manifestArtifactReference: PaimonManifestArtifactReference;
+      manifestEntryReference: PaimonManifestEntryReference;
+      changeKind: PaimonManifestEntryItem["changeKind"];
+      entryFileName: string;
+    }
+  | {
+      kind: "deletionVector";
+      indexEntryReference: PaimonIndexEntryReference;
+      indexLabel: string;
+      declarationReference: PaimonDeletionVectorReference;
+      declaredFileName: string;
+    };
+
+export type PaimonDataFileRevealSource =
+  | { kind: "manifestEntry"; item: PaimonManifestEntryItem }
+  | { kind: "deletionVector"; item: PaimonDeletionVectorItem };
+
 export interface PaimonAccountPageItemsByKind {
   manifestOccurrences: PaimonManifestOccurrenceItem;
   manifestArtifacts: PaimonManifestArtifactItem;
@@ -1881,6 +1920,7 @@ export interface PaimonInspectorActions
   ): Promise<void>;
   revealDataFileIdentity(
     dataFileIdentityReference: PaimonDataFileIdentityReference,
+    revealPath: PaimonDataFileRevealPath,
   ): Promise<void>;
   loadCurrentRevisionRawValue(retainedValueReference: string): Promise<void>;
   loadCurrentRevisionText(kind: "snapshotJson" | "schemaJson"): Promise<void>;
@@ -1933,6 +1973,7 @@ export interface PaimonAccountDrills {
    */
   revealDataFileIdentity(
     dataFileIdentityReference: PaimonDataFileIdentityReference,
+    source?: PaimonDataFileRevealSource,
   ): void;
 }
 
@@ -2087,16 +2128,23 @@ export type PaimonTableRoute =
       manifestOccurrenceReference?: PaimonManifestOccurrenceReference;
       /** Display ancestry only; route identity is the opaque occurrence reference. */
       manifest: string;
+      manifestRole?: PaimonAccountManifestRole;
+      declaringManifestList?: string;
+      sourceOrdinal?: number;
+      manifestArtifactReference?: PaimonManifestArtifactReference;
       accountRequest?: PaimonAccountPageRequest;
     }
   | {
       page: "manifest-entry";
       manifestEntryReference: PaimonManifestEntryReference;
+      dataFileRevealPath?: Extract<PaimonDataFileRevealPath, { kind: "manifestEntry" }>;
       accountRequest?: PaimonAccountPageRequest;
     }
   | {
       page: "data-file";
       dataFileIdentityReference?: PaimonDataFileIdentityReference;
+      /** Display label retained with the Route; never evidence identity. */
+      dataFileName?: string;
       /** Historical Outline ancestry only; new Current Revision routes omit it. */
       manifest?: string;
       entry?: number;
@@ -2111,6 +2159,8 @@ export type PaimonTableRoute =
         | null;
       /** Safe bounded lookup hint; never evidence identity or source authority. */
       accountRequest?: PaimonAccountPageRequest;
+      /** Active Structure View ancestry; never source authority or evidence ownership. */
+      revealPath?: PaimonDataFileRevealPath;
     }
   | {
       page: "layout";
@@ -2118,6 +2168,9 @@ export type PaimonTableRoute =
       /** Display ancestry only; identity remains the opaque Partition Reference. */
       partitionLabel?: string;
       bucketReference?: PaimonBucketCoordinateReference;
+      /** Display ancestry only; Bucket identity remains its opaque Reference. */
+      bucketMode?: PaimonBucketCoordinateItem["mode"];
+      bucketId?: number;
       accountRequest?: PaimonAccountPageRequest;
     }
   | {
@@ -2128,11 +2181,18 @@ export type PaimonTableRoute =
   | {
       page: "index";
       indexEntryReference?: PaimonIndexEntryReference;
+      /** Display ancestry only; identity remains the opaque Index Entry Reference. */
+      indexLabel?: string;
       accountRequest?: PaimonAccountPageRequest;
     }
   | {
       page: "deletion-vector";
       declarationReference: PaimonDeletionVectorReference;
+      indexEntryReference: PaimonIndexEntryReference;
+      /** Display ancestry only; identity remains the opaque Index Entry Reference. */
+      indexLabel?: string;
+      /** Display ancestry only; declaration identity remains its opaque Reference. */
+      declaredFileName?: string;
       accountRequest?: PaimonAccountPageRequest;
     };
 

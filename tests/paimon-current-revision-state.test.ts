@@ -255,7 +255,7 @@ describe("Session-owned Paimon Current Revision state", () => {
     expect(state.sessions["session-current"]).toBeUndefined();
   });
 
-  test("retains four Outline pages without replacing the Editor route page", () => {
+  test("retains a bounded expanded-tree window without replacing the Editor route page", () => {
     let state = opened();
     state = inspectorWorkspaceReducer(state, {
       type: "paimon-current/page-started",
@@ -274,8 +274,11 @@ describe("Session-owned Paimon Current Revision state", () => {
       request,
       page,
     });
+    expect(Object.values(
+      state.sessions["session-current"]?.paimonCurrentRevision.outlinePages ?? {},
+    )).toContain(page);
 
-    const outlineRequests = Array.from({ length: 5 }, (_, index) => ({
+    const outlineRequests = Array.from({ length: 33 }, (_, index) => ({
       ...request,
       offset: index * request.limit,
     }));
@@ -285,9 +288,9 @@ describe("Session-owned Paimon Current Revision state", () => {
         parent: outlineRequest.parent,
         offset: outlineRequest.offset,
         limit: outlineRequest.limit,
-        total: 500,
+        total: 3300,
         status: "available",
-        coverage: { ...complete, examined: 500, retained: 500 },
+        coverage: { ...complete, examined: 3300, retained: 3300 },
         items: [],
       }, outlineRequest, "native");
       const requestId = `outline-page-${index}`;
@@ -312,9 +315,9 @@ describe("Session-owned Paimon Current Revision state", () => {
 
     const account = state.sessions["session-current"]?.paimonCurrentRevision;
     expect(account?.routePage.committed).toBe(page);
-    expect(Object.values(account?.outlinePages ?? {})).toHaveLength(4);
+    expect(Object.values(account?.outlinePages ?? {})).toHaveLength(32);
     expect(Object.values(account?.outlinePages ?? {}).map((candidate) => candidate.offset))
-      .toEqual([100, 200, 300, 400]);
+      .toEqual(Array.from({ length: 32 }, (_, index) => (index + 1) * 100));
   });
 
   test("publishes retained Snapshot text only for the matching root reference", () => {

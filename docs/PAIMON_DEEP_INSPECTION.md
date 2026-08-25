@@ -1580,6 +1580,7 @@ format rules, and expected semantic outcomes rather than generated filenames.
 | `pk_changelog` | three changelog lists/Avro children and exact `+I`, `+U`, `-D` audit-log oracle |
 | `avro_append` | correct whole-table Avro rows and OCF framing seed |
 | `dynamic_pk` | dynamic mode, actual buckets 0–3, four HASH shards, eight logical rows; no universal hash mapping claim |
+| `showcase_pk_dv` | derived latest-only UI fixture at Snapshot 5; one non-empty cardinality-1 DV; Java-reference rows `(1,a1)`, `(2,b2)`, `(3,c1)` |
 | three adversarial fixtures | rejected Manifest-list, Manifest-name, and data-file evidence; no partial complete account; Query disabled |
 
 The negative postpone-bucket probe remains non-passing evidence and is not a
@@ -1804,11 +1805,13 @@ Every item not explicitly evidenced as passed remains pending.
 | Real remote compatibility | Digest-pinned explicit Silo lane, endpoint-stop/restart, history/detail/query cases, no application fallback | **Pending** |
 | Shipping/release | Signed/notarized clean candidate, artifact inventory/sentinel/dependency audit, exact delivered hash, native credential gate | **Pending and owned outside this specification** |
 
-The complete working-tree gate currently passes 678 frontend tests across 77
-files with 3,688 `expect()` calls, the production frontend build, 382 locked
+The complete working-tree gate currently passes 763 frontend tests across 82
+files with 4,121 `expect()` calls, the production frontend build, 429 locked
 Rust workspace tests, three explicit ignored external tests, rustfmt, and
-workspace all-target Clippy with warnings denied. Nine clean Paimon fixtures
-also pass the observer check. These results establish the implemented Phase
+workspace all-target Clippy with warnings denied. Nine reference-written clean
+Paimon fixtures pass the observer check; the derived `showcase_pk_dv` passes an
+independent pinned Java/Spark query oracle plus the public Workbench Open,
+Current Revision, page, and Query contracts. These results establish the implemented Phase
 0/1 contracts, but focused Browser/native or prior remote checks do not satisfy
 the pending complete workflow and release gates above.
 
@@ -1849,7 +1852,8 @@ contain no forbidden locators or credentials.
 - exercise every new count and 16 MiB section bound at limit/+1, single-owner
   byte accounting, deterministic section order, whole-section `notRetained`,
   and no leaked references;
-- run all nine clean and three adversarial fixtures, including the seven
+- run all nine reference-written clean fixtures, the derived
+  `showcase_pk_dv`, and three adversarial fixtures, including the seven
   partitioned Parquet identities and the exact `dynamic_pk`/`pk_dv` outcomes;
   and
 - in native local and contained remote UI, navigate Current Revision,

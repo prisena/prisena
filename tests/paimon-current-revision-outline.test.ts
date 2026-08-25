@@ -25,6 +25,9 @@ import type {
 import {
   paimonAccountRequestForRoute,
   paimonRoute,
+  routeForPaimonBucketCoordinate,
+  routeForPaimonDeletionVector,
+  routeForPaimonIndexEntry,
 } from "../src/workbench/inspectionRoute";
 import {
   formatPaimonPartitionValues,
@@ -339,17 +342,13 @@ describe("Bound Revision Outline projection", () => {
     const buckets = browserPaimonAccountPage(mockPaimonOverview, bucketRequest);
     if (buckets.kind !== "bucketCoordinates") throw new Error("bucket page");
     const bucket = buckets.items[0]!;
-    const route = {
-      root: "file" as const,
-      file: paimonRoute({
-        page: "layout",
-        partitionReference: partition.partitionReference,
-        partitionLabel,
-        bucketReference: bucket.bucketCoordinateReference,
-        accountRequest: bucketRequest,
-      }),
-    };
-    const current = session({ route, routePage: buckets });
+    const route = routeForPaimonBucketCoordinate(bucket, partitionLabel);
+    const identitiesRequest = paimonAccountRequestForRoute(route);
+    if (!identitiesRequest || identitiesRequest.kind !== "dataFileIdentities") {
+      throw new Error("bucket identity request");
+    }
+    const identities = browserPaimonAccountPage(mockPaimonOverview, identitiesRequest);
+    const current = session({ route, routePage: identities });
     const partitionId = `account-partition:${partition.partitionReference}`;
     const bucketId = `account-bucket:${bucket.bucketCoordinateReference}`;
 
@@ -372,6 +371,263 @@ describe("Bound Revision Outline projection", () => {
     expect(rows.find((row) => row.id === bucketId)).toMatchObject({
       current: true,
       depth: 5,
+    });
+  });
+
+  test("keeps the active data file under its Bucket Reveal Path instead of Membership", () => {
+    const partitions = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "partitions",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (partitions.kind !== "partitions") throw new Error("partition page");
+    const partition = partitions.items[0]!;
+    const partitionLabel = partition.typedValues.status === "available"
+      ? formatPaimonPartitionValues(partition.typedValues.values)
+      : partition.rawBinaryRowHex;
+    const bucketRequest = {
+      kind: "bucketCoordinates" as const,
+      parent: { kind: "partition" as const, partitionReference: partition.partitionReference },
+      offset: 0,
+      limit: 100,
+    };
+    const buckets = browserPaimonAccountPage(mockPaimonOverview, bucketRequest);
+    if (buckets.kind !== "bucketCoordinates") throw new Error("bucket page");
+    const bucket = buckets.items[0]!;
+    const identityRequest = {
+      kind: "dataFileIdentities" as const,
+      parent: {
+        kind: "bucketCoordinate" as const,
+        bucketCoordinateReference: bucket.bucketCoordinateReference,
+      },
+      offset: 0,
+      limit: 100,
+    };
+    const identities = browserPaimonAccountPage(mockPaimonOverview, identityRequest);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identities.items[0]!;
+    const route = {
+      root: "file" as const,
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: identity.dataFileIdentityReference,
+        fileReference: identity.fileReference,
+        within: null,
+        accountRequest: identityRequest,
+        revealPath: {
+          kind: "bucketCoordinate",
+          partitionReference: partition.partitionReference,
+          partitionLabel,
+          bucketCoordinateReference: bucket.bucketCoordinateReference,
+          bucketMode: bucket.mode,
+          bucketId: bucket.bucketId,
+        },
+      } as never),
+    };
+    const current = session({ route, routePage: identities });
+    const partitionId = `account-partition:${partition.partitionReference}`;
+    const bucketId = `account-bucket:${bucket.bucketCoordinateReference}`;
+    const fileId = `account-bucket-file:${bucket.bucketCoordinateReference}:${identity.dataFileIdentityReference}`;
+
+    expect(inspectionOutlineAncestorIds(current)).toEqual([
+      "file",
+      "current-revision",
+      "current-state",
+      "layout",
+      partitionId,
+      bucketId,
+    ]);
+    const rows = projectInspectionOutline(
+      current,
+      labels,
+      new Set(inspectionOutlineAncestorIds(current)),
+    );
+    expect(rows.find((row) => row.id === fileId)).toMatchObject({ current: true });
+    expect(rows.find((row) => row.id.startsWith("account-data-file:"))?.current)
+      .not.toBe(true);
+  });
+
+  test("keeps one identity under its Manifest Entry and DV Reveal Paths", () => {
+    const identityRequest = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const identities = browserPaimonAccountPage(mockPaimonOverview, identityRequest);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+
+    const occurrences = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "manifestOccurrences",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (occurrences.kind !== "manifestOccurrences") throw new Error("occurrence page");
+    const occurrence = occurrences.items[0]!;
+    const entries = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "manifestEntries",
+      parent: {
+        kind: "manifestArtifact",
+        manifestArtifactReference: occurrence.manifestArtifactReference,
+      },
+      offset: 0,
+      limit: 100,
+    });
+    if (entries.kind !== "manifestEntries") throw new Error("entry page");
+    const entry = entries.items.find((candidate) => (
+      candidate.dataFileIdentityReference !== null
+    ))!;
+    const manifestIdentity = identities.items.find((candidate) => (
+      candidate.dataFileIdentityReference === entry.dataFileIdentityReference
+    ))!;
+    const manifestPath = {
+      kind: "manifestEntry" as const,
+      manifestRole: occurrence.role,
+      declaringManifestList: occurrence.declaringManifestList,
+      manifestOccurrenceReference: occurrence.manifestOccurrenceReference,
+      manifestFileName: occurrence.manifestFileName,
+      sourceOrdinal: occurrence.sourceOrdinal,
+      manifestArtifactReference: occurrence.manifestArtifactReference,
+      manifestEntryReference: entry.manifestEntryReference,
+      changeKind: entry.changeKind,
+      entryFileName: entry.fileName,
+    };
+    const manifestRoute = {
+      root: "file" as const,
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: manifestIdentity.dataFileIdentityReference,
+        dataFileName: manifestIdentity.fileName,
+        fileReference: manifestIdentity.fileReference,
+        within: null,
+        accountRequest: identityRequest,
+        revealPath: manifestPath,
+      }),
+    };
+    const manifestSession = session({ route: manifestRoute, routePage: identities });
+    const manifestAncestors = inspectionOutlineAncestorIds(manifestSession);
+    expect(manifestAncestors).toEqual([
+      "file",
+      "current-revision",
+      "metadata-lineage",
+      "manifests",
+      `manifest-list:${occurrence.role}:${occurrence.declaringManifestList}`,
+      `account-manifest:${occurrence.manifestOccurrenceReference}`,
+      `manifest-artifact-view:${occurrence.manifestOccurrenceReference}:${occurrence.manifestArtifactReference}`,
+      `account-manifest-entry:${entry.manifestEntryReference}`,
+    ]);
+    const manifestRows = projectInspectionOutline(
+      manifestSession,
+      labels,
+      new Set(manifestAncestors),
+    );
+    expect(manifestRows.find((row) => (
+      row.id === `account-manifest-file:${entry.manifestEntryReference}:${manifestIdentity.dataFileIdentityReference}`
+    ))).toMatchObject({ current: true });
+
+    const indexes = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "indexEntries",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (indexes.kind !== "indexEntries") throw new Error("index page");
+    const index = indexes.items[0]!;
+    const declarations = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "deletionVectors",
+      parent: { kind: "indexEntry", indexEntryReference: index.indexEntryReference },
+      offset: 0,
+      limit: 100,
+    });
+    if (declarations.kind !== "deletionVectors") throw new Error("declaration page");
+    const declaration = declarations.items.find((candidate) => (
+      candidate.dataFileIdentityReference !== null
+    ))!;
+    const dvIdentity = identities.items.find((candidate) => (
+      candidate.dataFileIdentityReference === declaration.dataFileIdentityReference
+    ))!;
+    const dvPath = {
+      kind: "deletionVector" as const,
+      indexEntryReference: index.indexEntryReference,
+      indexLabel: index.indexType,
+      declarationReference: declaration.declarationReference,
+      declaredFileName: declaration.declaredFileName,
+    };
+    const dvRoute = {
+      root: "file" as const,
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: dvIdentity.dataFileIdentityReference,
+        dataFileName: dvIdentity.fileName,
+        fileReference: dvIdentity.fileReference,
+        within: null,
+        accountRequest: identityRequest,
+        revealPath: dvPath,
+      }),
+    };
+    const dvSession = session({ route: dvRoute, routePage: identities });
+    const dvAncestors = inspectionOutlineAncestorIds(dvSession);
+    expect(dvAncestors).toEqual([
+      "file",
+      "current-revision",
+      "current-state",
+      "indexes",
+      `account-index:${index.indexEntryReference}`,
+      `account-deletion-vector:${declaration.declarationReference}`,
+    ]);
+    const dvRows = projectInspectionOutline(dvSession, labels, new Set(dvAncestors));
+    expect(dvRows.find((row) => (
+      row.id === `account-deletion-vector-file:${declaration.declarationReference}:${dvIdentity.dataFileIdentityReference}`
+    ))).toMatchObject({ current: true });
+  });
+
+  test("pins an Index Entry above its selected Deletion Vector after its root page is replaced", () => {
+    const indexes = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "indexEntries",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (indexes.kind !== "indexEntries") throw new Error("index page");
+    const index = indexes.items[0]!;
+    const indexRoute = routeForPaimonIndexEntry(index);
+    const declarationsRequest = paimonAccountRequestForRoute(indexRoute);
+    if (!declarationsRequest || declarationsRequest.kind !== "deletionVectors") {
+      throw new Error("declaration request");
+    }
+    const declarations = browserPaimonAccountPage(mockPaimonOverview, declarationsRequest);
+    if (declarations.kind !== "deletionVectors") throw new Error("declaration page");
+    const declaration = declarations.items[0]!;
+    const route = routeForPaimonDeletionVector(
+      declaration,
+      declarationsRequest,
+      index.indexType,
+    );
+    const current = session({ route, routePage: declarations });
+    const indexId = `account-index:${index.indexEntryReference}`;
+    const declarationId = `account-deletion-vector:${declaration.declarationReference}`;
+
+    expect(inspectionOutlineAncestorIds(current)).toEqual([
+      "file",
+      "current-revision",
+      "current-state",
+      "indexes",
+      indexId,
+    ]);
+    const rows = projectInspectionOutline(
+      current,
+      labels,
+      new Set(inspectionOutlineAncestorIds(current)),
+    );
+    expect(rows.find((row) => row.id === indexId)).toMatchObject({
+      label: index.indexType,
+      expanded: true,
+    });
+    expect(rows.find((row) => row.id === declarationId)).toMatchObject({
+      label: declaration.declaredFileName,
+      current: true,
     });
   });
 
@@ -420,6 +676,8 @@ describe("Bound Revision Outline projection", () => {
     );
 
     expect(bucketNode?.loadRequest).toEqual(identitiesRequest);
+    expect(bucketNode?.route && paimonAccountRequestForRoute(bucketNode.route))
+      .toEqual(identitiesRequest);
     expect(bucketNode?.children).toHaveLength(identities.items.length);
     expect(bucketNode?.children[0]?.label).toStartWith("Reveal data file · ");
     expect(bucketNode?.children.every((node) => (
@@ -428,6 +686,104 @@ describe("Bound Revision Outline projection", () => {
       && node.route.file.kind === "paimonTable"
       && node.route.file.page.page === "data-file"
     ))).toBe(true);
+  });
+
+  test("uses the same child request for every routed Outline disclosure", () => {
+    const retained: Record<string, PaimonAccountPage> = {};
+    const keep = (request: Parameters<typeof browserPaimonAccountPage>[1]) => {
+      const page = browserPaimonAccountPage(mockPaimonOverview, request);
+      retained[paimonAccountPageKey(request)] = page;
+      return page;
+    };
+    const partitions = keep({
+      kind: "partitions",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (partitions.kind !== "partitions") throw new Error("partition page");
+    for (const partition of partitions.items) {
+      const buckets = keep({
+        kind: "bucketCoordinates",
+        parent: { kind: "partition", partitionReference: partition.partitionReference },
+        offset: 0,
+        limit: 100,
+      });
+      if (buckets.kind !== "bucketCoordinates") throw new Error("bucket page");
+      for (const bucket of buckets.items) {
+        keep({
+          kind: "dataFileIdentities",
+          parent: {
+            kind: "bucketCoordinate",
+            bucketCoordinateReference: bucket.bucketCoordinateReference,
+          },
+          offset: 0,
+          limit: 100,
+        });
+      }
+    }
+    const occurrences = keep({
+      kind: "manifestOccurrences",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (occurrences.kind !== "manifestOccurrences") throw new Error("occurrence page");
+    for (const occurrence of occurrences.items) {
+      keep({
+        kind: "manifestEntries",
+        parent: {
+          kind: "manifestArtifact",
+          manifestArtifactReference: occurrence.manifestArtifactReference,
+        },
+        offset: 0,
+        limit: 100,
+      });
+    }
+    const indexes = keep({
+      kind: "indexEntries",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (indexes.kind !== "indexEntries") throw new Error("index page");
+    for (const index of indexes.items) {
+      keep({
+        kind: "deletionVectors",
+        parent: { kind: "indexEntry", indexEntryReference: index.indexEntryReference },
+        offset: 0,
+        limit: 100,
+      });
+    }
+
+    const navigation = projectInspectionNavigation(session({
+      routePage: partitions,
+      outlinePages: retained,
+    }), labels);
+    const scoped: InspectionNavigationNode[] = [];
+    const visit = (nodes: readonly InspectionNavigationNode[]) => {
+      for (const node of nodes) {
+        if (node.route && node.loadRequest) scoped.push(node);
+        visit(node.children);
+      }
+    };
+    visit(navigation);
+
+    expect(scoped.map((node) => node.id)).toContainEqual(
+      expect.stringContaining("account-partition:"),
+    );
+    expect(scoped.map((node) => node.id)).toContainEqual(
+      expect.stringContaining("account-bucket:"),
+    );
+    expect(scoped.map((node) => node.id)).toContainEqual(
+      expect.stringContaining("account-manifest:"),
+    );
+    expect(scoped.map((node) => node.id)).toContainEqual(
+      expect.stringContaining("account-index:"),
+    );
+    for (const node of scoped) {
+      expect(paimonAccountRequestForRoute(node.route!)).toEqual(node.loadRequest);
+    }
   });
 
   test("merges the route page and retained Outline pages into an occurrence-to-entry chain", () => {

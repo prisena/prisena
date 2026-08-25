@@ -682,6 +682,15 @@ export function inspectorWorkspaceReducer(
                   pending: null,
                   error: null,
                 },
+                // Every visited route page is also an address-graph input for
+                // Outline. Keeping it in the bounded Outline window lets a
+                // later Route add its branch without erasing the paths already
+                // disclosed in this Tab.
+                outlinePages: retainPaimonOutlinePage(
+                  session.paimonCurrentRevision.outlinePages,
+                  action.request,
+                  action.page,
+                ),
               }
             : {
                 ...session.paimonCurrentRevision,

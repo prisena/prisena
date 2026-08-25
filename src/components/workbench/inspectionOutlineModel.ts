@@ -30,7 +30,10 @@ import {
   PAIMON_ACCOUNT_PAGE_LIMIT,
   samePaimonAccountPageRequest,
 } from "../../workbench/paimonCurrentRevisionState";
-import { paimonStableAncestorIds } from "../paimon/paimonInformationArchitecture";
+import {
+  paimonDataFileRevealAncestorIds,
+  paimonStableAncestorIds,
+} from "../paimon/paimonInformationArchitecture";
 import {
   projectInspectionNavigation,
   type InspectionNavigationLabels,
@@ -304,6 +307,14 @@ export function inspectionOutlineAncestorIds(
     const occurrences = accountPages.find((candidate) => (
       candidate.kind === "manifestOccurrences" && candidate.parent === null
     ));
+    if (page.page === "data-file") {
+      const revealPath = page.revealPath ?? { kind: "dataFileMembership" as const };
+      const revealAncestors = paimonDataFileRevealAncestorIds(revealPath);
+      return [
+        ...stable,
+        ...revealAncestors.slice(1),
+      ];
+    }
     if (page.page === "manifest" && occurrences?.kind === "manifestOccurrences") {
       const occurrence = occurrences.items.find((item) => (
         item.manifestOccurrenceReference === page.manifestOccurrenceReference
@@ -345,6 +356,9 @@ export function inspectionOutlineAncestorIds(
           ? [`account-partition:${page.partitionReference}`]
           : []),
       ];
+    }
+    if (page.page === "deletion-vector") {
+      return [...stable, `account-index:${page.indexEntryReference}`];
     }
     return stable;
   }

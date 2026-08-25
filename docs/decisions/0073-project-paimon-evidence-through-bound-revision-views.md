@@ -4,7 +4,7 @@
 - **Implementation:** The pure information-architecture Module, Overview,
   Outline, Quick Navigation, Breadcrumb, Command Center, Manifest relation
   groups, and Bucket-to-identity Reveal are implemented in the working tree.
-  The production build, 763 frontend tests across 82 files with 4,115
+  The production build, 763 frontend tests across 82 files with 4,121
   assertions, rustfmt, workspace all-target Clippy with warnings denied, and
   locked Rust workspace tests pass. Focused 1280×720 light/dark Browser Mock
   acceptance covers the new paths with no global overflow or console warning/

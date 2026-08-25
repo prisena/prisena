@@ -8579,6 +8579,49 @@ mod tests {
         assert!(indexes["total"].as_u64().unwrap() > 0);
     }
 
+    #[tokio::test]
+    async fn showcase_deletion_vector_is_reachable_through_the_workbench_facade() {
+        let state = Workbench::default();
+        let overview = insert_paimon_session(&state, "showcase_pk_dv").await;
+        let root = serde_json::to_value(
+            get_paimon_current_revision_account(&state, overview.session_id().to_owned())
+                .await
+                .expect("showcase Current Revision should project through core"),
+        )
+        .expect("showcase Current Revision should serialize");
+        assert_eq!(root["targetRevision"]["snapshotId"], "5");
+
+        let declarations = serde_json::to_value(
+            get_paimon_account_page(
+                &state,
+                overview.session_id().to_owned(),
+                PaimonAccountPageRequest {
+                    kind: prisena_paimon::PaimonAccountPageKind::DeletionVectors,
+                    parent: None,
+                    offset: 0,
+                    limit: 100,
+                },
+            )
+            .await
+            .expect("showcase DV page should project through core"),
+        )
+        .expect("showcase DV page should serialize");
+        assert_eq!(declarations["total"], 1);
+        assert_eq!(declarations["items"][0]["offset"], "1");
+        assert_eq!(declarations["items"][0]["length"], "22");
+        assert_eq!(declarations["items"][0]["cardinality"], "1");
+
+        let result = run_query(
+            &state,
+            overview.session_id(),
+            "SELECT id, name FROM data ORDER BY id".to_owned(),
+            10,
+        )
+        .await
+        .expect("showcase DV table should query through the ordinary Run seam");
+        assert_eq!(id_name_rows(&result), ["1/a1", "2/b2", "3/c1"]);
+    }
+
     fn orc_fixture() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
             "../../test-data/paimon/orc_append/bucket-0/data-c6910f02-789c-4d3c-98c7-426799cf1fec-0.orc",

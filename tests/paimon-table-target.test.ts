@@ -485,7 +485,54 @@ describe("Open Latest Revision", () => {
       rebound,
     )).toEqual({
       root: "file",
-      file: paimonRoute({ page: "current-revision" }),
+      file: paimonRoute({ page: "data-files" }),
+    });
+    const contextual = (revealPath: unknown): InspectionRoute => ({
+      root: "file",
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: "paimon-data-file-identity-latest-0",
+        dataFileName: "data-latest-0.parquet",
+        fileReference: "paimon-file-latest-0",
+        within: null,
+        revealPath,
+      } as never),
+    });
+    expect(routeForLatestRevision(contextual({
+      kind: "bucketCoordinate",
+      partitionReference: "paimon-partition-latest-0",
+      partitionLabel: "region=east",
+      bucketCoordinateReference: "paimon-bucket-coordinate-latest-0",
+      bucketMode: "fixed",
+      bucketId: 0,
+    }), rebound)).toEqual({
+      root: "file",
+      file: paimonRoute({ page: "layout" }),
+    });
+    expect(routeForLatestRevision(contextual({
+      kind: "manifestEntry",
+      manifestRole: "delta",
+      declaringManifestList: "manifest-list-latest-0",
+      manifestOccurrenceReference: "paimon-manifest-occurrence-latest-0",
+      manifestFileName: "manifest-latest-0",
+      sourceOrdinal: 0,
+      manifestArtifactReference: "paimon-manifest-artifact-latest-0",
+      manifestEntryReference: "paimon-manifest-entry-latest-0",
+      changeKind: "add",
+      entryFileName: "data-latest-0.parquet",
+    }), rebound)).toEqual({
+      root: "file",
+      file: paimonRoute({ page: "manifests" }),
+    });
+    expect(routeForLatestRevision(contextual({
+      kind: "deletionVector",
+      indexEntryReference: "paimon-index-entry-latest-0",
+      indexLabel: "deletion-vectors",
+      declarationReference: "paimon-deletion-vector-latest-0",
+      declaredFileName: "data-latest-0.parquet",
+    }), rebound)).toEqual({
+      root: "file",
+      file: paimonRoute({ page: "index" }),
     });
   });
 

@@ -9,6 +9,7 @@ import type {
   PaimonInspectorActions,
   PaimonInspectorData,
   PaimonDataFileIdentityItem,
+  PaimonDeletionVectorItem,
   PaimonManifestEntryItem,
   PhysicalArtifactCapability,
 } from "../../types";
@@ -526,6 +527,7 @@ export function PaimonAccountPageView({
   drills,
   selectedManifestEntryReference = null,
   selectedChangelogEntryReference = null,
+  selectedDeletionVectorReference = null,
 }: {
   data: PaimonInspectorData;
   actions: PaimonInspectorActions;
@@ -537,6 +539,7 @@ export function PaimonAccountPageView({
    */
   selectedManifestEntryReference?: string | null;
   selectedChangelogEntryReference?: string | null;
+  selectedDeletionVectorReference?: string | null;
 }) {
   const { formats, t } = useI18n();
   const projection = data.sessionProjection;
@@ -573,9 +576,6 @@ export function PaimonAccountPageView({
     );
   }
 
-  const rows = rowsForPaimonAccountPage(page, { t, formats, drills });
-  const activeRawReference = projection.currentRevisionRawValue?.reference ?? null;
-  const activeRawRow = rows.find((row) => row.rawReference === activeRawReference) ?? null;
   const selectedManifestEntry = page.kind === "manifestEntries"
     ? page.items.find((item) => (
         item.manifestEntryReference === selectedManifestEntryReference
@@ -586,6 +586,27 @@ export function PaimonAccountPageView({
         item.manifestEntryReference === selectedChangelogEntryReference
       )) ?? null
     : null;
+  const selectedDeletionVector = page.kind === "deletionVectors"
+    ? page.items.find((item) => (
+        item.declarationReference === selectedDeletionVectorReference
+      )) ?? null
+    : null;
+  const selectedDetailKey = selectedManifestEntry?.manifestEntryReference
+    ?? selectedChangelogEntry?.manifestEntryReference
+    ?? selectedDeletionVector?.declarationReference
+    ?? null;
+  const projectedRows = rowsForPaimonAccountPage(page, { t, formats, drills });
+  // Once a retained item's detail is already projected above its collection,
+  // retaining the same row's chevron promises a deeper destination but only
+  // re-enters the current Route. Keep peer rows navigable and make the selected
+  // selected item an honest plain reading.
+  const rows = selectedDetailKey
+    ? projectedRows.map((row) => row.key === selectedDetailKey
+      ? { ...row, onActivate: undefined }
+      : row)
+    : projectedRows;
+  const activeRawReference = projection.currentRevisionRawValue?.reference ?? null;
+  const activeRawRow = rows.find((row) => row.rawReference === activeRawReference) ?? null;
   const purpose = page.kind === "dataFileIdentities"
     ? dataFileIdentityPurpose(page, t, formats)
     : page.kind === "partitions" && projection.currentRevision
@@ -626,6 +647,12 @@ export function PaimonAccountPageView({
       )}
       {selectedChangelogEntry && (
         <PaimonChangelogOccurrenceView entry={selectedChangelogEntry} />
+      )}
+      {selectedDeletionVector && (
+        <PaimonDeletionVectorDeclarationView
+          declaration={selectedDeletionVector}
+          drills={drills}
+        />
       )}
       <Panel
         title={pageTitle(page, t)}
@@ -674,7 +701,7 @@ export function PaimonAccountPageView({
           })}
           rows={rows}
           rowKey={(row) => row.key}
-          selectedKey={activeRawRow?.key ?? null}
+          selectedKey={activeRawRow?.key ?? selectedDetailKey}
           emptyLabel={emptyClaim(page.kind, t)}
           height={TABLE_HEIGHT.virtual}
         />
@@ -761,7 +788,10 @@ function PaimonManifestEntryOccurrenceView({
                     content: (
                       <DrillLink
                         aria-label={t("paimon.revealCurrentIdentity")}
-                        onClick={() => drills.revealDataFileIdentity(identityReference)}
+                        onClick={() => drills.revealDataFileIdentity(
+                          identityReference,
+                          { kind: "manifestEntry", item: entry },
+                        )}
                       >
                         <code>{identityReference}</code>
                       </DrillLink>
@@ -847,6 +877,115 @@ function PaimonChangelogOccurrenceView({
       <div className="physical-rows-notice">
         <strong>{t("paimon.changelogClaim")}</strong>
         <span>{t("paimon.changelogOccurrenceLimit")}</span>
+      </div>
+    </>
+  );
+}
+
+function PaimonDeletionVectorDeclarationView({
+  declaration,
+  drills,
+}: {
+  declaration: PaimonDeletionVectorItem;
+  drills: PaimonAccountDrills;
+}) {
+  const { t } = useI18n();
+  const identityReference = declaration.association === "exact"
+    ? declaration.dataFileIdentityReference
+    : null;
+  return (
+    <>
+      <StructureLedger
+        label={t("paimon.deletionVectorLedger", { file: declaration.declaredFileName })}
+        groups={[{
+          id: "paimon-deletion-vector-declaration",
+          icon: "manifest",
+          tone: "manifest",
+          title: t("paimon.deletionVectorDeclarationTitle"),
+          subtitle: t("paimon.deletionVectorDeclarationSubtitle"),
+          rows: [
+            {
+              term: t("paimon.entryFile"),
+              rank: "lead",
+              value: { kind: "code", value: declaration.declaredFileName },
+            },
+            {
+              term: t("paimon.deletionVectorAssociation"),
+              value: {
+                kind: "rendered",
+                label: t(`paimon.deletionVectorAssociation.${declaration.association}` as const),
+                content: (
+                  <Tag tone={declaration.association === "exact"
+                    ? "positive"
+                    : declaration.association === "conflict"
+                      ? "warning"
+                      : "neutral"}
+                  >
+                    {t(`paimon.deletionVectorAssociation.${declaration.association}` as const)}
+                  </Tag>
+                ),
+              },
+            },
+            {
+              term: t("paimon.deletionVectorRangeOrdinal"),
+              value: { kind: "count", value: declaration.rangeOrdinal },
+            },
+            {
+              term: t("paimon.deletionVectorOffset"),
+              value: numericValue(declaration.offset, "count", t),
+            },
+            {
+              term: t("paimon.deletionVectorLength"),
+              value: numericValue(declaration.length, "count", t),
+            },
+            {
+              term: t("paimon.cardinality"),
+              value: numericValue(declaration.cardinality, "count", t),
+            },
+            {
+              term: t("paimon.dataIdentityReference"),
+              rank: "trace",
+              value: identityReference
+                ? {
+                    kind: "rendered",
+                    label: identityReference,
+                    content: (
+                      <DrillLink
+                        aria-label={t("paimon.revealCurrentIdentity")}
+                        onClick={() => drills.revealDataFileIdentity(
+                          identityReference,
+                          { kind: "deletionVector", item: declaration },
+                        )}
+                      >
+                        <code>{identityReference}</code>
+                      </DrillLink>
+                    ),
+                  }
+                : { kind: "missing", label: t("paimon.noExactDataIdentity") },
+            },
+            {
+              term: t("paimon.indexEntryReference"),
+              rank: "trace",
+              value: { kind: "code", value: declaration.indexEntryReference },
+            },
+            {
+              term: t("paimon.deletionVectorReference"),
+              rank: "trace",
+              value: { kind: "code", value: declaration.declarationReference },
+            },
+            {
+              term: t("paimon.artifactReference"),
+              rank: "trace",
+              value: declaration.artifactReference
+                ? { kind: "code", value: declaration.artifactReference }
+                : { kind: "missing", label: t("inspector.notReported") },
+            },
+          ],
+        }]}
+      />
+      <div className="physical-rows-notice">
+        <strong>{t("paimon.deletionVectorClaim")}</strong>
+        <span>{t("paimon.deletionVectorClaimLimit")}</span>
       </div>
     </>
   );
@@ -1259,6 +1398,7 @@ export function rowsForPaimonAccountPage(
               label: t("paimon.revealIdentityAction"),
               onInvoke: () => drills.revealDataFileIdentity(
                 item.dataFileIdentityReference!,
+                { kind: "manifestEntry", item },
               ),
             }]
           : undefined,
@@ -1393,31 +1533,46 @@ export function rowsForPaimonAccountPage(
         onActivate: () => drills.openIndexEntry(item),
       }));
     case "deletionVectors":
-      return page.items.map((item) => ({
-        key: item.declarationReference,
-        evidence: item.declaredFileName,
-        readings: [
-          {
-            term: t("paimon.deletionVectorOffset"),
-            value: numericValue(item.offset, "count", t),
-          },
-          {
-            // Offset and length are one byte range in one index artifact, and a
-            // range is only usable if both ends are exact. Binary units round —
-            // "1.0 MiB" beside an exact offset cannot be added back into an end
-            // position — so the length keeps the digits the source declared.
-            term: t("paimon.deletionVectorLength"),
-            value: numericValue(item.length, "count", t),
-          },
-          {
-            term: t("paimon.cardinality"),
-            rank: "lead",
-            value: numericValue(item.cardinality, "count", t),
-          },
-        ],
-        provenance: provenanceOf(item),
-        onActivate: () => drills.openDeletionVector(item),
-      }));
+      return page.items.map((item) => {
+        const identityReference = item.association === "exact"
+          ? item.dataFileIdentityReference
+          : null;
+        return {
+          key: item.declarationReference,
+          evidence: item.declaredFileName,
+          readings: [
+            {
+              term: t("paimon.deletionVectorOffset"),
+              value: numericValue(item.offset, "count", t),
+            },
+            {
+              // Offset and length are one byte range in one index artifact, and a
+              // range is only usable if both ends are exact. Binary units round —
+              // "1.0 MiB" beside an exact offset cannot be added back into an end
+              // position — so the length keeps the digits the source declared.
+              term: t("paimon.deletionVectorLength"),
+              value: numericValue(item.length, "count", t),
+            },
+            {
+              term: t("paimon.cardinality"),
+              rank: "lead",
+              value: numericValue(item.cardinality, "count", t),
+            },
+          ],
+          provenance: provenanceOf(item),
+          onActivate: () => drills.openDeletionVector(item),
+          actions: identityReference
+            ? [{
+                key: "reveal-identity" as const,
+                label: t("paimon.revealIdentityAction"),
+                onInvoke: () => drills.revealDataFileIdentity(
+                  identityReference,
+                  { kind: "deletionVector", item },
+                ),
+              }]
+            : undefined,
+        };
+      });
   }
 }
 
@@ -1788,8 +1943,8 @@ function pagePurpose(
   t: ReturnType<typeof useI18n>["t"],
 ): string | null {
   if (kind === "manifestEntries") return t("paimon.manifestEntriesPurpose");
-  if (kind === "dataFileIdentities") return t("paimon.dataFileIdentitiesPurpose");
   if (kind === "bucketCoordinates") return t("paimon.bucketCoordinatesPurpose");
+  if (kind === "deletionVectors") return t("paimon.deletionVectorsPurpose");
   return null;
 }
 
@@ -1806,9 +1961,16 @@ function dataFileIdentityPurpose(
     inactive: formats.number(count("inactive")),
     conflict: formats.number(count("conflict")),
   });
-  return page.offset > 0 || page.items.length < page.total
+  const windowSummary = page.offset > 0 || page.items.length < page.total
     ? t("paimon.dataFileIdentityWindowSummary", { summary })
     : summary;
+  const purpose = page.parent?.kind === "bucketCoordinate"
+    ? t("paimon.bucketDataFileIdentitiesPurpose")
+    : t("paimon.dataFileIdentitiesPurpose");
+  return t("paimon.dataFileIdentityPurposeSummary", {
+    purpose,
+    summary: windowSummary,
+  });
 }
 
 function sectionLabel(key: PaimonCurrentRevisionSectionKey) {
@@ -1874,6 +2036,10 @@ function pageTitle(
   page: PaimonAccountPage,
   t: ReturnType<typeof useI18n>["t"],
 ) {
+  if (
+    page.kind === "dataFileIdentities"
+    && page.parent?.kind === "bucketCoordinate"
+  ) return t("paimon.page.bucketDataFileIdentities");
   return t(`paimon.page.${page.kind}` as const);
 }
 

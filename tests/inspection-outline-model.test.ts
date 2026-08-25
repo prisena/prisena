@@ -34,6 +34,12 @@ import {
   type InspectionNavigationLabels,
 } from "../src/components/workbench/inspectionNavigationModel";
 import { parquetPageCollectionKey } from "../src/workbench/previewScope";
+import {
+  createInspectionOutlineDisclosureState,
+  revealInspectionOutlineRoute,
+  retainInspectionOutlineTabState,
+  toggleInspectionOutlineDisclosure,
+} from "../src/workbench/outlineDisclosureState";
 
 const labels: InspectionNavigationLabels = {
   ariaLabel: "Outline",
@@ -1309,35 +1315,76 @@ describe("Outline disclosure ownership and accessibility", () => {
     expect(readyRows.some((row) => row.id === "page-loading:0:0")).toBe(false);
   });
 
-  test("derives Route ancestors without retaining stale automatic disclosure", () => {
-    const userExpanded = new Set(["row-group:42"]);
+  test("retains previously revealed Route branches while marking the new path current", () => {
+    let disclosure = createInspectionOutlineDisclosureState();
     const pageAncestors = new Set([
       "file",
       "row-groups",
       "row-group:8",
       "column:8:1",
     ]);
+    disclosure = revealInspectionOutlineRoute(
+      disclosure,
+      "page-route",
+      pageAncestors,
+    );
     const pageExpanded = resolveInspectionOutlineExpandedIds(
-      userExpanded,
+      disclosure.expandedIds,
       pageAncestors,
     );
     expect(pageExpanded).toEqual(new Set([
-      "row-group:42",
       "file",
       "row-groups",
       "row-group:8",
       "column:8:1",
     ]));
 
+    const rowGroupAncestors = new Set(["file", "row-groups", "row-group:42"]);
+    disclosure = revealInspectionOutlineRoute(
+      disclosure,
+      "row-group-route",
+      rowGroupAncestors,
+    );
     const rowGroupExpanded = resolveInspectionOutlineExpandedIds(
-      userExpanded,
-      new Set(["file", "row-groups"]),
+      disclosure.expandedIds,
+      rowGroupAncestors,
     );
     expect(rowGroupExpanded).toEqual(new Set([
-      "row-group:42",
       "file",
       "row-groups",
+      "row-group:8",
+      "column:8:1",
+      "row-group:42",
     ]));
+
+    disclosure = toggleInspectionOutlineDisclosure(
+      disclosure,
+      "row-group-route",
+      rowGroupAncestors,
+      "row-group:8",
+      false,
+    );
+    expect(disclosure.expandedIds.has("row-group:8")).toBe(false);
+  });
+
+  test("keeps independent disclosure memory when the active Tab changes", () => {
+    const bucket = revealInspectionOutlineRoute(
+      createInspectionOutlineDisclosureState(),
+      "bucket-route",
+      new Set(["file", "current-revision", "layout", "bucket"]),
+    );
+    const manifest = revealInspectionOutlineRoute(
+      createInspectionOutlineDisclosureState(),
+      "manifest-route",
+      new Set(["file", "current-revision", "manifests", "entry"]),
+    );
+    let tabs: ReadonlyMap<string, typeof bucket> = new Map();
+    tabs = retainInspectionOutlineTabState(tabs, "tab-bucket", bucket);
+    tabs = retainInspectionOutlineTabState(tabs, "tab-manifest", manifest);
+
+    expect(tabs.get("tab-bucket")?.expandedIds.has("bucket")).toBe(true);
+    expect(tabs.get("tab-bucket")?.expandedIds.has("entry")).toBe(false);
+    expect(tabs.get("tab-manifest")?.expandedIds.has("entry")).toBe(true);
   });
 
   test("a switched-away data file drops disclosure state when it has no renderable children", () => {

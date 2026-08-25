@@ -71,8 +71,8 @@ Use a single-context layout with `CONTEXT.md` at the repository root and archite
 ## Product scope
 
 The current supported product claim is a local, multi-Session inspection
-prototype. Its 678 frontend tests across 77 files with 3,688 `expect()` calls,
-382 locked Rust workspace tests plus three explicit ignored external tests
+prototype. Its 763 frontend tests across 82 files with 4,121 `expect()` calls,
+429 locked Rust workspace tests plus three explicit ignored external tests
 (two Silo lanes and one real Keychain round trip), production
 build, workspace all-target Clippy with warnings denied, and ADR-0045/ADR-0046
 focused 1280×720
@@ -902,13 +902,14 @@ Native smoke workflow:
 12. Close a non-final File/Run Tab and confirm its Session remains; close the
     final referencing Tab and confirm only then that its native Session is
     released. Check for WebView console errors.
-13. Open `test-data/paimon/append_only` through the Open menu's Paimon table
-    picker and confirm it binds the latest `main` snapshot. Walk Current
-    Revision, Snapshot, Schema, Manifest occurrences, Active files,
-    Partitions/Buckets, Changelog, Indexes, DV declarations, one Manifest's
-    entries, retained raw values, and one Data identity. Confirm browser-only
-    fixtures remain visibly `browserMock` and that Structure navigation starts
-    no later source read.
+13. Open `test-data/paimon` as a Workspace Root and follow
+    `test-data/paimon/SHOWCASE.md`. Use the curated tables rather than asking
+    one artificial table to carry mutually exclusive Paimon configurations.
+    Walk Bound Revision, Snapshot, Schema, Manifest occurrences, Data file
+    membership, Physical layout, Changelog, Indexes, DV declarations, retained
+    raw values, and format-native child routes. Confirm browser-only fixtures
+    remain visibly `browserMock` and that Structure navigation starts no later
+    source read.
 14. Drill into a Parquet-backed data file's Row Groups, Column Chunks, and
     Pages and confirm they behave exactly as they do for a standalone Parquet
     file. Use its **Open as a standalone Parquet target** action and confirm
@@ -943,9 +944,10 @@ minimum `1080 x 700` window in both light and dark modes.
   `src-tauri/gen/`, `src-tauri/icons/`, environment files, logs, or
   macOS metadata.
 - `test-data/prisena-demo.parquet` is an intentional tracked fixture, and
-  `test-data/paimon/` is an intentional tracked fixture set alongside it:
-  `append_only`, `pk_mor`, `pk_dv`, `orc_append`, `schema_evo`, the three
-  adversarial tables, and the `build-adversarial-fixtures.py` generator.
+  `test-data/paimon/` is an intentional tracked fixture set alongside it. The
+  nine reference-written clean tables, the derived `showcase_pk_dv`, and the
+  three adversarial tables are governed by `test-data/paimon/SHOWCASE.md`,
+  `tools/paimon-fixtures/`, and `build-adversarial-fixtures.py`.
 - Binary fixture changes must be intentional, reproducible from the tracked
   generator, and described in the change summary. The Paimon warehouse
   fixtures are reproducible only from the Java Paimon/Spark pipeline in

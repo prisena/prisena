@@ -45,6 +45,9 @@ import {
   paimonRoute,
   parquetRoute,
   parquetRoutePage,
+  routeForPaimonBucketCoordinate,
+  routeForPaimonDeletionVector,
+  routeForPaimonIndexEntry,
 } from "../src/workbench/inspectionRoute";
 import {
   formatPaimonPartitionValues,
@@ -2345,16 +2348,7 @@ describe("Paimon table breadcrumbs", () => {
     const markup = renderWorkbench(
       [pane("pane-1", paimonSession(
         "session-paimon",
-        {
-          root: "file",
-          file: paimonRoute({
-            page: "layout",
-            partitionReference: partition.partitionReference,
-            partitionLabel,
-            bucketReference: bucket.bucketCoordinateReference,
-            accountRequest: bucketRequest,
-          }),
-        },
+        routeForPaimonBucketCoordinate(bucket, partitionLabel),
       ))],
       { kind: "pane", paneId: "pane-1" },
     );
@@ -2365,6 +2359,135 @@ describe("Paimon table breadcrumbs", () => {
     expect(breadcrumbs).toContain(`${bucket.mode} · bucket ${bucket.bucketId}`);
     expect(breadcrumbs).not.toContain(partition.partitionReference);
     expect(breadcrumbs).not.toContain(bucket.bucketCoordinateReference);
+  });
+
+  test("keeps a data file beneath the Bucket Reveal Path that opened it", () => {
+    const partitions = browserPaimonAccountPage(paimonOverview, {
+      kind: "partitions",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (partitions.kind !== "partitions") throw new Error("partition page");
+    const partition = partitions.items[0]!;
+    const partitionLabel = partition.typedValues.status === "available"
+      ? formatPaimonPartitionValues(partition.typedValues.values)
+      : partition.rawBinaryRowHex;
+    const buckets = browserPaimonAccountPage(paimonOverview, {
+      kind: "bucketCoordinates",
+      parent: { kind: "partition", partitionReference: partition.partitionReference },
+      offset: 0,
+      limit: 100,
+    });
+    if (buckets.kind !== "bucketCoordinates") throw new Error("bucket page");
+    const bucket = buckets.items[0]!;
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: {
+        kind: "bucketCoordinate" as const,
+        bucketCoordinateReference: bucket.bucketCoordinateReference,
+      },
+      offset: 0,
+      limit: 100,
+    };
+    const identities = browserPaimonAccountPage(paimonOverview, request);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identities.items[0]!;
+    const route = {
+      root: "file" as const,
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: identity.dataFileIdentityReference,
+        dataFileName: identity.fileName,
+        fileReference: identity.fileReference,
+        within: null,
+        accountRequest: request,
+        revealPath: {
+          kind: "bucketCoordinate",
+          partitionReference: partition.partitionReference,
+          partitionLabel,
+          bucketCoordinateReference: bucket.bucketCoordinateReference,
+          bucketMode: bucket.mode,
+          bucketId: bucket.bucketId,
+        },
+      } as never),
+    };
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession("session-paimon", route))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain("Physical layout");
+    expect(breadcrumbs).toContain(partitionLabel);
+    expect(breadcrumbs).toContain(`${bucket.mode} · bucket ${bucket.bucketId}`);
+    expect(breadcrumbs).toContain(identity.fileName);
+    expect(breadcrumbs).not.toContain("Data file membership");
+  });
+
+  test("keeps a data file beneath the Manifest Entry Reveal Path that opened it", () => {
+    const occurrences = browserPaimonAccountPage(paimonOverview, {
+      kind: "manifestOccurrences",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (occurrences.kind !== "manifestOccurrences") throw new Error("occurrence page");
+    const occurrence = occurrences.items[0]!;
+    const entries = browserPaimonAccountPage(paimonOverview, {
+      kind: "manifestEntries",
+      parent: {
+        kind: "manifestArtifact",
+        manifestArtifactReference: occurrence.manifestArtifactReference,
+      },
+      offset: 0,
+      limit: 100,
+    });
+    if (entries.kind !== "manifestEntries") throw new Error("entry page");
+    const entry = entries.items.find((item) => item.dataFileIdentityReference !== null)!;
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const identities = browserPaimonAccountPage(paimonOverview, request);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identities.items.find((item) => (
+      item.dataFileIdentityReference === entry.dataFileIdentityReference
+    ))!;
+    const route = {
+      root: "file" as const,
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: identity.dataFileIdentityReference,
+        dataFileName: identity.fileName,
+        fileReference: identity.fileReference,
+        within: null,
+        accountRequest: request,
+        revealPath: {
+          kind: "manifestEntry",
+          manifestRole: occurrence.role,
+          declaringManifestList: occurrence.declaringManifestList,
+          manifestOccurrenceReference: occurrence.manifestOccurrenceReference,
+          manifestFileName: occurrence.manifestFileName,
+          sourceOrdinal: occurrence.sourceOrdinal,
+          manifestArtifactReference: occurrence.manifestArtifactReference,
+          manifestEntryReference: entry.manifestEntryReference,
+          changeKind: entry.changeKind,
+          entryFileName: entry.fileName,
+        },
+      } as never),
+    };
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession("session-paimon", route))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain("Manifest occurrences");
+    expect(breadcrumbs).toContain(occurrence.manifestFileName);
+    expect(breadcrumbs).toContain(`Add · ${entry.fileName}`);
+    expect(breadcrumbs).toContain(identity.fileName);
+    expect(breadcrumbs).not.toContain("Data file membership");
   });
 
   test("names a selected Changelog occurrence and renders its detail", () => {
@@ -2395,6 +2518,78 @@ describe("Paimon table breadcrumbs", () => {
     expect(breadcrumbs).toContain("Changelog artifacts");
     expect(breadcrumbs).toContain(item.fileName);
     expect(markup).toContain("Changelog occurrence");
+  });
+
+  test("keeps an Index Entry above a selected Deletion Vector declaration", () => {
+    const indexes = browserPaimonAccountPage(paimonOverview, {
+      kind: "indexEntries",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (indexes.kind !== "indexEntries") throw new Error("index page");
+    const index = indexes.items[0]!;
+    const indexRoute = routeForPaimonIndexEntry(index);
+    const request = paimonAccountRequestForRoute(indexRoute);
+    if (!request || request.kind !== "deletionVectors") {
+      throw new Error("deletion-vector request");
+    }
+    const declarations = browserPaimonAccountPage(paimonOverview, request);
+    if (declarations.kind !== "deletionVectors") throw new Error("declaration page");
+    const declaration = declarations.items[0]!;
+    const markup = renderWorkbench(
+      [pane("pane-1", paimonSession(
+        "session-paimon",
+        routeForPaimonDeletionVector(declaration, request, index.indexType),
+      ))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const breadcrumbs = extractBreadcrumbs(markup);
+    expect(breadcrumbs).toContain("Table indexes");
+    expect(breadcrumbs).toContain(index.indexType);
+    expect(breadcrumbs).toContain(declaration.declaredFileName);
+    expect(markup).toContain("Deletion-vector declaration");
+
+    if (!declaration.dataFileIdentityReference) throw new Error("exact identity association");
+    const identityRequest = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: 100,
+    };
+    const identities = browserPaimonAccountPage(paimonOverview, identityRequest);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identities.items.find((candidate) => (
+      candidate.dataFileIdentityReference === declaration.dataFileIdentityReference
+    ));
+    if (!identity) throw new Error("deletion-vector identity");
+    const identityMarkup = renderWorkbench(
+      [pane("pane-1", paimonSession("session-paimon", {
+        root: "file",
+        file: paimonRoute({
+          page: "data-file",
+          dataFileIdentityReference: identity.dataFileIdentityReference,
+          dataFileName: identity.fileName,
+          fileReference: identity.fileReference,
+          within: null,
+          accountRequest: identityRequest,
+          revealPath: {
+            kind: "deletionVector",
+            indexEntryReference: index.indexEntryReference,
+            indexLabel: index.indexType,
+            declarationReference: declaration.declarationReference,
+            declaredFileName: declaration.declaredFileName,
+          },
+        }),
+      }))],
+      { kind: "pane", paneId: "pane-1" },
+    );
+    const identityBreadcrumbs = extractBreadcrumbs(identityMarkup);
+    expect(identityBreadcrumbs).toContain("Table indexes");
+    expect(identityBreadcrumbs).toContain(index.indexType);
+    expect(identityBreadcrumbs).toContain(declaration.declaredFileName);
+    expect(identityBreadcrumbs).toContain(identity.fileName);
+    expect(identityBreadcrumbs).not.toContain("Data file membership");
   });
 
   test("continues into the nested Row Group trail once drilled in", () => {

@@ -62,7 +62,7 @@ export interface PaimonCurrentRevisionState {
 
 export const PAIMON_ACCOUNT_PAGE_LIMIT = 100;
 export const PAIMON_ACCOUNT_PAGE_MAX_LIMIT = 500;
-const OUTLINE_ACCOUNT_PAGE_WINDOW_LIMIT = 4;
+export const OUTLINE_ACCOUNT_PAGE_WINDOW_LIMIT = 32;
 const RAW_VALUE_WINDOW_CACHE_LIMIT = 8;
 
 export function createPaimonCurrentRevisionState(): PaimonCurrentRevisionState {

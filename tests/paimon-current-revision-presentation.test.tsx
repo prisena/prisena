@@ -246,6 +246,14 @@ describe("Paimon Current Revision Evidence Spine", () => {
     expect(occurrenceMarkup).toContain(
       '<th scope="row" class="structure-ledger__term">Membership</th>',
     );
+    const { t } = i18n();
+    const selectedEvidence = t("paimon.changeKindEvidence", {
+      change: t(`paimon.changeKind.${entry.changeKind}` as const),
+      file: entry.fileName,
+    });
+    expect(occurrenceMarkup).not.toContain(t("paimon.openLedgerEvidence", {
+      evidence: selectedEvidence,
+    }));
   });
 
   test("carries the exact Partition display label into Bucket routes", () => {
@@ -291,8 +299,44 @@ describe("Paimon Current Revision Evidence Spine", () => {
       partition.partitionReference,
     );
     expect(carried).toBe(partitionLabel);
-    expect(routeForPaimonBucketCoordinate(buckets.items[0]!, carried, request))
-      .toMatchObject({ file: { page: { page: "layout", partitionLabel } } });
+    expect(routeForPaimonBucketCoordinate(buckets.items[0]!, carried))
+      .toMatchObject({
+        file: {
+          page: {
+            page: "layout",
+            partitionLabel,
+            bucketReference: buckets.items[0]!.bucketCoordinateReference,
+            accountRequest: {
+              kind: "dataFileIdentities",
+              parent: {
+                kind: "bucketCoordinate",
+                bucketCoordinateReference: buckets.items[0]!.bucketCoordinateReference,
+              },
+            },
+          },
+        },
+      });
+
+    const identities = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "dataFileIdentities",
+      parent: {
+        kind: "bucketCoordinate",
+        bucketCoordinateReference: buckets.items[0]!.bucketCoordinateReference,
+      },
+      offset: 0,
+      limit: 100,
+    });
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonAccountPageView
+          data={data(identities)}
+          actions={actions}
+          drills={recordingDrills().drills}
+        />
+      </I18nProvider>,
+    );
+    expect(markup).toContain("Data-file references in this bucket");
+    expect(markup).toContain("full identity details remain in Data file membership");
   });
 
   test("projects the selected Changelog occurrence above its retained ledger", () => {
@@ -305,6 +349,15 @@ describe("Paimon Current Revision Evidence Spine", () => {
     const page = browserPaimonAccountPage(mockPaimonOverview, request);
     if (page.kind !== "changelogEntries") throw new Error("changelog page");
     const item = page.items[0]!;
+    const collectionMarkup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonAccountPageView
+          data={data(page)}
+          actions={actions}
+          drills={recordingDrills().drills}
+        />
+      </I18nProvider>,
+    );
     const markup = renderToStaticMarkup(
       <I18nProvider>
         <PaimonAccountPageView
@@ -320,6 +373,8 @@ describe("Paimon Current Revision Evidence Spine", () => {
     expect(markup).toContain("Physical records");
     expect(markup).toContain(item.manifestEntryReference);
     expect(markup).toContain(item.manifestArtifactReference);
+    expect(collectionMarkup).toContain('class="table-drill-link"');
+    expect(markup).not.toContain('class="table-drill-link"');
   });
 
   test("routes an active ORC identity through the format-aware data-file seam", () => {
@@ -903,12 +958,13 @@ describe("Paimon account readings keep their own reading", () => {
         length: "1048576",
       })),
     };
+    const recorded = recordingDrills();
     const markup = renderToStaticMarkup(
       <I18nProvider>
         <PaimonAccountPageView
           data={data(ranged)}
           actions={actions}
-          drills={recordingDrills().drills}
+          drills={recorded.drills}
         />
       </I18nProvider>,
     );
@@ -921,6 +977,55 @@ describe("Paimon account readings keep their own reading", () => {
     expect(markup).toContain(">4,096<");
     expect(markup).toContain(">1,048,576<");
     expect(markup).not.toContain("MiB");
+
+    const row = rowsFor(ranged, recorded.drills)[0];
+    row?.onActivate?.();
+    row?.actions?.find((action) => action.key === "reveal-identity")?.onInvoke();
+    expect(recorded.calls).toEqual([
+      ["openDeletionVector", ranged.items[0]!],
+      ["revealDataFileIdentity", ranged.items[0]!.dataFileIdentityReference],
+    ]);
+
+    const selectedMarkup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonAccountPageView
+          data={data(ranged)}
+          actions={actions}
+          drills={recordingDrills().drills}
+          selectedDeletionVectorReference={ranged.items[0]!.declarationReference}
+        />
+      </I18nProvider>,
+    );
+    expect(selectedMarkup).toContain("Deletion-vector declaration");
+    expect(selectedMarkup).toContain("Reveal current data identity");
+    expect(selectedMarkup).not.toContain(i18n().t("paimon.openLedgerEvidence", {
+      evidence: ranged.items[0]!.declaredFileName,
+    }));
+
+    const weakNameOnly = {
+      ...ranged,
+      items: ranged.items.map((item) => ({
+        ...item,
+        association: "weakNameOnly" as const,
+        dataFileIdentityReference: null,
+      })),
+    };
+    expect(rowsFor(weakNameOnly, recordingDrills().drills)[0]?.onActivate)
+      .toBeDefined();
+    expect(rowsFor(weakNameOnly, recordingDrills().drills)[0]?.actions)
+      .toBeUndefined();
+    const weakMarkup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonAccountPageView
+          data={data(weakNameOnly)}
+          actions={actions}
+          drills={recordingDrills().drills}
+          selectedDeletionVectorReference={weakNameOnly.items[0]!.declarationReference}
+        />
+      </I18nProvider>,
+    );
+    expect(weakMarkup).toContain("Deletion-vector declaration");
+    expect(weakMarkup).not.toContain("Reveal current data identity");
   });
 });
 

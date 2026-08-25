@@ -11,6 +11,7 @@ import type {
   PaimonBucketCoordinateItem,
   PaimonChangelogEntryItem,
   PaimonCurrentRevisionSectionKey,
+  PaimonDataFileRevealPath,
   PaimonDataFileIdentityItem,
   PaimonDeletionVectorItem,
   PaimonIndexEntryItem,
@@ -27,6 +28,10 @@ import {
   formatPaimonPartitionValues,
   PAIMON_ACCOUNT_PAGE_LIMIT,
 } from "./paimonCurrentRevisionState";
+import {
+  paimonDataFileRevealPathKey,
+  paimonDataFileRevealRootPage,
+} from "../components/paimon/paimonInformationArchitecture";
 
 /** Wraps a Parquet page as a Parquet-kind File Route. */
 export function parquetRoute(page: ParquetFileRoute): FileRoute {
@@ -141,6 +146,7 @@ export function addressedOrcSubjectKey(
 export function routeForPaimonDataFileIdentity(
   item: PaimonDataFileIdentityItem,
   accountRequest?: PaimonAccountPageRequest,
+  revealPath: PaimonDataFileRevealPath = { kind: "dataFileMembership" },
 ): InspectionRoute {
   const physical = item.fileReference
     && item.structureAvailability.status === "available"
@@ -155,10 +161,12 @@ export function routeForPaimonDataFileIdentity(
     file: paimonRoute({
       page: "data-file",
       dataFileIdentityReference: item.dataFileIdentityReference,
+      dataFileName: item.fileName,
       fileReference: item.fileReference,
       within: null,
       physical,
       accountRequest,
+      revealPath,
     }),
   };
 }
@@ -211,6 +219,10 @@ export function routeForPaimonManifestOccurrence(
       page: "manifest",
       manifest: item.manifestFileName,
       manifestOccurrenceReference: item.manifestOccurrenceReference,
+      manifestRole: item.role,
+      declaringManifestList: item.declaringManifestList,
+      sourceOrdinal: item.sourceOrdinal,
+      manifestArtifactReference: item.manifestArtifactReference,
       accountRequest: {
         kind: "manifestEntries",
         parent: {
@@ -227,12 +239,14 @@ export function routeForPaimonManifestOccurrence(
 export function routeForPaimonManifestEntry(
   item: PaimonManifestEntryItem,
   accountRequest?: PaimonAccountPageRequest,
+  dataFileRevealPath?: Extract<PaimonDataFileRevealPath, { kind: "manifestEntry" }>,
 ): InspectionRoute {
   return {
     root: "file",
     file: paimonRoute({
       page: "manifest-entry",
       manifestEntryReference: item.manifestEntryReference,
+      dataFileRevealPath,
       accountRequest,
     }),
   };
@@ -287,7 +301,6 @@ export function paimonPartitionLabelForRoute(
 export function routeForPaimonBucketCoordinate(
   item: PaimonBucketCoordinateItem,
   partitionLabel?: string,
-  accountRequest?: PaimonAccountPageRequest,
 ): InspectionRoute {
   return {
     root: "file",
@@ -296,7 +309,17 @@ export function routeForPaimonBucketCoordinate(
       partitionReference: item.partitionReference,
       partitionLabel,
       bucketReference: item.bucketCoordinateReference,
-      accountRequest,
+      bucketMode: item.mode,
+      bucketId: item.bucketId,
+      accountRequest: {
+        kind: "dataFileIdentities",
+        parent: {
+          kind: "bucketCoordinate",
+          bucketCoordinateReference: item.bucketCoordinateReference,
+        },
+        offset: 0,
+        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      },
     }),
   };
 }
@@ -323,6 +346,7 @@ export function routeForPaimonIndexEntry(
     file: paimonRoute({
       page: "index",
       indexEntryReference: item.indexEntryReference,
+      indexLabel: item.indexType,
       accountRequest: {
         kind: "deletionVectors",
         parent: { kind: "indexEntry", indexEntryReference: item.indexEntryReference },
@@ -336,15 +360,33 @@ export function routeForPaimonIndexEntry(
 export function routeForPaimonDeletionVector(
   item: PaimonDeletionVectorItem,
   accountRequest?: PaimonAccountPageRequest,
+  indexLabel?: string,
 ): InspectionRoute {
   return {
     root: "file",
     file: paimonRoute({
       page: "deletion-vector",
       declarationReference: item.declarationReference,
+      indexEntryReference: item.indexEntryReference,
+      indexLabel,
+      declaredFileName: item.declaredFileName,
       accountRequest,
     }),
   };
+}
+
+/** Presentation label retained by an Index scope without changing its identity. */
+export function paimonIndexLabelForRoute(
+  route: InspectionRoute,
+  indexEntryReference: PaimonIndexEntryItem["indexEntryReference"],
+): string | undefined {
+  if (route.root !== "file" || route.file.kind !== "paimonTable") return undefined;
+  const page = route.file.page;
+  if (
+    (page.page === "index" || page.page === "deletion-vector")
+    && page.indexEntryReference === indexEntryReference
+  ) return page.indexLabel;
+  return undefined;
 }
 
 /**
@@ -435,8 +477,13 @@ function paimonRouteKey(page: PaimonTableRoute): string {
     case "manifest-entry":
       return `file/current-revision/manifest-entries/${page.manifestEntryReference}`;
     case "data-file": {
+      const revealPath = page.revealPath ?? { kind: "dataFileMembership" as const };
       const base = page.dataFileIdentityReference
-        ? `file/current-revision/data-files/${page.dataFileIdentityReference}`
+        ? revealPath.kind === "dataFileMembership"
+          ? `file/current-revision/data-files/${page.dataFileIdentityReference}`
+          : `file/current-revision/${paimonDataFileRevealPathKey(
+              revealPath,
+            )}/data-files/${page.dataFileIdentityReference}`
         : page.manifest !== undefined && page.entry !== undefined
           ? `file/manifests/${page.manifest}/entries/${page.entry}`
           : "file/current-revision/data-files/unresolved";
@@ -501,14 +548,29 @@ export function paimonAccountRequestForRoute(
     case "manifest":
       return { kind: "manifestArtifacts", parent: null, offset: 0, limit: 100 };
     case "layout":
-      return page.partitionReference
+      return page.bucketReference
+        ? {
+            kind: "dataFileIdentities",
+            parent: {
+              kind: "bucketCoordinate",
+              bucketCoordinateReference: page.bucketReference,
+            },
+            offset: 0,
+            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+          }
+        : page.partitionReference
         ? {
             kind: "bucketCoordinates",
             parent: { kind: "partition", partitionReference: page.partitionReference },
             offset: 0,
-            limit: 100,
+            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
           }
-        : { kind: "partitions", parent: null, offset: 0, limit: 100 };
+        : {
+            kind: "partitions",
+            parent: null,
+            offset: 0,
+            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+          };
     case "changelog":
       return { kind: "changelogEntries", parent: null, offset: 0, limit: 100 };
     case "index":
@@ -548,11 +610,26 @@ function accountRequestMatchesPaimonRoute(
     case "manifest-entry":
       return request.kind === "manifestEntries";
     case "layout":
-      return request.kind === "partitions" || request.kind === "bucketCoordinates";
+      if (page.bucketReference) {
+        return request.kind === "dataFileIdentities"
+          && request.parent?.kind === "bucketCoordinate"
+          && request.parent.bucketCoordinateReference === page.bucketReference;
+      }
+      if (page.partitionReference) {
+        return request.kind === "bucketCoordinates"
+          && request.parent?.kind === "partition"
+          && request.parent.partitionReference === page.partitionReference;
+      }
+      return request.kind === "partitions" && request.parent === null;
     case "changelog":
       return request.kind === "changelogEntries";
     case "index":
-      return request.kind === "indexEntries" || request.kind === "deletionVectors";
+      if (page.indexEntryReference) {
+        return request.kind === "deletionVectors"
+          && request.parent?.kind === "indexEntry"
+          && request.parent.indexEntryReference === page.indexEntryReference;
+      }
+      return request.kind === "indexEntries" && request.parent === null;
     case "deletion-vector":
       return request.kind === "deletionVectors";
     case "overview":
@@ -596,17 +673,14 @@ export function paimonRouteMatchesAccountPage(
         ));
     case "layout":
       if (page.bucketReference) {
-        return accountPage.kind === "bucketCoordinates"
-          && accountPage.items.some((item) => (
-            item.bucketCoordinateReference === page.bucketReference
-          ));
+        return accountPage.kind === "dataFileIdentities"
+          && accountPage.parent?.kind === "bucketCoordinate"
+          && accountPage.parent.bucketCoordinateReference === page.bucketReference;
       }
       if (page.partitionReference) {
-        return accountPage.kind === "partitions"
-          ? accountPage.items.some((item) => item.partitionReference === page.partitionReference)
-          : accountPage.kind === "bucketCoordinates"
-            && accountPage.parent?.kind === "partition"
-            && accountPage.parent.partitionReference === page.partitionReference;
+        return accountPage.kind === "bucketCoordinates"
+          && accountPage.parent?.kind === "partition"
+          && accountPage.parent.partitionReference === page.partitionReference;
       }
       return accountPage.kind === "partitions";
     case "changelog":
@@ -616,11 +690,9 @@ export function paimonRouteMatchesAccountPage(
         )));
     case "index":
       if (!page.indexEntryReference) return accountPage.kind === "indexEntries";
-      return accountPage.kind === "indexEntries"
-        ? accountPage.items.some((item) => item.indexEntryReference === page.indexEntryReference)
-        : accountPage.kind === "deletionVectors"
-          && accountPage.parent?.kind === "indexEntry"
-          && accountPage.parent.indexEntryReference === page.indexEntryReference;
+      return accountPage.kind === "deletionVectors"
+        && accountPage.parent?.kind === "indexEntry"
+        && accountPage.parent.indexEntryReference === page.indexEntryReference;
     case "deletion-vector":
       return accountPage.kind === "deletionVectors"
         && accountPage.items.some((item) => item.declarationReference === page.declarationReference);
@@ -849,8 +921,13 @@ export function routeForLatestRevision(
     const page = sourceRoute.file.page;
     const fallback = page.page === "manifest" && page.manifestOccurrenceReference
       ? { page: "manifests" as const }
-      : page.page === "manifest-entry" || (page.page === "data-file"
-          && page.dataFileIdentityReference)
+      : page.page === "data-file" && page.dataFileIdentityReference
+        ? {
+            page: paimonDataFileRevealRootPage(
+              page.revealPath ?? { kind: "dataFileMembership" },
+            ),
+          }
+        : page.page === "manifest-entry"
         ? { page: "current-revision" as const }
         : { page: "overview" as const };
     return normalizeInspectionRoute(

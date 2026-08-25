@@ -23,6 +23,14 @@ import {
 } from "./inspectionOutlineModel";
 import type { InspectionNavigationLabels } from "./inspectionNavigationModel";
 import { cx } from "../../shared/classNames";
+import {
+  createInspectionOutlineDisclosureState,
+  focusInspectionOutlineItem,
+  retainInspectionOutlineTabState,
+  revealInspectionOutlineRoute,
+  toggleInspectionOutlineDisclosure,
+  type InspectionOutlineDisclosureState,
+} from "../../workbench/outlineDisclosureState";
 
 export type InspectionSessionOutlineLabels = InspectionNavigationLabels;
 
@@ -276,68 +284,77 @@ export function InspectionSessionOutline({
 }: InspectionSessionOutlineProps) {
   const { t } = useI18n();
   const treeId = useId().replaceAll(":", "");
-  const [userExpandedIds, setUserExpandedIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
+  const [disclosureByTab, setDisclosureByTab] = useState<ReadonlyMap<
+    string,
+    InspectionOutlineDisclosureState
+  >>(
+    () => new Map(),
   );
-  const [routeCollapse, setRouteCollapse] = useState<{
-    readonly routeKey: string;
-    readonly ids: ReadonlySet<string>;
-  }>(() => ({ routeKey: "", ids: new Set() }));
-  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const tabId = session.tab.tabId;
+  const disclosure = disclosureByTab.get(tabId)
+    ?? createInspectionOutlineDisclosureState();
+  const updateDisclosure = (
+    update: (current: InspectionOutlineDisclosureState) => InspectionOutlineDisclosureState,
+  ) => {
+    setDisclosureByTab((current) => {
+      const previous = current.get(tabId) ?? createInspectionOutlineDisclosureState();
+      const next = update(previous);
+      if (next === previous) return current;
+      return retainInspectionOutlineTabState(current, tabId, next);
+    });
+  };
   const routeKey = inspectionRouteKey(session.route);
   const routeAncestorIds = useMemo(
     () => new Set(inspectionOutlineAncestorIds(session)),
     [routeKey, session.data],
   );
-  const collapsedRouteAncestorIds = routeCollapse.routeKey === routeKey
-    ? routeCollapse.ids
+  const collapsedRouteAncestorIds = disclosure.routeCollapse.routeKey === routeKey
+    ? disclosure.routeCollapse.ids
     : EMPTY_OUTLINE_IDS;
   const expandedIds = useMemo(
     () => resolveInspectionOutlineExpandedIds(
-      userExpandedIds,
+      disclosure.expandedIds,
       routeAncestorIds,
       collapsedRouteAncestorIds,
     ),
-    [collapsedRouteAncestorIds, routeAncestorIds, userExpandedIds],
+    [collapsedRouteAncestorIds, disclosure.expandedIds, routeAncestorIds],
   );
 
   useEffect(() => {
-    setUserExpandedIds(new Set());
-    setRouteCollapse({ routeKey: "", ids: new Set() });
-    setFocusedId(null);
-  }, [session.tab.tabId]);
+    updateDisclosure((current) => revealInspectionOutlineRoute(
+      current,
+      routeKey,
+      routeAncestorIds,
+    ));
+  }, [routeAncestorIds, routeKey]);
 
   const rows = useMemo(
     () => projectInspectionOutline(session, labels, expandedIds),
     [expandedIds, labels, session],
   );
-  const effectiveFocusedId = focusedId && rows.some((row) => row.id === focusedId)
-    ? focusedId
+  const effectiveFocusedId = disclosure.focusedId
+      && rows.some((row) => row.id === disclosure.focusedId)
+    ? disclosure.focusedId
     : rows.find((row) => row.current)?.id ?? rows[0]?.id ?? null;
 
   useEffect(() => {
-    if (focusedId && rows.some((row) => row.id === focusedId)) return;
-    setFocusedId(effectiveFocusedId);
-  }, [effectiveFocusedId, focusedId, rows]);
+    if (
+      disclosure.focusedId
+      && rows.some((row) => row.id === disclosure.focusedId)
+    ) return;
+    updateDisclosure((current) => focusInspectionOutlineItem(current, effectiveFocusedId));
+  }, [disclosure.focusedId, effectiveFocusedId, rows]);
 
   const toggle = (row: InspectionOutlineRow) => {
     if (!row.expandable) return;
     const opening = !row.expanded;
-    setUserExpandedIds((current) => {
-      const next = new Set(current);
-      if (opening) next.add(row.id);
-      else next.delete(row.id);
-      return next;
-    });
-    setRouteCollapse((current) => {
-      const currentIds = current.routeKey === routeKey
-        ? current.ids
-        : new Set<string>();
-      const next = new Set(currentIds);
-      if (routeAncestorIds.has(row.id) && !opening) next.add(row.id);
-      else next.delete(row.id);
-      return { routeKey, ids: next };
-    });
+    updateDisclosure((current) => toggleInspectionOutlineDisclosure(
+      current,
+      routeKey,
+      routeAncestorIds,
+      row.id,
+      opening,
+    ));
     // Collection disclosure uses bounded caches keyed by its structural owner.
     // Parquet disclosure loads an Outline-owned page without changing the
     // Editor Route or replacing its route-local evidence window.
@@ -346,7 +363,7 @@ export function InspectionSessionOutline({
   const focusRow = (index: number) => {
     const row = rows[index];
     if (!row) return;
-    setFocusedId(row.id);
+    updateDisclosure((current) => focusInspectionOutlineItem(current, row.id));
     window.requestAnimationFrame(() => {
       document.getElementById(`${treeId}-${row.id}`)?.focus();
     });
@@ -440,7 +457,9 @@ export function InspectionSessionOutline({
             aria-current={row.current ? "location" : undefined}
             aria-expanded={row.expandable ? row.expanded : undefined}
             style={{ "--outline-depth": row.depth } as CSSProperties}
-            onFocus={() => setFocusedId(row.id)}
+            onFocus={() => updateDisclosure((current) => (
+              focusInspectionOutlineItem(current, row.id)
+            ))}
             onKeyDown={(event) => onTreeKeyDown(event, row, index)}
             onClick={(event) => {
               if (!row.route && !row.activation) return;
