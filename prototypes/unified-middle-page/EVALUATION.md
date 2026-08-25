@@ -57,8 +57,9 @@ decision. Verdict: *holds with exemptions*, for the amended grammar only.
 - Provenance gains `applicationContract` (the CSV Read Contract is neither
   account-derived nor decoder-native); `browserMock` leaves the type and
   becomes an orthogonal origin qualifier. Landing/entry-point cards carry no
-  provenance chip — ADR-0073's "Section provenance 留在具体证据页" stands
-  unamended.
+  provenance chip: the Bound Revision landing division recorded in
+  `docs/design-unification-plan.md` keeps section provenance on the specific
+  evidence pages, and stands unamended.
 - Claims admit a denominator-free `total` kind; `of` is required only where
   the reading is genuinely partial. The four-claim cap stays.
 - The boundary account is conditional on an existing typed owner (Remote Read
@@ -116,6 +117,14 @@ decision. Verdict: *holds with exemptions*, for the amended grammar only.
 | `notice-row` / `evidence-warnings` | boundary-account warning rendering |
 | `ActiveDataContextRail` | unchanged (bottom-panel Tool Views, outside the middle page) |
 | Prototype `FactsBody` / collection table / chips markup | discarded; production reuses the primitives above |
+
+> **Where this record and the shipped code differ, the code is right.** This
+> is the evaluation as written at selection; the as-shipped grammar is
+> [ADR-0075](../../docs/decisions/0075-account-grid-middle-page-grammar.md).
+> Three amendments below landed differently: page-scoped actions stayed on the
+> route action strip rather than moving onto the identity bar, card focus is
+> per-page presentation state rather than keyed by tab, and the Run results
+> route kept its address as a reasoned account instead of being deleted.
 
 ## Decision consequences
 

@@ -138,7 +138,10 @@
 .workspace-column.is-level-run { --structure-level-accent: var(--run-marker); }
 .inspection-session-surface[class*="is-level-"] { --structure-level-soft: color-mix(in srgb, var(--structure-level-accent) 11%, transparent); --structure-level-border: color-mix(in srgb, var(--structure-level-accent) 38%, var(--border-subtle)); }
 .workspace-column[class*="is-level-"] { --structure-level-soft: color-mix(in srgb, var(--structure-level-accent) 11%, transparent); --structure-level-border: color-mix(in srgb, var(--structure-level-accent) 38%, var(--border-subtle)); }
-.inspection-session-surface[class*="is-level-"] .data-route-page__toolbar { border-color: var(--structure-level-border); box-shadow: inset 3px 0 var(--structure-level-accent); }
+/* The action strip carried the route's level tone as a bordered card with an
+ * inset rail. It is a bare row of controls now, and the level tone reads off
+ * the identity band and the cards' own top edges — a rail with no card to sit
+ * inside is a stub floating beside a button. */
 .inspection-session-surface[class*="is-level-"] .panel--metadata { border-color: var(--structure-level-border); box-shadow: inset 3px 0 var(--structure-level-accent); }
 .inspection-session-surface[class*="is-level-"] .panel--metadata > .panel__header { background: linear-gradient(90deg, var(--structure-level-soft), var(--surface-header) 42%); }
 .inspection-session-surface[class*="is-level-"] .panel__semantic-label--metadata { color: var(--structure-level-accent); background: var(--structure-level-soft); border-color: var(--structure-level-border); }

@@ -326,7 +326,6 @@ function SessionRouteView({
     return (
       <StructureRoutePage
         scope={{ kind: "file" }}
-        previewKind="wholeOrc"
         ui={ui}
         actions={actions}
       >
@@ -379,7 +378,6 @@ function SessionRouteView({
     return (
       <StructureRoutePage
         scope={{ kind: "file" }}
-        previewKind="wholeFile"
         ui={ui}
         actions={actions}
       >
@@ -420,7 +418,6 @@ function SessionRouteView({
     return (
       <StructureRoutePage
         scope={{ kind: "file" }}
-        previewKind="wholeFile"
         ui={ui}
         actions={actions}
       >
@@ -851,11 +848,6 @@ function PaimonRouteView({
   return (
     <StructureRoutePage
       scope={scope}
-      previewKind={physical?.kind === "orcFile"
-        ? "wholeOrc"
-        : physical?.kind === "avroFile"
-          ? "wholeFile"
-          : "scope"}
       ui={ui}
       actions={actions}
       introspect={within?.page === "page"
@@ -1247,16 +1239,25 @@ function queryCompletionFields(data: InspectionSessionBinding["data"]): string[]
  * with no readable rows renders its content without one rather than offering a
  * dead button or redirecting somewhere else.
  */
+/**
+ * The page-scoped action strip.
+ *
+ * Actions are frame, not evidence: Preview reads rows into a Tool View, and a
+ * page-scoped Introspect admits several cards at once, so neither belongs
+ * inside a card that would then declare coverage over a reading it does not
+ * hold. What the strip no longer carries is prose. It used to open with an
+ * eyebrow and a paragraph, which put a second header above the identity band
+ * on every File route and made the two disagree about what the page was — the
+ * band names the subject, and the buttons name themselves.
+ */
 function StructureRoutePage({
   scope,
-  previewKind = "scope",
   ui,
   actions,
   introspect,
   children,
 }: {
   scope: ParquetPreviewScope;
-  previewKind?: "scope" | "wholeOrc" | "wholeFile";
   ui: InspectionSessionBinding["ui"];
   actions: InspectionSessionBinding["actions"];
   introspect?: {
@@ -1270,31 +1271,7 @@ function StructureRoutePage({
   const loading = ui.busy === "preview";
   return (
     <div className="data-route-page">
-      <div className="data-route-page__toolbar">
-        <div className="data-route-page__copy">
-          <span className="eyebrow">{t(
-            introspect?.kind === "orcStream"
-              ? "orc.streamActionsKicker"
-              : introspect?.kind === "avroBlock"
-                ? "avro.blockActionsKicker"
-                : introspect
-                  ? "pages.actionsKicker"
-                  : "preview.routeKicker",
-          )}</span>
-          <p>{t(
-            introspect?.kind === "orcStream"
-              ? "orc.streamActionsHelp"
-              : introspect?.kind === "avroBlock"
-                ? "avro.blockActionsHelp"
-                : previewKind === "wholeOrc"
-                  ? "orc.previewRouteHelp"
-                  : previewKind === "wholeFile"
-                    ? "preview.wholeFileHelp"
-                    : introspect
-                      ? "pages.actionsHelp"
-                      : "preview.routeHelp",
-          )}</p>
-        </div>
+      <div className="data-route-page__toolbar" role="toolbar" aria-label={t("preview.routeKicker")}>
         <div className="data-route-page__actions">
           <DataActionButton
             kind="preview"

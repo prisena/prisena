@@ -1050,13 +1050,13 @@ describe("Inspector Workbench shell", () => {
       expect(previewActions).toHaveLength(2);
       expect(previewActions[0]).toContain("Preview data");
       expect(previewActions[1]).toContain("Preview data");
-      if (index === routes.length - 1) {
-        expect(markup).toContain("PAGE ACTIONS");
-        expect(markup).toContain("Preview logical rows or introspect this physical Page.");
-      } else {
-        expect(markup).toContain("Preview this structure");
-        expect(markup).toContain("Preview a bounded data window");
-      }
+      // The action strip carries the controls and nothing else. Its prose used
+      // to open with an eyebrow and a paragraph, which put a second header
+      // above the identity band on every File route.
+      expect(markup).toContain('class="data-route-page__toolbar" role="toolbar"');
+      expect(markup).not.toContain("PAGE ACTIONS");
+      expect(markup).not.toContain("Preview a bounded data window");
+      expect(markup).toContain('class="account-page__identity"');
       if (index === 0) {
         const previewButton = markup.match(
           /<button type="button" class="data-action-button is-preview"[\s\S]*?<\/button>/,

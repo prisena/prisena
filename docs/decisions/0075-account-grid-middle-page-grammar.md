@@ -29,8 +29,10 @@ adversarially verified the adaptation package.
 Every File and Run middle page is one **Account Grid**:
 
 - an **identity bar** — the evolved `TargetHeader`, keeping its readiness,
-  remote-guarded, cleartext-HTTP, and revision tags, with page-scoped
-  actions (Preview) trailing;
+  remote-guarded, cleartext-HTTP, and revision tags. Page-scoped actions
+  (Preview, and the Introspect calls that admit several cards at once) stay
+  on the route toolbar above it rather than inside the card grammar, because
+  actions are frame and not evidence;
 - a full-width **claims band** — at most four headline claims built on the
   extended `OverviewMetricStrip`; a claim declares its denominator whenever
   the reading is partial and may carry one drill;
@@ -41,9 +43,11 @@ Every File and Run middle page is one **Account Grid**:
   kinds (`facts` = `StructureLedger`, `collection` =
   `PagedEvidenceTable`/`VirtualTable` with its Pager, `fields`, `bytes`,
   `raw`), a **provenance chip** on evidence sections (landing and
-  entry-point cards are exempt, preserving ADR-0073's landing clause), and a
-  focus toggle that grants the card the viewport as per-Tab presentation
-  state keyed `(tabId, routeKey, pageId, sectionId)`;
+  entry-point cards are exempt, preserving the Bound Revision landing
+  division recorded in `docs/design-unification-plan.md`, which keeps section
+  provenance on the specific evidence pages), and a
+  focus toggle that grants the card the viewport as presentation state,
+  reset per page and owned by no Route — it is never evidence;
 - a **boundary account** closing the page whenever a typed read summary
   exists for it, always labelling its scope — never "this page".
 
@@ -56,13 +60,15 @@ in-flight sections render as pending-coverage cards.
 Two surfaces are exempt on principle and close the set: the Query editor (an
 authoring surface, not an evidence page) and the Plan pane (a full-bleed
 instrument canvas). Both keep speaking the chip vocabulary wherever they
-state evidence. The Run results bridge route is removed rather than exempted.
+state evidence. The Run results route keeps its address — removing it is a
+navigation change, not a page-composition one — but states as one account, whose
+coverage carries the reason, that its rows belong to the Run Result Tool View.
 
 This redefines, rather than reverses, ADR-0031's flattening: an account card
 whose header declares coverage is a *declared* Semantic Evidence Island;
 undeclared generic route frames remain banned. The visual-contract test
 suites are rewritten in the same change that lands the shell. The accent
-budget stands: the Run tone binds to `--run-marker`, coverage chips to the
+budget stands: coverage chips bind to the
 coverage token, and no card is elevated by shadow.
 
 Evidence ownership does not move: no body kind renders logical rows (Preview
@@ -76,9 +82,10 @@ Structural Breadcrumb — not an in-page tree — carries ancestry.
 
 `SessionRoute`'s four page containers and the `flow`/`fill`/`stack-fill`
 height oracle are replaced by one shell with a per-card-kind height
-contract: unfocused collection cards receive a numeric whole-row viewport, a
-focused card owns the viewport, and `stack-fill` retires by collapsing
-nested Paimon data-file identity into the identity bar and breadcrumb.
+contract: unfocused collection cards receive a numeric whole-row viewport and
+a focused or full-width card owns the viewport. `stack-fill` is gone from the
+type, and `routeHeightMode` reduces to the two exempt surfaces — the nested
+Paimon data-file identity it existed to carry is a card like any other now.
 Paimon's master-detail-inverted account pages become true child pages
 carrying `accountRequest`. Scroll memory namespaces by section. Container
 queries adopt the existing `workspace-pane` breakpoints, collapsing to one
