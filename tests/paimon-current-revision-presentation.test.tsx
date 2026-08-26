@@ -628,6 +628,35 @@ describe("Paimon Current Revision Evidence Spine", () => {
     expect(markup).toContain("bucket-0/data-browser-orc-0.orc");
   });
 
+  test("withholds a retained page that answers a different Route", () => {
+    // Paging inside one account keeps its rows on screen — the test above.
+    // Navigating to a different account is the opposite case: the page in hand
+    // is evidence about somewhere else, and rendering it under this Route's
+    // heading would answer a question nobody asked. What it is not is grounds
+    // to leave, which is what the loading page this replaces used to do.
+    const page = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "dataFileIdentities",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonAccountPageView
+          data={data(page)}
+          actions={actions}
+          drills={recordingDrills().drills}
+          routePageStale
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain('class="account-page__identity"');
+    expect(markup).toContain('class="account-chip account-chip--coverage is-pending">reading…');
+    expect(markup).not.toContain("bucket-0/data-browser-orc-0.orc");
+    expect(markup).not.toContain('class="pager"');
+  });
+
   test("keeps a Current Revision account that is still opening out of the alert family", () => {
     const opening = data();
     opening.sessionProjection.currentRevision = null;

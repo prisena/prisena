@@ -428,6 +428,108 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("Reading bounded manifest evidence.");
   });
 
+  // The same ADR-0075 clause reached by the other kind of absence: not a busy
+  // token but a projection the Session does not hold. Each of these routes
+  // carried its own copy of the same centred spinner, and each of them knows
+  // enough to name its subject and declare exactly how absent the reading is.
+  describe("a Paimon subject the Session has not read yet", () => {
+    function paimonPage(
+      route: InspectionRoute,
+      mutate: (data: PaimonInspectorData) => void = () => {},
+    ): string {
+      const current = paimonSession("session-absent", route);
+      mutate(current.data as PaimonInspectorData);
+      return renderWorkbench(
+        [pane("pane-1", current)],
+        { kind: "pane", paneId: "pane-1" },
+      );
+    }
+
+    test("names a data file the retained account page does not contain", () => {
+      const markup = paimonPage(
+        {
+          root: "file",
+          file: paimonRoute({
+            page: "data-file",
+            dataFileIdentityReference: "id-1",
+            dataFileName: "data-abc-0.parquet",
+            fileReference: "df-0",
+            within: null,
+          }),
+        },
+        (data) => {
+          const page = data.sessionProjection.currentRevisionPage;
+          if (page?.kind !== "dataFileIdentities") throw new Error("identity page");
+          page.items[0].dataFileIdentityReference = "id-somewhere-else";
+        },
+      );
+
+      expect(markup).not.toContain('class="workbench-loading-state is-structure"');
+      // The Route's retained display label is what the band has to work with,
+      // and it is enough to say which file the reader asked about.
+      expect(markup).toContain("data-abc-0.parquet");
+      // A window that landed without this file is a settled reading about the
+      // window, never a wait — this is the case a loading page always got wrong.
+      expect(markup).toContain("the retained account page does not contain it");
+      expect(markup).not.toContain("is-pending");
+    });
+
+    test("declares a nested arena pending while its walk is out", () => {
+      for (const physical of [
+        { kind: "orcFile" as const, page: { page: "stripes" as const } },
+        { kind: "avroFile" as const, page: { page: "blocks" as const } },
+      ]) {
+        const markup = paimonPage(
+          {
+            root: "file",
+            file: paimonRoute({
+              page: "data-file",
+              dataFileIdentityReference: "id-1",
+              fileReference: "df-orc-0",
+              within: null,
+              physical,
+            }),
+          },
+          (data) => {
+            data.nestedOrc = null;
+            data.nestedAvro = null;
+          },
+        );
+
+        expect(markup).not.toContain('class="workbench-loading-state is-structure"');
+        expect(markup).toContain("Format-native structure");
+        expect(markup).toContain('class="account-chip account-chip--coverage is-pending">reading…');
+        expect(markup).toContain("Reading the requested format-native file metadata…");
+      }
+    });
+
+    test("says a nested walk failed rather than leaving it reading forever", () => {
+      const current = paimonSession("session-absent", {
+        root: "file",
+        file: paimonRoute({
+          page: "data-file",
+          dataFileIdentityReference: "id-1",
+          fileReference: "df-orc-0",
+          within: null,
+          physical: { kind: "orcFile", page: { page: "stripes" } },
+        }),
+      });
+      (current.data as PaimonInspectorData).nestedOrc = null;
+      current.ui.error = "the ORC footer refused the walk";
+      current.ui.errorCategory = "metadata";
+      const markup = renderWorkbench(
+        [pane("pane-1", current)],
+        { kind: "pane", paneId: "pane-1" },
+      );
+
+      expect(markup).toContain("the ORC footer refused the walk");
+      expect(markup).toContain('class="account-chip account-chip--coverage is-warning');
+      expect(markup).not.toContain("is-pending");
+      // A read that stopped has to reach a reader who was told to wait for it.
+      expect(markup).toContain('role="alert"');
+    });
+  });
+
   test("keeps the ready Editor visible during an Outline-only Page load", () => {
     const current = session("session-outline-loading", {
       root: "file",

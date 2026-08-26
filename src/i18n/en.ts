@@ -622,7 +622,6 @@ export const en = {
 
   "route.fieldMissing": "This field is not present in the captured Revision.",
   "route.fieldMissingTitle": "Field not in this Revision",
-  "route.loadingTitle": "Loading structure…",
   "route.readingOutlinePages": "Reading bounded outline page evidence.",
   "route.readingRowGroups": "Reading bounded Row Group metadata.",
   "route.readingColumnChunks": "Reading bounded Column Chunk metadata.",
@@ -1782,6 +1781,8 @@ export const en = {
   "paimon.dataFileIdentityLedger": "What this Revision knows about {file}",
   "paimon.dataFileKind": "Data file",
   "paimon.dataFileAddress": "{format} within this Bound Revision",
+  "paimon.dataFileOutsidePage": "the retained account page does not contain it",
+  "paimon.nestedStructureTitle": "Format-native structure",
   "paimon.identityFacts": "Identity",
   "paimon.structureReason": "Capability basis",
   "paimon.statisticsSubtitle": "Typed bounds, separate from the bytes they were decoded from",

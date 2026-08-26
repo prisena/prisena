@@ -65,7 +65,10 @@ import {
   ParquetStructureView,
   type ParquetArenaReads,
 } from "../parquet/ParquetAccountPages";
-import type { AccountRead } from "../primitives/accountEvidence";
+import {
+  readCoverage,
+  type AccountRead,
+} from "../primitives/accountEvidence";
 import {
   QueryEditor,
 } from "../query/QueryViews";
@@ -99,6 +102,7 @@ import {
 } from "../avro/AvroStructureViews";
 import { CsvStructureView } from "../csv/CsvStructureViews";
 import {
+  PaimonAbsentSubjectPage,
   PaimonAccountPageView,
   PaimonCapabilitiesView,
   PaimonCurrentRevisionView,
@@ -117,7 +121,6 @@ import {
   WorkbenchIcon,
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
-import { WorkbenchLoadingState } from "./WorkbenchLoadingState";
 import {
   useWorkbenchActions,
   useWorkbenchPane,
@@ -526,13 +529,15 @@ function PaimonRouteView({
   const page = route.file.kind === "paimonTable" ? route.file.page : null;
   const overview = data.overview;
   if (!page || !overview) return null;
-  const sessionProjection = (data as PaimonInspectorData & {
-    sessionProjection?: PaimonInspectorData["sessionProjection"];
-  }).sessionProjection;
+  // Every Paimon Session carries a projection — the type says so and the only
+  // producer builds one unconditionally. This used to be read through a cast
+  // that widened the field to optional so three routes could guard on it,
+  // which bought three unreachable loading pages and hid the fact that the
+  // absences worth stating are inside the projection, not around it.
+  const sessionProjection = data.sessionProjection;
   const tableHeight = "fill";
   const retainedJson = (kind: "snapshotJson" | "schemaJson") => {
     const projection = data.sessionProjection;
-    if (!projection) return undefined;
     const summary = kind === "snapshotJson"
       ? projection.currentRevision?.targetRevision.snapshotValue
       : projection.currentRevision?.targetRevision.schemaValue;
@@ -686,7 +691,6 @@ function PaimonRouteView({
     );
   }
   if (page.page === "current-revision") {
-    if (!sessionProjection) return <MissingRoute title={t("route.loadingTitle")} message={t("paimon.currentRevisionUnavailable")} />;
     return atTableLevel(
       <PaimonCurrentRevisionView
         data={data}
@@ -708,26 +712,24 @@ function PaimonRouteView({
     );
   }
   if (page.page === "capabilities") {
-    if (!sessionProjection) return <MissingRoute title={t("route.loadingTitle")} message={t("paimon.currentRevisionUnavailable")} />;
     return atTableLevel(
       <PaimonCapabilitiesView data={data} actions={actions} />,
     );
   }
   if (page.page !== "data-file") {
-    if (!sessionProjection) return <MissingRoute title={t("route.loadingTitle")} message={t("paimon.currentRevisionUnavailable")} />;
     const accountPage = sessionProjection.currentRevisionPage;
-    if (
-      accountPage
-      && paimonAccountRequestForRoute(route)
-      && !paimonRouteMatchesAccountPage(route, accountPage)
-    ) {
-      return <MissingRoute title={t("route.loadingTitle")} message={t("paimon.accountPageLoading")} />;
-    }
     return atTableLevel(
       <PaimonAccountPageView
         data={data}
         actions={actions}
         drills={drills}
+        // Whether the retained page answers this Route is a Route question, and
+        // the page view already knows how to say "not yet" without leaving.
+        routePageStale={Boolean(
+          accountPage
+          && paimonAccountRequestForRoute(route)
+          && !paimonRouteMatchesAccountPage(route, accountPage),
+        )}
         selectedManifestEntryReference={page.page === "manifest-entry"
           ? page.manifestEntryReference
           : null}
@@ -741,14 +743,42 @@ function PaimonRouteView({
     );
   }
 
-  const identityPage = sessionProjection?.currentRevisionPage;
+  const identityPage = sessionProjection.currentRevisionPage;
   const identity = identityPage?.kind === "dataFileIdentities"
     ? identityPage.items.find((item) => (
         item.dataFileIdentityReference === page.dataFileIdentityReference
       ))
     : undefined;
   if (!identity) {
-    return <MissingRoute title={t("route.loadingTitle")} message={t("paimon.accountPageLoading")} />;
+    // Three different absences wore one loading page here. The identity lives
+    // in the account page, so an identity the Session cannot resolve means
+    // that page is in flight, failed, or landed without this file in it — and
+    // the last of those is a settled reading about a window, not a wait.
+    return (
+      <PaimonAbsentSubjectPage
+        className="paimon-data-file-page"
+        icon="dataFile"
+        tone="data"
+        kind={t("paimon.dataFileKind")}
+        // Both labels are optional on this Route, and a Route with neither
+        // genuinely has no name to give — saying so beats inventing one.
+        name={page.dataFileName
+          ?? page.dataFileIdentityReference
+          ?? t("inspector.notReported")}
+        title={t("paimon.dataFileKind")}
+        question={sessionProjection.currentRevisionPagePending
+          ? t("paimon.accountPageLoading")
+          : undefined}
+        coverage={sessionProjection.currentRevisionPagePending
+          ? { kind: "pending" }
+          : sessionProjection.currentRevisionPageError
+            ? {
+                kind: "unavailable",
+                reason: sessionProjection.currentRevisionPageError,
+              }
+            : { kind: "notRetained", reason: t("paimon.dataFileOutsidePage") }}
+      />
+    );
   }
 
   // The nested levels genuinely are Parquet levels; there is no Parquet
@@ -812,6 +842,7 @@ function PaimonRouteView({
     : null;
   const content = dataFileRouteContent({
     identity,
+    dataFilePage: page,
     rawValueView: (
       <PaimonRawValueWindowView
         data={data}
@@ -870,6 +901,7 @@ function PaimonRouteView({
 /** The structural content at a data file, before the preview shell wraps it. */
 function dataFileRouteContent({
   identity,
+  dataFilePage,
   rawValueView,
   nested,
   nestedOrc,
@@ -888,6 +920,12 @@ function dataFileRouteContent({
   onNavigate,
 }: {
   identity: PaimonDataFileIdentityItem;
+  /**
+   * The data file level this content is for. It arrives narrowed rather than
+   * re-derived from the Route, because re-deriving it produced a `null` the
+   * caller had already ruled out — and two loading pages guarding against it.
+   */
+  dataFilePage: Extract<PaimonTableRoute, { page: "data-file" }>;
   rawValueView: ReactNode;
   nested: ParquetInspectorData | null;
   nestedOrc: OrcInspectorData | null;
@@ -905,18 +943,12 @@ function dataFileRouteContent({
   route: InspectionRoute;
   onNavigate(route: InspectionRoute): void;
 }): ReactNode {
-  const currentDataFilePage = route.root === "file"
-    && route.file.kind === "paimonTable"
-    && route.file.page.page === "data-file"
-    ? route.file.page
-    : null;
   const standaloneReference = identity.structureAvailability.status === "available"
-    ? currentDataFilePage?.fileReference ?? identity.fileReference
+    ? dataFilePage.fileReference ?? identity.fileReference
     : null;
   if (physical?.kind === "orcFile") {
     if (physical.page.page === "stream-stored-payload") {
       const storedPage = physical.page;
-      if (!currentDataFilePage) return <MissingRoute title={t("route.loadingTitle")} message={t("route.readingFile")} />;
       return (
         <>
           <OrcStoredPayloadView
@@ -938,7 +970,7 @@ function dataFileRouteContent({
             onBack={() => onNavigate({
               root: "file",
               file: paimonRoute({
-                ...currentDataFilePage,
+                ...dataFilePage,
                 within: null,
                 physical: {
                   kind: "orcFile",
@@ -965,11 +997,11 @@ function dataFileRouteContent({
                 route={physical.page}
                 scrollTop={tableScroll}
                 onScrollTopChange={rememberTableScroll}
-                onOpenStoredPayload={streamPage && currentDataFilePage
+                onOpenStoredPayload={streamPage
                   ? () => onNavigate({
                       root: "file",
                       file: paimonRoute({
-                        ...currentDataFilePage,
+                        ...dataFilePage,
                         within: null,
                         physical: {
                           kind: "orcFile",
@@ -984,13 +1016,12 @@ function dataFileRouteContent({
                   : undefined}
               />
             )
-          : <MissingRoute title={t("route.loadingTitle")} message={t("route.readingFile")} />}
+          : nestedStructurePending(identity, ui, t)}
       </>
     );
   }
   if (physical?.kind === "avroFile") {
     if (physical.page.page === "block-stored-payload") {
-      if (!currentDataFilePage) return <MissingRoute title={t("route.loadingTitle")} message={t("route.readingFile")} />;
       const storedPage = physical.page;
       return (
         <>
@@ -1011,7 +1042,7 @@ function dataFileRouteContent({
             onBack={() => onNavigate({
               root: "file",
               file: paimonRoute({
-                ...currentDataFilePage,
+                ...dataFilePage,
                 within: null,
                 physical: {
                   kind: "avroFile",
@@ -1025,11 +1056,10 @@ function dataFileRouteContent({
     }
     const blockPage = physical.page.page === "block" ? physical.page : null;
     const navigateAvroPhysical = (page: AvroFileRoute) => {
-      if (!currentDataFilePage) return;
       onNavigate({
         root: "file",
         file: paimonRoute({
-          ...currentDataFilePage,
+          ...dataFilePage,
           within: null,
           physical: { kind: "avroFile", page },
         }),
@@ -1057,7 +1087,7 @@ function dataFileRouteContent({
                 onBlockPageChange={actions.loadAvroBlockPage}
               />
             )
-          : <MissingRoute title={t("route.loadingTitle")} message={t("route.readingFile")} />}
+          : nestedStructurePending(identity, ui, t)}
       </>
     );
   }
@@ -1306,16 +1336,33 @@ function StructureRoutePage({
 }
 
 /**
- * A level the route addresses while its bounded window is still arriving. The
- * title comes from the caller because the same wait happens under Paimon,
- * Parquet, and Run routes, and only the caller knows which one is waiting.
+ * A Paimon data file whose format-native arena has not answered yet.
+ *
+ * The arena is projected from the Session's own format metadata and appears
+ * the moment the first reading for this file lands, so on this route its
+ * absence has only two causes: the walk failed, or it has not answered. There
+ * is no third — a settled walk that found nothing would still have flipped the
+ * subject key — which is why a bare absence reads `pending` here and would be
+ * a lie almost anywhere else.
  */
-function MissingRoute({ title, message }: { title: string; message: string }) {
+function nestedStructurePending(
+  identity: PaimonDataFileIdentityItem,
+  ui: InspectionSessionBinding["ui"],
+  t: ReturnType<typeof useI18n>["t"],
+) {
   return (
-    <WorkbenchLoadingState
-      className="is-structure"
-      title={title}
-      message={message}
+    <PaimonAbsentSubjectPage
+      className="paimon-nested-structure-page"
+      icon="dataFile"
+      tone="data"
+      kind={t("paimon.dataFileKind")}
+      name={identity.fileName}
+      address={t("paimon.dataFileAddress", {
+        format: identity.fileFormat.toUpperCase(),
+      })}
+      title={t("paimon.nestedStructureTitle")}
+      question={t("route.readingFile")}
+      coverage={readCoverage(sessionStructureRead(ui), { kind: "pending" })}
     />
   );
 }

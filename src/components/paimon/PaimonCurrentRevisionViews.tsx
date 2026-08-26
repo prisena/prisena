@@ -638,6 +638,7 @@ export function PaimonAccountPageView({
   selectedManifestEntryReference = null,
   selectedChangelogEntryReference = null,
   selectedDeletionVectorReference = null,
+  routePageStale = false,
 }: {
   data: PaimonInspectorData;
   actions: PaimonInspectorActions;
@@ -650,10 +651,17 @@ export function PaimonAccountPageView({
   selectedManifestEntryReference?: string | null;
   selectedChangelogEntryReference?: string | null;
   selectedDeletionVectorReference?: string | null;
+  /**
+   * Whether the retained page answers a different request than the Route asks
+   * for. Only the Route layer can tell, and from here it is the same absence as
+   * holding no page at all: rendering the stale one would answer a question
+   * nobody asked under a heading that says otherwise.
+   */
+  routePageStale?: boolean;
 }) {
   const { formats, t } = useI18n();
   const projection = data.sessionProjection;
-  const page = projection.currentRevisionPage;
+  const page = routePageStale ? null : projection.currentRevisionPage;
   const pending = projection.currentRevisionPagePending;
   const failure = projection.currentRevisionPageError;
   if (!page) {
@@ -684,7 +692,12 @@ export function PaimonAccountPageView({
               // A page that failed to load is not a collection that turned out
               // to be empty, so it never borrows the empty claim.
               ? { kind: "unavailable", reason: failure }
-              : { kind: "notRetained", reason: t("paimon.accountPageAbsent") }}
+              : routePageStale
+                // Navigation asked for a page other than the retained one, so
+                // the request that answers it is on its way out. `notRetained`
+                // would settle an account that has not been opened.
+                ? { kind: "pending" }
+                : { kind: "notRetained", reason: t("paimon.accountPageAbsent") }}
           actions={failure
             ? <span className="visually-hidden" role="alert">{failure}</span>
             : undefined}
@@ -1195,6 +1208,74 @@ function OccurrenceReferencesCard({
     >
       <AccountFacts label={t("paimon.referencesTitle")} rows={rows} />
     </AccountCard>
+  );
+}
+
+/**
+ * A subject this Route addresses that the Session does not hold the body of.
+ *
+ * These are the routes hydration used to blank: a data file whose account page
+ * has not arrived, and a nested format arena whose walk has not answered. What
+ * is missing is the evidence, never the question — the Route still knows what
+ * the reader asked for, so ADR-0075's rule applies unchanged. The band names
+ * the subject and one card declares how absent the reading is, which is the
+ * only part a caller can answer: only they know whether a bound was hit, a
+ * read is in flight, or one failed.
+ *
+ * The name comes from the Route's retained display label, which is exactly
+ * what that label is for — it is ancestry, never evidence identity, and using
+ * it here commits the page to nothing it has not read.
+ */
+export function PaimonAbsentSubjectPage({
+  className,
+  icon,
+  tone,
+  kind,
+  name,
+  address,
+  title,
+  question,
+  coverage,
+}: {
+  className: string;
+  icon: WorkbenchIconName;
+  tone: OverviewDetailTone;
+  kind: string;
+  name: string;
+  address?: string;
+  title: string;
+  question?: string;
+  coverage: AccountCoverage;
+}) {
+  const failure = coverage.kind === "unavailable" ? coverage.reason : null;
+  return (
+    <AccountGridPage
+      className={className}
+      identity={(
+        <AccountSubjectBar
+          icon={icon}
+          tone={tone}
+          kind={kind}
+          name={name}
+          address={address}
+        />
+      )}
+    >
+      <AccountCard
+        id="paimon-absent-subject"
+        wide
+        icon={icon}
+        tone={tone}
+        title={title}
+        question={question}
+        coverage={coverage}
+        // The chip carries the reason, but a read that failed while the reader
+        // was waiting has to reach a screen reader too.
+        actions={failure
+          ? <span className="visually-hidden" role="alert">{failure}</span>
+          : undefined}
+      />
+    </AccountGridPage>
   );
 }
 
