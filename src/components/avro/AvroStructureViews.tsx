@@ -18,6 +18,7 @@ import {
   AccountGridPage,
   AccountSubjectBar,
 } from "../primitives/AccountGridPage";
+import { AccountAction } from "../primitives/AccountAction";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { DrillLink } from "../primitives/DrillLink";
 import {
@@ -615,15 +616,7 @@ function AvroBlockPage({
         coverage={sampleCoverage(block, detail, detailState, t)}
         provenance="observedRead"
         actions={detail
-          ? (detail.sampledBytes > 0 && onOpenStoredPayload && (
-              <button
-                type="button"
-                className="ghost-button"
-                onClick={onOpenStoredPayload}
-              >
-                {t("pages.byteViewerInspect")}
-              </button>
-            ))
+          ? undefined
           : (
               <DataActionButton
                 kind="introspect"
@@ -631,6 +624,12 @@ function AvroBlockPage({
                 onInvoke={onIntrospect}
               />
             )}
+        // Once the sample is admitted the only affordance left is a way to the
+        // typed child route that re-presents those exact bytes, which is a
+        // destination and not another read.
+        drill={detail && detail.sampledBytes > 0 && onOpenStoredPayload
+          ? { label: t("pages.byteViewerInspect"), onActivate: onOpenStoredPayload }
+          : undefined}
       >
         {detail
           ? (
@@ -698,9 +697,11 @@ export function AvroStoredPayloadView({
         actions={sample
           ? undefined
           : (
-              <button type="button" className="ghost-button" onClick={onBack}>
-                {t("avro.backToBlock")}
-              </button>
+              <AccountAction
+                kind="back"
+                label={t("avro.backToBlock")}
+                onInvoke={onBack}
+              />
             )}
       >
         {sample

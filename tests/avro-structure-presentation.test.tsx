@@ -383,8 +383,11 @@ describe("Avro structure presentation", () => {
     // The sample is already retained, so the only affordance left re-presents
     // those bytes rather than reading again.
     expect(sample).not.toContain('data-data-action="introspect"');
-    expect(sample).toContain("ghost-button");
-    expect(sample).toContain("Inspect bytes");
+    // Re-presenting retained bytes is a typed child route, so it reads as the
+    // same chevron a ledger row and a claim use rather than as another read.
+    expect(sample).not.toContain("ghost-button");
+    expect(sample).toContain("account-card__drill");
+    expect(sample).toContain('aria-label="Inspect bytes"');
   });
 
   test("reads a Block Introspect in flight as pending and a failed one as a warning", () => {

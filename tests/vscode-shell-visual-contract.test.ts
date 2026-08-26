@@ -527,8 +527,15 @@ describe("VS Code-shaped Shell visual contract", () => {
     // What survived the deletion is vocabulary no format owns: an icon inside
     // the shared low-weight action, and a payload shown exactly as retained
     // because guessing its format is the thing being refused.
-    expect(styles).toMatch(/\.ghost-button \{[^}]*gap: 6px/);
-    expect(styles).toMatch(/\.ghost-button > \.workbench-icon \{[^}]*width: 13px/);
+    // The untyped `.ghost-button` this replaced spent accent at rest on all
+    // eleven of its call sites. Only a retry — the primary action on a card
+    // whose reading failed — keeps it; a way back, a reveal and an open-in-Tab
+    // are ordinary controls and read as ordinary ones.
+    expect(styles).not.toMatch(/\.ghost-button[a-z_-]*\s*(?:[.:[][^{]*)?\{/);
+    expect(styles).toMatch(/\.account-action \{[^}]*background: none/);
+    expect(styles).not.toMatch(/\.account-action \{[^}]*var\(--accent/);
+    expect(styles).toMatch(/\.account-action\.is-primary \{[^}]*var\(--accent-soft\)/);
+    expect(styles).toMatch(/\.account-action__icon \{[^}]*width: 13px/);
     expect(styles).toMatch(
       /\.retained-payload \{[^}]*white-space: pre-wrap; word-break: break-all/,
     );

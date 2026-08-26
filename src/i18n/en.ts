@@ -36,6 +36,12 @@ export const en = {
   // declares — and only the first is reversible from here.
   "account.cut": "{hidden} more are not on this card",
   "account.cutOfDeclared": "{declared} on this card · {hidden} more are not",
+  // The kind a card control is, for a reader whose card is too narrow to keep
+  // the label. Short by design: this is the short form, not a second sentence.
+  "accountAction.retry": "Retry",
+  "accountAction.back": "Back",
+  "accountAction.reveal": "Reveal",
+  "accountAction.openTab": "Open in a new Tab",
   "account.boundary": "Boundary account",
   "account.boundaryWarnings": "{count} caveat(s) on this reading",
   "account.scopeOpenAttempt": "this Session's Open Attempt",

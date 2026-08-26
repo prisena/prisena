@@ -1,4 +1,5 @@
 import { useI18n } from "../../i18n";
+import { AccountAction } from "../primitives/AccountAction";
 import { AccountCard, useAccountCardFocused } from "../primitives/AccountCard";
 import {
   AccountBoundary,
@@ -671,9 +672,11 @@ function PaimonRetainedJsonCard({
   const body = json ?? preview;
   const retry = !retained?.pending && retained?.onRetry
     ? (
-        <button type="button" className="ghost-button" onClick={retained.onRetry}>
-          {t("paimon.retryRetainedProjection")}
-        </button>
+        <AccountAction
+          kind="retry"
+          label={t("paimon.retryRetainedProjection")}
+          onInvoke={retained.onRetry}
+        />
       )
     : null;
   // The coverage chip already carries the reason in words; the live region only

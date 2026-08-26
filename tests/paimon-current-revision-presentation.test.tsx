@@ -861,7 +861,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
     );
     expect(authorizedMarkup).toContain("Open in new tab");
     expect(authorizedMarkup).toContain(
-      'class="ghost-button" title="Open this walk-authorized file as an independent format-native Inspection Target."',
+      'data-account-action="openTab"',
     );
     expect(unavailableMarkup).not.toContain("Open in new tab");
   });

@@ -31,6 +31,7 @@ import {
   type AccountProvenance,
   type AccountRead,
 } from "../primitives/accountEvidence";
+import { AccountAction } from "../primitives/AccountAction";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { DrillLink } from "../primitives/DrillLink";
 import { AccountFacts } from "../primitives/StructureLedger";
@@ -252,9 +253,11 @@ export function OrcStoredPayloadView({
             reason: t("orc.storedPayloadUnavailableDetail"),
           }}
           actions={(
-            <button type="button" className="ghost-button" onClick={onBack}>
-              {t("orc.backToStream")}
-            </button>
+            <AccountAction
+              kind="back"
+              label={t("orc.backToStream")}
+              onInvoke={onBack}
+            />
           )}
         />
       </AccountGridPage>
@@ -1020,12 +1023,8 @@ function OrcStreamPage({
         provenance={readingOrigin(payload, "sourceArtifact")}
         // Opening the retained bytes is a route, not the operation, so it is
         // the one affordance that stays on a card of its own.
-        actions={detail && detail.sampledBytes > 0 && onOpenStoredPayload
-          ? (
-              <button type="button" className="ghost-button" onClick={onOpenStoredPayload}>
-                {t("pages.byteViewerInspect")}
-              </button>
-            )
+        drill={detail && detail.sampledBytes > 0 && onOpenStoredPayload
+          ? { label: t("pages.byteViewerInspect"), onActivate: onOpenStoredPayload }
           : undefined}
       >
         {detail && coverageHasEvidence(payload)

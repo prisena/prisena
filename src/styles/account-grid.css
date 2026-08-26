@@ -198,6 +198,12 @@
 }
 
 .account-card {
+  /* The card is the container its own header adapts to. A pane breakpoint
+   * cannot answer this: the same 680px pane holds two 330px cards or one
+   * 660px one, and it is the card's width that decides whether a control can
+   * afford its label. */
+  container-type: inline-size;
+  container-name: account-card;
   display: grid;
   /* A grid column is max-content by default, so a table wider than its card
    * pushed the card's own body out past its border rather than scrolling
@@ -632,4 +638,90 @@
 .evidence-warnings.is-standalone[role="status"] {
   display: grid;
   gap: var(--space-1);
+}
+
+/* ---- card controls ------------------------------------------------------ */
+
+/*
+ * One control grammar for a card's own affordances.
+ *
+ * This replaces `.ghost-button`, which spent accent at rest on every one of
+ * its eleven call sites. Accent belongs to focus, selection, the primary
+ * action, and drag feedback — so only the retry on a failed reading, which is
+ * the one thing a reader came to that card to do, keeps it.
+ */
+.account-action {
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--font-size-2xs);
+  font-weight: 650;
+}
+
+.account-action:hover:not(:disabled) {
+  background: var(--surface-hover-neutral);
+  color: var(--text-primary);
+}
+
+.account-action.is-primary {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-fg);
+}
+
+.account-action.is-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-soft) 64%, var(--surface-hover));
+  color: var(--accent-fg);
+}
+
+.account-action__icon {
+  display: inline-flex;
+  flex: 0 0 13px;
+  width: 13px;
+  height: 13px;
+  font-size: 13px;
+}
+
+/* A way back points back. The chevron is the frame's one navigation mark, and
+ * rotating it is how the shell already spells the other three directions. */
+.account-action.is-back .account-action__icon {
+  transform: rotate(180deg);
+}
+
+.account-action__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-action[aria-pressed="true"] {
+  border-color: var(--accent-border);
+  color: var(--accent-fg);
+}
+
+/*
+ * A control that has run out of room keeps its icon and its accessible name.
+ *
+ * The order the header yields in is actions, then title, then never the
+ * coverage chip — but a label shrinking to an ellipsis helps nobody, so below
+ * the width where both fit it goes entirely rather than truncating into a
+ * stub. The button still announces itself: `aria-label` carries the caller's
+ * words and the kind rides beside them.
+ */
+@container account-card (max-width: 320px) {
+  .account-card__header .account-action__label {
+    display: none;
+  }
+
+  .account-card__header .account-action {
+    padding: 0 5px;
+  }
 }

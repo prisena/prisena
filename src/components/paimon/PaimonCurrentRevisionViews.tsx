@@ -19,6 +19,7 @@ import type {
 import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { formatPaimonPartitionValues } from "../../workbench/paimonCurrentRevisionState";
+import { AccountAction } from "../primitives/AccountAction";
 import { AccountCard, useAccountCardFocused } from "../primitives/AccountCard";
 import {
   AccountBoundary,
@@ -414,9 +415,11 @@ function PaimonRootPendingPage({
           : (
               <>
                 {error && <span className="visually-hidden" role="alert">{error}</span>}
-                <button type="button" className="ghost-button" onClick={onRetry}>
-                  {t("paimon.retryRetainedProjection")}
-                </button>
+                <AccountAction
+                  kind="retry"
+                  label={t("paimon.retryRetainedProjection")}
+                  onInvoke={onRetry}
+                />
               </>
             )}
       />
@@ -1353,17 +1356,14 @@ export function PaimonDataFileIdentityPanel({
         coverage={{ kind: "complete", retained: facts.length }}
         provenance={uniformProvenance([identity.provenance])}
         actions={canOpenStandalone && (
-          <button
-            type="button"
-            className="ghost-button"
+          <AccountAction
+            kind="openTab"
+            label={t("paimon.openDataFileNewTab")}
             title={t("paimon.openDataFileNewTabHelp")}
-            onClick={() => void actions!.openDataFileReferenceAsTarget(
+            onInvoke={() => void actions!.openDataFileReferenceAsTarget(
               identity.fileReference!,
             )}
-          >
-            <WorkbenchIcon name="duplicate" />
-            <span>{t("paimon.openDataFileNewTab")}</span>
-          </button>
+          />
         )}
       >
         <AccountFacts
@@ -1398,18 +1398,14 @@ export function PaimonDataFileIdentityPanel({
         coverage={statistics}
         provenance={uniformProvenance([identity.statistics.provenance])}
         actions={statisticsRows.length === 0 && rawStatisticsReference !== null && actions && (
-          <button
-            type="button"
-            className="ghost-button"
-            aria-label={t("paimon.openRawStatistics")}
+          <AccountAction
+            kind="reveal"
+            label={t("paimon.statisticsRawReference")}
             title={rawStatisticsReference}
-            onClick={() => void actions.loadCurrentRevisionRawValue(
+            onInvoke={() => void actions.loadCurrentRevisionRawValue(
               rawStatisticsReference,
             )}
-          >
-            <WorkbenchIcon name="evidence" />
-            <span>{t("paimon.statisticsRawReference")}</span>
-          </button>
+          />
         )}
       >
         {coverageHasEvidence(statistics) && statisticsRows.length > 0
@@ -1968,31 +1964,23 @@ function accountColumns(
         return (
           <span className="tag-row">
             {row.actions?.map((action) => (
-              <button
+              <AccountAction
                 key={action.key}
-                type="button"
-                className="ghost-button"
+                kind="reveal"
+                label={action.label}
                 disabled={disabled}
-                title={action.label}
-                onClick={action.onInvoke}
-              >
-                <WorkbenchIcon name="dataFile" />
-                <span>{action.label}</span>
-              </button>
+                onInvoke={action.onInvoke}
+              />
             ))}
             {rawReference && (
-              <button
-                type="button"
-                className="ghost-button"
-                disabled={disabled}
-                aria-pressed={activeRawReference === rawReference}
-                aria-label={t("paimon.openRawValue", { evidence: row.evidence })}
+              <AccountAction
+                kind="reveal"
+                label={t("paimon.rawValueAction")}
                 title={t("paimon.openRawValue", { evidence: row.evidence })}
-                onClick={() => onOpenRawValue(rawReference)}
-              >
-                <WorkbenchIcon name="evidence" />
-                <span>{t("paimon.rawValueAction")}</span>
-              </button>
+                disabled={disabled}
+                pressed={activeRawReference === rawReference}
+                onInvoke={() => onOpenRawValue(rawReference)}
+              />
             )}
           </span>
         );

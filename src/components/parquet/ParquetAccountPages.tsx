@@ -14,6 +14,7 @@ import type {
   RowGroup,
   SchemaField,
 } from "../../types";
+import { AccountAction } from "../primitives/AccountAction";
 import { AccountCard, useAccountCardFocused } from "../primitives/AccountCard";
 import {
   AccountBoundary,
@@ -1527,9 +1528,11 @@ function collectionCut(
 function retryReadAction(read: ParquetArenaRead, t: Translate) {
   if (read.kind !== "failed") return undefined;
   return (
-    <button type="button" className="ghost-button" onClick={read.retry}>
-      {t("route.retryStructureRead")}
-    </button>
+    <AccountAction
+      kind="retry"
+      label={t("route.retryStructureRead")}
+      onInvoke={read.retry}
+    />
   );
 }
 
