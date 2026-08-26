@@ -62,10 +62,6 @@ import {
   parquetPreviewScopeForFileRoute,
 } from "../../workbench/previewScope";
 import {
-  ColumnChunkTable,
-  RowGroupTable,
-} from "../parquet/ParquetStructureViews";
-import {
   ParquetStructureView,
   type ParquetArenaReads,
 } from "../parquet/ParquetAccountPages";

@@ -66,6 +66,7 @@ export function AccountGridPage({
                 // a total, not a share. The strip's supporting line simply
                 // stays empty rather than printing an invented whole.
                 detail: claim.of ?? "",
+                detailContent: claim.ofContent,
                 action: claim.action,
               }))}
             />

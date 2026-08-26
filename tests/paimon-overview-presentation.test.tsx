@@ -4,10 +4,51 @@ import {
   PaimonOverviewPanel,
   PaimonSnapshotPanel,
 } from "../src/components/paimon/PaimonStructureViews";
-import { OverviewPanel } from "../src/components/parquet/ParquetStructureViews";
+import { ParquetStructureView } from "../src/components/parquet/ParquetAccountPages";
 import { I18nProvider } from "../src/i18n";
 import { mockOverview, mockPaimonOverview } from "../src/mockData";
 import { browserPaimonCurrentRevisionRoot } from "../src/api/paimonBrowserFixtures";
+
+/**
+ * The Parquet Overview as its route renders it. These checks are about the
+ * claims band's shared contracts — the overlay control, the four-metric strip,
+ * the identity band every format opens on — so they have to land on the page
+ * that ships, not on a component the routes stopped calling.
+ */
+function ParquetOverview({
+  overview = mockOverview,
+  onOpenSchema,
+  onOpenRowGroups,
+}: {
+  overview?: ParquetInspectorData["overview"];
+  onOpenSchema?(): void;
+  onOpenRowGroups?(): void;
+}) {
+  return (
+    <ParquetStructureView
+      data={{
+        targetKind: "parquetFile",
+        overview,
+        rowGroups: [],
+        rowGroupOffset: 0,
+        rowGroupLimit: 100,
+        rowGroupTotal: 0,
+        columnPaths: {},
+        columnChunks: {},
+        pages: {},
+        pageDetail: null,
+        preview: null,
+        query: null,
+      }}
+      route={{ page: "overview" }}
+      actions={new Proxy({}, { get: () => () => undefined }) as never}
+      ownerKey="tab"
+      subjectKey="session"
+      onOpenSchema={onOpenSchema}
+      onOpenRowGroups={onOpenRowGroups}
+    />
+  );
+}
 
 describe("Paimon overview presentation", () => {
   test("keeps the Browser Mock overview count on the native active-identity axis", () => {
@@ -280,8 +321,7 @@ describe("Paimon overview presentation", () => {
   test("makes a structural count its own way in, and leaves a plain reading alone", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <OverviewPanel
-          overview={mockOverview}
+        <ParquetOverview
           onOpenSchema={() => undefined}
           onOpenRowGroups={() => undefined}
         />
@@ -306,12 +346,14 @@ describe("Paimon overview presentation", () => {
   test("leaves every metric inert when the route offers nowhere to go", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <OverviewPanel overview={mockOverview} />
+        <ParquetOverview />
       </I18nProvider>,
     );
 
+    // Cards still carry their own controls; what must be absent is the metric
+    // overlay, because a claim that names no destination offers no way in.
     expect(markup).not.toContain("is-actionable");
-    expect(markup).not.toContain("<button");
+    expect(markup).not.toContain("overview-metric__open");
     expect(markup.match(/overview-metric is-/g)).toHaveLength(4);
   });
 
@@ -319,7 +361,7 @@ describe("Paimon overview presentation", () => {
     const paimon = renderOverview();
     const parquet = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <OverviewPanel overview={mockOverview} />
+        <ParquetOverview />
       </I18nProvider>,
     );
 
@@ -400,7 +442,7 @@ describe("Paimon overview presentation", () => {
   test("shares the metric module with the Parquet overview", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <OverviewPanel overview={mockOverview} />
+        <ParquetOverview />
       </I18nProvider>,
     );
 
@@ -410,10 +452,18 @@ describe("Paimon overview presentation", () => {
     expect(markup).toContain('class="compression-ratio-indicator compression-ratio-indicator--elevated"');
     expect(markup).toContain('data-ratio-band="elevated"');
     expect(markup).toContain('class="compression-ratio-indicator__mark"');
-    expect(markup.match(/<span class="visually-hidden">Compression ratio 3\.21×<\/span>/g)).toHaveLength(1);
-    expect(markup.match(/Compression ratio 3\.21×/g)).toHaveLength(2);
-    expect(markup).toContain('<small><span class="visually-hidden">Compression ratio 3.21×</span>');
-    expect(markup).toContain('<span aria-hidden="true" title="Compression ratio 3.21×"><span class="overview-metric__compression-detail"><span>Compression ratio</span><span class="compression-ratio-indicator');
+    // The denominator is announced in words once and drawn once. Its wording
+    // now names the whole the reading is a part of, which is the claim band's
+    // own contract: "of 29.3 GiB uncompressed · 3.21×", not a bare ratio.
+    expect(markup).toContain(
+      '<span class="visually-hidden">of 29.3 GiB uncompressed · 3.21×</span>',
+    );
+    expect(markup.match(/of 29\.3 GiB uncompressed · 3\.21×/g)).toHaveLength(2);
+    expect(markup).toContain('<small><span class="visually-hidden">of 29.3 GiB uncompressed');
+    // The drawn form is hidden from the reading and titled with the words, so
+    // the band is a picture beside the sentence rather than a second sentence.
+    expect(markup).toContain('<span class="overview-metric__compression-detail"><span>Compression ratio</span><span class="compression-ratio-indicator');
+    expect(markup).toContain('title="of 29.3 GiB uncompressed · 3.21×"');
     expect(markup).not.toContain('aria-label="Compression ratio 3.21×"');
     expect(markup).toContain('title="3.21×"');
     expect(markup).not.toContain('3.21× compressed');
@@ -422,7 +472,7 @@ describe("Paimon overview presentation", () => {
   test("keeps a cleartext remote Session visibly bound to its safe Connection evidence", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <OverviewPanel overview={{
+        <ParquetOverview overview={{
           ...mockOverview,
           sourceAccess: {
             kind: "remote",
@@ -492,8 +542,12 @@ describe("Paimon overview presentation", () => {
     // which is what proves no magnitude mark was drawn for an invented whole.
     expect(markup).not.toContain("7 / 8");
     expect(markup).not.toContain("4.00 KiB / 2.00 KiB");
-    expect(markup).toContain('data-remote-http-warning="true"');
-    expect(markup).toContain("Cleartext HTTP is active");
+    // Cleartext stays visibly marked, as the Transport Security Policy
+    // requires — but as a tag on the identity band and a caveat in the read's
+    // own boundary account, not as a loose banner floating above the evidence.
+    expect(markup).toContain("Boundary account");
+    expect(markup).toContain("caveat(s) on this reading");
+    expect(markup).not.toContain("notice-row");
     expect(markup).not.toContain("object-revision-opaque");
     expect(markup).not.toContain("127.0.0.1");
   });

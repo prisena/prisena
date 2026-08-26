@@ -238,13 +238,8 @@
 .overview-destination-directory__group button strong { color: var(--text-primary); font-size: 11px; font-weight: 620; }
 .overview-destination-directory__group button small { color: var(--text-faint); font-size: 11px; }
 .overview-destination-directory__group button > .workbench-icon:last-child { color: var(--text-faint); }
-.notice-row { display: flex; align-items: center; gap: 10px; padding: 9px 11px; color: var(--status-warning-fg); background: var(--status-warning-soft); border: 1px solid var(--status-warning-border); border-radius: var(--radius-inner); }
-.notice-row svg { width: 16px; color: var(--status-warning); }
-.notice-row div { display: flex; flex-direction: column; gap: 2px; }
-.notice-row strong { font-size: var(--font-size-sm); }
-.notice-row span { color: var(--status-warning-fg); opacity: .78; font-size: 11px; }
 
-/* Qualifications on the evidence, in the same vocabulary as `.notice-row`. A
+/* Qualifications on the evidence. A
  * count that is not what the reader assumes, and the standing of a retained
  * payload beside it, are conditions any format can hit, so they are stated once
  * here rather than per format. */

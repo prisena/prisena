@@ -385,6 +385,18 @@ function ParquetOverviewPage({
         total: formats.bytes(overview.uncompressedBytes),
         ratio: formats.ratio(overview.uncompressedBytes, overview.compressedBytes),
       }),
+      // The ratio is a band, not just a number: "3.21×" and "elevated" are two
+      // readings of one fact, and flattening the denominator to text drops the
+      // one a reader takes in at a glance.
+      ofContent: (
+        <span className="overview-metric__compression-detail">
+          <span>{t("overview.compressionRatio")}</span>
+          <CompressionRatioIndicator
+            ratio={compressionRatio(overview.uncompressedBytes, overview.compressedBytes)}
+            value={formats.ratio(overview.uncompressedBytes, overview.compressedBytes)}
+          />
+        </span>
+      ),
     },
   ];
 

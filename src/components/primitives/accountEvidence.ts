@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import type { WorkbenchIconName } from "./WorkbenchIcon";
 import type { OverviewMetricTone } from "./OverviewMetrics";
 
@@ -180,5 +181,12 @@ export interface AccountClaim {
    * denominator for it would state a coverage figure the evidence never made.
    */
   of?: string;
+  /**
+   * A rendered form of `of`, for denominators that carry a reading of their
+   * own — a compression band, a coverage mark. `of` stays the words, so the
+   * accessible name and any non-visual rendering keep something to read; this
+   * is only ever the picture beside them.
+   */
+  ofContent?: ReactElement;
   action?: { label: string; onActivate(): void };
 }
