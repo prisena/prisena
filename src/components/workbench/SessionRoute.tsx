@@ -989,6 +989,13 @@ function dataFileRouteContent({
     const streamPage = physical.page.page === "stream" ? physical.page : null;
     return (
       <>
+        {/* No `read` here on purpose. `sessionStructureRead` answers for the
+          * Session's one busy token, and on a Paimon Route that token can be
+          * `manifests` — an Outline fetch with nothing to do with this file's
+          * arena. Handing it to the format view would make an out-of-window
+          * Stripe claim to be loading whenever the reader expands a manifest
+          * node. A walk that genuinely failed is reported one level up, where
+          * the arena itself is absent. */}
         {nestedOrc
           ? (
               <OrcStructureView
@@ -1067,6 +1074,13 @@ function dataFileRouteContent({
     };
     return (
       <>
+        {/* No `read` here on purpose. `sessionStructureRead` answers for the
+          * Session's one busy token, and on a Paimon Route that token can be
+          * `manifests` — an Outline fetch with nothing to do with this file's
+          * arena. Handing it to the format view would make an out-of-window
+          * Block claim to be loading whenever the reader expands a manifest
+          * node. A walk that genuinely failed is reported one level up, where
+          * the arena itself is absent. */}
         {nestedAvro
           ? (
               <AvroStructureView

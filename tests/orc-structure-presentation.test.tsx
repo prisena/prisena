@@ -902,6 +902,31 @@ describe("ORC structure presentation", () => {
     expect(markup).not.toContain("account-chip--provenance");
   });
 
+  test("blames a failed read for the absence rather than the window", () => {
+    // "The retained window does not contain it" is a claim about a read that
+    // finished. Made about one that failed, it is both wrong and actionable in
+    // the wrong direction — it sends the reader to page a window that was
+    // never built.
+    for (const route of [
+      { page: "stripe" as const, stripe: 9 },
+      { page: "column" as const, stripe: 0, column: 99 },
+      { page: "stream" as const, stripe: 0, stream: 99 },
+    ]) {
+      const markup = render(
+        route,
+        { streamDetails: {}, streamDetail: null },
+        { kind: "failed", error: "the ORC footer refused the walk" },
+      );
+
+      expect(markup).toContain("unavailable · the ORC footer refused the walk");
+      expect(markup).toContain("account-chip--coverage is-warning");
+      expect(markup).not.toContain("account-chip--coverage is-declared");
+      expect(markup).not.toContain("does not contain it");
+      expect(markup).toContain("This structural read failed.");
+      expect(markup).toContain('role="alert"');
+    }
+  });
+
   test("re-presents the retained Stream sample as one bytes account", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider>

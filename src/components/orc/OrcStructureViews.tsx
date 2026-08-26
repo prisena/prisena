@@ -150,6 +150,7 @@ export function OrcStructureView({
     return (
       <OrcColumnPage
         stripe={route.stripe}
+        read={read}
         columnId={route.column}
         column={data.columns[route.stripe]?.items.find((item) => item.columnId === route.column)}
         field={data.schema?.items.find((node) => node.columnId === route.column)}
@@ -167,6 +168,7 @@ export function OrcStructureView({
     return (
       <OrcStreamPage
         stripe={route.stripe}
+        read={read}
         streamOrdinal={route.stream}
         // The admitted detail carries the Stream descriptor the Session read,
         // so an addressed Stream outside every retained window is still named
@@ -590,6 +592,7 @@ function OrcStripePage({
         kind={t("orc.stripe")}
         name={t("orc.stripeLabel", { stripe })}
         title={t("orc.stripeMissingTitle")}
+        read={read}
         reason={t("orc.stripeOutsideWindow")}
         question={t("orc.stripeMissing")}
       />
@@ -708,6 +711,7 @@ function OrcStripePage({
 
 function OrcColumnPage({
   stripe,
+  read,
   columnId,
   column,
   field,
@@ -718,6 +722,7 @@ function OrcColumnPage({
   onScrollTopChange,
 }: {
   stripe: number;
+  read: AccountRead;
   columnId: number;
   column?: OrcColumn;
   field?: OrcSchemaNode;
@@ -737,6 +742,7 @@ function OrcColumnPage({
         kind={t("orc.column")}
         name={t("orc.columnLabel", { column: columnId })}
         title={t("orc.columnMissingTitle")}
+        read={read}
         reason={t("orc.columnOutsideWindow")}
         question={t("orc.columnMissing")}
       />
@@ -838,6 +844,7 @@ function OrcColumnPage({
 
 function OrcStreamPage({
   stripe,
+  read,
   streamOrdinal,
   stream,
   detail,
@@ -846,6 +853,7 @@ function OrcStreamPage({
   onOpenStoredPayload,
 }: {
   stripe: number;
+  read: AccountRead;
   streamOrdinal: number;
   stream?: OrcStream;
   detail?: OrcStreamDetail;
@@ -862,6 +870,7 @@ function OrcStreamPage({
         kind={t("orc.stream")}
         name={t("orc.streamLabel", { stream: streamOrdinal })}
         title={t("orc.streamMissingTitle")}
+        read={read}
         reason={t("orc.streamOutsideWindow")}
         question={t("orc.streamMissing")}
       />
@@ -1090,6 +1099,7 @@ function OrcAbsentSubject({
   kind,
   name,
   title,
+  read,
   reason,
   question,
 }: {
@@ -1098,9 +1108,18 @@ function OrcAbsentSubject({
   kind: string;
   name: string;
   title: string;
+  /**
+   * What the Session's read of this level was doing. Without it every absence
+   * here claimed the same cause — that a settled window does not reach this
+   * ordinal — which is a statement about a read that completed, and it was
+   * being made about reads that had failed.
+   */
+  read: AccountRead;
   reason: string;
   question: string;
 }) {
+  const { t } = useI18n();
+  const coverage = readCoverage(read, { kind: "notRetained", reason });
   return (
     <AccountGridPage
       className="orc-absent-page"
@@ -1112,8 +1131,14 @@ function OrcAbsentSubject({
         icon={icon}
         tone={tone}
         title={title}
-        question={question}
-        coverage={{ kind: "notRetained", reason }}
+        // Telling a reader to load the window that holds this level is good
+        // advice only when there is one; after a failed read it sends them
+        // back for a reading that already stopped.
+        question={read.kind === "failed" ? t("route.structureReadFailed") : question}
+        coverage={coverage}
+        actions={read.kind === "failed"
+          ? <span className="visually-hidden" role="alert">{read.error}</span>
+          : undefined}
       />
     </AccountGridPage>
   );
