@@ -341,7 +341,13 @@ describe("Inspector Workbench shell", () => {
     expect(markup.match(/class="inspection-session-surface/g) ?? []).toHaveLength(2);
   });
 
-  test("replaces structural metadata empty states with a central busy status", () => {
+  // ADR-0075: the identity bar and boundary never vanish during hydration, and
+  // an in-flight section renders as a pending-coverage card. The whole-page
+  // loader these cases used to assert predates the Account Grid — it was the
+  // right answer while a waiting arena could only render an empty table, and
+  // it became the thing hiding the page's settled evidence the moment cards
+  // began declaring coverage of their own.
+  test("keeps the page and declares the waiting account pending during a structure read", () => {
     const cases = [
       {
         current: session("session-loading-row-groups", {
@@ -349,7 +355,11 @@ describe("Inspector Workbench shell", () => {
           file: parquetRoute({ page: "row-groups" }),
         }),
         busy: "row-groups" as const,
-        message: "Reading bounded Row Group metadata.",
+        // The identity bar the loader used to take away with the page.
+        subject: "Row groups",
+        // The account still reading, and the question standing in for its body.
+        waiting: 'aria-label="Row groups"',
+        question: null,
       },
       {
         current: session("session-loading-columns", {
@@ -357,41 +367,65 @@ describe("Inspector Workbench shell", () => {
           file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
         }),
         busy: "columns" as const,
-        message: "Reading bounded Column Chunk metadata.",
+        subject: "Column Chunk #0",
+        waiting: 'aria-label="Column chunk"',
+        question: "Reading the requested Column Chunk metadata…",
       },
       {
         current: session("session-loading-pages", {
           root: "file",
-          file: parquetRoute({ page: "page", rowGroup: 0, column: 0, pageOrdinal: 0 }),
+          file: parquetRoute({ page: "page", rowGroup: 0, column: 0, parquetPage: 0 }),
         }),
         busy: "pages" as const,
-        message: "Reading bounded physical Page metadata.",
-      },
-      {
-        current: paimonSession("session-loading-manifests", {
-          root: "file",
-          file: paimonRoute({ page: "manifests" }),
-        }),
-        busy: "manifests" as const,
-        message: "Reading bounded manifest evidence.",
+        subject: "Page #0",
+        waiting: 'aria-label="Physical Page"',
+        question: "Reading the requested physical Page metadata…",
       },
     ];
 
-    for (const { current, busy, message } of cases) {
+    for (const { current, busy, subject, waiting, question } of cases) {
       current.ui.busy = busy;
       const markup = renderWorkbench(
         [pane("pane-1", current)],
         { kind: "pane", paneId: "pane-1" },
       );
 
-      expect(markup).toContain('class="workbench-loading-state is-structure"');
-      expect(markup).toContain('role="status"');
-      expect(markup).toContain('aria-busy="true"');
-      expect(markup).toContain('<span class="spinner" aria-hidden="true"></span>');
-      expect(markup).toContain("Loading structure…");
-      expect(markup).toContain(message);
+      expect(markup).not.toContain('class="workbench-loading-state is-structure"');
+      expect(markup).toContain('class="account-page__identity"');
+      expect(markup).toContain(subject);
+      expect(markup).toContain(waiting);
+      expect(markup).toContain('class="account-chip account-chip--coverage is-pending">reading…');
+      if (question) expect(markup).toContain(question);
+      // A read still in flight has settled nothing, so no card may title itself
+      // with the outcome its own chip is still waiting for.
+      expect(markup).not.toContain("unavailable</span>");
+      // The reason an empty table was ever worth replacing: it states a bound
+      // the read never reached. A pending card states no rows at all.
       expect(markup).not.toContain('class="empty-table"');
     }
+  });
+
+  test("leaves a Paimon page whole while an Outline-driven manifest read runs", () => {
+    // `manifests` is the one structure-read token no Account Grid card reads
+    // from: the Bound Revision projection replaced that lane, and the Outline
+    // still fetches it. Blanking the page for it cost the reader every
+    // settled account and bought nothing.
+    const current = paimonSession("session-loading-manifests", {
+      root: "file",
+      file: paimonRoute({ page: "manifests" }),
+    });
+    current.ui.busy = "manifests";
+    const markup = renderWorkbench(
+      [pane("pane-1", current)],
+      { kind: "pane", paneId: "pane-1" },
+    );
+
+    expect(markup).not.toContain('class="workbench-loading-state is-structure"');
+    expect(markup).toContain("Manifest occurrences");
+    expect(markup).toContain('class="account-chip account-chip--coverage is-settled">complete · 2');
+    expect(markup).not.toContain("is-pending");
+    // The Evidence rail is where a Session-wide read still reports itself.
+    expect(markup).toContain("Reading bounded manifest evidence.");
   });
 
   test("keeps the ready Editor visible during an Outline-only Page load", () => {

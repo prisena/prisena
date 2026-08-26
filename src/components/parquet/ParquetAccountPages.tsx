@@ -781,7 +781,8 @@ function ParquetRowGroupPage({
         tone="row-group"
         identity={identity}
         read={reads.rowGroups}
-        title={t("rowGroups.missingTitle")}
+        subject={t("rowGroups.kind")}
+        absentTitle={t("rowGroups.missingTitle")}
         outsideWindow={t("rowGroups.outsideWindow")}
         readingQuestion={t("route.readingRowGroup")}
         settledQuestion={t("rowGroups.missing")}
@@ -916,7 +917,8 @@ function ParquetColumnChunkPage({
         tone="column"
         identity={identity}
         read={reads.columnChunks}
-        title={t("columns.missingTitle")}
+        subject={t("columns.kind")}
+        absentTitle={t("columns.missingTitle")}
         outsideWindow={t("columns.outsideWindow")}
         readingQuestion={t("route.readingColumnChunk")}
         settledQuestion={t("columns.missing")}
@@ -1055,7 +1057,8 @@ function ParquetPagePage({
           />
         )}
         read={read}
-        title={t("pages.missingTitle")}
+        subject={t("pages.physicalPage")}
+        absentTitle={t("pages.missingTitle")}
         outsideWindow={t("pages.outsideWindow")}
         readingQuestion={t("route.readingPage")}
         settledQuestion={t("pages.missing")}
@@ -1363,7 +1366,14 @@ function ParquetStoredPayloadPage({
           wide
           icon="dataFile"
           tone="data"
-          title={absent ? t("pages.missingTitle") : t("introspect.bytesUnavailableTitle")}
+          title={absent
+            // Same rule as `ParquetAbsentSubject`: while the Page arena is
+            // still reading, the title names the Page rather than declaring it
+            // unavailable over a chip that has not settled.
+            ? read.kind === "reading"
+              ? t("pages.physicalPage")
+              : t("pages.missingTitle")
+            : t("introspect.bytesUnavailableTitle")}
           question={absent
             ? absentSubjectQuestion(read, t("route.readingPage"), t("pages.missing"), t)
             : t("introspect.bytesUnavailableMessage")}
@@ -1536,7 +1546,8 @@ function ParquetAbsentSubject({
   tone,
   identity,
   read,
-  title,
+  subject,
+  absentTitle,
   outsideWindow,
   readingQuestion,
   settledQuestion,
@@ -1547,7 +1558,10 @@ function ParquetAbsentSubject({
   tone: "row-group" | "column" | "page";
   identity: ReactNode;
   read: ParquetArenaRead;
-  title: string;
+  /** What this level is called, for a read that has not answered yet. */
+  subject: string;
+  /** What it is called once the read settled without it. */
+  absentTitle: string;
   /** Why a settled window does not reach this ordinal. */
   outsideWindow: string;
   readingQuestion: string;
@@ -1561,7 +1575,12 @@ function ParquetAbsentSubject({
         wide
         icon={icon}
         tone={tone}
-        title={title}
+        // A title may not settle a question the coverage chip beside it is
+        // still asking. "Column Chunk unavailable" over a chip reading
+        // "reading…" states an outcome the read has not reached, so a read in
+        // flight gets the level's own name and the chip carries the state
+        // alone.
+        title={read.kind === "reading" ? subject : absentTitle}
         question={absentSubjectQuestion(read, readingQuestion, settledQuestion, t)}
         coverage={absenceCoverage(read, {
           kind: "notRetained",

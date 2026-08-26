@@ -5,7 +5,7 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import { useI18n, type MessageKey } from "../../i18n";
+import { useI18n } from "../../i18n";
 import type {
   AvroFileRoute,
   InspectionRoute,
@@ -119,10 +119,6 @@ import {
 } from "../primitives/WorkbenchIcon";
 import { WorkbenchLoadingState } from "./WorkbenchLoadingState";
 import {
-  inspectorBusyMessageKey,
-  type InspectorBusyToken,
-} from "./inspectorBusyLabels";
-import {
   useWorkbenchActions,
   useWorkbenchPane,
   type WorkbenchScrollMemory,
@@ -202,23 +198,31 @@ function routeHeightMode(route: InspectionRoute): RouteHeightMode {
 }
 
 /**
- * Which reads replace the route body rather than run beside it. A structure
- * read has nothing to show until it lands; Preview and Query own surfaces that
- * report their own progress, so taking the page away from them would hide
- * evidence the reader still has.
+ * Which busy tokens are a structure read, so the accounts waiting on one can
+ * declare `pending` instead of a bound they never reached.
+ *
+ * This used to answer a different question — which reads replace the route
+ * body — and the answer was every one of them: an in-flight read took the
+ * whole page away, identity band and all. That was defensible while a waiting
+ * arena could only render an empty table, and wrong from the moment cards
+ * began declaring their own coverage, which is why ADR-0075 states that the
+ * identity bar and boundary never vanish during hydration. Preview and Query
+ * never qualified either way: both own surfaces that report their own
+ * progress. `opening` is absent because it is a Workspace state that no
+ * Session projection reports — before a Session exists there is no page to put
+ * a pending card on, and the Workbench shows its own open-attempt status.
  */
-function structureReadInProgress(
+function structureReadInFlight(
   busy: InspectionSessionBinding["ui"]["busy"],
-): InspectorBusyToken | null {
+): boolean {
   switch (busy) {
-    case "opening":
     case "row-groups":
     case "columns":
     case "pages":
     case "manifests":
-      return busy;
+      return true;
     default:
-      return null;
+      return false;
   }
 }
 
@@ -233,21 +237,10 @@ function SessionRouteView({
   queryBlocked?: boolean;
   onNavigate(route: InspectionRoute): void;
 }) {
-  const { t } = useI18n();
   const { route, data, ui, actions, tab: sessionReference } = session;
   const tableKey = `${sessionReference.sessionId}:${inspectionRouteKey(route)}:table`;
   const tableScroll = scrollMemory.read(tableKey);
   const rememberTableScroll = (value: number) => scrollMemory.write(tableKey, value);
-  const structureRead = route.root === "file" ? structureReadInProgress(ui.busy) : null;
-  if (structureRead !== null) {
-    return (
-      <WorkbenchLoadingState
-        className="is-structure"
-        title={t("route.loadingTitle")}
-        message={t(inspectorBusyMessageKey(structureRead))}
-      />
-    );
-  }
   if (route.root === "query") {
     return (
       <QueryEditor
@@ -1228,7 +1221,7 @@ function retryParquetArena(
  * since each of their routes reads one window.
  */
 function sessionStructureRead(ui: InspectionSessionBinding["ui"]): AccountRead {
-  if (structureReadInProgress(ui.busy) !== null) return { kind: "reading" };
+  if (structureReadInFlight(ui.busy)) return { kind: "reading" };
   if (ui.error && ui.errorCategory === "metadata") {
     return { kind: "failed", error: ui.error };
   }
