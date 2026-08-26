@@ -89,11 +89,6 @@
 .sorting-direction-label__nulls svg { width: 9px; height: 9px; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
 .sorting-direction-label__nulls { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; color: var(--text-muted); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-outer); font:  11px/1.2 var(--font-mono); font-weight: 700; letter-spacing: .025em; }
 .sorting-direction-label__raw { color: var(--text-code); font:  11px var(--font-mono); }
-/* `.ghost-button` stood here — the low-weight way further into the evidence,
- * reached for by every format's detail views. It became `.account-action` in
- * `account-grid.css`, where the kind decides the icon, the weight, and whether
- * the control may spend accent; this one spent it at rest on all eleven of its
- * call sites, including a way back and a way to open another Tab. */
 .tag-row { display: inline-flex; align-items: center; gap: 5px; }
 .source-heading { display: flex; align-items: center; gap: 13px; min-width: 0; }
 /* The emblem takes the target's own level tone rather than the accent, so a
