@@ -145,6 +145,47 @@ export function coverageDeclaredItems(coverage: AccountCoverage): number | null 
 }
 
 /**
+ * What a bounded read is actually doing, for the views that must tell a read in
+ * flight from a read that failed from a settled absence.
+ *
+ * Without it a view can only see whether evidence arrived, and "it did not"
+ * covers all three — which is how a failed structure read came to render
+ * "reading…" forever, telling a reader to keep waiting for something that had
+ * already stopped. Silence is `settled`, never `reading`: an open-time arena
+ * either holds the subject or has a typed reason it does not, so a caller with
+ * a read in flight has to say so.
+ */
+export type AccountRead =
+  /** A bounded window for this subject is genuinely in flight. */
+  | { kind: "reading" }
+  /** The read failed, with the reason it gave and the way to ask again. */
+  | { kind: "failed"; error: string; retry?(): void }
+  /** Nothing in flight, nothing failed: what is retained is all there is. */
+  | { kind: "settled" };
+
+export const SETTLED_READ: AccountRead = { kind: "settled" };
+
+/**
+ * The coverage an absent reading declares, given what the read was doing.
+ *
+ * `absent` is the caller's reason for a read that finished and found nothing —
+ * only they know whether the subject has no such account, or a bound was hit.
+ */
+export function readCoverage(
+  read: AccountRead,
+  absent: AccountCoverage,
+): AccountCoverage {
+  switch (read.kind) {
+    case "reading":
+      return { kind: "pending" };
+    case "failed":
+      return { kind: "unavailable", reason: read.error };
+    case "settled":
+      return absent;
+  }
+}
+
+/**
  * Where a reading came from.
  *
  * This generalizes Paimon's provenance classes across every format, and adds

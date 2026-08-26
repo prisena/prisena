@@ -1013,6 +1013,8 @@ export const en = {
   "avro.payloadMeaningValue": "On-disk prefix, not decoded objects",
   "avro.schemaNodesNotRetained": "the bounded Schema node window retained none",
   "avro.noDataBlocks": "this container declares no Data Blocks",
+  "avro.headerNotRead": "the file header has not been read on this route",
+  "avro.blockDirectoryNotRead": "the Data Block directory has not been read on this route",
   "avro.headerKind": "File header",
   "avro.headerAddress": "{bytes} of Header before the first Data Block",
   "avro.blockIdentity": "Block identity",

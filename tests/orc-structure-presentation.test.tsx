@@ -173,6 +173,7 @@ const actions = {
 function render(
   route: Parameters<typeof OrcStructureView>[0]["route"],
   override: Partial<OrcInspectorData> = {},
+  read?: Parameters<typeof OrcStructureView>[0]["read"],
 ) {
   return renderToStaticMarkup(
     <I18nProvider>
@@ -180,6 +181,7 @@ function render(
         data={{ ...data, ...override }}
         actions={actions}
         route={route}
+        read={read}
         onOpenSchema={() => {}}
         onOpenStripes={() => {}}
         onOpenStoredPayload={() => {}}
@@ -462,8 +464,32 @@ describe("ORC structure presentation", () => {
     expect(streams).toContain("virtual-table");
   });
 
+  test("stops saying it is reading once the Stripe read has stopped", () => {
+    const failed = render(
+      { page: "stripe", stripe: 0 },
+      { columns: {}, streams: {} },
+      { kind: "failed", error: "The Stripe Columns could not be decoded." },
+    );
+    const columns = card(failed, "ORC Columns");
+
+    // A read that stopped must not tell the reader to keep waiting, and a
+    // failure is the one absence that warns.
+    expect(columns).toContain("The Stripe Columns could not be decoded.");
+    expect(columns).toContain("account-chip--coverage is-warning");
+    expect(columns).not.toContain("reading…");
+
+    const unread = render({ page: "stripe", stripe: 0 }, { columns: {}, streams: {} });
+    const unreadColumns = card(unread, "ORC Columns");
+    expect(unreadColumns).toContain("account-chip--coverage is-declared");
+    expect(unreadColumns).not.toContain("reading…");
+  });
+
   test("holds a Stripe listing at pending only while its route read is in flight", () => {
-    const markup = render({ page: "stripe", stripe: 0 }, { columns: {}, streams: {} });
+    const markup = render(
+      { page: "stripe", stripe: 0 },
+      { columns: {}, streams: {} },
+      { kind: "reading" },
+    );
     const columns = card(markup, "ORC Columns");
 
     // Selecting a Stripe is what reads both listings, so before they land the

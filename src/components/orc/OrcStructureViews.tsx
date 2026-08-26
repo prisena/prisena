@@ -24,9 +24,12 @@ import {
 } from "../primitives/AccountGridPage";
 import {
   coverageHasEvidence,
+  readCoverage,
+  SETTLED_READ,
   type AccountClaim,
   type AccountCoverage,
   type AccountProvenance,
+  type AccountRead,
 } from "../primitives/accountEvidence";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { DrillLink } from "../primitives/DrillLink";
@@ -86,6 +89,7 @@ type Formats = ReturnType<typeof useI18n>["formats"];
 
 export function OrcStructureView({
   data,
+  read = SETTLED_READ,
   actions,
   route,
   scrollTop,
@@ -95,6 +99,8 @@ export function OrcStructureView({
   onOpenStoredPayload,
 }: {
   data: OrcInspectorData;
+  /** What the Session's structure read is doing, so an absence can say why. */
+  read?: AccountRead;
   actions: OrcStructureActions;
   route: OrcFileRoute;
   scrollTop?: number;
@@ -179,6 +185,7 @@ export function OrcStructureView({
   return (
     <OrcStripePage
       stripe={route.stripe}
+      read={read}
       evidence={data.stripes?.items.find((item) => item.ordinal === route.stripe)}
       columns={data.columns[route.stripe] ?? null}
       streams={data.streams[`${route.stripe}:all`] ?? null}
@@ -559,6 +566,7 @@ function OrcStripesPage({
 function OrcStripePage({
   stripe,
   evidence,
+  read,
   columns,
   streams,
   onSelectColumn,
@@ -568,6 +576,7 @@ function OrcStripePage({
 }: {
   stripe: number;
   evidence?: OrcStripe;
+  read: AccountRead;
   columns: BoundedPage<OrcColumn> | null;
   streams: BoundedPage<OrcStream> | null;
   onSelectColumn(column: OrcColumn): void | Promise<void>;
@@ -596,11 +605,13 @@ function OrcStripePage({
     columns,
     { kind: "notRetained", reason: t("orc.stripeColumnsNotRetained") },
     evidence.columnCount,
+    read,
   );
   const streamListing = retainedListing(
     streams,
     { kind: "notRetained", reason: t("orc.stripeStreamsNotRetained") },
     evidence.streamCount,
+    read,
   );
 
   return (
@@ -1449,8 +1460,12 @@ function retainedListing(
   page: BoundedPage<unknown> | null,
   empty: AccountCoverage,
   declared: number,
+  read: AccountRead = SETTLED_READ,
 ): RetainedListing {
-  if (!page) return { coverage: { kind: "pending" } };
+  // An absent listing is three states, not one: in flight, failed, or simply
+  // never asked for on this route. Defaulting to `pending` told a reader to
+  // keep waiting for a read that may already have stopped.
+  if (!page) return { coverage: readCoverage(read, empty) };
   const retained = page.items.length;
   if (page.total === 0 || retained === 0) return { coverage: empty };
   // A read that returned at least the declaration states what is on screen,

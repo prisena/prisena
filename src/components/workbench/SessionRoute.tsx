@@ -65,6 +65,7 @@ import {
   ParquetStructureView,
   type ParquetArenaReads,
 } from "../parquet/ParquetAccountPages";
+import type { AccountRead } from "../primitives/accountEvidence";
 import {
   QueryEditor,
 } from "../query/QueryViews";
@@ -327,6 +328,7 @@ function SessionRouteView({
       >
         <OrcStructureView
           data={data}
+          read={sessionStructureRead(ui)}
           actions={actions}
           route={orcPage}
           scrollTop={tableScroll}
@@ -379,6 +381,7 @@ function SessionRouteView({
       >
         <AvroStructureView
           data={data}
+          read={sessionStructureRead(ui)}
           actions={actions}
           route={avroPage}
           scrollTop={tableScroll}
@@ -1214,6 +1217,22 @@ function retryParquetArena(
   if (route.page === "column-chunk") {
     void actions.loadParquetPagePage(route.rowGroup, route.column, 0);
   }
+}
+
+/**
+ * What the Session's structure read is doing, for the views whose absences
+ * would otherwise all read the same.
+ *
+ * The Session carries one busy token and one error at a time, so this is one
+ * answer per route rather than per arena — which is all ORC and Avro need,
+ * since each of their routes reads one window.
+ */
+function sessionStructureRead(ui: InspectionSessionBinding["ui"]): AccountRead {
+  if (structureReadInProgress(ui.busy) !== null) return { kind: "reading" };
+  if (ui.error && ui.errorCategory === "metadata") {
+    return { kind: "failed", error: ui.error };
+  }
+  return { kind: "settled" };
 }
 
 /** The column paths a target's query surface exposes, for SQL completion. */

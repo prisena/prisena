@@ -25,7 +25,13 @@ import {
   StorageTypeTag,
 } from "../primitives/StorageSemantics";
 import { AccountFacts } from "../primitives/StructureLedger";
-import type { AccountClaim, AccountCoverage } from "../primitives/accountEvidence";
+import {
+  readCoverage,
+  SETTLED_READ,
+  type AccountClaim,
+  type AccountCoverage,
+  type AccountRead,
+} from "../primitives/accountEvidence";
 import type {
   EvidenceRow,
   EvidenceValue,
@@ -61,6 +67,7 @@ type AvroStructureActions = Pick<
  */
 export function AvroStructureView({
   data,
+  read = SETTLED_READ,
   actions,
   route,
   scrollTop,
@@ -72,6 +79,8 @@ export function AvroStructureView({
   onBlockPageChange,
 }: {
   data: AvroInspectorData;
+  /** What the Session's structure read is doing, so an absence can say why. */
+  read?: AccountRead;
   actions: AvroStructureActions;
   route: AvroFileRoute;
   scrollTop?: number;
@@ -93,7 +102,7 @@ export function AvroStructureView({
         )
       : null;
   }
-  if (route.page === "header") return <AvroHeaderPage data={data} />;
+  if (route.page === "header") return <AvroHeaderPage data={data} read={read} />;
   if (route.page === "schema") {
     return (
       <AvroSchemaPage
@@ -118,6 +127,7 @@ export function AvroStructureView({
 
   return (
     <AvroBlockPage
+      read={read}
       key={route.block}
       overview={data.overview}
       blockOrdinal={route.block}
@@ -242,7 +252,7 @@ function AvroOverviewPage({
   );
 }
 
-function AvroHeaderPage({ data }: { data: AvroInspectorData }) {
+function AvroHeaderPage({ data, read }: { data: AvroInspectorData; read: AccountRead }) {
   const { formats, t } = useI18n();
   const overview = data.overview;
   const framing = overview ? headerFramingRows(overview, t) : [];
@@ -315,7 +325,10 @@ function AvroHeaderPage({ data }: { data: AvroInspectorData }) {
         question={t("avro.writerSchemaJsonSubtitle")}
         coverage={data.header
           ? { kind: "complete", retained: 1 }
-          : { kind: "pending" }}
+          : readCoverage(read, {
+              kind: "notRetained",
+              reason: t("avro.headerNotRead"),
+            })}
         provenance="sourceArtifact"
       >
         {data.header
@@ -474,6 +487,7 @@ function AvroBlockPage({
   overview,
   blockOrdinal,
   directoryLoaded,
+  read,
   block,
   detail,
   detailState,
@@ -483,6 +497,7 @@ function AvroBlockPage({
   overview: AvroFileOverview | null;
   blockOrdinal: number;
   directoryLoaded: boolean;
+  read: AccountRead;
   block?: AvroBlock;
   detail?: AvroBlockDetail;
   detailState: InspectionAvroBlockDetailState | null;
@@ -522,7 +537,10 @@ function AvroBlockPage({
           title={t("avro.blockIdentity")}
           coverage={directoryLoaded
             ? { kind: "notRetained", reason: t("avro.blockMissing") }
-            : { kind: "pending" }}
+            : readCoverage(read, {
+                kind: "notRetained",
+                reason: t("avro.blockDirectoryNotRead"),
+              })}
           provenance="decoderNative"
         />
       </AccountGridPage>

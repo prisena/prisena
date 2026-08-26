@@ -220,12 +220,36 @@ describe("Avro structure presentation", () => {
     // A Header still in flight is route hydration, not an open-time absence,
     // so the card says so in its coverage instead of parking a spinner inside
     // a body that claims to hold the schema.
-    const hydrating = render({ page: "header" }, { data: { ...data, header: null } });
+    const hydrating = render({ page: "header" }, {
+      data: { ...data, header: null },
+      read: { kind: "reading" },
+    });
     const jsonCard = card(hydrating, "Writer Schema JSON");
     expect(jsonCard).toContain("reading…");
     expect(jsonCard).not.toContain("readonly-json-viewer");
     expect(hydrating).not.toContain("Loading Header…");
     expect(hydrating).not.toContain("loading-label");
+  });
+
+
+  test("stops saying it is reading once the read has stopped", () => {
+    // Absence used to mean "still reading" by default, so a structure read that
+    // failed told a reader to keep waiting for something that had stopped, and
+    // a route that never asked said the same. Both now say what happened.
+    const failed = render({ page: "header" }, {
+      data: { ...data, header: null },
+      read: { kind: "failed", error: "The Avro header could not be decoded." },
+    });
+    const failedCard = card(failed, "Writer Schema JSON");
+    expect(failedCard).toContain("The Avro header could not be decoded.");
+    expect(failedCard).toContain("account-chip--coverage is-warning");
+    expect(failedCard).not.toContain("reading…");
+
+    const unread = render({ page: "header" }, { data: { ...data, header: null } });
+    const unreadCard = card(unread, "Writer Schema JSON");
+    expect(unreadCard).toContain("has not been read on this route");
+    expect(unreadCard).toContain("account-chip--coverage is-declared");
+    expect(unreadCard).not.toContain("reading…");
   });
 
   // An OCF Header always declares its codec, entry count, and writer schema, so
@@ -430,6 +454,7 @@ describe("Avro structure presentation", () => {
     // hydration, not an absence the Session has decided.
     const hydrating = render({ page: "block", block: 7 }, {
       data: { ...data, blocks: null },
+      read: { kind: "reading" },
     });
     expect(hydrating).toContain("reading…");
     expect(hydrating).not.toContain("Load the Data Block directory");
