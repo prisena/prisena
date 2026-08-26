@@ -27,6 +27,7 @@ import {
 import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
 import {
   createInspectorWorkspaceState,
+  emptyMetadata,
   inspectorWorkspaceReducer,
   type InspectorWorkspaceAction,
 } from "../src/workbench/workspaceReducer";
@@ -248,7 +249,13 @@ describe("Inspection Session Outline Column-path I/O", () => {
     const chunksSpy = spyOn(inspectorApi, "getColumnChunks")
       .mockImplementation(async (...args) => {
         calls.push(args);
-        return { offset: 0, limit: 100, total: columns.length, items: columns };
+        return {
+          status: "available",
+          offset: 0,
+          limit: 100,
+          total: columns.length,
+          items: columns,
+        };
       });
 
     try {
@@ -397,6 +404,7 @@ describe("Paimon data-file route hydration", () => {
       .mockImplementation(async (...args) => {
         rowGroupCalls.push(args);
         return {
+          status: "available",
           offset: 0,
           limit: 100,
           total: mockRowGroups.length,
@@ -754,6 +762,7 @@ function loadedMetadata(subjectKey: string): NonNullable<InspectionSessionSeed["
   const columns = makeMockColumnChunks(0);
   const pages = makeMockParquetPages(0, 1);
   return {
+    ...emptyMetadata(),
     parquetSubjectKey: subjectKey,
     rowGroups: mockRowGroups.slice(0, 1),
     rowGroupOffset: 0,
@@ -764,10 +773,11 @@ function loadedMetadata(subjectKey: string): NonNullable<InspectionSessionSeed["
       column.path,
     ])),
     columnChunks: {
-      0: { offset: 0, limit: 100, total: columns.length, items: columns },
+      0: { status: "available", offset: 0, limit: 100, total: columns.length, items: columns },
     },
     pages: {
       "0:1": {
+        status: "available",
         rowGroup: 0,
         column: 1,
         offset: 0,

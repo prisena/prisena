@@ -31,6 +31,7 @@ import type {
   InspectionNavigationLabels,
 } from "../src/components/workbench/inspectionNavigationModel";
 import type {
+  FileTabRoute,
   InspectionSessionBinding,
   PaimonAccountPage,
   PaimonInspectorData,
@@ -102,7 +103,9 @@ const labels: InspectionNavigationLabels = {
 };
 
 function session(options: {
-  route?: InspectionSessionBinding["route"];
+  // A File Tab's Route, which is every Route but a Run's. The bare
+  // `InspectionRoute` would let a Run Route into a binding that cannot hold one.
+  route?: FileTabRoute;
   routePage?: PaimonAccountPage | null;
   outlinePages?: Record<string, PaimonAccountPage>;
   outlineStructure?: PaimonOutlineStructureProjection;
@@ -161,6 +164,8 @@ function session(options: {
       manifests: null,
       manifestEntries: {},
       nested: options.nested ?? null,
+      nestedOrc: null,
+      nestedAvro: null,
       preview: null,
       pageDetail: null,
       query: null,
@@ -417,7 +422,7 @@ describe("Bound Revision Outline projection", () => {
       `paimon-column:${identityId}:0:0`,
       `paimon-page:${identityId}:0:0:0`,
     ]);
-    const structuralRows = (route: InspectionSessionBinding["route"]) => (
+    const structuralRows = (route: FileTabRoute) => (
       projectInspectionOutline(
         session({ route, routePage: null, outlineStructure }),
         labels,
@@ -1310,7 +1315,7 @@ describe("Bound Revision Outline projection", () => {
       expect.stringContaining("account-index:"),
     );
     for (const node of scoped) {
-      expect(paimonAccountRequestForRoute(node.route!)).toEqual(node.loadRequest);
+      expect(paimonAccountRequestForRoute(node.route!)).toEqual(node.loadRequest ?? null);
     }
   });
 

@@ -14,8 +14,11 @@ import {
   routeForPaimonManifestOccurrence,
   routeToParquetLevel,
 } from "../src/workbench/inspectionRoute";
+import { fixtureReference } from "./paimonFixtureReferences";
 
-const identity = "paimon-data-file-identity-arena7-0" as const;
+const identity = fixtureReference<"data-file-identity">(
+  "paimon-data-file-identity-arena7-0",
+);
 
 describe("Paimon Current Revision routes", () => {
   test("gives every account destination and opaque subject a distinct key", () => {
@@ -26,14 +29,14 @@ describe("Paimon Current Revision routes", () => {
       { root: "file", file: paimonRoute({ page: "layout" }) },
       { root: "file", file: paimonRoute({
         page: "layout",
-        partitionReference: "paimon-partition-arena7-0",
+        partitionReference: fixtureReference("paimon-partition-arena7-0"),
       }) },
       { root: "file", file: paimonRoute({ page: "changelog" }) },
       { root: "file", file: paimonRoute({ page: "index" }) },
       { root: "file", file: paimonRoute({
         page: "deletion-vector",
-        declarationReference: "paimon-deletion-vector-arena7-0",
-        indexEntryReference: "paimon-index-entry-arena7-0",
+        declarationReference: fixtureReference("paimon-deletion-vector-arena7-0"),
+        indexEntryReference: fixtureReference("paimon-index-entry-arena7-0"),
       }) },
     ];
     const keys = routes.map(inspectionRouteKey);
@@ -55,7 +58,7 @@ describe("Paimon Current Revision routes", () => {
       root: "file",
       file: paimonRoute({
         page: "layout",
-        partitionReference: "paimon-partition-arena7-0",
+        partitionReference: fixtureReference("paimon-partition-arena7-0"),
         partitionLabel,
       }),
     });
@@ -205,8 +208,12 @@ describe("Paimon Current Revision routes", () => {
   });
 
   test("advances a Bucket scope to its identity projection even with a stale parent hint", () => {
-    const partitionReference = "paimon-partition-arena7-0" as const;
-    const bucketCoordinateReference = "paimon-bucket-coordinate-arena7-0" as const;
+    const partitionReference = fixtureReference<"partition">(
+      "paimon-partition-arena7-0",
+    );
+    const bucketCoordinateReference = fixtureReference<"bucket-coordinate">(
+      "paimon-bucket-coordinate-arena7-0",
+    );
     const route: InspectionRoute = {
       root: "file",
       file: paimonRoute({

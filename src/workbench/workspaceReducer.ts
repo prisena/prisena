@@ -2391,7 +2391,12 @@ function formatMetadataForSubject(
   };
 }
 
-function emptyMetadata(): InspectionSessionMetadataState {
+/**
+ * A Session's metadata arenas before any read. Exported because a fixture that
+ * hand-lists these fields is a second copy of this shape, and the copy is what
+ * silently stopped covering the ORC, Avro, and Paimon arenas as they landed.
+ */
+export function emptyMetadata(): InspectionSessionMetadataState {
   return {
     parquetSubjectKey: null,
     formatSubjectKey: null,

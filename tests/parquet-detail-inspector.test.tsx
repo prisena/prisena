@@ -55,6 +55,7 @@ const data: ParquetInspectorData = {
   columnPaths: {},
   columnChunks: {
     0: {
+      status: "available",
       offset: 0,
       limit: 100,
       total: chunks.length,
@@ -363,6 +364,7 @@ describe("ParquetDetailInspector", () => {
         />
         <ParquetPageTable
           page={{
+            status: "available",
             rowGroup: 0,
             column: 6,
             offset: 0,
@@ -572,17 +574,20 @@ describe("ParquetDetailInspector", () => {
           detail={{
             ...detail,
             maxDefinitionLevel: 0,
-            decodedEntries: {
-              ...detail.decodedEntries,
-              items: detail.decodedEntries.status === "available"
-                ? detail.decodedEntries.items.map((entry) => ({
+            // Only an available reading holds entries, so the flattening is
+            // narrowed rather than spread across a union whose other member has
+            // no `items` at all.
+            decodedEntries: detail.decodedEntries.status === "available"
+              ? {
+                  ...detail.decodedEntries,
+                  items: detail.decodedEntries.items.map((entry) => ({
                     ...entry,
                     definitionLevel: undefined,
                     repetitionLevel: undefined,
                     physicalValuePresent: true,
-                  }))
-                : [],
-            },
+                  })),
+                }
+              : detail.decodedEntries,
           }}
         />
       </I18nProvider>,

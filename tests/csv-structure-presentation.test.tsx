@@ -15,6 +15,7 @@ const data: CsvInspectorData = {
     fileSize: 47,
     modifiedAt: "2026-08-24T00:00:00.000Z",
     sourceAccess: { kind: "local" },
+    warnings: [],
     rowCount: 2,
     columnCount: 3,
     bom: "absent",

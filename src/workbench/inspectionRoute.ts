@@ -147,7 +147,7 @@ export function routeForPaimonDataFileIdentity(
   item: PaimonDataFileIdentityItem,
   accountRequest?: PaimonAccountPageRequest,
   revealPath: PaimonDataFileRevealPath = { kind: "dataFileMembership" },
-): InspectionRoute {
+): FileTabRoute {
   const physical = item.fileReference
     && item.structureAvailability.status === "available"
     ? item.fileFormat === "orc"
@@ -212,7 +212,7 @@ export function routeForPaimonCurrentRevisionSection(
  */
 export function routeForPaimonManifestOccurrence(
   item: PaimonManifestOccurrenceItem,
-): InspectionRoute {
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({
@@ -240,7 +240,7 @@ export function routeForPaimonManifestEntry(
   item: PaimonManifestEntryItem,
   accountRequest?: PaimonAccountPageRequest,
   dataFileRevealPath?: Extract<PaimonDataFileRevealPath, { kind: "manifestEntry" }>,
-): InspectionRoute {
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({
@@ -260,7 +260,7 @@ export function routeForPaimonManifestEntry(
 export function routeForPaimonPartition(
   item: PaimonPartitionItem,
   partitionLabel?: string,
-): InspectionRoute {
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({
@@ -301,7 +301,7 @@ export function paimonPartitionLabelForRoute(
 export function routeForPaimonBucketCoordinate(
   item: PaimonBucketCoordinateItem,
   partitionLabel?: string,
-): InspectionRoute {
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({
@@ -327,7 +327,7 @@ export function routeForPaimonBucketCoordinate(
 export function routeForPaimonChangelogEntry(
   item: PaimonChangelogEntryItem,
   accountRequest?: PaimonAccountPageRequest,
-): InspectionRoute {
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({
@@ -340,7 +340,7 @@ export function routeForPaimonChangelogEntry(
 
 export function routeForPaimonIndexEntry(
   item: PaimonIndexEntryItem,
-): InspectionRoute {
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({
@@ -361,7 +361,7 @@ export function routeForPaimonDeletionVector(
   item: PaimonDeletionVectorItem,
   accountRequest?: PaimonAccountPageRequest,
   indexLabel?: string,
-): InspectionRoute {
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({

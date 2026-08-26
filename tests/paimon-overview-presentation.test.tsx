@@ -8,6 +8,7 @@ import { ParquetStructureView } from "../src/components/parquet/ParquetAccountPa
 import { I18nProvider } from "../src/i18n";
 import { mockOverview, mockPaimonOverview } from "../src/mockData";
 import { browserPaimonCurrentRevisionRoot } from "../src/api/paimonBrowserFixtures";
+import type { ParquetInspectorData } from "../src/types";
 
 /**
  * The Parquet Overview as its route renders it. These checks are about the

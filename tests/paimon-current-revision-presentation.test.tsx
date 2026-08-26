@@ -46,14 +46,18 @@ const actions = {
  * so a test can never disagree with the interpolation the app performs.
  */
 function i18n() {
-  let captured: ReturnType<typeof useI18n> | null = null;
+  // Collected rather than assigned: a `let` written only inside the probe still
+  // reads as its initializer to control-flow analysis, which narrowed every
+  // later use of the catalog to `never`.
+  const captured: ReturnType<typeof useI18n>[] = [];
   function Probe() {
-    captured = useI18n();
+    captured.push(useI18n());
     return null;
   }
   renderToStaticMarkup(<I18nProvider><Probe /></I18nProvider>);
-  if (!captured) throw new Error("i18n probe");
-  return captured;
+  const catalog = captured[0];
+  if (!catalog) throw new Error("i18n probe");
+  return catalog;
 }
 
 type DrillCall = [keyof PaimonAccountDrills, unknown];
@@ -112,6 +116,8 @@ function data(page: PaimonInspectorData["sessionProjection"]["currentRevisionPag
     manifests: null,
     manifestEntries: {},
     nested: null,
+    nestedOrc: null,
+    nestedAvro: null,
     preview: null,
     pageDetail: null,
     query: null,

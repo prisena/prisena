@@ -15,6 +15,7 @@ import type {
   InspectionRoute,
   InspectionSessionBinding,
   PaimonInspectorData,
+  PaimonManifestPage,
 } from "../src/types";
 import {
   inspectionOutlineAncestorIds,
@@ -40,6 +41,7 @@ import {
   retainInspectionOutlineTabState,
   toggleInspectionOutlineDisclosure,
 } from "../src/workbench/outlineDisclosureState";
+import { fixtureReference } from "./paimonFixtureReferences";
 
 const labels: InspectionNavigationLabels = {
   ariaLabel: "Outline",
@@ -128,6 +130,9 @@ function session(
     },
     latestRun: null,
     ui: {
+      activeSection: "overview",
+      selectedRowGroup: null,
+      selectedColumn: null,
       busy: null,
       error: null,
       errorCategory: null,
@@ -149,7 +154,8 @@ function paimonSession({
   data?: Partial<PaimonInspectorData>;
   actions?: InspectionSessionBinding["actions"];
 } = {}): InspectionSessionBinding {
-  const manifests = {
+  const manifests: PaimonManifestPage = {
+    status: "available",
     offset: 0,
     limit: 100,
     total: mockPaimonManifests.length,
@@ -173,19 +179,24 @@ function paimonSession({
       closing: false,
     },
     route,
-    data: {
+    data: legacyPaimonData({
       targetKind: "paimonTable",
       overview: mockPaimonOverview,
       manifests,
       manifestEntries: {},
       nested: null,
+      nestedOrc: null,
+      nestedAvro: null,
       preview: null,
       pageDetail: null,
       query: null,
       ...data,
-    },
+    }),
     latestRun: null,
     ui: {
+      activeSection: "overview",
+      selectedRowGroup: null,
+      selectedColumn: null,
       busy: null,
       error: null,
       errorCategory: null,
@@ -193,6 +204,23 @@ function paimonSession({
     },
     actions: actions ?? ({} as InspectionSessionBinding["actions"]),
   };
+}
+
+/**
+ * A Paimon Session with no Bound Revision projection, which is the state the
+ * Outline's legacy Manifest path answers for.
+ *
+ * `PaimonInspectorData` declares `sessionProjection` as always present and the
+ * only producer builds one unconditionally, so this shape does not occur — but
+ * `inspectionOutlineModel` still branches on its absence through a cast that
+ * widens the field back to optional, and the tests below are that branch's only
+ * coverage. Keeping the widening in one named place is what makes the reach
+ * visible; see the note in the suite header.
+ */
+function legacyPaimonData(
+  data: Omit<PaimonInspectorData, "sessionProjection">,
+): PaimonInspectorData {
+  return data as unknown as PaimonInspectorData;
 }
 
 function nestedLevels(rowGroupTotal = 3): NonNullable<PaimonInspectorData["nested"]> {
@@ -208,10 +236,11 @@ function nestedLevels(rowGroupTotal = 3): NonNullable<PaimonInspectorData["neste
       column.path,
     ])),
     columnChunks: {
-      0: { offset: 0, limit: 100, total: columns.length, items: columns },
+      0: { status: "available", offset: 0, limit: 100, total: columns.length, items: columns },
     },
     pages: {
       [parquetPageCollectionKey(0, 0)]: {
+        status: "available",
         rowGroup: 0,
         column: 0,
         offset: 0,
@@ -468,10 +497,17 @@ describe("full Inspection Outline projection", () => {
             ...base.data,
             rowGroups,
             columnChunks: {
-              0: { offset: 0, limit: 100, total: columns.length, items: columns },
+              0: {
+                status: "available",
+                offset: 0,
+                limit: 100,
+                total: columns.length,
+                items: columns,
+              },
             },
             pages: {
               [parquetPageCollectionKey(0, 0)]: {
+                status: "available",
                 rowGroup: 0,
                 column: 0,
                 offset: 0,
@@ -557,6 +593,7 @@ describe("Paimon Inspection Outline projection", () => {
         data: {
           manifestEntries: {
             "mf-0": {
+              status: "available",
               manifest: "mf-0",
               manifestFileName: mockPaimonManifests[0].fileName,
               offset: 0,
@@ -595,7 +632,7 @@ describe("Paimon Inspection Outline projection", () => {
         kind: "paimonTable",
         page: {
           page: "data-file",
-          dataFileIdentityReference: "id-2",
+          dataFileIdentityReference: fixtureReference("id-2"),
           manifest: manifest.reference,
           entry: 2,
           fileReference: "df-2",
@@ -609,13 +646,15 @@ describe("Paimon Inspection Outline projection", () => {
       loadManifestEntryPage: async (reference: string, offset: number) => {
         calls.push([reference, offset]);
       },
-    } as InspectionSessionBinding["actions"];
+      // A stub with only the members this projection exercises; the cast goes
+      // through `unknown` because it is deliberately not the whole surface.
+    } as unknown as InspectionSessionBinding["actions"];
     const current = paimonSession({
       route,
       actions,
       data: {
         overview: { ...mockPaimonOverview, manifestCount: 1 },
-        manifests: { offset: 0, limit: 100, total: 1, items: [manifest] },
+        manifests: { status: "available", offset: 0, limit: 100, total: 1, items: [manifest] },
       },
     });
 
@@ -685,6 +724,7 @@ describe("Paimon Inspection Outline projection", () => {
         data: {
           manifestEntries: {
             "mf-0": {
+              status: "available",
               manifest: "mf-0",
               manifestFileName: mockPaimonManifests[0].fileName,
               offset: 0,
@@ -712,7 +752,7 @@ describe("Paimon Inspection Outline projection", () => {
         kind: "paimonTable",
         page: {
           page: "data-file",
-          dataFileIdentityReference: "id-current",
+          dataFileIdentityReference: fixtureReference("id-current"),
           manifest: "mf-current",
           entry: 742,
           fileReference: "df-current",
@@ -742,7 +782,7 @@ describe("Paimon Inspection Outline projection", () => {
         kind: "paimonTable",
         page: {
           page: "data-file",
-          dataFileIdentityReference: "id-current",
+          dataFileIdentityReference: fixtureReference("id-current"),
           manifest: "mf-current",
           entry: 742,
           fileReference: "df-current",
@@ -770,12 +810,15 @@ describe("Paimon Inspection Outline projection", () => {
       selectDataFile: async (manifest: string, entry: { ordinal: number }) => {
         calls.push(`data:${manifest}:${entry.ordinal}`);
       },
-    } as InspectionSessionBinding["actions"];
+      // A stub with only the members this projection exercises; the cast goes
+      // through `unknown` because it is deliberately not the whole surface.
+    } as unknown as InspectionSessionBinding["actions"];
     const current = paimonSession({
       actions,
       data: {
         manifestEntries: {
           "mf-0": {
+            status: "available",
             manifest: "mf-0",
             manifestFileName: mockPaimonManifests[0].fileName,
             offset: 0,
@@ -847,7 +890,7 @@ describe("paged Paimon Outline addresses", () => {
       actions,
       data: {
         overview: { ...mockPaimonOverview, manifestCount: 250 },
-        manifests: { offset: 0, limit: 100, total: 250, items: firstPage },
+        manifests: { status: "available", offset: 0, limit: 100, total: 250, items: firstPage },
       },
     });
     const ranges = projectInspectionOutline(
@@ -872,7 +915,7 @@ describe("paged Paimon Outline addresses", () => {
     const replaced = paimonSession({
       data: {
         overview: { ...mockPaimonOverview, manifestCount: 250 },
-        manifests: { offset: 100, limit: 100, total: 250, items: secondPage },
+        manifests: { status: "available", offset: 100, limit: 100, total: 250, items: secondPage },
       },
     });
     const opened = projectInspectionOutline(
@@ -891,7 +934,7 @@ describe("paged Paimon Outline addresses", () => {
       paimonSession({
         data: {
           overview: { ...mockPaimonOverview, manifestCount: total },
-          manifests: { offset: 0, limit: 100, total, items: [] },
+          manifests: { status: "available", offset: 0, limit: 100, total, items: [] },
         },
       }),
       labels,
@@ -911,7 +954,7 @@ describe("paged Paimon Outline addresses", () => {
         kind: "paimonTable",
         page: {
           page: "data-file",
-          dataFileIdentityReference: "id-242",
+          dataFileIdentityReference: fixtureReference("id-242"),
           manifest: manifest.reference,
           entry: 242,
           fileReference: "df-242",
@@ -925,15 +968,18 @@ describe("paged Paimon Outline addresses", () => {
       loadManifestEntryPage: async (reference: string, offset: number) => {
         calls.push([reference, offset]);
       },
-    } as InspectionSessionBinding["actions"];
+      // A stub with only the members this projection exercises; the cast goes
+      // through `unknown` because it is deliberately not the whole surface.
+    } as unknown as InspectionSessionBinding["actions"];
     const current = paimonSession({
       route,
       actions,
       data: {
         overview: { ...mockPaimonOverview, manifestCount: 1 },
-        manifests: { offset: 0, limit: 100, total: 1, items: [manifest] },
+        manifests: { status: "available", offset: 0, limit: 100, total: 1, items: [manifest] },
         manifestEntries: {
           [manifest.reference]: {
+            status: "available",
             manifest: manifest.reference,
             manifestFileName: manifest.fileName,
             offset: 0,
@@ -972,7 +1018,7 @@ describe("paged Paimon Outline addresses", () => {
         kind: "paimonTable",
         page: {
           page: "data-file",
-          dataFileIdentityReference: "id-142",
+          dataFileIdentityReference: fixtureReference("id-142"),
           manifest: manifest.reference,
           entry: 142,
           fileReference: "df-142",
@@ -985,6 +1031,7 @@ describe("paged Paimon Outline addresses", () => {
       data: {
         overview: { ...mockPaimonOverview, manifestCount: 250 },
         manifests: {
+          status: "available",
           offset: 0,
           limit: 100,
           total: 250,
@@ -1012,7 +1059,7 @@ describe("paged Paimon Outline addresses", () => {
     const current = paimonSession({
       data: {
         overview: { ...mockPaimonOverview, manifestCount: 1 },
-        manifests: { offset: 0, limit: 100, total: 1, items: [manifest] },
+        manifests: { status: "available", offset: 0, limit: 100, total: 1, items: [manifest] },
       },
     });
     const rows = projectInspectionOutline(current, labels, new Set([
@@ -1098,7 +1145,7 @@ describe("Outline disclosure ownership and accessibility", () => {
             ...base.data,
             columnChunks: {
               0: {
-                rowGroup: 0,
+                status: "available",
                 offset: 0,
                 limit: 100,
                 total: columns.length,
@@ -1204,6 +1251,7 @@ describe("Outline disclosure ownership and accessibility", () => {
       outline: {
         pages: {
           [parquetPageCollectionKey(0, 0)]: {
+            status: "available",
             rowGroup: 0,
             column: 0,
             offset: 0,
@@ -1396,7 +1444,7 @@ describe("Outline disclosure ownership and accessibility", () => {
         kind: "paimonTable",
         page: {
           page: "data-file",
-          dataFileIdentityReference: "id-1",
+          dataFileIdentityReference: fixtureReference("id-1"),
           manifest: manifest.reference,
           entry: 1,
           fileReference: "df-1",
@@ -1408,9 +1456,10 @@ describe("Outline disclosure ownership and accessibility", () => {
       route,
       data: {
         overview: { ...mockPaimonOverview, manifestCount: 1 },
-        manifests: { offset: 0, limit: 100, total: 1, items: [manifest] },
+        manifests: { status: "available", offset: 0, limit: 100, total: 1, items: [manifest] },
         manifestEntries: {
           [manifest.reference]: {
+            status: "available",
             manifest: manifest.reference,
             manifestFileName: manifest.fileName,
             offset: 0,
@@ -1448,7 +1497,7 @@ describe("Outline disclosure ownership and accessibility", () => {
         kind: "paimonTable",
         page: {
           page: "data-file",
-          dataFileIdentityReference: "id-current",
+          dataFileIdentityReference: fixtureReference("id-current"),
           manifest: "mf-current",
           entry: 742,
           fileReference: "df-current",

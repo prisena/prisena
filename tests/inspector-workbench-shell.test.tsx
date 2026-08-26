@@ -29,6 +29,9 @@ import type {
   InspectorUiState,
   InspectorWorkspaceActions,
   OpenAttemptSnapshot,
+  ParquetFileRoute,
+  ParquetInspectorData,
+  PaimonTableRoute,
   PaimonInspectorActions,
   PaimonInspectorData,
   PaimonManifestEntry,
@@ -40,6 +43,7 @@ import type {
   WorkspaceRootBinding,
   WorkspaceSplitNode,
 } from "../src/types";
+import { fixtureReference } from "./paimonFixtureReferences";
 import {
   paimonAccountRequestForRoute,
   paimonRoute,
@@ -85,6 +89,9 @@ const actions: InspectorActions = {
 
 const workspaceActions: InspectorWorkspaceActions = {
   async openFile() {},
+  async openOrc() {},
+  async openAvro() {},
+  async openCsv() {},
   async openPaimonTable() {},
   async pickWorkspaceRoot() {},
   async loadWorkspaceEntries() {},
@@ -97,6 +104,8 @@ const workspaceActions: InspectorWorkspaceActions = {
   async closeTab() {},
   moveTab() {},
   splitTab() {},
+  movePaneGroup() {},
+  splitPaneGroup() {},
   async openLatestRevision() {},
   dismissError() {},
   navigate() {},
@@ -438,7 +447,7 @@ describe("Inspector Workbench shell", () => {
       mutate: (data: PaimonInspectorData) => void = () => {},
     ): string {
       const current = paimonSession("session-absent", route);
-      mutate(current.data as PaimonInspectorData);
+      mutate(current.data);
       return renderWorkbench(
         [pane("pane-1", current)],
         { kind: "pane", paneId: "pane-1" },
@@ -451,7 +460,7 @@ describe("Inspector Workbench shell", () => {
           root: "file",
           file: paimonRoute({
             page: "data-file",
-            dataFileIdentityReference: "id-1",
+            dataFileIdentityReference: fixtureReference("id-1"),
             dataFileName: "data-abc-0.parquet",
             fileReference: "df-0",
             within: null,
@@ -460,7 +469,7 @@ describe("Inspector Workbench shell", () => {
         (data) => {
           const page = data.sessionProjection.currentRevisionPage;
           if (page?.kind !== "dataFileIdentities") throw new Error("identity page");
-          page.items[0].dataFileIdentityReference = "id-somewhere-else";
+          page.items[0].dataFileIdentityReference = fixtureReference("id-somewhere-else");
         },
       );
 
@@ -484,7 +493,7 @@ describe("Inspector Workbench shell", () => {
             root: "file",
             file: paimonRoute({
               page: "data-file",
-              dataFileIdentityReference: "id-1",
+              dataFileIdentityReference: fixtureReference("id-1"),
               fileReference: "df-orc-0",
               within: null,
               physical,
@@ -508,13 +517,13 @@ describe("Inspector Workbench shell", () => {
         root: "file",
         file: paimonRoute({
           page: "data-file",
-          dataFileIdentityReference: "id-1",
+          dataFileIdentityReference: fixtureReference("id-1"),
           fileReference: "df-orc-0",
           within: null,
           physical: { kind: "orcFile", page: { page: "stripes" } },
         }),
       });
-      (current.data as PaimonInspectorData).nestedOrc = null;
+      current.data.nestedOrc = null;
       current.ui.error = "the ORC footer refused the walk";
       current.ui.errorCategory = "metadata";
       const markup = renderWorkbench(
@@ -647,6 +656,7 @@ describe("Inspector Workbench shell", () => {
       rootId: "opaque-root",
       displayName: "Data",
       displayPath: "/Users/test/Data",
+      removing: false,
       entries: {
         status: "loaded",
         truncated: false,
@@ -991,6 +1001,7 @@ describe("Inspector Workbench shell", () => {
     current.data.rowGroups = [mockRowGroups[12]];
     current.data.columnChunks = {
       12: {
+        status: "available",
         offset: 0,
         limit: 100,
         total: 12,
@@ -1082,7 +1093,7 @@ describe("Inspector Workbench shell", () => {
     const chunks = makeMockColumnChunks(0);
     current.data.rowGroups = [mockRowGroups[0]];
     current.data.columnChunks = {
-      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+      0: { status: "available", offset: 0, limit: 100, total: chunks.length, items: chunks },
     };
 
     const markup = renderWorkbench(
@@ -1233,10 +1244,11 @@ describe("Inspector Workbench shell", () => {
     const pages = makeMockParquetPages(0, 6);
     current.data.rowGroups = [mockRowGroups[0]];
     current.data.columnChunks = {
-      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+      0: { status: "available", offset: 0, limit: 100, total: chunks.length, items: chunks },
     };
     current.data.pages = {
       "0:6": {
+        status: "available",
         rowGroup: 0,
         column: 6,
         offset: 0,
@@ -1269,10 +1281,11 @@ describe("Inspector Workbench shell", () => {
     const pages = makeMockParquetPages(0, 6);
     current.data.rowGroups = [mockRowGroups[0]];
     current.data.columnChunks = {
-      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+      0: { status: "available", offset: 0, limit: 100, total: chunks.length, items: chunks },
     };
     current.data.pages = {
       "0:6": {
+        status: "available",
         rowGroup: 0,
         column: 6,
         offset: 0,
@@ -1390,10 +1403,11 @@ describe("Inspector Workbench shell", () => {
     const pages = makeMockParquetPages(0, 6);
     current.data.rowGroups = [mockRowGroups[0]];
     current.data.columnChunks = {
-      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+      0: { status: "available", offset: 0, limit: 100, total: chunks.length, items: chunks },
     };
     current.data.pages = {
       "0:6": {
+        status: "available",
         rowGroup: 0,
         column: 6,
         offset: 0,
@@ -1449,10 +1463,11 @@ describe("Inspector Workbench shell", () => {
     const pages = makeMockParquetPages(0, 6);
     current.data.rowGroups = [mockRowGroups[0]];
     current.data.columnChunks = {
-      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+      0: { status: "available", offset: 0, limit: 100, total: chunks.length, items: chunks },
     };
     current.data.pages = {
       "0:6": {
+        status: "available",
         rowGroup: 0,
         column: 6,
         offset: 0,
@@ -1545,9 +1560,11 @@ describe("Inspector Workbench shell", () => {
       scope: { kind: "rowGroup", rowGroup: 12 },
       scopeKey: "row-group:12",
       requestId: "preview-row-group-12",
-      data: collection.data.preview.data
+      // Only a rows preview carries Row Group ordinals; spreading the union
+      // and adding the field would build a preview neither member describes.
+      data: collection.data.preview.data?.kind === "rows"
         ? { ...collection.data.preview.data, rowGroupOrdinals: [12, 12] }
-        : null,
+        : collection.data.preview.data,
     };
     const detailMarkup = renderWorkbench(
       [pane("pane-row-group-preview", detail)],
@@ -1568,7 +1585,7 @@ describe("Inspector Workbench shell", () => {
     const chunks = makeMockColumnChunks(0);
     current.data.rowGroups = [mockRowGroups[0]];
     current.data.columnChunks = {
-      0: { offset: 0, limit: 100, total: chunks.length, items: chunks },
+      0: { status: "available", offset: 0, limit: 100, total: chunks.length, items: chunks },
     };
     current.data.preview = {
       scope: { kind: "columnChunk", rowGroup: 0, column: 6 },
@@ -1670,6 +1687,7 @@ describe("Inspector Workbench shell", () => {
       rootId: "opaque-root",
       displayName: "Data",
       displayPath: "/Users/test/Data",
+      removing: false,
       entries: {
         status: "loaded",
         truncated: false,
@@ -1924,6 +1942,7 @@ describe("Explorer indentation and open-path highlighting", () => {
       tabId,
       kind: "file",
       hasError: false,
+      closing: false,
       route: { root: "file", file: paimonRoute({ page: "overview" }) },
     };
   }
@@ -2347,12 +2366,24 @@ function pane(id: string, current: InspectionSessionBinding): WorkspacePaneBindi
   };
 }
 
+/**
+ * The Parquet fixture Session.
+ *
+ * The narrowed `data` is the point: these tests reach straight into
+ * `current.data.rowGroups` to stage a window, and against the bare union that
+ * is a property access on a type that may not have it. Saying which member the
+ * helper builds is both true and what lets the assertions stay direct.
+ */
+type ParquetSessionBinding = InspectionSessionBinding & {
+  data: ParquetInspectorData;
+};
+
 function session(
   sessionId: string,
   route: InspectionRoute,
   query: InspectorData["query"] = null,
   duplicateOrdinal = 1,
-): InspectionSessionBinding {
+): ParquetSessionBinding {
   const sessionReference: InspectionSessionReference = {
     sessionId,
     targetKind: "parquetFile",
@@ -2395,6 +2426,7 @@ function session(
         tabId: sessionId,
         kind: "run" as const,
         hasError: false,
+        closing: false,
         route,
         runId: query?.runId ?? "run-test",
       }
@@ -2403,6 +2435,7 @@ function session(
         tabId: sessionId,
         kind: "file" as const,
         hasError: false,
+        closing: false,
         route,
       };
   return {
@@ -2452,7 +2485,7 @@ describe("Paimon table breadcrumbs", () => {
           root: "file",
           file: paimonRoute({
             page: "data-file",
-            dataFileIdentityReference: "id-1",
+            dataFileIdentityReference: fixtureReference("id-1"),
             manifest: "mf-1",
             entry: 0,
             fileReference: "df-0",
@@ -2779,7 +2812,7 @@ describe("Paimon table breadcrumbs", () => {
           root: "file",
           file: paimonRoute({
             page: "data-file",
-            dataFileIdentityReference: "id-1",
+            dataFileIdentityReference: fixtureReference("id-1"),
             manifest: "mf-1",
             entry: 0,
             fileReference: "df-0",
@@ -2808,7 +2841,7 @@ describe("Paimon table breadcrumbs", () => {
           root: "file",
           file: paimonRoute({
             page: "data-file",
-            dataFileIdentityReference: "id-1",
+            dataFileIdentityReference: fixtureReference("id-1"),
             fileReference: "df-orc-0",
             within: null,
             physical: {
@@ -2842,7 +2875,7 @@ describe("Paimon table breadcrumbs", () => {
           root: "file",
           file: paimonRoute({
             page: "data-file",
-            dataFileIdentityReference: "id-1",
+            dataFileIdentityReference: fixtureReference("id-1"),
             fileReference: "df-orc-0",
             within: null,
             physical: {
@@ -2859,6 +2892,8 @@ describe("Paimon table breadcrumbs", () => {
     expect(stored).not.toContain('data-data-action="introspect"');
   });
 });
+
+type PaimonDataFileRoute = Extract<PaimonTableRoute, { page: "data-file" }>;
 
 describe("route height mode", () => {
   function heightMode(route: InspectionRoute): string {
@@ -2889,9 +2924,9 @@ describe("route height mode", () => {
   });
 
   test("lets every File route flow now that cards own their own height", () => {
-    const dataFile = {
-      page: "data-file" as const,
-      dataFileIdentityReference: "id-1",
+    const dataFile: Omit<PaimonDataFileRoute, "within"> = {
+      page: "data-file",
+      dataFileIdentityReference: fixtureReference("id-1"),
       manifest: "mf-1",
       entry: 0,
       fileReference: "df-0",
@@ -2901,11 +2936,12 @@ describe("route height mode", () => {
     // them asks the route to reserve a track. `stack-fill` existed only to
     // carry a Paimon identity panel above a filling table, and that panel is
     // now a card like any other.
-    for (const within of [
+    const nested: (ParquetFileRoute | null)[] = [
       null,
-      { page: "row-groups" as const },
-      { page: "row-group" as const, rowGroup: 0 },
-    ]) {
+      { page: "row-groups" },
+      { page: "row-group", rowGroup: 0 },
+    ];
+    for (const within of nested) {
       expect(heightMode({
         root: "file",
         file: paimonRoute({ ...dataFile, within }),
@@ -2918,20 +2954,23 @@ describe("route height mode", () => {
     // itself against its own card. The route reserving a `fill` track for them
     // — and `stack-fill` to keep the Paimon identity panel above it in the same
     // scroll owner — is what those cards replaced, so every one of these flows.
-    const dataFile = {
-      page: "data-file" as const,
-      dataFileIdentityReference: "id-1",
+    const dataFile: PaimonDataFileRoute = {
+      page: "data-file",
+      dataFileIdentityReference: fixtureReference("id-1"),
       manifest: "mf-1",
       entry: 0,
       fileReference: "df-0",
       within: null,
     };
-    for (const physical of [
-      { kind: "orcFile" as const, page: { page: "stripes" as const } },
-      { kind: "orcFile" as const, page: { page: "schema" as const } },
-      { kind: "avroFile" as const, page: { page: "blocks" as const } },
-      { kind: "avroFile" as const, page: { page: "schema" as const } },
-    ]) {
+    const arenas: NonNullable<
+      Extract<PaimonTableRoute, { page: "data-file" }>["physical"]
+    >[] = [
+      { kind: "orcFile", page: { page: "stripes" } },
+      { kind: "orcFile", page: { page: "schema" } },
+      { kind: "avroFile", page: { page: "blocks" } },
+      { kind: "avroFile", page: { page: "schema" } },
+    ];
+    for (const physical of arenas) {
       expect(heightMode({
         root: "file",
         file: paimonRoute({ ...dataFile, physical }),
@@ -2969,7 +3008,7 @@ describe("the Preview data control across every route", () => {
       file: paimonRoute({
         page: "manifest",
         manifest: "mf-1",
-        manifestOccurrenceReference: "mo-1",
+        manifestOccurrenceReference: fixtureReference("mo-1"),
       }),
     }],
   ];
@@ -2988,7 +3027,7 @@ describe("the Preview data control across every route", () => {
       root: "file",
       file: paimonRoute({
         page: "data-file",
-        dataFileIdentityReference: "id-1",
+        dataFileIdentityReference: fixtureReference("id-1"),
         manifest: "mf-1",
         entry: 0,
         fileReference: "df-0",
@@ -3007,7 +3046,7 @@ describe("the Preview data control across every route", () => {
       root: "file",
       file: paimonRoute({
         page: "data-file",
-        dataFileIdentityReference: "id-2",
+        dataFileIdentityReference: fixtureReference("id-2"),
         manifest: "mf-1",
         entry: 1,
         fileReference: null,
@@ -3182,7 +3221,7 @@ describe("Paimon session outline", () => {
           root: "file",
           file: paimonRoute({
             page: "data-file",
-            dataFileIdentityReference: "id-1",
+            dataFileIdentityReference: fixtureReference("id-1"),
             manifest: "mf-1",
             entry: 0,
             fileReference: "df-0",
@@ -3285,8 +3324,11 @@ const paimonActions: PaimonInspectorActions = {
   targetKind: "paimonTable",
   async loadCurrentRevisionRoot() {},
   async loadCurrentRevisionPage() {},
+  async loadCurrentRevisionRawValue() {},
+  async loadOutlineStructure() {},
   async revealDataFileIdentity() {},
   async loadCurrentRevisionText() {},
+  async openDataFileReferenceAsTarget() {},
   selectSection() {},
   async loadRowGroupPage() {},
   async selectRowGroup() {},
@@ -3318,11 +3360,15 @@ const paimonActions: PaimonInspectorActions = {
   async openDataFileAsTarget() {},
 };
 
+type PaimonSessionBinding = InspectionSessionBinding & {
+  data: PaimonInspectorData;
+};
+
 function paimonSession(
   sessionId: string,
   route: InspectionRoute,
   overviewOverrides: Partial<PaimonTableOverview> = {},
-): InspectionSessionBinding {
+): PaimonSessionBinding {
   const overview: PaimonTableOverview = { ...paimonOverview, ...overviewOverrides };
   const sessionReference: InspectionSessionReference = {
     sessionId,
@@ -3340,6 +3386,7 @@ function paimonSession(
     tabId: sessionId,
     kind: "file" as const,
     hasError: false,
+    closing: false,
     route: route as Exclude<InspectionRoute, { root: "run" }>,
   };
   const manifestEntry: PaimonManifestEntry = {
@@ -3357,9 +3404,14 @@ function paimonSession(
     schemaId: 0,
     partitionBinaryRow: "",
     partitionBytes: 0,
+    retainedValueReference: "retained-manifest-entry-0",
+    nativeEntryBytes: 0,
+    nativeEntryPreviewHex: "",
+    nativeEntryPreviewTruncated: false,
     drillIn: { status: "available", fileReference: "df-0" },
   };
   const manifests: PaimonManifestPage = {
+    status: "available",
     offset: 0,
     limit: 100,
     total: 1,
@@ -3374,6 +3426,7 @@ function paimonSession(
   };
   const manifestEntries: Record<string, PaimonManifestEntryPage> = {
     "mf-1": {
+      status: "available",
       manifest: "mf-1",
       manifestFileName: "manifest-abc-0",
       offset: 0,
@@ -3419,11 +3472,16 @@ function paimonSession(
         examined: 1,
         retained: 1,
         omitted: 0,
-        limit: currentRevisionPage.coverage.limit,
+        // Only a complete coverage declares a limit; the others have no window
+        // figure to carry forward.
+        limit: currentRevisionPage.coverage.status === "complete"
+          ? currentRevisionPage.coverage.limit
+          : null,
       },
       items: [{
         ...baseIdentity,
-        dataFileIdentityReference: routePage.dataFileIdentityReference,
+        dataFileIdentityReference: routePage.dataFileIdentityReference
+          ?? baseIdentity.dataFileIdentityReference,
         fileName: routedOrc ? "data-def-0.orc" : legacyEntry.fileName,
         fileFormat: routedOrc ? "orc" : legacyEntry.fileFormat,
         fileReference: routePage.fileReference,
@@ -3465,6 +3523,7 @@ function paimonSession(
           error: null,
         },
       },
+      currentRevisionRawValue: null,
       history: null,
       nonParquetPhysicalStructure: null,
     },

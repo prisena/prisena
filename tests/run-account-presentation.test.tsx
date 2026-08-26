@@ -68,6 +68,7 @@ describe("Run pages under the Account Grid", () => {
 
     const notImplemented = renderScan({
       status: "notImplemented",
+      reason: "samePassObserverUnavailable",
       dependencyRevision: "paimon-observer-0.9",
     });
     expect(notImplemented).toContain("not implemented");
@@ -77,15 +78,15 @@ describe("Run pages under the Account Grid", () => {
     const notRetained = renderScan({
       status: "notRetained",
       policyVersion: "scan-account-v2",
-      phase: "planning",
-      axis: "retainedItems",
+      phase: "queryScanAccount",
+      axis: "scanInstances",
       attempted: 4_096,
       limit: 1_024,
       unit: "items",
     });
     expect(notRetained).toContain("not retained");
     expect(notRetained).toContain("scan-account-v2");
-    expect(notRetained).toContain("planning");
+    expect(notRetained).toContain("queryScanAccount");
     // The attempt is measured against the declared limit rather than composed
     // into one "a / b" string, so the pair earns a magnitude mark.
     expect(notRetained).toContain("structure-ledger__mark");
@@ -94,6 +95,7 @@ describe("Run pages under the Account Grid", () => {
       status: "available",
       accountSchemaVersion: 7,
       policyVersion: "scan-account-v2",
+      paimonRunEvidenceLeaseReference: "paimon-run-evidence-lease-0",
       claimDeadlineMillis: 30_000,
     });
     expect(available).toContain("account-chip--coverage is-settled");
@@ -108,19 +110,24 @@ describe("Run pages under the Account Grid", () => {
   test("never paints a deliberate cut or an absent account as a failure", () => {
     // Three of the four states are the system working as designed. Only a
     // refusal or a failed read may warn, and none of these is one.
-    for (const availability of [
-      { status: "noPaimonScan" as const },
-      { status: "notImplemented" as const, dependencyRevision: "x" },
+    const declared: QueryScanAccountAvailability[] = [
+      { status: "noPaimonScan" },
       {
-        status: "notRetained" as const,
+        status: "notImplemented",
+        reason: "samePassObserverUnavailable",
+        dependencyRevision: "x",
+      },
+      {
+        status: "notRetained",
         policyVersion: "p",
-        phase: "planning",
-        axis: "retainedItems",
+        phase: "queryScanAccount",
+        axis: "scanInstances",
         attempted: 2,
         limit: 1,
-        unit: "items" as const,
+        unit: "items",
       },
-    ]) {
+    ];
+    for (const availability of declared) {
       const markup = renderScan(availability);
       expect(markup).not.toContain("account-chip--coverage is-warning");
       expect(markup).not.toContain("account-chip--coverage is-danger");

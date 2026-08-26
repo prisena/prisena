@@ -40,6 +40,9 @@ const inspectorActions: InspectorActions = {
 
 const workspaceActions: InspectorWorkspaceActions = {
   async openFile() {},
+  async openOrc() {},
+  async openAvro() {},
+  async openCsv() {},
   async openPaimonTable() {},
   async pickWorkspaceRoot() {},
   async loadWorkspaceEntries() {},
@@ -182,6 +185,7 @@ function renderPhysicalEntries(
       columnChunks: {},
       pages: {
         "0:6": {
+          status: "available",
           rowGroup: 0,
           column: 6,
           offset: 0,
