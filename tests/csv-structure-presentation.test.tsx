@@ -99,10 +99,10 @@ describe("CSV structure presentation", () => {
     // as declared, never as a warning or a zero.
     expect(markup).toContain("account-chip--coverage is-declared");
     expect(markup).not.toContain("is-warning");
-    // With no body there is nothing to give the viewport, so no card offers
-    // a focus affordance it cannot honour.
+    // A reason is the whole account, so the card renders no body at all —
+    // an empty one would restate the absence its coverage already explained.
     const physical = markup.slice(markup.indexOf('aria-label="Physical structure"'));
-    expect(physical).not.toContain("account-card__focus-mark");
+    expect(physical).not.toContain("account-card__body");
   });
 
   test("presents the fixed Read Contract on its own subject page", () => {

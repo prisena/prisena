@@ -613,12 +613,12 @@ describe("VS Code-shaped Shell visual contract", () => {
       /\.account-chip--coverage\.is-warning \{[^}]*color: var\(--status-warning\)/,
     );
 
-    // Width and height are separate decisions. A wide card takes the row; only
-    // a focused card, or a wide one that is its page's whole evidence, takes
-    // the viewport — which is the one place a collection can measure against.
+    // Width and height are separate decisions. A wide card takes the row; a
+    // wide card that is its page's whole evidence also takes the pane, which is
+    // the one place a collection can measure a definite height against.
     expect(grid).toMatch(/\.account-card\.is-wide \{[^}]*grid-column: 1 \/ -1/);
     expect(grid).toMatch(
-      /\.account-card\.is-focused,\s*\.account-page__grid > \.account-card\.is-wide:only-child \{[^}]*grid-column: 1 \/ -1/,
+      /\.account-page__grid > \.account-card\.is-wide:only-child \{[^}]*min-height: 0/,
     );
 
     // One height rhythm: every body is measured in the same row a collection
@@ -631,30 +631,28 @@ describe("VS Code-shaped Shell visual contract", () => {
     );
 
     // Extra height goes only to a body that measures against it. A ledger of
-    // facts given a track stretches its rows into a ladder, so promoting one
-    // widens it and leaves its height alone.
+    // facts given a track stretches its rows into a ladder.
     expect(grid).toMatch(
-      /\.account-card\.is-focused\s*> \.account-card__body:has\(> \.account-collection, > \.byte-sample-view\)/,
-    );
-    // A focused card has peers, so it takes a band rather than the pane —
-    // clipping the rest of the page is not what promoting one account means.
-    expect(grid).not.toMatch(
-      /\.session-page-scroll:has\([^)]*is-focused/,
+      /is-wide:only-child\s*> \.account-card__body:has\(> \.account-collection, > \.byte-sample-view\)/,
     );
     // A card that IS its page has no peers to clip, so it may take the pane.
     expect(grid).toMatch(
       /\.session-page-scroll:has\([\s\S]*?is-wide:only-child[\s\S]*?\{[^}]*overflow: hidden/,
     );
 
+    // Card focus is gone: a card's height is a property of what it declares
+    // and of whether it is its page's only account, never of what the reader
+    // last clicked. Nothing may reintroduce a per-card viewport state.
+    expect(grid).not.toContain("is-focused");
+    expect(grid).not.toContain("focus-mark");
+
     // Column count is auto-fill's, so the page adapts to its pane rather than
-    // to the window — a Side Bar opening narrows it by hundreds of pixels. No
-    // breakpoint may pin the track count, and the focus control never goes
-    // away: it is how a reader gives one account the page at any width.
+    // to the window — a Side Bar opening narrows it by hundreds of pixels, and
+    // no breakpoint may pin the track count.
     expect(grid).toContain("repeat(auto-fill, minmax(260px, 1fr))");
     expect(grid).not.toMatch(
       /@container[^{]*\{[\s\S]*?\.account-page__grid \{[^}]*grid-template-columns/,
     );
-    expect(grid).not.toMatch(/\.account-card__focus-mark \{\s*display: none/);
   });
 
   test("keeps the four pre-migration page containers deleted", () => {

@@ -20,7 +20,7 @@ import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { formatPaimonPartitionValues } from "../../workbench/paimonCurrentRevisionState";
 import { AccountAction } from "../primitives/AccountAction";
-import { AccountCard, useAccountCardFocused } from "../primitives/AccountCard";
+import { AccountCard, useAccountCardOwnsPage } from "../primitives/AccountCard";
 import {
   AccountBoundary,
   AccountGridPage,
@@ -116,7 +116,6 @@ export function PaimonCurrentRevisionView({
   if (!root) {
     return (
       <PaimonRootPendingPage
-        pageKey="paimon:current-revision"
         className="paimon-current-revision-page"
         icon="snapshot"
         tone="snapshot"
@@ -160,7 +159,6 @@ export function PaimonCurrentRevisionView({
 
   return (
     <AccountGridPage
-      pageKey="paimon:current-revision"
       className="paimon-current-revision-page"
       identity={(
         <AccountSubjectBar
@@ -296,7 +294,6 @@ export function PaimonCapabilitiesView({
   if (!root) {
     return (
       <PaimonRootPendingPage
-        pageKey="paimon:capabilities"
         className="paimon-capabilities-page"
         icon="paimon"
         tone="file"
@@ -310,7 +307,6 @@ export function PaimonCapabilitiesView({
   }
   return (
     <AccountGridPage
-      pageKey="paimon:capabilities"
       className="paimon-capabilities-page"
       identity={(
         // The subject of this page is the reader build, not the Revision the
@@ -365,7 +361,6 @@ export function PaimonCapabilitiesView({
  * `unavailable` with the reason the projection gave once it has failed.
  */
 function PaimonRootPendingPage({
-  pageKey,
   className,
   icon,
   tone,
@@ -375,7 +370,6 @@ function PaimonRootPendingPage({
   error,
   onRetry,
 }: {
-  pageKey: string;
   className: string;
   icon: WorkbenchIconName;
   tone: OverviewDetailTone;
@@ -388,7 +382,6 @@ function PaimonRootPendingPage({
   const { t } = useI18n();
   return (
     <AccountGridPage
-      pageKey={pageKey}
       className={className}
       identity={(
         <AccountSubjectBar icon={icon} tone={tone} kind={kind} name={title} />
@@ -558,7 +551,7 @@ function PaimonCapabilityTable({
   capabilities: readonly PhysicalArtifactCapability[];
 }) {
   const { t } = useI18n();
-  const focused = useAccountCardFocused();
+  const focused = useAccountCardOwnsPage();
   const columns: VirtualColumn<PhysicalArtifactCapability>[] = [
     {
       key: "family",
@@ -666,7 +659,6 @@ export function PaimonAccountPageView({
   if (!page) {
     return (
       <AccountGridPage
-        pageKey="paimon:account"
         className="paimon-account-page"
         // The identity band never vanishes while a page hydrates, and it must
         // not name a state the card is about to contradict: the subject is the
@@ -735,7 +727,6 @@ export function PaimonAccountPageView({
 
   return (
     <AccountGridPage
-      pageKey={`paimon:account:${page.kind}:${selection?.reference ?? "all"}`}
       className="paimon-account-page"
       identity={selection
         ? (
@@ -1331,7 +1322,6 @@ export function PaimonDataFileIdentityPanel({
 
   return (
     <AccountGridPage
-      pageKey={`paimon:data-file:${identity.dataFileIdentityReference}`}
       className="paimon-data-file-page"
       identity={(
         <AccountSubjectBar

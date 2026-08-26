@@ -203,7 +203,6 @@ function AvroOverviewPage({
 
   return (
     <AccountGridPage
-      pageKey="avro:overview"
       className="avro-overview-page"
       identity={<TargetHeader overview={overview} />}
       claims={claims}
@@ -261,7 +260,6 @@ function AvroHeaderPage({ data, read }: { data: AvroInspectorData; read: Account
 
   return (
     <AccountGridPage
-      pageKey="avro:header"
       className="avro-header-page"
       identity={
         <AccountSubjectBar
@@ -360,7 +358,6 @@ function AvroSchemaPage({ page, scrollTop, onScrollTopChange, onPageChange }: {
 
   return (
     <AccountGridPage
-      pageKey="avro:schema"
       className="avro-schema-page"
       identity={
         <AccountSubjectBar
@@ -438,7 +435,6 @@ function AvroBlocksPage({ page, onSelect, scrollTop, onScrollTopChange, onPageCh
 
   return (
     <AccountGridPage
-      pageKey="avro:blocks"
       className="avro-blocks-page"
       identity={
         <AccountSubjectBar
@@ -524,7 +520,6 @@ function AvroBlockPage({
   if (!block) {
     return (
       <AccountGridPage
-        pageKey={`avro:block:${blockOrdinal}`}
         className="avro-block-page"
         identity={identity}
       >
@@ -553,7 +548,6 @@ function AvroBlockPage({
 
   return (
     <AccountGridPage
-      pageKey={`avro:block:${blockOrdinal}`}
       className="avro-block-page"
       identity={identity}
       // A coverage chip is not announced: it is a passive label inside a card
@@ -670,7 +664,6 @@ export function AvroStoredPayloadView({
 
   return (
     <AccountGridPage
-      pageKey={`avro:block-stored-payload:${block}`}
       className="avro-stored-payload-page"
       identity={
         <AccountSubjectBar

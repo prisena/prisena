@@ -1,5 +1,5 @@
 import type { BoundedPage } from "../../types";
-import { useAccountCardFocused } from "../primitives/AccountCard";
+import { useAccountCardOwnsPage } from "../primitives/AccountCard";
 import type { AccountCoverage } from "../primitives/accountEvidence";
 import { Pager } from "./Pager";
 import {
@@ -18,8 +18,9 @@ import {
  * window the reader cannot move is not a window.
  *
  * Height is decided here rather than by a per-route oracle. In a grid cell the
- * table gets a whole number of rows so it never shows a sliced one; given the
- * page by focus, it fills the track it now definitely has.
+ * table gets a whole number of rows so it never shows a sliced one, and pages
+ * through the rest; on a page that holds nothing else it fills the track it
+ * now definitely has.
  */
 const GRID_CELL_ROWS = 6;
 const ROW_HEIGHT = 32;
@@ -49,12 +50,12 @@ export function AccountCollection<T>({
   onPageChange?(offset: number): void | Promise<void>;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
-  /** Overrides the focus-derived height. Rarely right; prefer the default. */
+  /** Overrides the derived height. Rarely right; prefer the default. */
   height?: ViewportHeight;
 }) {
-  const focused = useAccountCardFocused();
+  const ownsPage = useAccountCardOwnsPage();
   const resolvedHeight: ViewportHeight = height
-    ?? (focused ? "fill" : GRID_CELL_ROWS * ROW_HEIGHT);
+    ?? (ownsPage ? "fill" : GRID_CELL_ROWS * ROW_HEIGHT);
 
   return (
     <div className="account-collection">

@@ -2,7 +2,6 @@ import {
   createContext,
   useContext,
   useMemo,
-  useState,
   type ReactNode,
 } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -28,83 +27,46 @@ import type { OverviewDetailTone } from "./OverviewDetailCard";
  * is to route rather than to report.
  */
 
-interface AccountFocusValue {
-  focusedId: string | null;
-  soleAccount: boolean;
-  toggle(id: string): void;
-}
-
-const AccountFocusContext = createContext<AccountFocusValue | null>(null);
-
 /**
- * Focus is per-page presentation state, never Route identity and never
- * evidence. It is held here rather than by each card so a page can only ever
- * have one card holding the viewport, and it is reset by remounting on
- * `pageKey` so a section id reused on another page cannot inherit focus.
+ * Whether a page's whole evidence is one account.
+ *
+ * The card needs the answer and cannot see it: `wide` says this account has
+ * nothing to sit beside, but only the page knows whether anything else is
+ * there. It is the one decision a card takes from its page, and it is a
+ * layout fact rather than evidence — a route that exists to show one bounded
+ * collection wants that collection measured against the pane.
  */
-export function AccountFocusScope({
-  pageKey,
-  soleAccount = false,
-  children,
-}: {
-  pageKey: string;
-  soleAccount?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <FocusState key={pageKey} soleAccount={soleAccount}>{children}</FocusState>
-  );
-}
+const AccountPageContext = createContext<{ soleAccount: boolean }>({
+  soleAccount: false,
+});
 
-function FocusState({
+export function AccountPageScope({
   soleAccount,
   children,
 }: {
   soleAccount: boolean;
   children: ReactNode;
 }) {
-  const [focusedId, setFocusedId] = useState<string | null>(null);
-  const value = useMemo<AccountFocusValue>(() => ({
-    focusedId,
-    soleAccount,
-    toggle(id) {
-      setFocusedId((current) => (current === id ? null : id));
-    },
-  }), [focusedId, soleAccount]);
+  const value = useMemo(() => ({ soleAccount }), [soleAccount]);
   return (
-    <AccountFocusContext.Provider value={value}>
+    <AccountPageContext.Provider value={value}>
       {children}
-    </AccountFocusContext.Provider>
+    </AccountPageContext.Provider>
   );
 }
 
-export function useAccountFocus(id: string): {
-  focused: boolean;
-  soleAccount: boolean;
-  toggle(): void;
-} | null {
-  const context = useContext(AccountFocusContext);
-  if (!context) return null;
-  return {
-    focused: context.focusedId === id,
-    soleAccount: context.soleAccount,
-    toggle: () => context.toggle(id),
-  };
-}
-
 /**
- * Whether the card a body is rendering inside currently owns the page.
+ * Whether the card a body is rendering inside owns the page's height.
  *
- * A body needs this because focus is a height decision as much as a width
- * one: a collection in a grid cell has to size to a fixed number of whole
- * rows, and the same collection given the page has a definite track to fill.
- * This is what replaces the per-route height oracle — the answer is local to
- * the card rather than guessed once for the whole route.
+ * A collection in a grid cell sizes to a fixed number of whole rows and pages
+ * through the rest; the same collection on a page that holds nothing else has
+ * a definite track to fill. This is what replaced the per-route height oracle
+ * — the answer is local to the card rather than guessed once for the route.
  */
-const AccountCardContext = createContext<{ focused: boolean } | null>(null);
+const AccountCardContext = createContext<{ ownsPage: boolean } | null>(null);
 
-export function useAccountCardFocused(): boolean {
-  return useContext(AccountCardContext)?.focused ?? false;
+export function useAccountCardOwnsPage(): boolean {
+  return useContext(AccountCardContext)?.ownsPage ?? false;
 }
 
 export function AccountCard({
@@ -119,11 +81,10 @@ export function AccountCard({
   drill,
   cut,
   wide = false,
-  focusable = true,
   className = "",
   children,
 }: {
-  /** Unique within its page; also the focus key. */
+  /** Unique within its page. */
   id: string;
   icon: WorkbenchIconName;
   tone: OverviewDetailTone;
@@ -147,36 +108,23 @@ export function AccountCard({
   drill?: { label: string; onActivate(): void };
   /**
    * The card honesty law: rendered rows are a subset of declared coverage, and
-   * the difference is always counted on screen. A card that shows fewer items
-   * than its coverage declares must say how many it withheld and offer the way
-   * to reach them — a silent clamp would make the card's own header a lie.
+   * the difference is always counted on screen. A silent clamp would make the
+   * card's own header a lie.
    */
   cut?: { hidden: number };
   /**
    * This account IS the page — a route exists to show it, and there is nothing
-   * for it to sit beside, so it takes the row. A statement about the evidence
-   * rather than a focus state, which is why the caller declares it; the reader
-   * can still promote it to the viewport if other accounts share its page.
+   * for it to sit beside, so it takes the row. When it is also the page's only
+   * account it takes the pane's height, which is how a route's own collection
+   * gets a definite track to measure against.
    */
   wide?: boolean;
-  focusable?: boolean;
   className?: string;
   children?: ReactNode;
 }) {
   const { t } = useI18n();
-  const focus = useAccountFocus(id);
-  // Focus gives a card the page — its height as much as its width — so a wide
-  // card still has somewhere to go, and a narrow pane is exactly where a reader
-  // most wants to promote one account. The two cases with nowhere to go are a
-  // card with no body, and a card that is already its page's only account.
-  const soleAccount = Boolean(focus?.soleAccount);
-  const canFocus = focusable && children !== undefined && !(wide && soleAccount);
-  const focused = canFocus ? Boolean(focus?.focused) : false;
-  const toggle = canFocus ? focus?.toggle : undefined;
-  // The one condition a body cares about: does this card have the page's height
-  // to measure a filling collection against? A wide card among peers keeps the
-  // shared rhythm, so its collection sizes to whole rows like any other.
-  const ownsPage = focused || (wide && soleAccount);
+  const { soleAccount } = useContext(AccountPageContext);
+  const ownsPage = wide && soleAccount;
   const declared = coverageDeclaredItems(coverage);
 
   const heading = (
@@ -194,29 +142,13 @@ export function AccountCard({
       className={cx(
         "account-card",
         `is-${tone}`,
-        focused && "is-focused",
         wide && "is-wide",
         className,
       )}
       aria-label={title}
     >
       <header className="account-card__header">
-        {toggle ? (
-          <button
-            type="button"
-            className="account-card__disclose"
-            aria-pressed={focused}
-            aria-label={t(focused ? "account.restore" : "account.focus", { title })}
-            onClick={toggle}
-          >
-            {heading}
-            <span className="account-card__focus-mark" aria-hidden="true">
-              <WorkbenchIcon name={focused ? "restore" : "maximize"} />
-            </span>
-          </button>
-        ) : (
-          <div className="account-card__disclose is-static">{heading}</div>
-        )}
+        <div className="account-card__disclose">{heading}</div>
         {actions && <div className="account-card__actions">{actions}</div>}
         {drill && (
           <button
@@ -232,23 +164,22 @@ export function AccountCard({
 
       {children !== undefined && (
         <div className="account-card__body">
-          <AccountCardContext.Provider value={{ focused: ownsPage }}>
+          <AccountCardContext.Provider value={{ ownsPage }}>
             {children}
           </AccountCardContext.Provider>
+          {/* A statement, not a control. The difference has to be counted —
+            * rendered rows are a subset of declared coverage — but the rows it
+            * counts were never retained, so no affordance here could reach
+            * them and offering one would promise a read that cannot happen. */}
           {cut && cut.hidden > 0 && (
-            <button
-              type="button"
-              className="account-card__cut"
-              onClick={toggle}
-              disabled={!toggle}
-            >
+            <p className="account-card__cut">
               {declared !== null
                 ? t("account.cutOfDeclared", {
                     hidden: String(cut.hidden),
                     declared: String(declared),
                   })
                 : t("account.cut", { hidden: String(cut.hidden) })}
-            </button>
+            </p>
           )}
         </div>
       )}

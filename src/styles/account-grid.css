@@ -19,17 +19,14 @@
 }
 
 /*
- * A page whose evidence is one account gives that account the page's height.
+ * A page whose evidence is one account gives that account the pane's height.
  *
  * This is the last thing the retired route height oracle used to do, and the
  * only part worth keeping: a route that exists to show one bounded collection
- * wants that collection measured against the viewport with its Pager beneath,
- * not grown to three thousand pixels so the page scrolls past its own header.
- * The shell can decide it now because it can see which card owns the page,
- * where the route only ever guessed.
- */
-/*
- * The scroll owner has to know too, which is why these two reach up into
+ * wants that collection measured against the pane with its Pager beneath, not
+ * grown to three thousand pixels so the page scrolls past its own header.
+ *
+ * The scroll owner has to know too, which is why these rules reach up into
  * `panes.css`'s territory. Its `is-fill` variant is exactly this treatment, set
  * from the route height mode the cards replaced — and the reason that mode had
  * to guess is that a route cannot see its own page. `:has()` can, so the same
@@ -56,8 +53,6 @@
   min-height: 0;
 }
 
-.account-page:has(> .account-page__grid > .account-card.is-focused)
-  > .account-page__grid,
 .account-page:has(> .account-page__grid > .account-card.is-wide:only-child)
   > .account-page__grid {
   flex: 1;
@@ -238,16 +233,12 @@
 /*
  * Owning the page is a height decision as much as a width one.
  *
- * A focused card, and a wide card that is its page's only account, get the
- * viewport: they are the one place a collection can measure a definite height
- * against, and without it a filling table inside one resolves to zero. A wide
- * card sitting beside others keeps the shared rhythm instead, so the reader can
- * still promote it — which is what the focus control is for, and why it does
- * not disappear merely because a card is already full width.
+ * A wide card that is its page's only account gets the pane: it is the one
+ * place a collection can measure a definite height against, and without it a
+ * filling table inside one resolves to zero. A wide card sitting beside others
+ * keeps the shared rhythm and pages through its window instead.
  */
-.account-card.is-focused,
 .account-page__grid > .account-card.is-wide:only-child {
-  grid-column: 1 / -1;
   min-height: 0;
 }
 
@@ -264,19 +255,10 @@
  * Only an instrument wants the extra height.
  *
  * A virtualised table and a byte viewer both need a definite track to measure
- * against, and both scroll inside it. A ledger of facts does not: given a
- * track it stretches its rows into a ladder with the readings drifting apart,
- * which is worse than the compact form it already had. Promoting a facts card
- * still widens it, and a wider term/value pair is the readable one.
+ * against, and both scroll inside it. A ledger of facts does not: given a track
+ * it stretches its rows into a ladder with the readings drifting apart, which
+ * is worse than the compact form it already had.
  */
-.account-card.is-focused
-  > .account-card__body:has(> .account-collection, > .byte-sample-view) {
-  min-height: 0;
-  height: calc(var(--account-row, 32px) * 14);
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
-}
-
 .account-page__grid
   > .account-card.is-wide:only-child
   > .account-card__body:has(> .account-collection, > .byte-sample-view) {
@@ -286,7 +268,6 @@
   grid-template-rows: minmax(0, 1fr);
 }
 
-.account-card.is-focused > .account-card__body > .account-collection,
 .account-page__grid > .account-card.is-wide:only-child > .account-card__body > .account-collection {
   grid-template-rows: minmax(0, 1fr) auto;
 }
@@ -315,16 +296,6 @@
   flex: 1;
   min-width: 0;
   padding: 6px 11px;
-  border: 0;
-  border-radius: var(--radius-inner) 0 0 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-}
-
-.account-card__disclose:not(.is-static):hover {
-  background: var(--surface-hover-neutral);
 }
 
 .account-card__icon {
@@ -344,13 +315,6 @@
 }
 
 .account-card__disclose > .account-chip--coverage {
-  flex-shrink: 0;
-}
-
-.account-card__focus-mark {
-  margin-inline-start: auto;
-  display: inline-flex;
-  color: var(--text-faint);
   flex-shrink: 0;
 }
 
@@ -418,21 +382,12 @@
 }
 
 .account-card__cut {
-  display: block;
-  width: 100%;
-  margin-top: var(--space-1);
+  margin: var(--space-1) 0 0;
   padding: 3px var(--space-2);
-  border: 0;
   border-top: 1px dashed var(--border-strong);
-  background: none;
   color: var(--text-muted);
   font-size: var(--font-size-2xs);
   text-align: center;
-}
-
-.account-card__cut:hover:not(:disabled) {
-  background: var(--surface-hover-neutral);
-  color: var(--text-primary);
 }
 
 .account-card__footer {
@@ -471,10 +426,6 @@
 
 .account-chip--coverage {
   margin-inline-start: auto;
-}
-
-.account-card__focus-mark ~ .account-chip--coverage {
-  margin-inline-start: 0;
 }
 
 .account-chip--coverage.is-settled {

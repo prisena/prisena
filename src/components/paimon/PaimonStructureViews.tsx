@@ -1,6 +1,6 @@
 import { useI18n } from "../../i18n";
 import { AccountAction } from "../primitives/AccountAction";
-import { AccountCard, useAccountCardFocused } from "../primitives/AccountCard";
+import { AccountCard, useAccountCardOwnsPage } from "../primitives/AccountCard";
 import {
   AccountBoundary,
   AccountGridPage,
@@ -189,7 +189,6 @@ export function PaimonOverviewPanel({
 
   return (
     <AccountGridPage
-      pageKey="paimon:overview"
       className="paimon-overview-page"
       identity={(
         <TargetHeader
@@ -464,7 +463,6 @@ export function PaimonSnapshotPanel({
   if (overview.snapshotId === undefined) {
     return (
       <AccountGridPage
-        pageKey="paimon:snapshot"
         className="paimon-snapshot-page"
         identity={(
           <AccountSubjectBar
@@ -497,7 +495,6 @@ export function PaimonSnapshotPanel({
 
   return (
     <AccountGridPage
-      pageKey="paimon:snapshot"
       className="paimon-snapshot-page"
       identity={(
         <AccountSubjectBar
@@ -767,7 +764,6 @@ export function PaimonSchemaTable({
   const { formats, t } = useI18n();
   return (
     <AccountGridPage
-      pageKey="paimon:schema"
       className="paimon-schema-page"
       identity={(
         <AccountSubjectBar
@@ -828,7 +824,7 @@ export function PaimonSchemaTable({
  */
 function PaimonFieldTable({ overview }: { overview: PaimonTableOverview }) {
   const { formats, t } = useI18n();
-  const focused = useAccountCardFocused();
+  const focused = useAccountCardOwnsPage();
   const column = evidenceColumns(formats);
   const columns: VirtualColumn<PaimonField>[] = [
     column.number({

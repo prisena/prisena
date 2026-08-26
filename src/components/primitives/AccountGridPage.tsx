@@ -3,7 +3,7 @@ import { useI18n } from "../../i18n";
 import { WorkbenchIcon } from "./WorkbenchIcon";
 import { OverviewMetricStrip } from "./OverviewMetrics";
 import { EvidenceValueView } from "./StructureLedger";
-import { AccountFocusScope } from "./AccountCard";
+import { AccountPageScope } from "./AccountCard";
 import { cx } from "../../shared/classNames";
 import type { AccountClaim } from "./accountEvidence";
 import type { EvidenceRow } from "./structureEvidence";
@@ -17,12 +17,11 @@ import type { EvidenceRow } from "./structureEvidence";
  * tallest member: a four-line claim sharing a track with a twenty-row
  * collection would be mostly dead space.
  *
- * The shell owns no evidence and no route. It owns the reading order — which
+ * The shell owns no evidence and no route. It owns the reading order, which
  * survives as DOM and traversal order even though the grid presents no
- * prescribed one — and the single-focus rule.
+ * prescribed one.
  */
 export function AccountGridPage({
-  pageKey,
   identity,
   claims,
   actions,
@@ -30,8 +29,6 @@ export function AccountGridPage({
   className = "",
   children,
 }: {
-  /** Resets card focus when the page changes. Usually the route key. */
-  pageKey: string;
   /** The identity band, normally a `TargetHeader`. */
   identity?: ReactNode;
   claims?: readonly AccountClaim[];
@@ -44,12 +41,11 @@ export function AccountGridPage({
   className?: string;
   children: ReactNode;
 }) {
-  // A page whose whole evidence is one account already gives that account the
-  // page, so promoting it would change nothing — and a control that changes
-  // nothing is worse than no control.
+  // A page whose whole evidence is one account gives that account the pane's
+  // height. Only the page can see that, so it is the page that says it.
   const soleAccount = Children.toArray(children).length === 1;
   return (
-    <AccountFocusScope pageKey={pageKey} soleAccount={soleAccount}>
+    <AccountPageScope soleAccount={soleAccount}>
       <div className={cx("account-page", className)}>
         {(identity || actions) && (
           <div className="account-page__identity">
@@ -79,7 +75,7 @@ export function AccountGridPage({
         <div className="account-page__grid">{children}</div>
         {boundary}
       </div>
-    </AccountFocusScope>
+    </AccountPageScope>
   );
 }
 

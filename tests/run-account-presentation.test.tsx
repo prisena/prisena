@@ -130,9 +130,9 @@ describe("Run pages under the Account Grid", () => {
   test("states a reason with no body rather than an empty account", () => {
     const markup = renderScan({ status: "noPaimonScan" });
 
-    // Nothing was retained, so there is nothing to render — and a card with no
-    // body offers no focus affordance it could not honour.
+    // Nothing was retained, so there is nothing to render: no body at all,
+    // rather than an empty one restating the absence the chip explained.
     expect(markup).not.toContain("account-facts");
-    expect(markup).not.toContain("account-card__focus-mark");
+    expect(markup).not.toContain("account-card__body");
   });
 });

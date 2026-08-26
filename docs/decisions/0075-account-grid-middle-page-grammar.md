@@ -46,8 +46,9 @@ Every File and Run middle page is one **Account Grid**:
   entry-point cards are exempt, preserving the Bound Revision landing
   division recorded in `docs/design-unification-plan.md`, which keeps section
   provenance on the specific evidence pages), and a
-  focus toggle that grants the card the viewport as presentation state,
-  reset per page and owned by no Route — it is never evidence;
+  card header carrying nothing else — a card's height is a property of what
+  it declares and of whether it is its page's only account, never of what the
+  reader last clicked;
 - a **boundary account** closing the page whenever a typed read summary
   exists for it, always labelling its scope — never "this page".
 
@@ -105,4 +106,10 @@ the per-format height oracles are deleted only after the last route moves.
   truncated card bodies below their declared coverage, stamped provenance on
   landing pages, spent accent at rest, and held focus in component-local
   state that leaked across pages and tabs.
+- **A per-card focus toggle.** The prototype's maximize control shipped and
+  was then withdrawn. It made a card's height depend on what the reader last
+  clicked, which is the one thing the height rhythm exists to stop saying:
+  taller must mean more evidence. The height it granted is better derived —
+  a page whose evidence is one account gives that account the pane, and a
+  collection sharing its page with others pages through its window instead.
 - **Per-format page containers (status quo).** The mess this record ends.

@@ -42,7 +42,6 @@ export function RunSummaryPage({
   if (!query) {
     return (
       <AccountGridPage
-        pageKey="run:summary:empty"
         className="run-summary-page"
         identity={
           <AccountSubjectBar
@@ -125,7 +124,6 @@ export function RunSummaryPage({
 
   return (
     <AccountGridPage
-      pageKey="run:summary"
       className="run-summary-page"
       identity={
         <AccountSubjectBar
@@ -169,7 +167,6 @@ export function QueryScanAccountPage({ query }: { query: QueryResult | null }) {
   if (!query) {
     return (
       <AccountGridPage
-        pageKey="run:scan:empty"
         className="run-scan-page"
         identity={
           <AccountSubjectBar
@@ -197,7 +194,6 @@ export function QueryScanAccountPage({ query }: { query: QueryResult | null }) {
 
   return (
     <AccountGridPage
-      pageKey="run:scan"
       className="run-scan-page"
       identity={
         <AccountSubjectBar
@@ -240,7 +236,6 @@ export function RunResultsPage({ query }: { query: QueryResult | null }) {
   const { formats, t } = useI18n();
   return (
     <AccountGridPage
-      pageKey="run:results"
       className="run-results-page"
       identity={
         <AccountSubjectBar
@@ -280,7 +275,6 @@ export function ArrowAccountPage({ query }: { query: QueryResult | null }) {
   if (!query) {
     return (
       <AccountGridPage
-        pageKey="run:arrow:empty"
         className="run-arrow-page"
         identity={
           <AccountSubjectBar
@@ -309,7 +303,6 @@ export function ArrowAccountPage({ query }: { query: QueryResult | null }) {
 
   return (
     <AccountGridPage
-      pageKey="run:arrow"
       className="run-arrow-page"
       identity={
         <AccountSubjectBar

@@ -309,10 +309,8 @@ describe("Avro structure presentation", () => {
     expect(schema).not.toContain("panel__subtitle");
 
     // The account IS the page, which the card declares rather than a class the
-    // caller pastes on: `wide` also withdraws a focus affordance that could
-    // not change anything and gives the collection a track to fill.
+    // caller pastes on: `wide` is what gives the collection a track to fill.
     expect(schema).toContain("account-card is-schema is-wide");
-    expect(schema).not.toContain("account-card__focus-mark");
 
     const blocks = render({ page: "blocks" });
     expect(blocks).toContain("account-page avro-blocks-page");

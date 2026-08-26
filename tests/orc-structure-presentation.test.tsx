@@ -895,9 +895,8 @@ describe("ORC structure presentation", () => {
     expect(markup).toContain("not retained · the retained Stripe window does not contain it");
     expect(markup).toContain("account-chip--coverage is-declared");
     expect(markup).not.toContain("account-chip--coverage is-warning");
-    // With no body there is nothing to give the viewport, so the card offers
-    // no focus affordance it cannot honour.
-    expect(markup).not.toContain("account-card__focus-mark");
+    // A reason is the whole account, so the card renders no body at all.
+    expect(markup).not.toContain("account-card__body");
     // It reports nothing, so it names no origin: a provenance chip on an
     // absence credits a decoder with evidence it never gave.
     expect(markup).not.toContain("account-chip--provenance");
@@ -919,9 +918,9 @@ describe("ORC structure presentation", () => {
     expect(markup).toContain(">43<");
     expect(markup).toContain("3.00 B sampled of 11.0 B");
     expect(markup).toContain("source artifact");
-    // The page has one account, so no card competes for the viewport.
+    // The page has one account, so it takes the pane's height itself.
     expect(markup).toContain("account-chip--coverage is-settled");
-    expect(markup).not.toContain("account-card__focus-mark");
+    expect(markup).toContain("account-card is-data is-wide");
 
     const unread = renderToStaticMarkup(
       <I18nProvider>

@@ -15,7 +15,7 @@ import type {
   SchemaField,
 } from "../../types";
 import { AccountAction } from "../primitives/AccountAction";
-import { AccountCard, useAccountCardFocused } from "../primitives/AccountCard";
+import { AccountCard, useAccountCardOwnsPage } from "../primitives/AccountCard";
 import {
   AccountBoundary,
   AccountGridPage,
@@ -403,7 +403,6 @@ function ParquetOverviewPage({
 
   return (
     <AccountGridPage
-      pageKey="parquet:overview"
       className="parquet-overview-page"
       identity={<TargetHeader overview={overview} />}
       claims={claims}
@@ -493,7 +492,6 @@ function ParquetSchemaPage({
 
   return (
     <AccountGridPage
-      pageKey="parquet:schema"
       className="parquet-schema-page"
       identity={(
         <AccountSubjectBar
@@ -550,7 +548,6 @@ function ParquetSchemaFieldPage({
   if (!trace) {
     return (
       <AccountGridPage
-        pageKey={`parquet:schema-field:${fieldId}`}
         className="parquet-schema-field-page"
         identity={(
           <AccountSubjectBar
@@ -587,7 +584,6 @@ function ParquetSchemaFieldPage({
 
   return (
     <AccountGridPage
-      pageKey={`parquet:schema-field:${fieldId}`}
       className="parquet-schema-field-page"
       identity={(
         <AccountSubjectBar
@@ -691,7 +687,6 @@ function ParquetRowGroupsPage({
 
   return (
     <AccountGridPage
-      pageKey="parquet:row-groups"
       className="parquet-row-groups-page"
       identity={(
         <AccountSubjectBar
@@ -780,7 +775,6 @@ function ParquetRowGroupPage({
   if (!group) {
     return (
       <ParquetAbsentSubject
-        pageKey={`parquet:row-group:${ordinal}`}
         className="parquet-row-group-page"
         cardId="parquet-row-group-structure"
         icon="rowGroup"
@@ -805,7 +799,6 @@ function ParquetRowGroupPage({
 
   return (
     <AccountGridPage
-      pageKey={`parquet:row-group:${ordinal}`}
       className="parquet-row-group-page"
       identity={identity}
     >
@@ -917,7 +910,6 @@ function ParquetColumnChunkPage({
   if (!chunk) {
     return (
       <ParquetAbsentSubject
-        pageKey={`parquet:column-chunk:${rowGroup}:${column}`}
         className="parquet-column-chunk-page"
         cardId="parquet-column-chunk-identity"
         icon="columnChunk"
@@ -948,7 +940,6 @@ function ParquetColumnChunkPage({
 
   return (
     <AccountGridPage
-      pageKey={`parquet:column-chunk:${rowGroup}:${column}`}
       className="parquet-column-chunk-page"
       identity={identity}
       boundary={(
@@ -1051,7 +1042,6 @@ function ParquetPagePage({
   if (!page) {
     return (
       <ParquetAbsentSubject
-        pageKey={`parquet:page:${rowGroup}:${column}:${ordinal}`}
         className="parquet-page-page"
         cardId="parquet-page-identity"
         icon="page"
@@ -1109,7 +1099,6 @@ function ParquetPagePage({
 
   return (
     <AccountGridPage
-      pageKey={`parquet:page:${rowGroup}:${column}:${ordinal}`}
       className="parquet-page-page"
       identity={(
         <AccountSubjectBar
@@ -1362,7 +1351,6 @@ function ParquetStoredPayloadPage({
     const absent = !page;
     return (
       <AccountGridPage
-        pageKey={`parquet:page-stored-payload:${rowGroup}:${column}:${ordinal}`}
         className="parquet-stored-payload-page"
         identity={identity}
       >
@@ -1404,7 +1392,6 @@ function ParquetStoredPayloadPage({
 
   return (
     <AccountGridPage
-      pageKey={`parquet:page-stored-payload:${rowGroup}:${column}:${ordinal}`}
       className="parquet-stored-payload-page"
       identity={identity}
     >
@@ -1422,7 +1409,6 @@ function ParquetStoredPayloadPage({
           truncated: detail.storage.sampleTruncated,
         }}
         provenance="sourceArtifact"
-        focusable={false}
       >
         <ByteSampleView
           evidence={storedByteSample(detail, t)}
@@ -1544,7 +1530,6 @@ function retryReadAction(read: ParquetArenaRead, t: Translate) {
  * evidence it never gave.
  */
 function ParquetAbsentSubject({
-  pageKey,
   className,
   cardId,
   icon,
@@ -1556,7 +1541,6 @@ function ParquetAbsentSubject({
   readingQuestion,
   settledQuestion,
 }: {
-  pageKey: string;
   className: string;
   cardId: string;
   icon: "rowGroup" | "columnChunk" | "page";
@@ -1571,7 +1555,7 @@ function ParquetAbsentSubject({
 }) {
   const { t } = useI18n();
   return (
-    <AccountGridPage pageKey={pageKey} className={className} identity={identity}>
+    <AccountGridPage className={className} identity={identity}>
       <AccountCard
         id={cardId}
         wide
@@ -1733,7 +1717,7 @@ function SchemaFieldTree({
   onScrollTopChange?(value: number): void;
 }) {
   const { t } = useI18n();
-  const focused = useAccountCardFocused();
+  const focused = useAccountCardOwnsPage();
   const height: ViewportHeight = focused
     ? "fill"
     : GRID_CELL_ROWS * accountRowHeight();

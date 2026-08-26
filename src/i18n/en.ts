@@ -28,8 +28,6 @@ export const en = {
   "provenance.accountDerived": "account derived",
   "provenance.applicationContract": "application contract",
   "provenance.observedRead": "observed read",
-  "account.focus": "Give {title} the full page",
-  "account.restore": "Return {title} to the grid",
   // The cut line counts what the card does not hold. It promises no way to
   // reach it, because a card can fall short of its declaration for two reasons
   // — a body clamped to fit, and a read that stopped short of the population it

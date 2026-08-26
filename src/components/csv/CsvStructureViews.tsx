@@ -68,7 +68,6 @@ export function CsvStructureView({ data, route }: {
 
     return (
       <AccountGridPage
-        pageKey="csv:overview"
         className="csv-overview-page"
         identity={<TargetHeader overview={overview} />}
         claims={claims}
@@ -132,7 +131,6 @@ export function CsvStructureView({ data, route }: {
 
   return (
     <AccountGridPage
-      pageKey="csv:contract"
       className="csv-contract-page"
       identity={
         <AccountSubjectBar

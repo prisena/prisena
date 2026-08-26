@@ -16,7 +16,7 @@ import type {
   OrcStreamDetail,
   OrcStripe,
 } from "../../types";
-import { AccountCard, useAccountCardFocused } from "../primitives/AccountCard";
+import { AccountCard, useAccountCardOwnsPage } from "../primitives/AccountCard";
 import {
   AccountBoundary,
   AccountGridPage,
@@ -238,7 +238,6 @@ export function OrcStoredPayloadView({
   if (!detail) {
     return (
       <AccountGridPage
-        pageKey={`orc:stored-payload:${stripe}:${stream}`}
         className="orc-stored-payload-page"
         identity={identity}
       >
@@ -266,7 +265,6 @@ export function OrcStoredPayloadView({
 
   return (
     <AccountGridPage
-      pageKey={`orc:stored-payload:${stripe}:${stream}`}
       className="orc-stored-payload-page"
       identity={identity}
     >
@@ -284,7 +282,6 @@ export function OrcStoredPayloadView({
           truncated: detail.sampleTruncated,
         }}
         provenance="sourceArtifact"
-        focusable={false}
       >
         <ByteSampleView
           evidence={{
@@ -363,7 +360,6 @@ function OrcOverviewPage({
 
   return (
     <AccountGridPage
-      pageKey="orc:overview"
       className="orc-overview-page"
       identity={<TargetHeader overview={overview} />}
       claims={claims}
@@ -451,7 +447,6 @@ function OrcSchemaPage({
 
   return (
     <AccountGridPage
-      pageKey="orc:schema"
       className="orc-schema-page"
       identity={(
         <AccountSubjectBar
@@ -524,7 +519,6 @@ function OrcStripesPage({
 
   return (
     <AccountGridPage
-      pageKey="orc:stripes"
       className="orc-stripes-page"
       identity={(
         <AccountSubjectBar
@@ -591,7 +585,6 @@ function OrcStripePage({
   if (!evidence) {
     return (
       <OrcAbsentSubject
-        pageKey={`orc:stripe:${stripe}`}
         icon="rowGroup"
         tone="row-group"
         kind={t("orc.stripe")}
@@ -619,7 +612,6 @@ function OrcStripePage({
 
   return (
     <AccountGridPage
-      pageKey={`orc:stripe:${stripe}`}
       className="orc-stripe-page"
       identity={(
         <AccountSubjectBar
@@ -740,7 +732,6 @@ function OrcColumnPage({
   if (!column) {
     return (
       <OrcAbsentSubject
-        pageKey={`orc:column:${stripe}:${columnId}`}
         icon="columnChunk"
         tone="column"
         kind={t("orc.column")}
@@ -781,7 +772,6 @@ function OrcColumnPage({
 
   return (
     <AccountGridPage
-      pageKey={`orc:column:${stripe}:${columnId}`}
       className="orc-column-page"
       identity={(
         <AccountSubjectBar
@@ -867,7 +857,6 @@ function OrcStreamPage({
   if (!stream) {
     return (
       <OrcAbsentSubject
-        pageKey={`orc:stream:${stripe}:${streamOrdinal}`}
         icon="page"
         tone="page"
         kind={t("orc.stream")}
@@ -956,7 +945,6 @@ function OrcStreamPage({
 
   return (
     <AccountGridPage
-      pageKey={`orc:stream:${stripe}:${streamOrdinal}`}
       className="orc-stream-page"
       identity={(
         <AccountSubjectBar
@@ -1097,7 +1085,6 @@ function OrcStreamPage({
  * origin for an absence would credit a decoder with evidence it never gave.
  */
 function OrcAbsentSubject({
-  pageKey,
   icon,
   tone,
   kind,
@@ -1106,7 +1093,6 @@ function OrcAbsentSubject({
   reason,
   question,
 }: {
-  pageKey: string;
   icon: "rowGroup" | "columnChunk" | "page";
   tone: "row-group" | "column" | "page";
   kind: string;
@@ -1117,7 +1103,6 @@ function OrcAbsentSubject({
 }) {
   return (
     <AccountGridPage
-      pageKey={pageKey}
       className="orc-absent-page"
       identity={<AccountSubjectBar icon={icon} tone={tone} kind={kind} name={name} />}
     >
@@ -1166,7 +1151,7 @@ function OrcRetainedListing<T>({
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
 }) {
-  const focused = useAccountCardFocused();
+  const focused = useAccountCardOwnsPage();
   return (
     <div className="account-collection">
       <VirtualTable

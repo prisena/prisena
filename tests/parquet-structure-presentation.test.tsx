@@ -729,8 +729,8 @@ describe("Parquet structure presentation", () => {
     expect(markup).toContain("sampled of");
     expect(markup).toContain('aria-label="Byte sample viewer: On-disk Page payload"');
     expect(markup).toContain("Back to Page");
-    // A page with one account has nothing to trade the viewport with.
-    expect(markup).not.toContain("account-card__focus-mark");
+    // A page with one account takes the pane's height itself.
+    expect(markup).toContain("is-wide");
   });
 
   test("says the byte sample was never admitted rather than reporting a failure", () => {
