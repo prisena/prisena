@@ -667,6 +667,8 @@ function PaimonRouteView({
       <PaimonOverviewPanel
         overview={overview}
         currentRevision={sessionProjection?.currentRevision}
+        rootPending={sessionProjection?.currentRevisionRootPending ?? false}
+        rootError={sessionProjection?.currentRevisionRootError ?? null}
         onOpenRevisionDestination={openOverviewRevisionDestination}
       />,
     );

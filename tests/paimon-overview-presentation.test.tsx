@@ -255,11 +255,49 @@ describe("Paimon overview presentation", () => {
     expect(markup).not.toContain('aria-label="Open Bound Revision"');
   });
 
+  test("distinguishes a root read that failed from one still in flight", () => {
+    const failed = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <PaimonOverviewPanel
+          overview={mockPaimonOverview}
+          rootError="The Bound Revision root could not be decoded."
+          onOpenRevisionDestination={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    const lineage = cardMarkup(failed, "Metadata lineage");
+
+    // A read that stopped must not tell the reader to keep waiting.
+    expect(lineage).toContain("is-warning");
+    expect(lineage).toContain("The Bound Revision root could not be decoded.");
+    expect(lineage).not.toContain("reading…");
+  });
+
+  test("states an unrequested root as a bound, not as a read in progress", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <PaimonOverviewPanel
+          overview={mockPaimonOverview}
+          onOpenRevisionDestination={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    const lineage = cardMarkup(markup, "Metadata lineage");
+
+    // Nothing in flight and nothing failed: the Route never asked. That is a
+    // declared state with a reason, and it is neither pending nor a failure.
+    expect(lineage).toContain("is-declared");
+    expect(lineage).toContain("has not been read on this route");
+    expect(lineage).not.toContain("reading…");
+    expect(lineage).not.toContain("is-warning");
+  });
+
   test("states a directory that has not arrived as route hydration, not absence", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
         <PaimonOverviewPanel
           overview={mockPaimonOverview}
+          rootPending
           onOpenRevisionDestination={() => undefined}
         />
       </I18nProvider>,

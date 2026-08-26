@@ -1687,6 +1687,7 @@ export const en = {
   "paimon.snapshot": "Snapshot",
   "paimon.currentRevisionTitle": "Bound Revision",
   "paimon.boundRevisionTitle": "Bound Revision",
+  "paimon.revisionDirectoryNotRead": "the Bound Revision root has not been read on this route",
   "paimon.metadataLineageTitle": "Metadata lineage",
   "paimon.metadataLineageSubtitle": "Why this bound state exists",
   "paimon.currentStateTitle": "Current state",

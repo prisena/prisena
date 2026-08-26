@@ -68,10 +68,16 @@ type Formats = ReturnType<typeof useI18n>["formats"];
 export function PaimonOverviewPanel({
   overview,
   currentRevision,
+  rootPending = false,
+  rootError = null,
   onOpenRevisionDestination,
 }: {
   overview: PaimonTableOverview;
   currentRevision?: PaimonCurrentRevisionRoot | null;
+  /** The Bound Revision root read is in flight. */
+  rootPending?: boolean;
+  /** The Bound Revision root read failed, with the reason it gave. */
+  rootError?: string | null;
   /** One seam for the parent and its exact canonical direct children. */
   onOpenRevisionDestination?(destination: PaimonOverviewRevisionDestination): void;
 }) {
@@ -204,6 +210,9 @@ export function PaimonOverviewPanel({
             ...containmentWarnings(overview.containment, t, formats),
             ...overview.warnings,
           ]}
+          // A refused or bounded walk is why the page's accounts are partial,
+          // so it opens with the page rather than waiting to be asked.
+          warningsOpen={overview.containment.status !== "clean"}
         />
       )}
     >
@@ -238,7 +247,7 @@ export function PaimonOverviewPanel({
         tone="snapshot"
         title={t("paimon.metadataLineageTitle")}
         question={t("paimon.metadataLineageSubtitle")}
-        coverage={directoryCoverage(directory?.metadataLineage.length)}
+        coverage={directoryCoverage(directory?.metadataLineage.length, rootPending, rootError, t)}
       >
         {directory
           ? (
@@ -256,7 +265,7 @@ export function PaimonOverviewPanel({
         tone="data"
         title={t("paimon.currentStateTitle")}
         question={t("paimon.currentStateSubtitle")}
-        coverage={directoryCoverage(directory?.currentState.length)}
+        coverage={directoryCoverage(directory?.currentState.length, rootPending, rootError, t)}
       >
         {directory
           ? (
@@ -314,14 +323,23 @@ export function PaimonOverviewPanel({
 /**
  * How much of the Bound Revision directory there is to reach.
  *
- * A directory that has not arrived is route hydration, which is the one place
- * `pending` is admissible: the destinations exist, and the page is still
- * resolving how many items sit behind each one.
+ * An absent directory is not one state. `pending` is admissible only while the
+ * root read is genuinely in flight — the destinations exist and the page is
+ * still resolving how many items sit behind each one. A read that failed is
+ * `unavailable` and says why, because a card that reads "reading…" forever
+ * tells a reader to keep waiting for something that already stopped.
  */
-function directoryCoverage(count: number | undefined): AccountCoverage {
-  return count === undefined
-    ? { kind: "pending" }
-    : { kind: "complete", retained: count };
+function directoryCoverage(
+  count: number | undefined,
+  pending: boolean,
+  error: string | null,
+  t: Translate,
+): AccountCoverage {
+  if (count !== undefined) return { kind: "complete", retained: count };
+  if (error) return { kind: "unavailable", reason: error };
+  if (pending) return { kind: "pending" };
+  // Nothing in flight and nothing failed: this Route never asked for the root.
+  return { kind: "notRetained", reason: t("paimon.revisionDirectoryNotRead") };
 }
 
 /**

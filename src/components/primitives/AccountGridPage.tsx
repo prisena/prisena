@@ -136,10 +136,21 @@ export function AccountBoundary({
   scope,
   reads,
   warnings = [],
+  warningsOpen = false,
 }: {
   scope: string;
   reads?: readonly EvidenceRow[];
   warnings?: readonly string[];
+  /**
+   * Whether the caveats open with the page.
+   *
+   * Collapsed is right for a read that succeeded with qualifications — the
+   * reader asks for them when a number looks wrong. It is wrong for a walk
+   * that was refused: the page's evidence is incomplete *because* of what is
+   * inside, so a reader who never opens the disclosure reads a partial account
+   * as a whole one.
+   */
+  warningsOpen?: boolean;
 }) {
   const { t } = useI18n();
   if ((!reads || reads.length === 0) && warnings.length === 0) return null;
@@ -161,7 +172,7 @@ export function AccountBoundary({
         </dl>
       )}
       {warnings.length > 0 && (
-        <details className="evidence-warnings is-standalone">
+        <details className="evidence-warnings is-standalone" open={warningsOpen}>
           <summary>{t("account.boundaryWarnings", { count: String(warnings.length) })}</summary>
           <ul>
             {warnings.map((warning) => (
