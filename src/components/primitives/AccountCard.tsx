@@ -214,9 +214,14 @@ export function AccountCard({
         </div>
       )}
 
-      {(provenance || question) && (
+      {/* A card that renders no body reports no reading, so it has no origin to
+        * name. Enforcing that here rather than per call site is what keeps it a
+        * law: every format had to remember it, and four of them forgot. */}
+      {((provenance && children !== undefined) || question) && (
         <footer className="account-card__footer">
-          {provenance && <ProvenanceChip provenance={provenance} />}
+          {provenance && children !== undefined && (
+            <ProvenanceChip provenance={provenance} />
+          )}
           {question && <span className="account-card__question">{question}</span>}
         </footer>
       )}

@@ -617,9 +617,13 @@ describe("ORC structure presentation", () => {
     for (const title of ["Stored payload", "Stored framing inventory"]) {
       expect(card(before, title)).not.toContain("account-chip--provenance");
     }
-    // The Stream kind that rules a posting family out is itself a
-    // decoder-native reading, so a not-applicable account keeps its origin.
-    expect(card(before, "Row Index entries")).toContain("account-chip--provenance");
+    // The same holds for an account the Stream's kind rules out. The kind IS a
+    // decoder-native reading, but it is stated in the coverage chip, which sits
+    // in the header; the provenance chip sits in the footer under the body and
+    // names where THAT came from. With no body it names the origin of nothing.
+    // AccountCard enforces this rather than each format remembering it.
+    expect(card(before, "Row Index entries")).not.toContain("account-chip--provenance");
+    expect(card(before, "Row Index entries")).toContain("only a Row Index Stream");
 
     const failed = render(
       { page: "stream", stripe: 0, stream: 1 },

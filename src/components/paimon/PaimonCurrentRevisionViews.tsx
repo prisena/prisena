@@ -1216,9 +1216,12 @@ function OccurrenceReferencesCard({
 export function PaimonDataFileIdentityPanel({
   identity,
   actions,
+  children,
 }: {
   identity: PaimonDataFileIdentityItem;
   actions?: PaimonInspectorActions;
+  /** Further accounts for this same data file, e.g. a retained raw value. */
+  children?: ReactNode;
 }) {
   const { formats, t } = useI18n();
   const rawStatisticsReference = "rawRetainedValueReference" in identity.statistics
@@ -1413,6 +1416,7 @@ export function PaimonDataFileIdentityPanel({
           ? <AccountFacts label={t("paimon.statistics")} rows={statisticsRows} />
           : undefined}
       </AccountCard>
+      {children}
     </AccountGridPage>
   );
 }
@@ -2368,13 +2372,17 @@ function accountPageCoverage(
  * established by different producers can only honestly claim the account itself
  * — the per-row Provenance column keeps each item's own answer either way.
  */
-function pageProvenance(page: PaimonAccountPage): AccountProvenance {
+function pageProvenance(page: PaimonAccountPage): AccountProvenance | undefined {
   return uniformProvenance(page.items.map((item) => item.provenance));
 }
 
 function uniformProvenance(
   provenances: readonly PaimonEvidenceProvenance[],
-): AccountProvenance {
+): AccountProvenance | undefined {
+  // No item, no origin. The fallback below reads "the producers disagree", and
+  // an empty set does not disagree — a terminal or empty account would have
+  // claimed `accountDerived` for a derivation nobody performed.
+  if (provenances.length === 0) return undefined;
   const classes = new Set(provenances.map((provenance) => provenance.class));
   const only = classes.size === 1 ? [...classes][0]! : null;
   if (only === null) return "accountDerived";

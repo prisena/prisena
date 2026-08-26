@@ -917,12 +917,6 @@ function dataFileRouteContent({
   const standaloneReference = identity.structureAvailability.status === "available"
     ? currentDataFilePage?.fileReference ?? identity.fileReference
     : null;
-  const identityPanel = (
-    <PaimonDataFileIdentityPanel
-      identity={identity}
-      actions={standaloneReference ? actions : undefined}
-    />
-  );
   if (physical?.kind === "orcFile") {
     if (physical.page.page === "stream-stored-payload") {
       const storedPage = physical.page;
@@ -1072,14 +1066,21 @@ function dataFileRouteContent({
     );
   }
   if (!within || !nested) {
-    if (identity.fileFormat !== "parquet") return identityPanel;
     // `nested` is null on this path by construction, so there is no retained
     // Row Group window to show — only the file's own identity and statistics.
+    // The retained raw value goes inside the panel's own page rather than
+    // beside it: a card composed outside the shell has no identity band and
+    // falls into whatever grid the caller happens to provide.
+    const parquetRoot = identity.fileFormat === "parquet";
     return (
-      <>
-        <PaimonDataFileIdentityPanel identity={identity} actions={actions} />
-        {rawValueView}
-      </>
+      <PaimonDataFileIdentityPanel
+        identity={identity}
+        // Opening the file standalone needs an admitted structure walk; the
+        // Parquet root also carries the retained-value drills.
+        actions={standaloneReference || parquetRoot ? actions : undefined}
+      >
+        {parquetRoot ? rawValueView : null}
+      </PaimonDataFileIdentityPanel>
     );
   }
 

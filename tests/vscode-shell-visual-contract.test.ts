@@ -29,6 +29,19 @@ const sqlEditor = await Bun.file(
   new URL("../src/components/sql-editor/SessionCodeMirrorEditor.tsx", import.meta.url),
 ).text();
 const packageJson = await Bun.file(new URL("../package.json", import.meta.url)).json();
+const sessionRoute = await Bun.file(
+  new URL("../src/components/workbench/SessionRoute.tsx", import.meta.url),
+).text();
+const accountCard = await Bun.file(
+  new URL("../src/components/primitives/AccountCard.tsx", import.meta.url),
+).text();
+const accountCollection = await Bun.file(
+  new URL("../src/components/table/AccountCollection.tsx", import.meta.url),
+).text();
+const accountEvidence = await Bun.file(
+  new URL("../src/components/primitives/accountEvidence.ts", import.meta.url),
+).text();
+
 const accountPages = await Bun.file(
   new URL("../src/components/parquet/ParquetAccountPages.tsx", import.meta.url),
 ).text();
@@ -560,6 +573,88 @@ describe("VS Code-shaped Shell visual contract", () => {
     );
     expect(styles).toMatch(
       /\.storage-type-pair\.is-scrollable \{[^}]*overflow-x: auto[^}]*scrollbar-width: thin/,
+    );
+  });
+
+  test("keeps the Account Grid inside the frame's own budgets", () => {
+    const accountGrid = styles.slice(styles.indexOf(".account-page {"));
+    const grid = accountGrid.slice(0, accountGrid.indexOf("/* ---- read-state"));
+
+    // Accent is reserved for focus, selection, the primary action, and drag
+    // feedback. A card's structure tone, its coverage state and its status all
+    // carry their own palettes, so none of them may reach for it at rest.
+    expect(grid).not.toMatch(/var\(--accent[^)]*\)/);
+    // Elevation belongs to the Action plane. An in-flow evidence card gets
+    // fill, a hairline and a tone edge — never a shadow.
+    expect(grid).not.toContain("box-shadow");
+    // The radius ramp: 4/6/8 by token, or a pill. A literal in between is what
+    // the ramp exists to stop.
+    expect(grid).not.toMatch(/border-radius:\s*(?:[5-9]|1[01])px/);
+    // The 11px floor, via the token rather than a literal.
+    expect(grid).not.toMatch(/font-size:\s*\d+px/);
+
+    // The card's two declarations are structural, not decorative: a coverage
+    // chip in the header and a tone edge that names the structure level.
+    expect(grid).toContain(".account-chip--coverage");
+    expect(grid).toMatch(/\.account-card \{[^}]*border-top: 2px solid var\(--account-tone/);
+    // Deliberate omission is the system working, so it reads neutral. Only a
+    // refusal or a failed read may warn.
+    expect(grid).toMatch(
+      /\.account-chip--coverage\.is-declared \{[^}]*color: var\(--text-muted\)/,
+    );
+    expect(grid).toMatch(
+      /\.account-chip--coverage\.is-warning \{[^}]*color: var\(--status-warning\)/,
+    );
+
+    // A focused or full-width card is the one thing on its row, which is the
+    // only place a collection can measure a definite height against.
+    expect(grid).toMatch(/\.account-card\.is-focused \{[^}]*grid-column: 1 \/ -1/);
+    expect(grid).toMatch(/\.account-card\.is-wide \{[^}]*grid-column: 1 \/ -1/);
+
+    // Narrow panes use the frame's own breakpoints, and drop the focus
+    // affordance where a single column makes it a promise it cannot keep.
+    expect(grid).toContain("@container workspace-pane (max-width: 680px)");
+    expect(grid).toMatch(
+      /@container workspace-pane \(max-width: 680px\) \{[\s\S]*?\.account-card__focus-mark \{\s*display: none;/,
+    );
+  });
+
+  test("keeps the four pre-migration page containers deleted", () => {
+    // One .account-page shell replaced all of them. A rule surviving here is
+    // how a route quietly grows a second grammar again.
+    // Matched as selectors, not as names: the comment recording why they went
+    // is worth keeping, and a reader who greps for one should find that.
+    for (const container of [
+      "file-overview-page",
+      "native-detail-page",
+      "run-overview-page",
+      "run-result-tool-bridge",
+      "column-chunk-grid",
+      "column-chunk-card",
+      "notice-row",
+      "page-detail-state",
+      "unavailable-panel",
+    ]) {
+      expect(styles).not.toMatch(
+        new RegExp(`\\.${container}[a-z_-]*\\s*(?:[.:[][^{]*)?\\{`),
+      );
+    }
+    // The height oracle these containers fed is gone with them.
+    expect(sessionRoute).not.toContain("stack-fill");
+  });
+
+  test("enforces the card honesty laws in the shell rather than per format", () => {
+    // A card that renders no body reports no reading, so it names no origin.
+    // Four formats forgot this while it was a convention; it is structural now.
+    expect(accountCard).toContain("provenance && children !== undefined");
+    // A bound that was hit is not a collection of size zero: an empty sequence
+    // must state what it means, which the required argument forces.
+    expect(accountCollection).toMatch(
+      /export function pageCoverage\([\s\S]*?empty: AccountCoverage,\s*\)/,
+    );
+    // Complete is settled only when the retention IS the whole.
+    expect(accountEvidence).toMatch(
+      /case "complete":[\s\S]*?coverage\.of !== undefined && coverage\.of > coverage\.retained/,
     );
   });
 });
