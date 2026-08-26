@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Children, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { WorkbenchIcon } from "./WorkbenchIcon";
 import { OverviewMetricStrip } from "./OverviewMetrics";
@@ -44,8 +44,12 @@ export function AccountGridPage({
   className?: string;
   children: ReactNode;
 }) {
+  // A page whose whole evidence is one account already gives that account the
+  // page, so promoting it would change nothing — and a control that changes
+  // nothing is worse than no control.
+  const soleAccount = Children.toArray(children).length === 1;
   return (
-    <AccountFocusScope pageKey={pageKey}>
+    <AccountFocusScope pageKey={pageKey} soleAccount={soleAccount}>
       <div className={cx("account-page", className)}>
         {(identity || actions) && (
           <div className="account-page__identity">

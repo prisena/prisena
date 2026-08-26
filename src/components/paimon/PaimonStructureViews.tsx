@@ -224,16 +224,10 @@ export function PaimonOverviewPanel({
         question={t("paimon.boundRevisionSubtitle")}
         coverage={{ kind: "complete", retained: binding.length }}
         provenance="decoderNative"
-        actions={openRevision && (
-          <button
-            type="button"
-            className="ghost-button"
-            aria-label={t("paimon.openCurrentRevision")}
-            onClick={openRevision}
-          >
-            {t("paimon.openCurrentRevision")}
-          </button>
-        )}
+        drill={openRevision && {
+          label: t("paimon.openCurrentRevision"),
+          onActivate: openRevision,
+        }}
       >
         <AccountFacts label={t("paimon.boundRevisionTitle")} rows={binding} />
       </AccountCard>

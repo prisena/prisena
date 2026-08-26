@@ -18,6 +18,52 @@
   min-height: 0;
 }
 
+/*
+ * A page whose evidence is one account gives that account the page's height.
+ *
+ * This is the last thing the retired route height oracle used to do, and the
+ * only part worth keeping: a route that exists to show one bounded collection
+ * wants that collection measured against the viewport with its Pager beneath,
+ * not grown to three thousand pixels so the page scrolls past its own header.
+ * The shell can decide it now because it can see which card owns the page,
+ * where the route only ever guessed.
+ */
+/*
+ * The scroll owner has to know too, which is why these two reach up into
+ * `panes.css`'s territory. Its `is-fill` variant is exactly this treatment, set
+ * from the route height mode the cards replaced — and the reason that mode had
+ * to guess is that a route cannot see its own page. `:has()` can, so the same
+ * result is derived from the evidence instead of predicted from the address.
+ */
+.session-page-scroll:has(.account-card.is-wide:only-child
+  > .account-card__body > :is(.account-collection, .byte-sample-view)) {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+.session-page-content:has(.account-card.is-wide:only-child
+  > .account-card__body > :is(.account-collection, .byte-sample-view)) {
+  height: 100%;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.account-page:has(> .account-page__grid > .account-card.is-wide:only-child
+  > .account-card__body > :is(.account-collection, .byte-sample-view)) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.account-page:has(> .account-page__grid > .account-card.is-focused)
+  > .account-page__grid,
+.account-page:has(> .account-page__grid > .account-card.is-wide:only-child)
+  > .account-page__grid {
+  flex: 1;
+  min-height: 0;
+}
+
 /* ---- identity bar ------------------------------------------------------- */
 
 .account-page__identity {
@@ -126,16 +172,38 @@
 
 /* ---- card grid ---------------------------------------------------------- */
 
+/*
+ * One height rhythm.
+ *
+ * A card's height should say how much it declares, so that taller always means
+ * more evidence and never longer words. Every body is measured in the same 32px
+ * row a collection already uses, bounded to a narrow band: four rows so a
+ * one-fact account is not a sliver beside a five-fact one, and a cap so one
+ * long card cannot drag its whole row down with it. Rows stretch, so a row's
+ * cards share a bottom edge and the page reads as a ledger rather than a pile.
+ *
+ * The track floor is deliberately below the widest card content. Auto-fill is
+ * what adapts the page to its pane, and a pane is not a window — opening a
+ * Side Bar or the Panel narrows it by hundreds of pixels. A floor high enough
+ * to force one column at those widths would leave a four-row account stretched
+ * across 530px, which is the same waste the grammar removed elsewhere.
+ */
 .account-page__grid {
+  --account-row: 32px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: var(--space-2);
-  align-items: start;
+  align-items: stretch;
   min-height: 0;
 }
 
 .account-card {
   display: grid;
+  /* A grid column is max-content by default, so a table wider than its card
+   * pushed the card's own body out past its border rather than scrolling
+   * inside it. `min-width: 0` on the card cannot fix that; the track has to
+   * say so itself. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr auto;
   min-width: 0;
   border: 1px solid var(--card-border);
@@ -153,46 +221,84 @@
 .account-card.is-schema { --account-tone: var(--level-schema); }
 .account-card.is-snapshot { --account-tone: var(--semantic-metadata); }
 
-/* A focused card owns the full page width and, with it, the height its
- * collection measures against. This replaces the per-route height oracle: the
- * page no longer has to guess which single collection wanted to fill. */
-.account-card.is-focused {
-  grid-column: 1 / -1;
-}
-
 /* An account that IS the page — a bounded collection a route exists to show, a
- * byte sample, a raw document — has nothing to sit beside, and auto-fill would
- * still park it in one 300px track and leave the rest of the row empty. This
- * is a statement about the evidence, not a focus state, so it is the caller's
- * to declare and not the reader's to toggle. */
+ * byte sample, a raw document — has nothing to sit beside, so it takes the row
+ * whatever the track count is. That is a statement about the evidence, not a
+ * focus state, which is why the caller declares it and the reader cannot. */
 .account-card.is-wide {
   grid-column: 1 / -1;
 }
 
-/* A focused or full-width card is the one thing on its row, so its body is the
- * only place a collection can measure a definite height against. Without this
- * a `height: "fill"` table inside it resolves to zero. */
+/*
+ * Owning the page is a height decision as much as a width one.
+ *
+ * A focused card, and a wide card that is its page's only account, get the
+ * viewport: they are the one place a collection can measure a definite height
+ * against, and without it a filling table inside one resolves to zero. A wide
+ * card sitting beside others keeps the shared rhythm instead, so the reader can
+ * still promote it — which is what the focus control is for, and why it does
+ * not disappear merely because a card is already full width.
+ */
 .account-card.is-focused,
-.account-card.is-wide {
+.account-page__grid > .account-card.is-wide:only-child {
+  grid-column: 1 / -1;
   min-height: 0;
 }
 
-.account-card.is-focused > .account-card__body,
-.account-card.is-wide > .account-card__body {
+/*
+ * Promoting a card must not cost the reader the rest of the page.
+ *
+ * A card that is its page's only account can take the pane, because there is
+ * nothing else to clip. A focused card has peers, so it takes a generous fixed
+ * band of the same rhythm instead — enough that a collection shows most of its
+ * window rather than six rows, while the page still scrolls to everything the
+ * reader did not promote.
+ */
+/*
+ * Only an instrument wants the extra height.
+ *
+ * A virtualised table and a byte viewer both need a definite track to measure
+ * against, and both scroll inside it. A ledger of facts does not: given a
+ * track it stretches its rows into a ladder with the readings drifting apart,
+ * which is worse than the compact form it already had. Promoting a facts card
+ * still widens it, and a wider term/value pair is the readable one.
+ */
+.account-card.is-focused
+  > .account-card__body:has(> .account-collection, > .byte-sample-view) {
   min-height: 0;
+  height: calc(var(--account-row, 32px) * 14);
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.account-page__grid
+  > .account-card.is-wide:only-child
+  > .account-card__body:has(> .account-collection, > .byte-sample-view) {
+  min-height: 0;
+  height: auto;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
 }
 
 .account-card.is-focused > .account-card__body > .account-collection,
-.account-card.is-wide > .account-card__body > .account-collection {
+.account-page__grid > .account-card.is-wide:only-child > .account-card__body > .account-collection {
   grid-template-rows: minmax(0, 1fr) auto;
 }
 
+/*
+ * The header's truncation order, which it needs because it carries four things
+ * in a track that can be 260px wide.
+ *
+ * The coverage chip is the card's whole point and never compresses. Actions go
+ * first, since a control that has lost its label still works and its accessible
+ * name is intact; then the title, which the identity band and the Outline both
+ * restate. What must never happen is the header pushing past its own card.
+ */
 .account-card__header {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-width: 0;
   border-bottom: 1px solid var(--border-row);
 }
 
@@ -221,12 +327,18 @@
 }
 
 .account-card__title {
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--text-heading);
   font-size: var(--font-size-base);
   font-weight: 680;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.account-card__disclose > .account-chip--coverage {
+  flex-shrink: 0;
 }
 
 .account-card__focus-mark {
@@ -241,13 +353,55 @@
   align-items: center;
   gap: var(--space-1);
   padding-inline-end: var(--space-2);
+  flex: 0 1 auto;
+  min-width: 0;
+  /* A control may lose its label and still work; a card that has lost its
+   * title and its coverage chip has stopped being an account. */
+  max-width: 45%;
+}
+
+.account-card__actions > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The same chevron a ledger row and a claim use, because it is the same
+ * promise. Fixed width, so it never competes with the title for space. */
+.account-card__drill {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-inline-end: 5px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-faint);
   flex-shrink: 0;
+}
+
+.account-card__drill:hover {
+  background: var(--surface-hover-neutral);
+  color: var(--text-primary);
 }
 
 .account-card__body {
   padding: var(--space-2) 11px;
   min-width: 0;
-  min-height: 0;
+  /* Four rows of the shared rhythm. A one-fact account beside a five-fact one
+   * used to read as a sliver, which said "less evidence" about a card that had
+   * simply said everything it had to say. */
+  min-height: calc(var(--account-row, 32px) * 4);
+}
+
+/* A card with nothing to render still holds a page's worth of meaning — a
+ * refusal, a bound, a product cut — so it keeps the rhythm's floor rather than
+ * collapsing to a title strip that reads as an accident. */
+.account-page__grid > .account-card:not(:has(> .account-card__body)) {
+  min-height: calc(var(--account-row, 32px) * 3);
+  align-content: start;
 }
 
 /* Horizontal truncation is honest only when it can be scrolled to. */
@@ -426,15 +580,16 @@
  * focused card is already full width and its affordance would promise a change
  * that cannot happen — the mark is dropped rather than left lying.
  */
+/*
+ * Narrow panes.
+ *
+ * Column count is auto-fill's job — it already reaches one column when one
+ * track no longer fits, whether the pane narrowed because the window did or
+ * because a Side Bar opened. What a narrow pane genuinely needs is a way to
+ * reach a table wider than its card, and the focus control, which is how a
+ * reader gives one account the page. Both stay.
+ */
 @container workspace-pane (max-width: 680px) {
-  .account-page__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .account-card__focus-mark {
-    display: none;
-  }
-
   .account-card__body {
     overflow-x: auto;
   }

@@ -30,6 +30,7 @@ import type { OverviewDetailTone } from "./OverviewDetailCard";
 
 interface AccountFocusValue {
   focusedId: string | null;
+  soleAccount: boolean;
   toggle(id: string): void;
 }
 
@@ -43,22 +44,33 @@ const AccountFocusContext = createContext<AccountFocusValue | null>(null);
  */
 export function AccountFocusScope({
   pageKey,
+  soleAccount = false,
   children,
 }: {
   pageKey: string;
+  soleAccount?: boolean;
   children: ReactNode;
 }) {
-  return <FocusState key={pageKey}>{children}</FocusState>;
+  return (
+    <FocusState key={pageKey} soleAccount={soleAccount}>{children}</FocusState>
+  );
 }
 
-function FocusState({ children }: { children: ReactNode }) {
+function FocusState({
+  soleAccount,
+  children,
+}: {
+  soleAccount: boolean;
+  children: ReactNode;
+}) {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const value = useMemo<AccountFocusValue>(() => ({
     focusedId,
+    soleAccount,
     toggle(id) {
       setFocusedId((current) => (current === id ? null : id));
     },
-  }), [focusedId]);
+  }), [focusedId, soleAccount]);
   return (
     <AccountFocusContext.Provider value={value}>
       {children}
@@ -68,12 +80,14 @@ function FocusState({ children }: { children: ReactNode }) {
 
 export function useAccountFocus(id: string): {
   focused: boolean;
+  soleAccount: boolean;
   toggle(): void;
 } | null {
   const context = useContext(AccountFocusContext);
   if (!context) return null;
   return {
     focused: context.focusedId === id,
+    soleAccount: context.soleAccount,
     toggle: () => context.toggle(id),
   };
 }
@@ -102,6 +116,7 @@ export function AccountCard({
   coverage,
   provenance,
   actions,
+  drill,
   cut,
   wide = false,
   focusable = true,
@@ -118,8 +133,18 @@ export function AccountCard({
   coverage: AccountCoverage;
   /** Omitted on landing and entry-point cards, which report nothing. */
   provenance?: AccountProvenance;
-  /** Subject-scoped actions, e.g. Introspect for this exact card's subject. */
+  /**
+   * Subject-scoped operations on this card's own evidence, e.g. the Introspect
+   * that admits it. Not a way out: a destination is `drill`.
+   */
   actions?: ReactNode;
+  /**
+   * Where this account continues. A destination is a chevron, the same mark a
+   * ledger row and a claim use, because it is the same promise — and because a
+   * header carrying a sentence-long button crowds out the title and the
+   * coverage chip, which are the two things a card exists to state.
+   */
+  drill?: { label: string; onActivate(): void };
   /**
    * The card honesty law: rendered rows are a subset of declared coverage, and
    * the difference is always counted on screen. A card that shows fewer items
@@ -129,8 +154,9 @@ export function AccountCard({
   cut?: { hidden: number };
   /**
    * This account IS the page — a route exists to show it, and there is nothing
-   * for it to sit beside. A statement about the evidence, not a focus state,
-   * so the reader does not get to toggle it.
+   * for it to sit beside, so it takes the row. A statement about the evidence
+   * rather than a focus state, which is why the caller declares it; the reader
+   * can still promote it to the viewport if other accounts share its page.
    */
   wide?: boolean;
   focusable?: boolean;
@@ -139,12 +165,18 @@ export function AccountCard({
 }) {
   const { t } = useI18n();
   const focus = useAccountFocus(id);
-  // A card with no body has nothing to give the viewport to. Offering the
-  // affordance anyway would promise a change that cannot happen.
-  // A card that already owns the page has nowhere to expand to.
-  const canFocus = focusable && children !== undefined && !wide;
+  // Focus gives a card the page — its height as much as its width — so a wide
+  // card still has somewhere to go, and a narrow pane is exactly where a reader
+  // most wants to promote one account. The two cases with nowhere to go are a
+  // card with no body, and a card that is already its page's only account.
+  const soleAccount = Boolean(focus?.soleAccount);
+  const canFocus = focusable && children !== undefined && !(wide && soleAccount);
   const focused = canFocus ? Boolean(focus?.focused) : false;
   const toggle = canFocus ? focus?.toggle : undefined;
+  // The one condition a body cares about: does this card have the page's height
+  // to measure a filling collection against? A wide card among peers keeps the
+  // shared rhythm, so its collection sizes to whole rows like any other.
+  const ownsPage = focused || (wide && soleAccount);
   const declared = coverageDeclaredItems(coverage);
 
   const heading = (
@@ -186,14 +218,21 @@ export function AccountCard({
           <div className="account-card__disclose is-static">{heading}</div>
         )}
         {actions && <div className="account-card__actions">{actions}</div>}
+        {drill && (
+          <button
+            type="button"
+            className="account-card__drill"
+            aria-label={drill.label}
+            onClick={drill.onActivate}
+          >
+            <WorkbenchIcon name="chevron" />
+          </button>
+        )}
       </header>
 
       {children !== undefined && (
         <div className="account-card__body">
-          {/* `wide` and `focused` are different decisions but the same fact
-            * for a body: this card owns the page, so a collection inside it
-            * has a definite track to fill. */}
-          <AccountCardContext.Provider value={{ focused: focused || wide }}>
+          <AccountCardContext.Provider value={{ focused: ownsPage }}>
             {children}
           </AccountCardContext.Provider>
           {cut && cut.hidden > 0 && (
