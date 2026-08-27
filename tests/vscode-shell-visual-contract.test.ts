@@ -660,7 +660,32 @@ describe("VS Code-shaped Shell visual contract", () => {
     // Column count is auto-fill's, so the page adapts to its pane rather than
     // to the window — a Side Bar opening narrows it by hundreds of pixels, and
     // no breakpoint may pin the track count.
-    expect(grid).toContain("repeat(auto-fill, minmax(260px, 1fr))");
+    //
+    // The floor is pinned whole, because all three of its parts are load
+    // bearing. 356px is the packing quantum, and a quantum is not a minimum the
+    // layout drifts up from — auto-fill lays every track at the floor, so it is
+    // the width every card is BORN at, at every column break. It is derived by
+    // addition: a two-column `table-layout: fixed` ledger halves the table, and
+    // the halves owe 176px (the widest ledger term plus its insets) and 161px
+    // (the widest rendered value row, `ZSTD · RLE_DICTIONARY`, whose tags are
+    // wider than their text). Below 339px of card no division of the table
+    // satisfies both. 260px is the older, still-true promise that a pane a
+    // split has already taken hundreds of pixels from keeps two columns. The
+    // `calc(50% - ...)` is one track of a two-column grid, which is what
+    // carries the floor between the two without a query. The `min(100%, ...)`
+    // stops a floor wider than its grid from overflowing sideways in a page
+    // whose scroll is vertical.
+    expect(grid).toContain(
+      "minmax(min(100%, clamp(260px, calc(50% - var(--space-2) / 2), 356px)), 1fr)",
+    );
+    expect(grid).toMatch(
+      /\.account-page__grid \{[^}]*grid-template-columns: repeat\(\s*auto-fill,/,
+    );
+    // `auto-fit` collapses the empty tracks and hands the survivors everything,
+    // which makes a card's width a function of how many accounts a format
+    // happened to declare. A two-card page would render two 811px cards where a
+    // ten-card page renders ten 324px ones.
+    expect(grid).not.toContain("auto-fit");
     expect(grid).not.toMatch(
       /@container[^{]*\{[\s\S]*?\.account-page__grid \{[^}]*grid-template-columns/,
     );

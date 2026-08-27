@@ -207,16 +207,74 @@
  * long card cannot drag its whole row down with it. Rows stretch, so a row's
  * cards share a bottom edge and the page reads as a ledger rather than a pile.
  *
- * The track floor is deliberately below the widest card content. Auto-fill is
- * what adapts the page to its pane, and a pane is not a window — opening a
- * Side Bar or the Panel narrows it by hundreds of pixels. A floor high enough
- * to force one column at those widths would leave a four-row account stretched
- * across 530px, which is the same waste the grammar removed elsewhere.
+ * The track floor answers two questions, and a single number only ever
+ * answered the first.
+ *
+ * 260px is still the narrowest card this grammar will draw. A pane is not a
+ * window — opening a Side Bar or the Panel narrows it by hundreds of pixels —
+ * and at 528px of grid the only alternative to two 260px cards is one 528px
+ * card, which is the four-row stretch this comment has always refused.
+ *
+ * What was wrong was spending that same number as the packing quantum.
+ * `auto-fill` lays tracks at the floor and hands the remainder to `1fr`, so a
+ * column arrives the moment one more floor-width track fits: every column count
+ * was born at exactly 260px and grew from there until the next one took it back
+ * to 260px again. The card a reader met at a break was, by construction, the
+ * narrowest card the grammar could make. That is why the complaint was "right
+ * when it becomes four columns" and not "at narrow panes" — at a 1084px grid
+ * the page drew four 265px cards, and 265 is the same 260 every other break
+ * begins at.
+ *
+ * 356px is what a `facts` card's two columns add up to, and the addition is the
+ * derivation. The ledger is `table-layout: fixed` over two columns with no
+ * `<thead>`, so it divides the table in half and each half owes its own worst
+ * case. A term is a name and grows with the vocabulary: the widest this product
+ * renders is `Row Index coverage records`, 155px of text in a cell that spends
+ * 21px on insets, so 176px. A value is a formatted reading and looked bounded
+ * until it was measured as rendered rather than as text — `ZSTD · RLE_DICTIONARY`
+ * is two storage tags with their own padding and borders, and the row needs
+ * 140px of content, so 161px. 176 + 161 is 337px of table, and a card is its
+ * table plus two 1px borders.
+ *
+ * Below 339px no division of the table satisfies both, which is worth stating
+ * because it is the thing that looks like it should work and does not: a term
+ * column widened to 57% buys every term at a 324px card and takes the codec row
+ * below its own floor, so the page trades a clipped label for a clipped codec
+ * and calls it fixed. At 356px the halves clear their worst cases with 1px and
+ * 15px to spare, and the ledger needs no split declared at all — which is why
+ * this rule is the whole change and `.account-facts` keeps the default.
+ *
+ * Only two body kinds ever reach this floor. ADR-0076 gives a collection, a
+ * byte sample, a raw document and a refusal the whole row, structurally rather
+ * than per call site, so `facts` and `fields` are the cards that share a track
+ * and 356 is sized for exactly them.
+ *
+ * The raise is written as the thing that pays for it: one track of a two-column
+ * grid, `50%` less half the gap, held between 260px and 356px. Below 528px of
+ * grid that expression IS the old 260px promise, so a pane a split has already
+ * taken hundreds of pixels from keeps its two columns; above 720px it is the
+ * 356px quantum; between them it carries the floor from one to the other
+ * continuously. The count is still auto-fill's, with no query, no breakpoint and
+ * no pinned number of tracks.
+ *
+ * What it costs is fewer, wider cards on a wide screen — a 1356px grid draws
+ * three 448px cards where it used to draw five 265px ones. That is the trade
+ * taken deliberately: five cards that cannot name their own readings are worth
+ * less than three that can.
+ *
+ * `min(100%, ...)` because a grid can be narrower than one track. A split ratio
+ * clamps at 10% and the Editor floors at 520px, so this grid can be handed
+ * 52px; a bare floor lays a 260px track in it and overflows the page sideways,
+ * in a page whose scroll is vertical. It did that before this change too. The
+ * clamp lets a lone track fall back to the grid instead.
  */
 .account-page__grid {
   --account-row: 32px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, clamp(260px, calc(50% - var(--space-2) / 2), 356px)), 1fr)
+  );
   gap: var(--space-2);
   align-items: stretch;
   min-height: 0;
