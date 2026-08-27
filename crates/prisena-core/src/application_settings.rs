@@ -1229,7 +1229,9 @@ fn apply_settings_mutation(
             Ok(changed)
         }
         SettingsMutation::SetEvidenceSetting { setting } => {
-            let mut section = document.evidence.clone().unwrap_or_default();
+            // No `.clone()` here, unlike the arms above: this section is one
+            // `Option<u32>` and so derives `Copy`.
+            let mut section = document.evidence.unwrap_or_default();
             let changed = section.set(setting);
             section
                 .validate()

@@ -1892,7 +1892,7 @@ mod tests {
     #[test]
     fn a_committed_settings_change_reaches_a_second_window() {
         use prisena_core::application_preferences::{
-            AppearanceSection, OpenBudgetSection, QueryEngineSection,
+            AppearanceSection, EvidenceSection, OpenBudgetSection, QueryEngineSection,
         };
         use std::sync::atomic::{AtomicUsize, Ordering};
         use tauri::Listener;
@@ -1918,6 +1918,7 @@ mod tests {
             appearance: AppearanceSection::default().project(),
             query_engine: QueryEngineSection::default().project(),
             open_budget: OpenBudgetSection::default().project(),
+            evidence: EvidenceSection::default().project(),
         };
         emit_application_settings_changed(&owner, &view);
 
