@@ -15,7 +15,10 @@ import {
   inspectionOutlineAncestorIds,
   projectInspectionOutline,
 } from "../src/components/workbench/inspectionOutlineModel";
-import { loadInspectionOutlineRow } from "../src/components/workbench/InspectionSessionOutline";
+import {
+  inspectionOutlineRowVisual,
+  loadInspectionOutlineRow,
+} from "../src/components/workbench/InspectionSessionOutline";
 import {
   projectInspectionNavigation,
   projectQuickInspectionNavigation,
@@ -494,6 +497,157 @@ describe("Bound Revision Outline projection", () => {
       new Set(inspectionOutlineAncestorIds(storedSession)),
     ).find((row) => row.id === `paimon-page:${identityId}:0:0:0:stored-payload`))
       .toMatchObject({ current: true });
+  });
+
+  test("offers an uncached Row Group a disclosure that fetches its columns", () => {
+    // The legacy Outline refused a triangle here, and was right to: it had no
+    // way to fetch, so a triangle over uncached Column Chunks opened onto
+    // nothing. This projection inverts that rule rather than inheriting it,
+    // because it has somewhere to put the fetch — the disclosure carries a
+    // `loadOnExpand`, so the promise the triangle makes is one expanding keeps.
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: evidenceWindowRows(),
+    };
+    const identities = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identities.items.find((item) => item.fileFormat === "parquet")!;
+    const dataFile = paimonOutlineDataFileRoute({
+      root: "file",
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: identity.dataFileIdentityReference,
+        dataFileName: identity.fileName,
+        fileReference: identity.fileReference,
+        within: null,
+        accountRequest: request,
+      }),
+    });
+    if (!dataFile) throw new Error("Outline data file route");
+    // The Row Group is listed; no Column Chunk page answers for it.
+    const outlineStructure: PaimonOutlineStructureProjection = {
+      files: [{
+        dataFile,
+        structure: {
+          kind: "parquetFile",
+          rowGroupPages: [{
+            offset: 0,
+            limit: evidenceWindowRows(),
+            total: 1,
+            items: [mockRowGroups[0]],
+          }],
+          columnChunkPages: [],
+          pagePages: [],
+        },
+      }],
+      pending: [],
+      errors: {},
+    };
+    const identityId = identity.dataFileIdentityReference;
+    const rows = projectInspectionOutline(
+      session({ route: { root: "query" }, routePage: null, outlineStructure }),
+      labels,
+      new Set([
+        "file",
+        "current-revision",
+        "current-state",
+        "data-files",
+        `account-data-file:${identityId}`,
+        `paimon-row-groups:${identityId}`,
+        `paimon-row-group:${identityId}:0`,
+      ]),
+    );
+
+    expect(rows.find((row) => row.id === `paimon-row-group:${identityId}:0`))
+      .toMatchObject({
+        expandable: true,
+        loadOnExpand: { kind: "paimonStructure" },
+      });
+  });
+
+  test("levels an Outline row by what it is, not by what its id spells", () => {
+    // Every nested id carries its data file's identity reference, and that
+    // reference is itself a path with `manifest` and `bucket` in it. A level
+    // read off the id string would call a Row Group a Manifest.
+    const request = {
+      kind: "dataFileIdentities" as const,
+      parent: null,
+      offset: 0,
+      limit: evidenceWindowRows(),
+    };
+    const identities = browserPaimonAccountPage(mockPaimonOverview, request);
+    if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
+    const identity = identities.items.find((item) => item.fileFormat === "parquet")!;
+    const dataFile = paimonOutlineDataFileRoute({
+      root: "file",
+      file: paimonRoute({
+        page: "data-file",
+        dataFileIdentityReference: identity.dataFileIdentityReference,
+        dataFileName: identity.fileName,
+        fileReference: identity.fileReference,
+        within: null,
+        accountRequest: request,
+      }),
+    });
+    if (!dataFile) throw new Error("Outline data file route");
+    const columns = makeMockColumnChunks(0);
+    const outlineStructure: PaimonOutlineStructureProjection = {
+      files: [{
+        dataFile,
+        structure: {
+          kind: "parquetFile",
+          rowGroupPages: [{
+            offset: 0,
+            limit: evidenceWindowRows(),
+            total: 1,
+            items: [mockRowGroups[0]],
+          }],
+          columnChunkPages: [{
+            rowGroup: 0,
+            page: {
+              status: "available",
+              offset: 0,
+              limit: 256,
+              total: columns.length,
+              items: columns,
+            },
+          }],
+          pagePages: [],
+        },
+      }],
+      pending: [],
+      errors: {},
+    };
+    const identityId = identity.dataFileIdentityReference;
+    const current = session({
+      route: { root: "query" },
+      routePage: null,
+      outlineStructure,
+    });
+    const rows = projectInspectionOutline(current, labels, new Set([
+      "file",
+      "current-revision",
+      "current-state",
+      "data-files",
+      `account-data-file:${identityId}`,
+      `paimon-row-groups:${identityId}`,
+      `paimon-row-group:${identityId}:0`,
+    ]));
+
+    const rowGroup = rows.find((row) => row.id === `paimon-row-group:${identityId}:0`)!;
+    const column = rows.find((row) => row.id === `paimon-column:${identityId}:0:0`)!;
+    expect(rowGroup).toBeDefined();
+    expect(column).toBeDefined();
+    // The route names the level, so the row declares none — and the visual is
+    // read off the route rather than off the id these two share a prefix of.
+    expect(rowGroup.level).toBeUndefined();
+    expect(column.level).toBeUndefined();
+    expect(inspectionOutlineRowVisual(current, rowGroup))
+      .toEqual({ icon: "rowGroup", tone: "row-group" });
+    expect(inspectionOutlineRowVisual(current, column))
+      .toEqual({ icon: "columnChunk", tone: "column-chunk" });
   });
 
   test("keeps an opened Row Group branch after another Row Group replaces the Editor window", () => {
