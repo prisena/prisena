@@ -36,6 +36,7 @@ import type {
   InspectorWorkspaceState,
 } from "../src/workbench/workspaceState";
 import { paimonOutlineDataFileRoute } from "../src/workbench/paimonOutlineStructureState";
+import { structureWindowRows } from "../src/workbench/inspectionPaging";
 
 describe("Inspection Session Page Detail I/O admission", () => {
   test("loads Page Detail only from the explicit Introspect command while keeping the Page Route", async () => {
@@ -252,7 +253,7 @@ describe("Inspection Session Outline Column-path I/O", () => {
         return {
           status: "available",
           offset: 0,
-          limit: 100,
+          limit: structureWindowRows(),
           total: columns.length,
           items: columns,
         };
@@ -270,7 +271,7 @@ describe("Inspection Session Outline Column-path I/O", () => {
         "session-paimon-io",
         0,
         0,
-        100,
+        structureWindowRows(),
         fileReference,
       ]]);
       const metadata = harness.state.sessions["session-paimon-io"].metadata;
@@ -308,21 +309,21 @@ describe("Inspection Session ORC structure paging", () => {
     const schemaSpy = spyOn(inspectorApi, "getOrcSchema")
       .mockImplementation(async (...args) => {
         schemaCalls.push(args);
-        return { offset: 100, limit: 100, total: 250, items: [] };
+        return { offset: 100, limit: structureWindowRows(), total: 250, items: [] };
       });
     const stripeSpy = spyOn(inspectorApi, "getOrcStripes")
       .mockImplementation(async (...args) => {
         stripeCalls.push(args);
-        return { offset: 200, limit: 100, total: 250, items: [] };
+        return { offset: 200, limit: structureWindowRows(), total: 250, items: [] };
       });
     try {
       await standalone.io.loadOrcSchemaPage("session-orc-io", 100);
       await nested.io.loadOrcStripePage("session-paimon-io", 200, nestedReference);
-      expect(schemaCalls).toEqual([["session-orc-io", 100, 100, undefined]]);
+      expect(schemaCalls).toEqual([["session-orc-io", 100, structureWindowRows(), undefined]]);
       expect(stripeCalls).toEqual([[
         "session-paimon-io",
         200,
-        100,
+        structureWindowRows(),
         nestedReference,
       ]]);
       expect(standalone.state.sessions["session-orc-io"].metadata.orcSchema?.offset)
@@ -344,7 +345,7 @@ describe("Inspection Session ORC structure paging", () => {
     const detailSpy = spyOn(inspectorApi, "introspectOrcStream")
       .mockImplementation(async (...args) => {
         calls.push(args);
-        return mockOrcStreamDetail(0, 100, 100);
+        return mockOrcStreamDetail(0, 100, structureWindowRows());
       });
     try {
       await harness.io.introspectOrcStream(
@@ -361,7 +362,7 @@ describe("Inspection Session ORC structure paging", () => {
         0,
         undefined,
         100,
-        100,
+        structureWindowRows(),
       ]]);
       expect(harness.state.sessions["session-orc-io"].metadata.orcStreamDetail)
         .toMatchObject({ data: { storageEntries: { offset: 1 } }, loading: false });
@@ -377,7 +378,7 @@ describe("Paimon data-file route hydration", () => {
       kind: "dataFileIdentities" as const,
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: structureWindowRows(),
     };
     const identityPage = browserPaimonAccountPage(mockPaimonOverview, request);
     if (identityPage.kind !== "dataFileIdentities") throw new Error("identity page");
@@ -406,7 +407,7 @@ describe("Paimon data-file route hydration", () => {
         return {
           status: "available",
           offset: 0,
-          limit: 100,
+          limit: structureWindowRows(),
           total: mockRowGroups.length,
           items: mockRowGroups.slice(0, 1),
         };
@@ -418,7 +419,7 @@ describe("Paimon data-file route hydration", () => {
       expect(rowGroupCalls).toEqual([[
         "session-paimon-io",
         0,
-        100,
+        structureWindowRows(),
         identity.fileReference,
       ]]);
       expect(harness.state.sessions["session-paimon-io"].metadata)
@@ -437,7 +438,7 @@ describe("Paimon data-file route hydration", () => {
       kind: "dataFileIdentities" as const,
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: structureWindowRows(),
     };
     const identityPage = browserPaimonAccountPage(mockPaimonOverview, request);
     if (identityPage.kind !== "dataFileIdentities") throw new Error("identity page");
@@ -462,7 +463,7 @@ describe("Paimon data-file route hydration", () => {
         return {
           status: "available" as const,
           offset: 0,
-          limit: 100,
+          limit: structureWindowRows(),
           total: mockRowGroups.length,
           items: mockRowGroups.slice(0, 1),
         };
@@ -483,7 +484,7 @@ describe("Paimon data-file route hydration", () => {
       expect(calls).toEqual([[
         "session-paimon-io",
         0,
-        100,
+        structureWindowRows(),
         identity.fileReference,
       ]]);
       expect(harness.state.tabs["session-paimon-io"]?.route).toEqual(snapshotRoute);
@@ -503,7 +504,7 @@ describe("Paimon data-file route hydration", () => {
       kind: "dataFileIdentities" as const,
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: structureWindowRows(),
     };
     const identityPage = browserPaimonAccountPage(mockPaimonOverview, request);
     if (identityPage.kind !== "dataFileIdentities") throw new Error("identity page");
@@ -537,7 +538,7 @@ describe("Paimon data-file route hydration", () => {
       .mockImplementation(async () => ({
         status: "available" as const,
         offset: 0,
-        limit: 100,
+        limit: structureWindowRows(),
         total: 1,
         items: [mockRowGroups[0]],
       }));
@@ -549,7 +550,7 @@ describe("Paimon data-file route hydration", () => {
         return {
           status: "available" as const,
           offset: 0,
-          limit: 100,
+          limit: structureWindowRows(),
           total: columns.length,
           items: columns,
         };
@@ -564,7 +565,7 @@ describe("Paimon data-file route hydration", () => {
           rowGroup: 0,
           column: 0,
           offset: 0,
-          limit: 100,
+          limit: structureWindowRows(),
           total: pages.length,
           items: pages,
           warnings: [],
@@ -577,7 +578,7 @@ describe("Paimon data-file route hydration", () => {
         "session-paimon-io",
         0,
         0,
-        100,
+        structureWindowRows(),
         identity.fileReference,
       ]]);
       expect(pageCalls).toEqual([[
@@ -585,7 +586,7 @@ describe("Paimon data-file route hydration", () => {
         0,
         0,
         0,
-        100,
+        structureWindowRows(),
         identity.fileReference,
       ]]);
       expect(harness.state.sessions["session-paimon-io"].pendingMetadata)
@@ -622,21 +623,21 @@ describe("Inspection Session Avro structure and Block Detail", () => {
     const schemaSpy = spyOn(inspectorApi, "getAvroSchema")
       .mockImplementation(async (...args) => {
         schemaCalls.push(args);
-        return { offset: 100, limit: 100, total: 250, items: [] };
+        return { offset: 100, limit: structureWindowRows(), total: 250, items: [] };
       });
     const blockSpy = spyOn(inspectorApi, "getAvroBlocks")
       .mockImplementation(async (...args) => {
         blockCalls.push(args);
-        return { offset: 200, limit: 100, total: 250, items: [] };
+        return { offset: 200, limit: structureWindowRows(), total: 250, items: [] };
       });
     try {
       await standalone.io.loadAvroSchemaPage("session-avro-io", 100);
       await nested.io.loadAvroBlockPage("session-paimon-io", 200, nestedReference);
-      expect(schemaCalls).toEqual([["session-avro-io", 100, 100, undefined]]);
+      expect(schemaCalls).toEqual([["session-avro-io", 100, structureWindowRows(), undefined]]);
       expect(blockCalls).toEqual([[
         "session-paimon-io",
         200,
-        100,
+        structureWindowRows(),
         nestedReference,
       ]]);
       expect(standalone.state.sessions["session-avro-io"].metadata.avroSchema?.offset)
@@ -773,7 +774,7 @@ function loadedMetadata(subjectKey: string): NonNullable<InspectionSessionSeed["
       column.path,
     ])),
     columnChunks: {
-      0: { status: "available", offset: 0, limit: 100, total: columns.length, items: columns },
+      0: { status: "available", offset: 0, limit: structureWindowRows(), total: columns.length, items: columns },
     },
     pages: {
       "0:1": {
@@ -781,7 +782,7 @@ function loadedMetadata(subjectKey: string): NonNullable<InspectionSessionSeed["
         rowGroup: 0,
         column: 1,
         offset: 0,
-        limit: 100,
+        limit: structureWindowRows(),
         total: pages.length,
         items: pages,
         warnings: [],

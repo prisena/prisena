@@ -15,6 +15,7 @@ import {
   routeToParquetLevel,
 } from "../src/workbench/inspectionRoute";
 import { fixtureReference } from "./paimonFixtureReferences";
+import { evidenceWindowRows } from "../src/evidenceWindow";
 
 const identity = fixtureReference<"data-file-identity">(
   "paimon-data-file-identity-arena7-0",
@@ -71,7 +72,7 @@ describe("Paimon Current Revision routes", () => {
       kind: "dataFileIdentities" as const,
       parent: null,
       offset: 100,
-      limit: 100,
+      limit: evidenceWindowRows(),
     };
     const route: InspectionRoute = {
       root: "file",
@@ -131,7 +132,7 @@ describe("Paimon Current Revision routes", () => {
       kind: "manifestOccurrences",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (occurrences.kind !== "manifestOccurrences") throw new Error("occurrence page");
     const occurrence = occurrences.items[0]!;
@@ -142,7 +143,7 @@ describe("Paimon Current Revision routes", () => {
         manifestArtifactReference: occurrence.manifestArtifactReference,
       },
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (entries.kind !== "manifestEntries") throw new Error("entry page");
     const entry = entries.items[0]!;
@@ -159,7 +160,7 @@ describe("Paimon Current Revision routes", () => {
       kind: "indexEntries",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (indexes.kind !== "indexEntries") throw new Error("index page");
     const index = indexes.items[0]!;
@@ -167,7 +168,7 @@ describe("Paimon Current Revision routes", () => {
       kind: "deletionVectors",
       parent: { kind: "indexEntry", indexEntryReference: index.indexEntryReference },
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (declarations.kind !== "deletionVectors") throw new Error("declaration page");
     const declaration = declarations.items[0]!;
@@ -195,7 +196,7 @@ describe("Paimon Current Revision routes", () => {
           kind: "partitions",
           parent: null,
           offset: 100,
-          limit: 100,
+          limit: evidenceWindowRows(),
         },
       }),
     };
@@ -203,7 +204,7 @@ describe("Paimon Current Revision routes", () => {
       kind: "dataFileIdentities",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
   });
 
@@ -224,7 +225,7 @@ describe("Paimon Current Revision routes", () => {
           kind: "bucketCoordinates",
           parent: { kind: "partition", partitionReference },
           offset: 0,
-          limit: 100,
+          limit: evidenceWindowRows(),
         },
       }),
     };
@@ -232,7 +233,7 @@ describe("Paimon Current Revision routes", () => {
       kind: "dataFileIdentities",
       parent: { kind: "bucketCoordinate", bucketCoordinateReference },
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
 
     const oldParentPage = {
@@ -263,7 +264,7 @@ describe("Paimon Current Revision routes", () => {
       kind: "dataFileIdentities",
       parent: null,
       offset: 100,
-      limit: 100,
+      limit: evidenceWindowRows(),
       total: 150,
       status: "available",
       coverage: { status: "complete", examined: 150, retained: 150, omitted: 0, limit: 20_000 },

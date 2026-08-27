@@ -23,6 +23,7 @@ import type {
 } from "../../types";
 import { PlanMapView } from "./PlanMapView";
 import { PlanEvidenceBadge } from "./PlanEvidenceBadge";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { PlanNodeInspector } from "./PlanNodeInspector";
 import { PlanRawView } from "./PlanRawView";
 import { operatorProjection } from "./planModel";
@@ -676,7 +677,9 @@ export function PhasePairNodeEvidence({
             {projection.completeness === "complete" ? t("plan.complete") : t("plan.truncated")}
           </PlanEvidenceBadge>
         </span>
-        <span className="plan-phase-pair__evidence-chevron" aria-hidden="true">›</span>
+        <span className="plan-phase-pair__evidence-chevron">
+          <WorkbenchIcon name="chevron" />
+        </span>
       </summary>
       <div
         id={bodyId}

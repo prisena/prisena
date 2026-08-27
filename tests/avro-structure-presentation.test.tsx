@@ -302,7 +302,8 @@ describe("Avro structure presentation", () => {
     expect(countOf(schema, /class="account-card /g)).toBe(1);
     expect(schema).toContain("Avro Writer Schema nodes");
     expect(schema).toContain("virtual-table");
-    expect(schema).toContain("pager");
+    // Complete in one window, so nothing to page to (ADR-0079).
+    expect(schema).not.toContain('class="pager"');
     // The window is stated once, by the card, rather than again by a Panel
     // subtitle wrapped around the same table.
     expect(schema).toContain("complete · 3");
@@ -310,11 +311,11 @@ describe("Avro structure presentation", () => {
 
     // The account IS the page, which the card declares rather than a class the
     // caller pastes on: `wide` is what gives the collection a track to fill.
-    expect(schema).toContain("account-card is-schema is-wide");
+    expect(schema).toContain("account-card is-schema is-body-collection is-wide");
 
     const blocks = render({ page: "blocks" });
     expect(blocks).toContain("account-page avro-blocks-page");
-    expect(blocks).toContain("account-card is-row-group is-wide");
+    expect(blocks).toContain("account-card is-row-group is-body-collection is-wide");
     expect(blocks).toContain("Avro Data Blocks");
     expect(blocks).toContain("virtual-table");
     expect(blocks).toContain("Open Avro Data Block 0");

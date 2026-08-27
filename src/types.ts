@@ -2320,13 +2320,24 @@ export type FileRoute =
   | { kind: "csvFile"; page: CsvFileRoute }
   | { kind: "paimonTable"; page: PaimonTableRoute };
 
+/**
+ * Which family of per-entry framing a Stream entries page accounts for.
+ *
+ * Storage framing stays on the Stream page itself as its one deepest account;
+ * these two are the families that had to leave it, because a page states one
+ * most-detailed account and states it last (ADR-0077).
+ */
+export type OrcStreamEntryFamily = "rowIndex" | "bloom";
+
 export type OrcFileRoute =
   | { page: "overview" }
   | { page: "schema" }
   | { page: "stripes" }
   | { page: "stripe"; stripe: number }
+  | { page: "stripe-streams"; stripe: number }
   | { page: "column"; stripe: number; column: number }
   | { page: "stream"; stripe: number; stream: number }
+  | { page: "stream-entries"; stripe: number; stream: number; family: OrcStreamEntryFamily }
   | { page: "stream-stored-payload"; stripe: number; stream: number };
 
 export type AvroFileRoute =

@@ -25,8 +25,6 @@ import {
 } from "../../workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import {
-  COLUMN_CHUNK_PAGE_SIZE,
-  ROW_GROUP_PAGE_SIZE,
 } from "../../workbench/inspectionPaging";
 import {
   hasParquetColumnPathRange,
@@ -34,7 +32,7 @@ import {
   parquetColumnPath,
 } from "../../workbench/parquetColumnPaths";
 import {
-  PAIMON_ACCOUNT_PAGE_LIMIT,
+  paimonAccountPageLimit,
   samePaimonAccountPageRequest,
 } from "../../workbench/paimonCurrentRevisionState";
 import { paimonOutlineDataFileRoute } from "../../workbench/paimonOutlineStructureState";
@@ -52,10 +50,19 @@ import {
   appendPaimonAvroOutline,
   appendPaimonOrcOutline,
 } from "./paimonOutlineStructureModel";
+import { structureWindowRows } from "../../workbench/inspectionPaging";
+import {
+  boundedRangeSpan,
+  windowOffsetFor,
+  OUTLINE_DIRECT_CHILD_LIMIT as DIRECT_CHILD_LIMIT,
+} from "../../shared/paging";
 
-const DIRECT_CHILD_LIMIT = 500;
+/**
+ * Row Groups list fewer direct children than anything else, because a Row Group
+ * node carries a whole column tree under it and five hundred of those is a
+ * scroll, not a list.
+ */
 const ROW_GROUP_DIRECT_CHILD_LIMIT = 100;
-const RANGE_SIZE = 100;
 
 type LegacyPaimonDataFileRoute = Extract<PaimonTableRoute, { page: "data-file" }> & {
   manifest: string;
@@ -551,7 +558,11 @@ function currentPaimonDataFileAncestorIds(
   ancestors.push(`paimon-orc-stripes:${identity}`);
   if (physicalPage.page === "stripe") return ancestors;
   ancestors.push(`paimon-orc-stripe:${identity}:${physicalPage.stripe}`);
-  if (physicalPage.page === "column") return ancestors;
+  // A Stripe's Streams listing is a child of the Stripe and names no Stream of
+  // its own, so its ancestry stops here beside the Column pages'.
+  if (physicalPage.page === "column" || physicalPage.page === "stripe-streams") {
+    return ancestors;
+  }
   const retained = session.data.sessionProjection.outlineStructure.files.find(
     (candidate) => (
       candidate.dataFile.dataFileIdentityReference === identity
@@ -570,7 +581,10 @@ function currentPaimonDataFileAncestorIds(
       `paimon-orc-column:${identity}:${physicalPage.stripe}:${stream.columnId}`,
     );
   }
-  if (physicalPage.page === "stream-stored-payload") {
+  if (
+    physicalPage.page === "stream-stored-payload"
+    || physicalPage.page === "stream-entries"
+  ) {
     ancestors.push(
       `paimon-orc-stream:${identity}:${physicalPage.stripe}:${physicalPage.stream}`,
     );
@@ -903,35 +917,35 @@ function currentPaimonOutlineRequest(
         kind: "dataFileIdentities",
         parent: null,
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       };
     case "manifests":
       return {
         kind: "manifestOccurrences",
         parent: null,
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       };
     case "layout":
       return {
         kind: "partitions",
         parent: null,
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       };
     case "changelog":
       return {
         kind: "changelogEntries",
         parent: null,
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       };
     case "indexes":
       return {
         kind: "indexEntries",
         parent: null,
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       };
   }
   if (
@@ -1104,7 +1118,7 @@ function appendPaimonManifests(
   } else {
     appendPagedOutlineCollection({
       total,
-      pageSize: page?.limit ?? RANGE_SIZE,
+      pageSize: page?.limit ?? structureWindowRows(),
       loadedOffset: page?.offset,
       loadedItems: loaded,
       idPrefix: "manifest",
@@ -1148,7 +1162,7 @@ function appendPaimonManifest(
   const entryTotal = entryPage?.total
     ?? (typeof manifest === "string" ? 0 : manifest.entryCount);
   const singleEntryPage = entryTotal > 0
-    && entryTotal <= (entryPage?.limit ?? RANGE_SIZE);
+    && entryTotal <= (entryPage?.limit ?? structureWindowRows());
   const hasDirectCurrent = currentDataFile !== null
     && (entryTotal === 0 || currentDataFile.entry >= entryTotal);
   const expandable = entryTotal > 0 || hasDirectCurrent;
@@ -1214,7 +1228,7 @@ function appendPaimonEntries(
   if (
     page === undefined
     && total > 0
-    && total <= RANGE_SIZE
+    && total <= structureWindowRows()
     && session.ui.busy === "manifests"
   ) {
     appendPlaceholder(
@@ -1231,12 +1245,12 @@ function appendPaimonEntries(
       LegacyPaimonDataFileRoute
     >({
       total,
-      pageSize: page?.limit ?? RANGE_SIZE,
+      pageSize: page?.limit ?? structureWindowRows(),
       loadedOffset: page?.offset,
       loadedItems: page?.items ?? [],
       current: currentDataFile
         && currentDataFile.entry < total
-        && !(page === undefined && total <= RANGE_SIZE)
+        && !(page === undefined && total <= structureWindowRows())
         ? { ordinal: currentDataFile.entry, item: currentDataFile }
         : undefined,
       currentMatches: (entry, current) => entry.ordinal === current.entry,
@@ -1258,7 +1272,7 @@ function appendPaimonEntries(
     && (
       total === 0
       || currentDataFile.entry >= total
-      || (page === undefined && total <= RANGE_SIZE)
+      || (page === undefined && total <= structureWindowRows())
     )
   ) {
     appendPaimonDataFile(
@@ -1425,7 +1439,7 @@ function appendPagedOutlineCollection<T, C = T>(options: {
   const total = Math.max(0, Math.floor(options.total));
   const pageSize = Number.isSafeInteger(options.pageSize) && options.pageSize > 0
     ? options.pageSize
-    : RANGE_SIZE;
+    : structureWindowRows();
   const pageCount = Math.ceil(total / pageSize);
   const appendPageRange = (startPage: number, endPage: number, depth: number) => {
     const count = endPage - startPage;
@@ -1762,7 +1776,7 @@ function parquetLevelsFromOutlineStructure(
   return {
     rowGroups,
     rowGroupOffset: Math.min(...structure.rowGroupPages.map((page) => page.offset)),
-    rowGroupLimit: structure.rowGroupPages[0]?.limit ?? ROW_GROUP_PAGE_SIZE,
+    rowGroupLimit: structure.rowGroupPages[0]?.limit ?? structureWindowRows(),
     rowGroupTotal: structure.rowGroupPages[0]?.total ?? rowGroups.length,
     columnPaths,
     columnChunks,
@@ -1826,7 +1840,7 @@ function columnPathLoad(
 ): InspectionOutlineLoad | undefined {
   if (
     end <= start
-    || end - start > COLUMN_CHUNK_PAGE_SIZE
+    || end - start > structureWindowRows()
     || hasParquetColumnPathRange(projection.levels, rowGroup, start, end)
   ) return undefined;
   const pending = projection.outline?.pendingColumn;
@@ -1865,7 +1879,7 @@ function appendAddressCollection({
   const directChildLimit = kind === "row-group"
     ? ROW_GROUP_DIRECT_CHILD_LIMIT
     : kind === "column"
-      ? COLUMN_CHUNK_PAGE_SIZE
+      ? structureWindowRows()
       : DIRECT_CHILD_LIMIT;
   if (count > directChildLimit) {
     const span = boundedRangeSpan(count, directChildLimit);
@@ -1955,9 +1969,7 @@ function appendRowGroup(
     ?? projection.fallbackColumnTotal
     ?? 0;
   const rowGroupLoad = !retainedRowGroup && projection.loadRowGroups
-    ? projection.loadRowGroups(
-        Math.floor(ordinal / ROW_GROUP_PAGE_SIZE) * ROW_GROUP_PAGE_SIZE,
-      )
+    ? projection.loadRowGroups(windowOffsetFor(ordinal, structureWindowRows()))
     : undefined;
   const expandable = total > 0 || rowGroupLoad !== undefined;
   const expanded = expandable && expandedIds.has(id);
@@ -1970,7 +1982,7 @@ function appendRowGroup(
     expandable,
     expanded,
     loadOnExpand: rowGroupLoad
-      ?? (expandable && total <= COLUMN_CHUNK_PAGE_SIZE
+      ?? (expandable && total <= structureWindowRows()
         ? columnPathLoad(projection, ordinal, 0, total)
         : undefined),
   });
@@ -2247,20 +2259,6 @@ function rangeLabel(
   return labels.pageRange(start, end);
 }
 
-function boundedRangeSpan(
-  count: number,
-  directChildLimit = DIRECT_CHILD_LIMIT,
-): number {
-  let span = RANGE_SIZE;
-  while (
-    Math.ceil(count / span) > directChildLimit
-    && span <= Number.MAX_SAFE_INTEGER / RANGE_SIZE
-  ) {
-    span *= RANGE_SIZE;
-  }
-  return span;
-}
-
 function knownRangeId(
   prefix: string,
   context: readonly (string | number)[],
@@ -2303,8 +2301,7 @@ function pagedAncestorIds(
   let scopeEnd = pageCount;
   while (scopeEnd - scopeStart > DIRECT_CHILD_LIMIT) {
     const span = boundedRangeSpan(scopeEnd - scopeStart);
-    const startPage = scopeStart
-      + Math.floor((pageIndex - scopeStart) / span) * span;
+    const startPage = windowOffsetFor(pageIndex, span, scopeStart);
     const endPage = Math.min(scopeEnd, startPage + span);
     ids.push(pagedRangeId(
       prefix,
@@ -2336,8 +2333,7 @@ function knownRangeAncestorIds(
   let scopeEnd = total;
   while (scopeEnd - scopeStart > DIRECT_CHILD_LIMIT) {
     const span = boundedRangeSpan(scopeEnd - scopeStart);
-    const start = scopeStart
-      + Math.floor((ordinal - scopeStart) / span) * span;
+    const start = windowOffsetFor(ordinal, span, scopeStart);
     const end = Math.min(scopeEnd, start + span);
     ids.push(knownRangeId(prefix, context, start, end - 1));
     scopeStart = start;
@@ -2420,12 +2416,11 @@ function addressRangeAncestorIds(
   const directChildLimit = kind === "row-group"
     ? ROW_GROUP_DIRECT_CHILD_LIMIT
     : kind === "column"
-      ? COLUMN_CHUNK_PAGE_SIZE
+      ? structureWindowRows()
       : DIRECT_CHILD_LIMIT;
   while (scopeEnd - scopeStart > directChildLimit) {
     const span = boundedRangeSpan(scopeEnd - scopeStart, directChildLimit);
-    const start = scopeStart
-      + Math.floor((ordinal - scopeStart) / span) * span;
+    const start = windowOffsetFor(ordinal, span, scopeStart);
     const end = Math.min(scopeEnd, start + span);
     ids.push(addressRangeIdForProjection(
       projection,
@@ -2513,9 +2508,9 @@ function paimonOutlineAncestorIds(
     ? manifestPage.items[manifestIndex]
     : undefined;
   const entryTotal = entryPage?.total ?? loadedManifest?.entryCount ?? 0;
-  const entryPageSize = entryPage?.limit ?? RANGE_SIZE;
+  const entryPageSize = entryPage?.limit ?? structureWindowRows();
   const usesPagedEntries = entryPage === undefined
-    ? entryTotal > RANGE_SIZE
+    ? entryTotal > structureWindowRows()
     : !hasCompleteSingleEntryPage(entryPage);
   if (
     page.entry < entryTotal

@@ -8,6 +8,7 @@ import { EvidenceValueView } from "../primitives/StructureLedger";
 import { StorageCodecTag } from "../primitives/StorageSemantics";
 import type { EvidenceValue } from "../primitives/structureEvidence";
 import { Tag } from "../primitives/Tag";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
 const BYTES_PER_ROW = 16;
 
@@ -83,7 +84,7 @@ export function ByteSampleView({
           autoFocus
           onClick={backToPageDetail}
         >
-          <span aria-hidden="true">‹</span>
+          <WorkbenchIcon name="chevronLeft" />
           {backLabel ?? t("pages.byteViewerBack")}
         </button>
         <div className="byte-sample-view__heading">

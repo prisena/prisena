@@ -1,11 +1,11 @@
-import { Children, type ReactNode } from "react";
+import { Children, isValidElement, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { WorkbenchIcon } from "./WorkbenchIcon";
 import { OverviewMetricStrip } from "./OverviewMetrics";
 import { EvidenceValueView } from "./StructureLedger";
-import { AccountPageScope } from "./AccountCard";
+import { AccountPageScope, resolvedBodyKind } from "./AccountCard";
 import { cx } from "../../shared/classNames";
-import type { AccountClaim } from "./accountEvidence";
+import { accountBodyDepth, type AccountBodyKind, type AccountClaim } from "./accountEvidence";
 import type { EvidenceRow } from "./structureEvidence";
 
 /**
@@ -41,11 +41,13 @@ export function AccountGridPage({
   className?: string;
   children: ReactNode;
 }) {
+  const accounts = Children.toArray(children);
   // A page whose whole evidence is one account gives that account the pane's
   // height. Only the page can see that, so it is the page that says it.
-  const soleAccount = Children.toArray(children).length === 1;
+  const soleAccount = accounts.length === 1;
+  const ordered = orderByDepth(accounts);
   return (
-    <AccountPageScope soleAccount={soleAccount}>
+    <AccountPageScope soleAccount={soleAccount} deepestId={deepestAccountId(ordered)}>
       <div className={cx("account-page", className)}>
         {(identity || actions) && (
           <div className="account-page__identity">
@@ -72,11 +74,59 @@ export function AccountGridPage({
             />
           </div>
         )}
-        <div className="account-page__grid">{children}</div>
+        <div className="account-page__grid">{ordered}</div>
         {boundary}
       </div>
     </AccountPageScope>
   );
+}
+
+/**
+ * The page's descent: conclusions, then the listings behind them, then the
+ * bytes behind those, then what could not be read.
+ *
+ * Sorted here rather than left to each call site because that is the whole
+ * difference between a convention and a grammar — six formats each had to
+ * remember the order, and the order they remembered was not the same one. The
+ * sort is stable, so accounts of equal depth keep the sequence their page
+ * authored, which is where editorial judgement still lives.
+ *
+ * Reordering the array rather than setting CSS `order` is not incidental. This
+ * shell claims reading order as the thing it owns, and `order` would move a
+ * card visually while leaving it where it was for a screen reader and for the
+ * Tab key.
+ */
+function orderByDepth(accounts: ReactNode[]): ReactNode[] {
+  return [...accounts].sort((a, b) => depthOf(a) - depthOf(b));
+}
+
+/**
+ * The page's most-detailed account — the one thing ADR-0077 lets a page have
+ * one of, sitting last because ADR-0076 sorts on depth.
+ *
+ * It is the last account with a body, not simply the last child: a page whose
+ * final cards state reasons ends in footnotes, and a footnote is not what the
+ * reader came down the page to reach.
+ */
+function deepestAccountId(ordered: ReactNode[]): string | null {
+  for (let index = ordered.length - 1; index >= 0; index -= 1) {
+    const account = ordered[index];
+    if (!isValidElement<{ id?: string; bodyKind?: AccountBodyKind; children?: ReactNode }>(account)) {
+      continue;
+    }
+    const { id, bodyKind, children } = account.props;
+    if (resolvedBodyKind(bodyKind ?? "none", children) === "none") continue;
+    return id ?? null;
+  }
+  return null;
+}
+
+function depthOf(account: ReactNode): number {
+  if (!isValidElement<{ bodyKind?: AccountBodyKind; children?: ReactNode }>(account)) {
+    return 0;
+  }
+  const { bodyKind, children } = account.props;
+  return accountBodyDepth(resolvedBodyKind(bodyKind ?? "none", children));
 }
 
 /**

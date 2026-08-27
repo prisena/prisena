@@ -56,6 +56,7 @@ import {
   inspectorWorkspaceReducer,
 } from "../src/workbench/workspaceReducer";
 import { projectSessionState } from "../src/workbench/workspaceSelectors";
+import { evidenceWindowRows } from "../src/evidenceWindow";
 
 const labels: InspectionNavigationLabels = {
   ariaLabel: "Paimon outline",
@@ -119,7 +120,7 @@ function session(options: {
         kind: "partitions",
         parent: null,
         offset: 0,
-        limit: 100,
+        limit: evidenceWindowRows(),
       })
     : options.routePage;
   return {
@@ -231,7 +232,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "dataFileIdentities",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
     const identity = identities.items[0]!;
@@ -260,7 +261,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "dataFileIdentities" as const,
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     };
     const identities = browserPaimonAccountPage(mockPaimonOverview, request);
     if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
@@ -355,7 +356,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "dataFileIdentities" as const,
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     };
     const identities = browserPaimonAccountPage(mockPaimonOverview, request);
     if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
@@ -381,7 +382,7 @@ describe("Bound Revision Outline projection", () => {
           kind: "parquetFile",
           rowGroupPages: [{
             offset: 0,
-            limit: 100,
+            limit: evidenceWindowRows(),
             total: 1,
             items: [mockRowGroups[0]],
           }],
@@ -400,7 +401,7 @@ describe("Bound Revision Outline projection", () => {
             rowGroup: 0,
             column: 0,
             offset: 0,
-            limit: 100,
+            limit: evidenceWindowRows(),
             total: pages.length,
             items: pages,
             warnings: [],
@@ -500,7 +501,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "dataFileIdentities" as const,
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     };
     const identities = browserPaimonAccountPage(mockPaimonOverview, request);
     if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
@@ -541,7 +542,7 @@ describe("Bound Revision Outline projection", () => {
         requestId: "rows",
         subjectKey: `file:${identity.fileReference}`,
         offset: 0,
-        limit: 100,
+        limit: evidenceWindowRows(),
       });
       dispatch({
         type: "metadata/row-groups-loaded",
@@ -550,7 +551,7 @@ describe("Bound Revision Outline projection", () => {
         subjectKey: `file:${identity.fileReference}`,
         page: {
           offset: 0,
-          limit: 100,
+          limit: evidenceWindowRows(),
           total: 2,
           items: [
             { ...mockRowGroups[0], ordinal: 0 },
@@ -596,7 +597,7 @@ describe("Bound Revision Outline projection", () => {
         rowGroup,
         column: 0,
         offset: 0,
-        limit: 100,
+        limit: evidenceWindowRows(),
       });
       dispatch({
         type: "metadata/pages-loaded",
@@ -608,7 +609,7 @@ describe("Bound Revision Outline projection", () => {
           rowGroup,
           column: 0,
           offset: 0,
-          limit: 100,
+          limit: evidenceWindowRows(),
           total: pages.length,
           items: pages,
           warnings: [],
@@ -661,7 +662,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "dataFileIdentities" as const,
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     };
     const identities = browserPaimonAccountPage(mockPaimonOverview, request);
     if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
@@ -784,7 +785,7 @@ describe("Bound Revision Outline projection", () => {
           kind: "dataFileIdentities",
           parent: null,
           offset: 0,
-          limit: 100,
+          limit: evidenceWindowRows(),
         },
       },
     });
@@ -792,7 +793,7 @@ describe("Bound Revision Outline projection", () => {
     const navigated: unknown[] = [];
     await loadInspectionOutlineRow(current, dataFiles, (route) => navigated.push(route));
     expect(calls).toEqual([[
-      { kind: "dataFileIdentities", parent: null, offset: 0, limit: 100 },
+      { kind: "dataFileIdentities", parent: null, offset: 0, limit: evidenceWindowRows() },
       "outline",
     ]]);
     expect(navigated).toEqual([]);
@@ -830,7 +831,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "partitions",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (partitions.kind !== "partitions") throw new Error("partition page");
     const item = partitions.items[0]!;
@@ -856,7 +857,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "partitions",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (partitions.kind !== "partitions") throw new Error("partition page");
     const partition = partitions.items[0]!;
@@ -870,7 +871,7 @@ describe("Bound Revision Outline projection", () => {
         partitionReference: partition.partitionReference,
       },
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     };
     const buckets = browserPaimonAccountPage(mockPaimonOverview, bucketRequest);
     if (buckets.kind !== "bucketCoordinates") throw new Error("bucket page");
@@ -912,7 +913,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "partitions",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (partitions.kind !== "partitions") throw new Error("partition page");
     const partition = partitions.items[0]!;
@@ -923,7 +924,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "bucketCoordinates" as const,
       parent: { kind: "partition" as const, partitionReference: partition.partitionReference },
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     };
     const buckets = browserPaimonAccountPage(mockPaimonOverview, bucketRequest);
     if (buckets.kind !== "bucketCoordinates") throw new Error("bucket page");
@@ -935,7 +936,7 @@ describe("Bound Revision Outline projection", () => {
         bucketCoordinateReference: bucket.bucketCoordinateReference,
       },
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     };
     const identities = browserPaimonAccountPage(mockPaimonOverview, identityRequest);
     if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
@@ -986,7 +987,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "dataFileIdentities" as const,
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     };
     const identities = browserPaimonAccountPage(mockPaimonOverview, identityRequest);
     if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
@@ -995,7 +996,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "manifestOccurrences",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (occurrences.kind !== "manifestOccurrences") throw new Error("occurrence page");
     const occurrence = occurrences.items[0]!;
@@ -1006,7 +1007,7 @@ describe("Bound Revision Outline projection", () => {
         manifestArtifactReference: occurrence.manifestArtifactReference,
       },
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (entries.kind !== "manifestEntries") throw new Error("entry page");
     const entry = entries.items.find((candidate) => (
@@ -1064,7 +1065,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "indexEntries",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (indexes.kind !== "indexEntries") throw new Error("index page");
     const index = indexes.items[0]!;
@@ -1072,7 +1073,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "deletionVectors",
       parent: { kind: "indexEntry", indexEntryReference: index.indexEntryReference },
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (declarations.kind !== "deletionVectors") throw new Error("declaration page");
     const declaration = declarations.items.find((candidate) => (
@@ -1121,7 +1122,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "indexEntries",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (indexes.kind !== "indexEntries") throw new Error("index page");
     const index = indexes.items[0]!;
@@ -1169,7 +1170,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "partitions",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (partitions.kind !== "partitions") throw new Error("partition page");
     const partition = partitions.items[0]!;
@@ -1180,7 +1181,7 @@ describe("Bound Revision Outline projection", () => {
         partitionReference: partition.partitionReference,
       },
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     };
     const buckets = browserPaimonAccountPage(mockPaimonOverview, bucketRequest);
     if (buckets.kind !== "bucketCoordinates") throw new Error("bucket page");
@@ -1192,7 +1193,7 @@ describe("Bound Revision Outline projection", () => {
         bucketCoordinateReference: bucket.bucketCoordinateReference,
       },
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     };
     const identities = browserPaimonAccountPage(mockPaimonOverview, identitiesRequest);
     if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
@@ -1232,7 +1233,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "partitions",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (partitions.kind !== "partitions") throw new Error("partition page");
     for (const partition of partitions.items) {
@@ -1240,7 +1241,7 @@ describe("Bound Revision Outline projection", () => {
         kind: "bucketCoordinates",
         parent: { kind: "partition", partitionReference: partition.partitionReference },
         offset: 0,
-        limit: 100,
+        limit: evidenceWindowRows(),
       });
       if (buckets.kind !== "bucketCoordinates") throw new Error("bucket page");
       for (const bucket of buckets.items) {
@@ -1251,7 +1252,7 @@ describe("Bound Revision Outline projection", () => {
             bucketCoordinateReference: bucket.bucketCoordinateReference,
           },
           offset: 0,
-          limit: 100,
+          limit: evidenceWindowRows(),
         });
       }
     }
@@ -1259,7 +1260,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "manifestOccurrences",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (occurrences.kind !== "manifestOccurrences") throw new Error("occurrence page");
     for (const occurrence of occurrences.items) {
@@ -1270,14 +1271,14 @@ describe("Bound Revision Outline projection", () => {
           manifestArtifactReference: occurrence.manifestArtifactReference,
         },
         offset: 0,
-        limit: 100,
+        limit: evidenceWindowRows(),
       });
     }
     const indexes = keep({
       kind: "indexEntries",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (indexes.kind !== "indexEntries") throw new Error("index page");
     for (const index of indexes.items) {
@@ -1285,7 +1286,7 @@ describe("Bound Revision Outline projection", () => {
         kind: "deletionVectors",
         parent: { kind: "indexEntry", indexEntryReference: index.indexEntryReference },
         offset: 0,
-        limit: 100,
+        limit: evidenceWindowRows(),
       });
     }
 
@@ -1324,13 +1325,13 @@ describe("Bound Revision Outline projection", () => {
       kind: "partitions",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     const occurrenceRequest = {
       kind: "manifestOccurrences" as const,
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     };
     const occurrences = browserPaimonAccountPage(mockPaimonOverview, occurrenceRequest);
     if (occurrences.kind !== "manifestOccurrences") throw new Error("occurrence page");
@@ -1342,7 +1343,7 @@ describe("Bound Revision Outline projection", () => {
         manifestArtifactReference: occurrence.manifestArtifactReference,
       },
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     };
     const entries = browserPaimonAccountPage(mockPaimonOverview, entriesRequest);
     const current = session({
@@ -1404,7 +1405,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "dataFileIdentities" as const,
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     };
     const identities = browserPaimonAccountPage(mockPaimonOverview, identityRequest);
     if (identities.kind !== "dataFileIdentities") throw new Error("identity page");
@@ -1435,7 +1436,7 @@ describe("Bound Revision Outline projection", () => {
       kind: "manifestOccurrences" as const,
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     };
     const occurrences = browserPaimonAccountPage(mockPaimonOverview, occurrenceRequest);
     if (occurrences.kind !== "manifestOccurrences") throw new Error("occurrence page");

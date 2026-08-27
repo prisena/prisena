@@ -794,7 +794,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-label="Workspace column 2"');
     expect(markup).toContain("Execution Run");
     // The left column's schema route is one wide account card, not a panel.
-    expect(markup).toContain('class="account-card is-schema is-wide"');
+    expect(markup).toContain('class="account-card is-schema is-body-collection is-wide"');
     expect(markup).toContain("storage-type-tag");
     expect(markup).not.toContain(">Compare<");
   });
@@ -1133,7 +1133,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain('aria-label="Sort current window by Field / path"');
     // The tree is one wide account card now; its disclosure buttons are the
     // schema's own, and they keep their expanded state.
-    expect(markup).toContain('class="account-card is-schema is-wide"');
+    expect(markup).toContain('class="account-card is-schema is-body-collection is-wide"');
     expect(markup).toContain('class="disclosure"');
     expect(markup).toContain('aria-label="Collapse pickup_location"');
     expect(markup).toContain('aria-expanded="true"');
@@ -1265,7 +1265,7 @@ describe("Inspector Workbench shell", () => {
     );
 
     expect(markup).toContain("Physical Pages");
-    expect(markup).toContain('class="account-card is-page"');
+    expect(markup).toContain('class="account-card is-page is-body-collection"');
     expect(markup).toContain("storage-encoding-tag");
     expect(markup).toContain("Dictionary Page");
     expect(markup).toContain("Data Page V1");
@@ -1366,7 +1366,9 @@ describe("Inspector Workbench shell", () => {
     expect(previewTool).toContain("Page #1");
     expect(previewTool).toContain(mockOverview.sourceName);
     expect(previewTool).toContain(mockOverview.sourceRevision);
-    expect(previewTool).toContain("1–2 of 4 · rows represented by this Data Page");
+    // Zero-based like the rows, the coverage chip and the Pager six lines above
+    // it in the same aside. This label was the last one-based reading left.
+    expect(previewTool).toContain("0–1 of 4 · rows represented by this Data Page");
     expect(previewTool).toContain('class="data-tool-view__grid data-tool-view__grid--preview"');
     expect(previewTool).toContain("data-inline-preview--tool");
     expect(previewTool).not.toContain("panel--data");
@@ -1388,7 +1390,7 @@ describe("Inspector Workbench shell", () => {
     expect(previewRail).toContain("Range source");
     expect(previewRail).toContain("Parquet Offset Index");
     expect(previewTool).toContain("Native evidence");
-    expect(previewTool).toContain('aria-label="Next preview page"');
+    expect(previewTool).toContain('aria-label="Next window of Data preview"');
     expect(previewTool).toContain('aria-label="Close preview"');
     expect(markup.indexOf("Page identity")).toBeLessThan(markup.indexOf("Data preview"));
     expect(markup).not.toContain(">Page Detail</button>");

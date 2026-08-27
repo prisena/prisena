@@ -221,6 +221,7 @@ export function PaimonOverviewPanel({
         icon="snapshot"
         tone="snapshot"
         title={t("paimon.boundRevisionTitle")}
+        bodyKind="facts"
         question={t("paimon.boundRevisionSubtitle")}
         coverage={{ kind: "complete", retained: binding.length }}
         provenance="decoderNative"
@@ -240,6 +241,7 @@ export function PaimonOverviewPanel({
         icon="snapshot"
         tone="snapshot"
         title={t("paimon.metadataLineageTitle")}
+        bodyKind="facts"
         question={t("paimon.metadataLineageSubtitle")}
         coverage={directoryCoverage(directory?.metadataLineage.length, rootPending, rootError, t)}
       >
@@ -258,6 +260,7 @@ export function PaimonOverviewPanel({
         icon="dataFile"
         tone="data"
         title={t("paimon.currentStateTitle")}
+        bodyKind="facts"
         question={t("paimon.currentStateSubtitle")}
         coverage={directoryCoverage(directory?.currentState.length, rootPending, rootError, t)}
       >
@@ -276,6 +279,7 @@ export function PaimonOverviewPanel({
         icon="schema"
         tone="schema"
         title={t("paimon.tableShape")}
+        bodyKind="facts"
         question={t("paimon.tableShapeSubtitle")}
         coverage={{ kind: "complete", retained: shape.length }}
         provenance="decoderNative"
@@ -292,6 +296,7 @@ export function PaimonOverviewPanel({
         icon="paimon"
         tone="file"
         title={t("paimon.options")}
+        bodyKind="facts"
         question={t("paimon.optionsSubtitle")}
         coverage={overview.options.length > 0
           ? { kind: "complete", retained: overview.options.length }
@@ -482,6 +487,7 @@ export function PaimonSnapshotPanel({
           icon="snapshot"
           tone="snapshot"
           title={t("paimon.snapshotTitle")}
+          bodyKind="none"
           coverage={{ kind: "notApplicable", reason: t("paimon.noSnapshotDetail") }}
           provenance="decoderNative"
         />
@@ -511,6 +517,7 @@ export function PaimonSnapshotPanel({
         icon="snapshot"
         tone="snapshot"
         title={t("paimon.snapshotIdentity")}
+        bodyKind="facts"
         question={t("paimon.snapshotIdentitySubtitle")}
         coverage={{ kind: "complete", retained: identity.length }}
         provenance="decoderNative"
@@ -528,6 +535,7 @@ export function PaimonSnapshotPanel({
         icon="evidence"
         tone="file"
         title={t("paimon.snapshotCommit")}
+        bodyKind="facts"
         question={t("paimon.snapshotCommitSubtitle")}
         coverage={{ kind: "complete", retained: commit.length }}
         provenance="decoderNative"
@@ -540,6 +548,7 @@ export function PaimonSnapshotPanel({
         icon="results"
         tone="data"
         title={t("paimon.snapshotRecords")}
+        bodyKind="facts"
         question={t("paimon.snapshotRecordsSubtitle")}
         coverage={{ kind: "complete", retained: records.length }}
         provenance="decoderNative"
@@ -696,6 +705,7 @@ function PaimonRetainedJsonCard({
       icon="evidence"
       tone="file"
       title={title}
+      bodyKind="raw"
       question={question}
       coverage={coverage}
       provenance="sourceArtifact"
@@ -792,6 +802,7 @@ export function PaimonSchemaTable({
         icon="schema"
         tone="schema"
         title={t("paimon.schemaTitle")}
+        bodyKind="collection"
         question={t("paimon.schemaSubtitle", { id: formats.number(overview.schemaId) })}
         coverage={overview.fields.length > 0
           ? { kind: "complete", retained: overview.fields.length }

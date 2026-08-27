@@ -1426,6 +1426,7 @@ const PARQUET_PREVIEW_SEMANTICS: readonly ParquetPreviewSemantics[] = [
   "pageRows",
 ];
 
+/** The window a Parquet reader assumes when a request names none. */
 export const DEFAULT_PARQUET_PAGE_LIMIT = 100;
 export const MAX_PARQUET_PAGE_LIMIT = 500;
 export const DEFAULT_PARQUET_PREVIEW_LIMIT = 50;

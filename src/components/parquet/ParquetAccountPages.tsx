@@ -29,6 +29,7 @@ import {
 } from "../primitives/accountEvidence";
 import { DrillLink } from "../primitives/DrillLink";
 import { Spinner } from "../primitives/Spinner";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { AccountFacts } from "../primitives/StructureLedger";
 import {
   CompressionRatioIndicator,
@@ -424,6 +425,7 @@ function ParquetOverviewPage({
         icon="parquet"
         tone="file"
         title={t("overview.format")}
+        bodyKind="facts"
         question={t("overview.observedFromFooter")}
         coverage={{ kind: "complete", retained: format.length }}
         provenance="decoderNative"
@@ -436,6 +438,7 @@ function ParquetOverviewPage({
         icon="columnChunk"
         tone="column"
         title={t("overview.encodingIndexes")}
+        bodyKind="facts"
         question={t("overview.availabilityNotLoadState")}
         coverage={{ kind: "complete", retained: indexes.length }}
         provenance="decoderNative"
@@ -448,6 +451,7 @@ function ParquetOverviewPage({
         icon="dataFile"
         tone="data"
         title={t("overview.storage")}
+        bodyKind="facts"
         question={t("overview.distinctByteSemantics")}
         coverage={{ kind: "complete", retained: storage.length }}
         provenance="decoderNative"
@@ -463,6 +467,7 @@ function ParquetOverviewPage({
         icon="evidence"
         tone="file"
         title={t("overview.sourceAccess")}
+        bodyKind="facts"
         coverage={{ kind: "complete", retained: access.length }}
         provenance={overview.remoteReadSummary ? "observedRead" : "decoderNative"}
       >
@@ -512,6 +517,7 @@ function ParquetSchemaPage({
         icon="schema"
         tone="schema"
         title={t("schema.title")}
+        bodyKind="collection"
         question={t("schema.subtitle", { count: formats.number(rows.length) })}
         coverage={{ kind: "complete", retained: rows.length, of: declared }}
         provenance="decoderNative"
@@ -570,6 +576,7 @@ function ParquetSchemaFieldPage({
           icon="schema"
           tone="schema"
           title={t("route.fieldMissingTitle")}
+          bodyKind="none"
           question={t("route.fieldMissing")}
           coverage={{ kind: "notApplicable", reason: t("schema.fieldNotInRevision") }}
         />
@@ -600,6 +607,7 @@ function ParquetSchemaFieldPage({
         icon="schema"
         tone="schema"
         title={field.name}
+        bodyKind="facts"
         question={t("file.schemaFieldNative")}
         coverage={{ kind: "complete", retained: identity.length }}
         provenance="decoderNative"
@@ -612,6 +620,7 @@ function ParquetSchemaFieldPage({
         icon="schema"
         tone="schema"
         title={t("file.childFields")}
+        bodyKind="fields"
         question={children.length
           ? t("file.childFieldsSummary", { count: formats.number(children.length) })
           : undefined}
@@ -704,6 +713,7 @@ function ParquetRowGroupsPage({
         icon="rowGroup"
         tone="row-group"
         title={t("rowGroups.title")}
+        bodyKind="collection"
         // The declared count belongs to a read that produced rows. Printing
         // it under a chip that says the read failed, or retained none, states
         // a population beside a reason that denies it.
@@ -725,8 +735,6 @@ function ParquetRowGroupsPage({
             columns={columns}
             rowKey={(row) => row.ordinal}
             emptyLabel={t("rowGroups.empty")}
-            previousLabel={t("rowGroups.previousPage")}
-            nextLabel={t("rowGroups.nextPage")}
             onPageChange={onPageChange}
             scrollTop={scrollTop}
             onScrollTopChange={onScrollTopChange}
@@ -808,6 +816,7 @@ function ParquetRowGroupPage({
         icon="rowGroup"
         tone="row-group"
         title={t("inspector.structure")}
+        bodyKind="facts"
         question={t("inspector.nativeRowGroup")}
         coverage={{ kind: "complete", retained: structure.length }}
         provenance="decoderNative"
@@ -823,6 +832,7 @@ function ParquetRowGroupPage({
         icon="dataFile"
         tone="file"
         title={t("inspector.physicalLayout")}
+        bodyKind="facts"
         question={t("overview.distinctByteSemantics")}
         coverage={{ kind: "complete", retained: layout.length }}
         provenance="decoderNative"
@@ -835,6 +845,7 @@ function ParquetRowGroupPage({
         icon="schema"
         tone="schema"
         title={t("inspector.auxiliaryStructures")}
+        bodyKind="facts"
         question={t("inspector.rowGroupCoverage")}
         coverage={{ kind: "complete", retained: coverageRows.length }}
         provenance="decoderNative"
@@ -850,6 +861,7 @@ function ParquetRowGroupPage({
         icon="columnChunk"
         tone="column"
         title={t("columns.title")}
+        bodyKind="collection"
         question={columns
           ? t("columns.subtitle", {
               rowGroup: ordinal,
@@ -956,6 +968,7 @@ function ParquetColumnChunkPage({
         icon="columnChunk"
         tone="column"
         title={t("inspector.identityEncoding")}
+        bodyKind="facts"
         question={t("inspector.nativeColumnChunk")}
         coverage={{ kind: "complete", retained: identityRows.length }}
         provenance="decoderNative"
@@ -971,6 +984,7 @@ function ParquetColumnChunkPage({
         icon="results"
         tone="data"
         title={t("columns.statisticsIndexes")}
+        bodyKind="facts"
         question={t("inspector.footerStatistics")}
         coverage={{ kind: "complete", retained: statistics.length }}
         provenance="decoderNative"
@@ -983,6 +997,7 @@ function ParquetColumnChunkPage({
         icon="dataFile"
         tone="file"
         title={t("inspector.physicalLayout")}
+        bodyKind="facts"
         question={t("overview.distinctByteSemantics")}
         coverage={{ kind: "complete", retained: layout.length }}
         provenance="decoderNative"
@@ -995,6 +1010,7 @@ function ParquetColumnChunkPage({
         icon="page"
         tone="page"
         title={t("pages.title")}
+        bodyKind="collection"
         question={t("pages.physicalOrdinalNote")}
         coverage={pagesCoverage}
         cut={collectionCut(pagesCoverage, pages)}
@@ -1147,6 +1163,7 @@ function ParquetPagePage({
         icon="page"
         tone="page"
         title={t("pages.identity")}
+        bodyKind="facts"
         question={t("pages.physicalOrdinalNote")}
         coverage={{ kind: "complete", retained: identityRows.length }}
         provenance="decoderNative"
@@ -1162,6 +1179,7 @@ function ParquetPagePage({
         icon="dataFile"
         tone="file"
         title={t("pages.physicalLayout")}
+        bodyKind="facts"
         question={t("pages.pageHeaderEvidence")}
         coverage={{ kind: "complete", retained: layoutRows.length }}
         provenance="decoderNative"
@@ -1174,6 +1192,7 @@ function ParquetPagePage({
         icon="results"
         tone="data"
         title={t("pages.rowEvidence")}
+        bodyKind="facts"
         question={t("pages.rowEvidenceNote")}
         coverage={{ kind: "complete", retained: rowRows.length }}
         provenance="decoderNative"
@@ -1188,6 +1207,7 @@ function ParquetPagePage({
         icon="preview"
         tone="data"
         title={t("pages.inlinePreview")}
+        bodyKind="none"
         question={t("preview.pageEvidenceSubtitle")}
         coverage={page.previewAvailable
           ? { kind: "onDemand", reason: t("pages.previewOnDemand") }
@@ -1203,6 +1223,7 @@ function ParquetPagePage({
         icon="pageData"
         tone="page"
         title={t("pages.detailHeader")}
+        bodyKind="facts"
         question={t("pages.detailHeaderNote")}
         coverage={detail
           ? { kind: "complete", retained: pageHeaderRows(detail, formats, t).length }
@@ -1224,6 +1245,7 @@ function ParquetPagePage({
         icon="dataFile"
         tone="file"
         title={t("pages.detailStorage")}
+        bodyKind="facts"
         question={t("pages.detailStorageNote")}
         coverage={detail
           ? {
@@ -1254,6 +1276,7 @@ function ParquetPagePage({
         icon="pageData"
         tone="data"
         title={t("pages.detailOnDiskPayload")}
+        bodyKind="bytes"
         question={t("pages.detailOnDiskPayloadNote")}
         coverage={detail
           ? {
@@ -1285,6 +1308,7 @@ function ParquetPagePage({
         icon="page"
         tone="page"
         title={t("pages.detailLayoutTitle")}
+        bodyKind="collection"
         question={t("pages.detailLayoutSubtitle")}
         coverage={sectionsCoverage}
         cut={collectionCut(sectionsCoverage, sections)}
@@ -1374,6 +1398,7 @@ function ParquetStoredPayloadPage({
               ? t("pages.physicalPage")
               : t("pages.missingTitle")
             : t("introspect.bytesUnavailableTitle")}
+          bodyKind="none"
           question={absent
             ? absentSubjectQuestion(read, t("route.readingPage"), t("pages.missing"), t)
             : t("introspect.bytesUnavailableMessage")}
@@ -1411,6 +1436,7 @@ function ParquetStoredPayloadPage({
         icon="dataFile"
         tone="data"
         title={t("pages.detailOnDiskPayload")}
+        bodyKind="bytes"
         question={t("pages.detailOnDiskPayloadNote")}
         coverage={{
           kind: "sample",
@@ -1581,6 +1607,7 @@ function ParquetAbsentSubject({
         // flight gets the level's own name and the chip carries the state
         // alone.
         title={read.kind === "reading" ? subject : absentTitle}
+        bodyKind="none"
         question={absentSubjectQuestion(read, readingQuestion, settledQuestion, t)}
         coverage={absenceCoverage(read, {
           kind: "notRetained",
@@ -1628,8 +1655,6 @@ function ParquetColumnChunkCollection({
       columns={columns}
       rowKey={(chunk) => `${chunk.rowGroup}-${chunk.ordinal}`}
       emptyLabel={t("columns.empty")}
-      previousLabel={t("columns.previousPage")}
-      nextLabel={t("columns.nextPage")}
       onPageChange={onPageChange}
       scrollTop={scrollTop}
       onScrollTopChange={onScrollTopChange}
@@ -1676,8 +1701,6 @@ function ParquetPageCollection({
       rowKey={(item) => `${item.rowGroup}-${item.column}-${item.ordinal}`}
       onSelect={onSelect}
       emptyLabel={t("pages.empty")}
-      previousLabel={t("pages.previousPage")}
-      nextLabel={t("pages.nextPage")}
       onPageChange={onPageChange}
       scrollTop={scrollTop}
       onScrollTopChange={onScrollTopChange}
@@ -1698,8 +1721,6 @@ function ParquetPayloadLayoutCollection({
       columns={pagePayloadLayoutColumns(formats, t)}
       rowKey={(section) => `${section.kind}-${section.decompressedOffset}`}
       emptyLabel={t("pages.detailLayoutEmpty")}
-      previousLabel={t("pages.previousLayoutPage")}
-      nextLabel={t("pages.nextLayoutPage")}
     />
   );
 }
@@ -1767,7 +1788,9 @@ function SchemaFieldTree({
                 onToggleField(item.field.id);
               }}
             >
-              {expanded.has(item.field.id) ? "⌄" : "›"}
+              <WorkbenchIcon
+                name={expanded.has(item.field.id) ? "chevronDown" : "chevron"}
+              />
             </button>
           ) : <span className="disclosure is-leaf">·</span>}
           {onOpenField ? (

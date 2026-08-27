@@ -1,3 +1,5 @@
+import { NullPlacementGlyph, SortDirectionGlyph } from "./Glyphs";
+
 export type CompressionRatioBand =
   | "unavailable"
   | "below-one"
@@ -89,23 +91,3 @@ export function SortingDirectionLabel({ value }: { value: string }) {
   );
 }
 
-function SortDirectionGlyph({ direction }: { direction: "ASC" | "DESC" }) {
-  return (
-    <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
-      {direction === "ASC"
-        ? <path d="M6 10V2m0 0L3.25 4.75M6 2l2.75 2.75" />
-        : <path d="M6 2v8m0 0l-2.75-2.75M6 10l2.75-2.75" />}
-    </svg>
-  );
-}
-
-function NullPlacementGlyph({ placement }: { placement: "FIRST" | "LAST" }) {
-  const nullY = placement === "FIRST" ? 2.5 : 9.5;
-  const valueY = placement === "FIRST" ? 8 : 4;
-  return (
-    <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
-      <circle cx="3" cy={nullY} r="1.35" />
-      <path d={`M6 ${valueY}h4M6 ${valueY + 2}h3`} />
-    </svg>
-  );
-}

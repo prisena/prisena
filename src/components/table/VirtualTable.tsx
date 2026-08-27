@@ -78,6 +78,14 @@ interface VirtualTableProps<T> {
   selectedKey?: string | number | null;
   onSelect?(item: T): void;
   emptyLabel?: string;
+  /**
+   * The control that moves this table's window, rendered in the status strip.
+   *
+   * The table owns the strip; the caller owns paging. Passing the control in
+   * rather than building it here is what let the two live on one line without
+   * either component learning the other's job.
+   */
+  windowControls?: ReactNode;
   ariaLabel: string;
   /** Restores a remembered position; live virtualization still follows the viewport locally. */
   scrollTop?: number;
@@ -94,6 +102,7 @@ export function VirtualTable<T>({
   selectedKey,
   onSelect,
   emptyLabel,
+  windowControls,
   ariaLabel,
   scrollTop: restoredScrollTop,
   onScrollTopChange,
@@ -487,6 +496,7 @@ export function VirtualTable<T>({
       <div className="virtual-table__status">
         <span className="virtual-table__status-summary">
           <span>{t("table.windowRows", { count: formats.number(rows.length) })}</span>
+          <span>{t("table.domStatus", { domCount: visible.length, rowHeight })}</span>
           {activeSortColumn && sort && (
             <span className="virtual-table__window-sort" aria-live="polite">
               {t(hierarchicalSort ? "table.sortedStructure" : "table.sortedWindow", {
@@ -498,7 +508,13 @@ export function VirtualTable<T>({
             </span>
           )}
         </span>
-        <span>{t("table.domStatus", { domCount: visible.length, rowHeight })}</span>
+        {/* The window's own controls, on the edge the reader's eye already
+          * ends at. A collection used to stack a second strip beneath this one
+          * for them, which spent 26px saying that where you are and where you
+          * can go are two subjects. */}
+        {windowControls && (
+          <span className="virtual-table__window-controls">{windowControls}</span>
+        )}
       </div>
     </div>
   );

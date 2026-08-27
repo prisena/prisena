@@ -12,10 +12,12 @@ import type {
 import { inspectionRouteKey, paimonRoute } from "../../workbench/inspectionRoute";
 import type { InspectionNavigationLabels } from "./inspectionNavigationModel";
 import type { InspectionOutlineRow } from "./inspectionOutlineModel";
-
-const DIRECT_CHILD_LIMIT = 500;
-const RANGE_SIZE = 100;
-const STRUCTURE_PAGE_SIZE = 100;
+import { structureWindowRows } from "../../workbench/inspectionPaging";
+import {
+  boundedRangeSpan,
+  windowOffsetFor,
+  OUTLINE_DIRECT_CHILD_LIMIT as DIRECT_CHILD_LIMIT,
+} from "../../shared/paging";
 
 type OrcStructure = Extract<
   PaimonOutlineDataFileProjection["structure"],
@@ -174,7 +176,7 @@ function appendOrcStripe(options: FormatOutlineOptions & {
     : {
         kind: "orcStripes",
         dataFile,
-        offset: Math.floor(stripe / STRUCTURE_PAGE_SIZE) * STRUCTURE_PAGE_SIZE,
+        offset: windowOffsetFor(stripe, structureWindowRows()),
       };
   const pending = structureRequestIsPending(projection, request);
   const columnPages = structure?.columnPages.filter(
@@ -595,13 +597,4 @@ function appendOrdinalCollection(options: {
   for (let ordinal = start; ordinal < end; ordinal += 1) {
     options.appendItem(ordinal, options.depth);
   }
-}
-
-function boundedRangeSpan(count: number): number {
-  let span = RANGE_SIZE;
-  while (
-    Math.ceil(count / span) > DIRECT_CHILD_LIMIT
-    && span <= Number.MAX_SAFE_INTEGER / RANGE_SIZE
-  ) span *= RANGE_SIZE;
-  return span;
 }

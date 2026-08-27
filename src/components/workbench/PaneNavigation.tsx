@@ -24,7 +24,7 @@ import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
 import {
   formatPaimonPartitionValues,
-  PAIMON_ACCOUNT_PAGE_LIMIT,
+  paimonAccountPageLimit,
 } from "../../workbench/paimonCurrentRevisionState";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
 import { parquetPageKindLabel } from "../parquet/ParquetDetailInspector";
@@ -1212,7 +1212,7 @@ function paimonBreadcrumbItems(
           partitionReference: revealPath.partitionReference,
         },
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       };
       items.push({
         key: "layout",
@@ -1262,7 +1262,7 @@ function paimonBreadcrumbItems(
           manifestArtifactReference: revealPath.manifestArtifactReference,
         },
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       };
       items.push({
         key: "manifests",
@@ -1323,7 +1323,7 @@ function paimonBreadcrumbItems(
           indexEntryReference: revealPath.indexEntryReference,
         },
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       };
       items.push({
         key: "indexes",

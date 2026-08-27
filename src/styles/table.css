@@ -48,15 +48,77 @@
 .virtual-table__row.is-selected code.storage-codec-tag,
 .virtual-table__row.is-selected code.storage-encoding-tag { --storage-tag-color: var(--accent-fg); }
 .table-drill-link { width: 100%; min-width: 0; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 5px; color: var(--accent-muted); background: transparent; border-radius: var(--radius-control); text-align: left; }
-.table-drill-link > span:not(.field-symbol), .table-drill-link > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.table-drill-link > i { margin-left: auto; color: var(--text-faint); font-style: normal; }
+.table-drill-link > span:not(.field-symbol):not(.workbench-icon), .table-drill-link > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Targeted by class, not by element name. The mark is a component now, and an
+ * `> i` selector would have stopped matching without failing anything — the
+ * chevron would simply have drifted to the middle of every drill row. */
+.table-drill-link > .workbench-icon { width: 13px; height: 13px; font-size: 13px; margin-left: auto; color: var(--text-faint); }
 .table-drill-link:hover { color: var(--accent-fg); background: var(--accent-soft); }
-.table-drill-link:hover > i { color: currentColor; }
+.table-drill-link:hover > .workbench-icon { color: currentColor; }
+
+/*
+ * The same destination inside a ledger.
+ *
+ * The rules above shape this control for a table cell: it takes the column's
+ * whole width and pushes its chevron to the far edge. That is right there — the
+ * chevron lands on the column edge the eye is already tracking. A ledger value
+ * cell aligns right instead, so readings stay comparable straight down the
+ * column, and a full-width left-aligned control broke that alignment for
+ * exactly the rows that had somewhere to go, leaving the chevron a cell's width
+ * away from the value it belongs to.
+ *
+ * Here it hugs its content at the right edge and carries a resting outline. The
+ * outline is neutral rather than accent: accent is reserved for focus,
+ * selection, the primary action and drag feedback, and a destination at rest is
+ * none of those (ADR-0075). What it does have to be is visibly a control, since
+ * the reading one row below it is not one and was telling the eye the same
+ * story.
+ */
+.structure-ledger__value .table-drill-link {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  display: inline-flex;
+  gap: 5px;
+  /* A bordered control must not grow the row: a drill row taller than its
+   * neighbours would say this reading matters more than they do. */
+  margin-block: -2px;
+  padding: 1px 6px;
+  border: 1px solid var(--border-subtle);
+  vertical-align: middle;
+}
+
+/* The chevron is the mark that says "somewhere to go", the same mark a claim
+ * and a card header use. At `--text-faint` it was the least visible thing on
+ * the row it was the entire point of. */
+.structure-ledger__value .table-drill-link > .workbench-icon { margin-left: 0; color: currentColor; }
+
+.structure-ledger__value .table-drill-link:hover { border-color: var(--accent-muted); }
+
+/* The value cell clips, so a ring drawn outside the control is cut off by it.
+ * Inset, it stays on the control it names. */
+.structure-ledger__value .table-drill-link:focus-visible { outline-offset: -1px; }
 .storage-type-pair.is-scrollable { width: 100%; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-inline: contain; scrollbar-color: var(--border-strong) transparent; scrollbar-width: thin; }
 .storage-type-pair.is-scrollable > .storage-type-tag { max-width: none; flex: 0 0 auto; }
 .storage-type-pair.is-scrollable.is-overflowing:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.virtual-table__status { height: 23px; display: flex; align-items: center; justify-content: space-between; padding: 0 9px; color: var(--text-muted); background: var(--surface-table-footer); border-top: 1px solid var(--border-subtle); font-size: var(--font-size-xs); }
-.virtual-table__status-summary { min-width: 0; display: flex; align-items: center; gap: 9px; }
+/* Sticky against the page scroller, not the table: a window rendered whole is
+ * taller than the pane, and a control that scrolled away with the last row
+ * would make the reader travel back up the window they just read to leave it.
+ * It is `bottom: 0` inside `.session-page-scroll`, so it rides the foot of the
+ * viewport while the table is on screen and settles into place at its end. */
+.virtual-table__status { position: sticky; bottom: 0; z-index: 1; height: 23px; min-width: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 9px; color: var(--text-muted); background: var(--surface-table-footer); border-top: 1px solid var(--border-subtle); font-size: var(--font-size-xs); }
+.virtual-table__status-summary { min-width: 0; display: flex; align-items: center; gap: 9px; overflow: hidden; }
+/* The strip is one line. The summary gives way before the marks do, because the
+ * card header has already said what it says and a truncated destination is not
+ * one. */
+.virtual-table__status-summary > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The marks never compress: a truncated destination is not one. What gives way
+ * is the summary beside them, which the card header has already said. */
+.virtual-table__window-controls { flex: 0 0 auto; }
+/* A Pager that has nowhere to go renders nothing, and the host cannot know
+ * that in advance — it holds an element, not the element's answer. Without
+ * this the strip still spends a `gap` on the slot. */
+.virtual-table__window-controls:empty { display: none; }
 .virtual-table__window-sort { overflow: hidden; color: var(--accent-fg); text-overflow: ellipsis; white-space: nowrap; }
 .virtual-table.is-fill { height: 100%; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) 23px; }
 .virtual-table.is-fill .virtual-table__horizontal { min-height: 0; display: grid; }
@@ -76,10 +138,25 @@
 .availability--notloaded i { background: var(--status-warning); }
 .availability--loaded i { background: var(--status-success); }
 .availability--notpresent { color: var(--text-muted); }
-.pager { display: flex; align-items: center; color: var(--text-muted); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); overflow: hidden; font-size: 11px; }
-.pager button { width: 25px; height: 24px; color: var(--text-secondary); background: var(--surface-raised); }
-.pager button:hover { background: var(--surface-hover); }
-.pager span { min-width: 56px; text-align: center; }
+/*
+ * The control that moves a window, on the strip that states where the window
+ * is. It is no longer one boxed unit: the marks are destinations and the steps
+ * are steps, and wrapping them together in a single frame was what made the
+ * readout between them look clickable when it was a span.
+ */
+.pager { display: flex; align-items: center; gap: 2px; min-width: 0; color: var(--text-muted); font-size: 11px; }
+.pager__step, .pager__mark { height: 18px; min-width: 18px; padding: 0 4px; color: var(--text-secondary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-control); font-variant-numeric: tabular-nums; }
+/* The steps are marks too, so they are sized to the digits beside them rather
+ * than to the icon grid the chrome uses. */
+.pager__step { display: inline-grid; place-items: center; padding: 0 2px; }
+.pager__step > .workbench-icon { width: 14px; height: 14px; font-size: 14px; }
+.pager__step:hover:not(:disabled), .pager__mark:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover); }
+.pager__marks { display: flex; align-items: center; gap: 2px; min-width: 0; }
+/* Where the reader is, on the same strip that says so in words. This is the one
+ * accent in the control, and it marks state rather than an action. */
+.pager__mark[aria-current] { color: var(--accent-fg); background: var(--accent-soft); border-color: var(--accent-muted); }
+.pager__gap { padding: 0 1px; color: var(--text-faint); }
+.pager__range { min-width: 56px; text-align: center; }
 .loading-label { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 11px; }
 .result-header { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 1.05; }
 .result-header small { color: var(--text-faint); font-size: var(--font-size-2xs); font-weight: 500; }

@@ -44,7 +44,7 @@ describe("Run pages under the Account Grid", () => {
     // of something derived from it.
     expect(markup).toContain("Statement");
     expect(markup).toContain("source artifact");
-    expect(markup).toContain("account-card is-data is-wide");
+    expect(markup).toContain("account-card is-data is-body-raw is-wide");
 
     // The run overview was the only page in the app using this Panel variant.
     expect(markup).not.toContain("editorSection");

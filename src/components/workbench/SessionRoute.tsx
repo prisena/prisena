@@ -54,7 +54,7 @@ import {
 } from "../../workbench/inspectionRoute";
 import {
   formatPaimonPartitionValues,
-  PAIMON_ACCOUNT_PAGE_LIMIT,
+  paimonAccountPageLimit,
 } from "../../workbench/paimonCurrentRevisionState";
 import { paimonDataFileRevealPathForRoute } from "../paimon/paimonInformationArchitecture";
 import {
@@ -347,6 +347,23 @@ function SessionRouteView({
                 }),
               })
             : undefined}
+          onOpenStripeStreams={orcPage.page === "stripe"
+            ? () => onNavigate({
+                root: "file",
+                file: orcRoute({ page: "stripe-streams", stripe: orcPage.stripe }),
+              })
+            : undefined}
+          onOpenStreamEntries={orcPage.page === "stream"
+            ? (family) => onNavigate({
+                root: "file",
+                file: orcRoute({
+                  page: "stream-entries",
+                  stripe: orcPage.stripe,
+                  stream: orcPage.stream,
+                  family,
+                }),
+              })
+            : undefined}
         />
       </StructureRoutePage>
     );
@@ -585,7 +602,7 @@ function PaimonRouteView({
         manifestArtifactReference: item.manifestArtifactReference,
       },
       offset: 0,
-      limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      limit: paimonAccountPageLimit(),
     }),
     openManifestEntry: (item) => {
       const revealPath = paimonDataFileRevealPathForRoute(

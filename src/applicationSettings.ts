@@ -12,7 +12,11 @@ export const APPLICATION_SETTINGS_CHANGED_EVENT =
 
 export type AppearanceMode = "system" | "light" | "dark";
 export type CodeTheme = "workbench" | "solarized" | "gruvbox" | "github";
-export type SettingsDomain = "appearance" | "queryEngine" | "openBudget";
+export type SettingsDomain =
+  | "appearance"
+  | "queryEngine"
+  | "openBudget"
+  | "evidence";
 
 /**
  * When a committed change becomes observable. `immediate` lands in every
@@ -47,6 +51,17 @@ export interface ApplicationSettingsView {
     processSessions: SettingProjection<number>;
     openDeadlineSeconds: SettingProjection<number>;
   };
+  evidence: {
+    /**
+     * How many rows one bounded collection retains and shows before paging.
+     *
+     * Its own domain rather than a field of Opening & Resources: those are
+     * capacity limits whose whole warning is that lowering them can make a
+     * source fail to open, and no window length can do that. It is a reading
+     * preference with a retention consequence, not a bound on an attempt.
+     */
+    windowRows: SettingProjection<number>;
+  };
 }
 
 /**
@@ -65,6 +80,7 @@ export type SettingsMutation =
   | { kind: "setProcessRetainedMib"; value: number | null }
   | { kind: "setProcessSessions"; value: number | null }
   | { kind: "setOpenDeadlineSeconds"; value: number | null }
+  | { kind: "setEvidenceWindowRows"; value: number | null }
   | { kind: "resetDomain"; domain: SettingsDomain };
 
 export const DEFAULT_SETTINGS_VIEW: ApplicationSettingsView = {
@@ -85,6 +101,9 @@ export const DEFAULT_SETTINGS_VIEW: ApplicationSettingsView = {
     processRetainedMib: { value: 1024, modified: false, default: 1024 },
     processSessions: { value: 32, modified: false, default: 32 },
     openDeadlineSeconds: { value: 60, modified: false, default: 60 },
+  },
+  evidence: {
+    windowRows: { value: 50, modified: false, default: 50 },
   },
 };
 
@@ -319,6 +338,7 @@ const MOCK_MUTATION_TARGETS: Record<
   setProcessRetainedMib: { domain: "openBudget", field: "processRetainedMib" },
   setProcessSessions: { domain: "openBudget", field: "processSessions" },
   setOpenDeadlineSeconds: { domain: "openBudget", field: "openDeadlineSeconds" },
+  setEvidenceWindowRows: { domain: "evidence", field: "windowRows" },
 };
 
 /**
@@ -337,6 +357,9 @@ export const SETTING_RANGES = {
   // The Paimon history capture deadline and its final-validation reserve must
   // both fit inside the Open deadline, which puts the floor at 25s.
   openDeadlineSeconds: { min: 25, max: 120 },
+  // A window under ten rows pages more than it shows, and the ceiling is the
+  // one the bounded readers already refuse to exceed for a single request.
+  windowRows: { min: 10, max: 500 },
 } as const satisfies Record<string, { min: number; max: number | null }>;
 
 function validateMockValue(

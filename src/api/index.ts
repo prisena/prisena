@@ -6,6 +6,7 @@
  * reply. The browser stand-in and the decoders live in their own modules so
  * that this file reads as the list of things the app can ask for.
  */
+import { evidenceWindowRows } from "../evidenceWindow";
 import {
   DEFAULT_PARQUET_PAGE_LIMIT,
   DEFAULT_PARQUET_PREVIEW_LIMIT,
@@ -769,7 +770,7 @@ export const inspectorApi = {
         rootId,
         parentEntryId: parentEntryId ?? null,
         cursor: cursor ?? null,
-        limit: 100,
+        limit: evidenceWindowRows(),
       }),
       rootId,
       parentEntryId,
@@ -924,7 +925,7 @@ export const inspectorApi = {
     return normalizeAvroHeader(await invoke<unknown>("get_avro_header", { sessionId, fileReference }));
   },
 
-  async getAvroSchema(sessionId: string, offset = 0, limit = 100, fileReference?: string): Promise<BoundedPage<AvroSchemaNode>> {
+  async getAvroSchema(sessionId: string, offset = 0, limit = evidenceWindowRows(), fileReference?: string): Promise<BoundedPage<AvroSchemaNode>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockAvroSchemaPage(offset, limit), 80);
@@ -935,7 +936,7 @@ export const inspectorApi = {
     );
   },
 
-  async getAvroBlocks(sessionId: string, offset = 0, limit = 100, fileReference?: string): Promise<BoundedPage<AvroBlock>> {
+  async getAvroBlocks(sessionId: string, offset = 0, limit = evidenceWindowRows(), fileReference?: string): Promise<BoundedPage<AvroBlock>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockAvroBlockPage(offset, limit), 80);
@@ -965,7 +966,7 @@ export const inspectorApi = {
   async getOrcSchema(
     sessionId: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<BoundedPage<OrcSchemaNode>> {
     if (!isTauri()) {
@@ -981,7 +982,7 @@ export const inspectorApi = {
   async getOrcStripes(
     sessionId: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<BoundedPage<OrcStripe>> {
     if (!isTauri()) {
@@ -998,7 +999,7 @@ export const inspectorApi = {
     sessionId: string,
     stripeOrdinal: number,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<BoundedPage<OrcColumn>> {
     if (!isTauri()) {
@@ -1023,7 +1024,7 @@ export const inspectorApi = {
     stripeOrdinal: number,
     columnId: number | undefined,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<BoundedPage<OrcStream>> {
     if (!isTauri()) {
@@ -1050,7 +1051,7 @@ export const inspectorApi = {
     streamOrdinal: number,
     fileReference?: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
   ) {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
@@ -1140,7 +1141,7 @@ export const inspectorApi = {
   async getPaimonManifests(
     sessionId: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
   ): Promise<PaimonManifestPage> {
     requiredNonNegativeInteger(offset, "requested manifest window offset");
     if (!isTauri()) {
@@ -1195,7 +1196,7 @@ export const inspectorApi = {
     sessionId: string,
     manifest: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
   ): Promise<PaimonManifestEntryPage> {
     requiredNonNegativeInteger(offset, "requested manifest entry window offset");
     if (!isTauri()) {
@@ -1476,7 +1477,7 @@ export const inspectorApi = {
   async getRowGroups(
     sessionId: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<Page<RowGroup>> {
     if (!isTauri()) {
@@ -1548,7 +1549,7 @@ export const inspectorApi = {
     rowGroup: number,
     column: number,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<ParquetPagePage> {
     requiredNonNegativeInteger(rowGroup, "requested Page rowGroup");

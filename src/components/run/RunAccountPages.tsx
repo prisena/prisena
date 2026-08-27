@@ -60,6 +60,7 @@ export function RunSummaryPage({
           tone="data"
           wide
           title={t("run.emptyTitle")}
+          bodyKind="none"
           coverage={{ kind: "notApplicable", reason: t("run.emptyMessage") }}
           actions={
             <button type="button" onClick={() => onNavigate({ root: "query" })}>
@@ -143,6 +144,7 @@ export function RunSummaryPage({
         tone="data"
         wide
         title={t("run.statementTitle")}
+        bodyKind="raw"
         coverage={{ kind: "complete", retained: 1 }}
         provenance="sourceArtifact"
       >
@@ -183,6 +185,7 @@ export function QueryScanAccountPage({ query }: { query: QueryResult | null }) {
           tone="snapshot"
           wide
           title={t("run.queryScanTitle")}
+          bodyKind="none"
           coverage={{ kind: "notApplicable", reason: t("run.queryScanNoRun") }}
         />
       </AccountGridPage>
@@ -212,6 +215,7 @@ export function QueryScanAccountPage({ query }: { query: QueryResult | null }) {
         tone="snapshot"
         wide
         title={t("run.queryScanTitle")}
+        bodyKind="facts"
         coverage={coverage}
         provenance="accountDerived"
       >
@@ -255,6 +259,7 @@ export function RunResultsPage({ query }: { query: QueryResult | null }) {
         tone="data"
         wide
         title={t("results.title")}
+        bodyKind="none"
         coverage={{ kind: "notApplicable", reason: t("results.openInTool") }}
       />
     </AccountGridPage>
@@ -291,6 +296,7 @@ export function ArrowAccountPage({ query }: { query: QueryResult | null }) {
           tone="data"
           wide
           title={t("arrow.observationsTitle")}
+          bodyKind="none"
           coverage={{ kind: "notApplicable", reason: t("arrow.unavailableMessage") }}
         />
       </AccountGridPage>
@@ -320,6 +326,7 @@ export function ArrowAccountPage({ query }: { query: QueryResult | null }) {
         tone="data"
         wide
         title={t("arrow.observationsTitle")}
+        bodyKind="collection"
         question={t("arrow.subtitle")}
         coverage={captured === 0
           ? { kind: "notRetained", reason: t("arrow.empty") }
@@ -331,6 +338,10 @@ export function ArrowAccountPage({ query }: { query: QueryResult | null }) {
       >
         {captured > 0
           ? (
+              // A Run holds every batch it captured; there is no second window
+              // to fetch, so no offset action and no step labels. The batches
+              // it did not capture are the card's business — `complete · N of
+              // total` above, and the cut line below — not a Pager's.
               <AccountCollection
                 ariaLabel={t("arrow.ariaLabel")}
                 page={{
@@ -342,8 +353,6 @@ export function ArrowAccountPage({ query }: { query: QueryResult | null }) {
                 columns={columns}
                 rowKey={(batch) => batch.id}
                 emptyLabel={t("arrow.empty")}
-                previousLabel={t("arrow.previousPage")}
-                nextLabel={t("arrow.nextPage")}
               />
             )
           : undefined}

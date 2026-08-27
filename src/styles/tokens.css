@@ -435,6 +435,31 @@ button:not(:disabled), summary { cursor: default; }
 button:disabled { opacity: .42; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+
+/*
+ * One declared size for an icon, whichever way it is drawn.
+ *
+ * `WorkbenchIcon` renders two different things — a codicon `<span>` sized by
+ * `font-size`, and a hand-drawn `<svg>` sized by `width`/`height` — and until
+ * this rule existed neither had a size of its own. They landed on 16px by two
+ * unrelated accidents: the bare `svg` rule above, and the vendor sheet's
+ * `.codicon[class*='codicon-'] { font: … 16px/1 codicon }`. A per-context rule
+ * that set only one of the two properties therefore worked or did nothing
+ * depending on which branch the icon name happened to take.
+ *
+ * Each branch keeps the size it already had, so nothing moves — the point is
+ * that both are now declared here instead of arriving from a bare `svg` rule
+ * and a vendor sheet. `.workbench-icon.codicon` is (0,2,0) like the vendor's
+ * shorthand, and `styles.css` is imported after `codicon.css`, so the tie goes
+ * to this file and a future default can be changed in one place.
+ *
+ * The branches are deliberately not merged. A rule that set width, height and
+ * font-size together would clamp every context that overrides only one of them
+ * — the Activity Bar sets font-size alone and would have lost 4px of icon.
+ */
+.workbench-icon { flex-shrink: 0; }
+svg.workbench-icon { width: 16px; height: 16px; }
+.workbench-icon.codicon { font-size: 16px; }
 code, .is-number, .plan-code, .sql-editor, .source-path { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 /* One scrollbar gauge across the Shell, matching the Modern UI 8px track.
  * Rails that opt out of a visible scrollbar keep their own local override. */

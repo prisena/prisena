@@ -25,6 +25,7 @@ import {
 } from "../primitives/StorageEvidenceSemantics";
 import type { EvidenceRow } from "../primitives/structureEvidence";
 import { Tag } from "../primitives/Tag";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import {
   VirtualTable,
   type VirtualColumn,
@@ -1035,7 +1036,7 @@ export function PagePayloadHexEvidence({
         {onInspect && (
           <button id={inspectButtonId} type="button" onClick={onInspect}>
             {t("pages.byteViewerInspect")}
-            <span aria-hidden="true">›</span>
+            <WorkbenchIcon name="chevron" />
           </button>
         )}
       </div>

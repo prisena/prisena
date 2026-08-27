@@ -195,7 +195,7 @@ describe("Parquet structure presentation", () => {
 
     expect(markup).toContain("account-page parquet-schema-page");
     expect(markup).toContain("account-subject is-schema");
-    expect(markup).toContain('class="account-card is-schema is-wide"');
+    expect(markup).toContain('class="account-card is-schema is-body-collection is-wide"');
     // Every node this fixture declares is on screen, so the account says so
     // rather than naming a population it is not a part of.
     expect(markup).toContain("complete · 15");
@@ -292,12 +292,12 @@ describe("Parquet structure presentation", () => {
     const markup = render({ page: "row-groups" });
 
     expect(markup).toContain("account-page parquet-row-groups-page");
-    expect(markup).toContain('class="account-card is-row-group is-wide"');
+    expect(markup).toContain('class="account-card is-row-group is-body-collection is-wide"');
     // A window is a window: the header states the range and the Pager moves it.
     expect(markup).toContain("window 0–3 of 320");
     expect(markup).toContain('role="table" aria-label="Parquet row groups"');
     expect(markup).toContain('aria-label="Open Row Group #0"');
-    expect(markup).toContain('aria-label="Next row group page"');
+    expect(markup).toContain('aria-label="Next window of Parquet row groups"');
     expect(markup).not.toContain('role="grid" aria-label="Parquet row groups"');
     expect(markup).not.toContain("panel__header");
   });
@@ -739,7 +739,7 @@ describe("Parquet structure presentation", () => {
     );
 
     expect(markup).toContain("account-page parquet-stored-payload-page");
-    expect(markup).toContain('class="account-card is-data is-wide"');
+    expect(markup).toContain('class="account-card is-data is-body-bytes is-wide"');
     expect(markup).toContain("source artifact");
     expect(markup).toContain("sampled of");
     expect(markup).toContain('aria-label="Byte sample viewer: On-disk Page payload"');

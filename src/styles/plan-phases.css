@@ -236,7 +236,10 @@
 .plan-phase-pair__evidence-copy code { color: var(--text-code); font-size: var(--font-size-2xs); }
 .plan-phase-pair__evidence-counts { min-width: 0; color: var(--text-muted); font-size: 11px; line-height: 1.35; }
 .plan-phase-pair__evidence-badges { min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1); }
-.plan-phase-pair__evidence-chevron { color: var(--text-muted); font: 1 11px/1 var(--font-mono); transform: rotate(0deg); transition: transform 120ms ease; }
+/* The tray turns this mark rather than swapping it, so it has to be one shape
+ * in a box that `transform` can reach — an inline box cannot be rotated, which
+ * is why the grid display is load-bearing and not tidying. */
+.plan-phase-pair__evidence-chevron { width: 13px; height: 13px; display: inline-grid; place-items: center; color: var(--text-muted); font-size: 13px; transform: rotate(0deg); transition: transform 120ms ease; }
 .plan-phase-pair__evidence-tray[open] .plan-phase-pair__evidence-chevron { transform: rotate(90deg); }
 .plan-phase-pair__evidence-body { min-width: 0; max-height: 196px; overflow: auto; outline: 0; background: var(--surface-sidebar); border-top: 1px solid var(--border-subtle); scrollbar-gutter: stable; scrollbar-width: thin; }
 .plan-phase-pair__evidence-body:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }

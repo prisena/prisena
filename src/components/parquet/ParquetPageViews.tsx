@@ -73,17 +73,15 @@ export function ParquetPageTable({
       maxWidth: 180,
       sortValue: (item) => item.ordinal,
       render: (item) => (
-        <button
-          type="button"
-          className="parquet-page-link"
+        <DrillLink
           aria-label={t("pages.openPage", { ordinal: item.ordinal })}
           onClick={(event) => {
             event.stopPropagation();
             actions.selectParquetPage(item);
           }}
         >
-          #{item.ordinal} <span aria-hidden="true">›</span>
-        </button>
+          <code>#{item.ordinal}</code>
+        </DrillLink>
       ),
     },
     {
@@ -180,29 +178,9 @@ export function ParquetPageTable({
       flush
       surface="metadata"
       className={height === "fill" ? "adaptive-data-panel" : ""}
-      actions={
-        <Fragment>
-          {ui.busy === "pages" && (
-            <span className="loading-label" role="status"><Spinner /> {t("pages.reading")}</span>
-          )}
-          {page && page.total > page.limit && (
-            <Pager
-              offset={page.offset}
-              limit={page.limit}
-              total={page.total}
-              itemCount={page.items.length}
-              disabled={ui.busy === "pages"}
-              previousLabel={t("pages.previousPage")}
-              nextLabel={t("pages.nextPage")}
-              onPageChange={(offset) => void actions.loadParquetPagePage(
-                page.rowGroup,
-                page.column,
-                offset,
-              )}
-            />
-          )}
-        </Fragment>
-      }
+      actions={ui.busy === "pages"
+        ? <span className="loading-label" role="status"><Spinner /> {t("pages.reading")}</span>
+        : undefined}
     >
       <VirtualTable
         ariaLabel={t("pages.ariaLabel", {
@@ -220,6 +198,21 @@ export function ParquetPageTable({
         onScrollTopChange={onScrollTopChange}
         height={height}
         emptyLabel={ui.busy === "pages" ? t("pages.reading") : t("pages.empty")}
+        windowControls={page && (
+          <Pager
+            offset={page.offset}
+            limit={page.limit}
+            total={page.total}
+            itemCount={page.items.length}
+            disabled={ui.busy === "pages"}
+            subject={t("pages.title")}
+            onPageChange={(offset) => void actions.loadParquetPagePage(
+              page.rowGroup,
+              page.column,
+              offset,
+            )}
+          />
+        )}
       />
       {page && page.warnings.length > 0 && (
         <EvidenceWarnings warnings={page.warnings} />

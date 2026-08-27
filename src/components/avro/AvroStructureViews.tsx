@@ -218,6 +218,7 @@ function AvroOverviewPage({
         icon="avro"
         tone="file"
         title={t("avro.container")}
+        bodyKind="facts"
         question={t("avro.containerSubtitle")}
         coverage={{ kind: "complete", retained: container.length }}
         provenance="decoderNative"
@@ -230,6 +231,7 @@ function AvroOverviewPage({
         icon="schema"
         tone="schema"
         title={t("avro.writerSchema")}
+        bodyKind="facts"
         question={t("avro.writerSchemaSubtitle")}
         coverage={{ kind: "complete", retained: writerSchema.length }}
         provenance="decoderNative"
@@ -242,6 +244,7 @@ function AvroOverviewPage({
         icon="rowGroup"
         tone="row-group"
         title={t("avro.blockDirectory")}
+        bodyKind="facts"
         question={t("avro.blockDirectorySubtitle")}
         coverage={{ kind: "complete", retained: directory.length }}
         provenance="decoderNative"
@@ -284,6 +287,7 @@ function AvroHeaderPage({ data, read }: { data: AvroInspectorData; read: Account
         icon="avro"
         tone="file"
         title={t("avro.header")}
+        bodyKind="facts"
         question={t("avro.headerSubtitle")}
         coverage={overview
           ? { kind: "complete", retained: framing.length }
@@ -303,6 +307,7 @@ function AvroHeaderPage({ data, read }: { data: AvroInspectorData; read: Account
         icon="schema"
         tone="schema"
         title={t("avro.writerSchemaBinding")}
+        bodyKind="facts"
         question={t("avro.writerSchemaBindingSubtitle")}
         coverage={{ kind: "complete", retained: binding.length }}
         provenance="decoderNative"
@@ -321,6 +326,7 @@ function AvroHeaderPage({ data, read }: { data: AvroInspectorData; read: Account
         icon="schema"
         tone="schema"
         title={t("avro.writerSchemaJson")}
+        bodyKind="raw"
         question={t("avro.writerSchemaJsonSubtitle")}
         coverage={data.header
           ? { kind: "complete", retained: 1 }
@@ -374,6 +380,7 @@ function AvroSchemaPage({ page, scrollTop, onScrollTopChange, onPageChange }: {
         icon="schema"
         tone="schema"
         title={t("avro.writerSchema")}
+        bodyKind="collection"
         question={t("avro.writerSchemaSubtitle")}
         coverage={pageCoverage(page, {
           kind: "notRetained",
@@ -389,8 +396,6 @@ function AvroSchemaPage({ page, scrollTop, onScrollTopChange, onPageChange }: {
                 columns={columns}
                 rowKey={(node) => node.pointer}
                 emptyLabel={t("avro.schemaEmpty")}
-                previousLabel={t("avro.previousSchemaPage")}
-                nextLabel={t("avro.nextSchemaPage")}
                 onPageChange={onPageChange}
                 scrollTop={scrollTop}
                 onScrollTopChange={onScrollTopChange}
@@ -451,6 +456,7 @@ function AvroBlocksPage({ page, onSelect, scrollTop, onScrollTopChange, onPageCh
         icon="rowGroup"
         tone="row-group"
         title={t("avro.blocksTitle")}
+        bodyKind="collection"
         question={t("avro.blockDirectorySubtitle")}
         coverage={pageCoverage(page, {
           kind: "notApplicable",
@@ -467,8 +473,6 @@ function AvroBlocksPage({ page, onSelect, scrollTop, onScrollTopChange, onPageCh
                 rowKey={(block) => block.blockReference}
                 onSelect={onSelect}
                 emptyLabel={t("avro.blocksEmpty")}
-                previousLabel={t("avro.previousBlockPage")}
-                nextLabel={t("avro.nextBlockPage")}
                 onPageChange={onPageChange}
                 scrollTop={scrollTop}
                 onScrollTopChange={onScrollTopChange}
@@ -531,6 +535,7 @@ function AvroBlockPage({
           icon="rowGroup"
           tone="row-group"
           title={t("avro.blockIdentity")}
+          bodyKind="none"
           coverage={directoryLoaded
             ? { kind: "notRetained", reason: t("avro.blockMissing") }
             : readCoverage(read, {
@@ -576,6 +581,7 @@ function AvroBlockPage({
         icon="rowGroup"
         tone="row-group"
         title={t("avro.blockIdentity")}
+        bodyKind="facts"
         question={t("avro.blockIdentitySubtitle")}
         coverage={{ kind: "complete", retained: identityFacts.length }}
         provenance="decoderNative"
@@ -591,6 +597,7 @@ function AvroBlockPage({
         icon="dataFile"
         tone="data"
         title={t("avro.storedFraming")}
+        bodyKind="facts"
         question={t("avro.storedFramingSubtitle")}
         coverage={{ kind: "complete", retained: framingFacts.length }}
         provenance="decoderNative"
@@ -607,6 +614,7 @@ function AvroBlockPage({
         icon="dataFile"
         tone="data"
         title={t("avro.boundedSample")}
+        bodyKind="facts"
         coverage={sampleCoverage(block, detail, detailState, t)}
         provenance="observedRead"
         actions={detail
@@ -683,6 +691,7 @@ export function AvroStoredPayloadView({
         icon="dataFile"
         tone="data"
         title={t("avro.storedPayload")}
+        bodyKind="bytes"
         coverage={storedPayloadCoverage(detail, t)}
         provenance="sourceArtifact"
         // Without a sample there is no viewer to carry the way back, so the

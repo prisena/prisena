@@ -83,6 +83,7 @@ export function CsvStructureView({ data, route }: {
           icon="csv"
           tone="file"
           title={t("csv.readContract")}
+          bodyKind="facts"
           question={t("csv.readContractSubtitle")}
           coverage={{ kind: "complete", retained: 4 }}
           provenance="applicationContract"
@@ -95,6 +96,7 @@ export function CsvStructureView({ data, route }: {
           icon="results"
           tone="data"
           title={t("csv.logicalRows")}
+          bodyKind="facts"
           question={t("csv.logicalRowsSubtitle")}
           coverage={{ kind: "complete", retained: 4 }}
           provenance="decoderNative"
@@ -107,6 +109,7 @@ export function CsvStructureView({ data, route }: {
           icon="dataFile"
           tone="file"
           title={t("csv.textEnvelope")}
+          bodyKind="facts"
           question={t("csv.textEnvelopeSubtitle")}
           coverage={{ kind: "complete", retained: 4 }}
           provenance="decoderNative"
@@ -122,6 +125,7 @@ export function CsvStructureView({ data, route }: {
           icon="rowGroup"
           tone="row-group"
           title={t("csv.physicalStructure")}
+          bodyKind="none"
           coverage={{ kind: "notApplicable", reason: t("csv.noSubstructure") }}
           provenance="decoderNative"
         />
@@ -147,6 +151,7 @@ export function CsvStructureView({ data, route }: {
         icon="csv"
         tone="file"
         title={t("csv.contractIdentity")}
+        bodyKind="facts"
         question={t("csv.contractIdentitySubtitle")}
         coverage={{ kind: "complete", retained: 4 }}
         provenance="applicationContract"
@@ -159,6 +164,7 @@ export function CsvStructureView({ data, route }: {
         icon="page"
         tone="page"
         title={t("csv.syntax")}
+        bodyKind="facts"
         question={t("csv.syntaxSubtitle")}
         coverage={{ kind: "complete", retained: 4 }}
         provenance="applicationContract"
@@ -171,6 +177,7 @@ export function CsvStructureView({ data, route }: {
         icon="schema"
         tone="schema"
         title={t("csv.logicalInterpretation")}
+        bodyKind="facts"
         question={t("csv.logicalInterpretationSubtitle")}
         coverage={{ kind: "complete", retained: 4 }}
         provenance="applicationContract"

@@ -1,5 +1,8 @@
 import type { BoundedPage } from "../../types";
-import { useAccountCardOwnsPage } from "../primitives/AccountCard";
+import {
+  useAccountCardOwnsPage,
+  useAccountCardRendersWholeWindow,
+} from "../primitives/AccountCard";
 import type { AccountCoverage } from "../primitives/accountEvidence";
 import { Pager } from "./Pager";
 import {
@@ -7,6 +10,7 @@ import {
   type ViewportHeight,
   type VirtualColumn,
 } from "./VirtualTable";
+import { structureWindowRows } from "../../workbench/inspectionPaging";
 
 /**
  * A bounded sequence inside an account card (ADR-0075).
@@ -14,8 +18,11 @@ import {
  * This is `PagedEvidenceTable` with its frame removed: the card header already
  * names the collection and states the window as coverage, so the Panel and its
  * range subtitle would print the same reading twice. What stays is the part
- * that carries meaning — a virtualised table and a real Pager, because a
- * window the reader cannot move is not a window.
+ * that carries meaning — a virtualised table and a real Pager, wherever there
+ * is a window to move. A collection that holds its whole sequence draws no
+ * control at all: the header's `complete · 3` already says so, and a stepper
+ * whose only destination is where the reader already stands is a promise the
+ * page cannot keep (ADR-0079).
  *
  * Height is decided here rather than by a per-route oracle. In a grid cell the
  * table gets a whole number of rows so it never shows a sliced one, and pages
@@ -32,9 +39,8 @@ export function AccountCollection<T>({
   rowKey,
   onSelect,
   emptyLabel,
-  previousLabel,
-  nextLabel,
   onPageChange,
+  busy = false,
   scrollTop,
   onScrollTopChange,
   height,
@@ -45,17 +51,41 @@ export function AccountCollection<T>({
   rowKey(item: T): string | number;
   onSelect?(item: T): void | Promise<void>;
   emptyLabel: string;
-  previousLabel: string;
-  nextLabel: string;
+  /**
+   * Omitted when no typed action can move this window — ORC reads a Stripe's
+   * Columns when the Stripe is selected and exposes no offset action for them.
+   * That is not the same as `disabled`, which is a read in flight: one says
+   * "not yet", the other says "there is no such action", and a greyed-out
+   * Pager says the first about the second. The card header already states
+   * `window 0–49 of 320` and the cut line counts what is missing.
+   */
   onPageChange?(offset: number): void | Promise<void>;
+  /**
+   * A read for this collection is in flight. The Pager stays and greys, which
+   * is the "not yet" that omitting `onPageChange` must not be made to say — a
+   * control that disappears while a page loads and returns when it lands reads
+   * as the product losing the ability, not as one busy moment.
+   */
+  busy?: boolean;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
   /** Overrides the derived height. Rarely right; prefer the default. */
   height?: ViewportHeight;
 }) {
   const ownsPage = useAccountCardOwnsPage();
+  const wholeWindow = useAccountCardRendersWholeWindow();
+  // The page's most-detailed account renders its window whole. It is the last
+  // thing on the page, so a tall card pushes nothing out of reach — the page
+  // scrolls, and the reader keeps the gesture that brought them down to it
+  // instead of swapping to a second scroller nested inside a 192px viewport.
+  //
+  // Bounded by the window, not by the sequence: the rows are one page of a read
+  // whose length the Evidence window setting fixes, so this cannot grow without
+  // limit however large the total is.
   const resolvedHeight: ViewportHeight = height
-    ?? (ownsPage ? "fill" : GRID_CELL_ROWS * ROW_HEIGHT);
+    ?? (wholeWindow
+      ? Math.max(1, page?.items.length ?? 0) * ROW_HEIGHT
+      : ownsPage ? "fill" : GRID_CELL_ROWS * ROW_HEIGHT);
 
   return (
     <div className="account-collection">
@@ -70,19 +100,18 @@ export function AccountCollection<T>({
         rowHeight={ROW_HEIGHT}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
+        windowControls={onPageChange && (
+          <Pager
+            offset={page?.offset ?? 0}
+            limit={page?.limit ?? structureWindowRows()}
+            total={page?.total ?? 0}
+            itemCount={page?.items.length ?? 0}
+            disabled={busy || page === null}
+            subject={ariaLabel}
+            onPageChange={(offset) => void onPageChange(offset)}
+          />
+        )}
       />
-      <div className="account-collection__pager">
-        <Pager
-          offset={page?.offset ?? 0}
-          limit={page?.limit ?? 100}
-          total={page?.total ?? 0}
-          itemCount={page?.items.length ?? 0}
-          disabled={page === null || !onPageChange}
-          previousLabel={previousLabel}
-          nextLabel={nextLabel}
-          onPageChange={(offset) => void onPageChange?.(offset)}
-        />
-      </div>
     </div>
   );
 }

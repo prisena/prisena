@@ -42,6 +42,8 @@ import {
   toggleInspectionOutlineDisclosure,
 } from "../src/workbench/outlineDisclosureState";
 import { fixtureReference } from "./paimonFixtureReferences";
+import { structureWindowRows } from "../src/workbench/inspectionPaging";
+import { windowOffsetFor } from "../src/shared/paging";
 
 const labels: InspectionNavigationLabels = {
   ariaLabel: "Outline",
@@ -433,8 +435,11 @@ describe("full Inspection Outline projection", () => {
       new Set(["file", "row-groups", "row-group:0", "row-group:1"]),
     );
     const ranges = rows.filter((row) => row.id.startsWith("column-range:"));
-    expect(ranges.some((row) => row.id === "column-range:0:0:99")).toBe(true);
-    expect(ranges.some((row) => row.id === "column-range:1:0:99")).toBe(true);
+    // A Column range node is one Evidence window wide, so it names the window's
+    // last ordinal rather than a fixed hundred.
+    const last = structureWindowRows() - 1;
+    expect(ranges.some((row) => row.id === `column-range:0:0:${last}`)).toBe(true);
+    expect(ranges.some((row) => row.id === `column-range:1:0:${last}`)).toBe(true);
     expect(new Set(ranges.map((row) => row.id)).size).toBe(ranges.length);
 
     const oneOpened = projectInspectionOutline(
@@ -445,10 +450,11 @@ describe("full Inspection Outline projection", () => {
         "row-groups",
         "row-group:0",
         "row-group:1",
-        "column-range:0:0:99",
+        `column-range:0:0:${structureWindowRows() - 1}`,
       ]),
     );
-    expect(oneOpened.filter((row) => row.id.startsWith("column:0:"))).toHaveLength(100);
+    expect(oneOpened.filter((row) => row.id.startsWith("column:0:")))
+      .toHaveLength(structureWindowRows());
     expect(oneOpened.filter((row) => row.id.startsWith("column:1:"))).toHaveLength(0);
   });
 
@@ -1044,12 +1050,78 @@ describe("paged Paimon Outline addresses", () => {
       },
     });
     const ancestors = inspectionOutlineAncestorIds(current);
-    expect(ancestors).toContain(`entry-page:${manifest.reference}:100:199`);
+    // Nothing is retained, so the width is the one the read will ask for — the
+    // Evidence window, 50 by default (ADR-0078). It used to be a private 100,
+    // which meant the range a reader opened was replaced by two narrower ones
+    // the moment the page arrived, losing the disclosure they had just made.
+    expect(ancestors).toContain(`entry-page:${manifest.reference}:100:149`);
 
     const rows = projectInspectionOutline(current, labels, new Set(ancestors));
     expect(rows.find(
       (row) => row.id === `data-file:${manifest.reference}:142`,
     )).toMatchObject({ current: true });
+  });
+
+  test("predicts the range a load will land in, so disclosure survives the load", () => {
+    // The bug this pins: the Outline used to guess a private width of 100 when
+    // nothing was retained, while the read it triggered asked for the Evidence
+    // window. Opening `entry-page:mf-0:100:199` fetched rows 100–149, the tree
+    // redrew as `:100:149` and `:150:199`, and the node the reader had just
+    // opened no longer existed — so the press looked like it did nothing.
+    const manifest = { ...manifestAt(0), entryCount: 250 };
+    const route: InspectionRoute = {
+      root: "file",
+      file: {
+        kind: "paimonTable",
+        page: {
+          page: "data-file",
+          dataFileIdentityReference: fixtureReference("id-142"),
+          manifest: manifest.reference,
+          entry: 142,
+          fileReference: "df-142",
+          within: null,
+        },
+      },
+    };
+    const manifests = {
+      status: "available" as const,
+      offset: 0,
+      limit: structureWindowRows(),
+      total: 1,
+      items: [manifest],
+    };
+    const predicted = inspectionOutlineAncestorIds(paimonSession({
+      route,
+      data: {
+        overview: { ...mockPaimonOverview, manifestCount: 1 },
+        manifests,
+        manifestEntries: {},
+      },
+    }));
+    const offset = windowOffsetFor(142, structureWindowRows());
+    const settled = inspectionOutlineAncestorIds(paimonSession({
+      route,
+      data: {
+        overview: { ...mockPaimonOverview, manifestCount: 1 },
+        manifests,
+        manifestEntries: {
+          [manifest.reference]: {
+            status: "available",
+            manifest: manifest.reference,
+            manifestFileName: manifest.fileName,
+            offset,
+            limit: structureWindowRows(),
+            total: 250,
+            items: Array.from(
+              { length: structureWindowRows() },
+              (_, index) => entryAt(offset + index),
+            ),
+            entries: { status: "decoded" },
+          },
+        },
+      },
+    }));
+    expect(predicted).toEqual(settled);
   });
 
   test("levels Schema fields and entry ranges by what they are, not what their id spells", () => {
@@ -1073,7 +1145,7 @@ describe("paged Paimon Outline addresses", () => {
     expect(inspectionOutlineRowVisual(current, field))
       .toEqual({ icon: "schema", tone: "schema" });
     const range = rows.find(
-      (row) => row.id === `entry-page:${manifest.reference}:0:99`,
+      (row) => row.id === `entry-page:${manifest.reference}:0:49`,
     )!;
     expect(range).toMatchObject({ route: null, level: "data-file" });
     expect(inspectionOutlineRowVisual(current, range))
@@ -1126,11 +1198,13 @@ describe("Outline disclosure ownership and accessibility", () => {
         "row-group-range:0:99",
         "row-group:0",
       ]),
-    ).find((row) => row.id === "column-range:0:100:199")!;
+    // The second Column range starts one Evidence window in, and the load it
+    // carries asks for exactly that window.
+    ).find((row) => row.id === `column-range:0:${structureWindowRows()}:${structureWindowRows() * 2 - 1}`)!;
     await loadInspectionOutlineRow(wide, ranged, (route) => navigated.push(route));
     expect(calls).toEqual([
       [0, 0, "outline"],
-      [0, 100, "outline"],
+      [0, structureWindowRows(), "outline"],
     ]);
     expect(navigated).toEqual([]);
   });

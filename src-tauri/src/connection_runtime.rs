@@ -7,7 +7,7 @@
 use crate::macos_credential_sheet::native_static_credential_presenter;
 use crate::window_runtime::{CallerWorkbench, NativeWindowDirectory};
 use prisena_core::application_preferences::{
-    AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveQueryEngine, OpenBudgetSetting,
+    AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveQueryEngine, EvidenceSetting, OpenBudgetSetting,
     QueryEngineSetting, SettingsDomain,
 };
 use prisena_core::application_settings::{
@@ -848,6 +848,7 @@ pub(crate) enum PreferenceMutationRequest {
     SetProcessRetainedMib { value: Option<u64> },
     SetProcessSessions { value: Option<u32> },
     SetOpenDeadlineSeconds { value: Option<u64> },
+    SetEvidenceWindowRows { value: Option<u32> },
     ResetDomain { domain: SettingsDomain },
 }
 
@@ -895,6 +896,11 @@ impl From<PreferenceMutationRequest> for PreferenceMutation {
             PreferenceMutationRequest::SetOpenDeadlineSeconds { value } => {
                 Self::SetOpenBudgetSetting {
                     setting: OpenBudgetSetting::OpenDeadlineSeconds(value),
+                }
+            }
+            PreferenceMutationRequest::SetEvidenceWindowRows { value } => {
+                Self::SetEvidenceSetting {
+                    setting: EvidenceSetting::WindowRows(value),
                 }
             }
             PreferenceMutationRequest::ResetDomain { domain } => {

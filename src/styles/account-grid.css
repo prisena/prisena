@@ -19,12 +19,19 @@
 }
 
 /*
- * A page whose evidence is one account gives that account the pane's height.
+ * A page whose evidence is one byte sample gives that sample the pane's height.
  *
- * This is the last thing the retired route height oracle used to do, and the
- * only part worth keeping: a route that exists to show one bounded collection
- * wants that collection measured against the pane with its Pager beneath, not
- * grown to three thousand pixels so the page scrolls past its own header.
+ * This is the last thing the retired route height oracle used to do. It used to
+ * cover collections too — a route showing one bounded collection was measured
+ * against the pane rather than "grown to three thousand pixels so the page
+ * scrolls past its own header" — and ADR-0079 reversed that half: a collection
+ * is bounded by its window, so growing to hold it has a ceiling, and the deepest
+ * account has nothing below it to push away. A byte sample has no such ceiling,
+ * because its extent is bytes rather than a window, so it stays here.
+ *
+ * Matching only `.byte-sample-view` is therefore load-bearing. Widening this
+ * back to `:is(.account-collection, .byte-sample-view)` would restore the inner
+ * scroller and strand the sticky status strip along with it.
  *
  * The scroll owner has to know too, which is why these rules reach up into
  * `panes.css`'s territory. Its `is-fill` variant is exactly this treatment, set
@@ -33,20 +40,20 @@
  * result is derived from the evidence instead of predicted from the address.
  */
 .session-page-scroll:has(.account-card.is-wide:only-child
-  > .account-card__body > :is(.account-collection, .byte-sample-view)) {
+  > .account-card__body > .byte-sample-view) {
   overflow: hidden;
   scrollbar-gutter: auto;
 }
 
 .session-page-content:has(.account-card.is-wide:only-child
-  > .account-card__body > :is(.account-collection, .byte-sample-view)) {
+  > .account-card__body > .byte-sample-view) {
   height: 100%;
   min-height: 0;
   grid-template-rows: minmax(0, 1fr);
 }
 
 .account-page:has(> .account-page__grid > .account-card.is-wide:only-child
-  > .account-card__body > :is(.account-collection, .byte-sample-view)) {
+  > .account-card__body > .byte-sample-view) {
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -252,24 +259,25 @@
  * reader did not promote.
  */
 /*
- * Only an instrument wants the extra height.
+ * Only the byte viewer wants the pane now.
  *
- * A virtualised table and a byte viewer both need a definite track to measure
- * against, and both scroll inside it. A ledger of facts does not: given a track
- * it stretches its rows into a ladder with the readings drifting apart, which
- * is worse than the compact form it already had.
+ * A collection used to take a definite track and scroll inside it. It renders
+ * its window whole instead: it is the page's most-detailed account and so the
+ * last thing on the page, and a second scroller nested in the first was asking
+ * the reader to change gesture to reach rows that nothing was below anyway.
+ * A byte viewer still measures against the pane — its extent is bytes, not a
+ * window, and it has no length a page could scroll to the end of.
+ *
+ * A ledger of facts wants neither: given a track it stretches its rows into a
+ * ladder with the readings drifting apart.
  */
 .account-page__grid
   > .account-card.is-wide:only-child
-  > .account-card__body:has(> .account-collection, > .byte-sample-view) {
+  > .account-card__body:has(> .byte-sample-view) {
   min-height: 0;
   height: auto;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
-}
-
-.account-page__grid > .account-card.is-wide:only-child > .account-card__body > .account-collection {
-  grid-template-rows: minmax(0, 1fr) auto;
 }
 
 /*
@@ -366,12 +374,66 @@
   min-height: calc(var(--account-row, 32px) * 4);
 }
 
-/* A card with nothing to render still holds a page's worth of meaning — a
- * refusal, a bound, a product cut — so it keeps the rhythm's floor rather than
- * collapsing to a title strip that reads as an accident. */
-.account-page__grid > .account-card:not(:has(> .account-card__body)) {
-  min-height: calc(var(--account-row, 32px) * 3);
+/*
+ * The descent, made visible.
+ *
+ * `AccountGridPage` orders accounts by how deep into the evidence their body
+ * reaches — conclusions, then the listings behind them, then the bytes behind
+ * those, then what could not be read. These rules only dress that order: an
+ * account that reaches deeper has more to show and less standing on its own, so
+ * it takes the row and spends a tighter rhythm on saying so.
+ *
+ * Taking the row is structural here rather than a per-call-site `wide`, because
+ * a seven-column table in a 260px track is the same waste whichever page it is
+ * on, and six formats disagreed about it.
+ */
+.account-page__grid > .account-card:is(.is-body-collection, .is-body-bytes, .is-body-raw) {
+  grid-column: 1 / -1;
+}
+
+.account-page__grid > .account-card.is-body-collection {
+  --account-row: 30px;
+}
+
+.account-page__grid > .account-card:is(.is-body-bytes, .is-body-raw) {
+  --account-row: 28px;
+}
+
+/*
+ * A card that renders no body states a reason instead — a bound that was hit, a
+ * product cut, a read not yet admitted. It sorts to the page's foot and takes
+ * one line there.
+ *
+ * This replaces the three-row floor such cards used to keep. That floor existed
+ * so a refusal would not read as an accident, and a full-width line at the foot
+ * says the same thing without spending a grid cell: `align-items: stretch` was
+ * inflating a one-sentence refusal to the height of whatever collection shared
+ * its row, which stated "as much evidence here as there" about a card whose
+ * whole content is that there is none.
+ *
+ * The coverage chip keeps its own tone. Two of the reason-only kinds are
+ * warnings, and muting a refusal into the neutral palette is the inverse of
+ * what the tone vocabulary exists to say.
+ */
+.account-page__grid > .account-card.is-body-none {
+  grid-column: 1 / -1;
+  align-self: start;
   align-content: start;
+  grid-template-rows: auto;
+  min-height: 0;
+}
+
+.account-card.is-body-none > .account-card__header {
+  border-bottom: 0;
+}
+
+.account-card.is-body-none .account-card__title {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.account-card.is-body-none .account-card__icon {
+  color: var(--text-faint);
 }
 
 /* Horizontal truncation is honest only when it can be scrolled to. */
@@ -547,7 +609,11 @@
  * reader gives one account the page. Both stay.
  */
 @container workspace-pane (max-width: 680px) {
-  .account-card__body {
+  /* A collection is excluded because it already scrolls sideways for itself,
+   * and because `overflow-x: auto` computes `overflow-y: auto` with it — which
+   * makes the body a scroll container and strands the sticky window bar inside
+   * a box that never scrolls. */
+  .account-card__body:not(:has(> .account-collection)) {
     overflow-x: auto;
   }
 }
@@ -568,13 +634,6 @@
   display: grid;
   gap: var(--space-1);
   min-height: 0;
-}
-
-/* A window the reader cannot move is not a window, so the Pager stays even
- * when the card is a grid cell. */
-.account-collection__pager {
-  display: flex;
-  justify-content: flex-end;
 }
 
 /* ---- read-state announcements ------------------------------------------- */

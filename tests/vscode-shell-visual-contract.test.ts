@@ -49,11 +49,14 @@ const physicalEntriesTool = await Bun.file(
   new URL("../src/components/workbench/PhysicalEntriesToolView.tsx", import.meta.url),
 ).text();
 
-const sources = (await Array.fromAsync(
+const sourceFiles = await Array.fromAsync(
   new Bun.Glob("src/**/*.tsx").scan({ cwd: new URL("..", import.meta.url).pathname }),
-).then((paths) => Promise.all(
-  paths.map((path) => Bun.file(new URL(`../${path}`, import.meta.url)).text()),
-))).join("\n");
+).then((paths) => Promise.all(paths.map(async (path) => ({
+  path,
+  text: await Bun.file(new URL(`../${path}`, import.meta.url)).text(),
+}))));
+
+const sources = sourceFiles.map((file) => file.text).join("\n");
 
 describe("VS Code-shaped Shell visual contract", () => {
   test("pins official Codicons behind one local adapter", () => {
@@ -630,14 +633,22 @@ describe("VS Code-shaped Shell visual contract", () => {
       /\.account-card__body \{[^}]*min-height: calc\(var\(--account-row[^)]*\) \* 4\)/,
     );
 
-    // Extra height goes only to a body that measures against it. A ledger of
-    // facts given a track stretches its rows into a ladder.
+    // Extra height goes only to a body that measures against it, and only the
+    // byte viewer still does. A collection renders its window whole and lets
+    // the page scroll (ADR-0079); a ledger of facts given a track stretches its
+    // rows into a ladder.
     expect(grid).toMatch(
-      /is-wide:only-child\s*> \.account-card__body:has\(> \.account-collection, > \.byte-sample-view\)/,
+      /is-wide:only-child\s*> \.account-card__body:has\(> \.byte-sample-view\)/,
     );
-    // A card that IS its page has no peers to clip, so it may take the pane.
+    expect(grid).not.toContain(".account-collection, > .byte-sample-view");
+    // A byte viewer that IS its page has no peers to clip, so it may take the
+    // pane. A collection may not: the page it would freeze is the only way to
+    // reach the rows below the fold.
     expect(grid).toMatch(
       /\.session-page-scroll:has\([\s\S]*?is-wide:only-child[\s\S]*?\{[^}]*overflow: hidden/,
+    );
+    expect(grid).not.toMatch(
+      /\.session-page-scroll:has\([^)]*\.account-collection/,
     );
 
     // Card focus is gone: a card's height is a property of what it declares
@@ -692,5 +703,149 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(accountEvidence).toMatch(
       /case "complete":[\s\S]*?coverage\.of !== undefined && coverage\.of > coverage\.retained/,
     );
+  });
+
+  test("shapes the drill control for the surface it is on", () => {
+    // The base rules belong to a table cell: the control takes the column's
+    // whole width and puts its chevron on the column edge the eye is tracking.
+    // These have to survive, because the fix for the ledger was very nearly
+    // "make the base one narrower", which would have broken every table.
+    expect(styles).toMatch(
+      /\.table-drill-link \{[^}]*width: 100%/,
+    );
+    expect(styles).toMatch(
+      /\.table-drill-link > \.workbench-icon \{[^}]*margin-left: auto/,
+    );
+
+    // A ledger value cell aligns right so readings stay comparable straight
+    // down the column. A full-width left-aligned control broke that alignment
+    // for exactly the rows that had somewhere to go, so inside a ledger the
+    // control hugs its content instead.
+    const ledgerDrill = styles.slice(
+      styles.indexOf(".structure-ledger__value .table-drill-link {"),
+    );
+    const rule = ledgerDrill.slice(0, ledgerDrill.indexOf("}"));
+    expect(rule).toContain("width: auto");
+    expect(rule).toContain("display: inline-flex");
+    // Neutral, never accent: accent is reserved for focus, selection, the
+    // primary action and drag feedback, and a destination at rest is none of
+    // them. It still has to read as a control, which the border is for.
+    expect(rule).toContain("border: 1px solid var(--border-subtle)");
+    expect(rule).not.toMatch(/var\(--accent[^)]*\)/);
+
+    // The chevron is the mark that says "somewhere to go". At --text-faint it
+    // was the least visible thing on the row it was the whole point of.
+    expect(styles).toMatch(
+      /\.structure-ledger__value \.table-drill-link > \.workbench-icon \{[^}]*color: currentColor/,
+    );
+    expect(styles).toMatch(
+      /\.structure-ledger__value \.table-drill-link > \.workbench-icon \{[^}]*margin-left: 0/,
+    );
+    // The mark is drawn by a component, so the rules that place it must target
+    // a class. An `> i` selector stops matching without failing anything.
+    expect(styles).not.toContain(".table-drill-link > i");
+
+    // The value cell clips, so a ring drawn outside the control is cut off.
+    expect(styles).toMatch(
+      /\.structure-ledger__value \.table-drill-link:focus-visible \{[^}]*outline-offset: -1px/,
+    );
+  });
+
+  test("draws a mark with the icon adapter, not with a character", () => {
+    // A literal character is an icon nobody can restyle, resize or find. The
+    // adapter is the seam; this rule is what stops the seam being optional.
+    //
+    // The ledger is every site left, from a full non-ASCII census of src/. It
+    // exists so the set can only shrink: a new character used as a mark fails
+    // here, and a migrated one has to be struck off. 24 marks across 12 files
+    // remain, each needing a companion `.workbench-icon` sizing rule in the
+    // same change.
+    //
+    // The chevron family went first, because it is the one whose replacements
+    // already existed: a destination, a step and a disclosure were all spelled
+    // `›`, and they are now `chevron`, `chevronLeft`/`chevron` and
+    // `chevron`/`chevronDown` — three marks that differ where the meanings do.
+    // What is left needs a name `WorkbenchIcon` does not have yet (a sort
+    // direction, an add, a zoom-out) or is arguably type rather than an icon
+    // (the `→` between a physical and a logical type, the `∅` for an
+    // absent reading), and neither is a mechanical swap.
+    const remaining = new Map([
+      ["src/components/parquet/ParquetDetailInspector.tsx", 4],
+      ["src/components/plan/PlanMapControls.tsx", 3],
+      ["src/components/table/VirtualTable.tsx", 3],
+      ["src/components/connections/ConnectionsSidebar.tsx", 2],
+      ["src/components/plan/PlanComparePane.tsx", 2],
+      ["src/components/plan/PlanMapOverviewRail.tsx", 2],
+      ["src/components/primitives/StorageSemantics.tsx", 2],
+      ["src/components/workbench/WorkspaceTabDnd.tsx", 2],
+      ["src/components/parquet/ParquetPageViews.tsx", 1],
+      ["src/components/plan/PlanPane.tsx", 1],
+      ["src/components/query/QueryViews.tsx", 1],
+      ["src/components/workbench/WorkspaceWelcome.tsx", 1],
+    ]);
+
+    // Only characters that stand for something. A middot inside a sentence, an
+    // ellipsis in "reading\u2026", the "\u22ef" elision between page marks, a keycap
+    // in "\u2318P" and the "\u2192" inside an accessible name are all text a reader is
+    // meant to read, and swapping them would be the opposite of this rule.
+    const marks = /[\u2039\u203a\u2304\u2191\u2193\u2195\u2190\u2192\u21c4\u2194\u2205\uff0b\u25a4\u2212]/gu;
+    // Comments are not rendered, and several explain a data flow with arrows.
+    const rendered = (text: string) => text
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .split("\n")
+      .filter((line) => !/^\s*(\/\/|\*)/.test(line))
+      .join("\n");
+
+    const unexpected = sourceFiles
+      .map((file) => [file.path, rendered(file.text).match(marks)?.length ?? 0] as const)
+      .filter(([path, count]) => count > (remaining.get(path) ?? 0))
+      .map(([path, count]) => `${path}: ${count} (ledger allows ${remaining.get(path) ?? 0})`);
+    expect(unexpected).toEqual([]);
+
+    // The seam itself, in the two places a destination and a step are promised.
+    const drillLink = sourceFiles
+      .find((file) => file.path.endsWith("DrillLink.tsx"))?.text ?? "";
+    expect(drillLink).toContain('<WorkbenchIcon name="chevron" />');
+    expect(drillLink).not.toMatch(marks);
+    const pager = sourceFiles.find((file) => file.path.endsWith("Pager.tsx"))?.text ?? "";
+    expect(pager).toContain('<WorkbenchIcon name="chevronLeft" />');
+    expect(pager).toContain('<WorkbenchIcon name="chevron" />');
+  });
+
+  test("draws a hand-drawn mark from one module, and only where a font cannot", () => {
+    // Two modules of hand-drawn marks is how a product ends up with two
+    // magnifiers that differ by a stroke width — which is exactly what the
+    // Plan Map's private `PlanMapGlyphs` and a third inline `<svg>` in the
+    // Metric Profile search field had already produced.
+    const glyphModules = sourceFiles.filter((file) => /Glyphs\.tsx$/.test(file.path));
+    expect(glyphModules.map((file) => file.path))
+      .toEqual(["src/components/primitives/Glyphs.tsx"]);
+
+    // A mark nobody renders is a mark nobody maintains. These two were drawn
+    // for an empty state that stopped using them.
+    const glyphs = glyphModules[0]?.text ?? "";
+    for (const dead of ["FileGlyph", "FolderGlyph"]) {
+      expect(glyphs).not.toContain(`function ${dead}`);
+    }
+
+    // The module's own law: a hand-drawn mark exists because a Codicon could
+    // not do the job. Adding `.workbench-icon` here would be the opposite
+    // mistake — at (0,1,1) it outranks the single-class rules that resize
+    // these, and every one would snap back to 16px.
+    expect(glyphs).not.toMatch(/className="[^"]*workbench-icon/);
+
+    // An inline `<svg>` outside that module is a mark with no home. Element
+    // count, not a class, because the drift arrived as raw markup — five files
+    // each kept a private `…Glyph` function, which is how one product came to
+    // hold two magnifiers and two check marks.
+    //
+    // `PlanMapConnectors` is exempt and is not a mark: it is a sized drawing
+    // surface spanning the whole tree, whose paths are computed from node
+    // positions. Nothing about it could live in a shared module.
+    const strays = sourceFiles
+      .filter((file) => !/(Glyphs|WorkbenchIcon|PlanMapConnectors)\.tsx$/.test(file.path))
+      .map((file) => [file.path, (file.text.match(/<svg\b/g) ?? []).length] as const)
+      .filter(([, count]) => count > 0);
+    expect(strays).toEqual([]);
   });
 });

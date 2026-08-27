@@ -19,7 +19,6 @@ import { Panel } from "../primitives/Panel";
 import { Pager } from "../table/Pager";
 import { compressionRatio } from "./parquetModel";
 import { DrillLink } from "../primitives/DrillLink";
-import { WarningGlyph } from "../primitives/Glyphs";
 import { Spinner } from "../primitives/Spinner";
 import { StructureLedger } from "../primitives/StructureLedger";
 import { TargetHeader } from "../primitives/TargetHeader";

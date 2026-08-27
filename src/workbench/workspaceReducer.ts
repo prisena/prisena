@@ -79,9 +79,9 @@ import {
   retainPaimonOutlineRoute,
   startPaimonOutlineStructureRequest,
 } from "./paimonOutlineStructureState";
+import { structureWindowRows } from "./inspectionPaging";
 
 const INITIAL_PANE_ID = "pane-1";
-const DEFAULT_PAGE_SIZE = 100;
 const OUTLINE_PAGE_WINDOW_LIMIT = 4;
 
 export type { InspectorWorkspaceAction } from "./workspaceActions";
@@ -2402,7 +2402,7 @@ export function emptyMetadata(): InspectionSessionMetadataState {
     formatSubjectKey: null,
     rowGroups: [],
     rowGroupOffset: 0,
-    rowGroupLimit: DEFAULT_PAGE_SIZE,
+    rowGroupLimit: structureWindowRows(),
     rowGroupTotal: 0,
     columnPaths: {},
     columnChunks: {},

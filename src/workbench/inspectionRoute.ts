@@ -24,9 +24,10 @@ import type {
   QueryResult,
   SchemaField,
 } from "../types";
+import { evidenceWindowRows } from "../evidenceWindow";
 import {
   formatPaimonPartitionValues,
-  PAIMON_ACCOUNT_PAGE_LIMIT,
+  paimonAccountPageLimit,
 } from "./paimonCurrentRevisionState";
 import {
   paimonDataFileRevealPathKey,
@@ -230,7 +231,7 @@ export function routeForPaimonManifestOccurrence(
           manifestArtifactReference: item.manifestArtifactReference,
         },
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       },
     }),
   };
@@ -275,7 +276,7 @@ export function routeForPaimonPartition(
         kind: "bucketCoordinates",
         parent: { kind: "partition", partitionReference: item.partitionReference },
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       },
     }),
   };
@@ -318,7 +319,7 @@ export function routeForPaimonBucketCoordinate(
           bucketCoordinateReference: item.bucketCoordinateReference,
         },
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       },
     }),
   };
@@ -351,7 +352,7 @@ export function routeForPaimonIndexEntry(
         kind: "deletionVectors",
         parent: { kind: "indexEntry", indexEntryReference: item.indexEntryReference },
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       },
     }),
   };
@@ -538,15 +539,15 @@ export function paimonAccountRequestForRoute(
   ) return page.accountRequest;
   switch (page.page) {
     case "data-files":
-      return { kind: "dataFileIdentities", parent: null, offset: 0, limit: 100 };
+      return { kind: "dataFileIdentities", parent: null, offset: 0, limit: evidenceWindowRows() };
     case "data-file":
       return page.dataFileIdentityReference
-        ? { kind: "dataFileIdentities", parent: null, offset: 0, limit: 100 }
+        ? { kind: "dataFileIdentities", parent: null, offset: 0, limit: evidenceWindowRows() }
         : null;
     case "manifests":
-      return { kind: "manifestOccurrences", parent: null, offset: 0, limit: 100 };
+      return { kind: "manifestOccurrences", parent: null, offset: 0, limit: evidenceWindowRows() };
     case "manifest":
-      return { kind: "manifestArtifacts", parent: null, offset: 0, limit: 100 };
+      return { kind: "manifestArtifacts", parent: null, offset: 0, limit: evidenceWindowRows() };
     case "layout":
       return page.bucketReference
         ? {
@@ -556,32 +557,32 @@ export function paimonAccountRequestForRoute(
               bucketCoordinateReference: page.bucketReference,
             },
             offset: 0,
-            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+            limit: paimonAccountPageLimit(),
           }
         : page.partitionReference
         ? {
             kind: "bucketCoordinates",
             parent: { kind: "partition", partitionReference: page.partitionReference },
             offset: 0,
-            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+            limit: paimonAccountPageLimit(),
           }
         : {
             kind: "partitions",
             parent: null,
             offset: 0,
-            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+            limit: paimonAccountPageLimit(),
           };
     case "changelog":
-      return { kind: "changelogEntries", parent: null, offset: 0, limit: 100 };
+      return { kind: "changelogEntries", parent: null, offset: 0, limit: evidenceWindowRows() };
     case "index":
       return page.indexEntryReference
         ? {
             kind: "deletionVectors",
             parent: { kind: "indexEntry", indexEntryReference: page.indexEntryReference },
             offset: 0,
-            limit: 100,
+            limit: evidenceWindowRows(),
           }
-        : { kind: "indexEntries", parent: null, offset: 0, limit: 100 };
+        : { kind: "indexEntries", parent: null, offset: 0, limit: evidenceWindowRows() };
     case "manifest-entry":
     case "deletion-vector":
     case "overview":
@@ -728,8 +729,12 @@ function orcPageKey(page: OrcFileRoute): string {
       return `stripes/${page.stripe}`;
     case "column":
       return `stripes/${page.stripe}/columns/${page.column}`;
+    case "stripe-streams":
+      return `stripes/${page.stripe}/streams`;
     case "stream":
       return `stripes/${page.stripe}/streams/${page.stream}`;
+    case "stream-entries":
+      return `stripes/${page.stripe}/streams/${page.stream}/${page.family}`;
     case "stream-stored-payload":
       return `stripes/${page.stripe}/streams/${page.stream}/stored-payload`;
     default:
@@ -779,7 +784,9 @@ export function inspectionRouteKey(route: InspectionRoute): string {
     switch (orcPage.page) {
       case "stripe": return `file/stripes/${orcPage.stripe}`;
       case "column": return `file/stripes/${orcPage.stripe}/columns/${orcPage.column}`;
+      case "stripe-streams": return `file/stripes/${orcPage.stripe}/streams`;
       case "stream": return `file/stripes/${orcPage.stripe}/streams/${orcPage.stream}`;
+      case "stream-entries": return `file/stripes/${orcPage.stripe}/streams/${orcPage.stream}/${orcPage.family}`;
       case "stream-stored-payload": return `file/stripes/${orcPage.stripe}/streams/${orcPage.stream}/stored-payload`;
       default: return `file/${orcPage.page}`;
     }

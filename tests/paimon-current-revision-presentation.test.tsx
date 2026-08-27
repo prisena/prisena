@@ -588,9 +588,11 @@ describe("Paimon Current Revision Evidence Spine", () => {
       '<span class="virtual-table__header-label">Coverage</span>',
     );
 
-    // A window the reader cannot move is not a window, so the collection keeps
-    // the real Pager even when one page holds everything.
-    expect(markup).toContain('class="pager"');
+    // One page holds all three identities — `complete · 3` above says so — and
+    // a stepper whose only destination is the current one is not a window
+    // control, it is a disabled button at rest (ADR-0079). The test below
+    // covers the other half: a genuine `window 0–2 of 9` keeps its Pager.
+    expect(markup).not.toContain('class="pager"');
 
     expect(markup).toContain("Open raw evidence");
     expect(markup).not.toContain("paimon-account-ledger");
@@ -788,7 +790,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
     // much of the stored extent they are is the coverage. Only the payload
     // keeps its own presentation, because a viewer would have to guess a format
     // the bytes never declared.
-    expect(loadedMarkup).toContain('class="account-card is-file is-wide"');
+    expect(loadedMarkup).toContain('class="account-card is-file is-body-raw is-wide"');
     expect(loadedMarkup).toContain("Bounded raw evidence");
     expect(loadedMarkup).toContain(
       "Add · data-browser-east-0.parquet · manifestEntryBinary · bytes 0–4 of 4 · Base64",

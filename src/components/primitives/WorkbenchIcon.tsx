@@ -6,6 +6,7 @@ export type WorkbenchIconName =
   | "chevron"
   | "filter"
   | "chevronDown"
+  | "chevronLeft"
   | "columns"
   | "connections"
   | "duplicate"
@@ -62,6 +63,7 @@ const codiconByName: Partial<Record<WorkbenchIconName, string>> = {
   check: "check",
   chevron: "chevron-right",
   chevronDown: "chevron-down",
+  chevronLeft: "chevron-left",
   clearAll: "clear-all",
   close: "close",
   columns: "split-horizontal",

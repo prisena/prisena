@@ -25,7 +25,15 @@ export type AccountCoverage =
    * retained count *is* the whole.
    */
   | { kind: "complete"; retained: number; of?: number }
-  /** One bounded window of a larger retained population. */
+  /**
+   * One bounded window of a larger retained population.
+   *
+   * Deliberately derived from `limit` rather than from what arrived. A window
+   * that declares four rows and holds two is the case the card honesty law
+   * exists for: the chip states the bound, and the `cut` line counts the
+   * difference. Reporting what arrived would erase the very difference the cut
+   * is there to state.
+   */
   | { kind: "window"; offset: number; limit: number; total: number }
   /** One bounded byte sample of a larger stored extent. */
   | { kind: "sample"; sampledBytes: number; totalBytes: number; truncated: boolean }
@@ -125,6 +133,51 @@ export function coverageHasEvidence(coverage: AccountCoverage): boolean {
     case "onDemand":
       return false;
   }
+}
+
+/**
+ * What kind of reading a card's body is.
+ *
+ * ADR-0075 named five body kinds but left the kind expressed only as the root
+ * class of whatever a caller passed as `children`, which is why nothing could
+ * order a page by it. Declaring it makes the detail ladder data.
+ *
+ * `none` is not a sixth kind of body; it is the absence of one. A card that
+ * renders no body states a reason instead — a bound that was hit, a product
+ * cut, a read that has not been admitted — and that is a footnote to a page,
+ * never its opening.
+ */
+export type AccountBodyKind =
+  | "facts"
+  | "fields"
+  | "collection"
+  | "bytes"
+  | "raw"
+  | "none";
+
+/**
+ * How deep into the evidence a body reaches, and so where it sits on its page.
+ *
+ * The page reads as a descent: conclusions, then the listings behind them, then
+ * the bytes behind those, then whatever could not be read at all. A reader
+ * scanning from the top meets the most summarised account first and the least
+ * summarised last, and the order is a property of what each account IS rather
+ * than of what its author thought was interesting.
+ *
+ * This resolves the detail-above-collection ambiguity ADR-0075 recorded as
+ * unresolved when it rejected the Evidence Spine.
+ */
+const ACCOUNT_BODY_DEPTH: Record<AccountBodyKind, number> = {
+  facts: 1,
+  fields: 2,
+  collection: 3,
+  bytes: 4,
+  raw: 5,
+  none: 6,
+};
+
+export function accountBodyDepth(kind: AccountBodyKind): number {
+  return ACCOUNT_BODY_DEPTH[kind];
 }
 
 /**

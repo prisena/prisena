@@ -10,6 +10,7 @@ import { cx } from "../../shared/classNames";
 import {
   coverageDeclaredItems,
   coverageTone,
+  type AccountBodyKind,
   type AccountCoverage,
   type AccountProvenance,
 } from "./accountEvidence";
@@ -36,18 +37,28 @@ import type { OverviewDetailTone } from "./OverviewDetailCard";
  * layout fact rather than evidence — a route that exists to show one bounded
  * collection wants that collection measured against the pane.
  */
-const AccountPageContext = createContext<{ soleAccount: boolean }>({
-  soleAccount: false,
-});
+const AccountPageContext = createContext<{
+  soleAccount: boolean;
+  deepestId: string | null;
+}>({ soleAccount: false, deepestId: null });
 
 export function AccountPageScope({
   soleAccount,
+  deepestId = null,
   children,
 }: {
   soleAccount: boolean;
+  /**
+   * Which account is the page's most-detailed one. A card cannot see its
+   * siblings, and this is the one question whose answer depends on them.
+   */
+  deepestId?: string | null;
   children: ReactNode;
 }) {
-  const value = useMemo(() => ({ soleAccount }), [soleAccount]);
+  const value = useMemo(
+    () => ({ soleAccount, deepestId }),
+    [soleAccount, deepestId],
+  );
   return (
     <AccountPageContext.Provider value={value}>
       {children}
@@ -63,10 +74,45 @@ export function AccountPageScope({
  * a definite track to fill. This is what replaced the per-route height oracle
  * — the answer is local to the card rather than guessed once for the route.
  */
-const AccountCardContext = createContext<{ ownsPage: boolean } | null>(null);
+const AccountCardContext = createContext<{
+  ownsPage: boolean;
+  wholeWindow: boolean;
+} | null>(null);
 
 export function useAccountCardOwnsPage(): boolean {
   return useContext(AccountCardContext)?.ownsPage ?? false;
+}
+
+/**
+ * Whether this card should render its window whole rather than scroll inside a
+ * viewport of its own.
+ *
+ * True for the page's most-detailed account, which ADR-0077 makes the last
+ * thing on the page. Nothing follows it, so there is nothing for a tall card to
+ * push out of reach — the page simply scrolls, and the reader moves through the
+ * window with the same gesture they used to get down to it. A card with peers
+ * below it cannot do this, which is why it is the deepest account and not any
+ * collection that gets the treatment.
+ */
+export function useAccountCardRendersWholeWindow(): boolean {
+  return useContext(AccountCardContext)?.wholeWindow ?? false;
+}
+
+/**
+ * What a card's body actually is, as opposed to what its caller builds.
+ *
+ * A card states a reason instead of a body whenever its caller passed no
+ * children — a bound that was hit, a read not yet admitted, a product cut — and
+ * that is true however the caller arrived there. So a call site declares the
+ * one kind its body would be and absence is resolved here, for the same reason
+ * provenance is enforced here: a law every format has to remember is a law four
+ * of them will forget.
+ */
+export function resolvedBodyKind(
+  bodyKind: AccountBodyKind,
+  children: ReactNode,
+): AccountBodyKind {
+  return children === undefined ? "none" : bodyKind;
 }
 
 export function AccountCard({
@@ -74,6 +120,7 @@ export function AccountCard({
   icon,
   tone,
   title,
+  bodyKind,
   question,
   coverage,
   provenance,
@@ -89,6 +136,19 @@ export function AccountCard({
   icon: WorkbenchIconName;
   tone: OverviewDetailTone;
   title: string;
+  /**
+   * What kind of reading this card's body is, which is what places it on its
+   * page: the grid orders accounts by how deep into the evidence they reach.
+   *
+   * Required rather than inferred. The kind used to live only in the root class
+   * of `children`, where nothing could read it, and a card that renders no body
+   * has no class to read at all — so the one place that always knows is the
+   * call site.
+   *
+   * Declare the kind the body WOULD be. A caller whose children are conditional
+   * does not restate the condition here; `resolvedBodyKind` reads the absence.
+   */
+  bodyKind: AccountBodyKind;
   /** The reader question this account answers. Optional onboarding copy. */
   question?: string;
   coverage: AccountCoverage;
@@ -123,9 +183,11 @@ export function AccountCard({
   children?: ReactNode;
 }) {
   const { t } = useI18n();
-  const { soleAccount } = useContext(AccountPageContext);
+  const { soleAccount, deepestId } = useContext(AccountPageContext);
   const ownsPage = wide && soleAccount;
+  const wholeWindow = deepestId !== null && deepestId === id;
   const declared = coverageDeclaredItems(coverage);
+  const resolvedKind = resolvedBodyKind(bodyKind, children);
 
   const heading = (
     <>
@@ -142,6 +204,7 @@ export function AccountCard({
       className={cx(
         "account-card",
         `is-${tone}`,
+        `is-body-${resolvedKind}`,
         wide && "is-wide",
         className,
       )}
@@ -164,7 +227,7 @@ export function AccountCard({
 
       {children !== undefined && (
         <div className="account-card__body">
-          <AccountCardContext.Provider value={{ ownsPage }}>
+          <AccountCardContext.Provider value={{ ownsPage, wholeWindow }}>
             {children}
           </AccountCardContext.Provider>
           {/* A statement, not a control. The difference has to be counted —

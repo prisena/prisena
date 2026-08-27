@@ -32,7 +32,7 @@ import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
 import {
   formatPaimonPartitionValues,
-  PAIMON_ACCOUNT_PAGE_LIMIT,
+  paimonAccountPageLimit,
   samePaimonAccountPageRequest,
 } from "../../workbench/paimonCurrentRevisionState";
 import {
@@ -430,7 +430,7 @@ function projectPaimonFile(
       kind,
       parent: null,
       offset: 0,
-      limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      limit: paimonAccountPageLimit(),
     })
     ?? accountPages.find((candidate) => (
       candidate.kind === kind && candidate.parent === null
@@ -554,7 +554,7 @@ function projectPaimonFile(
               manifestArtifactReference: item.manifestArtifactReference,
             },
             offset: 0,
-            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+            limit: paimonAccountPageLimit(),
           };
           const entries = exactAccountPage(entriesRequest);
           const entryChildren = entries?.kind === "manifestEntries"
@@ -645,7 +645,7 @@ function projectPaimonFile(
             manifestArtifactReference: path.manifestArtifactReference,
           },
           offset: 0,
-          limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+          limit: paimonAccountPageLimit(),
         };
         ensureNavigationPath(manifestChildren, [{
           id: `manifest-list:${path.manifestRole}:${path.declaringManifestList}`,
@@ -840,7 +840,7 @@ function projectPaimonFile(
             kind: "bucketCoordinates",
             parent: { kind: "partition", partitionReference: item.partitionReference },
             offset: 0,
-            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+            limit: paimonAccountPageLimit(),
           };
           return partitionNode(
             item.partitionReference,
@@ -878,7 +878,7 @@ function projectPaimonFile(
             kind: "bucketCoordinates",
             parent: { kind: "partition", partitionReference: addressedPartition.reference },
             offset: 0,
-            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+            limit: paimonAccountPageLimit(),
           };
       layoutChildren.push(partitionNode(
         addressedPartition.reference,
@@ -994,7 +994,7 @@ function projectPaimonFile(
         kind: "deletionVectors",
         parent: { kind: "indexEntry", indexEntryReference },
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       };
       const indexRoute: InspectionRoute = addressedIndex.currentRoute
         && page?.page === "index"
@@ -1023,7 +1023,7 @@ function projectPaimonFile(
           kind: "deletionVectors",
           parent: { kind: "indexEntry", indexEntryReference: path.indexEntryReference },
           offset: 0,
-          limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+          limit: paimonAccountPageLimit(),
         };
         ensureNavigationPath(indexChildren, [{
           id: `account-index:${path.indexEntryReference}`,

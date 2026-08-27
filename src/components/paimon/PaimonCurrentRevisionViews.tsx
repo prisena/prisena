@@ -199,6 +199,7 @@ export function PaimonCurrentRevisionView({
         icon="dataFile"
         tone="data"
         title={t("paimon.currentStateTitle")}
+        bodyKind="facts"
         question={t("paimon.currentStateSubtitle")}
         coverage={{ kind: "complete", retained: directory.currentState.length }}
       >
@@ -213,6 +214,7 @@ export function PaimonCurrentRevisionView({
         icon="snapshot"
         tone="snapshot"
         title={t("paimon.metadataLineageTitle")}
+        bodyKind="facts"
         question={t("paimon.metadataLineageSubtitle")}
         coverage={{ kind: "complete", retained: directory.metadataLineage.length }}
       >
@@ -229,6 +231,7 @@ export function PaimonCurrentRevisionView({
         icon="evidence"
         tone="file"
         title={t("paimon.revisionQualificationsTitle")}
+        bodyKind="facts"
         question={t("paimon.revisionQualificationsSubtitle")}
         coverage={{ kind: "complete", retained: qualifications.length }}
         provenance={uniformProvenance(
@@ -339,6 +342,7 @@ export function PaimonCapabilitiesView({
         icon="paimon"
         tone="file"
         title={t("paimon.capabilitiesTitle")}
+        bodyKind="collection"
         question={t("paimon.capabilitiesSubtitle")}
         coverage={root.capabilities.length > 0
           ? { kind: "complete", retained: root.capabilities.length }
@@ -393,6 +397,7 @@ function PaimonRootPendingPage({
         icon={icon}
         tone={tone}
         title={title}
+        bodyKind="none"
         coverage={pending
           ? { kind: "pending" }
           : {
@@ -686,6 +691,7 @@ export function PaimonAccountPageView({
           icon="evidence"
           tone="file"
           title={t("paimon.accountLedgerTitle")}
+          bodyKind="none"
           coverage={pending
             ? { kind: "pending" }
             : failure
@@ -794,6 +800,7 @@ export function PaimonAccountPageView({
         icon={emblem.icon}
         tone={emblem.tone}
         title={title}
+        bodyKind="collection"
         question={purpose ?? undefined}
         coverage={accountPageCoverage(page, rowPage, t, formats)}
         provenance={pageProvenance(page)}
@@ -823,18 +830,18 @@ export function PaimonAccountPageView({
                 })}
                 rowKey={(row) => row.key}
                 emptyLabel={emptyClaim(page.kind, t)}
-                previousLabel={t("paimon.previousPage")}
-                nextLabel={t("paimon.nextPage")}
                 // A window being replaced offers no second move until the first
                 // one lands, so the Pager disables itself rather than queueing.
-                onPageChange={pending
-                  ? undefined
-                  : (offset) => void actions.loadCurrentRevisionPage({
-                      kind: page.kind,
-                      parent: page.parent,
-                      offset,
-                      limit: page.limit,
-                    })}
+                // `busy`, not an absent handler: dropping the handler is how a
+                // collection says it has no offset action at all, and the
+                // control would vanish and reappear on every page turn.
+                busy={pending !== null}
+                onPageChange={(offset) => void actions.loadCurrentRevisionPage({
+                  kind: page.kind,
+                  parent: page.parent,
+                  offset,
+                  limit: page.limit,
+                })}
               />
             )
           : undefined}
@@ -976,6 +983,7 @@ function manifestEntryOccurrence(
           icon="manifest"
           tone="manifest"
           title={t("paimon.manifestOccurrenceTitle")}
+          bodyKind="facts"
           question={t("paimon.manifestOccurrenceSubtitle")}
           coverage={{ kind: "complete", retained: facts.length }}
           provenance={uniformProvenance([entry.provenance])}
@@ -1045,6 +1053,7 @@ function changelogOccurrence(
           icon="manifest"
           tone="manifest"
           title={t("paimon.changelogOccurrenceTitle")}
+          bodyKind="facts"
           question={t("paimon.changelogOccurrenceSubtitle")}
           coverage={{ kind: "complete", retained: facts.length }}
           provenance={uniformProvenance([entry.provenance])}
@@ -1164,6 +1173,7 @@ function deletionVectorOccurrence(
           icon="manifest"
           tone="manifest"
           title={t("paimon.deletionVectorDeclarationTitle")}
+          bodyKind="facts"
           question={t("paimon.deletionVectorDeclarationSubtitle")}
           coverage={{ kind: "complete", retained: facts.length }}
           provenance={uniformProvenance([declaration.provenance])}
@@ -1202,6 +1212,7 @@ function OccurrenceReferencesCard({
       icon="evidence"
       tone="file"
       title={t("paimon.referencesTitle")}
+      bodyKind="facts"
       question={t("paimon.referencesSubtitle")}
       coverage={{ kind: "complete", retained: rows.length }}
       provenance="accountDerived"
@@ -1267,6 +1278,7 @@ export function PaimonAbsentSubjectPage({
         icon={icon}
         tone={tone}
         title={title}
+        bodyKind="none"
         question={question}
         coverage={coverage}
         // The chip carries the reason, but a read that failed while the reader
@@ -1421,6 +1433,7 @@ export function PaimonDataFileIdentityPanel({
         icon="dataFile"
         tone="data"
         title={t("paimon.identityFacts")}
+        bodyKind="facts"
         // The one qualification a record count on this page always needs: it is
         // evidence about the file, not the table's logical row count.
         question={t("paimon.physicalRecordsNotLogical")}
@@ -1448,6 +1461,7 @@ export function PaimonDataFileIdentityPanel({
         icon="evidence"
         tone="file"
         title={t("paimon.admission")}
+        bodyKind="facts"
         question={t("paimon.admissionSubtitle")}
         coverage={{ kind: "complete", retained: admission.length }}
         provenance="accountDerived"
@@ -1465,6 +1479,7 @@ export function PaimonDataFileIdentityPanel({
         icon="results"
         tone="schema"
         title={t("paimon.statistics")}
+        bodyKind="facts"
         question={t("paimon.statisticsSubtitle")}
         coverage={statistics}
         provenance={uniformProvenance([identity.statistics.provenance])}
@@ -1560,6 +1575,7 @@ export function PaimonRawValueWindowView({
       icon="evidence"
       tone="file"
       title={t("paimon.rawValuesTitle")}
+      bodyKind="raw"
       question={t("paimon.rawValueSubject", { evidence: subject, detail: window })}
       coverage={raw.data
         ? {

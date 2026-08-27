@@ -127,7 +127,7 @@ describe("ActivePreviewContextRail", () => {
       'class="data-tool-view__context-navigation"',
     );
     expect(markup).toContain("Browser mock");
-    expect(markup).toContain('aria-label="Next preview page"');
+    expect(markup).toContain('aria-label="Next window of Data preview"');
     expect(markup).not.toContain("data-tool-view__context-actions");
     expect(markup).not.toContain("data-inline-preview__close");
   });

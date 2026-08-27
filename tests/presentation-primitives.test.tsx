@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AccountAction } from "../src/components/primitives/AccountAction";
+import { AccountCard } from "../src/components/primitives/AccountCard";
+import { AccountGridPage } from "../src/components/primitives/AccountGridPage";
+import type { AccountBodyKind } from "../src/components/primitives/accountEvidence";
 import { DrillLink } from "../src/components/primitives/DrillLink";
 import { Spinner } from "../src/components/primitives/Spinner";
 import { Tag } from "../src/components/primitives/Tag";
@@ -38,7 +42,10 @@ describe("presentation primitives", () => {
     expect(markup).toContain('class="spinner" aria-hidden="true"');
     expect(markup).toContain('class="table-drill-link"');
     expect(markup).toContain('aria-label="Open row group"');
-    expect(markup).toContain('<i aria-hidden="true">›</i>');
+    // The mark is a component, not a character. It is the one place the
+    // destination promise is drawn, so it is pinned by name.
+    expect(markup).toContain('class="workbench-icon codicon codicon-chevron-right"');
+    expect(markup).not.toContain("›");
   });
 
   test("Plan evidence badge owns provenance and completeness classes", () => {
@@ -97,5 +104,86 @@ describe("presentation primitives", () => {
     );
 
     expect(markup).toContain('aria-pressed="true"');
+  });
+});
+
+describe("the Account Grid's descent", () => {
+  const card = (id: string, bodyKind: AccountBodyKind, body?: string) => (
+    <AccountCard
+      key={id}
+      id={id}
+      icon="evidence"
+      tone="file"
+      title={id}
+      bodyKind={bodyKind}
+      coverage={{ kind: "complete", retained: 1 }}
+    >
+      {body}
+    </AccountCard>
+  );
+
+  const idsInOrder = (markup: string) =>
+    [...markup.matchAll(/aria-label="([a-z-]+)"/g)].map((match) => match[1]);
+
+  const page = (children: ReactNode) =>
+    renderToStaticMarkup(<I18nProvider><AccountGridPage>{children}</AccountGridPage></I18nProvider>);
+
+  test("orders accounts by how deep into the evidence their body reaches", () => {
+    // Authored in the worst order a page could pick: the rawest evidence first
+    // and the conclusions last.
+    const markup = page([
+      card("raw", "raw", "{}"),
+      card("bytes", "bytes", "00"),
+      card("collection", "collection", "rows"),
+      card("fields", "fields", "links"),
+      card("facts", "facts", "terms"),
+    ]);
+
+    expect(idsInOrder(markup)).toEqual([
+      "facts",
+      "fields",
+      "collection",
+      "bytes",
+      "raw",
+    ]);
+  });
+
+  test("sorts a card that states a reason to the page's foot, whatever kind it declared", () => {
+    // The card declares `collection` — it would render one if it had rows — but
+    // it passed no children, so it states a reason instead and is a footnote.
+    const markup = page([
+      card("reason", "collection"),
+      card("facts", "facts", "terms"),
+    ]);
+
+    expect(idsInOrder(markup)).toEqual(["facts", "reason"]);
+    expect(markup).toContain("is-body-none");
+    expect(markup).not.toContain("is-body-collection");
+  });
+
+  test("keeps the order a page authored between accounts of equal depth", () => {
+    // Depth places the bands; within a band the page's own judgement stands.
+    const markup = page([
+      card("first", "facts", "terms"),
+      card("second", "facts", "terms"),
+      card("third", "facts", "terms"),
+    ]);
+
+    expect(idsInOrder(markup)).toEqual(["first", "second", "third"]);
+  });
+
+  test("reorders the DOM itself, never with CSS order", () => {
+    // The shell claims reading order as the thing it owns. `order` would move a
+    // card for the eye while leaving it where it was for a screen reader and
+    // for the Tab key, so the sort has to reach the markup.
+    const markup = page([
+      card("collection", "collection", "rows"),
+      card("facts", "facts", "terms"),
+    ]);
+
+    expect(markup.indexOf('aria-label="facts"')).toBeLessThan(
+      markup.indexOf('aria-label="collection"'),
+    );
+    expect(markup).not.toContain("order:");
   });
 });

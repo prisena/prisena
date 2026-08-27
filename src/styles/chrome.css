@@ -98,7 +98,7 @@
 .appearance-mode-option > strong { min-width: 0; overflow: hidden; font-size: var(--font-size-sm); font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .appearance-mode-option > small { min-width: 0; color: var(--text-muted); font-size: var(--font-size-xs); line-height: 1.25; }
 .appearance-mode-option__check { position: absolute; top: 7px; right: 7px; width: 16px; height: 16px; display: grid; place-items: center; color: var(--on-accent); background: var(--accent); border-radius: 50%; opacity: 0; }
-.appearance-mode-option__check svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+.appearance-mode-option__check > .workbench-icon { width: 11px; height: 11px; font-size: 11px; }
 .appearance-mode-option.is-active .appearance-mode-option__check { opacity: 1; }
 .appearance-popover__footer { margin: 10px 0 0; padding: 9px 7px 3px; color: var(--text-faint); border-top: 1px solid var(--border-subtle); font-size: var(--font-size-xs); }
 

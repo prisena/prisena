@@ -185,6 +185,8 @@ function render(
         onOpenSchema={() => {}}
         onOpenStripes={() => {}}
         onOpenStoredPayload={() => {}}
+        onOpenStripeStreams={() => {}}
+        onOpenStreamEntries={() => {}}
       />
     </I18nProvider>,
   );
@@ -307,27 +309,30 @@ describe("ORC structure presentation", () => {
 
     expect(schema).toContain("account-page orc-schema-page");
     // The account IS the page, declared on the card rather than by a page class.
-    expect(schema).toContain("account-card is-schema is-wide");
+    expect(schema).toContain("account-card is-schema is-body-collection is-wide");
     // A child page names its own subject; its ancestry is the Breadcrumb's, so
     // the file is not restated here.
     expect(schema).toContain("account-subject");
     expect(schema).toContain("ORC Schema");
     expect(schema).not.toContain("sample.orc");
     expect(schema).toContain("virtual-table");
-    // Rendered rows are the window the coverage declares, and the window can
-    // still be moved, so the Pager survives the loss of its Panel.
-    expect(schema).toContain("account-collection__pager");
+    // Three nodes out of three: the coverage chip says `complete`, so there is
+    // no other window to reach and no control offering to reach one. The strip
+    // keeps the slot and CSS collapses it, since the host holds the element
+    // and only the element knows whether it has anywhere to go (ADR-0079).
+    expect(schema).toContain("virtual-table__window-controls");
+    expect(schema).not.toContain('class="pager"');
     expect(schema).toContain("complete · 3");
     expect(schema).not.toContain('class="panel');
 
     expect(stripes).toContain("account-page orc-stripes-page");
-    expect(stripes).toContain("account-card is-row-group is-wide");
+    expect(stripes).toContain("account-card is-row-group is-body-collection is-wide");
     expect(stripes).toContain("Open Stripe 0");
     expect(stripes).toContain("complete · 1");
     expect(stripes).not.toContain('class="panel');
   });
 
-  test("splits a Stripe into its own evidence, its Columns, and its Streams", () => {
+  test("gives a Stripe one most-detailed account and sends its Streams to a Route", () => {
     const markup = render({ page: "stripe", stripe: 0 });
 
     expect(markup).toContain("account-page orc-stripe-page");
@@ -337,18 +342,33 @@ describe("ORC structure presentation", () => {
     expect(markup).toContain("ORC Columns");
     expect(markup).toContain("ORC Streams");
     expect(cardCount(markup)).toBe(4);
-    // Each collection states its own bound rather than sharing one route
-    // height with the ledger stacked above it, and both denominate against the
-    // Stripe Footer's declared counts rather than against their own window —
-    // otherwise the identity card and the listing cards would print two
-    // different numbers and call both the Stripe's Streams.
+    // Both listings still denominate against the Stripe Footer's declared
+    // counts rather than against their own window, so the identity card and the
+    // listing cards never print two different numbers for one thing.
     expect(markup).toContain("complete · 3");
     expect(markup).toContain("2 of 6 retained");
-    // The four Streams the read did not reach are counted on the card rather
-    // than left as the gap between two numbers on screen.
-    expect(card(markup, "ORC Streams")).toContain("2 on this card · 4 more are not");
+
+    // Columns are this page's one most-detailed account, so they are the only
+    // table on it; Streams keep their coverage and become a way in (ADR-0077).
+    expect(card(markup, "ORC Columns")).toContain("virtual-table");
+    const streams = card(markup, "ORC Streams");
+    expect(streams).not.toContain("virtual-table");
+    expect(streams).toContain("Open the Streams in this Stripe");
     expect(markup).not.toContain("is-dual-table-stack");
     expect(markup).not.toContain("native-detail-page");
+  });
+
+  test("counts the Streams a Stripe read never reached on the Route that lists them", () => {
+    // The count did not disappear with the table: it moved to the account that
+    // renders the rows it is a remainder of.
+    const listing = render({ page: "stripe-streams", stripe: 0 });
+
+    expect(listing).toContain("account-page orc-stripe-streams-page");
+    expect(listing).toContain("ORC Streams");
+    expect(listing).toContain("2 of 6 retained");
+    expect(listing).toContain("2 on this card · 4 more are not");
+    expect(listing).toContain("virtual-table");
+    expect(cardCount(listing)).toBe(1);
   });
 
   test("keeps the Stripe Footer's own declared child counts on the page", () => {
@@ -421,7 +441,7 @@ describe("ORC structure presentation", () => {
   test("counts, and does not advertise, the remainder a Stripe read never reached", () => {
     // The audited case: a Stripe Footer declaring 160 Streams whose read
     // returned the first 100.
-    const markup = render({ page: "stripe", stripe: 0 }, {
+    const streamsOverride: Partial<OrcInspectorData> = {
       stripes: {
         offset: 0,
         limit: 100,
@@ -450,8 +470,15 @@ describe("ORC structure presentation", () => {
           })),
         },
       },
-    });
-    const streams = card(markup, "ORC Streams");
+    };
+    const markup = render({ page: "stripe", stripe: 0 }, streamsOverride);
+    // The entry card on the Stripe page states the bound; the Route that
+    // renders the rows states the remainder, because a remainder is a statement
+    // about rows on screen and the entry card has none.
+    expect(card(markup, "ORC Streams")).toContain("100 of 160 retained");
+
+    const listing = render({ page: "stripe-streams", stripe: 0 }, streamsOverride);
+    const streams = card(listing, "ORC Streams");
 
     expect(streams).toContain("100 of 160 retained");
     // The 60 Streams outside the read are the whole point: a settled chip over
@@ -459,7 +486,7 @@ describe("ORC structure presentation", () => {
     expect(streams).toContain("100 on this card · 60 more are not");
     // No typed action moves this window, so there is no page 2 to offer. A
     // Pager here would advertise a next page and then refuse to go there.
-    expect(streams).not.toContain("account-collection__pager");
+    expect(streams).not.toContain("virtual-table__window-controls");
     expect(streams).not.toContain("Next ORC Stream page");
     expect(streams).toContain("virtual-table");
   });
@@ -502,7 +529,7 @@ describe("ORC structure presentation", () => {
     // Nothing has been read, so there is no body, no window to page, and no
     // origin to credit.
     expect(columns).not.toContain("virtual-table");
-    expect(columns).not.toContain("account-collection__pager");
+    expect(columns).not.toContain("virtual-table__window-controls");
     expect(columns).not.toContain("account-chip--provenance");
   });
 
@@ -546,7 +573,7 @@ describe("ORC structure presentation", () => {
     // reader at four Streams that were never this account's to reach.
     expect(streams).not.toContain("window 0–0 of 5");
     expect(streams).not.toContain("of 5 retained");
-    expect(streams).not.toContain("account-collection__pager");
+    expect(streams).not.toContain("virtual-table__window-controls");
     // What the narrowing can account for is itself, and the question names the
     // window it was drawn from so its scope is not read as the Column's own.
     expect(streams).toContain("complete · 1");
@@ -612,7 +639,7 @@ describe("ORC structure presentation", () => {
     // rather than implied.
     expect(streams).toContain("1 of 4 retained");
     expect(streams).toContain("1 on this card · 3 more are not");
-    expect(streams).not.toContain("account-collection__pager");
+    expect(streams).not.toContain("virtual-table__window-controls");
     expect(streams).toContain("decoder native");
   });
 
@@ -676,23 +703,46 @@ describe("ORC structure presentation", () => {
     expect(card(after, "Stored framing inventory")).toContain("decoder native");
   });
 
-  test("admits Stream detail as collection cards once Introspect has run", () => {
+  test("admits Stream detail as one table and two ways in once Introspect has run", () => {
     const markup = render({ page: "stream", stripe: 0, stream: 0 });
 
     expect(markup).toContain("Identity and storage evidence for Stream 0");
     expect(markup).toContain("Row Index");
     // The plane a Stream was written on is the reading ORC is here for.
     expect(markup).toContain("Index");
-    expect(markup).toContain("Stored framing inventory");
-    expect(markup).toContain('aria-label="ORC Stream stored framing inventory"');
-    expect(markup).toContain("Compressed chunk");
-    expect(markup).toContain('aria-label="ORC Row Index entries"');
     expect(markup).toContain("Stored payload");
     expect(markup).toContain("3.00 B sampled of 11.0 B");
     expect(markup).toContain("source artifact");
     expect(markup).toContain("Inspect bytes");
     // Admitted evidence no longer offers the way in it already took.
     expect(markup).not.toContain('data-data-action="introspect"');
+
+    // Stored framing is this page's one most-detailed account, so it is the
+    // only table here; the posting families keep their coverage and become
+    // Routes (ADR-0077).
+    expect(markup).toContain("Stored framing inventory");
+    expect(markup).toContain('aria-label="ORC Stream stored framing inventory"');
+    expect(markup).toContain("Compressed chunk");
+    expect(markup).not.toContain('aria-label="ORC Row Index entries"');
+    expect(card(markup, "Row Index entries"))
+      .toContain("Open the Row Index entries for this Stream");
+  });
+
+  test("gives each posting family its own Route with the table the Stream page sent away", () => {
+    const postings = render({
+      page: "stream-entries",
+      stripe: 0,
+      stream: 0,
+      family: "rowIndex",
+    });
+
+    expect(postings).toContain("account-page orc-stream-entries-page");
+    expect(postings).toContain("Row Index entries");
+    expect(postings).toContain('aria-label="ORC Row Index entries"');
+    expect(cardCount(postings)).toBe(1);
+    // Both windows came from the same Introspect, so the Route that shows one
+    // of them accounts to that same operation.
+    expect(postings).toContain("Introspect");
   });
 
   test("states why a posting family has nothing rather than showing an empty table", () => {
@@ -818,7 +868,7 @@ describe("ORC structure presentation", () => {
 
   test("reads a family emptied by the shared window as a window, not as a bound", () => {
     const markup = render(
-      { page: "stream", stripe: 0, stream: 0 },
+      { page: "stream-entries", stripe: 0, stream: 0, family: "rowIndex" },
       { streamDetails: { "0:0": movedWindow } },
     );
     const postings = card(markup, "Row Index entries");
@@ -833,13 +883,23 @@ describe("ORC structure presentation", () => {
     // the shared window moved past.
     expect(postings).toContain('aria-label="ORC Row Index entries"');
     expect(postings).toContain("This Introspect window holds none of the retained Row Index postings.");
-    expect(markup).toContain("window 100–100 of 220");
+    // The shared window's own position is stated where the request is owned —
+    // the Stream page — since one offset produced every family's window.
+    expect(render(
+      { page: "stream", stripe: 0, stream: 0 },
+      { streamDetails: { "0:0": movedWindow } },
+    )).toContain("window 100–100 of 220");
 
     // A family the Stream cannot carry at all is still not applicable, and a
     // decode that genuinely yielded nothing is still a retention statement.
-    expect(card(markup, "Bloom entries")).toContain("only a Bloom Filter Stream");
+    expect(card(
+      render({ page: "stream-entries", stripe: 0, stream: 0, family: "bloom" }, {
+        streamDetails: { "0:0": movedWindow },
+      }),
+      "Bloom entries",
+    )).toContain("only a Bloom Filter Stream");
     const decodedNothing = render(
-      { page: "stream", stripe: 0, stream: 0 },
+      { page: "stream-entries", stripe: 0, stream: 0, family: "rowIndex" },
       {
         streamDetails: {
           "0:0": {
@@ -935,7 +995,7 @@ describe("ORC structure presentation", () => {
     );
 
     expect(markup).toContain("account-page orc-stored-payload-page");
-    expect(markup).toContain("account-card is-data is-wide");
+    expect(markup).toContain("account-card is-data is-body-bytes is-wide");
     expect(markup).toContain("Byte sample viewer: ORC ROW_INDEX Stream");
     expect(markup).toContain("Back to Stream");
     expect(markup).toContain(">4F<");
@@ -945,7 +1005,7 @@ describe("ORC structure presentation", () => {
     expect(markup).toContain("source artifact");
     // The page has one account, so it takes the pane's height itself.
     expect(markup).toContain("account-chip--coverage is-settled");
-    expect(markup).toContain("account-card is-data is-wide");
+    expect(markup).toContain("account-card is-data is-body-bytes is-wide");
 
     const unread = renderToStaticMarkup(
       <I18nProvider>
