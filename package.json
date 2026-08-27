@@ -16,6 +16,7 @@
     "prototype:icon-glass": "vite --open '/icon-glass-prototype.html'",
     "prototype:settings-page": "vite --open '/settings-page-prototype.html?variant=A'",
     "prototype:unified-middle-page": "vite --open '/unified-middle-page-prototype.html?variant=A'",
+    "prototype:account-gradient": "vite --open '/account-gradient-prototype.html?variant=A'",
     "build": "tsc -b && vite build",
     "typecheck:prototypes": "tsc -p tsconfig.prototypes.json",
     "icon": "bun run scripts/generate-app-icon.ts",
