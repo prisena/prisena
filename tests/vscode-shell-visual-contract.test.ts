@@ -651,6 +651,25 @@ describe("VS Code-shaped Shell visual contract", () => {
       /\.session-page-scroll:has\([^)]*\.account-collection/,
     );
 
+    // A flowing page is exactly as tall as what it says. The row must not be
+    // `1fr`: a fractional track stretches the page to the pane whenever the
+    // pane is taller, and the shell's `align-content: start` turns that surplus
+    // into trailing void the reader can scroll into. It was reachable in the
+    // WKWebView app and not in Chromium, because the old `min-content` floor
+    // measures a `repeat(auto-fill, …)` grid at one column — a far taller page
+    // than the two or three columns actually drawn.
+    expect(styles).toMatch(
+      /\.session-page-content \{[^}]*grid-template-rows: auto;[^}]*align-content: start/,
+    );
+    expect(styles).not.toMatch(
+      /\.session-page-content \{[^}]*grid-template-rows: minmax\(min-content, 1fr\)/,
+    );
+    // The two surfaces that DO take the pane say so with a definite height of
+    // their own, so removing the stretch above cannot have taken it from them.
+    expect(styles).toMatch(
+      /\.session-page-content\.is-fill \{[^}]*height: 100%[^}]*grid-template-rows: minmax\(0, 1fr\)/,
+    );
+
     // Card focus is gone: a card's height is a property of what it declares
     // and of whether it is its page's only account, never of what the reader
     // last clicked. Nothing may reintroduce a per-card viewport state.

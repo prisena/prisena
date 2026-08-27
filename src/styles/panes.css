@@ -212,7 +212,27 @@
 .inspection-session-outline__row > .inspection-session-outline__route:hover { color: inherit; background: transparent; border: 0; }
 .inspection-session-outline__row > button:focus { outline: 0; }
 .session-page-scroll { min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
-.session-page-content { min-width: 0; min-height: 100%; display: grid; grid-template-rows: minmax(min-content, 1fr); padding: 14px 15px 20px; }
+/*
+ * A flowing page is exactly as tall as what it says.
+ *
+ * The row was `minmax(min-content, 1fr)`, and the `1fr` stretched the page to
+ * the pane whenever the pane was taller. That surplus did not disappear: the
+ * shell below sets `align-content: start`, so it became trailing void inside
+ * `.account-page` — 509px of it on a Data file page in a tall pane. It looked
+ * harmless in Chromium because the stretch resolved to exactly the viewport, so
+ * there was never anything to scroll to. It is not harmless. The floor was
+ * `min-content`, and an engine that measures a `repeat(auto-fill, …)` grid's
+ * min-content at one column reports a far taller page than the two or three
+ * columns actually drawn — which is why the void was reachable in the WKWebView
+ * app and not in the browser pane.
+ *
+ * `auto` with `align-content: start` removes the manufactured height rather
+ * than the symptom: the page is its content, the pane keeps its own background
+ * under it, and a scrollbar appears only when there is something to scroll to.
+ * `.is-fill` still takes the pane, because a code editor and a plan canvas own
+ * their whole track — they say so below with a definite height of their own.
+ */
+.session-page-content { min-width: 0; min-height: 100%; display: grid; grid-template-rows: auto; align-content: start; padding: 14px 15px 20px; }
 .session-page-scroll.is-fill { overflow: hidden; scrollbar-gutter: auto; }
 .session-page-content.is-fill { height: 100%; min-height: 0; grid-template-rows: minmax(0, 1fr); }
 .session-page-content > * { min-height: 0; }
