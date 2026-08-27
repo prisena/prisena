@@ -1,4 +1,4 @@
-import { Children, isValidElement, type ReactNode } from "react";
+import { Children, createContext, isValidElement, useContext, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { WorkbenchIcon } from "./WorkbenchIcon";
 import { OverviewMetricStrip } from "./OverviewMetrics";
@@ -7,6 +7,44 @@ import { AccountPageScope, resolvedBodyKind } from "./AccountCard";
 import { cx } from "../../shared/classNames";
 import { accountBodyDepth, type AccountBodyKind, type AccountClaim } from "./accountEvidence";
 import type { EvidenceRow } from "./structureEvidence";
+
+/**
+ * Route-scoped actions, handed to the shell instead of placed by the route.
+ *
+ * Which actions a page offers is the route's to know — only it holds the scope
+ * a Preview reads or the Page an Introspect expands. *Where they sit* is not:
+ * the identity bar is the shell's, and it is the one strip on the page that is
+ * frame rather than evidence, which is exactly what an action is. A route that
+ * placed its own controls had nowhere to put them but above the shell, and that
+ * cost a band of the page to hold one right-aligned button directly over the
+ * identity bar's own right-aligned tags.
+ *
+ * The value is deliberately `ReactNode` and not an action vocabulary. A shell
+ * that knew what a Preview was would be a shell that could be wrong about one.
+ */
+const RouteActionsContext = createContext<ReactNode>(null);
+
+/**
+ * Offer actions to whichever `AccountGridPage` this route renders.
+ *
+ * A route cannot pass them down directly: six format modules sit between the
+ * route and the shell, and none of them has any business in a decision about
+ * Preview. Threading a prop through all six is how the identity bar and the
+ * route strip came to disagree about where the same control lives.
+ */
+export function RouteActionScope({
+  actions,
+  children,
+}: {
+  actions: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <RouteActionsContext.Provider value={actions}>
+      {children}
+    </RouteActionsContext.Provider>
+  );
+}
 
 /**
  * The one middle-page shell (ADR-0075).
@@ -33,7 +71,7 @@ export function AccountGridPage({
   identity?: ReactNode;
   claims?: readonly AccountClaim[];
   /**
-   * Page-scoped affordances (Preview). Actions are frame, not evidence, so
+   * Page-scoped affordances (Introspect). Actions are frame, not evidence, so
    * they sit outside the card grammar rather than inside a card.
    */
   actions?: ReactNode;
@@ -46,13 +84,20 @@ export function AccountGridPage({
   // height. Only the page can see that, so it is the page that says it.
   const soleAccount = accounts.length === 1;
   const ordered = orderByDepth(accounts);
+  // The route's actions lead: a Preview reads the whole subject this bar names,
+  // and a page's own action is always narrower than that — the Stream detail
+  // behind one card, not the rows behind the file.
+  const routeActions = useContext(RouteActionsContext);
+  const bar = (routeActions || actions)
+    ? <div className="account-page__actions">{routeActions}{actions}</div>
+    : null;
   return (
     <AccountPageScope soleAccount={soleAccount} deepestId={deepestAccountId(ordered)}>
       <div className={cx("account-page", className)}>
-        {(identity || actions) && (
+        {(identity || bar) && (
           <div className="account-page__identity">
             {identity}
-            {actions && <div className="account-page__actions">{actions}</div>}
+            {bar}
           </div>
         )}
         {claims && claims.length > 0 && (
@@ -74,7 +119,13 @@ export function AccountGridPage({
             />
           </div>
         )}
-        <div className="account-page__grid">{ordered}</div>
+        <div className="account-page__grid">
+          {/* Claimed here, so a shell composed inside a card cannot draw a
+            * second copy of the controls this bar is already showing. The grid
+            * is the only place a nested one can appear — identity, claims and
+            * boundary are this page's own strips. */}
+          <RouteActionScope actions={null}>{ordered}</RouteActionScope>
+        </div>
         {boundary}
       </div>
     </AccountPageScope>

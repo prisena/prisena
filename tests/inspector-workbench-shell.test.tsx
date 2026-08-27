@@ -1197,13 +1197,25 @@ describe("Inspector Workbench shell", () => {
       expect(previewActions).toHaveLength(2);
       expect(previewActions[0]).toContain("Preview data");
       expect(previewActions[1]).toContain("Preview data");
-      // The action strip carries the controls and nothing else. Its prose used
-      // to open with an eyebrow and a paragraph, which put a second header
-      // above the identity band on every File route.
-      expect(markup).toContain('class="data-route-page__toolbar" role="toolbar"');
+      // The page's control sits inside the identity bar, not in a strip of its
+      // own above the page. A route that drew its own strip spent a band of
+      // every File route on one right-aligned button, directly over the bar's
+      // own right-aligned readiness tag and revision — and, before that, on an
+      // eyebrow and a paragraph that disagreed with the bar about what the page
+      // was.
+      expect(markup).not.toContain("data-route-page__toolbar");
       expect(markup).not.toContain("PAGE ACTIONS");
       expect(markup).not.toContain("Preview a bounded data window");
       expect(markup).toContain('class="account-page__identity"');
+      // Sliced to the grid rather than the claims band, which not every one of
+      // these routes carries.
+      const barStart = markup.indexOf('class="account-page__identity"');
+      const gridStart = markup.indexOf('class="account-page__grid"');
+      expect(barStart).toBeGreaterThan(-1);
+      expect(gridStart).toBeGreaterThan(barStart);
+      const bar = markup.slice(barStart, gridStart);
+      expect(bar).toContain('class="account-page__actions"');
+      expect(bar).toContain('class="data-action-button is-preview"');
       if (index === 0) {
         const previewButton = markup.match(
           /<button type="button" class="data-action-button is-preview"[\s\S]*?<\/button>/,
@@ -2994,9 +3006,14 @@ describe("the Preview data control across every route", () => {
       present: Boolean(button),
       disabled: Boolean(button?.includes("disabled")),
       label: button ?? "",
-      toolbar: markup.match(
-        /<div class="data-route-page__toolbar">[\s\S]*?<\/div>\s*<\/div>/,
-      )?.[0] ?? "",
+      // Where the control sits, not just whether it exists. It belongs to the
+      // identity bar; a page that grew a strip of its own would still satisfy
+      // `present`.
+      inIdentityBar: markup.indexOf('class="account-page__actions"') > -1
+        && markup.indexOf('class="account-page__actions"')
+          > markup.indexOf('class="account-page__identity"')
+        && markup.indexOf('class="account-page__actions"')
+          < markup.indexOf('class="account-page__grid"'),
     };
   }
 
@@ -3039,11 +3056,12 @@ describe("the Preview data control across every route", () => {
     expect(found.present).toBe(true);
     expect(found.disabled).toBe(false);
     expect(found.label).toContain("Preview data");
+    expect(found.inIdentityBar).toBe(true);
   });
 
   test("is absent at a data file whose rows cannot be read", () => {
-    // The Data file panel already states why in its own section, so the
-    // toolbar adds a dead button and nothing else.
+    // The Data file panel already states why in its own section, so a control
+    // here adds a dead button and nothing else.
     const found = control({
       root: "file",
       file: paimonRoute({

@@ -68,7 +68,14 @@
 
 /* ---- identity bar ------------------------------------------------------- */
 
+/*
+ * `min-width: 0` because `.account-page` is a grid, and a grid track sized `1fr`
+ * is `minmax(auto, 1fr)` — its floor is the widest item's min-content. Without
+ * it the bar does not elide; it widens the column and takes the claims band and
+ * every card out past the pane with it.
+ */
 .account-page__identity {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -159,11 +166,27 @@
   width: 100%;
 }
 
+/*
+ * The page's controls, trailing the identity bar.
+ *
+ * `margin-inline-start: auto` rather than relying on the subject taking `flex:
+ * 1`: a page may carry actions with no identity at all, and without the margin
+ * those controls open the bar instead of closing it.
+ */
 .account-page__actions {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   flex-shrink: 0;
+  margin-inline-start: auto;
+}
+
+/* In the bar an action sizes to its own words. The 142px floor it carries
+ * elsewhere is a column width — it keeps a stack of buttons in a Tool View
+ * flush — and in a row beside the subject's name it is 30px of padding taken
+ * from the name. */
+.account-page__actions .data-action-button {
+  min-width: 0;
 }
 
 /* ---- claims band -------------------------------------------------------- */
@@ -615,6 +638,58 @@
    * a box that never scrolls. */
   .account-card__body:not(:has(> .account-collection)) {
     overflow-x: auto;
+  }
+}
+
+/*
+ * The bar yields its action labels before it yields the subject's name.
+ *
+ * Everything else on this row is evidence the reader asked for — the name, the
+ * address, the readiness tag, the revision — and an action is the one thing
+ * whose icon still identifies it without words. Left labelled, the buttons wrap
+ * a long file name onto a second line and grow the bar, which is the crowding
+ * that moving these controls into it was meant to end.
+ *
+ * Two breakpoints because the pair costs twice: measured against this pane's
+ * own bar, a labelled Preview and Introspect need about 650px beside a
+ * 233px file name, and a labelled Preview alone about 530px. Below each, the
+ * name is what gives way, so above each is where the labels stop.
+ *
+ * The label is clipped, not `display: none`. Removing it takes the button's
+ * accessible name with it and leaves a screen reader announcing "button"; the
+ * `title` in `DataActionButton` covers the same gap for a pointer.
+ */
+@container workspace-pane (max-width: 720px) {
+  .account-page__actions:has(> * + *) .data-action-button {
+    width: 30px;
+    padding: 0;
+    gap: 0;
+  }
+
+  .account-page__actions:has(> * + *) .data-action-button > span:last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container workspace-pane (max-width: 600px) {
+  .account-page__actions .data-action-button {
+    width: 30px;
+    padding: 0;
+    gap: 0;
+  }
+
+  .account-page__actions .data-action-button > span:last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 

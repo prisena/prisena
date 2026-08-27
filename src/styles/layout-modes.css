@@ -15,13 +15,11 @@
 .run-empty-state > span { font-size: 24px; }
 .run-empty-state p { max-width: 390px; margin: 0; line-height: 1.5; }
 .run-empty-state button { height: 29px; padding: 0 10px; color: var(--accent-fg); background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-control); font-size: 11px; font-weight: 650; }
-.data-route-page { min-width: 0; min-height: 100%; height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; gap: 10px; }
-.data-route-page.has-inline-preview { height: auto; grid-template-rows: auto auto auto; align-content: start; }
-/* A strip of page-scoped controls, not a header. It carried an eyebrow and a
- * paragraph until the Account Grid gave every page an identity band, at which
- * point the two disagreed about what the page was. */
-.data-route-page__toolbar { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); }
-.data-route-page__actions { min-width: 0; display: flex; align-items: center; gap: 7px; }
+/* A pass-through track. It was two rows — a control strip above the page — until
+ * the controls moved into the shell's identity bar, which is the page's own
+ * frame and was already carrying ORC's Introspect. */
+.data-route-page { min-width: 0; min-height: 100%; height: 100%; display: grid; grid-template-rows: minmax(0, 1fr); }
+.data-route-page > * { min-width: 0; min-height: 0; }
 .data-action-button { min-width: 142px; height: 30px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 10px; color: var(--semantic-data-fg); background: var(--semantic-data-soft); border: 1px solid var(--semantic-data-border); border-radius: var(--radius-inner); font-size: 11px; font-weight: 680; }
 .data-action-button:hover:not(:disabled) { color: var(--semantic-data-fg); background: color-mix(in srgb, var(--semantic-data-soft) 68%, var(--surface-hover)); border-color: var(--semantic-data); }
 .data-action-button.is-introspect { color: var(--level-page); background: color-mix(in srgb, var(--level-page) 8%, var(--surface-panel)); border-color: color-mix(in srgb, var(--level-page) 40%, var(--border-subtle)); }
@@ -29,9 +27,6 @@
 .data-action-button > .workbench-icon,
 .data-action-button > svg { width: 13px; height: 13px; flex: 0 0 auto; font-size: 13px; }
 .data-action-button > svg path { fill: currentColor; stroke: none; }
-.data-route-page__content { min-width: 0; min-height: 0; }
-.data-route-page__content > * { min-height: 0; }
-.data-route-page__preview { min-width: 0; scroll-margin-block: 12px; }
 .parquet-page-row-range { color: var(--text-code); font-family: var(--font-mono); font-size: 11px; }
 .evidence-kind-badge { --evidence-kind-tone: var(--level-page); min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 5px; color: var(--evidence-kind-tone); }
 .evidence-kind-badge > .workbench-icon { width: 13px; height: 13px; flex: 0 0 13px; font-size: 13px; }
@@ -229,7 +224,6 @@
 @container workspace-pane (max-width: 680px) {
   .pane-local-tabs .workbench-tab { min-width: 64px; max-width: 142px; flex-basis: 128px; }
   .session-navigation { grid-column: auto; grid-row: auto; }
-  .data-route-page__toolbar { gap: var(--space-2); }
   .data-action-button { min-width: 132px; }
   .parquet-page-detail__tables .panel__header { align-items: flex-start; }
   .page-detail-capture-tags { flex-wrap: wrap; justify-content: flex-end; }
@@ -242,7 +236,9 @@
   .session-revision-badge { display: none; }
   .query-source-binding__target small { display: none; }
   .data-action-button { min-width: 30px; width: 30px; padding: 0; overflow: hidden; white-space: nowrap; gap: 0; }
-  .data-action-button > span:last-child { display: none; }
+  /* Clipped rather than `display: none`, which took the button's accessible
+   * name with the label and left a screen reader announcing "button". */
+  .data-action-button > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .data-action-button > .workbench-icon,
   .data-action-button > svg { color: var(--semantic-data-fg); }
 }

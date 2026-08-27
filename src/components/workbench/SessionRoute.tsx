@@ -73,6 +73,7 @@ import {
   QueryEditor,
 } from "../query/QueryViews";
 import { DataActionButton } from "../primitives/DataActionButton";
+import { RouteActionScope } from "../primitives/AccountGridPage";
 import { SqlHighlightedCode, sqlCompletionFields } from "../sql-editor/SqlEditor";
 import {
   ColumnChunkDetails,
@@ -498,7 +499,6 @@ function SessionRouteView({
       actions={actions}
       introspect={page.page === "page"
         ? {
-            kind: "parquetPage",
             busy: pageDetailIsLoading(
               data.pageDetail,
               subjectKey,
@@ -894,7 +894,6 @@ function PaimonRouteView({
       actions={actions}
       introspect={within?.page === "page"
         ? {
-            kind: "parquetPage",
             busy: Boolean(nested && subjectKey && pageDetailIsLoading(
               nested.pageDetail,
               subjectKey,
@@ -1305,22 +1304,27 @@ function queryCompletionFields(data: InspectionSessionBinding["data"]): string[]
 }
 
 /**
- * The route shell, shown only where this page's own data can be read.
+ * The route's page-scoped actions, offered to the shell's identity bar.
  *
- * A control that cannot do what it says is worse than no control, so a route
- * with no readable rows renders its content without one rather than offering a
- * dead button or redirecting somewhere else.
- */
-/**
- * The page-scoped action strip.
+ * Wrapped only where this page's own data can be read: a control that cannot do
+ * what it says is worse than no control, so a route with no readable rows
+ * renders its content bare rather than offering a dead button or redirecting
+ * somewhere else.
  *
  * Actions are frame, not evidence: Preview reads rows into a Tool View, and a
  * page-scoped Introspect admits several cards at once, so neither belongs
  * inside a card that would then declare coverage over a reading it does not
- * hold. What the strip no longer carries is prose. It used to open with an
- * eyebrow and a paragraph, which put a second header above the identity band
- * on every File route and made the two disagree about what the page was — the
- * band names the subject, and the buttons name themselves.
+ * hold. The bar is the page's other frame, and the only one it has — which is
+ * where ORC's Introspect has sat all along, through the shell's own `actions`
+ * slot, while this route drew a strip above the shell for the same control.
+ *
+ * That strip is gone. It spent a band of every File route on one right-aligned
+ * button, stacked directly over the identity bar's right-aligned readiness tag
+ * and revision, so the page opened on three trailing items of three widths
+ * before it said anything. The prose went earlier for a related reason: an
+ * eyebrow and a paragraph put a second header above the band, and the two
+ * disagreed about what the page was. The band names the subject, and the
+ * buttons name themselves.
  */
 function StructureRoutePage({
   scope,
@@ -1333,18 +1337,16 @@ function StructureRoutePage({
   ui: InspectionSessionBinding["ui"];
   actions: InspectionSessionBinding["actions"];
   introspect?: {
-    kind: "parquetPage" | "orcStream" | "avroBlock";
     busy: boolean;
     onInvoke(): void;
   };
   children: ReactNode;
 }) {
-  const { t } = useI18n();
   const loading = ui.busy === "preview";
   return (
-    <div className="data-route-page">
-      <div className="data-route-page__toolbar" role="toolbar" aria-label={t("preview.routeKicker")}>
-        <div className="data-route-page__actions">
+    <RouteActionScope
+      actions={(
+        <>
           <DataActionButton
             kind="preview"
             busy={loading}
@@ -1359,10 +1361,11 @@ function StructureRoutePage({
               onInvoke={introspect.onInvoke}
             />
           )}
-        </div>
-      </div>
-      <div className="data-route-page__content">{children}</div>
-    </div>
+        </>
+      )}
+    >
+      <div className="data-route-page">{children}</div>
+    </RouteActionScope>
   );
 }
 

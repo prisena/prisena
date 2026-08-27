@@ -1187,7 +1187,6 @@ export const en = {
   "pages.previewOnDemand": "read by Preview, never by this page",
   "pages.layoutNotRetained": "this Introspect retained no payload section",
 
-  "preview.routeKicker": "STRUCTURAL PREVIEW",
   "preview.action": "Preview data",
   "preview.actionBusy": "Loading preview…",
   "introspect.action": "Introspect",

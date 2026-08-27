@@ -3,7 +3,10 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AccountAction } from "../src/components/primitives/AccountAction";
 import { AccountCard } from "../src/components/primitives/AccountCard";
-import { AccountGridPage } from "../src/components/primitives/AccountGridPage";
+import {
+  AccountGridPage,
+  RouteActionScope,
+} from "../src/components/primitives/AccountGridPage";
 import type { AccountBodyKind } from "../src/components/primitives/accountEvidence";
 import { DrillLink } from "../src/components/primitives/DrillLink";
 import { Spinner } from "../src/components/primitives/Spinner";
@@ -185,5 +188,102 @@ describe("the Account Grid's descent", () => {
       markup.indexOf('aria-label="collection"'),
     );
     expect(markup).not.toContain("order:");
+  });
+});
+
+describe("the identity bar's actions", () => {
+  const card = (id: string) => (
+    <AccountCard
+      key={id}
+      id={id}
+      icon="evidence"
+      tone="file"
+      title={id}
+      bodyKind="facts"
+      coverage={{ kind: "complete", retained: 1 }}
+    >
+      terms
+    </AccountCard>
+  );
+
+  const shell = (node: ReactNode) =>
+    renderToStaticMarkup(<I18nProvider>{node}</I18nProvider>);
+
+  const bar = (markup: string) =>
+    markup.slice(
+      markup.indexOf('class="account-page__identity"'),
+      markup.indexOf('class="account-page__grid"'),
+    );
+
+  test("puts a route's actions in the bar rather than a strip of its own", () => {
+    // The route knows which actions this page offers; only the shell knows
+    // where they go. Before this the route drew a strip above the page, which
+    // spent a band on one right-aligned button directly over the bar's own
+    // right-aligned tags.
+    const markup = shell(
+      <RouteActionScope actions={<button type="button" id="route-action">Preview</button>}>
+        <AccountGridPage identity={<h1>subject</h1>}>{card("facts")}</AccountGridPage>
+      </RouteActionScope>,
+    );
+
+    expect(bar(markup)).toContain('id="route-action"');
+    expect(markup.match(/id="route-action"/g)).toHaveLength(1);
+  });
+
+  test("seats a page's own action beside the route's, the route's leading", () => {
+    // A Preview reads the whole subject the bar names; a page's own action is
+    // always narrower than that, so it follows.
+    const markup = shell(
+      <RouteActionScope actions={<button type="button" id="route-action">Preview</button>}>
+        <AccountGridPage
+          identity={<h1>subject</h1>}
+          actions={<button type="button" id="page-action">Introspect</button>}
+        >
+          {card("facts")}
+        </AccountGridPage>
+      </RouteActionScope>,
+    );
+    const identity = bar(markup);
+
+    expect(identity).toContain('id="route-action"');
+    expect(identity).toContain('id="page-action"');
+    expect(identity.match(/class="account-page__actions"/g)).toHaveLength(1);
+    expect(identity.indexOf('id="route-action"'))
+      .toBeLessThan(identity.indexOf('id="page-action"'));
+  });
+
+  test("opens a bar for actions on a page that declares no identity", () => {
+    const markup = shell(
+      <RouteActionScope actions={<button type="button" id="route-action">Preview</button>}>
+        <AccountGridPage>{card("facts")}</AccountGridPage>
+      </RouteActionScope>,
+    );
+
+    expect(markup).toContain('class="account-page__identity"');
+    expect(bar(markup)).toContain('id="route-action"');
+  });
+
+  test("does not repeat the route's actions in a shell nested inside a card", () => {
+    // A format view can compose a second Account Grid inside a card. Both would
+    // read the same context, and the reader would meet one Preview twice.
+    const markup = shell(
+      <RouteActionScope actions={<button type="button" id="route-action">Preview</button>}>
+        <AccountGridPage identity={<h1>outer</h1>}>
+          <AccountCard
+            id="nested"
+            icon="evidence"
+            tone="file"
+            title="nested"
+            bodyKind="facts"
+            coverage={{ kind: "complete", retained: 1 }}
+          >
+            <AccountGridPage identity={<h1>inner</h1>}>{card("inner-facts")}</AccountGridPage>
+          </AccountCard>
+        </AccountGridPage>
+      </RouteActionScope>,
+    );
+
+    expect(markup.match(/id="route-action"/g)).toHaveLength(1);
+    expect(bar(markup)).toContain('id="route-action"');
   });
 });
