@@ -6,6 +6,37 @@ import {
   SortingDirectionLabel,
 } from "../src/components/primitives/StorageEvidenceSemantics";
 
+/**
+ * The inner markup of every `<span>` carrying `className`, balanced.
+ *
+ * Containment is the claim these tests make — which parts a wrap unit holds —
+ * and a non-greedy regex cannot check it: it stops at the first `</span>` it
+ * meets, which is a nested badge's, so everything reads as "contained".
+ */
+function spanContents(markup: string, className: string): string[] {
+  const found: string[] = [];
+  const open = `<span class="${className}">`;
+  for (let at = markup.indexOf(open); at > -1; at = markup.indexOf(open, at + 1)) {
+    let depth = 1;
+    let cursor = at + open.length;
+    const start = cursor;
+    while (depth > 0 && cursor < markup.length) {
+      const next = markup.indexOf("<span", cursor);
+      const close = markup.indexOf("</span>", cursor);
+      if (close === -1) break;
+      if (next > -1 && next < close) {
+        depth += 1;
+        cursor = next + 5;
+      } else {
+        depth -= 1;
+        cursor = close + 7;
+      }
+    }
+    found.push(markup.slice(start, cursor - "</span>".length));
+  }
+  return found;
+}
+
 describe("storage evidence semantics", () => {
   test("uses stable neutral observation bands at their exact boundaries", () => {
     expect(compressionRatioBand(null)).toBe("unavailable");
@@ -69,5 +100,58 @@ describe("storage evidence semantics", () => {
 
     expect(markup).toContain(`>${value}</code>`);
     expect(markup).not.toContain("<svg");
+  });
+
+  test("binds a key's qualifiers and its comma into one unbreakable group", () => {
+    // The key has to have exactly one place it can wrap: after the name. A
+    // break inside the marks would put "where the nulls go" under a key it no
+    // longer names, and a comma free to wrap alone would open a line with the
+    // punctuation of the line above it.
+    const markup = renderToStaticMarkup(
+      <SortingDirectionLabel value="pickup_at ASC NULLS LAST, vendor_id DESC" />,
+    );
+    const marks = spanContents(markup, "sorting-direction-label__marks");
+
+    expect(marks).toHaveLength(2);
+    expect(marks[0]).toContain("is-asc");
+    expect(marks[0]).toContain("is-last");
+    expect(marks[0]).toContain("__separator");
+    expect(marks[1]).toContain("is-desc");
+    expect(marks[1]).not.toContain("__separator");
+    // The field is outside every marks group — it is the one part that yields
+    // last, so it must not be bound into the group that yields first.
+    expect(marks.join("")).not.toContain("__field");
+  });
+
+  test("offers a long name the seams it already has, and no others", () => {
+    // A name too long for its width has to break somewhere. Left to the browser
+    // it breaks mid-token; the underscores are where the author already said
+    // the parts divide.
+    const markup = renderToStaticMarkup(
+      <SortingDirectionLabel value="dropoff_location_borough_id ASC" />,
+    );
+    const field = /<code class="sorting-direction-label__field">([\s\S]*?)<\/code>/
+      .exec(markup)?.[1] ?? "";
+
+    expect(field).toBe("dropoff_<wbr/>location_<wbr/>borough_<wbr/>id");
+    // Every break opportunity follows its underscore, so a wrapped line ends on
+    // the separator and reads as unfinished.
+    expect(field).not.toContain("<wbr/>_");
+    // A `<wbr>` renders as a zero-width space, so the exact name must survive
+    // it — this is the string a reader copies and the one the title carries.
+    expect(field.replaceAll("<wbr/>", "")).toBe("dropoff_location_borough_id");
+    expect(markup).toContain('title="dropoff_location_borough_id ASC"');
+    expect(markup).toContain(
+      'class="visually-hidden">dropoff_location_borough_id ASC</span>',
+    );
+  });
+
+  test("leaves a name with no underscores whole", () => {
+    const markup = renderToStaticMarkup(<SortingDirectionLabel value="ts DESC" />);
+    const field = /<code class="sorting-direction-label__field">([\s\S]*?)<\/code>/
+      .exec(markup)?.[1] ?? "";
+
+    expect(field).toBe("ts");
+    expect(field).not.toContain("wbr");
   });
 });
