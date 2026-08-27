@@ -664,6 +664,21 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).not.toMatch(
       /\.session-page-content \{[^}]*grid-template-rows: minmax\(min-content, 1fr\)/,
     );
+    // `.data-route-page` sits between the two `:has()` rules and must carry no
+    // percentage height of its own. A percentage height on a grid item is the
+    // one place engines disagree — Chromium calls it indefinite against an
+    // auto row and resolves it to `auto`; WebKit resolves it against the grid
+    // area — so a page that leans on it stretches in the app and not in the
+    // browser, which is a bug no measurement here can see.
+    expect(styles).not.toMatch(
+      /\.data-route-page \{[^}]*height: 100%/,
+    );
+    // It gets one back only where a byte sample genuinely measures against the
+    // pane, and only through the same `:has()` the rest of that chain uses.
+    expect(styles).toMatch(
+      /\.data-route-page:has\([^)]*byte-sample-view\) \{[^}]*height: 100%/,
+    );
+
     // The two surfaces that DO take the pane say so with a definite height of
     // their own, so removing the stretch above cannot have taken it from them.
     expect(styles).toMatch(

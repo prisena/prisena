@@ -17,9 +17,28 @@
 .run-empty-state button { height: 29px; padding: 0 10px; color: var(--accent-fg); background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-control); font-size: 11px; font-weight: 650; }
 /* A pass-through track. It was two rows — a control strip above the page — until
  * the controls moved into the shell's identity bar, which is the page's own
- * frame and was already carrying ORC's Introspect. */
-.data-route-page { min-width: 0; min-height: 100%; height: 100%; display: grid; grid-template-rows: minmax(0, 1fr); }
+ * frame and was already carrying ORC's Introspect.
+ *
+ * It carries no height of its own, and that is the whole point. It used to say
+ * `min-height: 100%; height: 100%`, which is a percentage height on a grid item
+ * — the one place engines disagree. Chromium calls a percentage against an
+ * auto-sized row indefinite and resolves it to `auto`, so the page stayed its
+ * content. WebKit resolves it against the grid area, so the page stretched to
+ * the pane and the shell's `align-content: start` turned the surplus into
+ * trailing void the reader could scroll into. The bug was only ever reachable
+ * in the app, and no measurement in the browser pane could see it. */
+.data-route-page { min-width: 0; display: grid; grid-template-rows: auto; }
 .data-route-page > * { min-width: 0; min-height: 0; }
+
+/* The one body that measures against the pane rather than flowing. This track
+ * sits between two `:has()` rules that each already handle themselves — the
+ * scroll owner above and the page below — so without this link the chain has a
+ * hole in the middle exactly where the definite height has to pass through. */
+.data-route-page:has(> .account-page > .account-page__grid
+  > .account-card.is-wide:only-child > .account-card__body > .byte-sample-view) {
+  height: 100%;
+  grid-template-rows: minmax(0, 1fr);
+}
 .data-action-button { min-width: 142px; height: 30px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 10px; color: var(--semantic-data-fg); background: var(--semantic-data-soft); border: 1px solid var(--semantic-data-border); border-radius: var(--radius-inner); font-size: 11px; font-weight: 680; }
 .data-action-button:hover:not(:disabled) { color: var(--semantic-data-fg); background: color-mix(in srgb, var(--semantic-data-soft) 68%, var(--surface-hover)); border-color: var(--semantic-data); }
 .data-action-button.is-introspect { color: var(--level-page); background: color-mix(in srgb, var(--level-page) 8%, var(--surface-panel)); border-color: color-mix(in srgb, var(--level-page) 40%, var(--border-subtle)); }
