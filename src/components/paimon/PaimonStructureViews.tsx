@@ -61,63 +61,48 @@ type Translate = ReturnType<typeof useI18n>["t"];
 type Formats = ReturnType<typeof useI18n>["formats"];
 
 /**
- * Which snapshot this Session is bound to, and whether the table can be read at
- * all. Containment status closes the page as the Open Attempt's boundary
- * account rather than sitting between the cards, because it is a property of
- * the walk that produced every reading above it — not a section of its own.
+ * What the bound Table declares, as the wholes its listings are parts of.
+ *
+ * See `parquetFileClaims` for why a listing states these at all. `activeFiles`
+ * and `manifests` are parameters rather than reads of `overview` because the
+ * Overview page prefers the Current Revision's own totals when that walk has
+ * landed; a listing has no such walk and passes the Table's declared counts,
+ * which is the same fallback the Overview already applies.
  */
-export function PaimonOverviewPanel({
+/**
+ * A Revision section's own total when its walk landed, and the Table's declared
+ * count until then.
+ *
+ * The two disagree legitimately: the Table header states what the writer
+ * declared, the Revision states what the walk found, and a walk that has not
+ * run yet has nothing to state. Preferring the walk is what makes a listing's
+ * denominator match the rows under it.
+ */
+export function revisionTotal(
+  root: PaimonCurrentRevisionRoot | null | undefined,
+  section: "activeFiles" | "manifestLedger",
+  declared: number,
+): number {
+  const found = root?.sections[section];
+  return found?.status === "available" ? found.total : declared;
+}
+
+export function paimonTableClaims({
   overview,
-  currentRevision,
-  rootPending = false,
-  rootError = null,
-  onOpenRevisionDestination,
+  activeFiles,
+  manifests,
+  formats,
+  t,
+  destination = () => undefined,
 }: {
   overview: PaimonTableOverview;
-  currentRevision?: PaimonCurrentRevisionRoot | null;
-  /** The Bound Revision root read is in flight. */
-  rootPending?: boolean;
-  /** The Bound Revision root read failed, with the reason it gave. */
-  rootError?: string | null;
-  /** One seam for the parent and its exact canonical direct children. */
-  onOpenRevisionDestination?(destination: PaimonOverviewRevisionDestination): void;
-}) {
-  const { formats, t } = useI18n();
-  const root = currentRevision ?? null;
-  const activeFiles = root?.sections.activeFiles.status === "available"
-    ? root.sections.activeFiles.total
-    : overview.dataFileCount;
-  const manifests = root?.sections.manifestLedger.status === "available"
-    ? root.sections.manifestLedger.total
-    : overview.manifestCount;
-  const destination = (value: PaimonOverviewRevisionDestination) => (
-    onOpenRevisionDestination
-      ? () => onOpenRevisionDestination(value)
-      : undefined
-  );
-  // The directory rows are the same typed destinations the Bound Revision page
-  // states, projected once so the two pages cannot drift into naming the same
-  // account two ways.
-  const directory = root
-    ? projectPaimonRevisionDirectory(
-        root,
-        {
-          revisionRoots: undefined,
-          manifestLedger: destination("manifests"),
-          activeFiles: destination("dataFiles"),
-          layout: destination("layout"),
-          changelog: destination("changelog"),
-          indexes: destination("indexes"),
-          deletionVectors: undefined,
-          providerInventory: undefined,
-        },
-        { onOpenSnapshot: destination("snapshot"), onOpenSchema: destination("schema") },
-        t,
-        formats,
-      )
-    : null;
-
-  const claims: AccountClaim[] = [
+  activeFiles: number;
+  manifests: number;
+  formats: Formats;
+  t: Translate;
+  destination?(value: PaimonOverviewRevisionDestination): (() => void) | undefined;
+}): AccountClaim[] {
+  return [
     {
       id: "records",
       icon: "results",
@@ -182,6 +167,62 @@ export function PaimonOverviewPanel({
       },
     },
   ];
+}
+
+/**
+ * Which snapshot this Session is bound to, and whether the table can be read at
+ * all. Containment status closes the page as the Open Attempt's boundary
+ * account rather than sitting between the cards, because it is a property of
+ * the walk that produced every reading above it — not a section of its own.
+ */
+export function PaimonOverviewPanel({
+  overview,
+  currentRevision,
+  rootPending = false,
+  rootError = null,
+  onOpenRevisionDestination,
+}: {
+  overview: PaimonTableOverview;
+  currentRevision?: PaimonCurrentRevisionRoot | null;
+  /** The Bound Revision root read is in flight. */
+  rootPending?: boolean;
+  /** The Bound Revision root read failed, with the reason it gave. */
+  rootError?: string | null;
+  /** One seam for the parent and its exact canonical direct children. */
+  onOpenRevisionDestination?(destination: PaimonOverviewRevisionDestination): void;
+}) {
+  const { formats, t } = useI18n();
+  const root = currentRevision ?? null;
+  const activeFiles = revisionTotal(root, "activeFiles", overview.dataFileCount);
+  const manifests = revisionTotal(root, "manifestLedger", overview.manifestCount);
+  const destination = (value: PaimonOverviewRevisionDestination) => (
+    onOpenRevisionDestination
+      ? () => onOpenRevisionDestination(value)
+      : undefined
+  );
+  // The directory rows are the same typed destinations the Bound Revision page
+  // states, projected once so the two pages cannot drift into naming the same
+  // account two ways.
+  const directory = root
+    ? projectPaimonRevisionDirectory(
+        root,
+        {
+          revisionRoots: undefined,
+          manifestLedger: destination("manifests"),
+          activeFiles: destination("dataFiles"),
+          layout: destination("layout"),
+          changelog: destination("changelog"),
+          indexes: destination("indexes"),
+          deletionVectors: undefined,
+          providerInventory: undefined,
+        },
+        { onOpenSnapshot: destination("snapshot"), onOpenSchema: destination("schema") },
+        t,
+        formats,
+      )
+    : null;
+
+  const claims = paimonTableClaims({ overview, activeFiles, manifests, formats, t, destination });
 
   const binding = boundRevisionRows(overview, t);
   const shape = tableShapeRows(overview, t);
@@ -793,6 +834,13 @@ export function PaimonSchemaTable({
           )}
         />
       )}
+      claims={paimonTableClaims({
+        overview,
+        activeFiles: overview.dataFileCount,
+        manifests: overview.manifestCount,
+        formats,
+        t,
+      })}
     >
       {/* The Schema route exists to show exactly this account, so the card is
         * the page rather than one cell of it. */}

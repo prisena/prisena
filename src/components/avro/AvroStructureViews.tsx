@@ -108,6 +108,7 @@ export function AvroStructureView({
     return (
       <AvroSchemaPage
         page={data.schema}
+        overview={data.overview}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
         onPageChange={onSchemaPageChange}
@@ -118,6 +119,7 @@ export function AvroStructureView({
     return (
       <AvroBlocksPage
         page={data.blocks}
+        overview={data.overview}
         onSelect={actions.selectAvroBlock}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
@@ -144,21 +146,26 @@ export function AvroStructureView({
   );
 }
 
-function AvroOverviewPage({
+/**
+ * What the whole Avro file declares, as the wholes its listings are parts of.
+ *
+ * See `parquetFileClaims` for why a listing states these at all. Shared so the
+ * overview and the listings can never disagree about the same four numbers.
+ */
+function avroFileClaims({
   overview,
+  formats,
+  t,
   onOpenSchema,
   onOpenBlocks,
 }: {
   overview: AvroFileOverview;
+  formats: ReturnType<typeof useI18n>["formats"];
+  t: ReturnType<typeof useI18n>["t"];
   onOpenSchema?(): void;
   onOpenBlocks?(): void;
-}) {
-  const { formats, t } = useI18n();
-  const container = containerRows(overview, t);
-  const writerSchema = writerSchemaRows(overview, t);
-  const directory = blockDirectoryRows(overview, t);
-
-  const claims: AccountClaim[] = [
+}): AccountClaim[] {
+  return [
     {
       id: "objects",
       icon: "results",
@@ -200,6 +207,23 @@ function AvroOverviewPage({
       of: t("avro.fileSizeDetail", { codec: overview.codec }),
     },
   ];
+}
+
+function AvroOverviewPage({
+  overview,
+  onOpenSchema,
+  onOpenBlocks,
+}: {
+  overview: AvroFileOverview;
+  onOpenSchema?(): void;
+  onOpenBlocks?(): void;
+}) {
+  const { formats, t } = useI18n();
+  const container = containerRows(overview, t);
+  const writerSchema = writerSchemaRows(overview, t);
+  const directory = blockDirectoryRows(overview, t);
+
+  const claims = avroFileClaims({ overview, formats, t, onOpenSchema, onOpenBlocks });
 
   return (
     <AccountGridPage
@@ -349,13 +373,15 @@ function AvroHeaderPage({ data, read }: { data: AvroInspectorData; read: Account
   );
 }
 
-function AvroSchemaPage({ page, scrollTop, onScrollTopChange, onPageChange }: {
+function AvroSchemaPage({ page, overview, scrollTop, onScrollTopChange, onPageChange }: {
   page: AvroInspectorData["schema"];
+  /** The file's own totals, as the wholes this listing's rows are parts of. */
+  overview: AvroFileOverview | null;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
   onPageChange?(offset: number): void | Promise<void>;
 }) {
-  const { t } = useI18n();
+  const { formats, t } = useI18n();
   const columns: VirtualColumn<AvroSchemaNode>[] = [
     { key: "pointer", label: t("avro.pointer"), width: 280, minWidth: 180, maxWidth: 520, grow: 2, sortValue: (node) => node.pointer, render: (node) => <code>{node.pointer}</code> },
     { key: "kind", label: t("avro.kind"), width: 190, minWidth: 130, maxWidth: 300, sortValue: (node) => node.kind, render: (node) => <StorageTypeTag value={node.kind} layer="physical" /> },
@@ -373,6 +399,7 @@ function AvroSchemaPage({ page, scrollTop, onScrollTopChange, onPageChange }: {
           name={t("avro.writerSchema")}
         />
       }
+      claims={overview ? avroFileClaims({ overview, formats, t }) : undefined}
     >
       <AccountCard
         id="avro-schema-nodes"
@@ -407,8 +434,10 @@ function AvroSchemaPage({ page, scrollTop, onScrollTopChange, onPageChange }: {
   );
 }
 
-function AvroBlocksPage({ page, onSelect, scrollTop, onScrollTopChange, onPageChange }: {
+function AvroBlocksPage({ page, overview, onSelect, scrollTop, onScrollTopChange, onPageChange }: {
   page: AvroInspectorData["blocks"];
+  /** The file's own totals, as the wholes this listing's rows are parts of. */
+  overview: AvroFileOverview | null;
   onSelect(block: AvroBlock): void | Promise<void>;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
@@ -449,6 +478,7 @@ function AvroBlocksPage({ page, onSelect, scrollTop, onScrollTopChange, onPageCh
           name={t("avro.blockDirectory")}
         />
       }
+      claims={overview ? avroFileClaims({ overview, formats, t }) : undefined}
     >
       <AccountCard
         id="avro-block-directory"

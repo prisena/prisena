@@ -210,7 +210,7 @@ export function ParquetStructureView({
     return data.overview
       ? (
           <ParquetSchemaPage
-            schema={data.overview.schema}
+            overview={data.overview}
             onOpenField={onOpenSchemaField}
             scrollTop={scrollTop}
             onScrollTopChange={onScrollTopChange}
@@ -233,6 +233,7 @@ export function ParquetStructureView({
     return (
       <ParquetRowGroupsPage
         page={rowGroupWindow(data)}
+        overview={data.overview}
         declared={data.overview?.rowGroupCount}
         read={reads.rowGroups}
         onSelect={actions.selectRowGroup}
@@ -316,29 +317,34 @@ export function ParquetStructureView({
   );
 }
 
-function ParquetOverviewPage({
+/**
+ * What the whole file declares, as the wholes its listings are parts of.
+ *
+ * The overview states these because they are its subject. A listing states
+ * them because they are its denominators: a Row Group reading `401,315 rows ·
+ * 29.2 MiB` is a quantity with no size until the reader knows the file holds
+ * 128.4M rows in 9.14 GiB, and a page that opens straight into a table of
+ * fifty of them asks every reader to hold that context from memory.
+ *
+ * Shared rather than restated so the two can never disagree — the same four
+ * numbers, formatted the same way, from the same footer read. A listing passes
+ * no action for its own level: a Row Groups page linking to Row Groups offers
+ * a journey the reader has already made.
+ */
+function parquetFileClaims({
   overview,
+  formats,
+  t,
   onOpenSchema,
   onOpenRowGroups,
 }: {
   overview: ParquetFileOverview;
+  formats: ReturnType<typeof useI18n>["formats"];
+  t: ReturnType<typeof useI18n>["t"];
   onOpenSchema?(): void;
   onOpenRowGroups?(): void;
-}) {
-  const { formats, t } = useI18n();
-  const format = parquetFormatRows(overview, t);
-  const indexes = parquetIndexRows(overview, t);
-  const storage: EvidenceRow[] = [
-    ...parquetStoredBytesRows(overview, t, formats),
-    { term: t("overview.fileSize"), value: { kind: "bytes", value: overview.fileSize } },
-    parquetRevisionBindingRow(t),
-  ];
-  const access = parquetSourceAccessRows(overview, t);
-  const remoteAccess = overview.sourceAccess?.kind === "remote"
-    ? overview.sourceAccess
-    : null;
-
-  const claims: AccountClaim[] = [
+}): AccountClaim[] {
+  return [
     {
       id: "rows",
       icon: "results",
@@ -401,6 +407,37 @@ function ParquetOverviewPage({
       ),
     },
   ];
+}
+
+function ParquetOverviewPage({
+  overview,
+  onOpenSchema,
+  onOpenRowGroups,
+}: {
+  overview: ParquetFileOverview;
+  onOpenSchema?(): void;
+  onOpenRowGroups?(): void;
+}) {
+  const { formats, t } = useI18n();
+  const format = parquetFormatRows(overview, t);
+  const indexes = parquetIndexRows(overview, t);
+  const storage: EvidenceRow[] = [
+    ...parquetStoredBytesRows(overview, t, formats),
+    { term: t("overview.fileSize"), value: { kind: "bytes", value: overview.fileSize } },
+    parquetRevisionBindingRow(t),
+  ];
+  const access = parquetSourceAccessRows(overview, t);
+  const remoteAccess = overview.sourceAccess?.kind === "remote"
+    ? overview.sourceAccess
+    : null;
+
+  const claims = parquetFileClaims({
+    overview,
+    formats,
+    t,
+    onOpenSchema,
+    onOpenRowGroups,
+  });
 
   return (
     <AccountGridPage
@@ -478,17 +515,18 @@ function ParquetOverviewPage({
 }
 
 function ParquetSchemaPage({
-  schema,
+  overview,
   onOpenField,
   scrollTop,
   onScrollTopChange,
 }: {
-  schema: SchemaField[];
+  overview: ParquetFileOverview;
   onOpenField?(fieldId: string): void;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
 }) {
   const { formats, t } = useI18n();
+  const schema = overview.schema;
   const [expanded, setExpanded] = useState<Set<string>>(() =>
     new Set(schema.filter((field) => field.children?.length).map((field) => field.id)),
   );
@@ -507,6 +545,7 @@ function ParquetSchemaPage({
           address={t("schema.declaredNodes", { count: formats.number(declared) })}
         />
       )}
+      claims={parquetFileClaims({ overview, formats, t })}
     >
       {/* A collapsed subtree is evidence the reader put away, not evidence the
         * account lost: the tree keeps every node it was given, and the header
@@ -654,6 +693,7 @@ function ParquetSchemaFieldPage({
 
 function ParquetRowGroupsPage({
   page,
+  overview,
   declared,
   read,
   onSelect,
@@ -662,6 +702,12 @@ function ParquetRowGroupsPage({
   onScrollTopChange,
 }: {
   page: BoundedPage<RowGroup> | null;
+  /**
+   * The file's own totals, as the wholes this listing's rows are parts of.
+   * Absent until the footer read lands, and a strip of blanks would be worse
+   * than none — the page opens on its table until the numbers exist.
+   */
+  overview: ParquetFileOverview | null;
   /** What the footer declared, which decides what an empty window means. */
   declared?: number;
   read: ParquetArenaRead;
@@ -706,6 +752,7 @@ function ParquetRowGroupsPage({
           address={t("overview.footerMetadata")}
         />
       )}
+      claims={overview ? parquetFileClaims({ overview, formats, t }) : undefined}
     >
       <AccountCard
         id="parquet-row-groups"

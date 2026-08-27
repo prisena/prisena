@@ -30,6 +30,76 @@ import type { VirtualColumn } from "../table/VirtualTable";
  * reason `notImplemented` is in the vocabulary at all.
  */
 
+/**
+ * What the Run as a whole reports, as the wholes its listings are parts of.
+ *
+ * See `parquetFileClaims` for why a listing states these at all. `onNavigate`
+ * is optional because a listing offers no link to itself: the Arrow page
+ * carrying "open Arrow" would offer a journey the reader has already made.
+ */
+function runClaims({
+  query,
+  formats,
+  t,
+  onNavigate,
+}: {
+  query: QueryResult;
+  formats: ReturnType<typeof useI18n>["formats"];
+  t: ReturnType<typeof useI18n>["t"];
+  onNavigate?(route: InspectionRoute): void;
+}): AccountClaim[] {
+  const artifacts = query.planEvidence.artifacts.length;
+  return [
+    {
+      id: "rows",
+      icon: "results",
+      tone: "data",
+      label: t("run.rows"),
+      value: formats.compact(query.totalRows),
+      of: t("run.rowsDetail", { count: formats.number(query.totalRows) }),
+    },
+    {
+      id: "batches",
+      icon: "arrow",
+      tone: "data-file",
+      label: t("run.batches"),
+      value: formats.compact(query.totalBatches),
+      of: t("run.arrowSummary", {
+        captured: formats.number(query.batches.length),
+        total: formats.number(query.totalBatches),
+      }),
+      action: onNavigate && {
+        label: t("run.openArrow", { count: formats.number(query.batches.length) }),
+        onActivate: () => onNavigate({ root: "run", page: "arrow" }),
+      },
+    },
+    {
+      id: "artifacts",
+      icon: "plan",
+      tone: "manifest",
+      label: t("run.artifacts"),
+      value: formats.compact(artifacts),
+      of: t("run.planSummary", { count: formats.number(artifacts) }),
+      action: onNavigate && {
+        label: t("run.openPlans", { count: formats.number(artifacts) }),
+        onActivate: () => onNavigate({ root: "run", page: "plans" }),
+      },
+    },
+    {
+      id: "query-scan-account",
+      icon: "evidence",
+      tone: "snapshot",
+      label: t("nav.queryScanAccount"),
+      value: t(queryScanAccountStateKey(query)),
+      of: queryScanAccountSummary(query, t),
+      action: onNavigate && {
+        label: t("run.openQueryScanAccount"),
+        onActivate: () => onNavigate({ root: "run", page: "query-scan-account" }),
+      },
+    },
+  ];
+}
+
 export function RunSummaryPage({
   query,
   onNavigate,
@@ -72,56 +142,7 @@ export function RunSummaryPage({
     );
   }
 
-  const artifacts = query.planEvidence.artifacts.length;
-  const claims: AccountClaim[] = [
-    {
-      id: "rows",
-      icon: "results",
-      tone: "data",
-      label: t("run.rows"),
-      value: formats.compact(query.totalRows),
-      of: t("run.rowsDetail", { count: formats.number(query.totalRows) }),
-    },
-    {
-      id: "batches",
-      icon: "arrow",
-      tone: "data-file",
-      label: t("run.batches"),
-      value: formats.compact(query.totalBatches),
-      of: t("run.arrowSummary", {
-        captured: formats.number(query.batches.length),
-        total: formats.number(query.totalBatches),
-      }),
-      action: {
-        label: t("run.openArrow", { count: formats.number(query.batches.length) }),
-        onActivate: () => onNavigate({ root: "run", page: "arrow" }),
-      },
-    },
-    {
-      id: "artifacts",
-      icon: "plan",
-      tone: "manifest",
-      label: t("run.artifacts"),
-      value: formats.compact(artifacts),
-      of: t("run.planSummary", { count: formats.number(artifacts) }),
-      action: {
-        label: t("run.openPlans", { count: formats.number(artifacts) }),
-        onActivate: () => onNavigate({ root: "run", page: "plans" }),
-      },
-    },
-    {
-      id: "query-scan-account",
-      icon: "evidence",
-      tone: "snapshot",
-      label: t("nav.queryScanAccount"),
-      value: t(queryScanAccountStateKey(query)),
-      of: queryScanAccountSummary(query, t),
-      action: {
-        label: t("run.openQueryScanAccount"),
-        onActivate: () => onNavigate({ root: "run", page: "query-scan-account" }),
-      },
-    },
-  ];
+  const claims = runClaims({ query, formats, t, onNavigate });
 
   return (
     <AccountGridPage
@@ -319,6 +340,7 @@ export function ArrowAccountPage({ query }: { query: QueryResult | null }) {
           address={t("arrow.subtitle")}
         />
       }
+      claims={runClaims({ query, formats, t })}
     >
       <AccountCard
         id="run-arrow"

@@ -55,6 +55,10 @@ import {
 } from "../table/AccountCollection";
 import { evidenceColumns } from "../table/columns";
 import { ReadonlyJsonCodeViewer } from "../code/ReadonlyJsonCodeViewer";
+import {
+  paimonTableClaims,
+  revisionTotal,
+} from "./PaimonStructureViews";
 
 /**
  * The bound Revision's pages under the Account Grid (ADR-0075).
@@ -766,6 +770,18 @@ export function PaimonAccountPageView({
               address={purpose ?? undefined}
             />
           )}
+      // The Revision's own totals, as the wholes this listing's rows are parts
+      // of. Absent until the Table overview lands, because a strip of blanks
+      // would say less than no strip at all.
+      claims={data.overview
+        ? paimonTableClaims({
+            overview: data.overview,
+            activeFiles: revisionTotal(projection.currentRevision, "activeFiles", data.overview.dataFileCount),
+            manifests: revisionTotal(projection.currentRevision, "manifestLedger", data.overview.manifestCount),
+            formats,
+            t,
+          })
+        : undefined}
       boundary={(
         <AccountBoundary
           scope={t("paimon.scopeRetainedAccount")}

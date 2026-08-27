@@ -128,6 +128,7 @@ export function OrcStructureView({
     return (
       <OrcSchemaPage
         page={data.schema}
+        overview={data.overview}
         onPageChange={actions.loadSchemaPage}
         scrollTop={scrollTop}
         onScrollTopChange={onScrollTopChange}
@@ -138,6 +139,7 @@ export function OrcStructureView({
     return (
       <OrcStripesPage
         page={data.stripes}
+        overview={data.overview}
         onSelect={actions.selectStripe}
         onPageChange={actions.loadStripePage}
         scrollTop={scrollTop}
@@ -335,17 +337,29 @@ export function OrcStoredPayloadView({
   );
 }
 
-function OrcOverviewPage({
+/**
+ * What the whole ORC file declares, as the wholes its listings are parts of.
+ *
+ * See `parquetFileClaims` for why a listing states these at all: a Stripe
+ * reading `200,000 rows · 32 MiB` is a quantity with no size until the reader
+ * knows what the file holds, and a page that opens straight into a table asks
+ * every reader to carry that from memory. Shared so the overview and the
+ * listings can never disagree about the same four numbers.
+ */
+function orcFileClaims({
   overview,
+  formats,
+  t,
   onOpenSchema,
   onOpenStripes,
 }: {
   overview: OrcFileOverview;
+  formats: ReturnType<typeof useI18n>["formats"];
+  t: ReturnType<typeof useI18n>["t"];
   onOpenSchema?(): void;
   onOpenStripes?(): void;
-}) {
-  const { formats, t } = useI18n();
-  const claims: AccountClaim[] = [
+}): AccountClaim[] {
+  return [
     {
       id: "rows",
       icon: "results",
@@ -387,6 +401,19 @@ function OrcOverviewPage({
       of: t("orc.fileSizeDetail", { codec: overview.compression }),
     },
   ];
+}
+
+function OrcOverviewPage({
+  overview,
+  onOpenSchema,
+  onOpenStripes,
+}: {
+  overview: OrcFileOverview;
+  onOpenSchema?(): void;
+  onOpenStripes?(): void;
+}) {
+  const { formats, t } = useI18n();
+  const claims = orcFileClaims({ overview, formats, t, onOpenSchema, onOpenStripes });
 
   const container = containerRows(overview, t);
   const structure = nativeStructureRows(overview, t);
@@ -462,11 +489,14 @@ function OrcOverviewPage({
 
 function OrcSchemaPage({
   page,
+  overview,
   onPageChange,
   scrollTop,
   onScrollTopChange,
 }: {
   page: BoundedPage<OrcSchemaNode> | null;
+  /** The file's own totals, as the wholes this listing's rows are parts of. */
+  overview: OrcFileOverview | null;
   onPageChange(offset: number): Promise<void>;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
@@ -496,6 +526,7 @@ function OrcSchemaPage({
           address={t("orc.typesDetail")}
         />
       )}
+      claims={overview ? orcFileClaims({ overview, formats, t }) : undefined}
     >
       <AccountCard
         id="orc-schema"
@@ -527,12 +558,15 @@ function OrcSchemaPage({
 
 function OrcStripesPage({
   page,
+  overview,
   onSelect,
   onPageChange,
   scrollTop,
   onScrollTopChange,
 }: {
   page: BoundedPage<OrcStripe> | null;
+  /** The file's own totals, as the wholes this listing's rows are parts of. */
+  overview: OrcFileOverview | null;
   onSelect(stripe: OrcStripe): void | Promise<void>;
   onPageChange(offset: number): Promise<void>;
   scrollTop?: number;
@@ -567,6 +601,7 @@ function OrcStripesPage({
           address={t("orc.stripesDetail")}
         />
       )}
+      claims={overview ? orcFileClaims({ overview, formats, t }) : undefined}
     >
       <AccountCard
         id="orc-stripes"
@@ -1137,6 +1172,60 @@ function OrcStreamPage({
 }
 
 /**
+ * What one Stripe declares, as the wholes its own listings are parts of.
+ *
+ * The file's totals would be the wrong whole here: a Stream belongs to its
+ * Stripe, not to the file, and a listing of the Stripe's Streams measured
+ * against the file's rows would invite a share nobody computed.
+ */
+function orcStripeClaims({
+  stripe,
+  formats,
+  t,
+}: {
+  stripe: OrcStripe;
+  formats: ReturnType<typeof useI18n>["formats"];
+  t: ReturnType<typeof useI18n>["t"];
+}): AccountClaim[] {
+  return [
+    {
+      id: "stripe-rows",
+      icon: "results",
+      tone: "data",
+      label: t("orc.rows"),
+      value: formats.compact(stripe.rows),
+      of: t("orc.stripeRowsDetail", { count: formats.number(stripe.rows) }),
+    },
+    {
+      id: "stripe-streams",
+      icon: "page",
+      // The strip's tone vocabulary has no Page level; a Stream is the Stripe's
+      // stored child, which is what `data-file` names in every other strip.
+      tone: "data-file",
+      label: t("orc.streams"),
+      value: formats.number(stripe.streamCount),
+      of: t("orc.stripeStreamsDetail"),
+    },
+    {
+      id: "stripe-columns",
+      icon: "schema",
+      tone: "schema",
+      label: t("orc.columns"),
+      value: formats.number(stripe.columnCount),
+      of: t("orc.stripeColumnsDetail"),
+    },
+    {
+      id: "stripe-bytes",
+      icon: "rowGroup",
+      tone: "row-group",
+      label: t("orc.stripe"),
+      value: formats.bytes(stripe.indexBytes + stripe.dataBytes + stripe.footerBytes),
+      of: t("orc.stripeBytesDetail"),
+    },
+  ];
+}
+
+/**
  * A Stripe's Streams, as their own Route.
  *
  * They left the Stripe page because Columns are that page's one most-detailed
@@ -1198,6 +1287,7 @@ function OrcStripeStreamsPage({
           })}
         />
       )}
+      claims={orcStripeClaims({ stripe: evidence, formats, t })}
     >
       <AccountCard
         id="orc-stripe-streams"
