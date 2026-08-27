@@ -664,6 +664,33 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(grid).not.toMatch(
       /@container[^{]*\{[\s\S]*?\.account-page__grid \{[^}]*grid-template-columns/,
     );
+
+    // A table body meets the card's edge; a prose body is inset from it. A
+    // table brings its own header band, banding, column rules and status strip,
+    // and inset by the body those stop short of the border the card's own
+    // header and footer rules reach — the table then reads as a second card
+    // floating in a white moat inside the first.
+    expect(grid).toMatch(
+      /\.account-card:is\(\.is-body-facts, \.is-body-collection\) > \.account-card__body \{[^}]*padding: 0/,
+    );
+
+    // One inset, so the card has one left edge and one right edge. Four rules
+    // that happen to agree on a number is not the same thing, and the two the
+    // table used to disagree by were small enough to read as an accident.
+    expect(grid).toMatch(/\.account-card \{[^}]*--card-inset: 11px/);
+    for (const rule of ["__disclose", "__body", "__footer"]) {
+      expect(grid).toMatch(
+        new RegExp(`\\.account-card${rule} \\{[^}]*padding:[^;]*var\\(--card-inset\\)`),
+      );
+    }
+
+    // `clip`, never `hidden`. Both keep a flush surface's square corners inside
+    // the card's rounded ones, but `hidden` makes the card a scroll container,
+    // and a Collection's status strip is sticky against the *page* — under
+    // `hidden` it pins to a box that never scrolls and stops following the
+    // reader down a long window.
+    expect(grid).toMatch(/\.account-card \{[^}]*overflow: clip/);
+    expect(grid).not.toMatch(/\.account-card \{[^}]*overflow: hidden/);
   });
 
   test("keeps the four pre-migration page containers deleted", () => {

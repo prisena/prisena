@@ -229,6 +229,16 @@
    * afford its label. */
   container-type: inline-size;
   container-name: account-card;
+  /* One inset for everything that meets the card's edge — the header's icon,
+   * the footer's provenance chip, a prose body, and the first and last columns
+   * of a flush table. It is a single number because the reader sees a single
+   * left edge, and four rules that happened to agree is not the same thing. */
+  --card-inset: 11px;
+  /* `clip`, not `hidden`. Both keep a flush surface's square corners inside the
+   * card's rounded ones, but `hidden` makes the card a scroll container, and a
+   * Collection's status strip is sticky against the *page* — it would pin to
+   * the bottom of a box that never scrolls and stop following the reader. */
+  overflow: clip;
   display: grid;
   /* A grid column is max-content by default, so a table wider than its card
    * pushed the card's own body out past its border rather than scrolling
@@ -326,7 +336,7 @@
   gap: var(--space-2);
   flex: 1;
   min-width: 0;
-  padding: 6px 11px;
+  padding: 6px var(--card-inset);
 }
 
 .account-card__icon {
@@ -389,12 +399,75 @@
 }
 
 .account-card__body {
-  padding: var(--space-2) 11px;
+  padding: var(--space-2) var(--card-inset);
   min-width: 0;
   /* Four rows of the shared rhythm. A one-fact account beside a five-fact one
    * used to read as a sliver, which said "less evidence" about a card that had
    * simply said everything it had to say. */
   min-height: calc(var(--account-row, 32px) * 4);
+}
+
+/*
+ * A table body meets the card's edge; a prose body is inset from it.
+ *
+ * The padding above is for a paragraph, which needs a margin from the border to
+ * be readable. A table brings its own: a header band, row banding, column
+ * rules, a status strip — each a filled box with its own edge. Inset by the
+ * body, those edges stop short of the border the card's own header and footer
+ * rules do reach, and the table reads as a second card floating in a white moat
+ * inside the first.
+ *
+ * Keyed on the kind the card already declares rather than on what its children
+ * turn out to be. `Panel` has had `is-flush` for this since before the Account
+ * Grid existed, as a flag its callers set; a card knows its body kind, so it
+ * can answer the same question without being told.
+ */
+.account-card:is(.is-body-facts, .is-body-collection) > .account-card__body {
+  padding: 0;
+}
+
+/*
+ * The flush table's outermost columns take the card's inset, so the card reads
+ * as one left edge and one right edge rather than two of each.
+ *
+ * A table carries its own 9px rhythm, which is right where it is its own frame
+ * — a Tool View, a Preview — and two pixels wrong under a header whose icon
+ * starts at 11px. That is small enough to look like an accident rather than a
+ * decision, which is the specific way misalignment reads as unfinished. It is
+ * set here and not in `table.css` because the number belongs to the card: the
+ * same table outside one keeps its own.
+ */
+.account-card:is(.is-body-facts, .is-body-collection) {
+  --virtual-table-edge-inset: var(--card-inset);
+}
+
+.account-card__body .virtual-table__cell:first-child > .virtual-table__header-label,
+.account-card__body .virtual-table__cell:first-child > .virtual-table__sort-button {
+  padding-inline-start: var(--virtual-table-edge-inset, 9px);
+}
+
+.account-card__body .virtual-table__row > .virtual-table__cell:first-child {
+  padding-inline-start: var(--virtual-table-edge-inset, 9px);
+}
+
+.account-card__body .virtual-table__row > .virtual-table__cell:last-child,
+.account-card__body .virtual-table__cell:last-child > .virtual-table__sort-button {
+  padding-inline-end: var(--virtual-table-edge-inset, 9px);
+}
+
+.account-card__body > .account-collection > .virtual-table > .virtual-table__status {
+  padding-inline: var(--virtual-table-edge-inset, 9px);
+}
+
+/* The ledger's own two columns, on the same edges. */
+.account-card:is(.is-body-facts, .is-body-collection)
+  .structure-ledger__term {
+  padding-inline-start: var(--card-inset);
+}
+
+.account-card:is(.is-body-facts, .is-body-collection)
+  .structure-ledger__value {
+  padding-inline-end: var(--card-inset);
 }
 
 /*
@@ -479,7 +552,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 4px 11px 6px;
+  padding: 4px var(--card-inset) 6px;
   border-top: 1px solid var(--border-row);
   min-width: 0;
 }
