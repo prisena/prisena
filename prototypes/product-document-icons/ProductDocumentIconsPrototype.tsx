@@ -386,6 +386,27 @@ function ClassSilhouette({ targetClass }: { targetClass: TargetClass }): ReactNo
   }
 }
 
+/**
+ * Ink for geometry drawn directly on a seed fill.
+ *
+ * The tile family cut its class silhouette in white on every seed, so RocksDB
+ * amber, ORC green, Iceberg cyan and Parquet blue printed a ~1.7:1 cutout — the
+ * exact specimens the collision board bills as proof that shape owns the class.
+ * Switching at the luminance where a dark ink overtakes white keeps that claim
+ * honest without touching the seed itself.
+ */
+function seedInk(hex: string): { ink: string; shade: string } {
+  const value = Number.parseInt(hex.slice(1), 16);
+  const channel = (shift: number) => {
+    const srgb = ((value >> shift) & 255) / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+  return luminance > 0.21
+    ? { ink: "#17202b", shade: "rgba(255,255,255,.5)" }
+    : { ink: "#fff", shade: "rgba(0,0,0,.26)" };
+}
+
 function TargetMark({
   target,
   profile,
@@ -401,9 +422,12 @@ function TargetMark({
   showMnemonic?: boolean;
   state?: MarkState;
 }) {
+  const onSeed = seedInk(target.candidateColor);
   const style = {
     "--pdi-mark-size": `${displaySize ?? profile}px`,
     "--pdi-seed": target.candidateColor,
+    "--pdi-on-seed": onSeed.ink,
+    "--pdi-on-seed-shade": onSeed.shade,
   } as CSSProperties;
 
   return (
@@ -486,7 +510,8 @@ function DocumentIcon({
             {size >= 128 ? <path d="M30 54h31M30 63h24M30 72h31" /> : null}
           </g>
         ) : null}
-        <rect className="pdi-document-accent" x="8" y="90" width="74" height="15" rx="0 0 7 7" />
+        {/* SVG rx takes one length, so the old four-value shorthand resolved to 0 and squared off the two bottom corners the sheet path rounds away. */}
+        <path className="pdi-document-accent" d="M8 90h74v8a7 7 0 0 1-7 7H15a7 7 0 0 1-7-7Z" />
       </svg>
       <span className="pdi-document-mnemonic" aria-hidden="true">{target.mnemonic}</span>
     </span>
@@ -591,6 +616,43 @@ function FamilyRelationship({ selected, tone }: { selected: TargetIdentity; tone
         <code>{selected.finderDocument?.id ?? "none"}</code>
       </div>
     </aside>
+  );
+}
+
+const TRIAD_FAMILIES = [
+  { family: "fan", label: "A · fan", note: "three-beat plates" },
+  { family: "native", label: "B · native", note: "outline frame" },
+  { family: "tile", label: "C · tile", note: "filled tile" },
+] as const;
+
+/**
+ * The three candidate families on one target, at one profile, in one viewport.
+ *
+ * `family` used to be partitioned by variant — fan only in A, native only in B,
+ * tile only in C — so the central three-way choice rested on memory across three
+ * separately scrolling pages. This strip appears in every variant so the
+ * comparison is direct; the variant pages remain the argument for each family.
+ */
+function FamilyTriad({ target, profile }: { target: TargetIdentity; profile: TargetProfile }) {
+  return (
+    <section className="pdi-family-triad" aria-label={`Fan, native, and tile Target Mark candidates for ${target.name} at the ${profile} pixel profile`}>
+      <header>
+        <strong>Three candidate families, one target</strong>
+        <span>{target.name} · {profile}px true size beside a 44px review magnification</span>
+      </header>
+      <div>
+        {TRIAD_FAMILIES.map((entry) => (
+          <article key={entry.family}>
+            <div>
+              <TargetMark target={target} profile={profile} family={entry.family} />
+              <TargetMark target={target} profile={profile} displaySize={44} family={entry.family} />
+            </div>
+            <strong>{entry.label}</strong>
+            <small>{entry.note}</small>
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -724,6 +786,7 @@ function VariantA() {
               </section>
 
               <FamilyRelationship selected={selected} tone={tone} />
+              <FamilyTriad target={selected} profile={16} />
 
               <section className="pdi-contract-grid" aria-label="Identity contract boundaries">
                 <article>
@@ -932,6 +995,7 @@ function VariantB() {
             <article><i>02</i><div><strong>Identity rail</strong><p>Provisional target seed appears as a bounded accent, never as support state.</p></div></article>
             <article><i>03</i><div><strong>Caller lettering</strong><p>HTML in this prototype. Production lettering requires authored outlines plus caller-owned names.</p></div></article>
           </div>
+          <FamilyTriad target={selected} profile={16} />
         </section>
 
         <aside className="pdi-optical-notes" aria-label="Native Sheet option tradeoffs">
@@ -1181,6 +1245,7 @@ function VariantC() {
               </article>
             </div>
           </section>
+          {visibleTargets[0] ? <FamilyTriad target={visibleTargets[0]} profile={profile} /> : null}
         </section>
 
         <aside className="pdi-tile-tradeoffs" aria-label="Identity Tile option tradeoffs">
