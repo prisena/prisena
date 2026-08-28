@@ -345,7 +345,11 @@ describe("Inspector Workbench shell", () => {
       true,
     );
 
-    expect(markup.match(/role="status"/g) ?? []).toHaveLength(0);
+    // No status region that SAYS anything. A bare `role="status"` count stopped
+    // meaning "a loader is showing" once every table began carrying an empty,
+    // always-mounted region for its sort announcement — a live region has to be
+    // in the DOM before its first text, or the first sort is never announced.
+    expect(markup).not.toMatch(/role="status"[^>]*>[^<]/);
     expect(markup.match(/is-opening-local/g) ?? []).toHaveLength(0);
     expect(markup.match(/class="inspection-session-surface/g) ?? []).toHaveLength(2);
   });

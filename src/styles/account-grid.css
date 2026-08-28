@@ -60,9 +60,26 @@
   min-height: 0;
 }
 
+/*
+ * The pane is the byte viewer's ceiling, not its target.
+ *
+ * `flex: 1` made the grid claim the pane whether or not it had anything to put
+ * there, and `align-items: stretch` handed that height down to the card, the
+ * body, and the viewer's own `1fr` track in turn — so an eleven-byte sample
+ * drew one hex row above two hundred-odd pixels of empty `--surface-code`. A
+ * card is a declared scope (ADR-0075), and a frame several times the size of
+ * its evidence declares a coverage the card does not have.
+ *
+ * `flex: 0 1 auto` serves both regimes with one number. The base size is the
+ * grid's content, so a short sample stops where it stops; `min-height: 0` lets
+ * a long one shrink to exactly the space left, which is still the pane, still
+ * definite, and still everything ADR-0079 asked for. Shrink rather than a
+ * percentage cap: a percentage height on a grid item is the one place the
+ * engines disagree, and this chain has been burned by that before.
+ */
 .account-page:has(> .account-page__grid > .account-card.is-wide:only-child)
   > .account-page__grid {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
 }
 
@@ -357,7 +374,10 @@
  * last thing on the page, and a second scroller nested in the first was asking
  * the reader to change gesture to reach rows that nothing was below anyway.
  * A byte viewer still measures against the pane — its extent is bytes, not a
- * window, and it has no length a page could scroll to the end of.
+ * window, and it has no length a page could scroll to the end of. The pane is
+ * its ceiling, though, not its target: the card stops at its content when the
+ * sample is short, and only a sample that would overrun the pane is held to
+ * it. The `flex: 0 1 auto` at the head of this file is where that happens.
  *
  * A ledger of facts wants neither: given a track it stretches its rows into a
  * ladder with the readings drifting apart.
@@ -369,6 +389,38 @@
   height: auto;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
+}
+
+/*
+ * ...and the viewer's own floor comes off, because the cap above now decides.
+ *
+ * `min-height: 340px` on `.byte-sample-view` is a guess at a viewport. Under a
+ * card that stops at its content it becomes the last thing manufacturing
+ * height, and it is what a reader sees as bare `--surface-code` under a single
+ * hex row. It stays on the class itself for the hosts where the viewer is a
+ * guest on someone else's page rather than being the page; here the page has
+ * already been sized to it.
+ *
+ * The floor moves down one level rather than away. Taking it off outright let a
+ * short pane shrink the rows region to nothing, and `.byte-sample-view` is
+ * `overflow: hidden` — so a long sample drew zero rows with no scroller
+ * anywhere, and the card read as though the payload had no bytes at all. A
+ * floor on the scrolling region instead binds only when shrinking would take it
+ * below one header and one row; a sample that fits is already taller than that,
+ * so nothing is manufactured for the case this rule exists to fix.
+ */
+.account-page__grid
+  > .account-card.is-wide:only-child
+  > .account-card__body:has(> .byte-sample-view) > .byte-sample-view {
+  min-height: 0;
+}
+
+.account-page__grid
+  > .account-card.is-wide:only-child
+  > .account-card__body:has(> .byte-sample-view)
+  > .byte-sample-view
+  > .byte-sample-view__table-scroll {
+  min-height: 64px;
 }
 
 /*

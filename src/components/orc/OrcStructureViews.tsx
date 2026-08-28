@@ -46,6 +46,7 @@ import { TargetHeader } from "../primitives/TargetHeader";
 import { ByteSampleView } from "../parquet/ByteSampleView";
 import {
   AccountCollection,
+  collectionCut,
   pageCoverage,
   pageHasRows,
 } from "../table/AccountCollection";
@@ -537,6 +538,7 @@ function OrcSchemaPage({
         bodyKind="collection"
         question={t("orc.typesDetail")}
         coverage={coverage}
+        cut={collectionCut(coverage, page)}
         provenance={readingOrigin(coverage, "decoderNative")}
       >
         {pageHasRows(page) ? (
@@ -612,6 +614,7 @@ function OrcStripesPage({
         bodyKind="collection"
         question={t("orc.stripesDetail")}
         coverage={coverage}
+        cut={collectionCut(coverage, page)}
         provenance={readingOrigin(coverage, "decoderNative")}
       >
         {pageHasRows(page) ? (
@@ -965,12 +968,20 @@ function OrcStreamPage({
     return { kind: "onDemand", reason: t("orc.introspectToAdmit") };
   };
   /**
-   * One control for one operation (ADR-0075).
+   * One control for one operation, sited on the account that operation returns
+   * (ADR-0075 as amended by ADR-0080).
    *
    * The payload sample, the framing entries, the Row Index postings and the
-   * Bloom postings are all admitted by the same Stream Introspect, so the page
-   * owns the control and the gated cards state `onDemand` beside it. Repeating
-   * it per card put four identically-named buttons on one page for one request.
+   * Bloom postings are all admitted by the same Stream Introspect, so there is
+   * exactly one of these on the page: repeating it per card put four
+   * identically-named buttons on one page for one request.
+   *
+   * It sits on the Stored payload card because that card holds what the read
+   * returns — the bounded byte sample — and the other three accounts are
+   * decodings of those same bytes, which is why they keep stating `onDemand`
+   * naming this operation rather than growing a button of their own. Hosting a
+   * control widens nothing the card declares: coverage is computed from the
+   * evidence, not from what sits in the header beside it.
    *
    * It survives admission because a re-page can fail. Computing it from
    * `!detail` alone withdrew the control the moment the first read landed, so
@@ -1043,7 +1054,6 @@ function OrcStreamPage({
           tags={<OrcStreamKindBadge kind={stream.kind} />}
         />
       )}
-      actions={introspect}
       boundary={(
         <>
           {busy && (
@@ -1094,6 +1104,11 @@ function OrcStreamPage({
         question={t("orc.storedPayloadSubtitle")}
         coverage={payload}
         provenance={readingOrigin(payload, "sourceArtifact")}
+        // The read this account waits on, offered where the wait is stated.
+        // Unadmitted, this card resolves to `none` and takes the whole row
+        // right under the descriptor (ADR-0076), so the offer is the first
+        // full-width thing on the page rather than a glyph up in the frame.
+        actions={introspect}
         // Opening the retained bytes is a route, not the operation, so it is
         // the one affordance that stays on a card of its own.
         drill={detail && detail.sampledBytes > 0 && onOpenStoredPayload

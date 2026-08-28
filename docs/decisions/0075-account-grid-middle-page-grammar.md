@@ -1,6 +1,8 @@
 # ADR-0075: Compose middle pages as an Account Grid of coverage-declared evidence cards
 
 - **Status:** Accepted 2026-08-26
+- **Amended by:** ADR-0080's siting of an admitting Introspect on the account
+  it returns
 - **Amends:** supersedes in part ADR-0031's shared-frame flattening clause
   below the Breadcrumb; composes with ADR-0073's Bound Revision projections
   and ADR-0074's route-independent Outline
@@ -29,10 +31,12 @@ adversarially verified the adaptation package.
 Every File and Run middle page is one **Account Grid**:
 
 - an **identity bar** — the evolved `TargetHeader`, keeping its readiness,
-  remote-guarded, cleartext-HTTP, and revision tags. Page-scoped actions
-  (Preview, and the Introspect calls that admit several cards at once) stay
-  on the route toolbar above it rather than inside the card grammar, because
-  actions are frame and not evidence;
+  remote-guarded, cleartext-HTTP, and revision tags. Preview stays on the
+  route toolbar above it rather than inside the card grammar, because it
+  reads the whole subject the bar names and no card holds that reading.
+  **Amended by ADR-0080:** an Introspect that admits several cards is sited
+  on the one account that holds what the read returns, and appears exactly
+  once either way;
 - a full-width **claims band** — at most four headline claims built on the
   extended `OverviewMetricStrip`; a claim declares its denominator whenever
   the reading is partial and may carry one drill;

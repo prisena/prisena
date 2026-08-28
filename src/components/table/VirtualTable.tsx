@@ -107,7 +107,7 @@ export function VirtualTable<T>({
   scrollTop: restoredScrollTop,
   onScrollTopChange,
 }: VirtualTableProps<T>) {
-  const { formats, t } = useI18n();
+  const { t } = useI18n();
   const [internalScrollTop, setInternalScrollTop] = useState(
     () => restoredScrollTop ?? 0,
   );
@@ -493,29 +493,39 @@ export function VirtualTable<T>({
           </div>
         </div>
       </div>
-      <div className="virtual-table__status">
-        <span className="virtual-table__status-summary">
-          <span>{t("table.windowRows", { count: formats.number(rows.length) })}</span>
-          <span>{t("table.domStatus", { domCount: visible.length, rowHeight })}</span>
-          {activeSortColumn && sort && (
-            <span className="virtual-table__window-sort" aria-live="polite">
-              {t(hierarchicalSort ? "table.sortedStructure" : "table.sortedWindow", {
-                column: columnAccessibleName(activeSortColumn),
-                direction: t(sort.direction === "ascending"
-                  ? "table.ascending"
-                  : "table.descending"),
-              })}
-            </span>
-          )}
-        </span>
-        {/* The window's own controls, on the edge the reader's eye already
-          * ends at. A collection used to stack a second strip beneath this one
-          * for them, which spent 26px saying that where you are and where you
-          * can go are two subjects. */}
-        {windowControls && (
+      {/* The window's own controls, on the edge the reader's eye already ends
+        * at — and nothing else.
+        *
+        * What used to sit beside them was the same window stated twice more: a
+        * row count the host already declares (a card's coverage chip, a panel's
+        * subtitle) and a DOM count built from the virtualiser's overscan slice,
+        * which is why it never matched what was on screen and why, on a card
+        * sized to its whole window, it printed the first number again. A table
+        * that cannot move its window draws no rail at all. */}
+      {windowControls && (
+        <div className="virtual-table__status">
           <span className="virtual-table__window-controls">{windowControls}</span>
-        )}
-      </div>
+        </div>
+      )}
+      {/* Sort is already visible in the header's arrow and readable from
+        * `aria-sort`, so it costs no line here. Neither of those announces,
+        * though, and the sort button's own name does not change when it is
+        * pressed — so the statement stays, out of sight.
+        *
+        * Mounted always, holding an empty string until there is something to
+        * say. A live region created in the same commit as its first text is
+        * not announced, which is why the first sort of a session used to be
+        * silent. */}
+      <span className="visually-hidden" role="status" aria-atomic="true">
+        {activeSortColumn && sort
+          ? t(hierarchicalSort ? "table.sortedStructure" : "table.sortedWindow", {
+              column: columnAccessibleName(activeSortColumn),
+              direction: t(sort.direction === "ascending"
+                ? "table.ascending"
+                : "table.descending"),
+            })
+          : ""}
+      </span>
     </div>
   );
 }

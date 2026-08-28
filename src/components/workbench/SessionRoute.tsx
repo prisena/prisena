@@ -1311,12 +1311,14 @@ function queryCompletionFields(data: InspectionSessionBinding["data"]): string[]
  * renders its content bare rather than offering a dead button or redirecting
  * somewhere else.
  *
- * Actions are frame, not evidence: Preview reads rows into a Tool View, and a
- * page-scoped Introspect admits several cards at once, so neither belongs
- * inside a card that would then declare coverage over a reading it does not
- * hold. The bar is the page's other frame, and the only one it has — which is
- * where ORC's Introspect has sat all along, through the shell's own `actions`
- * slot, while this route drew a strip above the shell for the same control.
+ * Preview is frame, not evidence: it reads rows into a Tool View for the whole
+ * subject this bar names, and no single card holds that reading, so it belongs
+ * here. An Introspect is not the same case. It admits several cards at once,
+ * but ADR-0080 sites it on the one account that holds what the read returns —
+ * hosting a control declares no coverage, so no card is made to speak for a
+ * reading it does not hold. ORC's Stream Introspect now sits on that page's
+ * Stored payload card, and this bar carries Preview alone where this route once
+ * drew a whole strip above the shell for the same kind of control.
  *
  * That strip is gone. It spent a band of every File route on one right-aligned
  * button, stacked directly over the identity bar's right-aligned readiness tag

@@ -822,21 +822,27 @@ describe("ORC structure presentation", () => {
     expect(markup).not.toContain('role="alert"');
   });
 
-  test("offers one Introspect control for the one operation that admits every card", () => {
+  test("sites the one Introspect control on the account whose read it is", () => {
     const markup = unadmitted(1);
 
     // Four accounts wait on the same request; four identically-named buttons
     // would present one operation as four.
     expect(countOf(markup, /data-data-action="introspect"/g)).toBe(1);
-    expect(markup).toContain("account-page__actions");
+    // The one that exists sits on the card holding what the read returns, so
+    // the account stating the wait is the account offering the way out of it
+    // (ADR-0080) — not a control a page-height away up in the frame.
+    expect(card(markup, "Stored payload"))
+      .toContain('data-data-action="introspect"');
+    // The three accounts decoded from those same bytes name the operation in
+    // their coverage instead. A button each would be one request, four times.
     for (const title of [
-      "Stored payload",
       "Stored framing inventory",
       "Row Index entries",
       "Bloom entries",
     ]) {
       expect(card(markup, title)).not.toContain("data-action-button");
     }
+    expect(markup).not.toContain("account-page__actions");
   });
 
   test("keeps the way back in after a re-page over admitted detail fails", () => {

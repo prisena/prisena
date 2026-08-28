@@ -147,8 +147,16 @@
 .preview-structural-column-label { min-width: 0; display: inline-flex; align-items: center; gap: 5px; }
 .preview-structural-column-label > .workbench-icon { width: 13px; height: 13px; flex: 0 0 13px; color: var(--virtual-column-tone); font-size: 13px; }
 .preview-structural-column-label > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.data-inline-preview--tool { height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; background: var(--surface-workbench); }
-.data-inline-preview--tool.is-state { grid-template-rows: minmax(0, 1fr) auto; }
+/* Two tracks: the body, then whatever trails it. The template used to declare a
+ * third leading track for the bands notice, which only the physicalFileRows
+ * semantics renders. Without that child, auto-placement dropped the body into
+ * the leading `auto` track and the warnings into the flexible one — so the
+ * table shrank to its rows, its `height: 100%` had no definite parent left to
+ * resolve against, and the warnings stretched a tinted void beneath them. The
+ * leading track now appears only when the bands do, which is also why the state
+ * variants no longer need a marker class to say the track is absent. */
+.data-inline-preview--tool { height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; background: var(--surface-workbench); }
+.data-inline-preview--tool:has(> .data-inline-preview__bands) { grid-template-rows: auto minmax(0, 1fr) auto; }
 .data-inline-preview__bands { min-width: 0; display: grid; }
 .data-inline-preview__data { min-width: 0; min-height: 0; overflow: hidden; }
 .data-inline-preview__data > .virtual-table { height: 100%; min-height: 0; }

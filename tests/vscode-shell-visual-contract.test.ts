@@ -551,9 +551,17 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(
       /\.data-tool-view__grid--preview > \.data-inline-preview--tool \{[^}]*height: 100%/,
     );
+    // Two tracks by default, three only when the bands notice is actually
+    // rendered. Declaring the leading track unconditionally put the table in it
+    // and left the flexible track to the warnings, which is how a one-line
+    // caveat came to stretch a tinted void under a shrink-wrapped table.
     expect(styles).toMatch(
-      /\.data-inline-preview--tool \{[^}]*display: grid[^}]*grid-template-rows: auto minmax\(0, 1fr\) auto/,
+      /\.data-inline-preview--tool \{[^}]*display: grid[^}]*grid-template-rows: minmax\(0, 1fr\) auto/,
     );
+    expect(styles).toMatch(
+      /\.data-inline-preview--tool:has\(> \.data-inline-preview__bands\) \{[^}]*grid-template-rows: auto minmax\(0, 1fr\) auto/,
+    );
+    expect(styles).not.toContain(".data-inline-preview--tool.is-state");
     expect(styles).toMatch(
       /\.data-tool-view__context-navigation \{[^}]*display: grid[^}]*grid-template-columns: auto minmax\(0, 1fr\)/,
     );

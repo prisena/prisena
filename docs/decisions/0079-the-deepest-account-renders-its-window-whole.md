@@ -49,7 +49,7 @@ and no two collections that looked alike behaved alike.
   ceiling however large the total is.
 - Byte viewers keep the old behaviour and still measure against the pane. Their
   extent is bytes, not a window, so there is no length at which the page would
-  stop growing.
+  stop growing. **Amended during implementation — see "Amendment" below.**
 - The table's status strip is `position: sticky; bottom: 0`. A 1660-pixel table
   whose Pager is only reachable at the very bottom is a window control the
   reader has to go looking for.
@@ -89,3 +89,32 @@ coverage chip does not call it a window either.
   non-`visible` overflow on one axis forces the other to `auto`, which makes the
   card body a scroll container and strands the sticky status strip in a box that
   never scrolls.
+
+## Amendment: the pane is the byte viewer's ceiling, not its target
+
+"Measures against the pane" was implemented as *takes* the pane, and an ORC Row
+Index stream of eleven bytes drew one hex row above a screenful of empty
+`--surface-code`.
+
+The reason the clause gives — bytes have no length at which the page would stop
+growing — argues that the **page** must not own the scroll. It does not argue
+that the card must be pane-tall when the sample is shorter than the pane, and
+ADR-0075 argues the opposite: a card's frame is earned by what it declares, and
+a frame several times its evidence declares a coverage the card does not have.
+
+So the byte card is **capped** at the pane rather than stretched to it. This is
+the same move this record already made for collections — the content sets the
+height and a bound keeps it finite — applied to the one body kind that was
+exempted from it.
+
+Everything the original clause protected survives: `.session-page-scroll` stays
+`overflow: hidden`, the page still does not scroll, and
+`.byte-sample-view__table-scroll` is still the only scroller for a sample longer
+than the pane. What changes is a short sample, which now stops where its bytes
+stop.
+
+Mechanically: `.account-page__grid` under a sole wide card becomes
+`flex: 0 1 auto` (content-sized base, still allowed to shrink to the pane), and
+`.byte-sample-view`'s unconditional `min-height: 340px` is zeroed in that one
+context so nothing below the cap manufactures height either. The floor stays on
+the class for hosts where the viewer is a guest on someone else's page.

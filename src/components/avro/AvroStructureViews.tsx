@@ -40,6 +40,7 @@ import type {
 import { TargetHeader } from "../primitives/TargetHeader";
 import {
   AccountCollection,
+  collectionCut,
   pageCoverage,
   pageHasRows,
 } from "../table/AccountCollection";
@@ -387,6 +388,10 @@ function AvroSchemaPage({ page, overview, scrollTop, onScrollTopChange, onPageCh
     { key: "kind", label: t("avro.kind"), width: 190, minWidth: 130, maxWidth: 300, sortValue: (node) => node.kind, render: (node) => <StorageTypeTag value={node.kind} layer="physical" /> },
     { key: "name", label: t("avro.name"), width: 240, minWidth: 150, maxWidth: 440, grow: 1, sortValue: (node) => node.name, render: (node) => node.name ? <code>{node.name}</code> : <span className="muted">—</span> },
   ];
+  const schemaCoverage = pageCoverage(page, {
+    kind: "notRetained",
+    reason: t("avro.schemaNodesNotRetained"),
+  });
 
   return (
     <AccountGridPage
@@ -409,10 +414,8 @@ function AvroSchemaPage({ page, overview, scrollTop, onScrollTopChange, onPageCh
         title={t("avro.writerSchema")}
         bodyKind="collection"
         question={t("avro.writerSchemaSubtitle")}
-        coverage={pageCoverage(page, {
-          kind: "notRetained",
-          reason: t("avro.schemaNodesNotRetained"),
-        })}
+        coverage={schemaCoverage}
+        cut={collectionCut(schemaCoverage, page)}
         provenance="decoderNative"
       >
         {pageHasRows(page)
@@ -466,6 +469,10 @@ function AvroBlocksPage({ page, overview, onSelect, scrollTop, onScrollTopChange
     measured.bytes({ key: "payload", label: t("avro.payloadOffset"), width: 142, value: (block) => block.payloadOffset }),
     measured.bytes({ key: "sync", label: t("avro.syncOffset"), width: 132, value: (block) => block.syncOffset }),
   ];
+  const blockCoverage = pageCoverage(page, {
+    kind: "notApplicable",
+    reason: t("avro.noDataBlocks"),
+  });
 
   return (
     <AccountGridPage
@@ -488,10 +495,8 @@ function AvroBlocksPage({ page, overview, onSelect, scrollTop, onScrollTopChange
         title={t("avro.blocksTitle")}
         bodyKind="collection"
         question={t("avro.blockDirectorySubtitle")}
-        coverage={pageCoverage(page, {
-          kind: "notApplicable",
-          reason: t("avro.noDataBlocks"),
-        })}
+        coverage={blockCoverage}
+        cut={collectionCut(blockCoverage, page)}
         provenance="decoderNative"
       >
         {pageHasRows(page)

@@ -290,9 +290,21 @@
  * count that is not what the reader assumes, and the standing of a retained
  * payload beside it, are conditions any format can hit, so they are stated once
  * here rather than per format. */
-.physical-rows-notice { display: grid; gap: 4px; padding: 8px 10px; background: var(--surface-table-footer); border: 1px solid var(--border-subtle); border-left: 3px solid var(--level-column-chunk, var(--border-strong)); border-radius: var(--radius-inner); }
+.physical-rows-notice { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding: 8px 10px; background: var(--surface-table-footer); border: 1px solid var(--border-subtle); border-left: 3px solid var(--level-column-chunk, var(--border-strong)); border-radius: var(--radius-inner); }
+.physical-rows-notice > div { min-width: 0; display: grid; gap: 4px; }
 .physical-rows-notice strong { color: var(--text-primary); font-size: var(--font-size-xs); }
 .physical-rows-notice span { color: var(--text-secondary); font-size: var(--font-size-xs); }
+.physical-rows-notice__dismiss { width: 20px; height: 20px; display: grid; place-items: center; align-self: start; margin: -1px -2px 0 0; padding: 0; color: var(--text-muted); background: transparent; border: 0; border-radius: var(--radius-control); }
+.physical-rows-notice__dismiss:hover { color: var(--text-primary); background: var(--surface-hover); }
+.physical-rows-notice__dismiss:focus-visible { outline-offset: -1px; }
+.physical-rows-notice__dismiss > .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
+/* Dismissed, the frame goes and the noun does not: ADR-0025 makes the label
+ * unavoidable, not the paragraph, because what it guards against is a reader
+ * taking pre-merge rows for the table's. A caption rather than a card — it
+ * declares no coverage of its own, so ADR-0075 grants it no frame. */
+.physical-rows-label { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; color: var(--text-muted); background: transparent; border: 0; font-size: var(--font-size-xs); }
+.physical-rows-label:hover { color: var(--text-secondary); }
+.physical-rows-label > strong { color: inherit; font-size: var(--font-size-xs); font-weight: 620; }
 .retained-json-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .retained-json-status p { margin: 0; }
 /* A bounded retained payload shown exactly as it was retained — text that was

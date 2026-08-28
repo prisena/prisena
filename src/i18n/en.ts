@@ -1551,7 +1551,6 @@ export const en = {
   "evidence.disclaimer": "Observed / declared links only. No downstream row lineage inferred.",
 
   "table.noRows": "No rows",
-  "table.windowRows": "{count} rows in this window",
   // One grammar for one idea. Two keys used to say this with two different
   // separators, and both counted from one while the coverage chip counted from
   // zero — three readings of a single window.
@@ -1560,7 +1559,6 @@ export const en = {
   "table.openWindow": "Open rows {first}–{last} of {total}",
   "table.previousWindow": "Previous window of {subject}",
   "table.nextWindow": "Next window of {subject}",
-  "table.domStatus": "DOM {domCount} · fixed {rowHeight}px rows",
   "table.sortColumn": "Sort current window by {column}",
   "table.sortStructureColumn": "Sort sibling fields by {column}",
   "table.resizeColumn": "Resize {column} column",
@@ -1853,6 +1851,10 @@ export const en = {
   "paimon.queryDisabledBadge": "Query disabled",
   "paimon.options": "Table options",
   "paimon.optionsSubtitle": "As written in the bound schema",
+  "paimon.optionKey": "Option",
+  "paimon.optionValue": "Value",
+  "paimon.optionsAriaLabel": "Paimon table options",
+  "paimon.noOptions": "This schema declares no table options.",
   "paimon.containmentRejectedSubtitle": "Query is disabled for the whole table; a partial read would return quietly wrong rows.",
   "paimon.containmentBoundedSubtitle": "Structure is shown for the first {entries} entries; query is disabled because a partial validation cannot support a whole-table read.",
   "paimon.containmentRejectionDetail": "refused by {scope} while reading {origin}: {reason}",
@@ -1917,4 +1919,6 @@ export const en = {
   "paimon.openDataFileNewTabHelp": "Open this walk-authorized file as an independent format-native Inspection Target.",
   "paimon.physicalFileRows": "Physical File Rows",
   "paimon.physicalFileRowsDetail": "The rows as this file stores them, before merge, delete markers, deletion vectors, and schema mapping, including Paimon system columns. For the table's rows, use Query.",
+  "paimon.dismissPhysicalFileRowsNotice": "Dismiss the Physical File Rows note",
+  "paimon.showPhysicalFileRowsNotice": "Show the Physical File Rows note",
 } as const;

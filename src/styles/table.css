@@ -106,21 +106,17 @@
  * would make the reader travel back up the window they just read to leave it.
  * It is `bottom: 0` inside `.session-page-scroll`, so it rides the foot of the
  * viewport while the table is on screen and settles into place at its end. */
-.virtual-table__status { position: sticky; bottom: 0; z-index: 1; height: 23px; min-width: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 9px; color: var(--text-muted); background: var(--surface-table-footer); border-top: 1px solid var(--border-subtle); font-size: var(--font-size-xs); }
-.virtual-table__status-summary { min-width: 0; display: flex; align-items: center; gap: 9px; overflow: hidden; }
-/* The strip is one line. The summary gives way before the marks do, because the
- * card header has already said what it says and a truncated destination is not
- * one. */
-.virtual-table__status-summary > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The marks never compress: a truncated destination is not one. What gives way
- * is the summary beside them, which the card header has already said. */
+.virtual-table__status { position: sticky; bottom: 0; z-index: 1; height: 23px; min-width: 0; display: flex; align-items: center; justify-content: flex-end; padding: 0 9px; color: var(--text-muted); background: var(--surface-table-footer); border-top: 1px solid var(--border-subtle); font-size: var(--font-size-xs); }
 .virtual-table__window-controls { flex: 0 0 auto; }
 /* A Pager that has nowhere to go renders nothing, and the host cannot know
- * that in advance — it holds an element, not the element's answer. Without
- * this the strip still spends a `gap` on the slot. */
-.virtual-table__window-controls:empty { display: none; }
-.virtual-table__window-sort { overflow: hidden; color: var(--accent-fg); text-overflow: ellipsis; white-space: nowrap; }
-.virtual-table.is-fill { height: 100%; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) 23px; }
+ * that in advance — it holds an element, not the element's answer. So the
+ * rail collapses, not just the slot inside it: an empty slot used to leave a
+ * bordered band stating nothing, which is the strip's whole failure mode. */
+.virtual-table__status:has(> .virtual-table__window-controls:empty) { display: none; }
+/* An `auto` track, never a reserved 23px. A table with no window to move draws
+ * no rail, and an explicit track would hold the band open under it — the
+ * strip's own `height` sizes this track whenever it is there. */
+.virtual-table.is-fill { height: 100%; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
 .virtual-table.is-fill .virtual-table__horizontal { min-height: 0; display: grid; }
 .virtual-table.is-fill .virtual-table__content { min-height: 0; display: grid; grid-template-rows: 29px minmax(0, 1fr); }
 .virtual-table.is-fill .virtual-table__viewport { height: auto; min-height: 0; }

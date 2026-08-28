@@ -50,6 +50,7 @@ import {
   AccountCollection,
   GRID_CELL_ROWS,
   accountRowHeight,
+  collectionCut,
   pageCoverage,
   pageHasRows,
 } from "../table/AccountCollection";
@@ -747,6 +748,7 @@ export function PaimonAccountPageView({
       : pagePurpose(page.kind, t);
   const emblem = ACCOUNT_PAGE_EMBLEM[page.kind];
   const title = pageTitle(page, t);
+  const coverage = accountPageCoverage(page, rowPage, t, formats);
 
   return (
     <AccountGridPage
@@ -818,7 +820,8 @@ export function PaimonAccountPageView({
         title={title}
         bodyKind="collection"
         question={purpose ?? undefined}
-        coverage={accountPageCoverage(page, rowPage, t, formats)}
+        coverage={coverage}
+        cut={collectionCut(coverage, rowPage)}
         provenance={pageProvenance(page)}
         actions={pending
           ? (

@@ -3,7 +3,10 @@ import {
   useAccountCardOwnsPage,
   useAccountCardRendersWholeWindow,
 } from "../primitives/AccountCard";
-import type { AccountCoverage } from "../primitives/accountEvidence";
+import {
+  coverageDeclaredItems,
+  type AccountCoverage,
+} from "../primitives/accountEvidence";
 import { Pager } from "./Pager";
 import {
   VirtualTable,
@@ -150,6 +153,32 @@ export function pageCoverage(
  */
 export function pageHasRows(page: BoundedPage<unknown> | null): boolean {
   return Boolean(page && page.items.length > 0);
+}
+
+/**
+ * How many rows a collection card's coverage declares that its body will not
+ * render.
+ *
+ * A window is exactly where the two can disagree: the header states `limit`
+ * rows between `offset` and `total` while the Session retained whatever the
+ * read actually returned. When a read comes back short the card would otherwise
+ * declare rows its table does not hold, which is the header lying about its own
+ * body — so the difference is counted on screen instead (ADR-0075).
+ *
+ * Shared rather than per-format because the table's own foot used to state the
+ * arrived count beside every chip, and five cards were quietly relying on that
+ * to cover a `cut` they never passed. Now that the chip is the one reading of
+ * the window, the shortfall has to be stated where the law says it belongs.
+ * Pairs with `pageCoverage`.
+ */
+export function collectionCut(
+  coverage: AccountCoverage,
+  page: BoundedPage<unknown> | null,
+): { hidden: number } | undefined {
+  const declared = coverageDeclaredItems(coverage);
+  if (declared === null || !page) return undefined;
+  const hidden = declared - page.items.length;
+  return hidden > 0 ? { hidden } : undefined;
 }
 
 /** Reads the shared table row height, for callers sizing their own bodies. */

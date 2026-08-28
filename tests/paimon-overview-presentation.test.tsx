@@ -196,11 +196,32 @@ describe("Paimon overview presentation", () => {
     expect(options).toContain("complete · 5");
     expect(options).toContain('class="account-chip account-chip--provenance">source artifact<');
     expect(markup).not.toContain("panel__collapse-title\">Table options");
-    expect(options).toContain(
-      '<th scope="row" class="structure-ledger__term">bucket</th><td class="structure-ledger__value"><code>4</code></td>',
+    expect(options).toContain('<span class="virtual-table__header-label">Option</span>');
+    expect(options).toContain('<span class="virtual-table__header-label">Value</span>');
+    expect(options).toContain('<span title="bucket">bucket</span>');
+    expect(options).toContain('<code title="parquet">parquet</code>');
+    expect(options).toContain('<code title="deduplicate">deduplicate</code>');
+
+    // The whole row is the declared kind's, not a per-call-site `wide`: an
+    // account with four peers cannot claim to BE the page.
+    expect(options).toContain('class="account-card is-file is-body-collection"');
+    expect(options).not.toContain("is-wide");
+    // The decoder hands over every option at once, so the window is the
+    // sequence and there is nowhere for a stepper to go.
+    expect(options).not.toContain("pager");
+  });
+
+  test("states the options last, because they are the page's deepest account", () => {
+    // The promotion has to be structural. While every card declared `facts`,
+    // this one was last only because it was written last, and a sixth card
+    // appended after it would have silently taken the rank.
+    const markup = renderOverview();
+    const anchor = markup.indexOf('aria-label="Table options"');
+
+    expect(anchor).toBeGreaterThan(-1);
+    expect(markup.lastIndexOf("<article")).toBe(
+      markup.lastIndexOf("<article", anchor),
     );
-    expect(options).toContain(">file.format</th><td class=\"structure-ledger__value\"><code>parquet</code>");
-    expect(options).toContain(">merge-engine</th><td class=\"structure-ledger__value\"><code>deduplicate</code>");
   });
 
   test("says a table that set no options has no such account, not an empty one", () => {
@@ -215,7 +236,10 @@ describe("Paimon overview presentation", () => {
       "not applicable · the bound schema declares no table options",
     );
     expect(options).toContain("is-declared");
-    expect(options).not.toContain("account-facts");
+    expect(options).not.toContain("account-collection");
+    // Absence still collapses the card to a reason, whatever kind its body
+    // would have been: a one-line footnote at the page's foot.
+    expect(options).toContain("is-body-none");
   });
 
   test("makes every navigating reading open only the account it names", () => {

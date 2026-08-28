@@ -47,6 +47,7 @@ import { TargetHeader } from "../primitives/TargetHeader";
 import {
   AccountCollection,
   accountRowHeight,
+  collectionCut,
   pageCoverage,
   pageHasRows,
   GRID_CELL_ROWS,
@@ -1564,26 +1565,6 @@ function collectionCoverage(
 ): AccountCoverage {
   const absence = absenceCoverage(read, settled);
   return page ? pageCoverage(page, absence) : absence;
-}
-
-/**
- * How many rows a collection card's coverage declares that its body will not
- * render.
- *
- * A window is exactly where the two can disagree: the header states `limit`
- * rows between `offset` and `total` while the Session retained whatever the
- * read actually returned. When a read comes back short the card would otherwise
- * declare rows its table does not hold, which is the header lying about its own
- * body — so the difference is counted on screen instead (ADR-0075).
- */
-function collectionCut(
-  coverage: AccountCoverage,
-  page: BoundedPage<unknown> | null,
-): { hidden: number } | undefined {
-  const declared = coverageDeclaredItems(coverage);
-  if (declared === null || !page) return undefined;
-  const hidden = declared - page.items.length;
-  return hidden > 0 ? { hidden } : undefined;
 }
 
 /**

@@ -21,11 +21,16 @@ import { Tag } from "../primitives/Tag";
 import { StorageTypeTag } from "../primitives/StorageSemantics";
 import { VirtualTable, type VirtualColumn } from "../table/VirtualTable";
 import { evidenceColumns } from "../table/columns";
-import { GRID_CELL_ROWS, accountRowHeight } from "../table/AccountCollection";
+import {
+  AccountCollection,
+  GRID_CELL_ROWS,
+  accountRowHeight,
+} from "../table/AccountCollection";
 import type {
   ContainmentReport,
   PaimonCurrentRevisionRoot,
   PaimonField,
+  PaimonOption,
   PaimonTableOverview,
 } from "../../types";
 import { ReadonlyJsonCodeViewer } from "../code/ReadonlyJsonCodeViewer";
@@ -329,15 +334,26 @@ export function PaimonOverviewPanel({
       </AccountCard>
 
       {/* Options are reproduced exactly as the bound schema wrote them, which
-        * is a source reading rather than a decoded one. A table that set none
-        * has no such account to give; calling that unavailable would report a
-        * silent source. */}
+        * is a source reading rather than a decoded one.
+        *
+        * Their arity is the schema's too, and that is what makes this the
+        * page's deepest account rather than a fifth peer. The four accounts
+        * above state a fixed set of terms this build chose to derive; this one
+        * states however many pairs the table happened to set, under keys
+        * Prisena has never heard of. ADR-0076 calls that a listing behind the
+        * conclusions rather than another conclusion, and gives a listing the
+        * whole row structurally — so the row comes from the declared kind and
+        * not from a per-call-site `wide`, which would claim this account IS
+        * the page when it has four peers.
+        *
+        * A table that set none has no such account to give; calling that
+        * unavailable would report a silent source. */}
       <AccountCard
         id="paimon-table-options"
         icon="paimon"
         tone="file"
         title={t("paimon.options")}
-        bodyKind="facts"
+        bodyKind="collection"
         question={t("paimon.optionsSubtitle")}
         coverage={overview.options.length > 0
           ? { kind: "complete", retained: overview.options.length }
@@ -345,18 +361,74 @@ export function PaimonOverviewPanel({
         provenance="sourceArtifact"
       >
         {overview.options.length > 0
-          ? (
-              <AccountFacts
-                label={t("paimon.options")}
-                rows={overview.options.map((option) => ({
-                  term: option.key,
-                  value: { kind: "code" as const, value: option.value },
-                }))}
-              />
-            )
+          ? <PaimonTableOptionTable options={overview.options} />
           : undefined}
       </AccountCard>
     </AccountGridPage>
+  );
+}
+
+/**
+ * Every option key and value the bound schema wrote.
+ *
+ * A declared table rather than the ledger this used to be, because the row this
+ * account now takes is wider than a ledger can spend. `.structure-ledger` is
+ * `table-layout: fixed` with no column widths of its own, so across a full row
+ * it splits fifty-fifty and leaves each key most of a screen from its value —
+ * the horizontal form of the drift the grid already refuses to let a facts card
+ * grow into. Declared columns put the value beside its key at any pane width.
+ *
+ * What that costs is stated rather than hidden: a ledger value wraps, and a
+ * table cell clips to one line and offers the rest on hover. Prisena's own rule
+ * is that an identifier wraps rather than truncates, and this is the one place
+ * that rule is spent — for the width the account needs, and against values the
+ * decoder has already bounded at 512 characters. `maxWidth` is set past the
+ * 640px cap a column takes by default, so the value column grows with the card
+ * instead of stranding a dead edge on a wide pane, and it is the last thing
+ * that gives up room.
+ *
+ * `AccountCollection` rather than a bare `VirtualTable` so the deepest-account
+ * height comes from the one place that owns it (ADR-0079). The decoder hands
+ * over every option at once, so the window IS the sequence: no offset action,
+ * and so no Pager — a stepper whose only destination is where the reader
+ * already stands.
+ */
+function PaimonTableOptionTable({ options }: { options: readonly PaimonOption[] }) {
+  const { t } = useI18n();
+  const columns: VirtualColumn<PaimonOption>[] = [
+    {
+      key: "key",
+      label: t("paimon.optionKey"),
+      width: 320,
+      minWidth: 160,
+      maxWidth: 560,
+      sortValue: (option) => option.key,
+      render: (option) => <span title={option.key}>{option.key}</span>,
+    },
+    {
+      key: "value",
+      label: t("paimon.optionValue"),
+      width: 360,
+      minWidth: 180,
+      maxWidth: 2400,
+      grow: 1,
+      sortValue: (option) => option.value,
+      render: (option) => <code title={option.value}>{option.value}</code>,
+    },
+  ];
+  return (
+    <AccountCollection
+      ariaLabel={t("paimon.optionsAriaLabel")}
+      page={{
+        offset: 0,
+        limit: options.length,
+        total: options.length,
+        items: [...options],
+      }}
+      columns={columns}
+      rowKey={(option) => option.key}
+      emptyLabel={t("paimon.noOptions")}
+    />
   );
 }
 
