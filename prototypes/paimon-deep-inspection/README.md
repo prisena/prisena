@@ -36,11 +36,20 @@ Use the corner switcher or the `Alt+←` / `Alt+→` chord:
 - `?variant=C` — **Dense Navigator**: a master/detail ledger favors expert
   scanning and keyboard density.
 
-All three variants share one complete in-memory state and can exercise:
+Each variant has to reach all six accounts through its own affordances. The
+cross-Tab **Fixture walkthrough** strip above the Editor content is review
+scaffolding, not a fourth navigation hypothesis, so it stays folded until you
+open it.
 
-1. a head-bound Current Revision Account;
-2. Open-retained History Inventory, opening Snapshot 1 as a new independent
-   File Tab/Session, and a same-branch ordered Revision Change Account;
+All three variants share one in-memory state — deliberately *not*
+complete-by-construction — and can exercise:
+
+1. a head-bound Current Revision Account at Snapshot 214, and a historical
+   Session whose independent provider cross-check disagrees;
+2. an Open-retained History Inventory that is terminal, not complete (200 of
+   214 committed Snapshots retained), opening the oldest retained Snapshot 15
+   as a new independent File Tab/Session, and a same-branch ordered Revision
+   Change Account;
 3. typed partition/bucket exploration and Physical File Rows in Preview;
 4. one immutable Run Tab's illustrative pruned Query Scan Account; and
 5. Avro, deletion-vector, and HASH physical-detail mock states.
