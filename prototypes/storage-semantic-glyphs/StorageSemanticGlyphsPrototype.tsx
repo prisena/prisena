@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
   type ReactNode,
@@ -405,26 +406,35 @@ function familyMeta(fixture: SemanticFixture): { label: string; dark: string; li
   return CODEC_META[fixture.family as CodecFamily];
 }
 
+// Every profile-relative measure below is hand-tuned per profile rather than
+// derived from one motif: compact-12 drops a stroke, compact-16 opens the
+// counters, presentation-24 balances the terminals, presentation-32 adds the
+// detail its caption claims. A single clamped constant made all four sizes the
+// same drawing, which answered the optical-profile question by caption only.
 function TypeCore({ family, size }: { family: TypeFamily; size: number }): ReactNode {
   const center = size / 2;
   const inset = size <= 12 ? 3 : size <= 16 ? 4 : size <= 24 ? 6 : 8;
   const far = size - inset;
-  if (family === "number") return <><circle cx={center} cy={center} r={center - inset} /><path d={`M${inset + 1} ${center + 1} L${center - 1} ${center - 2} L${far - 1} ${center + 2}`} /></>;
-  if (family === "text") return <><path d={`M${inset} ${center - 3} H${far}`} /><path d={`M${inset} ${center} H${far - 2}`} /><path d={`M${inset} ${center + 3} H${far}`} /></>;
-  if (family === "temporal") return <><circle cx={center} cy={center} r={center - inset} /><path d={`M${center} ${inset + 1} V${center} L${far - 1} ${center + 1}`} /></>;
-  if (family === "boolean") return <><circle cx={center - 2.2} cy={center} r={size <= 16 ? 1.5 : 2.1} /><circle cx={center + 3.2} cy={center} r={size <= 16 ? 1.5 : 2.1} /></>;
-  if (family === "nested") return <><circle cx={center} cy={inset + 1} r="1.4" /><circle cx={inset + 1} cy={far - 1} r="1.4" /><circle cx={far - 1} cy={far - 1} r="1.4" /><path d={`M${center} ${inset + 3} V${center + 1} M${center} ${center + 1} L${inset + 1} ${far - 3} M${center} ${center + 1} L${far - 1} ${far - 3}`} /></>;
-  if (family === "binary") return <><rect x={inset} y={inset} width={center - inset - 1} height={center - inset - 1} /><rect x={center + 1} y={inset} width={center - inset - 1} height={center - inset - 1} /><rect x={inset} y={center + 1} width={center - inset - 1} height={center - inset - 1} /><rect x={center + 1} y={center + 1} width={center - inset - 1} height={center - inset - 1} /></>;
-  return <><path d={`M${center} ${inset} L${far} ${center} L${center} ${far} L${inset} ${center} Z`} /><circle cx={center} cy={center} r="1" /></>;
+  const row = size <= 12 ? 2 : size <= 16 ? 3 : size <= 24 ? 4 : 5;
+  const node = size <= 12 ? 1 : size <= 16 ? 1.4 : size <= 24 ? 2 : 2.6;
+  const cell = center - inset - node * .5;
+  if (family === "number") return <><circle cx={center} cy={center} r={center - inset} /><path d={`M${center - row} ${center + row * .5} L${center} ${center - row * .55} L${center + row} ${center + row * .6}`} /></>;
+  if (family === "text") return <><path d={`M${inset} ${center - row} H${far}`} />{size > 12 && <path d={`M${inset} ${center} H${far - row * .7}`} />}<path d={size >= 32 ? `M${inset} ${center + row} H${center - node * .6} M${center + node * .6} ${center + row} H${far}` : `M${inset} ${center + row} H${far}`} /></>;
+  if (family === "temporal") return <><circle cx={center} cy={center} r={center - inset} /><path d={`M${center} ${inset + 1} V${center} L${far - 1} ${center + 1}`} />{size >= 24 && <circle cx={center} cy={center} r={node * .35} />}</>;
+  if (family === "boolean") return <><circle cx={center - row} cy={center} r={node} /><circle cx={center + row} cy={center} r={node} />{size >= 32 && <path d={`M${center - row} ${center + node * 2.2} H${center + row}`} />}</>;
+  if (family === "nested") return <><circle cx={center} cy={inset + node} r={node} /><circle cx={inset + node} cy={far - node} r={node} /><circle cx={far - node} cy={far - node} r={node} /><path d={`M${center} ${inset + node * 2} V${center - node * .2} M${center} ${center - node * .2} L${inset + node} ${far - node * 2} M${center} ${center - node * .2} L${far - node} ${far - node * 2}`} />{size >= 32 && <><path d={`M${center} ${center - node * .2} V${far - node * 2}`} /><circle cx={center} cy={far - node} r={node * .6} /></>}</>;
+  if (family === "binary") return <><rect x={inset} y={inset} width={cell} height={cell} /><rect x={center + node * .5} y={inset} width={cell} height={cell} /><rect x={inset} y={center + node * .5} width={cell} height={cell} /><rect x={center + node * .5} y={center + node * .5} width={cell} height={cell} /></>;
+  return <><path d={`M${center} ${inset} L${far} ${center} L${center} ${far} L${inset} ${center} Z`} /><circle cx={center} cy={center} r={node * .6} /></>;
 }
 
 function ContextFrame({ context, size }: { context: TypeContext; size: number }): ReactNode {
   const i = size <= 12 ? 1.1 : size <= 16 ? 1.4 : size <= 24 ? 2 : 2.5;
   const f = size - i;
-  if (context === "physical") return <path d={`M${i + 3} ${i} H${i} V${i + 3} M${f - 3} ${i} H${f} V${i + 3} M${i} ${f - 3} V${f} H${i + 3} M${f} ${f - 3} V${f} H${f - 3}`} />;
-  if (context === "source-schema") return <path d={`M${i + 3} ${i} H${i} V${f} H${i + 3} M${f - 3} ${i} H${f} V${f} H${f - 3}`} />;
-  if (context === "runtime") return <path d={`M${i + 1} ${i} V${f} M${f - 1} ${i} V${f} M${i + 3} ${f} H${f - 3}`} />;
-  if (context === "read-contract") return <path d={`M${i} ${i + 3} V${i} H${f} V${i + 3} M${i + 2} ${f} H${f - 2}`} />;
+  const arm = size <= 12 ? 2.4 : size <= 16 ? 3.2 : size <= 24 ? 4.8 : 6.4;
+  if (context === "physical") return <path d={`M${i + arm} ${i} H${i} V${i + arm} M${f - arm} ${i} H${f} V${i + arm} M${i} ${f - arm} V${f} H${i + arm} M${f} ${f - arm} V${f} H${f - arm}`} />;
+  if (context === "source-schema") return <path d={`M${i + arm} ${i} H${i} V${f} H${i + arm} M${f - arm} ${i} H${f} V${f} H${f - arm}`} />;
+  if (context === "runtime") return <path d={`M${i + 1} ${i} V${f} M${f - 1} ${i} V${f} M${i + arm} ${f} H${f - arm}`} />;
+  if (context === "read-contract") return <path d={`M${i} ${i + arm} V${i} H${f} V${i + arm} M${i + arm * .6} ${f} H${f - arm * .6}`} />;
   return null;
 }
 
@@ -434,10 +444,10 @@ function EncodingCore({ family, size }: { family: EncodingFamily; size: number }
   const f = size - i;
   const span = f - i;
   const unit = span / 6;
-  const half = Math.min(3, size * .2);
+  const half = size <= 12 ? 1.8 : size <= 16 ? 2.8 : size <= 24 ? 4.4 : 6;
   if (family === "plain") return <path d={`M${i} ${c} H${f}`} />;
   if (family === "direct") return <><path d={`M${i} ${c} H${f - unit}`} /><path d={`M${f - unit * 1.8} ${c - half} L${f} ${c} L${f - unit * 1.8} ${c + half}`} /></>;
-  if (family === "dictionary") return <><rect x={i} y={c - half} width={unit * 2} height={half * 2} /><path d={`M${i + unit * 2.7} ${c - half * .65} H${f} M${i + unit * 2.7} ${c + half * .65} H${f - unit}`} /></>;
+  if (family === "dictionary") return <><rect x={i} y={c - half} width={unit * 2} height={half * 2} /><path d={`M${i + unit * 2.7} ${size <= 12 ? c : c - half * .62} H${f}`} />{size > 12 && <path d={`M${i + unit * 2.7} ${c + half * .62} H${f - unit}`} />}{size >= 24 && <path d={`M${i + unit * 2.7} ${c} H${f - unit * 2}`} />}</>;
   if (family === "rle") return <><path d={`M${i} ${c} H${i + unit} M${i + unit * 2} ${c} H${i + unit * 3.5} M${i + unit * 4.5} ${c} H${f}`} /><path d={`M${i + unit} ${c - half} V${c + half} M${i + unit * 3.5} ${c - half} V${c + half}`} /></>;
   if (family === "delta") return <path d={`M${i} ${c + half} L${c - unit} ${c} L${c + unit} ${c + unit * .55} L${f} ${c - half}`} />;
   if (family === "bit-packed") return <path d={`M${i} ${c - half} H${i + unit * 1.5} V${c + half} H${i + unit * 3} V${c - half} H${i + unit * 4.5} V${c + half} H${f}`} />;
@@ -452,16 +462,19 @@ function CodecCore({ family, size }: { family: CodecFamily; size: number }): Rea
   const x1 = i + Math.max(1.2, size * .1);
   const x2 = f - Math.max(1.2, size * .1);
   const span = x2 - x1;
-  const half = Math.min(3, size * .2);
+  const half = size <= 12 ? 1.7 : size <= 16 ? 2.8 : size <= 24 ? 4.6 : 6.4;
+  // The clamp lip is the namespace silhouette, so it is authored per profile
+  // too. A literal 1px lip made the 32px clamp read as two bare uprights.
+  const lip = size <= 12 ? 1 : size <= 16 ? 1.5 : size <= 24 ? 2.4 : 3.2;
   let motif: ReactNode;
   if (family === "uncompressed") {
     motif = <path d={`M${x1} ${c} H${x2}`} />;
   } else if (family === "zstd") {
     motif = <><path d={`M${x1} ${c + half * .7} L${x1 + span * .22} ${c - half * .7} L${c} ${c + half * .35} L${x1 + span * .78} ${c - half * .7} L${x2} ${c + half * .35}`} /><path d={`M${x1} ${c + half} H${x2}`} /></>;
   } else if (family === "snappy") {
-    motif = <path d={`M${x1} ${c - 2} H${c} V${c + 2} H${x2} M${x1} ${c + 2} H${c - 1} V${c - 2} H${x2}`} />;
+    motif = <path d={`M${x1} ${c - half * .7} H${c} V${c + half * .7} H${x2} M${x1} ${c + half * .7} H${c - span * .06} V${c - half * .7} H${x2}`} />;
   } else if (family === "gzip") {
-    motif = <><rect x={x1} y={c - half} width={span} height={half * 2} rx={Math.min(2, half)} /><circle cx={x1 + span * .2} cy={c - half * .45} r={Math.max(.45, size * .035)} /><path d={`M${c - span * .1} ${c} H${x2 - span * .12}`} /></>;
+    motif = <><rect x={x1} y={c - half} width={span} height={half * 2} rx={Math.min(2, half)} />{size > 12 && <circle cx={x1 + span * .2} cy={c - half * .45} r={Math.max(.45, size * .035)} />}<path d={`M${c - span * .1} ${c} H${x2 - span * .12}`} />{size >= 24 && <path d={`M${x1 + span * .14} ${c + half * .5} H${x2 - span * .14}`} />}</>;
   } else if (family === "zlib") {
     motif = <><rect x={x1} y={c - half} width={span} height={half * 2} /><circle cx={c} cy={c} r={Math.max(1, half * .55)} /></>;
   } else if (family === "deflate") {
@@ -484,9 +497,9 @@ function CodecCore({ family, size }: { family: CodecFamily; size: number }): Rea
     motif = <><path d={`M${c} ${c - half * 1.25} L${c + half} ${c} L${c} ${c + half * 1.25} L${c - half} ${c} Z`} strokeDasharray="2 1" /><circle cx={c} cy={c} r=".8" /></>;
   }
   return <>
-    <path d={`M${i + 1} ${i} H${i - 1} V${f} H${i + 1} M${f - 1} ${i} H${f + 1} V${f} H${f - 1}`} />
+    <path d={`M${i + lip} ${i} H${i - 1} V${f} H${i + lip} M${f - lip} ${i} H${f + 1} V${f} H${f - lip}`} />
     {motif}
-    {size >= 32 && <circle cx={c} cy={c} r="1.6" />}
+    {size >= 32 && <circle cx={c} cy={c} r={half * .25} />}
   </>;
 }
 
@@ -533,10 +546,10 @@ function ContextBadge({ context }: { context: TypeContext }): ReactNode {
 function FixtureMark({ fixture, profile = "compact-16", labels = true }: { fixture: SemanticFixture; profile?: OpticalProfile; labels?: boolean }): ReactNode {
   const zero = fixture.boundary === "absent" || fixture.boundary === "rejected";
   return (
-    <div className={`stg-fixture-mark is-${fixture.boundary}`} role="group" aria-label={`${fixture.visibleLabel}; ${fixture.semanticKey ?? "no semantic fact"}; ${fixture.markId ?? "zero semantic mark"}; ${fixture.sourceVocabulary}; ${fixture.typeContext}; ${fixture.authority ?? "no evidence authority"}; ${fixture.boundary}`}>
+    <div className={`stg-fixture-mark is-${fixture.boundary}`} role="group" aria-label={labels ? `${fixture.visibleLabel}; ${fixture.semanticKey ?? "no semantic fact"}; ${fixture.markId ?? "zero semantic mark"}; ${fixture.sourceVocabulary}; ${fixture.typeContext}; ${fixture.authority ?? "no evidence authority"}; ${fixture.boundary}` : "Semantic mark; exact text, source, and namespace hidden"}>
       <span className="stg-glyph-cell">{zero ? <span className="stg-zero-output" aria-label="Zero semantic mark emitted">0 marks</span> : <SemanticGlyph fixture={fixture} profile={profile} />}</span>
       <span className={`stg-exact-copy ${labels ? "" : "is-hidden"}`}>
-        <strong>{labels ? fixture.visibleLabel : <span className="stg-hidden-bar" aria-hidden="true" />}</strong>
+        <strong title={labels ? fixture.visibleLabel : undefined}>{labels ? fixture.visibleLabel : <span className="stg-hidden-bar" aria-hidden="true" />}</strong>
         <small>{labels ? fixture.markId ?? "zero semantic mark" : "text hidden"}</small>
       </span>
     </div>
@@ -564,7 +577,7 @@ function findFixture(fixtures: readonly SemanticFixture[], id: string): Semantic
 }
 
 interface WorkbenchSource {
-  readonly id: "parquet" | "orc" | "avro" | "paimon" | "arrow" | "csv";
+  readonly id: "parquet" | "parquet-wide" | "orc" | "avro" | "paimon" | "arrow" | "csv";
   readonly label: string;
   readonly file: string;
   readonly icon: string;
@@ -584,6 +597,41 @@ interface WorkbenchSource {
   readonly note: string;
 }
 
+// Forty fields of one real Parquet schema, reusing admitted parquet.physical
+// and parquet.logical fixtures only. Five roomy demo rows could never answer
+// the density half of the question: whether a seven-family palette still reads
+// as orientation, or turns into noise, once it repeats down a scrolling schema
+// at the 32px row height the status bar claims.
+const WIDE_PARQUET_FIELDS: ReadonlyArray<readonly [field: string, physical: string, logical: string | null, qualifier: string]> = [
+  ["ingest_id", "INT64", "Integer", "required · primary key"], ["ingest_seq", "INT32", "Integer", "required"],
+  ["device_id", "BYTE_ARRAY", "String", "required"], ["device_class", "BYTE_ARRAY", "Enum", "dictionary column"],
+  ["firmware", "BYTE_ARRAY", "String", "optional"], ["session_uuid", "FIXED_LEN_BYTE_ARRAY", "Uuid", "16-byte fixed"],
+  ["trace_hash", "FIXED_LEN_BYTE_ARRAY", null, "physical only"], ["is_active", "BOOLEAN", null, "physical only"],
+  ["is_synthetic", "BOOLEAN", null, "physical only"], ["captured_at", "INT64", "Timestamp", "UTC micros"],
+  ["received_at", "INT64", "converted.TIMESTAMP_MILLIS", "converted annotation"], ["local_day", "INT32", "Date", "days since epoch"],
+  ["wall_clock", "INT96", null, "legacy · no annotation"], ["shift_start", "INT32", "Time", "millis of day"],
+  ["duration_ms", "INT32", "converted.INT_32", "converted annotation"], ["lat", "DOUBLE", null, "physical only"],
+  ["lon", "DOUBLE", null, "physical only"], ["altitude_m", "FLOAT", null, "physical only"],
+  ["temperature_c", "FIXED_LEN_BYTE_ARRAY", "Float16", "2-byte half float"], ["pressure_kpa", "DOUBLE", null, "physical only"],
+  ["price", "FIXED_LEN_BYTE_ARRAY", "Decimal", "precision 10 · scale 2"], ["tax_rate", "INT32", "converted.DECIMAL", "converted decimal"],
+  ["quantity", "INT32", "converted.UINT_32", "unsigned annotation"], ["retry_count", "INT32", "converted.UINT_8", "unsigned annotation"],
+  ["checksum", "INT64", "converted.UINT_64", "unsigned annotation"], ["payload", "BYTE_ARRAY", null, "opaque bytes · no inference"],
+  ["thumbnail", "BYTE_ARRAY", null, "opaque bytes"], ["notes", "BYTE_ARRAY", "converted.UTF8", "converted UTF8"],
+  ["locale", "BYTE_ARRAY", "String", "source-schema"], ["tags", "GROUP", "List", "three-level list"],
+  ["attributes", "GROUP", "Map", "key/value group"], ["address", "GROUP", "converted.MAP_KEY_VALUE", "legacy map group"],
+  ["geo_point", "BYTE_ARRAY", "Geometry", "crs unset"], ["geo_area", "BYTE_ARRAY", "Geography", "crs and algorithm unset"],
+  ["raw_json", "BYTE_ARRAY", "Json", "nested family"], ["raw_bson", "BYTE_ARRAY", "Bson", "nested family"],
+  ["variant_col", "GROUP", "Variant", "specification version 1"], ["legacy_flag", "INT32", "_Unknown", "unknown annotation · field 99"],
+  ["reserved", "BYTE_ARRAY", "Unknown", "known-other mark"], ["interval_col", "FIXED_LEN_BYTE_ARRAY", "converted.INTERVAL", "12-byte interval"],
+];
+
+const WIDE_PARQUET_ROWS: WorkbenchSource["rows"] = WIDE_PARQUET_FIELDS.map(([field, physical, logical, qualifier]) => ({
+  field,
+  primary: findType("parquet.physical", physical),
+  paired: logical ? findType("parquet.logical", logical) : undefined,
+  qualifier,
+}));
+
 const WORKBENCH_SOURCES: readonly WorkbenchSource[] = [
   {
     id: "parquet",
@@ -600,6 +648,16 @@ const WORKBENCH_SOURCES: readonly WorkbenchSource[] = [
     encoding: findFixture(ENCODING_FIXTURES, "enc-parquet-rle-dict"),
     codec: findFixture(CODEC_FIXTURES, "codec-pq-zstd"),
     note: "Physical and logical are simultaneous typed facts; the logical family does not repaint the physical mark.",
+  },
+  {
+    id: "parquet-wide",
+    label: "Parquet · 40 fields",
+    file: "telemetry_wide.parquet",
+    icon: "codicon-symbol-file",
+    rows: WIDE_PARQUET_ROWS,
+    encoding: findFixture(ENCODING_FIXTURES, "enc-parquet-delta-binary"),
+    codec: findFixture(CODEC_FIXTURES, "codec-pq-snappy"),
+    note: "Density case: forty fields at the claimed 32px row height, so the repeated seven-family palette can be judged as signal or as noise.",
   },
   {
     id: "orc",
@@ -683,12 +741,20 @@ const WORKBENCH_SOURCES: readonly WorkbenchSource[] = [
   },
 ];
 
+// One line, 32px, six columns. The context chip is deliberately gone from the
+// row: the colorless frame is drawn on the 16px mark itself, and the legend
+// under the table decodes it. Authority keeps its exact words but moves to its
+// own column, because wrapping mark + context chip + authority chip inside the
+// evidence cell was what forced the row to 76px.
 function WorkbenchSchemaRow({ row }: { row: WorkbenchSource["rows"][number] }): ReactNode {
+  const primaryAuthority = row.primary?.authority ?? row.rawEvidence?.authority ?? null;
   return <div className="stg-schema-row">
     <div className="stg-field-name"><i className="codicon codicon-symbol-field" aria-hidden="true" /><strong>{row.field}</strong><small>{row.qualifier}</small></div>
-    <div className="stg-type-cell">{row.primary ? <><FixtureMark fixture={row.primary} /><ContextBadge context={row.primary.typeContext} />{row.primary.authority && <AuthorityBadge authority={row.primary.authority} />}</> : row.rawEvidence ? <div className="stg-raw-evidence" role="group" aria-label={`${row.rawEvidence.visibleLabel}; raw ${row.rawEvidence.sourceVocabulary}; ${row.rawEvidence.authority}; zero semantic family lookup`}><span>RAW EVIDENCE · 0 GLYPH LOOKUPS</span><strong>{row.rawEvidence.visibleLabel}</strong><small>{row.rawEvidence.sourceVocabulary}</small><AuthorityBadge authority={row.rawEvidence.authority} /></div> : null}</div>
-    <div className="stg-pair-arrow">{row.paired ? <><i className="codicon codicon-arrow-right" aria-hidden="true" /><span>logical</span></> : <span>single typed context</span>}</div>
-    <div className="stg-type-cell is-paired">{row.paired ? <><FixtureMark fixture={row.paired} /><ContextBadge context={row.paired.typeContext} />{row.paired.authority && <AuthorityBadge authority={row.paired.authority} />}</> : <span className="stg-no-pair">No second type fact</span>}</div>
+    <div className="stg-type-cell">{row.primary ? <FixtureMark fixture={row.primary} /> : row.rawEvidence ? <div className="stg-raw-evidence" role="group" aria-label={`${row.rawEvidence.visibleLabel}; raw ${row.rawEvidence.sourceVocabulary}; ${row.rawEvidence.authority}; zero semantic family lookup`}><span>RAW</span><strong>{row.rawEvidence.visibleLabel}</strong><small>{row.rawEvidence.sourceVocabulary} · 0 glyph lookups</small></div> : null}</div>
+    <div className="stg-authority-cell">{primaryAuthority && <AuthorityBadge authority={primaryAuthority} />}</div>
+    <div className="stg-pair-arrow">{row.paired ? <><i className="codicon codicon-arrow-right" aria-hidden="true" /><span>logical</span></> : <span>single fact</span>}</div>
+    <div className="stg-type-cell is-paired">{row.paired ? <FixtureMark fixture={row.paired} /> : <span className="stg-no-pair">No second type fact</span>}</div>
+    <div className="stg-authority-cell">{row.paired?.authority && <AuthorityBadge authority={row.paired.authority} />}</div>
   </div>;
 }
 
@@ -715,10 +781,10 @@ function WorkbenchVariant(): ReactNode {
           <header className="stg-editor-tab"><i className={`codicon ${source.icon}`} aria-hidden="true" />{source.file}<i className="codicon codicon-close" aria-hidden="true" /></header>
           <div className="stg-breadcrumb"><span>Structure</span><i className="codicon codicon-chevron-right" aria-hidden="true" /><span>Schema</span><i className="codicon codicon-chevron-right" aria-hidden="true" /><strong>Fields</strong></div>
           <section className="stg-schema-table">
-            <header><div>FIELD</div><div>PRIMARY EVIDENCE</div><div>PAIR</div><div>PAIRED TYPE FACT</div></header>
+            <header><div>FIELD</div><div>PRIMARY EVIDENCE</div><div>AUTHORITY</div><div>PAIR</div><div>PAIRED TYPE FACT</div><div>AUTHORITY</div></header>
             {source.rows.map((row) => <WorkbenchSchemaRow key={row.field} row={row} />)}
           </section>
-          <div className="stg-context-legend"><strong>Colorless context frames</strong>{(["physical", "source-schema", "runtime", "read-contract"] as const).map((context) => <ContextBadge key={context} context={context} />)}<span>Context never changes family color.</span></div>
+          <div className="stg-context-legend"><strong>Colorless context frames</strong>{(["physical", "source-schema", "runtime", "read-contract"] as const).map((context) => <ContextBadge key={context} context={context} />)}<span>In-row the frame is read off the mark; context never changes family color.</span></div>
         </section>
         <aside className="stg-storage-rail" aria-label="Storage semantics">
           <header>STORAGE SEMANTICS</header>
@@ -727,7 +793,7 @@ function WorkbenchVariant(): ReactNode {
           <section className="stg-source-note"><span>SOURCE CONTRACT</span><p>{source.note}</p></section>
         </aside>
       </div>
-      <footer><span><i className="codicon codicon-git-branch" aria-hidden="true" /> ticket/210</span><span>Exact text stays authoritative</span><span>Schema rows 32px · headers 28px</span></footer>
+      <footer><span><i className="codicon codicon-git-branch" aria-hidden="true" /> ticket/210</span><span>Exact text stays authoritative</span><span>{source.rows.length} schema rows · 32px · headers 28px</span></footer>
     </div>
     <TypedReadout title="Workbench fixture state" value={{ source: source.id, tone, rows: source.rows, valueEncoding: source.encoding, compressionCodec: source.codec }} />
   </section>;
@@ -743,7 +809,7 @@ function AtlasRow({ fixture }: { fixture: SemanticFixture }): ReactNode {
   const meta = familyMeta(fixture);
   return <div className={`stg-atlas-row is-${fixture.boundary}`} role="group" aria-label={`${fixture.visibleLabel}; ${fixture.semanticKey ?? "no semantic fact"}; ${fixture.sourceVocabulary}; ${fixture.authority ?? "no evidence authority"}; ${fixture.markId ?? "zero semantic mark"}`}>
     <span className="stg-atlas-glyph">{fixture.boundary === "absent" || fixture.boundary === "rejected" ? <span className="stg-zero-output">0 marks</span> : <SemanticGlyph fixture={fixture} profile="compact-16" />}</span>
-    <span className="stg-atlas-exact"><strong>{fixture.visibleLabel}</strong><small>{fixture.semanticKey ?? "no semantic fact"}</small><small>{fixture.markId ?? "zero semantic mark"}</small></span>
+    <span className="stg-atlas-exact"><strong title={fixture.visibleLabel}>{fixture.visibleLabel}</strong><small>{fixture.semanticKey ?? "no semantic fact"}</small><small>{fixture.markId ?? "zero semantic mark"}</small></span>
     <span className="stg-atlas-source"><strong>{fixture.sourceVocabulary}</strong>{fixture.origin && <small>{fixture.origin}</small>}</span>
     <ContextBadge context={fixture.typeContext} />
     {fixture.authority ? <AuthorityBadge authority={fixture.authority} /> : <span className="stg-boundary-badge">no Evidence authority</span>}
@@ -765,7 +831,7 @@ function OpticalProfileMatrix({ domain }: { domain: SemanticDomain }): ReactNode
     if (!fixture) throw new Error(`Missing ${domain} optical specimen for ${family}`);
     return fixture;
   });
-  return <section className="stg-optical-matrix"><header><div><strong>{specimens.length} families × four explicit profiles</strong><span>Every admitted markId is reachable; exact text remains adjacent.</span></div><div className="stg-matrix-profile-head">{PROFILES.map((profile) => <span key={profile}>{profile}<small>{PROFILE_META[profile].size}px</small></span>)}</div></header><div>{specimens.map((fixture) => <div className="stg-matrix-row" key={fixture.markId} role="group" aria-label={`${fixture.visibleLabel}; ${fixture.markId}; four optical profiles`}><span className="stg-matrix-identity"><strong>{fixture.visibleLabel}</strong><small>{fixture.markId}</small><small>{fixture.semanticKey}</small></span>{PROFILES.map((profile) => <span className="stg-matrix-cell" key={profile}><SemanticGlyph fixture={fixture} profile={profile} /><small>{PROFILE_META[profile].geometry}</small></span>)}</div>)}</div><p>These are profile-specific parametric candidates. Production still requires independently authored, tracked SVG masters for every admitted ID/profile.</p></section>;
+  return <section className="stg-optical-matrix"><header><div><strong>{specimens.length} families × four explicit profiles</strong><span>Every admitted markId is reachable; exact text remains adjacent.</span></div><div className="stg-matrix-profile-head">{PROFILES.map((profile) => <span key={profile}>{profile}<small>{PROFILE_META[profile].size}px</small></span>)}</div></header><div>{specimens.map((fixture) => <div className="stg-matrix-row" key={fixture.markId} role="group" aria-label={`${fixture.visibleLabel}; ${fixture.markId}; four optical profiles`}><span className="stg-matrix-identity"><strong title={fixture.visibleLabel}>{fixture.visibleLabel}</strong><small>{fixture.markId}</small><small>{fixture.semanticKey}</small></span>{PROFILES.map((profile) => <span className="stg-matrix-cell" key={profile}><SemanticGlyph fixture={fixture} profile={profile} /><small>{PROFILE_META[profile].geometry}</small></span>)}</div>)}</div><p>These are profile-specific parametric candidates. Production still requires independently authored, tracked SVG masters for every admitted ID/profile.</p></section>;
 }
 
 function ParameterPressureStrip(): ReactNode {
@@ -881,9 +947,31 @@ const COLLISION_TYPE_CONTEXTS = new Set(COLLISIONS.flatMap((collision) => collis
 const MISSING_COLLISION_TYPE_CONTEXTS = REQUIRED_TYPE_CONTEXTS.filter((context) => !COLLISION_TYPE_CONTEXTS.has(context));
 if (MISSING_COLLISION_MARK_IDS.length > 0 || MISSING_COLLISION_TYPE_CONTEXTS.length > 0) throw new Error(`Collision coverage drift: marks=${MISSING_COLLISION_MARK_IDS.join(",")}; contexts=${MISSING_COLLISION_TYPE_CONTEXTS.join(",")}`);
 
+// Each of Variant C's four segmented sets is single-select, so it gets one tab
+// stop and arrow traversal instead of one stop per segment. Switching surface,
+// container state or optical profile IS the review act here; it used to cost
+// four Tab presses per segment and fifteen stops before the first specimen.
+function SegmentedSet<Item extends string>({ label, options, value, onChange, format }: { label: string; options: readonly Item[]; value: Item; onChange(next: NoInfer<Item>): void; format?(item: NoInfer<Item>): ReactNode }): ReactNode {
+  const ref = useRef<HTMLDivElement>(null);
+  const index = options.indexOf(value);
+  const go = (next: number): void => {
+    const target = options[(next + options.length) % options.length];
+    onChange(target);
+    ref.current?.querySelectorAll("button")[options.indexOf(target)]?.focus();
+  };
+  return <div ref={ref} role="radiogroup" aria-label={label} onKeyDown={(event) => {
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") go(index + 1);
+    else if (event.key === "ArrowLeft" || event.key === "ArrowUp") go(index - 1);
+    else if (event.key === "Home") go(0);
+    else if (event.key === "End") go(options.length - 1);
+    else return;
+    event.preventDefault();
+  }}>{options.map((item) => <button type="button" key={item} role="radio" aria-checked={item === value} tabIndex={item === value ? 0 : -1} className={item === value ? "is-active" : ""} onClick={() => onChange(item)}>{format ? format(item) : item}</button>)}</div>;
+}
+
 function CollisionCard({ collision, index, labels, state, profile }: { collision: CollisionCase; index: number; labels: boolean; state: "idle" | "selected" | "muted" | "disabled"; profile: OpticalProfile }): ReactNode {
   const headingId = `collision-heading-${collision.id}`;
-  return <article className={`stg-collision-card is-${state}`} aria-labelledby={headingId}><header><span>collision {String(index + 1).padStart(2, "0")}</span><strong id={headingId}>{labels ? collision.title : "Identity comparison · text hidden"}</strong></header><div className="stg-collision-marks">{collision.entries.map((item, entryIndex) => <div key={`${item.label}-${entryIndex}`}>{item.fixture ? <FixtureMark fixture={item.fixture} profile={profile} labels={labels} /> : <div className="stg-excluded-entry" role="group" aria-label={`${item.label}; zero semantic mark; ${item.zeroReason}`}><span className="stg-zero-output">0 marks</span><strong>{labels ? item.label : <span className="stg-hidden-bar" aria-hidden="true" />}</strong></div>}<small>{labels ? item.fixture ? `${item.fixture.domain} · ${item.fixture.sourceVocabulary}` : item.zeroReason : "source and namespace hidden"}</small></div>)}</div><p>{labels ? collision.risk : "Reveal exact text after judging silhouette collisions."}</p></article>;
+  return <article className={`stg-collision-card is-${state}`} aria-labelledby={headingId}><header><span>collision {String(index + 1).padStart(2, "0")}</span><strong id={headingId}>{labels ? collision.title : "Identity comparison · text hidden"}</strong></header><div className="stg-collision-marks">{collision.entries.map((item, entryIndex) => <div key={`${item.label}-${entryIndex}`}>{item.fixture ? <FixtureMark fixture={item.fixture} profile={profile} labels={labels} /> : <div className="stg-excluded-entry" role="group" aria-label={labels ? `${item.label}; zero semantic mark; ${item.zeroReason}` : "Zero semantic mark; exact text and reason hidden"}><span className="stg-zero-output">0 marks</span><strong>{labels ? item.label : <span className="stg-hidden-bar" aria-hidden="true" />}</strong></div>}<small>{labels ? item.fixture ? `${item.fixture.domain} · ${item.fixture.sourceVocabulary}` : item.zeroReason : "source and namespace hidden"}</small></div>)}</div><p>{labels ? collision.risk : "Reveal exact text after judging silhouette collisions."}</p></article>;
 }
 
 function BoundaryLabVariant(): ReactNode {
@@ -893,6 +981,13 @@ function BoundaryLabVariant(): ReactNode {
   const [profile, setProfile] = useState<OpticalProfile>("compact-12");
   const [query, setQuery] = useState("");
   const filtered = COLLISIONS.filter((item) => !query || `${item.title} ${item.id} ${item.risk}`.toLowerCase().includes(query.toLowerCase()));
+  // A light specimen has to be judged on a light page. The perceptual surface
+  // therefore drives the document tone as well; monochrome and forced are dark
+  // neutrals, so they take the dark page.
+  const { setTone } = useSurfaceTone();
+  useEffect(() => {
+    setTone(surface === "light" ? "light" : "dark");
+  }, [setTone, surface]);
 
   return <section className="stg-variant stg-variant-c">
     <VariantIntro eyebrow="C · collision and boundary lab" title="Hide labels first; reveal exact evidence second">
@@ -900,14 +995,14 @@ function BoundaryLabVariant(): ReactNode {
     </VariantIntro>
     <div className="stg-lab-toolbar">
       <label><i className="codicon codicon-search" aria-hidden="true" /><input aria-label="Filter collision cases" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter collision cases" /></label>
-      <div role="group" aria-label="Exact labels"><button type="button" aria-pressed={!labels} className={!labels ? "is-active" : ""} onClick={() => setLabels(false)}><i className="codicon codicon-eye-closed" aria-hidden="true" />Hide labels</button><button type="button" aria-pressed={labels} className={labels ? "is-active" : ""} onClick={() => setLabels(true)}><i className="codicon codicon-eye" aria-hidden="true" />Reveal labels</button></div>
-      <div role="group" aria-label="Perceptual surface">{(["light", "dark", "monochrome", "forced"] as const).map((item) => <button type="button" key={item} aria-pressed={surface === item} className={surface === item ? "is-active" : ""} onClick={() => setSurface(item)}>{item}</button>)}</div>
-      <div role="group" aria-label="Container state">{(["idle", "selected", "muted", "disabled"] as const).map((item) => <button type="button" key={item} aria-pressed={state === item} className={state === item ? "is-active" : ""} onClick={() => setState(item)}>{item}</button>)}</div>
-      <div role="group" aria-label="Optical profile">{PROFILES.map((item) => <button type="button" key={item} aria-pressed={profile === item} className={profile === item ? "is-active" : ""} onClick={() => setProfile(item)}>{item.replace("compact-", "").replace("presentation-", "")}</button>)}</div>
+      <SegmentedSet label="Exact labels" options={["hidden", "revealed"] as const} value={labels ? "revealed" : "hidden"} onChange={(item) => setLabels(item === "revealed")} format={(item) => <><i className={`codicon ${item === "hidden" ? "codicon-eye-closed" : "codicon-eye"}`} aria-hidden="true" />{item === "hidden" ? "Hide labels" : "Reveal labels"}</>} />
+      <SegmentedSet label="Perceptual surface" options={["light", "dark", "monochrome", "forced"] as const} value={surface} onChange={setSurface} />
+      <SegmentedSet label="Container state" options={["idle", "selected", "muted", "disabled"] as const} value={state} onChange={setState} />
+      <SegmentedSet label="Optical profile" options={PROFILES} value={profile} onChange={setProfile} format={(item) => item.replace("compact-", "").replace("presentation-", "")} />
       <span className="stg-profile-readout">{profile} · {PROFILE_META[profile].geometry}</span>
     </div>
     <div className={`stg-boundary-lab is-${surface}`}>
-      <aside className="stg-lab-index" aria-label="High-risk collision index"><header><strong>High-risk set</strong><span>{filtered.length}/{COLLISIONS.length}</span></header>{filtered.map((item, index) => <a key={item.id} href={`#collision-${item.id}`} aria-label={item.title}><b>{String(index + 1).padStart(2, "0")}</b><span>{labels ? item.title : "comparison · text hidden"}</span></a>)}<section><strong>State contract</strong><p>Selection, mute, and disabled style only the container. Family color ownership remains unchanged.</p></section></aside>
+      <aside className="stg-lab-index" aria-label="High-risk collision index"><header><strong>High-risk set</strong><span>{filtered.length}/{COLLISIONS.length}</span></header>{filtered.map((item, index) => <a key={item.id} href={`#collision-${item.id}`} aria-label={labels ? item.title : undefined}><b>{String(index + 1).padStart(2, "0")}</b><span>{labels ? item.title : "comparison · text hidden"}</span></a>)}<section><strong>State contract</strong><p>Selection, mute, and disabled style only the container. Family color ownership remains unchanged.</p></section></aside>
       <section className="stg-collision-grid" aria-label="Collision specimens">{filtered.map((item, index) => <div id={`collision-${item.id}`} key={item.id}><CollisionCard collision={item} index={index} labels={labels} state={state} profile={profile} /></div>)}</section>
       <aside className="stg-boundary-rail" aria-label="Boundary ledger">
         <header><i className="codicon codicon-debug-disconnect" aria-hidden="true" /><strong>Boundary ledger</strong></header>

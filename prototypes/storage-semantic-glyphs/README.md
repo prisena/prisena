@@ -45,7 +45,11 @@ candidate split remains provisional until ticket 213 locks the global colors.
 ## Variants
 
 - `A — Workbench`: schema/table/tag density across Parquet, ORC, Avro,
-  Paimon, Arrow runtime, and CSV read-contract evidence.
+  Paimon, Arrow runtime, and CSV read-contract evidence, plus a 40-field
+  `telemetry_wide.parquet` fixture at a true 32px row height so the repeated
+  seven-family palette can be judged as signal or as noise. Authority holds its
+  own column; in-row Data Type context is read off the mark's colorless frame
+  and decoded by the legend under the table.
 - `B — Typed Atlas`: filterable Data Type `170/170`, Value Encoding `19/19`,
   and Codec `27/27` coverage, a reachable `29 × 4` optical matrix, and a
   provisional relationship graph containing all 20 exact Codec identities.

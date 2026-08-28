@@ -30,6 +30,38 @@ body.stg-body {
   line-height: 1.45;
 }
 
+/* The page shell follows the same document tone as the specimens. It used to be
+   hardcoded dark, so every "Light" choice produced a light card floating in a
+   near-black page — simultaneous contrast, on the one prototype whose whole
+   subject is which hue means what. */
+:root[data-prototype-tone="light"] .stg-prototype {
+  --page: #eef1f5;
+  --raised: #ffffff;
+  --raised-2: #f4f6f9;
+  --border: rgba(0,0,0,.16);
+  --text: #1b1f26;
+  --muted: #5a626d;
+  --accent: #1f7a6b;
+  background:
+    radial-gradient(circle at 8% -8%, rgba(67,109,179,.13), transparent 34rem),
+    radial-gradient(circle at 94% 0%, rgba(48,160,134,.11), transparent 30rem),
+    var(--page);
+}
+:root[data-prototype-tone="light"] .stg-prototype-header { background: rgba(255,255,255,.86); }
+:root[data-prototype-tone="light"] .stg-contract-summary > strong { color: #2b313a; }
+:root[data-prototype-tone="light"] .stg-contract-summary > span { color: #414952; background: rgba(0,0,0,.03); }
+:root[data-prototype-tone="light"] .stg-readout { background: #fbfcfd; }
+:root[data-prototype-tone="light"] .stg-readout > header { color: #2b313a; }
+:root[data-prototype-tone="light"] .stg-readout > header > span { color: #5a626d; }
+:root[data-prototype-tone="light"] .stg-readout pre { color: #2f556b; }
+:root[data-prototype-tone="light"] .stg-source-toolbar,
+:root[data-prototype-tone="light"] .stg-lab-toolbar { background: #ffffff; }
+:root[data-prototype-tone="light"] .stg-source-toolbar button,
+:root[data-prototype-tone="light"] .stg-lab-toolbar button { color: #4c545f; }
+:root[data-prototype-tone="light"] .stg-source-toolbar button.is-active,
+:root[data-prototype-tone="light"] .stg-lab-toolbar button.is-active { border-color: rgba(0,0,0,.16); color: #1b1f26; background: #dbe1e9; }
+:root[data-prototype-tone="light"] .stg-lab-toolbar > label { background: #f4f6f9; }
+
 .stg-prototype button,
 .stg-prototype input,
 .stg-prototype select { font: inherit; }
@@ -166,27 +198,33 @@ body.stg-body {
 .stg-breadcrumb { display: flex; align-items: center; gap: 4px; padding: 0 10px; color: var(--surface-muted); font-size: 8px; }
 .stg-breadcrumb strong { color: var(--surface-text); }
 .stg-schema-table { min-height: 0; margin: 0 12px 10px; overflow: auto; border: 1px solid var(--surface-border); border-radius: 4px; background: var(--surface-raised); }
-.stg-schema-table > header { position: sticky; z-index: 2; top: 0; height: 28px; display: grid; grid-template-columns: 150px minmax(230px,1fr) 72px minmax(220px,1fr); align-items: center; border-bottom: 1px solid var(--surface-border); background: var(--surface-sunken); color: var(--surface-muted); font-size: 7px; font-weight: 700; letter-spacing: .07em; }
+/* Six columns at a true 32px row. The evidence cell used to wrap a mark, a
+   context chip and an authority chip inside 230px, which is what made the row
+   76px while the status bar claimed 32px. Authority now has its own column and
+   context is read off the mark's own colorless frame. */
+.stg-schema-table > header { position: sticky; z-index: 2; top: 0; height: 28px; display: grid; grid-template-columns: 146px minmax(180px,1fr) 96px 58px minmax(170px,1fr) 96px; align-items: center; border-bottom: 1px solid var(--surface-border); background: var(--surface-sunken); color: var(--surface-muted); font-size: 7px; font-weight: 700; letter-spacing: .07em; }
 .stg-schema-table > header > div { padding: 0 8px; }
-.stg-schema-row { min-height: 76px; display: grid; grid-template-columns: 150px minmax(230px,1fr) 72px minmax(220px,1fr); align-items: stretch; border-bottom: 1px solid var(--surface-border); }
+.stg-schema-row { height: 32px; display: grid; grid-template-columns: 146px minmax(180px,1fr) 96px 58px minmax(170px,1fr) 96px; align-items: stretch; border-bottom: 1px solid var(--surface-border); }
 .stg-schema-row:last-child { border-bottom: 0; }
-.stg-schema-row > div { min-width: 0; display: flex; align-items: center; gap: 5px; padding: 7px 8px; border-left: 1px solid var(--surface-border); }
+.stg-schema-row > div { min-width: 0; display: flex; align-items: center; gap: 5px; padding: 0 8px; overflow: hidden; border-left: 1px solid var(--surface-border); }
 .stg-schema-row > div:first-child { border-left: 0; }
-.stg-field-name { flex-direction: column; align-items: flex-start !important; justify-content: center; }
-.stg-field-name > .codicon { position: absolute; }
-.stg-field-name strong { padding-left: 19px; font-size: 10px; }
+.stg-field-name { flex-direction: column; align-items: flex-start !important; justify-content: center; line-height: 1.14; }
+.stg-field-name > .codicon { position: absolute; font-size: 12px; }
+.stg-field-name strong,
+.stg-field-name small { width: 100%; overflow: hidden; padding-left: 19px; text-overflow: ellipsis; white-space: nowrap; }
+.stg-field-name strong { font-size: 10px; }
 .stg-field-name small { color: var(--surface-muted); font-size: 7px; }
-.stg-type-cell { flex-wrap: wrap; align-content: center; }
 .stg-type-cell .stg-fixture-mark { width: 100%; }
-.stg-raw-evidence { width:100%; display:grid; grid-template-columns:1fr auto; align-items:center; gap:4px 7px; padding:6px; border:1px dashed var(--surface-border); border-radius:3px; }
-.stg-raw-evidence > span { grid-column:1 / -1; color:var(--surface-muted); font-size:6.5px; letter-spacing:.05em; }
-.stg-raw-evidence > strong { font-family:ui-monospace,monospace; font-size:10px; }
-.stg-raw-evidence > small { color:var(--surface-muted); font-size:7px; }
-.stg-raw-evidence > .stg-authority { grid-column:1 / -1; justify-self:start; }
-.stg-pair-arrow { flex-direction: column; justify-content: center; color: var(--surface-muted); font-size: 7px; }
-.stg-no-pair { color: var(--surface-muted); font-size: 8px; }
+.stg-authority-cell { overflow: hidden; }
+.stg-raw-evidence { width:100%; min-width:0; display:flex; align-items:center; gap:6px; padding:2px 5px; overflow:hidden; border:1px dashed var(--surface-border); border-radius:3px; }
+.stg-raw-evidence > span { flex:none; color:var(--surface-muted); font-size:6.5px; letter-spacing:.05em; }
+.stg-raw-evidence > strong { flex:none; font-family:ui-monospace,monospace; font-size:10px; }
+.stg-raw-evidence > small { overflow:hidden; color:var(--surface-muted); font-size:7px; text-overflow:ellipsis; white-space:nowrap; }
+.stg-pair-arrow { flex-direction: column; justify-content: center; color: var(--surface-muted); font-size: 7px; line-height: 1.15; }
+.stg-pair-arrow > .codicon { font-size: 12px; }
+.stg-no-pair { overflow: hidden; color: var(--surface-muted); font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
 .stg-context-legend { display: flex; align-items: center; gap: 6px; padding: 0 11px; border-top: 1px solid var(--surface-border); color: var(--surface-muted); font-size: 8px; }
-.stg-context-legend > span { margin-left: auto; }
+.stg-context-legend > span { min-width: 0; overflow: hidden; margin-left: auto; text-overflow: ellipsis; white-space: nowrap; }
 
 .stg-storage-rail { min-width: 0; overflow: auto; border-left: 1px solid var(--surface-border); background: var(--surface-sunken); }
 .stg-storage-rail section { min-height: 150px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; border-top: 1px solid var(--surface-border); background: var(--surface); }
@@ -243,9 +281,12 @@ body.stg-body {
 .stg-matrix-row { min-height:58px; display:grid; grid-template-columns:220px repeat(4,minmax(78px,1fr)); align-items:stretch; border-top:1px solid var(--surface-border); }
 .stg-matrix-row:first-child { border-top:0; }
 .stg-matrix-identity { min-width:0; display:flex; flex-direction:column; justify-content:center; padding:6px 8px; }
-.stg-matrix-identity strong,
 .stg-matrix-identity small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.stg-matrix-identity strong { font-size:8px; }
+/* The Paimon parametric spellings and Arrow wrapper labels are authored to be
+   too long on purpose; clipping them to one line hid the tail of exactly the
+   fixtures that could falsify the mark-plus-exact-text claim. Two lines plus an
+   explicit title recover them. */
+.stg-matrix-identity strong { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; font-size:8px; overflow-wrap:anywhere; }
 .stg-matrix-identity small { color:var(--surface-muted); font-size:6.5px; }
 .stg-matrix-cell { min-width:0; display:flex; align-items:center; justify-content:center; gap:6px; padding:5px; border-left:1px solid var(--surface-border); }
 .stg-matrix-cell small { max-width:72px; color:var(--surface-muted); font-size:6px; line-height:1.15; }
@@ -267,9 +308,8 @@ body.stg-body {
 .stg-atlas-row.is-absent,
 .stg-atlas-row.is-rejected { background:color-mix(in srgb,var(--surface-muted) 5%,transparent); }
 .stg-atlas-exact { display:flex; flex-direction:column; line-height:1.15; }
-.stg-atlas-exact strong,
-.stg-atlas-exact small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.stg-atlas-exact small { color:var(--surface-muted); font-size:6.5px; }
+.stg-atlas-exact strong { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
+.stg-atlas-exact small { overflow:hidden; color:var(--surface-muted); font-size:6.5px; text-overflow:ellipsis; white-space:nowrap; }
 .stg-atlas-source,
 .stg-atlas-family,
 .stg-atlas-boundary { overflow:hidden; color:var(--surface-muted); text-overflow:ellipsis; white-space:nowrap; }
@@ -294,6 +334,21 @@ body.stg-body {
 .stg-graph-lanes .is-lzo { border-radius:8px; color:#e18383; }
 .stg-graph-lanes .is-lz4 { color:#e09170; }
 .stg-graph-lanes .is-lz4raw { border-style:dotted; color:#e6a25f; }
+/* The lane chips carry the GZIP/ZLIB/deflate and LZ4-lineage distinction almost
+   on their own, so they take the light half of the same CODEC_META pairs the
+   glyph cores already switch on. Inheriting the dark hues onto the light
+   surface put the ancestry rail at ~1.6:1. */
+.stg-atlas.is-light .stg-graph-lanes .is-gzip { color:#865f1a; }
+.stg-atlas.is-light .stg-graph-lanes .is-zlib { color:#8b672a; }
+.stg-atlas.is-light .stg-graph-lanes .is-deflate { color:#80532f; }
+.stg-atlas.is-light .stg-graph-lanes .is-lzo { color:#9a4144; }
+.stg-atlas.is-light .stg-graph-lanes .is-lz4 { color:#994b2c; }
+.stg-atlas.is-light .stg-graph-lanes .is-lz4raw { color:#9c5d1d; }
+.stg-atlas.is-light .stg-graph-lanes b { border-color:color-mix(in srgb,currentColor 55%,transparent); }
+.stg-atlas.is-light .stg-atlas-filter > header,
+.stg-atlas.is-light .stg-atlas-rule > .codicon { color:#22634f; }
+.stg-atlas.is-light .stg-count-proof { border-color:color-mix(in srgb,#22634f 40%,transparent); background:color-mix(in srgb,#22634f 8%,transparent); }
+.stg-atlas.is-light .stg-count-proof strong { color:#22634f; }
 .stg-codec-graph p { margin:8px 0 0; color:var(--surface-muted); font-size:7px; }
 .stg-atlas-rule { margin:9px; padding:9px; border:1px solid var(--surface-border); border-radius:4px; }
 .stg-atlas-rule > .codicon { float:left; margin:2px 7px 8px 0; color:#65bbaa; }
@@ -313,6 +368,10 @@ body.stg-body {
 
 .stg-boundary-lab { --surface:#191e26; --surface-raised:#222833; --surface-sunken:#11161d; --surface-text:#e9edf2; --surface-muted:#929ca9; --surface-border:rgba(255,255,255,.13); min-height:780px; display:grid; grid-template-columns:200px minmax(650px,1fr) 265px; border:1px solid var(--border); border-radius:7px; overflow:hidden; color:var(--surface-text); background:var(--surface); }
 .stg-boundary-lab.is-light { --surface:#f3f3f1; --surface-raised:#fff; --surface-sunken:#e9e9e6; --surface-text:#29292b; --surface-muted:#686b70; --surface-border:rgba(0,0,0,.15); color-scheme:light; }
+/* Same omission as the atlas rail: the lab's teal markers were dark-mode only. */
+.stg-boundary-lab.is-light .stg-lab-index > a b,
+.stg-boundary-lab.is-light .stg-boundary-rail > header,
+.stg-boundary-lab.is-light .stg-collision-card > header span { color:#22634f; }
 .stg-boundary-lab.is-monochrome .stg-glyph .stg-family-core { stroke:#d1d5da; }
 .stg-boundary-lab.is-monochrome { --surface:#1b1b1b; --surface-raised:#262626; --surface-sunken:#101010; --surface-text:#f2f2f2; --surface-muted:#aaa; --surface-border:rgba(255,255,255,.2); }
 .stg-boundary-lab.is-forced { --surface:#000; --surface-raised:#000; --surface-sunken:#000; --surface-text:#fff; --surface-muted:#fff; --surface-border:#fff; }
@@ -345,6 +404,9 @@ body.stg-body {
 .stg-collision-card > header strong { font-size:9px; }
 .stg-collision-marks { min-height:85px; display:flex; align-items:flex-start; gap:7px; padding:9px; overflow:auto; }
 .stg-collision-marks > div { min-width:105px; max-width:155px; display:flex; flex-direction:column; gap:4px; }
+/* Revealed collision labels wrap rather than clip: the Arrow and Paimon
+   spellings are the point of the comparison. */
+.stg-collision-marks .stg-exact-copy strong { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow-wrap:anywhere; white-space:normal; }
 .stg-collision-marks > div > small { min-height:21px; color:var(--surface-muted); font-size:6.5px; }
 .stg-excluded-entry { min-height:41px; display:flex; align-items:center; gap:6px; }
 .stg-excluded-entry strong { font-size:8px; }
@@ -370,8 +432,27 @@ body.stg-body {
    a 410px bar pinned to the bottom centre, which fully covered three of the four
    context badges — the colour vocabulary this prototype exists to judge. */
 
+/* The `.is-forced` class above is a hand-painted simulation the reviewer can
+   step through. This is the real thing: the platform overrides `stroke` and
+   `color`, so the grammar has to survive on silhouette and system colors, with
+   the context frame still reading as the colorless layer. */
+@media (forced-colors: active) {
+  .stg-prototype { background:Canvas; color:CanvasText; }
+  .stg-glyph .stg-family-core { stroke:CanvasText; }
+  .stg-glyph .stg-context-frame { stroke:GrayText; }
+  .stg-authority,
+  .stg-context-badge,
+  .stg-boundary-badge,
+  .stg-zero-output,
+  .stg-graph-lanes b { border-color:CanvasText; color:CanvasText; background:Canvas; }
+  .stg-hidden-bar { background:GrayText; }
+  .stg-workbench > footer { color:CanvasText; background:Canvas; border-top:1px solid CanvasText; }
+}
+
 @media (max-width:1320px) {
   .stg-workbench-body { grid-template-columns:210px minmax(560px,1fr) 245px; }
+  .stg-schema-table > header,
+  .stg-schema-row { grid-template-columns:128px minmax(150px,1fr) 86px 50px minmax(142px,1fr) 86px; }
   .stg-atlas-body { grid-template-columns:200px minmax(620px,1fr); }
   .stg-atlas-relationships { grid-column:1 / -1; display:grid; grid-template-columns:1.5fr repeat(3,1fr); border-top:1px solid var(--surface-border); border-left:0; }
   .stg-boundary-lab { grid-template-columns:185px minmax(650px,1fr); }
