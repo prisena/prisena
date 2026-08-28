@@ -44,8 +44,11 @@ including the refraction map, which is inlined as a `data:` URL.
 
 ## Two edge styles
 
-The `Edge` control switches between them, and they are not two takes on the same
-target — they aim at different ones.
+Both are drawn side by side — in each appearance panel, and again at every size
+in the ladder — because choosing between them is the judgement this page exists
+to settle, and the differences below are not ones a reviewer can hold in memory
+across a control. They are not two takes on the same target either; they aim at
+different ones.
 
 **Concept** is the fit to the 2025 reference render: a dark rim band, a bright
 caustic a bevel-depth inside it, a wide blurred decay, a full-face sheen, and a
