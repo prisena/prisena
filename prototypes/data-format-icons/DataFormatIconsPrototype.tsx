@@ -384,7 +384,7 @@ const CURRENT_FORMAT_IDS: readonly CurrentFormatId[] = ["parquet", "orc", "avro"
 
 const CURRENT_STRUCTURE_BY_FORMAT: Record<CurrentFormatId, readonly StructureNode[]> = {
   parquet: [
-    { id: "parquet.schema-field", format: "parquet", role: "schema-contract", nativeKind: "parquet.SchemaField", term: "customer_id", detail: "Retained physical schema leaf", glyphId: "codicon:symbol-field", depth: 1, placement: "retained-object", evidence: "complete" },
+    { id: "parquet.schema-field", format: "parquet", role: "schema-contract", nativeKind: "parquet.SchemaField", term: "customer_id", detail: "Retained physical schema leaf", glyphId: "codicon:symbol-field", depth: 0, placement: "retained-object", evidence: "complete" },
     { id: "parquet.row-group", format: "parquet", role: "physical-group", nativeKind: "parquet.RowGroup", term: "Row Group 0", detail: "65,536 rows", glyphId: "local:row-group", depth: 0, placement: "retained-object", evidence: "complete" },
     { id: "parquet.column-chunk", format: "parquet", role: "field-segment", nativeKind: "parquet.ColumnChunk", term: "Column Chunk 3", detail: "customer_id field segment", glyphId: "local:column-chunk", depth: 1, placement: "retained-object", evidence: "complete" },
     { id: "parquet.dictionary-page", format: "parquet", role: "encoded-unit", nativeKind: "parquet.Page.dictionary", term: "Dictionary Page 0", detail: "Dictionary is an encoded physical Page, not an index", glyphId: "local:dictionary-page", depth: 2, placement: "retained-object", evidence: "complete" },
@@ -528,6 +528,7 @@ const ROLE_NEIGHBOR_PAIRS: ReadonlyArray<{
   { first: "schema-contract", second: "metadata-inventory", question: "Definition versus metadata envelope" },
   { first: "physical-group", second: "pruning-structure", question: "Stored grouping versus pruning structure" },
   { first: "data-artifact", second: "deletion-vector", question: "Material identity versus deletion declaration" },
+  { first: "other", second: "stored-payload", question: "Retained unknown fallback versus stored payload" },
 ];
 
 const FORMAT_ABBREVIATION: Record<FormatId, string> = {
@@ -712,44 +713,48 @@ function EvidenceBadge({ state }: { state: EvidenceState }): ReactNode {
 }
 
 export function DataFormatIconsPrototype(): ReactNode {
-  const [selectedFormat, setSelectedFormat] = useState<CurrentFormatId>("parquet");
-  const [labelsVisible, setLabelsVisible] = useState(false);
-
   return (
     <PrototypeHarness variants={VARIANTS} defaultTone="dark" switcherClassName="dfi-prototype-switcher">
-      {(variant) => {
-        const current = VARIANTS.find((candidate) => candidate.key === variant) ?? VARIANTS[0]!;
-        const evaluationState = variant === "A"
-          ? ["surface=real Workbench tree", `target=${selectedFormat}`, "mapping=current five", "invariant=role owns color"]
-          : variant === "B"
-            ? ["surface=role-first atlas", `roles=${ROLE_ORDER.length}`, `native specimens=${ALL_CURRENT_NODES.length}`, "future=identity only"]
-            : ["surface=collision stress", `coverage=${STRESS_COVERAGE}/${ALL_CURRENT_NODES.length}`, `labels=${labelsVisible ? "revealed" : "hidden"}`, "states=separate"];
-
-        return (
-          <div className={`dfi-prototype is-variant-${variant.toLowerCase()}`}>
-            <header className="dfi-prototype-header">
-              <div className="dfi-prototype-heading">
-                <span>THROWAWAY PROTOTYPE · STATIC FIXTURE · TICKET #209</span>
-                <h1>Structure Role system</h1>
-                <p>Can one cross-format role color coexist with exact native glyphs and visible source terms?</p>
-              </div>
-              <div className="dfi-evaluation-state" aria-label="Current prototype state">
-                <strong>{current.key} · {current.name}</strong>
-                <div>{evaluationState.map((item) => <code key={item}>{item}</code>)}</div>
-              </div>
-            </header>
-
-            <main className="dfi-variant-host">
-              {variant === "A" && <VariantA selected={selectedFormat} onSelect={setSelectedFormat} />}
-              {variant === "B" && <VariantB />}
-              {variant === "C" && (
-                <VariantC labelsVisible={labelsVisible} onToggleLabels={() => setLabelsVisible((value) => !value)} />
-              )}
-            </main>
-          </div>
-        );
-      }}
+      {(variant) => <PrototypeShell variant={variant} />}
     </PrototypeHarness>
+  );
+}
+
+// The page shell carries the tone too: a light specimen judged inside a
+// permanently dark surround is judged under simultaneous contrast, which is the
+// one viewing condition that biases the hues this prototype exists to choose.
+function PrototypeShell({ variant }: { variant: VariantKey }): ReactNode {
+  const { tone } = useSurfaceTone();
+  const [selectedFormat, setSelectedFormat] = useState<CurrentFormatId>("parquet");
+  const [labelsVisible, setLabelsVisible] = useState(false);
+  const current = VARIANTS.find((candidate) => candidate.key === variant) ?? VARIANTS[0]!;
+  const evaluationState = variant === "A"
+    ? ["surface=real Workbench tree", `target=${selectedFormat}`, "mapping=current five", "invariant=role owns color"]
+    : variant === "B"
+      ? ["surface=role-first atlas", `roles=${ROLE_ORDER.length}`, `native specimens=${ALL_CURRENT_NODES.length}`, "future=identity only"]
+      : ["surface=collision stress", `coverage=${STRESS_COVERAGE}/${ALL_CURRENT_NODES.length}`, `labels=${labelsVisible ? "revealed" : "hidden"}`, "states=separate"];
+
+  return (
+    <div className={`dfi-prototype is-${tone} is-variant-${variant.toLowerCase()}`}>
+      <header className="dfi-prototype-header">
+        <div className="dfi-prototype-heading">
+          <span>THROWAWAY PROTOTYPE · STATIC FIXTURE · TICKET #209</span>
+          <h1>Structure Role system</h1>
+          <p>Can one cross-format role color coexist with exact native glyphs and visible source terms?</p>
+        </div>
+        <div className="dfi-evaluation-state" aria-label="Current prototype state">
+          <strong>{current.key} · {current.name}</strong>
+          <div>{evaluationState.map((item) => <code key={item}>{item}</code>)}</div>
+        </div>
+      </header>
+      <main className="dfi-variant-host">
+        {variant === "A" && <VariantA selected={selectedFormat} onSelect={setSelectedFormat} />}
+        {variant === "B" && <VariantB />}
+        {variant === "C" && (
+          <VariantC labelsVisible={labelsVisible} onToggleLabels={() => setLabelsVisible((value) => !value)} />
+        )}
+      </main>
+    </div>
   );
 }
 
@@ -829,22 +834,28 @@ export function VariantA({
               <span>Evidence</span>
             </div>
             <div className="dfi-structure-tree">
-              {nodes.map((node) => (
-                <button
-                  key={node.id}
-                  type="button"
-                  aria-pressed={selectedNode.id === node.id}
-                  className={`${selectedNode.id === node.id ? "is-selected" : ""} is-${node.placement}`}
-                  style={{ "--dfi-node-depth": node.depth } as CSSProperties}
-                  onClick={() => setSelectedNodeId(node.id)}
-                >
-                  <i className={`codicon codicon-${node.depth > 0 ? "chevron-right" : "chevron-down"}`} aria-hidden="true" />
-                  <StructureGlyph node={node} />
-                  <span className="dfi-tree-term"><strong>{node.term}</strong><small>{node.nativeKind}</small></span>
-                  <code style={roleStyle(node.role)}>{ROLES[node.role].semanticId}</code>
-                  <EvidenceBadge state={node.evidence} />
-                </button>
-              ))}
+              {nodes.map((node, index) => {
+                // The twisty is a disclosure affordance, not a second depth
+                // channel: only a node the fixture actually nests under gets
+                // one, and nothing here collapses, so it is always expanded.
+                const hasChildren = (nodes[index + 1]?.depth ?? node.depth) > node.depth;
+                return (
+                  <button
+                    key={node.id}
+                    type="button"
+                    aria-pressed={selectedNode.id === node.id}
+                    className={`${selectedNode.id === node.id ? "is-selected" : ""} is-${node.placement}`}
+                    style={{ "--dfi-node-depth": node.depth } as CSSProperties}
+                    onClick={() => setSelectedNodeId(node.id)}
+                  >
+                    {hasChildren ? <i className="codicon codicon-chevron-down" aria-hidden="true" /> : <i aria-hidden="true" />}
+                    <StructureGlyph node={node} />
+                    <span className="dfi-tree-term"><strong>{node.term}</strong><small>{node.nativeKind}</small></span>
+                    <code style={roleStyle(node.role)}>{ROLES[node.role].semanticId}</code>
+                    <EvidenceBadge state={node.evidence} />
+                  </button>
+                );
+              })}
             </div>
           </section>
 
@@ -911,6 +922,7 @@ function FutureIdentityContext({ compact = false }: { compact?: boolean }): Reac
 }
 
 export function VariantB(): ReactNode {
+  const { tone, setTone } = useSurfaceTone();
   return (
     <section className="dfi-variant dfi-variant-b" aria-labelledby="dfi-variant-b-title">
       <VariantIntro
@@ -918,7 +930,13 @@ export function VariantB(): ReactNode {
         title="B · Role atlas and mapping matrix"
         id="dfi-variant-b-title"
         copy="Start from the cross-format Role, then audit every table-native Kind, visible term, glyph asset, and explicit nested-file bridge. Empty cells are deliberate—not a fallback."
-      />
+      >
+        <div className="dfi-tone-switch" aria-label="Atlas appearance">
+          {(["light", "dark"] as const).map((candidate) => (
+            <button key={candidate} type="button" aria-pressed={tone === candidate} className={tone === candidate ? "is-active" : undefined} onClick={() => setTone(candidate)}>{candidate}</button>
+          ))}
+        </div>
+      </VariantIntro>
 
       <div className="dfi-atlas-summary">
         <div><strong>{ROLE_ORDER.length}</strong><span>role IDs</span></div>
@@ -966,7 +984,7 @@ function RoleMatrixRow({ role }: { role: StructureRoleId }): ReactNode {
           <div key={format} className="dfi-matrix-cell" role="cell">
             {nodes.map((node) => <MatrixNode key={node.id} node={node} />)}
             {reusesLeafMapping && <span className="dfi-inherited-cell"><i className="codicon codicon-references" />File Reference child<br />reuses leaf-format mapping</span>}
-            {nodes.length === 0 && !reusesLeafMapping && <span className="dfi-empty-cell">—</span>}
+            {nodes.length === 0 && !reusesLeafMapping && <span className="dfi-empty-cell">no native kind<br />in this format</span>}
           </div>
         );
       })}
@@ -1016,7 +1034,8 @@ export function VariantC({
       <div className={`dfi-stress-surface dfi-surface is-${tone}`}>
         <div className="dfi-stress-legend">
           <span><i className="codicon codicon-symbol-color" />Color = Structure Role</span>
-          <span><i className="codicon codicon-selection" />Selection = background + outline</span>
+          <span><i className="codicon codicon-selection" />Selection = background + border</span>
+          <span><i className="codicon codicon-target" />Focus = ring only, never fill</span>
           <span><i className="codicon codicon-circle-half-full" />Evidence = separate badge</span>
           <span><i className="codicon codicon-symbol-ruler" />Depth = indentation only</span>
           <span><i className="codicon codicon-eye-closed" />Monochrome = diagnostic override</span>
@@ -1061,7 +1080,7 @@ function StressGroup({
         <div><span className="dfi-stress-role-stack">{roles.map((role) => <RoleSwatch key={role} role={role} />)}</span><strong>{group.title}</strong></div>
         <p>{group.question}</p>
       </header>
-      <div className="dfi-stress-column-head" role="row"><span role="columnheader">Identity</span><span role="columnheader">Idle</span><span role="columnheader">Hover</span><span role="columnheader">Selected</span><span role="columnheader">Partial evidence</span><span role="columnheader">Monochrome</span><span role="columnheader">12px</span></div>
+      <div className="dfi-stress-column-head" role="row"><span role="columnheader">Identity</span><span role="columnheader">Idle</span><span role="columnheader">Hover</span><span role="columnheader">Focus</span><span role="columnheader">Selected</span><span role="columnheader">Partial evidence</span><span role="columnheader">Monochrome</span><span role="columnheader">12px</span></div>
       {nodes.map((node) => <StressRow key={node.id} node={node} labelsVisible={labelsVisible} />)}
     </article>
   );
@@ -1069,7 +1088,7 @@ function StressGroup({
 
 function StressRow({ node, labelsVisible }: { node: StructureNode; labelsVisible: boolean }): ReactNode {
   const target = targetById(node.format);
-  const states = ["idle", "hover", "selected", "partial", "monochrome", "small"] as const;
+  const states = ["idle", "hover", "focus", "selected", "partial", "monochrome", "small"] as const;
   return (
     <div className={`dfi-stress-row${labelsVisible ? " has-labels" : ""}`} role="row">
       <div className="dfi-stress-identity" style={targetStyle(target)} role="rowheader" aria-label={`${target.label} — ${node.term}`}>

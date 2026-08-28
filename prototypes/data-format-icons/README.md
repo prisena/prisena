@@ -58,15 +58,19 @@ Three structurally different review surfaces share one route and the floating
 development switcher:
 
 - `A — Workbench Tree`: populated Explorer/Editor/Outline/inspector density,
-  with Light/Dark switching and role/native/evidence fields visible together.
+  with role/native/evidence fields visible together.
 - `B — Role Atlas`: role-first cross-format matrix with every current fixture,
   semantic ID, Native Kind, glyph asset ID, placement, empty cell, fallback,
   and presentation-only boundary.
 - `C — Stress Lab`: all 43 current specimens are covered exactly once; labels
-  are hidden by default and Light/Dark surfaces compare idle, hover, selected,
-  partial-evidence, diagnostic monochrome, and 12 px states. A small
+  are hidden by default and Light/Dark surfaces compare idle, hover, focus,
+  selected, partial-evidence, diagnostic monochrome, and 12 px states. A small
   cross-role adjacency strip exposes the closest candidate role colors without
   preempting the later complete color-topology decision.
+
+All three switch Light/Dark, and the page shell switches with them, so a light
+specimen is never reviewed as a bright island inside a permanently dark
+surround.
 
 Run from the repository root:
 

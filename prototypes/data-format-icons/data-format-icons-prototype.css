@@ -11,14 +11,33 @@ body.dfi-body {
   box-sizing: border-box;
 }
 
-.dfi-prototype {
+/* The page shell owns the same Light/Dark pair every specimen owns. It used to
+   pin the dark half, so the light half of the role palette — including the
+   whole of Variant B — could only ever be read as a bright island in a dark
+   surround. */
+.dfi-prototype.is-dark {
   --dfi-page: #0e1014;
   --dfi-page-raised: #171a20;
   --dfi-page-raised-2: #1d2027;
   --dfi-page-border: rgba(255, 255, 255, 0.12);
   --dfi-page-text: #f2f3f5;
   --dfi-page-muted: #9da3ad;
+  --dfi-page-accent: #6ed8c2;
   --dfi-format-letter: #101115;
+}
+
+.dfi-prototype.is-light {
+  --dfi-page: #f7f7f6;
+  --dfi-page-raised: #ffffff;
+  --dfi-page-raised-2: #efefed;
+  --dfi-page-border: rgba(0, 0, 0, 0.14);
+  --dfi-page-text: #252527;
+  --dfi-page-muted: #67686d;
+  --dfi-page-accent: #2c665c;
+  --dfi-format-letter: #ffffff;
+}
+
+.dfi-prototype {
   min-height: 100vh;
   padding-bottom: var(--harness-switcher-clearance, 94px);
   overflow: auto;
@@ -48,14 +67,14 @@ body.dfi-body {
   gap: 32px;
   padding: 22px 30px 18px;
   border-bottom: 1px solid var(--dfi-page-border);
-  background: rgba(11, 13, 17, 0.8);
+  background: color-mix(in srgb, var(--dfi-page) 80%, transparent);
   backdrop-filter: blur(18px);
 }
 
 .dfi-prototype-heading > span,
 .dfi-kicker {
   display: block;
-  color: #6ed8c2;
+  color: var(--dfi-page-accent);
   font-size: 10px;
   font-weight: 760;
   letter-spacing: 0.14em;
@@ -100,10 +119,10 @@ body.dfi-body {
 
 .dfi-evaluation-state code {
   padding: 3px 6px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--dfi-page-border);
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.055);
-  color: #bec4ce;
+  background: var(--dfi-page-raised);
+  color: var(--dfi-page-muted);
   font-size: 10px;
 }
 
@@ -176,6 +195,12 @@ body.dfi-body {
   color: var(--dfi-format-dark);
 }
 
+/* Shell tone first, then the specimen surface, so a dark workbench sitting on a
+   light page still gets the dark half of the pair. */
+.dfi-prototype.is-light .dfi-format-glyph {
+  color: var(--dfi-format-light);
+}
+
 .dfi-surface.is-light .dfi-format-glyph {
   color: var(--dfi-format-light);
 }
@@ -193,8 +218,16 @@ body.dfi-body {
   line-height: 1;
 }
 
+.dfi-prototype.is-light .dfi-structure-glyph {
+  color: var(--dfi-role-light);
+}
+
 .dfi-surface.is-light .dfi-structure-glyph {
   color: var(--dfi-role-light);
+}
+
+.dfi-surface.is-dark .dfi-structure-glyph {
+  color: var(--dfi-role-dark);
 }
 
 .dfi-structure-glyph.is-monochrome {
@@ -208,7 +241,7 @@ body.dfi-body {
   grid-template-columns: 1fr;
   flex: none;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid var(--dfi-page-border);
   border-radius: 3px;
 }
 
@@ -834,14 +867,14 @@ body.dfi-body {
   grid-column: 1 / -1;
   margin: 0;
   padding: 9px 12px;
-  border: 1px solid rgba(110, 216, 194, 0.24);
+  border: 1px solid color-mix(in srgb, var(--dfi-page-accent) 24%, transparent);
   border-radius: 6px;
-  background: rgba(110, 216, 194, 0.05);
+  background: color-mix(in srgb, var(--dfi-page-accent) 5%, transparent);
   color: var(--dfi-page-muted);
   font-size: 10px;
 }
 
-.dfi-atlas-summary > p i { margin-right: 6px; color: #6ed8c2; }
+.dfi-atlas-summary > p i { margin-right: 6px; color: var(--dfi-page-accent); }
 .dfi-atlas-summary > p strong { color: var(--dfi-page-text); font-size: inherit; }
 
 .dfi-matrix {
@@ -861,7 +894,7 @@ body.dfi-body {
   display: grid;
   grid-template-columns: 250px repeat(5, minmax(0, 1fr));
   border-bottom: 1px solid var(--dfi-page-border);
-  background: #111319;
+  background: var(--dfi-page);
 }
 
 .dfi-matrix-head > span {
@@ -891,7 +924,7 @@ body.dfi-body {
   min-height: 112px;
   padding: 11px;
   border-right: 1px solid var(--dfi-page-border);
-  background: color-mix(in srgb, var(--dfi-role-dark) 6%, #171a20);
+  background: color-mix(in srgb, var(--dfi-role-dark) 6%, var(--dfi-page-raised));
 }
 
 .dfi-matrix-row > header > div {
@@ -907,7 +940,7 @@ body.dfi-body {
 }
 
 .dfi-matrix-row > header strong { font-size: 11px; }
-.dfi-matrix-row > header code { color: var(--dfi-role-dark); font-size: 8px; overflow-wrap: anywhere; }
+.dfi-matrix-row > header code { color: var(--dfi-role-dark); font-size: 9px; overflow-wrap: anywhere; }
 
 .dfi-matrix-row > header p {
   margin: 8px 0;
@@ -923,6 +956,17 @@ body.dfi-body {
   text-transform: uppercase;
 }
 
+/* The atlas is where the Light/Dark pair is audited as a set, so every
+   role-tinted surface in it has to swap halves with the page. */
+.dfi-prototype.is-light .dfi-matrix-row > header { background: color-mix(in srgb, var(--dfi-role-light) 8%, var(--dfi-page-raised)); }
+.dfi-prototype.is-light .dfi-matrix-row > header code,
+.dfi-prototype.is-light .dfi-matrix-row > header > small,
+.dfi-prototype.is-light .dfi-matrix-node > small { color: var(--dfi-role-light); }
+.dfi-prototype.is-light .dfi-matrix-node {
+  border-color: color-mix(in srgb, var(--dfi-role-light) 30%, var(--dfi-page-border));
+  background: color-mix(in srgb, var(--dfi-role-light) 5%, var(--dfi-page-raised-2));
+}
+
 .dfi-matrix-cell {
   min-width: 0;
   display: flex;
@@ -934,12 +978,19 @@ body.dfi-body {
 
 .dfi-matrix-cell:last-child { border-right: 0; }
 
+/* A deliberately empty cell is one of three decided cell states, so it is
+   readable text at the same weight as the inherited cell — not a 2.6:1 dash a
+   reviewer reads as a blank. */
 .dfi-empty-cell {
+  min-height: 72px;
   height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #555b65;
+  color: var(--dfi-page-muted);
+  font-size: 8px;
+  line-height: 1.35;
+  text-align: center;
 }
 
 .dfi-inherited-cell {
@@ -968,7 +1019,7 @@ body.dfi-body {
   padding: 7px;
   border: 1px solid color-mix(in srgb, var(--dfi-role-dark) 22%, var(--dfi-page-border));
   border-radius: 5px;
-  background: color-mix(in srgb, var(--dfi-role-dark) 4%, #1a1d23);
+  background: color-mix(in srgb, var(--dfi-role-dark) 4%, var(--dfi-page-raised-2));
 }
 
 .dfi-matrix-node > span {
@@ -984,18 +1035,19 @@ body.dfi-body {
   white-space: nowrap;
 }
 
+/* The exact Native Kind and glyph asset ID are the payload being audited here,
+   so they wrap in full at the same tier as the semantic ID in the row header
+   rather than being clipped at 7px. */
 .dfi-matrix-node code {
-  overflow: hidden;
   color: var(--dfi-page-muted);
-  font-size: 7px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 9px;
+  overflow-wrap: anywhere;
 }
 
 .dfi-matrix-node > small {
   grid-column: 2;
   color: var(--dfi-role-dark);
-  font-size: 6.5px;
+  font-size: 8px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1021,7 +1073,7 @@ body.dfi-body {
   font-size: 10px;
 }
 
-.dfi-presentation-boundary > header > div i { color: #a7aab2; }
+.dfi-presentation-boundary > header > div i { color: var(--dfi-page-muted); }
 
 .dfi-presentation-boundary > header p {
   margin: 6px 0 0;
@@ -1042,7 +1094,7 @@ body.dfi-body {
   border: 1px solid rgba(167, 170, 178, 0.23);
   border-radius: 999px;
   background: rgba(167, 170, 178, 0.06);
-  color: #aeb2bb;
+  color: var(--dfi-page-muted);
   font-size: 8px;
 }
 
@@ -1054,15 +1106,15 @@ body.dfi-body {
   gap: 8px;
   margin-top: 9px;
   padding: 8px 12px;
-  border: 1px solid rgba(110, 216, 194, 0.25);
+  border: 1px solid color-mix(in srgb, var(--dfi-page-accent) 25%, transparent);
   border-radius: 7px;
-  background: rgba(110, 216, 194, 0.055);
+  background: color-mix(in srgb, var(--dfi-page-accent) 6%, transparent);
   color: var(--dfi-page-muted);
   font-size: 10px;
 }
 
 .dfi-atlas-rule > i,
-.dfi-collision-rule > i { color: #6ed8c2; }
+.dfi-collision-rule > i { color: var(--dfi-page-accent); }
 .dfi-atlas-rule > strong,
 .dfi-collision-rule > strong { color: var(--dfi-page-text); }
 
@@ -1076,17 +1128,17 @@ body.dfi-body {
   flex: none;
   margin-top: 11px;
   padding: 0 12px;
-  border: 1px solid rgba(110, 216, 194, 0.45);
+  border: 1px solid color-mix(in srgb, var(--dfi-page-accent) 45%, transparent);
   border-radius: 6px;
-  background: rgba(110, 216, 194, 0.08);
-  color: #8fe5d4;
+  background: color-mix(in srgb, var(--dfi-page-accent) 8%, transparent);
+  color: var(--dfi-page-accent);
   cursor: pointer;
   font-size: 11px;
   font-weight: 650;
 }
 
 .dfi-reveal-button:hover,
-.dfi-reveal-button[aria-pressed="true"] { background: rgba(110, 216, 194, 0.17); }
+.dfi-reveal-button[aria-pressed="true"] { background: color-mix(in srgb, var(--dfi-page-accent) 17%, transparent); }
 
 .dfi-stress-controls {
   display: flex;
@@ -1120,7 +1172,7 @@ body.dfi-body {
 
 .dfi-stress-legend {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 5px;
   margin-bottom: 10px;
 }
@@ -1164,7 +1216,7 @@ body.dfi-body {
 
 .dfi-role-neighbor-strip > div {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .dfi-role-neighbor-strip article {
@@ -1249,15 +1301,16 @@ body.dfi-body {
 .dfi-stress-column-head,
 .dfi-stress-row {
   display: grid;
-  grid-template-columns: 176px repeat(6, minmax(76px, 1fr));
+  grid-template-columns: 176px repeat(7, minmax(72px, 1fr));
 }
 
 .dfi-stress-column-head {
-  height: 27px;
+  min-height: 27px;
   align-items: center;
+  padding: 4px 0;
   border-bottom: 1px solid var(--dfi-page-border);
-  color: #757b85;
-  font-size: 7px;
+  color: var(--dfi-page-muted);
+  font-size: 8.5px;
   font-weight: 720;
   letter-spacing: 0.05em;
   text-align: center;
@@ -1327,12 +1380,14 @@ body.dfi-body {
 }
 
 .dfi-stress-sample.is-hover { background: rgba(255, 255, 255, 0.07); }
+/* Focus is a decided state, not a UA default: a ring in the harness focus
+   channel, with no fill, so it never reads as selection. */
+.dfi-stress-sample.is-focus { outline: 2px solid var(--harness-focus-ring, #4c9df0); outline-offset: -2px; }
 .dfi-stress-sample.is-selected { border-color: rgba(117, 190, 255, 0.55); background: rgba(72, 139, 201, 0.22); box-shadow: inset 2px 0 #75beff; }
 .dfi-stress-sample.is-partial { border-style: dashed; border-color: rgba(203, 167, 85, 0.38); }
 .dfi-stress-sample.is-monochrome { background: rgba(255, 255, 255, 0.035); color: #c2c6ce; }
 .dfi-stress-sample.is-small { border-color: rgba(255, 255, 255, 0.08); }
 
-.dfi-stress-surface.is-light .dfi-stress-column-head { color: #777b82; }
 .dfi-stress-surface.is-light .dfi-stress-sample { color: #4f545c; }
 .dfi-stress-surface.is-light .dfi-stress-sample.is-hover { background: rgba(0, 0, 0, 0.055); }
 .dfi-stress-surface.is-light .dfi-stress-sample.is-selected { border-color: rgba(29, 103, 165, 0.52); background: rgba(27, 103, 166, 0.14); box-shadow: inset 2px 0 #1d67a5; }
@@ -1369,16 +1424,17 @@ body.dfi-body {
   background: rgba(0, 0, 0, 0.12);
 }
 
+/* The same payload the atlas cells carry: the exact semantic ID, Native Kind,
+   and glyph asset ID are read character by character when labels are revealed,
+   so they wrap in full instead of being clipped at 7px. */
 .dfi-stress-contract code {
   min-width: 0;
   padding: 3px 5px;
-  overflow: hidden;
   border: 1px solid var(--dfi-page-border);
   border-radius: 3px;
   color: var(--dfi-page-muted);
-  font-size: 7px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 8.5px;
+  overflow-wrap: anywhere;
 }
 
 /* Shared development-only variant switcher. */
