@@ -37,6 +37,6 @@ scale, and scroll, switch Phase, then return to verify Artifact-local state
 restoration. The state panel exposes captured interaction state and the bounded
 render window. Raw stays visibly separate and authoritative within the mock.
 
-The bottom switcher and left/right arrow keys change variants. Arrow keys are
-ignored while an input, textarea, select, button, or contenteditable element is
-focused. State is in memory only and disappears on reload.
+The corner switcher and the `Alt+←` / `Alt+→` chord change variants. The
+chord is ignored while a text input, textarea, select, or contenteditable
+element is focused. State is in memory only and disappears on reload.

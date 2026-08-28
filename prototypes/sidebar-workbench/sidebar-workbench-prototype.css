@@ -1424,7 +1424,7 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding-bottom: 58px;
+  padding-bottom: var(--harness-switcher-clearance, 58px);
 }
 
 .sbp-overview-grid {
@@ -2369,66 +2369,13 @@
   font-size: 9px;
 }
 
-/* Floating dev-only variant switcher. */
-.sbp-switcher {
-  position: fixed;
-  z-index: 100;
-  left: 50%;
-  bottom: 14px;
-  min-width: 304px;
-  display: grid;
-  grid-template-columns: 34px minmax(198px, 1fr) 34px;
-  align-items: center;
-  gap: 8px;
-  padding: 6px;
-  color: #f4f6f8;
-  background: rgba(12, 14, 17, .94);
-  border: 1px solid rgba(255, 255, 255, .16);
-  border-radius: 999px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, .45);
-  transform: translateX(-50%);
-  backdrop-filter: blur(16px);
-}
-
-.sbp-switcher button {
-  width: 32px;
-  height: 32px;
-  color: #f4f6f8;
-  background: #2b3037;
-  border: 0;
-  border-radius: 50%;
-  font-size: 15px;
-}
-
-.sbp-switcher button:hover {
-  background: #3a424c;
-}
-
-.sbp-switcher div {
-  min-width: 0;
-  text-align: center;
-}
-
-.sbp-switcher strong,
-.sbp-switcher span {
-  display: block;
-  white-space: nowrap;
-}
-
-.sbp-switcher strong {
-  font-size: 10px;
-}
-
-.sbp-switcher span {
-  margin-top: 2px;
-  color: #929ba6;
-  font-size: 8px;
-}
+/* Switcher position and chrome now come from harness/harness.css. It used to be
+   a 304px bar pinned to the bottom centre, over the Panes it was meant to help
+   review. */
 
 .sbp-stage button:focus-visible,
 .sbp-stage textarea:focus-visible,
-.sbp-stage tr[tabindex]:focus-visible,
-.sbp-switcher button:focus-visible {
+.sbp-stage tr[tabindex]:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
@@ -2526,7 +2473,6 @@
   .sbp-overview-primary,
   .sbp-detail-card.is-primary { grid-row: auto; }
   .sbp-run-children { grid-template-columns: minmax(0, 1fr); }
-  .sbp-switcher { min-width: 282px; bottom: 8px; }
 }
 
 @media (max-height: 740px) {
@@ -2535,10 +2481,5 @@
   .sbp-pane { grid-template-rows: 36px 31px minmax(0, 1fr) 21px; }
   .sbp-work-tab > button[role="tab"] { height: 35px; }
   .sbp-page-heading { min-height: 56px; padding-block: 6px; }
-  .sbp-page-body { padding-bottom: 54px; }
-  .sbp-switcher { bottom: 7px; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sbp-switcher { backdrop-filter: none; }
+  .sbp-page-body { padding-bottom: var(--harness-switcher-clearance, 54px); }
 }

@@ -2,7 +2,8 @@ body.ssg-body {
   margin: 0;
   min-width: 980px;
   min-height: 100vh;
-  background: #0b0e13;
+  /* Follows the harness tone, so a light specimen sits on a light page. */
+  background: var(--harness-page-bg, #0b0e13);
 }
 
 .ssg-prototype,
@@ -19,7 +20,7 @@ body.ssg-body {
   --ssg-muted: #98a1ae;
   --ssg-accent: #56c7b1;
   min-height: 100vh;
-  padding-bottom: 92px;
+  padding-bottom: var(--harness-switcher-clearance, 92px);
   overflow: auto;
   background:
     radial-gradient(circle at 12% -10%, rgba(70, 111, 184, 0.21), transparent 35rem),
@@ -939,43 +940,9 @@ body.ssg-body {
 
 /* Shared development-only variant switcher. */
 
-.ssg-prototype-switcher {
-  min-width: 390px;
-  position: fixed;
-  z-index: 1000;
-  right: 50%;
-  bottom: 18px;
-  display: grid;
-  grid-template-columns: 36px minmax(250px, 1fr) 36px;
-  align-items: center;
-  transform: translateX(50%);
-  overflow: hidden;
-  border: 1px solid rgba(255,255,255,.22);
-  border-radius: 13px;
-  background: rgba(16,20,27,.95);
-  box-shadow: 0 13px 35px rgba(0,0,0,.48);
-  backdrop-filter: blur(14px);
-}
-
-.ssg-prototype-switcher button {
-  align-self: stretch;
-  border: 0;
-  color: #f0f4f7;
-  background: rgba(255,255,255,.06);
-  cursor: pointer;
-  font-size: 17px;
-}
-
-.ssg-prototype-switcher > div {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 8px 12px;
-  text-align: center;
-}
-
-.ssg-prototype-switcher strong { font-size: 11px; }
-.ssg-prototype-switcher span { color: #929ba8; font-size: 8px; }
+/* Switcher position and chrome now come from harness/harness.css. It used to be
+   a 390px bar pinned to the bottom centre, which covered the dense specimen rows
+   this prototype exists to judge. */
 
 @media (max-width: 1260px) {
   .ssg-lab-shell { grid-template-columns: 205px minmax(650px, 1fr); }

@@ -751,48 +751,9 @@ body.spp-body {
   overflow: auto;
 }
 
-/* Prototype switcher, matching the shared component's expectations. */
-.prototype-switcher {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: 34px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  border: 1px solid var(--spp-border);
-  border-radius: 8px;
-  background: var(--spp-raised);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
-  z-index: 4;
-}
-
-.prototype-switcher button {
-  height: 24px;
-  width: 28px;
-  border: 1px solid var(--spp-border);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--spp-text);
-  cursor: pointer;
-}
-
-.prototype-switcher button:hover {
-  background: var(--spp-hover);
-}
-
-.prototype-switcher div {
-  display: flex;
-  flex-direction: column;
-  font-size: 11px;
-  color: var(--spp-text-muted);
-}
-
-.prototype-switcher strong {
-  font-size: 12px;
-  color: var(--spp-text);
-}
+/* Switcher position and chrome now come from harness/harness.css. It used to be
+   a bar pinned to the bottom centre, over the mock status bar and the settings
+   window's own footer edge. */
 
 /* Narrow: drop the TOC below 700px, like upstream. */
 @media (max-width: 700px) {

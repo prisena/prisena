@@ -82,7 +82,7 @@ http://127.0.0.1:1422/data-format-icons-prototype.html?variant=B
 http://127.0.0.1:1422/data-format-icons-prototype.html?variant=C
 ```
 
-Use the floating arrows or Left/Right Arrow keys outside controls. All state is
+Use the corner switcher or the `Alt+←` / `Alt+→` chord. All state is
 in memory and resets on reload. The route is excluded from the normal product
 entry, and the switcher is additionally guarded by `import.meta.env.DEV`.
 

@@ -1,14 +1,11 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
   useState,
   type ReactNode,
 } from "react";
-import {
-  PrototypeSwitcher,
-  type PrototypeVariant,
-} from "../PrototypeSwitcher";
+import type { PrototypeVariant } from "../PrototypeSwitcher";
+import { PrototypeHarness, useSurfaceTone } from "../harness/PrototypeHarness";
 
 // Three structurally different reviews of a fixed-slot Semantic State grammar,
 // switchable through ?variant=A|B|C on /semantic-state-grammar-prototype.html.
@@ -719,7 +716,7 @@ function WorkbenchRow({ scenario, active, onActivate }: { scenario: WorkbenchSce
 
 function WorkbenchVariant(): ReactNode {
   const [scenarioId, setScenarioId] = useState<WorkbenchScenario["id"]>("ready");
-  const [tone, setTone] = useState<Tone>("dark");
+  const { tone, setTone } = useSurfaceTone();
   const [width, setWidth] = useState<"wide" | "narrow">("wide");
   const scenario = SCENARIOS.find((item) => item.id === scenarioId) ?? SCENARIOS[0];
 
@@ -930,7 +927,7 @@ function compositionDiagnostics(base: BaseIdentity, state: SemanticState): strin
 
 function CompositionLabVariant(): ReactNode {
   const [baseKey, setBaseKey] = useState<BaseKey>("deletionVector");
-  const [tone, setTone] = useState<Tone>("dark");
+  const { tone, setTone } = useSurfaceTone();
   const [selection, setSelection] = useState<"selected" | "idle">("selected");
   const [origin, setOrigin] = useState<Origin>("native");
   const [provenance, setProvenance] = useState<Provenance>("sourceArtifact");
@@ -1333,71 +1330,23 @@ function LifecycleTheaterVariant(): ReactNode {
   );
 }
 
-function currentVariant(): VariantKey {
-  const candidate = new URLSearchParams(window.location.search).get("variant")?.toUpperCase();
-  return candidate === "B" || candidate === "C" ? candidate : "A";
-}
-
 export function SemanticStateGrammarPrototype(): ReactNode {
-  const [variant, setVariant] = useState<VariantKey>(currentVariant);
-  const index = VARIANTS.findIndex((item) => item.key === variant);
-  const selected = VARIANTS[index] ?? VARIANTS[0];
-
-  const selectVariant = useCallback((key: VariantKey) => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("variant", key);
-    window.history.replaceState(null, "", url);
-    setVariant(key);
-    window.scrollTo({ top: 0, left: 0 });
-  }, []);
-
-  const cycle = useCallback((delta: number) => {
-    const current = VARIANTS.findIndex((item) => item.key === variant);
-    const next = (current + delta + VARIANTS.length) % VARIANTS.length;
-    selectVariant(VARIANTS[next].key);
-  }, [selectVariant, variant]);
-
-  useEffect(() => {
-    const handlePopState = () => setVariant(currentVariant());
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, button, [contenteditable='true']")) return;
-      if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        cycle(-1);
-      }
-      if (event.key === "ArrowRight") {
-        event.preventDefault();
-        cycle(1);
-      }
-    };
-    window.addEventListener("popstate", handlePopState);
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("popstate", handlePopState);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [cycle]);
-
-  const body = useMemo(() => {
-    if (variant === "B") return <CompositionLabVariant />;
-    if (variant === "C") return <LifecycleTheaterVariant />;
-    return <WorkbenchVariant />;
-  }, [variant]);
-
   return (
-    <div className={`ssg-prototype is-variant-${variant.toLowerCase()}`}>
-      <header className="ssg-prototype-header">
-        <div><span>THROWAWAY · TICKET 208 · STATIC FIXTURE</span><h1>Semantic State Grammar</h1><p>Fixed companions around an identity that state never repaints</p></div>
-        <div className="ssg-contract-summary">
-          <strong>Recommended candidate</strong>
-          <span><Codicon name="codicon-symbol-color" />Base owns identity color</span>
-          <span><Codicon name="codicon-layout" />State owns adjacent slots</span>
-          <span><Codicon name="codicon-selection" />Selection owns container only</span>
+    <PrototypeHarness variants={VARIANTS} defaultTone="dark" switcherClassName="ssg-prototype-switcher">
+      {(variant) => (
+        <div className={`ssg-prototype is-variant-${variant.toLowerCase()}`}>
+          <header className="ssg-prototype-header">
+            <div><span>THROWAWAY · TICKET 208 · STATIC FIXTURE</span><h1>Semantic State Grammar</h1><p>Fixed companions around an identity that state never repaints</p></div>
+            <div className="ssg-contract-summary">
+              <strong>Recommended candidate</strong>
+              <span><Codicon name="codicon-symbol-color" />Base owns identity color</span>
+              <span><Codicon name="codicon-layout" />State owns adjacent slots</span>
+              <span><Codicon name="codicon-selection" />Selection owns container only</span>
+            </div>
+          </header>
+          <main>{variant === "B" ? <CompositionLabVariant /> : variant === "C" ? <LifecycleTheaterVariant /> : <WorkbenchVariant />}</main>
         </div>
-      </header>
-      <main>{body}</main>
-      {import.meta.env.DEV && <PrototypeSwitcher current={selected} onPrevious={() => cycle(-1)} onNext={() => cycle(1)} className="prototype-switcher ssg-prototype-switcher" />}
-    </div>
+      )}
+    </PrototypeHarness>
   );
 }

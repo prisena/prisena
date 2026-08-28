@@ -27,7 +27,7 @@ Open:
 http://127.0.0.1:1420/paimon-deep-inspection-prototype.html?variant=A
 ```
 
-Use the floating switcher or Left/Right Arrow keys outside controls:
+Use the corner switcher or the `Alt+←` / `Alt+→` chord:
 
 - `?variant=A` — **Evidence Spine**: a route-local explanation spine leads
   from claim to provenance to bounded authority. Recommended.

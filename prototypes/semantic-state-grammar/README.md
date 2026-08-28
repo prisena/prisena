@@ -62,7 +62,7 @@ http://127.0.0.1:1423/semantic-state-grammar-prototype.html?variant=B
 http://127.0.0.1:1423/semantic-state-grammar-prototype.html?variant=C
 ```
 
-Use the floating arrows or Left/Right Arrow keys outside controls. The
+Use the corner switcher or the `Alt+←` / `Alt+→` chord. The
 switcher is rendered only under `import.meta.env.DEV`. Reload resets all state.
 
 ## Decision to capture after review

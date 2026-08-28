@@ -17,10 +17,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
-import {
-  PrototypeSwitcher,
-  type PrototypeVariant,
-} from "../PrototypeSwitcher";
+import type { PrototypeVariant } from "../PrototypeSwitcher";
+import { PrototypeHarness, useSurfaceTone } from "../harness/PrototypeHarness";
 
 type VariantKey = "A" | "B" | "C";
 type PaneId = "pane-a" | "pane-b";
@@ -92,40 +90,25 @@ const PREVIEW_ROWS = Array.from({ length: 18 }, (_, index) => index);
 const PREVIEW_COLUMNS = Array.from({ length: 64 }, (_, index) => index);
 
 export function WorkbenchProjectionPrototype() {
-  const [variantKey, setVariantKey] = useVariant();
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
-  const variant = VARIANTS.find((item) => item.key === variantKey) ?? VARIANTS[0];
+  return (
+    <PrototypeHarness variants={VARIANTS} defaultTone="dark" switcherClassName="wrp-switcher">
+      {(variantKey) => <PrototypePage variantKey={variantKey} />}
+    </PrototypeHarness>
+  );
+}
 
+function PrototypePage({ variantKey }: { variantKey: VariantKey }) {
+  const { tone, toggleTone } = useSurfaceTone();
+
+  // The workbench tokens in src/styles/tokens.css key off `data-theme`, so that
+  // contract stays — but the harness tone is now the single source of truth for
+  // it, which keeps `data-theme` and `data-prototype-tone` on one toggle.
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.theme = tone;
     return () => {
       delete document.documentElement.dataset.theme;
     };
-  }, [theme]);
-
-  const moveVariant = useCallback((direction: -1 | 1) => {
-    const index = VARIANTS.findIndex((item) => item.key === variant.key);
-    const next = VARIANTS[(index + direction + VARIANTS.length) % VARIANTS.length];
-    setVariantKey(next.key);
-  }, [setVariantKey, variant.key]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target;
-      if (
-        target instanceof HTMLInputElement
-        || target instanceof HTMLTextAreaElement
-        || (target instanceof HTMLElement && (
-          target.isContentEditable
-          || target.closest("button, a, [role='tab']") !== null
-        ))
-      ) return;
-      if (event.key === "ArrowLeft") moveVariant(-1);
-      if (event.key === "ArrowRight") moveVariant(1);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [moveVariant]);
+  }, [tone]);
 
   return (
     <main className="wrp-prototype">
@@ -140,22 +123,15 @@ export function WorkbenchProjectionPrototype() {
         <button
           type="button"
           className="wrp-theme-toggle"
-          onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}
+          onClick={toggleTone}
         >
-          {theme === "dark" ? "Light" : "Dark"} mode
+          {tone === "dark" ? "Light" : "Dark"} mode
         </button>
       </header>
 
-      {variant.key === "A" && <StabilizedPropsVariant key="A" />}
-      {variant.key === "B" && <ScopedContextVariant key="B" />}
-      {variant.key === "C" && <SelectorStoreVariant key="C" />}
-
-      <PrototypeSwitcher
-        current={variant}
-        onPrevious={() => moveVariant(-1)}
-        onNext={() => moveVariant(1)}
-        className="prototype-switcher wrp-switcher"
-      />
+      {variantKey === "A" && <StabilizedPropsVariant key="A" />}
+      {variantKey === "B" && <ScopedContextVariant key="B" />}
+      {variantKey === "C" && <SelectorStoreVariant key="C" />}
     </main>
   );
 }
@@ -1139,19 +1115,4 @@ function animateFrames(
     requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
-}
-
-function useVariant(): [VariantKey, (variant: VariantKey) => void] {
-  const read = (): VariantKey => {
-    const value = new URLSearchParams(window.location.search).get("variant");
-    return value === "B" || value === "C" ? value : "A";
-  };
-  const [variant, setVariantState] = useState<VariantKey>(read);
-  const setVariant = useCallback((next: VariantKey) => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("variant", next);
-    window.history.replaceState({}, "", url);
-    setVariantState(next);
-  }, []);
-  return [variant, setVariant];
 }

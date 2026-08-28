@@ -55,7 +55,8 @@
 
 * { box-sizing: border-box; }
 html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-body { background: var(--pmp-canvas-strong); color: var(--pmp-text); }
+/* Follows the harness tone; the prototype canvas stays the fallback. */
+body { background: var(--harness-page-bg, var(--pmp-canvas-strong)); color: var(--pmp-text); }
 button, input { font: inherit; color: inherit; }
 button { cursor: default; }
 button:focus-visible, input:focus-visible, [tabindex]:focus-visible, summary:focus-visible {
@@ -104,7 +105,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible, summary:foc
   white-space: nowrap;
 }
 
-.pmp-stage { min-width: 0; min-height: 0; padding: 14px 16px 76px; }
+.pmp-stage { min-width: 0; min-height: 0; padding: 14px 16px var(--harness-switcher-clearance, 76px); }
 .pmp-window {
   width: 100%;
   height: 100%;
@@ -552,33 +553,12 @@ button:disabled { opacity: .42; }
 .c-contract-shelf .pmp-interface-card p { display: none; }
 .c-contract-shelf .pmp-state-panel pre { max-height: 140px; }
 
-.pmp-switcher {
-  position: fixed;
-  z-index: 50;
-  left: 50%;
-  bottom: 14px;
-  width: min(430px, calc(100vw - 28px));
-  height: 50px;
-  display: grid;
-  grid-template-columns: 50px 1fr 50px;
-  align-items: center;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, .14);
-  border-radius: 25px;
-  color: #f4f7fb;
-  background: rgba(22, 27, 34, .94);
-  box-shadow: 0 13px 38px rgba(0, 0, 0, .34);
-  backdrop-filter: blur(18px) saturate(1.25);
-  transform: translateX(-50%);
-}
-.pmp-switcher button { height: 100%; border: 0; background: transparent; color: inherit; font-size: 17px; }
-.pmp-switcher button:hover { background: rgba(255, 255, 255, .09); }
-.pmp-switcher > div { min-width: 0; display: grid; gap: 2px; text-align: center; }
-.pmp-switcher strong { overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.pmp-switcher span { overflow: hidden; color: #9ca7b4; font-size: 7.5px; text-overflow: ellipsis; white-space: nowrap; }
+/* Switcher position and chrome now come from harness/harness.css. It used to be
+   a 430px bar pinned to the bottom centre, over the map surface it was meant to
+   help review. */
 
 @media (max-width: 1180px) {
-  .pmp-stage { padding: 8px 8px 70px; }
+  .pmp-stage { padding: 8px 8px var(--harness-switcher-clearance, 70px); }
   .a-body { grid-template-columns: 205px minmax(0, 1fr) 225px; }
   .b-workspace { grid-template-columns: 215px minmax(0, 1fr) 225px; }
   .pmp-artifact-tabs button { min-width: 125px; }

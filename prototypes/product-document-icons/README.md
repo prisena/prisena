@@ -59,7 +59,7 @@ http://127.0.0.1:1425/product-document-icons-prototype.html?variant=B
 http://127.0.0.1:1425/product-document-icons-prototype.html?variant=C
 ```
 
-Use the floating arrows or Left/Right Arrow keys outside controls. Every control exposes an exact accessible name and pressed state; label-hidden marks retain their canonical accessible names. All state is in memory and resets on reload. The route is outside the normal product entry, and the shared switcher is additionally guarded by `import.meta.env.DEV`.
+Use the corner switcher or the `Alt+←` / `Alt+→` chord. Every control exposes an exact accessible name and pressed state; label-hidden marks retain their canonical accessible names. All state is in memory and resets on reload. The route is outside the normal product entry, and the shared switcher is additionally guarded by `import.meta.env.DEV`.
 
 ## Decision to capture after review
 

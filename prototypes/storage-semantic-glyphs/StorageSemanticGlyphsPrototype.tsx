@@ -6,10 +6,8 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import {
-  PrototypeSwitcher,
-  type PrototypeVariant,
-} from "../PrototypeSwitcher";
+import type { PrototypeVariant } from "../PrototypeSwitcher";
+import { PrototypeHarness, useSurfaceTone } from "../harness/PrototypeHarness";
 
 // Three structurally different reviews of the storage-semantic glyph grammar,
 // switchable through ?variant=A|B|C on one throwaway route. All classification
@@ -696,7 +694,9 @@ function WorkbenchSchemaRow({ row }: { row: WorkbenchSource["rows"][number] }): 
 
 function WorkbenchVariant(): ReactNode {
   const [sourceId, setSourceId] = useState<WorkbenchSource["id"]>("parquet");
-  const [tone, setTone] = useState<"light" | "dark">("dark");
+  // Tone is the page's, not this panel's — a light specimen has to be judged on
+  // a light page, not as a bright island inside a dark shell.
+  const { tone, setTone } = useSurfaceTone();
   const source = WORKBENCH_SOURCES.find((item) => item.id === sourceId) ?? WORKBENCH_SOURCES[0];
 
   return <section className="stg-variant stg-variant-a">
@@ -786,7 +786,7 @@ function CodecRelationshipGraph(): ReactNode {
 
 function AtlasVariant(): ReactNode {
   const [domain, setDomain] = useState<SemanticDomain>("data-type");
-  const [tone, setTone] = useState<"light" | "dark">("dark");
+  const { tone, setTone } = useSurfaceTone();
   const [query, setQuery] = useState("");
   const [family, setFamily] = useState("all");
   const fixtures = domainFixtures(domain);
@@ -922,46 +922,11 @@ function BoundaryLabVariant(): ReactNode {
   </section>;
 }
 
-function currentVariant(): VariantKey {
-  const candidate = new URLSearchParams(window.location.search).get("variant")?.toUpperCase();
-  return candidate === "B" || candidate === "C" ? candidate : "A";
-}
-
 export function StorageSemanticGlyphsPrototype(): ReactNode {
-  const [variant, setVariant] = useState<VariantKey>(currentVariant);
-  const selected = VARIANTS.find((item) => item.key === variant) ?? VARIANTS[0];
-
-  const selectVariant = useCallback((key: VariantKey) => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("variant", key);
-    window.history.replaceState(null, "", url);
-    setVariant(key);
-    window.scrollTo({ top: 0, left: 0 });
-  }, []);
-
-  const cycle = useCallback((delta: number) => {
-    const current = VARIANTS.findIndex((item) => item.key === variant);
-    selectVariant(VARIANTS[(current + delta + VARIANTS.length) % VARIANTS.length].key);
-  }, [selectVariant, variant]);
-
-  useEffect(() => {
-    const onPopState = () => setVariant(currentVariant());
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, button, [contenteditable='true']")) return;
-      if (event.key === "ArrowLeft") { event.preventDefault(); cycle(-1); }
-      if (event.key === "ArrowRight") { event.preventDefault(); cycle(1); }
-    };
-    window.addEventListener("popstate", onPopState);
-    window.addEventListener("keydown", onKeyDown);
-    return () => { window.removeEventListener("popstate", onPopState); window.removeEventListener("keydown", onKeyDown); };
-  }, [cycle]);
-
-  const body = variant === "B" ? <AtlasVariant /> : variant === "C" ? <BoundaryLabVariant /> : <WorkbenchVariant />;
-
-  return <div className={`stg-prototype is-variant-${variant.toLowerCase()}`}>
-    <header className="stg-prototype-header"><div><span>THROWAWAY · TICKET 210 · STATIC TYPED FIXTURES</span><h1>Storage Semantic Glyphs</h1><p>Data Type · Value Encoding · Compression Codec</p></div><div className="stg-contract-summary"><strong>Recommended grammar</strong><span><i className="codicon codicon-symbol-value" aria-hidden="true" />Type value core + context frame</span><span><i className="codicon codicon-git-compare" aria-hidden="true" />Encoding flow frame</span><span><i className="codicon codicon-compress" aria-hidden="true" />Codec clamp + algorithm core</span></div></header>
-    <main>{body}</main>
-    {import.meta.env.DEV && <PrototypeSwitcher current={selected} onPrevious={() => cycle(-1)} onNext={() => cycle(1)} className="prototype-switcher stg-prototype-switcher" />}
-  </div>;
+  return <PrototypeHarness variants={VARIANTS} defaultTone="dark" switcherClassName="stg-prototype-switcher">
+    {(variant) => <div className={`stg-prototype is-variant-${variant.toLowerCase()}`}>
+      <header className="stg-prototype-header"><div><span>THROWAWAY · TICKET 210 · STATIC TYPED FIXTURES</span><h1>Storage Semantic Glyphs</h1><p>Data Type · Value Encoding · Compression Codec</p></div><div className="stg-contract-summary"><strong>Recommended grammar</strong><span><i className="codicon codicon-symbol-value" aria-hidden="true" />Type value core + context frame</span><span><i className="codicon codicon-git-compare" aria-hidden="true" />Encoding flow frame</span><span><i className="codicon codicon-compress" aria-hidden="true" />Codec clamp + algorithm core</span></div></header>
+      <main>{variant === "B" ? <AtlasVariant /> : variant === "C" ? <BoundaryLabVariant /> : <WorkbenchVariant />}</main>
+    </div>}
+  </PrototypeHarness>;
 }

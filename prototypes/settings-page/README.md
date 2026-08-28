@@ -78,6 +78,7 @@ grammar:
   search mode the guard reports how many matches it is hiding. Validation
   rejects out-of-range numbers with a typed message and never clamps (#192).
 
-The bottom switcher and left/right arrow keys change variants. Arrow keys are
-ignored while an input, select, button, or contenteditable element is focused.
+The corner switcher and the `Alt+←` / `Alt+→` chord change variants. The
+chord is ignored while a text input, textarea, select, or contenteditable
+element is focused.
 State is in memory only and disappears on reload.

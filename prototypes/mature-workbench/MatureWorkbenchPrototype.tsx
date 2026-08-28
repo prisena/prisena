@@ -5,7 +5,6 @@
 
 import {
   useCallback,
-  useEffect,
   useState,
   type CSSProperties,
   type Dispatch,
@@ -15,6 +14,9 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
+import { PrototypeSwitcher } from "../PrototypeSwitcher";
+import { PrototypeBaseline, useSurfaceTone } from "../harness/PrototypeHarness";
+import { useVariantRoute } from "../harness/useVariantRoute";
 import {
   mockOverview,
   mockQueryResult,
@@ -298,27 +300,40 @@ const isDevelopment = Boolean(
 );
 
 export function MatureWorkbenchPrototype() {
-  const [variant, setVariant] = useState<VariantKey>(readVariant);
-  const [appearance, setAppearance] = useState<Appearance>("dark");
+  return (
+    <PrototypeBaseline defaultTone="dark">
+      <MatureWorkbenchStage />
+    </PrototypeBaseline>
+  );
+}
+
+// The variant route stays assembled here rather than inside `PrototypeHarness`,
+// because this prototype navigates between variants from within the journey it
+// is studying — enter comparison, open the observatory, return to the workspace
+// — and so needs the route's `select`, which the harness's children callback
+// does not hand out. Everything the harness owns is still shared: the route and
+// its chord come from `useVariantRoute`, tone and the baseline rules from
+// `PrototypeBaseline`, the review chrome from `PrototypeSwitcher`.
+function MatureWorkbenchStage() {
+  const { variant, selected: activeVariant, select } = useVariantRoute(variants);
+  const { tone: appearance, setTone: setAppearance } = useSurfaceTone();
   const [density, setDensity] = useState<Density>("compact");
   const [workspace, setWorkspace] = useState<PrototypeWorkspaceState>(initialWorkspaceState);
 
   const moveVariant = useCallback((offset: number) => {
     const currentIndex = variants.findIndex((item) => item.key === variant);
     const next = variants[(currentIndex + offset + variants.length) % variants.length].key;
-    setVariant(next);
-    setVariantInUrl(next);
+    select(next);
     setWorkspace((current) => ({
       ...current,
       lastTransition: `Prototype switcher opened ${next}; the in-memory Document and Plan context was retained.`,
     }));
-  }, [variant]);
+  }, [select, variant]);
 
   const transitionTo = useCallback((next: VariantKey, reason: string) => {
-    setVariant(next);
-    setVariantInUrl(next);
+    select(next);
     setWorkspace((current) => ({ ...current, lastTransition: reason }));
-  }, []);
+  }, [select]);
 
   const enterComparison = useCallback(() => {
     setWorkspace((current) => {
@@ -366,26 +381,6 @@ export function MatureWorkbenchPrototype() {
     transitionTo("A", "Returned to the original Workspace Pane arrangement; only matching Document selections were refreshed.");
   }, [transitionTo]);
 
-  useEffect(() => {
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, button, [tabindex], [contenteditable='true'], [role='tab'], [role='treeitem'], [role='separator']")) return;
-      event.preventDefault();
-      moveVariant(event.key === "ArrowLeft" ? -1 : 1);
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [moveVariant]);
-
-  useEffect(() => {
-    const handlePopState = () => setVariant(readVariant());
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
-
-  const activeVariant = variants.find((item) => item.key === variant) ?? variants[0];
-
   return (
     <main className="mwp-root" data-appearance={appearance} data-density={density}>
       <PrototypeLabBar
@@ -404,10 +399,11 @@ export function MatureWorkbenchPrototype() {
       </section>
 
       {isDevelopment && (
-        <VariantSwitcher
-          variant={activeVariant}
+        <PrototypeSwitcher
+          current={activeVariant}
           onPrevious={() => moveVariant(-1)}
           onNext={() => moveVariant(1)}
+          className="mwp-prototype-switcher"
         />
       )}
     </main>
@@ -481,16 +477,6 @@ function SegmentedControl({ label, value, options, onChange }: { label: string; 
         ))}
       </div>
     </div>
-  );
-}
-
-function VariantSwitcher({ variant, onPrevious, onNext }: { variant: (typeof variants)[number]; onPrevious(): void; onNext(): void }) {
-  return (
-    <nav className="mwp-switcher" aria-label="Design variants">
-      <button type="button" aria-label="Previous variant" onClick={onPrevious}><Icon name="arrow-left" /></button>
-      <span><strong>{variant.key}</strong><i />{variant.name}</span>
-      <button type="button" aria-label="Next variant" onClick={onNext}><Icon name="arrow-right" /></button>
-    </nav>
   );
 }
 
@@ -1769,17 +1755,6 @@ function comparePaneScope(sourceId: SourceId) {
   if (sourceId === "parquet") return "1–100 of 320";
   if (sourceId === "iceberg") return "6 of 24";
   return "4 mock relations";
-}
-
-function readVariant(): VariantKey {
-  const value = new URLSearchParams(window.location.search).get("variant")?.toUpperCase();
-  return value === "B" || value === "C" ? value : "A";
-}
-
-function setVariantInUrl(variant: VariantKey) {
-  const url = new URL(window.location.href);
-  url.searchParams.set("variant", variant);
-  window.history.replaceState({}, "", url);
 }
 
 function capitalize(value: string) {

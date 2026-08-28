@@ -64,9 +64,9 @@ Using `http://macm2.sgponte/` without the port additionally requires an
 external port-80 reverse proxy; this repository does not configure DNS or that
 proxy.
 
-The bottom switcher and left/right arrow keys change variants. Arrow keys are
-ignored while an input, textarea, select, or contenteditable element is
-focused. All mutations are prototype-local and disappear on reload. No control
+The corner switcher and the `Alt+←` / `Alt+→` chord change variants. The
+chord is ignored while a text input, textarea, select, or contenteditable
+element is focused. All mutations are prototype-local and disappear on reload. No control
 calls Tauri, enumerates a real directory, reads a real file, or executes
 DataFusion. Workspace Roots and their entries are fixtures for visual and
 interaction evaluation only; they are not a native Root registry, a production

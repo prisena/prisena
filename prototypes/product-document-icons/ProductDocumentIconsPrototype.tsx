@@ -1,12 +1,12 @@
 import {
-  useEffect,
   useId,
   useMemo,
   useState,
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { PrototypeSwitcher, type PrototypeVariant } from "../PrototypeSwitcher";
+import type { PrototypeVariant } from "../PrototypeSwitcher";
+import { PrototypeHarness, useSurfaceTone } from "../harness/PrototypeHarness";
 
 type VariantKey = "A" | "B" | "C";
 type SurfaceTone = "dark" | "light";
@@ -334,11 +334,6 @@ function targetById(id: TargetId): TargetIdentity {
   return target;
 }
 
-function variantFromLocation(): VariantKey {
-  const candidate = new URLSearchParams(window.location.search).get("variant");
-  return candidate === "B" || candidate === "C" ? candidate : "A";
-}
-
 function ClassSilhouette({ targetClass }: { targetClass: TargetClass }): ReactNode {
   switch (targetClass) {
     case "file":
@@ -600,7 +595,7 @@ function FamilyRelationship({ selected, tone }: { selected: TargetIdentity; tone
 }
 
 function VariantA() {
-  const [tone, setTone] = useState<SurfaceTone>("dark");
+  const { tone, setTone } = useSurfaceTone();
   const [selectedId, setSelectedId] = useState<TargetId>(TARGETS[0].id);
   const [catalogMode, setCatalogMode] = useState<"all" | "current">("all");
   const selected = targetById(selectedId);
@@ -806,7 +801,7 @@ function VariantA() {
 }
 
 function VariantB() {
-  const [tone, setTone] = useState<SurfaceTone>("light");
+  const { tone, setTone } = useSurfaceTone();
   const [selectedId, setSelectedId] = useState<TargetId>(FINDER_TARGETS[0].id);
   const [showMnemonic, setShowMnemonic] = useState(true);
   const selected = targetById(selectedId);
@@ -1036,7 +1031,7 @@ const CLASS_PRESSURE = [
 ] as const;
 
 function VariantC() {
-  const [tone, setTone] = useState<SurfaceTone>("dark");
+  const { tone, setTone } = useSurfaceTone();
   const [labelsHidden, setLabelsHidden] = useState(true);
   const [profile, setProfile] = useState<TargetProfile>(24);
   const [markState, setMarkState] = useState<MarkState>("idle");
@@ -1232,74 +1227,30 @@ function VariantC() {
   );
 }
 
-export function ProductDocumentIconsPrototype() {
-  const [variantKey, setVariantKey] = useState<VariantKey>(variantFromLocation);
-  const currentIndex = VARIANTS.findIndex((variant) => variant.key === variantKey);
-  const currentVariant = VARIANTS[currentIndex] ?? VARIANTS[0];
-
-  const selectVariant = (next: VariantKey) => {
-    setVariantKey(next);
-    const url = new URL(window.location.href);
-    url.searchParams.set("variant", next);
-    window.history.replaceState({}, "", url);
-    window.scrollTo({ top: 0, left: 0 });
-  };
-
-  const cycleVariant = (direction: -1 | 1) => {
-    const index = (currentIndex + direction + VARIANTS.length) % VARIANTS.length;
-    selectVariant(VARIANTS[index].key);
-  };
-
-  useEffect(() => {
-    const onPopState = () => setVariantKey(variantFromLocation());
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target;
-      if (target instanceof Element && target.closest("input, textarea, select, button, [contenteditable='true']")) return;
-      if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        cycleVariant(-1);
-      }
-      if (event.key === "ArrowRight") {
-        event.preventDefault();
-        cycleVariant(1);
-      }
-    };
-    window.addEventListener("popstate", onPopState);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("popstate", onPopState);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [currentIndex]);
-
+export function ProductDocumentIconsPrototype(): ReactNode {
   return (
-    <main className="pdi-prototype">
-      <header className="pdi-prototype-header">
-        <div>
-          <span>THROWAWAY UI PROTOTYPE · ISSUE #207</span>
-          <h1>Product Identity &amp; Finder Document Icons</h1>
-          <p>Three separate asset classes, fourteen typed Targets, four honest Finder identities.</p>
-        </div>
-        <div className="pdi-header-contract" aria-label="Prototype contract summary">
-          <strong>No copied logos · no fake associations · no normative palette</strong>
-          <span><b>14</b> Target identities</span>
-          <span><b>6</b> class silhouettes</span>
-          <span><b>4</b> Finder Documents</span>
-        </div>
-      </header>
+    <PrototypeHarness variants={VARIANTS} defaultTone="dark" switcherClassName="pdi-prototype-switcher">
+      {(variantKey) => (
+        <main className="pdi-prototype">
+          <header className="pdi-prototype-header">
+            <div>
+              <span>THROWAWAY UI PROTOTYPE · ISSUE #207</span>
+              <h1>Product Identity &amp; Finder Document Icons</h1>
+              <p>Three separate asset classes, fourteen typed Targets, four honest Finder identities.</p>
+            </div>
+            <div className="pdi-header-contract" aria-label="Prototype contract summary">
+              <strong>No copied logos · no fake associations · no normative palette</strong>
+              <span><b>14</b> Target identities</span>
+              <span><b>6</b> class silhouettes</span>
+              <span><b>4</b> Finder Documents</span>
+            </div>
+          </header>
 
-      {variantKey === "A" ? <VariantA /> : null}
-      {variantKey === "B" ? <VariantB /> : null}
-      {variantKey === "C" ? <VariantC /> : null}
-
-      {import.meta.env.DEV ? (
-        <PrototypeSwitcher
-          current={currentVariant}
-          onPrevious={() => cycleVariant(-1)}
-          onNext={() => cycleVariant(1)}
-          className="pdi-prototype-switcher"
-        />
-      ) : null}
-    </main>
+          {variantKey === "A" ? <VariantA /> : null}
+          {variantKey === "B" ? <VariantB /> : null}
+          {variantKey === "C" ? <VariantC /> : null}
+        </main>
+      )}
+    </PrototypeHarness>
   );
 }

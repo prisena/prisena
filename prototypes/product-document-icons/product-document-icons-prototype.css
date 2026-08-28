@@ -6,17 +6,18 @@
 
 * { box-sizing: border-box; }
 
-html { min-width: 980px; min-height: 100%; background: #0b0e13; }
+html { min-width: 980px; min-height: 100%; background: var(--harness-page-bg, #0b0e13); }
 
 .pdi-body {
   min-width: 980px;
   min-height: 100vh;
   margin: 0;
   color: #e8edf4;
+  /* Follows the harness tone, so a light specimen sits on a light page. */
   background:
     radial-gradient(circle at 12% -8%, rgba(43, 122, 144, .18), transparent 34rem),
     radial-gradient(circle at 91% 12%, rgba(64, 78, 136, .16), transparent 38rem),
-    #0b0e13;
+    var(--harness-page-bg, #0b0e13);
 }
 
 button,
@@ -35,7 +36,7 @@ a:focus-visible {
   --pdi-muted: #aab4c2;
   --pdi-border: rgba(255, 255, 255, .14);
   min-height: 100vh;
-  padding: 0 0 104px;
+  padding: 0 0 var(--harness-switcher-clearance, 104px);
 }
 
 .pdi-prototype-header {
@@ -839,28 +840,9 @@ a:focus-visible {
 
 /* Shared development-only prototype switcher. */
 
-.pdi-prototype-switcher {
-  min-width: 430px;
-  position: fixed;
-  z-index: 1000;
-  right: 50%;
-  bottom: 18px;
-  display: grid;
-  grid-template-columns: 40px minmax(290px,1fr) 40px;
-  align-items: center;
-  transform: translateX(50%);
-  overflow: hidden;
-  border: 1px solid rgba(255,255,255,.24);
-  border-radius: 14px;
-  background: rgba(13,17,23,.96);
-  box-shadow: 0 14px 38px rgba(0,0,0,.52);
-  backdrop-filter: blur(14px);
-}
-.pdi-prototype-switcher button { align-self: stretch; border: 0; color: #f1f5f8; background: rgba(255,255,255,.06); cursor: pointer; font-size: 18px; }
-.pdi-prototype-switcher button:hover { background: rgba(255,255,255,.12); }
-.pdi-prototype-switcher > div { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; text-align: center; }
-.pdi-prototype-switcher strong { font-size: 11px; }
-.pdi-prototype-switcher span { color: #98a3b1; font-size: 8px; }
+/* Switcher position and chrome now come from harness/harness.css. It used to be
+   a 430px bar pinned to the bottom centre, which covered the collision board and
+   state readout this prototype exists to judge. */
 
 @media (max-width: 1280px) {
   .pdi-variant { width: calc(100% - 24px); }

@@ -2,6 +2,7 @@
 // PROTOTYPE ONLY: nothing here is imported by the app or the Tauri bundle.
 
 import { useCallback, useRef, useState } from "react";
+import { PrototypeBaseline } from "../harness/PrototypeHarness";
 import { GlassAppIcon } from "./GlassAppIcon";
 import {
   APPEARANCES,
@@ -80,150 +81,152 @@ export function IconGlassPrototype() {
   }, []);
 
   return (
-    <div className="gip-page">
-      <header className="gip-header">
-        <h1>Ocean glass icon — SVG rebuild</h1>
-        <p>
-          A pure-SVG rebuild of{" "}
-          <code>docs/assets/icon-concepts/prisena-ocean-glass-*.png</code>, with
-          the edge treatment moved to the macOS 27 model: one darkened edge and
-          one crisp specular, aligned inside or outside by contrast. Refraction
-          is real, through <code>feDisplacementMap</code>. No{" "}
-          <code>backdrop-filter</code>: it cannot be serialised, and an app icon
-          has to leave the browser.
-        </p>
-        <p>
-          <strong>Refined</strong> follows macOS 27. <strong>Concept</strong> is
-          the earlier fit to the 2025 reference render — softer, four bands. The
-          two disagree on purpose: Refined scores worse against the reference and
-          better at small sizes.
-        </p>
-      </header>
+    <PrototypeBaseline defaultTone="dark">
+      <div className="gip-page">
+        <header className="gip-header">
+          <h1>Ocean glass icon — SVG rebuild</h1>
+          <p>
+            A pure-SVG rebuild of{" "}
+            <code>docs/assets/icon-concepts/prisena-ocean-glass-*.png</code>, with
+            the edge treatment moved to the macOS 27 model: one darkened edge and
+            one crisp specular, aligned inside or outside by contrast. Refraction
+            is real, through <code>feDisplacementMap</code>. No{" "}
+            <code>backdrop-filter</code>: it cannot be serialised, and an app icon
+            has to leave the browser.
+          </p>
+          <p>
+            <strong>Refined</strong> follows macOS 27. <strong>Concept</strong> is
+            the earlier fit to the 2025 reference render — softer, four bands. The
+            two disagree on purpose: Refined scores worse against the reference and
+            better at small sizes.
+          </p>
+        </header>
 
-      <section className="gip-controls" aria-label="Rendering controls">
-        <label className="gip-toggle">
-          <input
-            type="checkbox"
-            checked={refraction}
-            onChange={(event) => setRefraction(event.target.checked)}
-          />
-          Edge refraction
-        </label>
-        <label className="gip-slider">
-          Amplitude
-          <input
-            type="range"
-            min={0}
-            max={90}
-            step={2}
-            value={refractionScale}
-            disabled={!refraction}
-            onChange={(event) => setRefractionScale(Number(event.target.value))}
-          />
-          <output>{(refractionScale / 2).toFixed(0)}px</output>
-        </label>
-        <label className="gip-toggle">
-          <input
-            type="checkbox"
-            checked={masked}
-            onChange={(event) => setMasked(event.target.checked)}
-          />
-          Squircle mask
-        </label>
-        <label className="gip-toggle">
-          <input
-            type="checkbox"
-            checked={compare}
-            onChange={(event) => setCompare(event.target.checked)}
-          />
-          Show concept reference
-        </label>
-        <label className="gip-toggle">
-          Edge
-          <select
-            value={edgeStyle}
-            onChange={(event) => setEdgeStyle(event.target.value as EdgeStyleId)}
-          >
-            {EDGE_STYLES.map((style) => (
-              <option key={style.id} value={style.id}>
-                {style.label} — {style.note}
-              </option>
-            ))}
-          </select>
-        </label>
-      </section>
+        <section className="gip-controls" aria-label="Rendering controls">
+          <label className="gip-toggle">
+            <input
+              type="checkbox"
+              checked={refraction}
+              onChange={(event) => setRefraction(event.target.checked)}
+            />
+            Edge refraction
+          </label>
+          <label className="gip-slider">
+            Amplitude
+            <input
+              type="range"
+              min={0}
+              max={90}
+              step={2}
+              value={refractionScale}
+              disabled={!refraction}
+              onChange={(event) => setRefractionScale(Number(event.target.value))}
+            />
+            <output>{(refractionScale / 2).toFixed(0)}px</output>
+          </label>
+          <label className="gip-toggle">
+            <input
+              type="checkbox"
+              checked={masked}
+              onChange={(event) => setMasked(event.target.checked)}
+            />
+            Squircle mask
+          </label>
+          <label className="gip-toggle">
+            <input
+              type="checkbox"
+              checked={compare}
+              onChange={(event) => setCompare(event.target.checked)}
+            />
+            Show concept reference
+          </label>
+          <label className="gip-toggle">
+            Edge
+            <select
+              value={edgeStyle}
+              onChange={(event) => setEdgeStyle(event.target.value as EdgeStyleId)}
+            >
+              {EDGE_STYLES.map((style) => (
+                <option key={style.id} value={style.id}>
+                  {style.label} — {style.note}
+                </option>
+              ))}
+            </select>
+          </label>
+        </section>
 
-      {note ? <p className="gip-note">{note}</p> : null}
+        {note ? <p className="gip-note">{note}</p> : null}
 
-      <div className="gip-appearances">
-        {APPEARANCES.map((appearance) => (
-          <section
-            key={appearance.id}
-            className="gip-appearance"
-            style={{ background: appearance.stage }}
-          >
-            <div className="gip-appearance-head">
-              <h2>{appearance.label}</h2>
-              <div className="gip-actions">
-                <button type="button" onClick={() => exportSvg(appearance.id)}>
-                  Export SVG
-                </button>
-                <button type="button" onClick={() => exportPng(appearance.id)}>
-                  Export PNG
-                </button>
+        <div className="gip-appearances">
+          {APPEARANCES.map((appearance) => (
+            <section
+              key={appearance.id}
+              className="gip-appearance"
+              style={{ background: appearance.stage }}
+            >
+              <div className="gip-appearance-head">
+                <h2>{appearance.label}</h2>
+                <div className="gip-actions">
+                  <button type="button" onClick={() => exportSvg(appearance.id)}>
+                    Export SVG
+                  </button>
+                  <button type="button" onClick={() => exportPng(appearance.id)}>
+                    Export PNG
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div className="gip-hero">
-              <figure className="gip-figure">
-                <GlassAppIcon
-                  appearance={appearance.id}
-                  size={320}
-                  refraction={refraction}
-                  refractionScale={refractionScale}
-                  masked={masked}
-                  edgeStyle={edgeStyle}
-                  title={`Prisena icon, ${appearance.label.toLowerCase()} appearance`}
-                  svgRef={(node) => {
-                    svgRefs.current[appearance.id] = node;
-                  }}
-                />
-                <figcaption>SVG rebuild</figcaption>
-              </figure>
-              {compare ? (
+              <div className="gip-hero">
                 <figure className="gip-figure">
-                  <img
-                    src={CONCEPT_SOURCE[appearance.id]}
-                    width={320}
-                    height={320}
-                    alt={`Concept render, ${appearance.label.toLowerCase()}`}
-                  />
-                  <figcaption>Concept render</figcaption>
-                </figure>
-              ) : null}
-            </div>
-
-            <div className="gip-ladder">
-              {SIZE_LADDER.map((size) => (
-                <figure key={size} className="gip-figure gip-figure-small">
-                  {/* Refraction is off down here on purpose. Peak displacement
-                      is ~17 of 1024 user units, so below 128px it lands inside
-                      a single device pixel — invisible, but each instance still
-                      re-rasterises the whole backdrop through a filter chain. */}
                   <GlassAppIcon
                     appearance={appearance.id}
-                    size={size}
-                    refraction={false}
+                    size={320}
+                    refraction={refraction}
+                    refractionScale={refractionScale}
                     masked={masked}
                     edgeStyle={edgeStyle}
+                    title={`Prisena icon, ${appearance.label.toLowerCase()} appearance`}
+                    svgRef={(node) => {
+                      svgRefs.current[appearance.id] = node;
+                    }}
                   />
-                  <figcaption>{size}px</figcaption>
+                  <figcaption>SVG rebuild</figcaption>
                 </figure>
-              ))}
-            </div>
-          </section>
-        ))}
+                {compare ? (
+                  <figure className="gip-figure">
+                    <img
+                      src={CONCEPT_SOURCE[appearance.id]}
+                      width={320}
+                      height={320}
+                      alt={`Concept render, ${appearance.label.toLowerCase()}`}
+                    />
+                    <figcaption>Concept render</figcaption>
+                  </figure>
+                ) : null}
+              </div>
+
+              <div className="gip-ladder">
+                {SIZE_LADDER.map((size) => (
+                  <figure key={size} className="gip-figure gip-figure-small">
+                    {/* Refraction is off down here on purpose. Peak displacement
+                        is ~17 of 1024 user units, so below 128px it lands inside
+                        a single device pixel — invisible, but each instance still
+                        re-rasterises the whole backdrop through a filter chain. */}
+                    <GlassAppIcon
+                      appearance={appearance.id}
+                      size={size}
+                      refraction={false}
+                      masked={masked}
+                      edgeStyle={edgeStyle}
+                    />
+                    <figcaption>{size}px</figcaption>
+                  </figure>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
       </div>
-    </div>
+    </PrototypeBaseline>
   );
 }

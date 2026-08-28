@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { mockPaimonOverview } from "../../src/mockData";
+import { useTheme } from "../../src/theme";
 import type { PaimonTableOverview } from "../../src/types";
 import {
   createWorkbenchLayout,
@@ -27,10 +28,8 @@ import { WorkbenchLayoutControls } from "../../src/components/workbench/Workbenc
 import { AppearanceMenu } from "../../src/components/overlays/AppearanceMenu";
 import { StatusBar } from "../../src/components/workbench/StatusBar";
 import { WorkbenchIcon } from "../../src/components/primitives/WorkbenchIcon";
-import {
-  PrototypeSwitcher,
-  type PrototypeVariant,
-} from "../PrototypeSwitcher";
+import type { PrototypeVariant } from "../PrototypeSwitcher";
+import { PrototypeHarness, useSurfaceTone } from "../harness/PrototypeHarness";
 
 type VariantKey = "A" | "B" | "C";
 type FileRoute = "current" | "history" | "change" | "layout" | "physical";
@@ -197,10 +196,17 @@ const INITIAL_STATE: PrototypeState = {
   selectedBucket: 0,
 };
 
-const isDevelopment = import.meta.env.DEV;
-
 export function PaimonDeepInspectionPrototype() {
-  const [variant, setVariant] = useState<VariantKey>(readVariant);
+  return (
+    <PrototypeHarness variants={VARIANTS} switcherClassName="pdi-switcher">
+      {(variant) => <PrototypeWorkbench variant={variant} />}
+    </PrototypeHarness>
+  );
+}
+
+function PrototypeWorkbench({ variant }: { variant: VariantKey }) {
+  const { resolvedMode } = useTheme();
+  const { setTone } = useSurfaceTone();
   const [workspace, setWorkspace] = useState<PrototypeState>(INITIAL_STATE);
   const [dockState, setDockState] = useState<WorkbenchLayoutState>(
     createWorkbenchLayout,
@@ -242,44 +248,19 @@ export function PaimonDeepInspectionPrototype() {
     return () => observer.disconnect();
   }, []);
 
+  // The product ThemeProvider owns `data-theme`, and the Appearance menu below
+  // is the only tone control on this page. Mirroring its resolved mode keeps
+  // the harness tone — and so the review chrome — on the same page as the
+  // Workbench instead of following the OS independently.
+  useEffect(() => {
+    setTone(resolvedMode);
+  }, [resolvedMode, setTone]);
+
   const transitionDock = useCallback((transition: WorkbenchLayoutTransition) => {
     setDockState((current) => {
       const outcome = transitionWorkbenchLayout(current, transition);
       return outcome.ok ? outcome.state : current;
     });
-  }, []);
-
-  const selectVariant = useCallback((next: VariantKey) => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("variant", next);
-    window.history.replaceState(null, "", url);
-    setVariant(next);
-  }, []);
-
-  const cycleVariant = useCallback((offset: number) => {
-    const index = VARIANTS.findIndex((item) => item.key === variant);
-    const next = VARIANTS[(index + offset + VARIANTS.length) % VARIANTS.length];
-    selectVariant(next.key);
-  }, [selectVariant, variant]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest(
-        "input, textarea, select, button, [contenteditable='true'], [role='tab'], [role='treeitem'], [role='separator']",
-      )) return;
-      event.preventDefault();
-      cycleVariant(event.key === "ArrowRight" ? 1 : -1);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [cycleVariant]);
-
-  useEffect(() => {
-    const onPopState = () => setVariant(readVariant());
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
   const activateFileRoute = useCallback((tabId: FileTabId, route: FileRoute) => {
@@ -526,15 +507,6 @@ export function PaimonDeepInspectionPrototype() {
 
         <StatusBar overview={overview} queryRunning={false} browserPreview />
       </div>
-
-      {isDevelopment && (
-        <PrototypeSwitcher
-          current={currentVariant}
-          onPrevious={() => cycleVariant(-1)}
-          onNext={() => cycleVariant(1)}
-          className="pdi-switcher"
-        />
-      )}
     </div>
   );
 }
@@ -1504,11 +1476,6 @@ function projectLayoutOrMinimum(
   const fallback = projectWorkbenchLayout(state, { width: 576, height: 422 }, available);
   if (fallback.ok) return fallback.projection;
   throw new Error(fallback.error.message);
-}
-
-function readVariant(): VariantKey {
-  const value = new URLSearchParams(window.location.search).get("variant")?.toUpperCase();
-  return value === "B" || value === "C" ? value : "A";
 }
 
 function assertNever(value: never): never {

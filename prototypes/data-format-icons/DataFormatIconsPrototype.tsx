@@ -1,14 +1,11 @@
 import {
-  useCallback,
   useEffect,
   useState,
   type CSSProperties,
   type ReactNode,
 } from "react";
-import {
-  PrototypeSwitcher,
-  type PrototypeVariant,
-} from "../PrototypeSwitcher";
+import type { PrototypeVariant } from "../PrototypeSwitcher";
+import { PrototypeHarness, useSurfaceTone } from "../harness/PrototypeHarness";
 
 // Three radically different reviews of one current-five Structure Role model,
 // switchable through ?variant=A|B|C on /data-format-icons-prototype.html.
@@ -30,7 +27,6 @@ type FutureFormatId =
 type FormatId = CurrentFormatId | FutureFormatId;
 type TargetStatus = "current" | "future";
 type TargetGlyphShape = "file" | "table" | "database" | "engine" | "kvStore";
-type SurfaceTone = "light" | "dark";
 type StructureRoleId =
   | "schema-contract"
   | "revision"
@@ -551,19 +547,6 @@ const FORMAT_ABBREVIATION: Record<FormatId, string> = {
   rocksDb: "RK",
 };
 
-const isDevelopment = import.meta.env.DEV;
-
-function readVariant(): VariantKey {
-  const raw = new URLSearchParams(window.location.search).get("variant");
-  return raw === "B" || raw === "C" ? raw : "A";
-}
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && Boolean(
-    target.closest("input, textarea, select, button, [contenteditable='true']"),
-  );
-}
-
 function targetById(id: FormatId): TargetMeta {
   const target = TARGETS.find((candidate) => candidate.id === id);
   if (!target) throw new Error(`unknown target ${id}`);
@@ -729,90 +712,44 @@ function EvidenceBadge({ state }: { state: EvidenceState }): ReactNode {
 }
 
 export function DataFormatIconsPrototype(): ReactNode {
-  const [variant, setVariant] = useState<VariantKey>(readVariant);
   const [selectedFormat, setSelectedFormat] = useState<CurrentFormatId>("parquet");
   const [labelsVisible, setLabelsVisible] = useState(false);
-  const current = VARIANTS.find((candidate) => candidate.key === variant) ?? VARIANTS[0]!;
-  const currentIndex = VARIANTS.indexOf(current);
-
-  const selectVariant = useCallback((next: VariantKey) => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("variant", next);
-    window.history.replaceState(null, "", url);
-    setVariant(next);
-    window.scrollTo({ top: 0, left: 0 });
-  }, []);
-
-  const cycleVariant = useCallback((offset: number) => {
-    const next = VARIANTS[(currentIndex + offset + VARIANTS.length) % VARIANTS.length]!;
-    selectVariant(next.key);
-  }, [currentIndex, selectVariant]);
-
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("variant") !== variant) {
-      url.searchParams.set("variant", variant);
-      window.history.replaceState(null, "", url);
-    }
-  }, [variant]);
-
-  useEffect(() => {
-    const onPopState = () => setVariant(readVariant());
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (isEditableTarget(event.target)) return;
-      if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        cycleVariant(-1);
-      } else if (event.key === "ArrowRight") {
-        event.preventDefault();
-        cycleVariant(1);
-      }
-    };
-    window.addEventListener("popstate", onPopState);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("popstate", onPopState);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [cycleVariant]);
-
-  const evaluationState = variant === "A"
-    ? ["surface=real Workbench tree", `target=${selectedFormat}`, "mapping=current five", "invariant=role owns color"]
-    : variant === "B"
-      ? ["surface=role-first atlas", `roles=${ROLE_ORDER.length}`, `native specimens=${ALL_CURRENT_NODES.length}`, "future=identity only"]
-      : ["surface=collision stress", `coverage=${STRESS_COVERAGE}/${ALL_CURRENT_NODES.length}`, `labels=${labelsVisible ? "revealed" : "hidden"}`, "states=separate"];
 
   return (
-    <div className={`dfi-prototype is-variant-${variant.toLowerCase()}`}>
-      <header className="dfi-prototype-header">
-        <div className="dfi-prototype-heading">
-          <span>THROWAWAY PROTOTYPE · STATIC FIXTURE · TICKET #209</span>
-          <h1>Structure Role system</h1>
-          <p>Can one cross-format role color coexist with exact native glyphs and visible source terms?</p>
-        </div>
-        <div className="dfi-evaluation-state" aria-label="Current prototype state">
-          <strong>{current.key} · {current.name}</strong>
-          <div>{evaluationState.map((item) => <code key={item}>{item}</code>)}</div>
-        </div>
-      </header>
+    <PrototypeHarness variants={VARIANTS} defaultTone="dark" switcherClassName="dfi-prototype-switcher">
+      {(variant) => {
+        const current = VARIANTS.find((candidate) => candidate.key === variant) ?? VARIANTS[0]!;
+        const evaluationState = variant === "A"
+          ? ["surface=real Workbench tree", `target=${selectedFormat}`, "mapping=current five", "invariant=role owns color"]
+          : variant === "B"
+            ? ["surface=role-first atlas", `roles=${ROLE_ORDER.length}`, `native specimens=${ALL_CURRENT_NODES.length}`, "future=identity only"]
+            : ["surface=collision stress", `coverage=${STRESS_COVERAGE}/${ALL_CURRENT_NODES.length}`, `labels=${labelsVisible ? "revealed" : "hidden"}`, "states=separate"];
 
-      <main className="dfi-variant-host">
-        {variant === "A" && <VariantA selected={selectedFormat} onSelect={setSelectedFormat} />}
-        {variant === "B" && <VariantB />}
-        {variant === "C" && (
-          <VariantC labelsVisible={labelsVisible} onToggleLabels={() => setLabelsVisible((value) => !value)} />
-        )}
-      </main>
+        return (
+          <div className={`dfi-prototype is-variant-${variant.toLowerCase()}`}>
+            <header className="dfi-prototype-header">
+              <div className="dfi-prototype-heading">
+                <span>THROWAWAY PROTOTYPE · STATIC FIXTURE · TICKET #209</span>
+                <h1>Structure Role system</h1>
+                <p>Can one cross-format role color coexist with exact native glyphs and visible source terms?</p>
+              </div>
+              <div className="dfi-evaluation-state" aria-label="Current prototype state">
+                <strong>{current.key} · {current.name}</strong>
+                <div>{evaluationState.map((item) => <code key={item}>{item}</code>)}</div>
+              </div>
+            </header>
 
-      {isDevelopment && (
-        <PrototypeSwitcher
-          current={current}
-          onPrevious={() => cycleVariant(-1)}
-          onNext={() => cycleVariant(1)}
-          className="dfi-prototype-switcher"
-        />
-      )}
-    </div>
+            <main className="dfi-variant-host">
+              {variant === "A" && <VariantA selected={selectedFormat} onSelect={setSelectedFormat} />}
+              {variant === "B" && <VariantB />}
+              {variant === "C" && (
+                <VariantC labelsVisible={labelsVisible} onToggleLabels={() => setLabelsVisible((value) => !value)} />
+              )}
+            </main>
+          </div>
+        );
+      }}
+    </PrototypeHarness>
   );
 }
 
@@ -823,7 +760,7 @@ export function VariantA({
   selected: CurrentFormatId;
   onSelect(format: CurrentFormatId): void;
 }): ReactNode {
-  const [tone, setTone] = useState<SurfaceTone>("dark");
+  const { tone, setTone } = useSurfaceTone();
   const nodes = CURRENT_STRUCTURE_BY_FORMAT[selected];
   const [selectedNodeId, setSelectedNodeId] = useState(nodes[0]!.id);
 
@@ -1054,7 +991,7 @@ export function VariantC({
   labelsVisible: boolean;
   onToggleLabels(): void;
 }): ReactNode {
-  const [tone, setTone] = useState<SurfaceTone>("dark");
+  const { tone, setTone } = useSurfaceTone();
   return (
     <section className="dfi-variant dfi-variant-c" aria-labelledby="dfi-variant-c-title">
       <VariantIntro

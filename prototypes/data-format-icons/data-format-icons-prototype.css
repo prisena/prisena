@@ -2,7 +2,8 @@ body.dfi-body {
   margin: 0;
   min-width: 960px;
   min-height: 100vh;
-  background: #0e1014;
+  /* Follows the harness tone, so a light specimen sits on a light page. */
+  background: var(--harness-page-bg, #0e1014);
 }
 
 .dfi-prototype,
@@ -19,7 +20,7 @@ body.dfi-body {
   --dfi-page-muted: #9da3ad;
   --dfi-format-letter: #101115;
   min-height: 100vh;
-  padding-bottom: 94px;
+  padding-bottom: var(--harness-switcher-clearance, 94px);
   overflow: auto;
   background:
     radial-gradient(circle at 16% 0%, rgba(87, 103, 151, 0.2), transparent 32rem),
@@ -1382,49 +1383,9 @@ body.dfi-body {
 
 /* Shared development-only variant switcher. */
 
-.dfi-prototype-switcher {
-  min-width: 430px;
-  height: 58px;
-  position: fixed;
-  z-index: 100;
-  left: 50%;
-  bottom: 17px;
-  transform: translateX(-50%);
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
-  align-items: stretch;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 999px;
-  background: rgba(6, 7, 9, 0.95);
-  color: #f4f5f7;
-  box-shadow: 0 15px 45px rgba(0, 0, 0, 0.48);
-  backdrop-filter: blur(16px);
-}
-
-.dfi-prototype-switcher > button {
-  border: 0;
-  background: transparent;
-  color: #dfe2e8;
-  cursor: pointer;
-  font-size: 18px;
-}
-
-.dfi-prototype-switcher > button:hover { background: rgba(255, 255, 255, 0.09); color: #ffffff; }
-
-.dfi-prototype-switcher > div {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  border-right: 1px solid rgba(255, 255, 255, 0.11);
-  border-left: 1px solid rgba(255, 255, 255, 0.11);
-  text-align: center;
-}
-
-.dfi-prototype-switcher strong { font-size: 11px; font-weight: 700; }
-.dfi-prototype-switcher span { max-width: 320px; overflow: hidden; color: #9298a3; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+/* Switcher position and chrome now come from harness/harness.css. It used to be
+   a 430px bar pinned to the bottom centre, wide enough to cover the tree rows
+   and stress columns this prototype exists to judge. */
 
 @media (max-width: 1240px) {
   .dfi-workbench-body { grid-template-columns: 180px minmax(500px, 1fr) 270px; }

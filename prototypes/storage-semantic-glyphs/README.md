@@ -66,7 +66,7 @@ http://127.0.0.1:1424/storage-semantic-glyphs-prototype.html?variant=B
 http://127.0.0.1:1424/storage-semantic-glyphs-prototype.html?variant=C
 ```
 
-Use the floating arrows or Left/Right Arrow keys outside controls. The
+Use the corner switcher or the `Alt+←` / `Alt+→` chord. The
 switcher is guarded by `import.meta.env.DEV`; reload clears all state.
 
 ## Decision to capture after review

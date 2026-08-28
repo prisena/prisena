@@ -15,7 +15,7 @@ body.mwp-page #root {
 }
 
 .mwp-page {
-  background: #0d1015;
+  background: var(--harness-page-bg, #0d1015);
 }
 
 .mwp-root {
@@ -307,61 +307,9 @@ body.mwp-page #root {
   box-shadow: var(--shadow);
 }
 
-.mwp-switcher {
-  position: fixed;
-  z-index: 30;
-  bottom: 19px;
-  left: 50%;
-  height: 38px;
-  display: flex;
-  align-items: center;
-  overflow: hidden;
-  color: var(--text-soft);
-  background: var(--surface-2);
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.26);
-  transform: translateX(-50%);
-}
-
-.mwp-switcher button {
-  width: 38px;
-  height: 38px;
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-}
-
-.mwp-switcher button:hover {
-  color: var(--text);
-  background: var(--surface-hover);
-}
-
-.mwp-switcher span {
-  height: 100%;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 0 13px;
-  border-right: 1px solid var(--line);
-  border-left: 1px solid var(--line);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.mwp-switcher strong {
-  min-width: 20px;
-  color: var(--accent);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  text-align: center;
-}
-
-.mwp-switcher i {
-  width: 1px;
-  height: 14px;
-  background: var(--line);
-}
+/* Switcher position and chrome now come from harness/harness.css. It used to be
+   a 38px-tall bar pinned to the bottom centre of the stage, directly over the
+   inspector footer and the comparison rail this study exists to judge. */
 
 /* Shared application chrome */
 
@@ -2775,10 +2723,6 @@ body.mwp-page #root {
   .reference-comparison {
     padding-top: 8px;
     padding-bottom: 8px;
-  }
-
-  .mwp-switcher {
-    bottom: 13px;
   }
 
   .plan-run-summary > span:nth-of-type(3),

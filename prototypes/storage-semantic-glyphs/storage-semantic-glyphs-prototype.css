@@ -2,7 +2,8 @@ body.stg-body {
   margin: 0;
   min-width: 1040px;
   min-height: 100vh;
-  background: #0b0e13;
+  /* Follows the harness tone, so a light specimen sits on a light page. */
+  background: var(--harness-page-bg, #0b0e13);
 }
 
 .stg-prototype,
@@ -17,7 +18,7 @@ body.stg-body {
   --muted: #97a0ad;
   --accent: #5ac8b3;
   min-height: 100vh;
-  padding-bottom: 92px;
+  padding-bottom: var(--harness-switcher-clearance, 92px);
   overflow: auto;
   background:
     radial-gradient(circle at 8% -8%, rgba(67,109,179,.2), transparent 34rem),
@@ -365,11 +366,9 @@ body.stg-body {
 
 /* Shared development-only switcher. */
 
-.stg-prototype-switcher { min-width:410px; position:fixed; z-index:1000; right:50%; bottom:18px; display:grid; grid-template-columns:38px minmax(275px,1fr) 38px; align-items:center; transform:translateX(50%); overflow:hidden; border:1px solid rgba(255,255,255,.22); border-radius:13px; background:rgba(16,20,27,.96); box-shadow:0 13px 35px rgba(0,0,0,.48); backdrop-filter:blur(14px); }
-.stg-prototype-switcher button { align-self:stretch; border:0; color:#f0f4f7; background:rgba(255,255,255,.06); cursor:pointer; font-size:17px; }
-.stg-prototype-switcher > div { display:flex; flex-direction:column; gap:1px; padding:8px 12px; text-align:center; }
-.stg-prototype-switcher strong { font-size:11px; }
-.stg-prototype-switcher span { color:#929ba8; font-size:8px; }
+/* Switcher position and chrome now come from harness/harness.css. It used to be
+   a 410px bar pinned to the bottom centre, which fully covered three of the four
+   context badges — the colour vocabulary this prototype exists to judge. */
 
 @media (max-width:1320px) {
   .stg-workbench-body { grid-template-columns:210px minmax(560px,1fr) 245px; }
