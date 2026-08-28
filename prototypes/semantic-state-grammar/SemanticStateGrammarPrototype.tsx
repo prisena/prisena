@@ -154,11 +154,16 @@ interface WorkbenchScenario {
     | "query-disabled"
     | "structure-unavailable"
     | "source-drift"
-    | "browser-mock";
+    | "browser-mock"
+    | "long-capture"
+    | "nested-group"
+    | "nested-page";
   readonly label: string;
   readonly summary: string;
   readonly base: BaseIdentity;
   readonly state: SemanticState;
+  /** Tree indent level; omitted rows sit at the root. */
+  readonly depth?: number;
 }
 
 const VARIANTS: ReadonlyArray<PrototypeVariant<VariantKey>> = [
@@ -184,6 +189,13 @@ const BASES = {
     semanticId: "target.parquet",
     label: "Parquet",
     detail: "sales_2026.parquet",
+    icon: "codicon-symbol-file",
+    color: "#53a8e8",
+  },
+  parquetPart: {
+    semanticId: "target.parquet",
+    label: "part-00017-8f3c2a9e-4d51-4b8a-9c07-3f2b1e6d5a44-c000.snappy.parquet",
+    detail: "sales_2026/region=emea/ingest_date=2026-04-18 · retained physical file",
     icon: "codicon-symbol-file",
     color: "#53a8e8",
   },
@@ -415,6 +427,63 @@ const SCENARIOS: readonly WorkbenchScenario[] = [
       disclosure: "collapsed",
     },
   },
+  {
+    id: "long-capture",
+    label: "Long name · bulk capture",
+    summary: "A real part-file name and a six-digit denominator press the label column and the Loading chip at the same time.",
+    base: BASES.parquetPart,
+    depth: 0,
+    state: {
+      origin: "native",
+      provenance: "observedRead",
+      planContract: null,
+      completeness: null,
+      status: "busy",
+      availability: null,
+      loading: { kind: "bounded-counter", label: "Capturing structure", current: 184203, total: 512000, unit: "objects" },
+      action: { verb: "Cancel", tone: "destructive", enabled: true },
+      direction: { namespace: "physical", value: "down" },
+      disclosure: "expanded",
+    },
+  },
+  {
+    id: "nested-group",
+    label: "Nested row group",
+    summary: "One level of indent inside the expanded part file; the companion columns must not move to pay for it.",
+    base: BASES.rowGroup,
+    depth: 1,
+    state: {
+      origin: "native",
+      provenance: "decoderNative",
+      planContract: null,
+      completeness: "truncated",
+      status: "warning",
+      availability: { domain: "Structure", disposition: "available", reason: "The declaration is retained; payload detail is bounded." },
+      loading: { kind: "none" },
+      action: { verb: "Inspect", tone: "neutral", enabled: true },
+      direction: { namespace: "logical", value: "next" },
+      disclosure: "expanded",
+    },
+  },
+  {
+    id: "nested-page",
+    label: "Nested data page",
+    summary: "Two levels deep, with retained Structure availability beside evidence that was never retained.",
+    base: BASES.page,
+    depth: 2,
+    state: {
+      origin: "native",
+      provenance: "observedRead",
+      planContract: null,
+      completeness: "notRetained",
+      status: "idle",
+      availability: AVAILABILITY_OPTIONS[0],
+      loading: { kind: "none" },
+      action: { verb: "Inspect", tone: "neutral", enabled: true },
+      direction: { namespace: "logical", value: "previous" },
+      disclosure: "leaf",
+    },
+  },
 ] as const;
 
 const PROVENANCE_META: Record<Provenance, { label: string; icon: string }> = {
@@ -568,11 +637,12 @@ function LoadingMark({ loading }: { loading: LoadingState }): ReactNode {
   if (loading.kind === "none") {
     return <span className="ssg-slot-empty" aria-label="No loading state">∅ <span>not loading</span></span>;
   }
+  const count = (value: number): string => value.toLocaleString("en-US");
   const labels = {
     indeterminate: loading.kind === "indeterminate" ? loading.label : "",
-    "bounded-counter": loading.kind === "bounded-counter" ? `${loading.label} · ${loading.current} / ${loading.total} ${loading.unit}` : "",
+    "bounded-counter": loading.kind === "bounded-counter" ? `${loading.label} · ${count(loading.current)} / ${count(loading.total)} ${loading.unit}` : "",
     replacing: loading.kind === "replacing" ? loading.label : "",
-    "canceling-drain": loading.kind === "canceling-drain" ? `${loading.label} · ${loading.drained} / ${loading.drainTarget} ${loading.unit}` : "",
+    "canceling-drain": loading.kind === "canceling-drain" ? `${loading.label} · ${count(loading.drained)} / ${count(loading.drainTarget)} ${loading.unit}` : "",
   } as const;
   const icons = {
     indeterminate: "codicon-loading codicon-modifier-spin",
@@ -701,9 +771,9 @@ function Segmented<T extends string>({
   );
 }
 
-function WorkbenchRow({ scenario, active, onActivate }: { scenario: WorkbenchScenario; active: boolean; onActivate(): void }): ReactNode {
+function WorkbenchRow({ scenario, active, onActivate, className = "" }: { scenario: WorkbenchScenario; active: boolean; onActivate(): void; className?: string }): ReactNode {
   return (
-    <button type="button" className={`ssg-tree-row ${active ? "is-active" : ""}`} onClick={onActivate} aria-pressed={active}>
+    <button type="button" className={`ssg-tree-row ${active ? "is-active" : ""} ${className}`} onClick={onActivate} aria-pressed={active} style={{ "--ssg-row-depth": String(scenario.depth ?? 0) } as React.CSSProperties}>
       <span className="ssg-tree-disclosure"><Codicon name={scenario.state.disclosure === "expanded" ? "codicon-chevron-down" : scenario.state.disclosure === "collapsed" ? "codicon-chevron-right" : "codicon-primitive-dot"} /></span>
       <span className="ssg-tree-base" style={{ color: scenario.base.color }}><Codicon name={scenario.base.icon} /></span>
       <span className="ssg-tree-label"><strong>{scenario.base.label}</strong><small>{scenario.label}</small></span>
@@ -756,7 +826,7 @@ function WorkbenchVariant(): ReactNode {
           </aside>
           <aside className="ssg-sidebar">
             <header>EXPLORER <Codicon name="codicon-ellipsis" /></header>
-            <div className="ssg-section-header"><Codicon name="codicon-chevron-down" /><strong>SEMANTIC STATES</strong><span>9</span></div>
+            <div className="ssg-section-header"><Codicon name="codicon-chevron-down" /><strong>SEMANTIC STATES</strong><span>{SCENARIOS.length}</span></div>
             <div className="ssg-tree">
               {SCENARIOS.map((item) => <WorkbenchRow key={item.id} scenario={item} active={item.id === scenarioId} onActivate={() => setScenarioId(item.id)} />)}
             </div>
@@ -794,6 +864,14 @@ function WorkbenchVariant(): ReactNode {
                   </ul>
                 </section>
               </div>
+              <section className="ssg-workbench-card">
+                <header><strong>Row containment</strong><span>hover · selection · keyboard focus at 32 px</span></header>
+                <div className="ssg-row-states">
+                  <div className="ssg-row-state"><span>Hover</span><div className="ssg-row-state-frame"><WorkbenchRow scenario={scenario} active={false} onActivate={() => setScenarioId(scenario.id)} className="is-hover-demo" /></div></div>
+                  <div className="ssg-row-state"><span>Selected</span><div className="ssg-row-state-frame"><WorkbenchRow scenario={scenario} active onActivate={() => setScenarioId(scenario.id)} /></div></div>
+                  <div className="ssg-row-state"><span>Selected + focus</span><div className="ssg-row-state-frame"><WorkbenchRow scenario={scenario} active onActivate={() => setScenarioId(scenario.id)} className="is-focus-demo" /></div></div>
+                </div>
+              </section>
             </div>
           </main>
           <aside className="ssg-outline">
@@ -1210,14 +1288,14 @@ const LIFECYCLES: readonly Lifecycle[] = [
   },
 ] as const;
 
-function TheaterStage({ frame, reduced, announce }: { frame: LifecycleFrame; reduced: boolean; announce: boolean }): ReactNode {
+function TheaterStage({ frame, reduced, announce, osReduced = false }: { frame: LifecycleFrame; reduced: boolean; announce: boolean; osReduced?: boolean }): ReactNode {
   return (
     <section className={`ssg-theater-stage ${reduced ? "is-reduced" : "is-normal"}`} aria-busy={frame.ariaBusy}>
-      <header><span>{reduced ? "FORCED REDUCE" : "NORMAL MOTION"}</span><strong>{frame.label}</strong><i>{frame.ariaBusy ? "aria-busy=true" : "aria-busy=false"} · aria-live={announce ? "polite" : "off"}</i></header>
+      <header><span>{reduced ? "FORCED REDUCE" : osReduced ? "NORMAL MOTION · OS REDUCED" : "NORMAL MOTION"}</span><strong>{frame.label}</strong><i>{frame.ariaBusy ? "aria-busy=true" : "aria-busy=false"} · aria-live={announce ? "polite" : "off"}</i></header>
       <div className="ssg-theater-object">
         <div className="ssg-theater-base-orbit" aria-hidden="true"><i /><i /></div>
         <BaseMark base={frame.base} size={32} />
-        <div className="ssg-theater-companions">
+        <div className="ssg-theater-companions" key={frame.label}>
           <OriginMark origin={frame.state.origin} />
           <CompletenessMark completeness={frame.state.completeness} />
           <StatusMark status={frame.state.status} />
@@ -1245,6 +1323,7 @@ function LifecycleTheaterVariant(): ReactNode {
   const [lifecycleId, setLifecycleId] = useState<Lifecycle["id"]>("open");
   const [frameIndex, setFrameIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [osReduced, setOsReduced] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const lifecycle = LIFECYCLES.find((item) => item.id === lifecycleId) ?? LIFECYCLES[0];
   const frame = lifecycle.frames[frameIndex] ?? lifecycle.frames[0];
 
@@ -1252,6 +1331,13 @@ function LifecycleTheaterVariant(): ReactNode {
     setFrameIndex(0);
     setPlaying(false);
   }, [lifecycleId]);
+
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = (): void => setOsReduced(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     if (!playing) return;
@@ -1301,8 +1387,14 @@ function LifecycleTheaterVariant(): ReactNode {
           ))}
         </div>
 
+        {osReduced && (
+          <div className="ssg-motion-note">
+            <Codicon name="codicon-info" />
+            <p><strong>This machine already requests reduced motion.</strong>Both lanes are therefore flattened and the left one is labelled OS REDUCED rather than claiming motion it is not showing. Turn the system setting off to judge the normal lane; nothing else about either frame changes.</p>
+          </div>
+        )}
         <div className="ssg-theater-pair">
-          <TheaterStage frame={frame} reduced={false} announce />
+          <TheaterStage frame={frame} reduced={false} announce osReduced={osReduced} />
           <TheaterStage frame={frame} reduced announce={false} />
         </div>
 
@@ -1324,7 +1416,7 @@ function LifecycleTheaterVariant(): ReactNode {
           </div>
         </section>
 
-        <TypedReadout value={{ lifecycle: lifecycle.id, frameIndex, frame: frame.label, playing, ariaBusy: frame.ariaBusy, liveCopy: frame.liveCopy, terminalCounter: frame.terminalCounter ?? null, baseIdentity: frame.base, semanticState: frame.state, comparison: { normal: "transitions admitted", forcedReduce: "nonessential transitions stopped" } }} title="Lifecycle state" />
+        <TypedReadout value={{ lifecycle: lifecycle.id, frameIndex, frame: frame.label, playing, ariaBusy: frame.ariaBusy, liveCopy: frame.liveCopy, terminalCounter: frame.terminalCounter ?? null, baseIdentity: frame.base, semanticState: frame.state, comparison: { normal: osReduced ? "companion enter suppressed by the OS reduce preference" : "companion enter admitted", forcedReduce: "nonessential motion stopped", osRequestsReduce: osReduced } }} title="Lifecycle state" />
       </div>
     </section>
   );

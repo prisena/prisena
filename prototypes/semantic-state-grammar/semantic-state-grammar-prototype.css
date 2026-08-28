@@ -19,6 +19,21 @@ body.ssg-body {
   --ssg-text: #f0f3f6;
   --ssg-muted: #98a1ae;
   --ssg-accent: #56c7b1;
+  /* One hue per typed axis. Dark values here, light counterparts below, so a
+     companion means the same thing on both surfaces instead of only one. */
+  --ssg-tone-origin: #9da9d5;
+  --ssg-tone-provenance: #83b8cb;
+  --ssg-tone-plan: #b2a0d6;
+  --ssg-tone-evidence-complete: #79a9c9;
+  --ssg-tone-evidence-truncated: #95a7ba;
+  --ssg-tone-evidence-not-retained: #948eb0;
+  --ssg-tone-evidence-unavailable: #7f8792;
+  --ssg-tone-evidence-conflict: #aa91ba;
+  --ssg-tone-active: #63a9df;
+  --ssg-tone-warning: #e1aa4f;
+  --ssg-tone-danger: #e26f78;
+  --ssg-tone-availability: #87adcb;
+  --ssg-tone-direction: #a7aeb8;
   min-height: 100vh;
   padding-bottom: var(--harness-switcher-clearance, 92px);
   overflow: auto;
@@ -209,20 +224,40 @@ body.ssg-body {
   text-overflow: ellipsis;
 }
 
-.ssg-state-chip.is-origin { color: #9da9d5; }
-.ssg-state-chip.is-provenance { color: #83b8cb; }
-.ssg-state-chip.is-plan { color: #b2a0d6; }
-.ssg-state-chip.is-evidence-complete { color: #79a9c9; }
-.ssg-state-chip.is-evidence-truncated { color: #95a7ba; border-style: dashed; }
-.ssg-state-chip.is-evidence-not-retained { color: #948eb0; }
-.ssg-state-chip.is-evidence-unavailable { color: #7f8792; }
-.ssg-state-chip.is-evidence-conflict { color: #aa91ba; }
+.ssg-state-chip.is-origin { color: var(--ssg-tone-origin); }
+.ssg-state-chip.is-provenance { color: var(--ssg-tone-provenance); }
+.ssg-state-chip.is-plan { color: var(--ssg-tone-plan); }
+.ssg-state-chip.is-evidence-complete { color: var(--ssg-tone-evidence-complete); }
+.ssg-state-chip.is-evidence-truncated { color: var(--ssg-tone-evidence-truncated); border-style: dashed; }
+.ssg-state-chip.is-evidence-not-retained { color: var(--ssg-tone-evidence-not-retained); }
+.ssg-state-chip.is-evidence-unavailable { color: var(--ssg-tone-evidence-unavailable); }
+.ssg-state-chip.is-evidence-conflict { color: var(--ssg-tone-evidence-conflict); }
 .ssg-state-chip.is-active,
-.ssg-state-chip.is-loading { color: #63a9df; }
-.ssg-state-chip.is-warning { color: #e1aa4f; }
-.ssg-state-chip.is-danger { color: #e26f78; }
-.ssg-state-chip.is-availability { color: #87adcb; }
-.ssg-state-chip.is-direction { color: #a7aeb8; }
+.ssg-state-chip.is-loading { color: var(--ssg-tone-active); }
+.ssg-state-chip.is-warning { color: var(--ssg-tone-warning); }
+.ssg-state-chip.is-danger { color: var(--ssg-tone-danger); }
+.ssg-state-chip.is-availability { color: var(--ssg-tone-availability); }
+.ssg-state-chip.is-direction { color: var(--ssg-tone-direction); }
+
+/* Light counterparts. The dark hues sit at 2.1-3.6:1 on a white workbench, so
+   at 9 px the light half of the density test could not be read at all. Each
+   value below keeps its axis hue and clears 4.5:1 on #fff, #f3f3f2, #fbfbfa. */
+.ssg-workbench.is-light,
+.ssg-simulation.is-tone-light {
+  --ssg-tone-origin: #5a659f;
+  --ssg-tone-provenance: #357687;
+  --ssg-tone-plan: #71589f;
+  --ssg-tone-evidence-complete: #33708f;
+  --ssg-tone-evidence-truncated: #5b6b7b;
+  --ssg-tone-evidence-not-retained: #655f93;
+  --ssg-tone-evidence-unavailable: #646b74;
+  --ssg-tone-evidence-conflict: #7a5c8a;
+  --ssg-tone-active: #2470a2;
+  --ssg-tone-warning: #8b5f10;
+  --ssg-tone-danger: #b93b44;
+  --ssg-tone-availability: #3d7191;
+  --ssg-tone-direction: #666d77;
+}
 
 .ssg-slot-empty {
   min-height: 20px;
@@ -417,6 +452,8 @@ body.ssg-body {
   gap: 4px;
 }
 
+.ssg-scenario-buttons { flex-wrap: wrap; }
+
 .ssg-scenario-buttons button {
   height: 28px;
   padding: 0 8px;
@@ -427,11 +464,20 @@ body.ssg-body {
   cursor: pointer;
 }
 
-.ssg-scenario-buttons button:hover,
-.ssg-scenario-buttons button.is-active {
+.ssg-scenario-buttons button:hover {
   border-color: rgba(255,255,255,.12);
   color: #f0f3f6;
   background: rgba(255,255,255,.075);
+}
+
+/* Hover and selected used to share one declaration, so pointing at the strip
+   put two buttons in an identical selected treatment and the strip stopped
+   reporting which scenario was loaded. Selection now owns the accent. */
+.ssg-scenario-buttons button.is-active {
+  border-color: color-mix(in srgb, var(--ssg-accent) 45%, transparent);
+  color: #f0f3f6;
+  background: color-mix(in srgb, var(--ssg-accent) 15%, transparent);
+  box-shadow: inset 0 -2px 0 var(--ssg-accent);
 }
 
 .ssg-workbench {
@@ -567,7 +613,7 @@ body.ssg-body {
   grid-template-columns: 17px 18px minmax(0, 1fr) repeat(3, 15px);
   align-items: center;
   gap: 4px;
-  padding: 0 7px;
+  padding: 0 7px 0 calc(7px + var(--ssg-row-depth, 0) * 11px);
   border: 0;
   color: var(--surface-text);
   background: transparent;
@@ -576,7 +622,10 @@ body.ssg-body {
 }
 
 .ssg-tree-row:hover { background: color-mix(in srgb, var(--surface-text) 6%, transparent); }
-.ssg-tree-row.is-active { background: var(--surface-selected); outline: 1px solid color-mix(in srgb, #4b97d1 60%, transparent); outline-offset: -1px; }
+/* Selection is drawn with an inset shadow, not `outline`. Spending the outline
+   channel on selection meant a selected row could never also show a focus ring,
+   which is precisely the collision rule 4 exists to settle. */
+.ssg-tree-row.is-active { background: var(--surface-selected); box-shadow: inset 0 0 0 1px color-mix(in srgb, #4b97d1 60%, transparent); }
 .ssg-tree-disclosure { color: var(--surface-muted); font-size: 11px; }
 .ssg-tree-base { font-size: 15px; }
 .ssg-tree-label { min-width: 0; display: flex; flex-direction: column; line-height: 1.05; }
@@ -584,13 +633,32 @@ body.ssg-body {
 .ssg-tree-label small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ssg-tree-label strong { font-size: 10px; font-weight: 570; }
 .ssg-tree-label small { margin-top: 2px; color: var(--surface-muted); font-size: 8px; }
+/* Each axis owns one x position for the whole tree. Without these the three
+   companions were auto-placed, so column 4 held origin on one row, evidence on
+   the next and status on the next — the opposite of the fixed-slot claim. */
 .ssg-row-companion { display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
-.ssg-row-companion.is-origin { color: #9da9d5; }
-.ssg-row-companion.is-evidence { color: #c5a650; }
+.ssg-row-companion.is-origin { grid-column: 4; color: #9da9d5; }
+.ssg-row-companion.is-evidence { grid-column: 5; color: #c5a650; }
+.ssg-row-companion.is-status { grid-column: 6; }
 .ssg-row-companion.is-busy { color: #5da7dd; }
 .ssg-row-companion.is-warning { color: #d8a23f; }
 .ssg-row-companion.is-failure { color: #dc6872; }
 .ssg-row-companion.is-canceled { color: #9da3ab; }
+.ssg-workbench.is-light .ssg-row-companion.is-origin { color: #5a659f; }
+.ssg-workbench.is-light .ssg-row-companion.is-evidence { color: #7d5c0a; }
+.ssg-workbench.is-light .ssg-row-companion.is-busy { color: #2470a2; }
+.ssg-workbench.is-light .ssg-row-companion.is-warning { color: #8b5f10; }
+.ssg-workbench.is-light .ssg-row-companion.is-failure { color: #b93b44; }
+.ssg-workbench.is-light .ssg-row-companion.is-canceled { color: #666d77; }
+
+/* Rule 4 rendered rather than asserted: hover, selection, and selection plus a
+   keyboard focus ring, on the same 32 px row at the sidebar's own width. */
+.ssg-row-states { display: grid; grid-template-columns: repeat(3, minmax(0, 234px)); justify-content: start; gap: 10px; padding: 9px; }
+.ssg-row-state { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ssg-row-state > span { color: var(--surface-muted); font-size: 8px; font-weight: 720; letter-spacing: .07em; text-transform: uppercase; }
+.ssg-row-state-frame { overflow: hidden; border: 1px solid var(--surface-border); border-radius: 3px; background: var(--surface-sunken); }
+.ssg-tree-row.is-hover-demo { background: color-mix(in srgb, var(--surface-text) 6%, transparent); }
+.ssg-tree-row.is-focus-demo { outline: 2px solid var(--harness-focus-ring, #4c9df0); outline-offset: -2px; }
 
 .ssg-editor {
   min-width: 0;
@@ -892,6 +960,12 @@ body.ssg-body {
 .ssg-timeline button span { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .ssg-timeline button small { font-size: 8px; text-transform: uppercase; }
 
+/* Shown only when the reviewer's OS already requests reduce, so the flattened
+   left lane reads as a reported condition rather than a broken comparison. */
+.ssg-motion-note { min-height: 44px; display: flex; align-items: center; gap: 9px; padding: 8px 13px; border-bottom: 1px solid var(--ssg-border); color: #7fc6ba; background: #0e131a; }
+.ssg-motion-note p { flex: 1; margin: 0; color: #a4adb9; font-size: 9px; }
+.ssg-motion-note p strong { display: block; color: #e8ecf1; font-size: 11px; }
+
 .ssg-theater-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--ssg-border); }
 .ssg-theater-stage { min-height: 310px; padding: 13px; background: #171c24; }
 .ssg-theater-stage > header { height: 38px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--ssg-border); }
@@ -905,6 +979,12 @@ body.ssg-body {
 .ssg-theater-base-orbit i:last-child { top: auto; right: 61px; bottom: -3px; left: auto; background: #60c0a9; }
 
 @keyframes ssg-orbit { to { transform: rotate(360deg); } }
+@keyframes ssg-companion-enter { from { opacity: 0; transform: translateX(-7px); } to { opacity: 1; transform: none; } }
+
+/* The only authored motion that carries meaning: companions enter when the
+   frame changes. Without it both lanes swapped instantly and the comparison
+   could only ever differ on the decorative orbit. */
+.ssg-theater-stage.is-normal .ssg-theater-companions > * { animation: ssg-companion-enter 220ms ease-out both; }
 
 .ssg-live-region { min-height: 51px; display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 1px solid #30434a; border-radius: 4px; color: #6dc9b7; background: rgba(45,113,103,.1); }
 .ssg-live-region > div { display: flex; flex-direction: column; }

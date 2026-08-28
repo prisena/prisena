@@ -36,7 +36,11 @@ frames publish neither completeness nor availability until the Session exists.
 
 - `A — Workbench`: real 32 px rows, 28 px headers, and 22 px actions across
   ready, capturing, warning, failed, canceling, query-disabled,
-  structure-unavailable, source-drift, and browser-mock scenarios.
+  structure-unavailable, source-drift, and browser-mock scenarios, plus a
+  long-name bulk-capture branch whose nested Row Group and Data Page rows push
+  the indent against the three fixed companion columns. Each companion axis owns
+  one x position down the whole tree, and a Row containment card renders hover,
+  selection, and selection with keyboard focus on the same 32 px row.
 - `B — Composition Lab`: independently adjustable typed axes, 12/16/24/32 px
   specimens, selectable Base, Light/Dark and container-selection controls,
   live legal/illegal-combination diagnostics, before/after base-color proof,
