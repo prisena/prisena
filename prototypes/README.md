@@ -20,6 +20,17 @@ bun run typecheck:prototypes
 Each is served by Vite from its own root HTML entry — see the `prototype:*`
 scripts in `package.json`.
 
+[`prototypes-index.html`](../prototypes-index.html) lists all thirteen with the
+question each was built to settle, its governance state, and a direct link to
+every variant:
+
+```bash
+bun run prototype:index
+```
+
+It is hand-maintained — a new prototype or a renamed variant has to be added
+there too.
+
 ## The harness
 
 Every spike mounts inside [`harness/PrototypeHarness.tsx`](harness/PrototypeHarness.tsx)

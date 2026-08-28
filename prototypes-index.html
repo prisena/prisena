@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="noindex" />
+    <title>Prisena Design Prototypes — Index</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --page: #0b0e13;
+        --raised: #151922;
+        --raised-2: #1c212b;
+        --border: rgb(255 255 255 / 13%);
+        --text: #edf1f5;
+        --muted: #97a0ad;
+        --faint: #6e7784;
+        --accent: #5ac8b3;
+        --open: #d3aa5c;
+        --settled: #76b9f0;
+      }
+
+      @media (prefers-color-scheme: light) {
+        :root {
+          --page: #eef1f5;
+          --raised: #ffffff;
+          --raised-2: #f4f6f9;
+          --border: rgb(0 0 0 / 16%);
+          --text: #1b1f26;
+          --muted: #5a626d;
+          --faint: #767e89;
+          --accent: #1f7a6b;
+          --open: #86611e;
+          --settled: #176aab;
+        }
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        padding: 0 0 64px;
+        background: var(--page);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+
+      code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+      header.page {
+        padding: 28px 32px 22px;
+        border-bottom: 1px solid var(--border);
+        background: var(--raised);
+      }
+
+      header.page h1 { margin: 4px 0 0; font-size: 24px; letter-spacing: -.02em; }
+      header.page > span {
+        color: var(--accent);
+        font-size: 9px;
+        font-weight: 760;
+        letter-spacing: .13em;
+        text-transform: uppercase;
+      }
+      header.page p { max-width: 74ch; margin: 10px 0 0; color: var(--muted); }
+
+      main { width: min(1180px, calc(100% - 64px)); margin: 0 auto; }
+
+      section.group { margin-top: 34px; }
+      section.group > h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
+      section.group > p { max-width: 78ch; margin: 5px 0 16px; color: var(--muted); font-size: 12px; }
+
+      ol.cards { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+
+      article {
+        padding: 15px 17px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--raised);
+      }
+
+      article > header { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+      article h3 { margin: 0; font-size: 15px; letter-spacing: -.01em; }
+      article h3 a { color: inherit; text-decoration: none; }
+      article h3 a:hover { text-decoration: underline; }
+      article > header code { color: var(--faint); font-size: 10px; }
+
+      .status {
+        margin-left: auto;
+        padding: 2px 7px;
+        border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+        border-radius: 3px;
+        background: color-mix(in srgb, currentColor 8%, transparent);
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: .05em;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+      .status.is-open { color: var(--open); }
+      .status.is-settled { color: var(--settled); }
+
+      .question { max-width: 90ch; margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+      .outcome { max-width: 90ch; margin: 6px 0 0; color: var(--faint); font-size: 11px; }
+
+      ul.variants { display: grid; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+
+      ul.variants a {
+        display: grid;
+        grid-template-columns: 20px minmax(140px, 200px) minmax(0, 1fr);
+        align-items: baseline;
+        gap: 10px;
+        padding: 7px 9px;
+        border: 1px solid transparent;
+        border-radius: 5px;
+        background: var(--raised-2);
+        color: inherit;
+        text-decoration: none;
+      }
+      ul.variants a:hover { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+      ul.variants a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+      ul.variants b { color: var(--accent); font-size: 11px; font-weight: 700; }
+      ul.variants strong { font-size: 12px; font-weight: 600; }
+      ul.variants span { min-width: 0; color: var(--muted); font-size: 11px; }
+
+      footer.page {
+        width: min(1180px, calc(100% - 64px));
+        margin: 40px auto 0;
+        padding-top: 18px;
+        border-top: 1px solid var(--border);
+        color: var(--muted);
+        font-size: 11px;
+      }
+      footer.page h2 { margin: 0 0 8px; color: var(--text); font-size: 12px; }
+      footer.page ul { margin: 0; padding-left: 18px; }
+      footer.page li { margin-bottom: 4px; }
+      footer.page a { color: var(--accent); }
+      kbd {
+        padding: 1px 5px;
+        border: 1px solid var(--border);
+        border-radius: 3px;
+        background: var(--raised-2);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="page">
+      <span>Throwaway design spikes · 13 prototypes · 36 views</span>
+      <h1>Prisena Design Prototypes</h1>
+      <p>
+        Each of these answers one layout or interaction question that was easier to settle by
+        building it than by arguing about it. They are disposable decision evidence, not a parallel
+        implementation — where a spike and <code>src/</code> disagree, <code>src/</code> is right.
+      </p>
+    </header>
+
+    <main>
+      <section class="group">
+        <h2>Open decisions</h2>
+        <p>
+          Not yet recorded in
+          <a href="https://github.com/prisena/prisena/blob/main/docs/PROTOTYPE_GOVERNANCE.md">Prototype Governance</a>.
+          These are the ones still worth arguing about.
+        </p>
+        <ol class="cards">
+          <li>
+            <article>
+              <header>
+                <h3><a href="/storage-semantic-glyphs-prototype.html?variant=A">Storage Semantic Glyphs</a></h3>
+                <code>storage-semantic-glyphs</code>
+                <span class="status is-open">Open</span>
+              </header>
+              <p class="question">
+                Which silhouettes, optical profiles, family colours, context treatment and boundary
+                behaviour should represent Data Type, Value Encoding and Compression Codec without
+                merging their semantics?
+              </p>
+              <ul class="variants">
+                <li><a href="/storage-semantic-glyphs-prototype.html?variant=A"><b>A</b><strong>Workbench</strong><span>Exact type, encoding, and codec facts inside a real-density schema inspector</span></a></li>
+                <li><a href="/storage-semantic-glyphs-prototype.html?variant=B"><b>B</b><strong>Typed Atlas</strong><span>170/19/27 exhaustive fixtures, explicit optical profile candidates, provisional codec relationships</span></a></li>
+                <li><a href="/storage-semantic-glyphs-prototype.html?variant=C"><b>C</b><strong>Boundary Lab</strong><span>Label-hidden collisions and honest rendered, retained, absent, and rejected boundaries</span></a></li>
+              </ul>
+            </article>
+          </li>
+          <li>
+            <article>
+              <header>
+                <h3><a href="/semantic-state-grammar-prototype.html?variant=A">Semantic State Grammar</a></h3>
+                <code>semantic-state-grammar</code>
+                <span class="status is-open">Open</span>
+              </header>
+              <p class="question">
+                How should operational state compose around a stable Semantic Mark without letting
+                origin, evidence, availability, activity, selection or danger repaint the thing itself?
+              </p>
+              <ul class="variants">
+                <li><a href="/semantic-state-grammar-prototype.html?variant=A"><b>A</b><strong>Workbench</strong><span>Fixed companion slots at real 32 px row, 28 px header, and 22 px action density</span></a></li>
+                <li><a href="/semantic-state-grammar-prototype.html?variant=B"><b>B</b><strong>Composition Lab</strong><span>Typed axes, size pressure, legal/illegal compositions, and perceptual stress</span></a></li>
+                <li><a href="/semantic-state-grammar-prototype.html?variant=C"><b>C</b><strong>Lifecycle Theater</strong><span>Explicit Open, Cancel, Preview replace, and Source drift timelines without fake progress</span></a></li>
+              </ul>
+            </article>
+          </li>
+          <li>
+            <article>
+              <header>
+                <h3><a href="/data-format-icons-prototype.html?variant=A">Structure Role System</a></h3>
+                <code>data-format-icons</code>
+                <span class="status is-open">Open</span>
+              </header>
+              <p class="question">
+                Which cross-format roles, Native Kind mappings, silhouettes and same-role colours make
+                the five current formats scannable — without turning tree depth, Target identity,
+                Evidence or Status into Structure semantics?
+              </p>
+              <ul class="variants">
+                <li><a href="/data-format-icons-prototype.html?variant=A"><b>A</b><strong>Workbench Tree</strong><span>A real-density current-five Outline where depth, selection, and evidence never own role colour</span></a></li>
+                <li><a href="/data-format-icons-prototype.html?variant=B"><b>B</b><strong>Role Atlas</strong><span>A role-first atlas and five-format mapping matrix with exact native terms and glyph asset IDs</span></a></li>
+                <li><a href="/data-format-icons-prototype.html?variant=C"><b>C</b><strong>Stress Lab</strong><span>A label-hidden collision, state, scale, and diagnostic-monochrome test for the current mapping</span></a></li>
+              </ul>
+            </article>
+          </li>
+          <li>
+            <article>
+              <header>
+                <h3><a href="/product-document-icons-prototype.html?variant=A">Product &amp; Document Icons</a></h3>
+                <code>product-document-icons</code>
+                <span class="status is-open">Open</span>
+              </header>
+              <p class="question">
+                How should compact Workbench Target Marks and macOS Finder Document Icons relate to the
+                accepted three-plate fanned-glass App Icon, while keeping all three asset classes
+                semantically honest?
+              </p>
+              <ul class="variants">
+                <li><a href="/product-document-icons-prototype.html?variant=A"><b>A</b><strong>Fanned Family</strong><span>Recommended · related rhythm, separate assets</span></a></li>
+                <li><a href="/product-document-icons-prototype.html?variant=B"><b>B</b><strong>Native Sheet</strong><span>Finder-first optical and association atlas</span></a></li>
+                <li><a href="/product-document-icons-prototype.html?variant=C"><b>C</b><strong>Identity Tiles</strong><span>Stronger identity, deliberate collision stress</span></a></li>
+              </ul>
+            </article>
+          </li>
+          <li>
+            <article>
+              <header>
+                <h3><a href="/icon-glass-prototype.html">Ocean Glass Icon</a></h3>
+                <code>icon-glass</code>
+                <span class="status is-open">Open</span>
+              </header>
+              <p class="question">
+                Can the ocean-glass icon be rebuilt as pure, serialisable SVG with no
+                <code>backdrop-filter</code> — an app icon has to leave the browser — and of the two
+                edge styles, does Concept or Refined win?
+              </p>
+              <ul class="variants">
+                <li><a href="/icon-glass-prototype.html"><b>—</b><strong>Single page</strong><span>Light and Dark stages side by side; no variants to switch between</span></a></li>
+              </ul>
+            </article>
+          </li>
+          <li>
+            <article>
+              <header>
+                <h3><a href="/paimon-deep-inspection-prototype.html?variant=A">Paimon Deep Inspection</a></h3>
+                <code>paimon-deep-inspection</code>
+                <span class="status is-open">Open</span>
+              </header>
+              <p class="question">
+                How should a user navigate and relate the Current Revision, Revision Change, Query Scan
+                and format-native Physical Artifact accounts inside the existing Workbench — without
+                moving evidence into presentation state?
+              </p>
+              <ul class="variants">
+                <li><a href="/paimon-deep-inspection-prototype.html?variant=A"><b>A</b><strong>Evidence Spine</strong><span>Explanation → provenance → bounded authority</span></a></li>
+                <li><a href="/paimon-deep-inspection-prototype.html?variant=B"><b>B</b><strong>Question Canvas</strong><span>Start from the diagnostic question</span></a></li>
+                <li><a href="/paimon-deep-inspection-prototype.html?variant=C"><b>C</b><strong>Dense Navigator</strong><span>Expert master/detail evidence ledger</span></a></li>
+              </ul>
+            </article>
+          </li>
+          <li>
+            <article>
+              <header>
+                <h3><a href="/settings-page-prototype.html?variant=A">Settings Page</a></h3>
+                <code>settings-page</code>
+                <span class="status is-open">Open</span>
+              </header>
+              <p class="question">
+                Does the adapted Code-OSS shape — a category TOC beside one flat searchable list — earn
+                its keep at Prisena's ten-setting scale, or does the single-column chip layout serve
+                better? And does the floating window read as a window rather than a modal?
+              </p>
+              <ul class="variants">
+                <li><a href="/settings-page-prototype.html?variant=A"><b>A</b><strong>Filtered TOC</strong><span>Adapted Code-OSS two-pane shape: category TOC beside one flat list</span></a></li>
+                <li><a href="/settings-page-prototype.html?variant=B"><b>B</b><strong>Single Column</strong><span>No TOC; sticky category chips over the same flat list</span></a></li>
+              </ul>
+            </article>
+          </li>
+        </ol>
+      </section>
+
+      <section class="group">
+        <h2>Settled</h2>
+        <p>
+          Recorded in Prototype Governance as graduated, superseded, or deferred. These are frozen —
+          they show what the product looked like when their question was answered, and they stop
+          evolving. Read them as history, not as a proposal.
+        </p>
+        <ol class="cards">
+          <li>
+            <article>
+              <header>
+                <h3><a href="/docking-workbench-prototype.html?variant=A">Docking Workbench</a></h3>
+                <code>docking-workbench</code>
+                <span class="status is-settled">Graduated</span>
+              </header>
+              <p class="question">
+                Should Prisena adopt a VS Code-shaped <code>Part → ViewContainer → View</code> layout,
+                and how much of the tool-docking platform should graduate into the real Workbench?
+              </p>
+              <p class="outcome">ADR-0034 took Variant A. Frozen pending the native recheck.</p>
+              <ul class="variants">
+                <li><a href="/docking-workbench-prototype.html?variant=A"><b>A</b><strong>Modern UI Parts</strong><span>Floating Primary + Editor + Secondary + Bottom Panel</span></a></li>
+                <li><a href="/docking-workbench-prototype.html?variant=B"><b>B</b><strong>Stacked Tool Deck</strong><span>Explorer and Outline share one compact side stack</span></a></li>
+                <li><a href="/docking-workbench-prototype.html?variant=C"><b>C</b><strong>Tabbed Edge Docks</strong><span>Each Tool area shows one active View at a time</span></a></li>
+              </ul>
+            </article>
+          </li>
+          <li>
+            <article>
+              <header>
+                <h3><a href="/plan-map-prototype.html?variant=A">Plan Map Seam</a></h3>
+                <code>plan-map</code>
+                <span class="status is-settled">Graduated</span>
+              </header>
+              <p class="question">
+                Where should the seam sit between the Plan Map's interaction and viewport concerns?
+                The three variants deliberately disagree.
+              </p>
+              <p class="outcome">Direct surface, pure model, focused viewport hook and bounded rendering are implemented.</p>
+              <ul class="variants">
+                <li><a href="/plan-map-prototype.html?variant=A"><b>A</b><strong>Topology Ledger</strong><span>One deep View Module + one event sink</span></a></li>
+                <li><a href="/plan-map-prototype.html?variant=B"><b>B</b><strong>Scene Protocol</strong><span>Pure transitions + compiled-in Representations</span></a></li>
+                <li><a href="/plan-map-prototype.html?variant=C"><b>C</b><strong>Direct Surface</strong><span>Trivial caller + opaque restoration store</span></a></li>
+              </ul>
+            </article>
+          </li>
+          <li>
+            <article>
+              <header>
+                <h3><a href="/workbench-projection-prototype.html?variant=A">Workbench Projection Seam</a></h3>
+                <code>workbench-projection</code>
+                <span class="status is-settled">Graduated</span>
+              </header>
+              <p class="question">
+                Which React delivery arrangement should carry the Workbench projection seam over one
+                dense Session Workspace fixture?
+              </p>
+              <p class="outcome">Scoped Context projection is implemented in the Workbench.</p>
+              <ul class="variants">
+                <li><a href="/workbench-projection-prototype.html?variant=A"><b>A</b><strong>Stabilized Props</strong><span>Memoized projections; drag state still threads through the Split Tree</span></a></li>
+                <li><a href="/workbench-projection-prototype.html?variant=B"><b>B</b><strong>Scoped Context</strong><span>Reducer projections by scope; drag and scroll presentation state stay local</span></a></li>
+                <li><a href="/workbench-projection-prototype.html?variant=C"><b>C</b><strong>Selector Store</strong><span>Fine-grained subscriptions as the performance ceiling and ownership stress test</span></a></li>
+              </ul>
+            </article>
+          </li>
+          <li>
+            <article>
+              <header>
+                <h3><a href="/workbench-tab-management-prototype.html?variant=B">Page Tab Management</a></h3>
+                <code>workbench-tab-management</code>
+                <span class="status is-settled">Superseded</span>
+              </header>
+              <p class="question">
+                How should a VS Code-like Tab layer manage open pages automatically, without making
+                every page permanently occupy the strip?
+              </p>
+              <p class="outcome">ADR-0018 binds Tabs to Files and immutable Runs; preview/pin and route-level Tabs were rejected.</p>
+              <ul class="variants">
+                <li><a href="/workbench-tab-management-prototype.html?variant=A"><b>A</b><strong>Classic Editor Tabs</strong><span>Familiar horizontal tabs; preview state is encoded in title styling</span></a></li>
+                <li><a href="/workbench-tab-management-prototype.html?variant=B"><b>B</b><strong>Pinned + Preview</strong><span>Stable pages and the reusable preview slot are visibly separated (default)</span></a></li>
+                <li><a href="/workbench-tab-management-prototype.html?variant=C"><b>C</b><strong>Open Pages Rail</strong><span>Vertical page management keeps long titles and large working sets readable</span></a></li>
+              </ul>
+            </article>
+          </li>
+          <li>
+            <article>
+              <header>
+                <h3><a href="/sidebar-workbench-prototype.html?variant=A">Inspection / Query Workspaces</a></h3>
+                <code>sidebar-workbench</code>
+                <span class="status is-settled">Superseded in part</span>
+              </header>
+              <p class="question">
+                How should Inspection Tabs and Query Tabs read as equal top-level work items while
+                preserving format-native depth, exact-Revision query evidence and movable split Panes?
+              </p>
+              <p class="outcome">Workspace Explorer and Pane-local Tabs graduated; the older Session-local Query Tab model did not.</p>
+              <ul class="variants">
+                <li><a href="/sidebar-workbench-prototype.html?variant=A"><b>A</b><strong>Workspace Explorer</strong><span>Roots above Tabs · Outline below each Tab</span></a></li>
+                <li><a href="/sidebar-workbench-prototype.html?variant=B"><b>B</b><strong>Column Drilldown</strong><span>Native depth stays visible</span></a></li>
+                <li><a href="/sidebar-workbench-prototype.html?variant=C"><b>C</b><strong>Evidence Deck</strong><span>Query evidence reads as a flow</span></a></li>
+              </ul>
+            </article>
+          </li>
+          <li>
+            <article>
+              <header>
+                <h3><a href="/mature-workbench-prototype.html?variant=A">Mature Workbench Journey</a></h3>
+                <code>mature-workbench</code>
+                <span class="status is-settled">Deferred</span>
+              </header>
+              <p class="question">
+                Can format-native Inspection Documents move from tabs-first inspection into explicit
+                Comparison and evidence observation without losing native depth?
+              </p>
+              <p class="outcome">Comparison and Observatory remain outside current scope.</p>
+              <ul class="variants">
+                <li><a href="/mature-workbench-prototype.html?variant=A"><b>A</b><strong>Docked Inspector</strong><span>Default IDE workbench</span></a></li>
+                <li><a href="/mature-workbench-prototype.html?variant=B"><b>B</b><strong>Comparison Studio</strong><span>Compare-first workflow</span></a></li>
+                <li><a href="/mature-workbench-prototype.html?variant=C"><b>C</b><strong>Evidence Observatory</strong><span>Pinned evidence matrix</span></a></li>
+              </ul>
+            </article>
+          </li>
+        </ol>
+      </section>
+    </main>
+
+    <footer class="page">
+      <h2>Reading them</h2>
+      <ul>
+        <li><kbd>Alt</kbd> + <kbd>←</kbd> / <kbd>→</kbd> cycles variants. Bare arrow keys belong to the prototype.</li>
+        <li>The switcher is the small token in the bottom-right corner; hover or tab into it to expand.</li>
+        <li>Each prototype's Light/Dark control drives the whole page, so a light specimen sits on a light page.</li>
+        <li>Every prototype directory has a <code>README.md</code> stating the question it was built to settle and how to review it.</li>
+        <li>This index is hand-maintained. If you add a prototype or rename a variant, update it here too.</li>
+      </ul>
+    </footer>
+  </body>
+</html>
