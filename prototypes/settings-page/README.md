@@ -22,8 +22,9 @@ fixtures, not the shipped `OpenBudgetPolicy` numbers.
   beside one flat searchable list) earn its keep at Prisena's ten-setting
   scale, or does the single-column chip layout (variant B) serve better? Is
   the guarded reveal the right disclosure for Opening & Resources? And does
-  the floating-window presentation (maximize/restore, close, Esc, ⌘,) read
-  correctly over the Workbench backdrop?
+  the floating-window presentation (drag by the header, maximize/restore,
+  close, Esc, ⌘,) read as a window over the Workbench backdrop rather than a
+  modal wearing window chrome?
 - **Decision deadline / triggering milestone:** the settings implementation
   charter that follows map #25's assembled specification; the surface choice
   must be confirmed before implementation work begins.
@@ -55,15 +56,17 @@ Both variants share the same model and rows and demonstrate the decided
 grammar:
 
 - The floating window: header with icon + "Settings" title and
-  maximize/restore + close controls; Esc closes, ⌘, reopens, and closing
+  maximize/restore + close controls; the header drags the window (maximizing
+  re-docks it to the centre), Esc closes from anywhere, ⌘, reopens, and closing
   reveals the mock Workbench behind, proving the layered presentation.
 - Three domains — Appearance, Query Engine, Opening & Resources — rendered as
   band-style section headers (the 2026 treatment; row titles carry no
   category prefix), with the Connections stub linking away (Connections keep
   their own surface, #189).
-- The adapted Code-OSS row: 600-weight title, description, per-type control
-  (enum select, 18px checkbox, 200px validated number input, nullable number
-  with an Unlimited empty state), hover-revealed
+- The adapted Code-OSS row: 600-weight title, a description held to one line
+  behind a More/Less disclosure so the value stays next to the title, per-type
+  control (enum select, 18px checkbox, 200px validated number input, nullable
+  number with an Unlimited empty state), hover-revealed
   Reset / Copy ID / Copy JSON actions, and the 2px modified gutter bar.
 - The write rule: committing a value equal to the default unsets the key, so
   "modified" is exactly "present in the document" — watch the mock
@@ -73,10 +76,16 @@ grammar:
   Mode setting really re-themes the prototype), Query Engine rows are
   `Next Run`, Opening & Resources rows are `Next Open` (#189).
 - Search with word matching, a `Modified` filter chip, a search-mode count
-  badge, per-category counts, and a zero-state with Clear Filters.
+  badge, per-category counts, and a zero-state with Clear Filters. Both counts
+  are guard-aware: while the guard withholds matches the header reads
+  "0 of 2 Settings Found" and the category reads `(0/2)`, so nothing around the
+  guard contradicts what it says it is hiding.
 - Opening & Resources hides behind a guarded reveal with a warning card; in
-  search mode the guard reports how many matches it is hiding. Validation
-  rejects out-of-range numbers with a typed message and never clamps (#192).
+  search mode the guard reports how many matches it is hiding. The reveal is a
+  toggle — the revealed section band carries "Hide advanced capacity settings"
+  — and it lasts only until the Settings window closes, so closing re-arms the
+  guard. Validation rejects out-of-range numbers with a typed message and never
+  clamps (#192).
 
 The corner switcher and the `Alt+←` / `Alt+→` chord change variants. The
 chord is ignored while a text input, textarea, select, or contenteditable

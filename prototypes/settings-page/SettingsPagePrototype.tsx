@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { PointerEvent, ReactNode } from "react";
 import type { PrototypeVariant } from "../PrototypeSwitcher";
 import { PrototypeHarness } from "../harness/PrototypeHarness";
 
@@ -173,14 +173,8 @@ function domainMeta(id: DomainId): DomainMeta {
 // the real macOS traffic lights render there, so the mock ones step aside.
 const DESKTOP_HOST = new URLSearchParams(window.location.search).has("desktop");
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
-  return (
-    target.isContentEditable ||
-    ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(target.tagName)
-  );
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
 }
 
 function matchesQuery(setting: SettingDescriptor, query: string): boolean {
@@ -234,6 +228,9 @@ export function SettingsPagePrototype(): ReactNode {
   const [advancedRevealed, setAdvancedRevealed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(true);
   const [maximized, setMaximized] = useState(false);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const dragOrigin = useRef<{ pointerX: number; pointerY: number; x: number; y: number } | null>(null);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -243,11 +240,12 @@ export function SettingsPagePrototype(): ReactNode {
         setSettingsOpen(true);
         return;
       }
-      if (isEditableTarget(event.target)) {
-        return;
-      }
+      // Esc closes from anywhere, like ⌘, opens from anywhere. It used to sit
+      // behind a guard that counted BUTTON as a text field, so the window
+      // stopped closing after any click on a chip, a TOC entry or a row action.
       if (event.key === "Escape") {
         setSettingsOpen(false);
+        setAdvancedRevealed(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -284,6 +282,40 @@ export function SettingsPagePrototype(): ReactNode {
     }
   };
 
+  // The header is a real title bar: the window moves by it, so the floating
+  // presentation can be judged as a window rather than a modal wearing window
+  // chrome. Maximizing re-docks it to the centre.
+  const startDrag = (event: PointerEvent<HTMLElement>) => {
+    if (maximized || (event.target as Element).closest("button")) {
+      return;
+    }
+    dragOrigin.current = { pointerX: event.clientX, pointerY: event.clientY, x: offset.x, y: offset.y };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
+  };
+
+  const moveDrag = (event: PointerEvent<HTMLElement>) => {
+    const origin = dragOrigin.current;
+    if (!origin) {
+      return;
+    }
+    setOffset({
+      x: clamp(origin.x + event.clientX - origin.pointerX, -window.innerWidth / 2, window.innerWidth / 2),
+      y: clamp(origin.y + event.clientY - origin.pointerY, -12, window.innerHeight - 140),
+    });
+  };
+
+  const endDrag = (event: PointerEvent<HTMLElement>) => {
+    if (!dragOrigin.current) {
+      return;
+    }
+    dragOrigin.current = null;
+    setDragging(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
   const searchMode = query.trim().length > 0 || modifiedOnly;
 
   const visibleByFilters = useMemo(
@@ -305,11 +337,13 @@ export function SettingsPagePrototype(): ReactNode {
     ? visibleByFilters
     : visibleByFilters.filter((setting) => !domainMeta(setting.domain).guarded);
 
-  const countForDomain = (domain: DomainId): number =>
-    visibleByFilters.filter(
-      (setting) =>
-        setting.domain === domain && (advancedRevealed || !domainMeta(domain).guarded),
-    ).length;
+  // Guard-aware: a category whose matches are withheld reports "0/2" rather than
+  // a bare "0" that contradicts the guard card's own "2 matches hidden".
+  const countLabelForDomain = (domain: DomainId): string => {
+    const matched = visibleByFilters.filter((setting) => setting.domain === domain).length;
+    const shown = visible.filter((setting) => setting.domain === domain).length;
+    return shown === matched ? `(${matched})` : `(${shown}/${matched})`;
+  };
 
   const modeValue = effective(SETTINGS[0]!);
   const themeAttribute = modeValue === "light" || modeValue === "dark" ? modeValue : undefined;
@@ -336,7 +370,7 @@ export function SettingsPagePrototype(): ReactNode {
             <p>
               These limits bound what an Open Attempt may retain. Lowering them can make large
               sources fail to open; raising them lets one source hold more memory. Changes apply
-              at the next Open.
+              at the next Open. Revealing them lasts until the Settings window closes.
             </p>
             <button type="button" className="spp-guard-reveal" onClick={() => setAdvancedRevealed(true)}>
               Show advanced capacity settings
@@ -351,7 +385,14 @@ export function SettingsPagePrototype(): ReactNode {
     }
     return (
       <section key={domain.id} className="spp-group" aria-label={domain.label}>
-        <h2 className="spp-group-title">{domain.label}</h2>
+        <h2 className="spp-group-title">
+          {domain.label}
+          {domain.guarded ? (
+            <button type="button" className="spp-group-hide" onClick={() => setAdvancedRevealed(false)}>
+              Hide advanced capacity settings
+            </button>
+          ) : null}
+        </h2>
         {rows.map((setting) => (
           <SettingRow
             key={setting.key}
@@ -379,7 +420,7 @@ export function SettingsPagePrototype(): ReactNode {
           <span className="spp-cat-label">{entry.label}</span>
           {entry.guarded ? <span className="spp-cat-guard">advanced</span> : null}
           {searchMode && entry.id !== "all" ? (
-            <span className="spp-cat-count">({countForDomain(entry.id as DomainId)})</span>
+            <span className="spp-cat-count">{countLabelForDomain(entry.id as DomainId)}</span>
           ) : null}
         </button>
       ))}
@@ -424,8 +465,19 @@ export function SettingsPagePrototype(): ReactNode {
                 className={maximized ? "spp-window is-maximized" : "spp-window"}
                 role="dialog"
                 aria-label="Settings"
+                style={
+                  maximized
+                    ? undefined
+                    : { transform: `translateX(-50%) translate(${offset.x}px, ${offset.y}px)` }
+                }
               >
-                <header className="spp-window-header">
+                <header
+                  className={dragging ? "spp-window-header is-dragging" : "spp-window-header"}
+                  onPointerDown={startDrag}
+                  onPointerMove={moveDrag}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                >
                   <span className="spp-window-title">
                     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                       <path
@@ -438,13 +490,23 @@ export function SettingsPagePrototype(): ReactNode {
                   <span className="spp-window-controls">
                     <button
                       type="button"
-                      onClick={() => setMaximized((previous) => !previous)}
+                      onClick={() => {
+                        setMaximized((previous) => !previous);
+                        setOffset({ x: 0, y: 0 });
+                      }}
                       title={maximized ? "Restore window size" : "Maximize"}
                       aria-pressed={maximized}
                     >
                       {maximized ? "⤡" : "⤢"}
                     </button>
-                    <button type="button" onClick={() => setSettingsOpen(false)} title="Close (Esc)">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        setAdvancedRevealed(false);
+                      }}
+                      title="Close (Esc)"
+                    >
                       ✕
                     </button>
                   </span>
@@ -471,7 +533,9 @@ export function SettingsPagePrototype(): ReactNode {
                 </button>
                 {searchMode ? (
                   <span className="spp-count" role="status">
-                    {visible.length} Setting{visible.length === 1 ? "" : "s"} Found
+                    {guardHiddenMatches > 0
+                      ? `${visible.length} of ${visibleByFilters.length} Settings Found`
+                      : `${visible.length} Setting${visible.length === 1 ? "" : "s"} Found`}
                   </span>
                 ) : null}
               </div>
@@ -546,6 +610,10 @@ function SettingRow({
   onReset(): void;
 }): ReactNode {
   const badge = TIMING_BADGE[setting.timing];
+  // The description is a paragraph, not a label. Held to one line the row stays
+  // skimmable and the value stays near the title instead of under three lines
+  // of prose; the full text is one click (or a hover) away.
+  const [described, setDescribed] = useState(false);
   const copy = (text: string) => {
     void navigator.clipboard?.writeText(text).catch(() => undefined);
   };
@@ -554,6 +622,15 @@ function SettingRow({
       <div className="spp-row-head">
         <span className="spp-row-title">{setting.label}</span>
         {badge ? <span className="spp-timing">{badge}</span> : null}
+        <button
+          type="button"
+          className="spp-row-more"
+          aria-expanded={described}
+          title={described ? "Collapse description" : "Expand description"}
+          onClick={() => setDescribed((previous) => !previous)}
+        >
+          {described ? "Less" : "More"}
+        </button>
         <span className="spp-row-tools" role="toolbar" aria-label={`${setting.label} actions`}>
           <button type="button" onClick={onReset} disabled={!configured} title="Reset to default">
             Reset
@@ -570,7 +647,7 @@ function SettingRow({
           </button>
         </span>
       </div>
-      <p className="spp-row-description">{setting.description}</p>
+      <p className={described ? "spp-row-description is-open" : "spp-row-description"}>{setting.description}</p>
       <SettingControl setting={setting} value={value} onCommit={onCommit} />
       {setting.scopeNote ? <p className="spp-row-scope">{setting.scopeNote}</p> : null}
     </article>

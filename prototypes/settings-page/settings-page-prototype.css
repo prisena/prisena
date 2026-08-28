@@ -212,7 +212,10 @@ body.spp-body {
   top: 12px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(1400px, calc(100% - 112px));
+  /* Restored is a genuinely smaller card than maximized: at 1400px the two
+     states differed by ~5% of the content column, and by nothing at all once
+     the viewport passed the 1400px cap the editor keeps below. */
+  width: min(980px, calc(100% - 112px));
   height: calc(100% - 40px);
   display: flex;
   flex-direction: column;
@@ -230,6 +233,8 @@ body.spp-body {
   height: calc(100% - 4px);
 }
 
+/* A title bar the window actually moves by, so the chrome is not promising a
+   window over something that behaves like a centre-pinned modal. */
 .spp-window-header {
   flex: none;
   height: 36px;
@@ -237,6 +242,17 @@ body.spp-body {
   align-items: center;
   padding: 0 8px 0 12px;
   border-bottom: 1px solid var(--spp-border);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.spp-window-header.is-dragging {
+  cursor: grabbing;
+}
+
+.spp-window.is-maximized .spp-window-header {
+  cursor: default;
 }
 
 .spp-window-title {
@@ -401,8 +417,6 @@ body.spp-body {
   padding: 0 8px;
   border: 0;
   border-radius: 4px;
-  outline: 1px solid transparent;
-  outline-offset: -1px;
   background: transparent;
   color: var(--spp-text-muted);
   font: inherit;
@@ -420,7 +434,15 @@ body.spp-body {
 .spp-toc button.is-selected {
   color: var(--spp-text);
   font-weight: 700;
-  outline-color: var(--spp-accent);
+  outline: 1px solid var(--spp-accent);
+  outline-offset: -1px;
+}
+
+/* Selection owns the outline, so focus on the selected entry rides the
+   box-shadow channel instead; unselected entries keep the shared focus ring,
+   which the base rule used to defeat with a transparent outline. */
+.spp-toc button.is-selected:focus-visible {
+  box-shadow: 0 0 0 2px var(--spp-row-focus-border);
 }
 
 /* Category chips (variant B). */
@@ -498,12 +520,35 @@ body.spp-body {
 
 /* Domain heading as a full-width band, echoing the 2026 section headers. */
 .spp-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 16px;
   font-weight: 600;
   margin: 14px 0 6px;
   padding: 7px 12px;
   border-radius: 6px;
   background: var(--spp-band);
+}
+
+/* The guarded reveal is a toggle, not a one-way door: the band it opens carries
+   the way back, so guarded and revealed can be compared without a reload. */
+.spp-group-hide {
+  margin-left: auto;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--spp-border);
+  border-radius: 4px;
+  background: var(--spp-raised);
+  color: var(--spp-text);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.spp-group-hide:hover {
+  background: var(--spp-hover);
 }
 
 /* Setting rows: 12/14/18 padding rhythm, hover wash, focus-within border,
@@ -556,6 +601,23 @@ body.spp-body {
   color: var(--spp-text-muted);
 }
 
+.spp-row-more {
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--spp-text-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.spp-row-more:hover {
+  border-color: var(--spp-border);
+  color: var(--spp-text);
+}
+
 .spp-row-tools {
   margin-left: auto;
   display: flex;
@@ -589,10 +651,21 @@ body.spp-body {
   cursor: default;
 }
 
+/* Secondary size, and one line until asked: at title size and ~200 characters
+   the description pushed the value — the thing a settings list exists to show —
+   to the bottom of a three-line prose block. */
 .spp-row-description {
   margin: 2px 0 8px;
   color: var(--spp-text-muted);
+  font-size: 12px;
   max-width: 72ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spp-row-description.is-open {
+  white-space: normal;
 }
 
 .spp-row-scope {
