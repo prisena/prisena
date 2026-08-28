@@ -158,11 +158,17 @@ export function WorkbenchIcon({ name }: { name: WorkbenchIconName }) {
             <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" />
             <path d="M6 7.5h4v4H6zM8 7.5v4M6 9.5h4" />
           </>
-        ) : (
+        ) : name === "parquet" ? (
           <>
             <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" />
             <path d="M6.5 8v3.2M9.5 8v3.2" />
           </>
+        ) : (
+          // A bare document, deliberately without an interior pattern. This
+          // branch used to be Parquet's drawing, so any name missing from
+          // `codiconByName` and from the cases above rendered as a Parquet file
+          // rather than as something unrecognised.
+          <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" />
         )}
       </g>
     </svg>

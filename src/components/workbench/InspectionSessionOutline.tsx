@@ -123,7 +123,11 @@ export function inspectionOutlineRowVisual(
         ? parquetOutlineVisual(page.within.page)
         : { icon: "dataFile", tone: "data-file" };
     }
-    return { icon: "paimon", tone: "file" };
+    // The Session's own target kind, not Paimon. This branch is reached by every
+    // File Route the cases above do not name, so a standalone ORC, Avro or CSV
+    // route was drawn with the Paimon glyph. `targetKindIcon` is exhaustive over
+    // the union, which is why the same bug in the breadcrumb stayed fixed.
+    return { icon: targetKindIcon[session.data.targetKind], tone: "file" };
   }
 
   if (row.level) return visualByLevel[row.level];

@@ -7,9 +7,13 @@
  * table grids, plain folders. The teal is a file-icon color, not an
  * evidence, status, or coverage semantic. */
 .workspace-explorer-entry.is-file > .workbench-icon--parquet { width: 16px; height: 16px; color: var(--icon-parquet); }
-.workspace-explorer-entry.is-file > .workbench-icon--orc,
-.workspace-explorer-entry.is-file > .workbench-icon--avro,
-.workspace-explorer-entry.is-file > .workbench-icon--csv { width: 16px; height: 16px; color: var(--icon-parquet); }
+/* Each format carries its own identity token, as the Tab strip already does in
+   panes.css. These three shared the Parquet token, so three of the five targets
+   claimed a fourth's identity colour — ADR-0076 makes that a contradiction of a
+   decided rule rather than an inconsistency. */
+.workspace-explorer-entry.is-file > .workbench-icon--orc { width: 16px; height: 16px; color: var(--icon-orc); }
+.workspace-explorer-entry.is-file > .workbench-icon--avro { width: 16px; height: 16px; color: var(--icon-avro); }
+.workspace-explorer-entry.is-file > .workbench-icon--csv { width: 16px; height: 16px; color: var(--icon-csv); }
 .workspace-explorer-entry.is-table > .workbench-icon--paimon { width: 16px; height: 16px; color: var(--icon-paimon); }
 
 /* Status Bar: ambient redundancy only; nothing critical lives here. Items
@@ -24,7 +28,12 @@
 .status-bar__item { display: inline-flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
 .status-bar__source { color: var(--text-primary); }
 .status-bar__kind { display: inline-grid; place-items: center; width: 13px; height: 13px; border: 1px solid currentColor; border-radius: 3px; font-size: 11px; font-weight: 700; }
-.status-bar__kind.is-file-format { color: var(--icon-parquet); }
+/* One rule per format, as the Explorer and the Tab strip do. `is-file-format`
+   covered all four file formats with the Parquet token. */
+.status-bar__kind.is-parquet { color: var(--icon-parquet); }
+.status-bar__kind.is-orc { color: var(--icon-orc); }
+.status-bar__kind.is-avro { color: var(--icon-avro); }
+.status-bar__kind.is-csv { color: var(--icon-csv); }
 .status-bar__kind.is-paimon { color: var(--icon-paimon); }
 .status-bar__revision { color: var(--text-muted); }
 .status-bar__busy { color: var(--text-primary); }
