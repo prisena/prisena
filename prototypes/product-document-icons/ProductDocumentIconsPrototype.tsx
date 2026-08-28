@@ -56,7 +56,7 @@ interface TargetIdentity {
   readonly finderDocument?: FinderDocumentIdentity;
 }
 
-const TARGETS: readonly TargetIdentity[] = [
+export const TARGETS: readonly TargetIdentity[] = [
   {
     id: "target.apache-parquet",
     name: "Apache Parquet",
@@ -407,7 +407,7 @@ function seedInk(hex: string): { ink: string; shade: string } {
     : { ink: "#fff", shade: "rgba(0,0,0,.26)" };
 }
 
-function TargetMark({
+export function TargetMark({
   target,
   profile,
   displaySize,

@@ -69,7 +69,7 @@ const VARIANTS: ReadonlyArray<PrototypeVariant<VariantKey>> = [
   },
 ];
 
-const TYPE_META: Record<TypeFamily, { label: string; dark: string; light: string }> = {
+export const TYPE_META: Record<TypeFamily, { label: string; dark: string; light: string }> = {
   number: { label: "Number", dark: "#76b9f0", light: "#176aab" },
   text: { label: "Text", dark: "#61c7aa", light: "#197761" },
   temporal: { label: "Temporal", dark: "#d3aa5c", light: "#885e14" },
@@ -79,7 +79,7 @@ const TYPE_META: Record<TypeFamily, { label: string; dark: string; light: string
   other: { label: "Other", dark: "#a7adb6", light: "#626871" },
 };
 
-const ENCODING_META: Record<EncodingFamily, { label: string; dark: string; light: string }> = {
+export const ENCODING_META: Record<EncodingFamily, { label: string; dark: string; light: string }> = {
   plain: { label: "Plain", dark: "#8db5d4", light: "#466f91" },
   direct: { label: "Direct", dark: "#72c6b7", light: "#26796d" },
   dictionary: { label: "Dictionary", dark: "#b19cdd", light: "#6650a0" },
@@ -90,7 +90,7 @@ const ENCODING_META: Record<EncodingFamily, { label: string; dark: string; light
   other: { label: "Other", dark: "#a7adb6", light: "#626871" },
 };
 
-const CODEC_META: Record<CodecFamily, { label: string; dark: string; light: string }> = {
+export const CODEC_META: Record<CodecFamily, { label: string; dark: string; light: string }> = {
   uncompressed: { label: "Uncompressed", dark: "#aeb5bd", light: "#626a73" },
   zstd: { label: "Zstandard", dark: "#68b8e6", light: "#26749f" },
   snappy: { label: "Snappy", dark: "#72c0a0", light: "#327b60" },
@@ -411,7 +411,7 @@ function familyMeta(fixture: SemanticFixture): { label: string; dark: string; li
 // counters, presentation-24 balances the terminals, presentation-32 adds the
 // detail its caption claims. A single clamped constant made all four sizes the
 // same drawing, which answered the optical-profile question by caption only.
-function TypeCore({ family, size }: { family: TypeFamily; size: number }): ReactNode {
+export function TypeCore({ family, size }: { family: TypeFamily; size: number }): ReactNode {
   const center = size / 2;
   const inset = size <= 12 ? 3 : size <= 16 ? 4 : size <= 24 ? 6 : 8;
   const far = size - inset;
@@ -427,7 +427,7 @@ function TypeCore({ family, size }: { family: TypeFamily; size: number }): React
   return <><path d={`M${center} ${inset} L${far} ${center} L${center} ${far} L${inset} ${center} Z`} /><circle cx={center} cy={center} r={node * .6} /></>;
 }
 
-function ContextFrame({ context, size }: { context: TypeContext; size: number }): ReactNode {
+export function ContextFrame({ context, size }: { context: TypeContext; size: number }): ReactNode {
   const i = size <= 12 ? 1.1 : size <= 16 ? 1.4 : size <= 24 ? 2 : 2.5;
   const f = size - i;
   const arm = size <= 12 ? 2.4 : size <= 16 ? 3.2 : size <= 24 ? 4.8 : 6.4;
@@ -438,7 +438,7 @@ function ContextFrame({ context, size }: { context: TypeContext; size: number })
   return null;
 }
 
-function EncodingCore({ family, size }: { family: EncodingFamily; size: number }): ReactNode {
+export function EncodingCore({ family, size }: { family: EncodingFamily; size: number }): ReactNode {
   const c = size / 2;
   const i = size <= 12 ? 2 : size <= 16 ? 2.5 : size <= 24 ? 4 : 5;
   const f = size - i;
@@ -455,7 +455,7 @@ function EncodingCore({ family, size }: { family: EncodingFamily; size: number }
   return <><path d={`M${i} ${c} H${f}`} strokeDasharray="2 2" /><circle cx={c} cy={c} r="1" /></>;
 }
 
-function CodecCore({ family, size }: { family: CodecFamily; size: number }): ReactNode {
+export function CodecCore({ family, size }: { family: CodecFamily; size: number }): ReactNode {
   const c = size / 2;
   const i = size <= 12 ? 1.5 : size <= 16 ? 2 : size <= 24 ? 3 : 4;
   const f = size - i;

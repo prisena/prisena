@@ -96,7 +96,7 @@ const VARIANTS: ReadonlyArray<PrototypeVariant<VariantKey>> = [
   },
 ];
 
-const ROLE_ORDER: readonly Exclude<StructureRoleId, "other">[] = [
+export const ROLE_ORDER: readonly Exclude<StructureRoleId, "other">[] = [
   "schema-contract",
   "revision",
   "metadata-inventory",
@@ -110,7 +110,7 @@ const ROLE_ORDER: readonly Exclude<StructureRoleId, "other">[] = [
   "stored-payload",
 ];
 
-const ROLES: Record<StructureRoleId, StructureRoleMeta> = {
+export const ROLES: Record<StructureRoleId, StructureRoleMeta> = {
   "schema-contract": {
     id: "schema-contract",
     label: "Schema contract",
@@ -438,7 +438,7 @@ const CURRENT_STRUCTURE_BY_FORMAT: Record<CurrentFormatId, readonly StructureNod
   ],
 };
 
-const ALL_CURRENT_NODES = CURRENT_FORMAT_IDS.flatMap((format) => CURRENT_STRUCTURE_BY_FORMAT[format]);
+export const ALL_CURRENT_NODES = CURRENT_FORMAT_IDS.flatMap((format) => CURRENT_STRUCTURE_BY_FORMAT[format]);
 
 const PRESENTATION_ONLY_ITEMS = [
   "Overview",
@@ -622,7 +622,7 @@ function TargetGlyph({ format, size = 16 }: { format: FormatId; size?: number })
   );
 }
 
-function OrcStreamKindGlyph({ glyph }: { glyph: string }): ReactNode {
+export function OrcStreamKindGlyph({ glyph }: { glyph: string }): ReactNode {
   if (glyph === "stream-present") return <><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M4.75 8.1 7 10.25l4.3-4.5" /></>;
   if (glyph === "stream-data") return <><path d="M4.25 2.25v9.5m0 0-1.6-1.6m1.6 1.6 1.6-1.6" /><path d="M10.75 2.25v9.5m0 0-1.6-1.6m1.6 1.6 1.6-1.6" /></>;
   if (glyph === "stream-length") return <><path d="M2.5 5v6M13.5 5v6M2.5 8h11" /><path d="m4.5 6-2 2 2 2M11.5 6l2 2-2 2" /></>;
@@ -638,7 +638,7 @@ function OrcStreamKindGlyph({ glyph }: { glyph: string }): ReactNode {
   return <><path d="M3 2.25h6l4 4v7.5H3zM9 2.25v4h4" /><path d="M5 11V8.5M8 11V6.5M11 11V9.5" /></>;
 }
 
-function LocalStructureGlyph({ glyph }: { glyph: string }): ReactNode {
+export function LocalStructureGlyph({ glyph }: { glyph: string }): ReactNode {
   if (glyph === "row-group") return <><rect x="2.5" y="2.75" width="11" height="10.5" rx="1" /><path d="M2.5 6.25h11M2.5 9.75h11" /></>;
   if (glyph === "stripe") {
     return <><rect x="2.25" y="2.25" width="11.5" height="2.5" rx="0.65" fill="currentColor" fillOpacity="0.18" /><rect x="2.25" y="6.75" width="11.5" height="2.5" rx="0.65" fill="currentColor" fillOpacity="0.18" /><rect x="2.25" y="11.25" width="11.5" height="2.5" rx="0.65" fill="currentColor" fillOpacity="0.18" /></>;
@@ -664,7 +664,7 @@ function LocalStructureGlyph({ glyph }: { glyph: string }): ReactNode {
   return <><circle cx="8" cy="8" r="5" /><path d="M8 5.5v3M8 11h.01" /></>;
 }
 
-function StructureGlyph({
+export function StructureGlyph({
   node,
   size = 16,
   monochrome = false,
