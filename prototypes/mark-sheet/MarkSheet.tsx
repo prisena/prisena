@@ -29,12 +29,27 @@ import {
 type Size = 12 | 16 | 24 | 32;
 const SIZES: readonly Size[] = [12, 16, 24, 32];
 
+/**
+ * One mark as it actually ships: the glyph and the exact term it is locked to,
+ * at the product's own 13px row type and 5px gap.
+ *
+ * The earlier version of this sheet set names in its own 12px semibold, which
+ * made the marks look like a chart of specimens rather than the pairings the
+ * product renders. That mattered more once ADR-0076 took hue away from Structure
+ * Role: with colour gone from the tree, the adjacent text carries more of the
+ * identity than it used to, so a sheet that hides the text is checking the wrong
+ * thing. `docs/research/data-format-and-structure-icons.md` states the rule the
+ * lockup makes visible — the icon expresses node kind, the text carries the
+ * exact term, and colour may reinforce a category but never replace its label.
+ */
 function Row({ id, name, detail, children }: { id: string; name: string; detail?: string; children: ReactNode }) {
   return (
     <li className="ms-item">
-      <span className="ms-mark">{children}</span>
+      <span className="ms-lockup">
+        <span className="ms-mark">{children}</span>
+        <span className="ms-term">{name}</span>
+      </span>
       <span className="ms-copy">
-        <strong>{name}</strong>
         <code>{id}</code>
         {detail ? <small>{detail}</small> : null}
       </span>
@@ -78,12 +93,15 @@ function Section({
   eyebrow,
   title,
   note,
+  textRule,
   count,
   children,
 }: {
   eyebrow: string;
   title: string;
   note: string;
+  /** What the mark is locked to in text, and whether it may ever appear alone. */
+  textRule: string;
   count: number;
   children: ReactNode;
 }) {
@@ -93,7 +111,10 @@ function Section({
         <span>{eyebrow}</span>
         <h2>{title}</h2>
         <p>{note}</p>
-        <b>{count} marks</b>
+        <p className="ms-text-rule">
+          <b>Text</b> {textRule}
+        </p>
+        <b className="ms-count">{count} marks</b>
       </header>
       {children}
     </section>
@@ -104,6 +125,7 @@ function Sheet(): ReactNode {
   const { tone, setTone } = useSurfaceTone();
   const [size, setSize] = useState<Size>(16);
   const [colourOff, setColourOff] = useState(false);
+  const [textOff, setTextOff] = useState(false);
 
   const current = useMemo(() => TARGETS.filter((t) => t.support === "current"), []);
   const future = useMemo(() => TARGETS.filter((t) => t.support !== "current"), []);
@@ -129,7 +151,7 @@ function Sheet(): ReactNode {
     Object.keys(CODEC_META).length;
 
   return (
-    <div className={`ms-sheet${colourOff ? " is-colourless" : ""}`}>
+    <div className={`ms-sheet${colourOff ? " is-colourless" : ""}${textOff ? " is-textless" : ""}`}>
       <header className="ms-page-head">
         <span>Semantic Mark System · complete sheet</span>
         <h1>Every mark, once</h1>
@@ -154,6 +176,9 @@ function Sheet(): ReactNode {
           <button type="button" aria-pressed={colourOff} onClick={() => setColourOff((v) => !v)}>
             Colour
           </button>
+          <button type="button" aria-pressed={textOff} onClick={() => setTextOff((v) => !v)}>
+            Text
+          </button>
           <span className="ms-total">{total} marks total</span>
         </div>
       </header>
@@ -162,6 +187,7 @@ function Sheet(): ReactNode {
         eyebrow="Product Identity · owns its fill"
         title="Target identity"
         note="Weighted: a filled block with the class silhouette knocked out. Colours are candidate seeds, not decisions — the colour topology work still owns the values."
+        textRule="Always locked to the canonical project name, or to the file name in a tree row. A Target Icon never appears alone: the format research makes the visible label mandatory, and the trademark research requires the canonical name wherever text identifies the target."
         count={TARGETS.length}
       >
         <h3 className="ms-sub">Current — shipping today</h3>
@@ -186,6 +212,7 @@ function Sheet(): ReactNode {
         eyebrow="Structure Role · spends no hue"
         title="Structure — Native Kind silhouettes"
         note="Grouped by the Structure Role that owns the meaning. Native Kind owns the silhouette and the visible term; the role no longer resolves to a rendered colour in a tree row."
+        textRule="Locked to the exact native term shown here — “Row Group 0”, not “group”. ADR-0076 took hue off these marks, so silhouette and term together are the whole identity. Press Text to see what forty-three silhouettes carry on their own."
         count={ALL_CURRENT_NODES.length}
       >
         {byRole.map((group) => (
@@ -220,6 +247,7 @@ function Sheet(): ReactNode {
         eyebrow="Still open · not decided by ADR-0076"
         title="Storage semantics"
         note="These live in the schema table, not the tree, so ADR-0076 did not reach them. Three namespaces, three silhouette families: a value core, a flow motif, a compression clamp."
+        textRule="Locked to the exact source token, which is the evidence itself — INT32, Timestamp { unit: MICROS }, ZSTD. The family label shown here is orientation; the prototype’s own rule is that the exact token stays visible beside the mark."
         count={Object.keys(TYPE_META).length + Object.keys(ENCODING_META).length + Object.keys(CODEC_META).length}
       >
         <h3 className="ms-sub">Data Type <code>storage.data-type.*</code></h3>

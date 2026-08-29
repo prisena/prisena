@@ -74,15 +74,39 @@ body.ms-body {
 .ms-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 5px 14px; margin: 0; padding: 0; list-style: none; }
 
 .ms-item {
-  display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 10px;
+  display: grid; gap: 2px;
   padding: 6px 8px; border: 1px solid transparent; border-radius: 6px;
 }
 .ms-item:hover { border-color: var(--ms-border); background: var(--ms-raised); }
-.ms-mark { display: grid; place-items: center; min-height: 34px; }
-.ms-copy { min-width: 0; display: grid; gap: 1px; }
-.ms-copy strong { overflow: hidden; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The shipping pairing: the product's own 13px row type and 5px gap, so the
+   mark is judged locked to its term rather than as a specimen on a chart. */
+.ms-lockup { min-width: 0; display: flex; align-items: center; gap: 5px; min-height: 24px; }
+.ms-mark { display: grid; place-items: center; flex: none; }
+.ms-term {
+  min-width: 0; overflow: hidden;
+  color: var(--ms-text); font-size: 13px;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+
+.ms-copy { min-width: 0; display: grid; gap: 1px; padding-left: 21px; }
 .ms-copy code { overflow: hidden; color: var(--ms-faint); font-size: 9.5px; text-overflow: ellipsis; white-space: nowrap; }
 .ms-copy small { overflow: hidden; color: var(--ms-muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+
+.ms-text-rule {
+  max-width: 88ch; margin: 8px 0 0; padding: 7px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--ms-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--ms-accent) 7%, transparent);
+  color: var(--ms-muted); font-size: 11.5px;
+}
+.ms-text-rule b { color: var(--ms-text); font-size: 9px; font-weight: 760; letter-spacing: .1em; text-transform: uppercase; }
+.ms-count { display: inline-block; margin-top: 7px; color: var(--ms-faint); font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+
+/* Taking the text away is the sheet's other honesty check. Under ADR-0076 the
+   structure marks spend no hue, so this asks the sharper question: what do
+   forty-three silhouettes carry once their exact term is gone? */
+.ms-sheet.is-textless .ms-term,
+.ms-sheet.is-textless .ms-copy { visibility: hidden; }
 
 /* The storage cores are authored as strokes; the sheet supplies the paint. */
 .ms-storage-glyph { display: block; overflow: visible; }
