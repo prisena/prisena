@@ -649,6 +649,32 @@ describe("VS Code-shaped Shell visual contract", () => {
     // The 11px floor, via the token rather than a literal.
     expect(grid).not.toMatch(/font-size:\s*\d+px/);
 
+    // The identity bar's alignment law: the copy stack lays two rails and the
+    // status column stretches between them — tags hang from the headline rail,
+    // the revision hash is pushed onto the address rail where it shares the
+    // path's line. These are the declarations that hold the law up; losing any
+    // one of them silently restores the panel form's three-anchor float.
+    expect(grid).toMatch(
+      /\.account-page__identity \.source-heading \{[^}]*align-items: stretch/,
+    );
+    expect(grid).toMatch(
+      /\.account-page__identity \.source-heading h1 \{[^}]*margin: 0/,
+    );
+    expect(grid).toMatch(
+      /\.account-page__identity \.source-path \{[^}]*margin-block-start: auto/,
+    );
+    expect(grid).toMatch(
+      /\.account-page__identity \.source-heading__status \{[^}]*align-self: stretch/,
+    );
+    expect(grid).toMatch(
+      /\.account-page__identity \.source-heading__status > span:last-child \{[^}]*margin-block-start: auto/,
+    );
+    // The subject bar's address sits on its h1's baseline — the two-row form of
+    // the same address rail.
+    expect(grid).toMatch(
+      /\.account-subject__address \{[^}]*align-self: last baseline/,
+    );
+
     // The card's two declarations are structural, not decorative: a coverage
     // chip in the header and a tone edge that names the structure level.
     expect(grid).toContain(".account-chip--coverage");
