@@ -155,13 +155,8 @@ export function ActivePreviewContextRail({
               total={data.total}
               itemCount={data.rows.length}
               nextOffset={data.offset + data.rows.length}
-              previousLabel={t("preview.previousPage")}
-              nextLabel={t("preview.nextPage")}
-              rangeLabel={t("preview.pagerRange", {
-                first: formats.number(window.first),
-                last: formats.number(window.last),
-                total: formats.number(data.total),
-              })}
+              subject={t("preview.title")}
+              compact
               onPageChange={onPageChange}
             />
           )}
@@ -313,13 +308,8 @@ export function ActiveOrcStreamDetailContextRail({
             limit={storagePage.limit}
             total={storagePage.total}
             itemCount={storagePage.items.length}
-            previousLabel={t("orc.previousStoragePage")}
-            nextLabel={t("orc.nextStoragePage")}
-            rangeLabel={t("orc.pageRange", {
-              first: formats.number(storageWindow.first),
-              last: formats.number(storageWindow.last),
-              total: formats.number(storagePage.total),
-            })}
+            subject={t("orc.storageEntriesAria")}
+            compact
             onPageChange={onPageChange}
           />
         </div>
@@ -576,8 +566,17 @@ function previewWindowLabel(
   if (preview.data?.kind === "unavailable") return t("preview.unavailable");
   const data = preview.data;
   if (!data) return t("preview.loading");
-  const first = data.total === 0 ? 0 : data.offset + 1;
-  const last = Math.min(data.total, data.offset + data.rows.length);
+  // Zero-based and inclusive, like the rows, the coverage chip and `pageWindow`.
+  // This was the last one-based reading in the app: the "Window" fact read
+  // `1–50 of 320` six lines under a Pager in the same aside reading `0–49`.
+  const window = pageWindow({
+    offset: data.offset,
+    limit: data.limit,
+    total: data.total,
+    itemCount: data.rows.length,
+  });
+  const first = window.first;
+  const last = window.last;
   const semanticsKey: Record<ParquetPreviewSemantics, MessageKey> = {
     logicalRows: "preview.semanticsLogicalRows",
     columnValues: "preview.semanticsColumnValues",

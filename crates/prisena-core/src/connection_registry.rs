@@ -9,7 +9,7 @@
 
 use crate::application_preferences::{
     AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveOpenBudget, EffectiveQueryEngine,
-    OpenBudgetSetting, QueryEngineSetting, SettingsDomain,
+    EvidenceSetting, OpenBudgetSetting, QueryEngineSetting, SettingsDomain,
 };
 use crate::application_settings::{
     Addressing, ConnectionEndpoint, ConnectionRecord, CredentialBinding, CredentialSource,
@@ -62,6 +62,7 @@ pub enum PreferenceMutation {
     SetCodeTheme { theme: Option<CodeTheme> },
     SetQueryEngineSetting { setting: QueryEngineSetting },
     SetOpenBudgetSetting { setting: OpenBudgetSetting },
+    SetEvidenceSetting { setting: EvidenceSetting },
     ResetSettingsDomain { domain: SettingsDomain },
 }
 
@@ -722,6 +723,9 @@ impl ConnectionAuthority {
             }
             PreferenceMutation::SetOpenBudgetSetting { setting } => {
                 SettingsMutation::SetOpenBudgetSetting { setting }
+            }
+            PreferenceMutation::SetEvidenceSetting { setting } => {
+                SettingsMutation::SetEvidenceSetting { setting }
             }
             PreferenceMutation::ResetSettingsDomain { domain } => {
                 SettingsMutation::ResetSettingsDomain { domain }
@@ -3365,6 +3369,49 @@ mod tests {
         assert_eq!(view.document_revision, 0);
         assert!(!view.query_engine.memory_limit_mib.modified);
         assert_eq!(view.query_engine.memory_limit_mib.value, None);
+    }
+
+    #[test]
+    fn an_evidence_window_reaches_the_settings_document() {
+        // Every other `PreferenceMutation` variant was exercised here and this
+        // one was not, which is how the Evidence window shipped with the
+        // request enum, the settings mutation and the store all in place and no
+        // arm between them: the Tauri command converted into a variant that did
+        // not exist. A missing arm is a compile error only once something calls
+        // it, so the call belongs in a test rather than only in the app.
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        let mut authority = first_run_authority(directory.path());
+
+        let view = authority
+            .apply_preference_mutation(
+                0,
+                PreferenceMutation::SetEvidenceSetting {
+                    setting: EvidenceSetting::WindowRows(Some(120)),
+                },
+            )
+            .expect("commit an Evidence window");
+
+        assert!(view.evidence.window_rows.modified);
+        assert_eq!(view.evidence.window_rows.value, 120);
+
+        // A value equal to the registered default unsets the field rather than
+        // storing it, the same law every other domain keeps.
+        let view = authority
+            .apply_preference_mutation(
+                view.document_revision,
+                PreferenceMutation::SetEvidenceSetting {
+                    setting: EvidenceSetting::WindowRows(Some(
+                        crate::application_preferences::DEFAULT_EVIDENCE_WINDOW_ROWS,
+                    )),
+                },
+            )
+            .expect("commit the registered default");
+
+        assert!(!view.evidence.window_rows.modified);
+        assert_eq!(
+            view.evidence.window_rows.value,
+            crate::application_preferences::DEFAULT_EVIDENCE_WINDOW_ROWS,
+        );
     }
 
     #[test]

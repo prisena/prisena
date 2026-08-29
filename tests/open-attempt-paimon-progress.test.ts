@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { normalizeOpenAttempt } from "../src/api/decode";
+import type { PaimonResourceVector } from "../src/types";
 
-const paimonVector = {
+const paimonVector: PaimonResourceVector = {
   currentRevisionRetainedBytes: 1,
   dataFileIdentityReferences: 2,
   partitionIdentities: 3,
@@ -65,9 +66,13 @@ describe("Paimon Open Attempt progress contract", () => {
     }), "open-paimon-progress");
 
     expect(snapshot.progress.paimonRetained).toEqual(paimonVector);
-    expect(snapshot.progress.paimonReserved).toEqual(Object.fromEntries(
-      Object.entries(paimonVector).map(([axis, value]) => [axis, value + 100]),
-    ));
+    // Built by axis rather than through `Object.fromEntries`, which widens to
+    // an index signature and loses the closed vocabulary this asserts on.
+    const reserved: PaimonResourceVector = { ...paimonVector };
+    for (const axis of Object.keys(reserved) as (keyof PaimonResourceVector)[]) {
+      reserved[axis] = reserved[axis] + 100;
+    }
+    expect(snapshot.progress.paimonReserved).toEqual(reserved);
     expect(snapshot.progress.paimonPhysicalWorkingBytes).toBe(32_768);
   });
 

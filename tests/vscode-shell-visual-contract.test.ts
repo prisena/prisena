@@ -29,11 +29,34 @@ const sqlEditor = await Bun.file(
   new URL("../src/components/sql-editor/SessionCodeMirrorEditor.tsx", import.meta.url),
 ).text();
 const packageJson = await Bun.file(new URL("../package.json", import.meta.url)).json();
-const sources = (await Array.fromAsync(
+const sessionRoute = await Bun.file(
+  new URL("../src/components/workbench/SessionRoute.tsx", import.meta.url),
+).text();
+const accountCard = await Bun.file(
+  new URL("../src/components/primitives/AccountCard.tsx", import.meta.url),
+).text();
+const accountCollection = await Bun.file(
+  new URL("../src/components/table/AccountCollection.tsx", import.meta.url),
+).text();
+const accountEvidence = await Bun.file(
+  new URL("../src/components/primitives/accountEvidence.ts", import.meta.url),
+).text();
+
+const accountPages = await Bun.file(
+  new URL("../src/components/parquet/ParquetAccountPages.tsx", import.meta.url),
+).text();
+const physicalEntriesTool = await Bun.file(
+  new URL("../src/components/workbench/PhysicalEntriesToolView.tsx", import.meta.url),
+).text();
+
+const sourceFiles = await Array.fromAsync(
   new Bun.Glob("src/**/*.tsx").scan({ cwd: new URL("..", import.meta.url).pathname }),
-).then((paths) => Promise.all(
-  paths.map((path) => Bun.file(new URL(`../${path}`, import.meta.url)).text()),
-))).join("\n");
+).then((paths) => Promise.all(paths.map(async (path) => ({
+  path,
+  text: await Bun.file(new URL(`../${path}`, import.meta.url)).text(),
+}))));
+
+const sources = sourceFiles.map((file) => file.text).join("\n");
 
 describe("VS Code-shaped Shell visual contract", () => {
   test("pins official Codicons behind one local adapter", () => {
@@ -263,13 +286,35 @@ describe("VS Code-shaped Shell visual contract", () => {
 
   test("keeps Page Detail inline while decoded entries use a conditional peer Tool", () => {
     expect(styles).toContain(".parquet-page-decoded-entries");
-    expect(sources).toContain("showDecodedEntries={false}");
+    // Decoded entries belong to the Physical entries Tool View. Under the
+    // Account Grid the middle page no longer passes a flag to suppress them —
+    // it simply never composes them, so the contract is that the one component
+    // that renders them has exactly one caller, and it is the Tool.
+    const decodedEntryCallers = accountPages.match(/DecodedEntr/g) ?? [];
+    expect(decodedEntryCallers).toHaveLength(0);
+    expect(physicalEntriesTool).toContain("ParquetPageDecodedEntries");
     expect(inspectorWorkbench).toContain('view === "physicalEntries"');
     expect(inspectorWorkbench).toContain("<PhysicalEntriesToolView />");
     expect(styles).toContain(".workspace-column.is-level-page-stored-payload");
-    expect(styles).toMatch(
-      /@container workspace-pane \(max-width: 680px\) \{[\s\S]*?\.byte-sample-view__header \{ grid-template-columns: auto minmax\(0, 1fr\); \}[\s\S]*?\.byte-sample-view__tags \{ grid-column: 1 \/ -1;/,
-    );
+
+    // The byte viewer is a card's body and nothing else, so it draws no frame.
+    // It used to bring a border, a radius and an inset rail into a body already
+    // inset from a card that had all three, and a responsive rule to reflow the
+    // header block it no longer has. Three edges before the first byte.
+    // Anchored at a line start, or this finds the descendant rule in
+    // account-grid.css that ends `> .byte-sample-view {` instead.
+    const viewer = styles.slice(styles.indexOf("\n.byte-sample-view {") + 1);
+    const shell = viewer.slice(0, viewer.indexOf("}"));
+    expect(shell).not.toContain("border");
+    expect(shell).not.toContain("box-shadow");
+    expect(shell).not.toContain("background");
+    // Flex, because the legend is conditional: a fixed `auto 1fr auto` template
+    // hands the hex table the wrong row the moment a sample has no codec.
+    expect(shell).toContain("flex-direction: column");
+    expect(styles).not.toContain(".byte-sample-view__header");
+    expect(styles).not.toContain(".byte-sample-view__back");
+    expect(styles).not.toContain(".byte-sample-view__heading");
+    expect(styles).not.toContain(".byte-sample-view__tags");
   });
 
   test("assigns horizontal and vertical VirtualTable scrolling to one owner each", () => {
@@ -501,8 +546,15 @@ describe("VS Code-shaped Shell visual contract", () => {
     // What survived the deletion is vocabulary no format owns: an icon inside
     // the shared low-weight action, and a payload shown exactly as retained
     // because guessing its format is the thing being refused.
-    expect(styles).toMatch(/\.ghost-button \{[^}]*gap: 6px/);
-    expect(styles).toMatch(/\.ghost-button > \.workbench-icon \{[^}]*width: 13px/);
+    // The untyped `.ghost-button` this replaced spent accent at rest on all
+    // eleven of its call sites. Only a retry — the primary action on a card
+    // whose reading failed — keeps it; a way back, a reveal and an open-in-Tab
+    // are ordinary controls and read as ordinary ones.
+    expect(styles).not.toMatch(/\.ghost-button[a-z_-]*\s*(?:[.:[][^{]*)?\{/);
+    expect(styles).toMatch(/\.account-action \{[^}]*background: none/);
+    expect(styles).not.toMatch(/\.account-action \{[^}]*var\(--accent/);
+    expect(styles).toMatch(/\.account-action\.is-primary \{[^}]*var\(--accent-soft\)/);
+    expect(styles).toMatch(/\.account-action__icon \{[^}]*width: 13px/);
     expect(styles).toMatch(
       /\.retained-payload \{[^}]*white-space: pre-wrap; word-break: break-all/,
     );
@@ -515,9 +567,17 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(
       /\.data-tool-view__grid--preview > \.data-inline-preview--tool \{[^}]*height: 100%/,
     );
+    // Two tracks by default, three only when the bands notice is actually
+    // rendered. Declaring the leading track unconditionally put the table in it
+    // and left the flexible track to the warnings, which is how a one-line
+    // caveat came to stretch a tinted void under a shrink-wrapped table.
     expect(styles).toMatch(
-      /\.data-inline-preview--tool \{[^}]*display: grid[^}]*grid-template-rows: auto minmax\(0, 1fr\) auto/,
+      /\.data-inline-preview--tool \{[^}]*display: grid[^}]*grid-template-rows: minmax\(0, 1fr\) auto/,
     );
+    expect(styles).toMatch(
+      /\.data-inline-preview--tool:has\(> \.data-inline-preview__bands\) \{[^}]*grid-template-rows: auto minmax\(0, 1fr\) auto/,
+    );
+    expect(styles).not.toContain(".data-inline-preview--tool.is-state");
     expect(styles).toMatch(
       /\.data-tool-view__context-navigation \{[^}]*display: grid[^}]*grid-template-columns: auto minmax\(0, 1fr\)/,
     );
@@ -548,5 +608,432 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(
       /\.storage-type-pair\.is-scrollable \{[^}]*overflow-x: auto[^}]*scrollbar-width: thin/,
     );
+  });
+
+  test("draws a ledger's scale in the same stroke as the reading it measures", () => {
+    const readingAt = styles.indexOf(".structure-ledger__mark {");
+    const basisAt = styles.indexOf(".structure-ledger__mark.is-basis {");
+    expect(readingAt).toBeGreaterThan(-1);
+    expect(basisAt).toBeGreaterThan(-1);
+    const reading = styles.slice(readingAt, styles.indexOf("}", readingAt));
+    const basis = styles.slice(basisAt, styles.indexOf("}", basisAt));
+
+    // A reading and its basis are the two halves of one proportion, and the eye
+    // can only read 31%-of-100% off them if the two are the same kind of object.
+    // So the basis says "scale, not reading" in tone, and only in tone. It used
+    // to say it in stroke as well, at 1px — which put it under the weight of
+    // every hairline rule around it and stopped it reading as a mark at all.
+    expect(reading).toContain("height: 2px");
+    expect(basis).not.toContain("height");
+
+    const alpha = (rule: string) => Number(rule.match(/opacity: (\.\d+)/)?.[1]);
+    // Clearly subordinate, but above the floor where a mark becomes an artifact.
+    expect(alpha(basis)).toBeLessThan(alpha(reading) / 2);
+    expect(alpha(basis)).toBeGreaterThan(0.2);
+  });
+
+  test("keeps the Account Grid inside the frame's own budgets", () => {
+    const accountGrid = styles.slice(styles.indexOf(".account-page {"));
+    const grid = accountGrid.slice(0, accountGrid.indexOf("/* ---- read-state"));
+
+    // Accent is reserved for focus, selection, the primary action, and drag
+    // feedback. A card's structure tone, its coverage state and its status all
+    // carry their own palettes, so none of them may reach for it at rest.
+    expect(grid).not.toMatch(/var\(--accent[^)]*\)/);
+    // Elevation belongs to the Action plane. An in-flow evidence card gets
+    // fill, a hairline and a tone edge — never a shadow.
+    expect(grid).not.toContain("box-shadow");
+    // The radius ramp: 4/6/8 by token, or a pill. A literal in between is what
+    // the ramp exists to stop.
+    expect(grid).not.toMatch(/border-radius:\s*(?:[5-9]|1[01])px/);
+    // The 11px floor, via the token rather than a literal.
+    expect(grid).not.toMatch(/font-size:\s*\d+px/);
+
+    // The identity bar's alignment law: the copy stack lays two rails and the
+    // status column stretches between them — tags hang from the headline rail,
+    // the revision hash is pushed onto the address rail where it shares the
+    // path's line. These are the declarations that hold the law up; losing any
+    // one of them silently restores the panel form's three-anchor float.
+    expect(grid).toMatch(
+      /\.account-page__identity \.source-heading \{[^}]*align-items: stretch/,
+    );
+    expect(grid).toMatch(
+      /\.account-page__identity \.source-heading h1 \{[^}]*margin: 0/,
+    );
+    expect(grid).toMatch(
+      /\.account-page__identity \.source-path \{[^}]*margin-block-start: auto/,
+    );
+    expect(grid).toMatch(
+      /\.account-page__identity \.source-heading__status \{[^}]*align-self: stretch/,
+    );
+    expect(grid).toMatch(
+      /\.account-page__identity \.source-heading__status > span:last-child \{[^}]*margin-block-start: auto/,
+    );
+    // The subject bar's address sits on its h1's baseline — the two-row form of
+    // the same address rail.
+    expect(grid).toMatch(
+      /\.account-subject__address \{[^}]*align-self: last baseline/,
+    );
+
+    // The card's two declarations are structural, not decorative: a coverage
+    // chip in the header and a tone edge that names the structure level.
+    expect(grid).toContain(".account-chip--coverage");
+    expect(grid).toMatch(/\.account-card \{[^}]*border-top: 2px solid var\(--account-tone/);
+    // Deliberate omission is the system working, so it reads neutral. Only a
+    // refusal or a failed read may warn.
+    expect(grid).toMatch(
+      /\.account-chip--coverage\.is-declared \{[^}]*color: var\(--text-muted\)/,
+    );
+    expect(grid).toMatch(
+      /\.account-chip--coverage\.is-warning \{[^}]*color: var\(--status-warning\)/,
+    );
+
+    // Width and height are separate decisions. A wide card takes the row; a
+    // wide card that is its page's whole evidence also takes the pane, which is
+    // the one place a collection can measure a definite height against.
+    expect(grid).toMatch(/\.account-card\.is-wide \{[^}]*grid-column: 1 \/ -1/);
+    expect(grid).toMatch(
+      /\.account-page__grid > \.account-card\.is-wide:only-child \{[^}]*min-height: 0/,
+    );
+
+    // One height rhythm: every body is measured in the same row a collection
+    // uses, with a floor so a one-fact account is not a sliver, and rows
+    // stretch so a row shares a bottom edge.
+    expect(grid).toMatch(/\.account-page__grid \{[^}]*--account-row: 32px/);
+    expect(grid).toMatch(/\.account-page__grid \{[^}]*align-items: stretch/);
+    expect(grid).toMatch(
+      /\.account-card__body \{[^}]*min-height: calc\(var\(--account-row[^)]*\) \* 4\)/,
+    );
+
+    // Extra height goes only to a body that measures against it, and only the
+    // byte viewer still does. A collection renders its window whole and lets
+    // the page scroll (ADR-0079); a ledger of facts given a track stretches its
+    // rows into a ladder.
+    expect(grid).toMatch(
+      /is-wide:only-child\s*> \.account-card__body:has\(> \.byte-sample-view\)/,
+    );
+    expect(grid).not.toContain(".account-collection, > .byte-sample-view");
+    // A byte viewer that IS its page has no peers to clip, so it may take the
+    // pane. A collection may not: the page it would freeze is the only way to
+    // reach the rows below the fold.
+    expect(grid).toMatch(
+      /\.session-page-scroll:has\([\s\S]*?is-wide:only-child[\s\S]*?\{[^}]*overflow: hidden/,
+    );
+    expect(grid).not.toMatch(
+      /\.session-page-scroll:has\([^)]*\.account-collection/,
+    );
+
+    // A flowing page is exactly as tall as what it says. The row must not be
+    // `1fr`: a fractional track stretches the page to the pane whenever the
+    // pane is taller, and the shell's `align-content: start` turns that surplus
+    // into trailing void the reader can scroll into. It was reachable in the
+    // WKWebView app and not in Chromium, because the old `min-content` floor
+    // measures a `repeat(auto-fill, …)` grid at one column — a far taller page
+    // than the two or three columns actually drawn.
+    expect(styles).toMatch(
+      /\.session-page-content \{[^}]*grid-template-rows: auto;[^}]*align-content: start/,
+    );
+    expect(styles).not.toMatch(
+      /\.session-page-content \{[^}]*grid-template-rows: minmax\(min-content, 1fr\)/,
+    );
+    // `.data-route-page` sits between the two `:has()` rules and must carry no
+    // percentage height of its own. A percentage height on a grid item is the
+    // one place engines disagree — Chromium calls it indefinite against an
+    // auto row and resolves it to `auto`; WebKit resolves it against the grid
+    // area — so a page that leans on it stretches in the app and not in the
+    // browser, which is a bug no measurement here can see.
+    expect(styles).not.toMatch(
+      /\.data-route-page \{[^}]*height: 100%/,
+    );
+    // It gets one back only where a byte sample genuinely measures against the
+    // pane, and only through the same `:has()` the rest of that chain uses.
+    expect(styles).toMatch(
+      /\.data-route-page:has\([^)]*byte-sample-view\) \{[^}]*height: 100%/,
+    );
+
+    // The two surfaces that DO take the pane say so with a definite height of
+    // their own, so removing the stretch above cannot have taken it from them.
+    expect(styles).toMatch(
+      /\.session-page-content\.is-fill \{[^}]*height: 100%[^}]*grid-template-rows: minmax\(0, 1fr\)/,
+    );
+
+    // Card focus is gone: a card's height is a property of what it declares
+    // and of whether it is its page's only account, never of what the reader
+    // last clicked. Nothing may reintroduce a per-card viewport state.
+    expect(grid).not.toContain("is-focused");
+    expect(grid).not.toContain("focus-mark");
+
+    // Column count is auto-fill's, so the page adapts to its pane rather than
+    // to the window — a Side Bar opening narrows it by hundreds of pixels, and
+    // no breakpoint may pin the track count.
+    //
+    // The floor is pinned whole, because all three of its parts are load
+    // bearing. 356px is the packing quantum, and a quantum is not a minimum the
+    // layout drifts up from — auto-fill lays every track at the floor, so it is
+    // the width every card is BORN at, at every column break. It is derived by
+    // addition: a two-column `table-layout: fixed` ledger halves the table, and
+    // the halves owe 176px (the widest ledger term plus its insets) and 161px
+    // (the widest rendered value row, `ZSTD · RLE_DICTIONARY`, whose tags are
+    // wider than their text). Below 339px of card no division of the table
+    // satisfies both. 260px is the older, still-true promise that a pane a
+    // split has already taken hundreds of pixels from keeps two columns. The
+    // `calc(50% - ...)` is one track of a two-column grid, which is what
+    // carries the floor between the two without a query. The `min(100%, ...)`
+    // stops a floor wider than its grid from overflowing sideways in a page
+    // whose scroll is vertical.
+    expect(grid).toContain(
+      "minmax(min(100%, clamp(260px, calc(50% - var(--space-2) / 2), 356px)), 1fr)",
+    );
+    expect(grid).toMatch(
+      /\.account-page__grid \{[^}]*grid-template-columns: repeat\(\s*auto-fill,/,
+    );
+    // `auto-fit` collapses the empty tracks and hands the survivors everything,
+    // which makes a card's width a function of how many accounts a format
+    // happened to declare. A two-card page would render two 811px cards where a
+    // ten-card page renders ten 324px ones.
+    //
+    // Matched against the declaration rather than the sheet, so a comment that
+    // records why this grid does not use `auto-fit` is not itself a violation.
+    expect(grid).not.toMatch(/grid-template-columns:[^;]*auto-fit/);
+
+    // The one case a rhythm cannot be kept is the one with nothing to keep it
+    // with. `facts` and `fields` are the only kinds that sit in a track, so a
+    // page holding exactly one of them draws a card in the first track and
+    // leaves the rest of the row empty — usually right above a refusal or a
+    // listing that does span. That card takes the row on the same grounds
+    // `is-wide` does: it has nothing to sit beside. Any page with a second one
+    // keeps its columns, which is the whole difference from `auto-fit`.
+    expect(grid).toMatch(
+      /\.account-page__grid:not\(:has\([\s\S]*?~ \.account-card:is\(\.is-body-facts, \.is-body-fields\)[\s\S]*?\)\)\s*> \.account-card:is\(\.is-body-facts, \.is-body-fields\) \{[^}]*grid-column: 1 \/ -1/,
+    );
+    expect(grid).not.toMatch(
+      /@container[^{]*\{[\s\S]*?\.account-page__grid \{[^}]*grid-template-columns/,
+    );
+
+    // A table body meets the card's edge; a prose body is inset from it. A
+    // table brings its own header band, banding, column rules and status strip,
+    // and inset by the body those stop short of the border the card's own
+    // header and footer rules reach — the table then reads as a second card
+    // floating in a white moat inside the first. A byte sample is that table by
+    // another name: a sticky column header, a banded offset gutter, a selection
+    // strip along the foot.
+    expect(grid).toMatch(
+      /\.account-card:is\(\.is-body-facts, \.is-body-collection, \.is-body-bytes\)\s*> \.account-card__body \{[^}]*padding: 0/,
+    );
+
+    // The four-row floor belongs to the two kinds that share a row. It exists
+    // so a one-fact card is not a sliver beside a five-fact one, and only
+    // `facts` and `fields` are ever in that comparison — every deeper kind
+    // takes the row alone (ADR-0076), so it has no neighbour to be measured
+    // against. Charged to all of them the floor became the thing manufacturing
+    // height: a listing of one row drew 69px of table inside a 120px body,
+    // which stranded the table's own horizontal scrollbar halfway up the card.
+    expect(grid).toMatch(
+      /\.account-card:is\(\.is-body-facts, \.is-body-fields\) > \.account-card__body \{[^}]*min-height: calc\(var\(--account-row, 32px\) \* 4\)/,
+    );
+    const bodyAt = grid.indexOf("\n.account-card__body {");
+    expect(bodyAt).toBeGreaterThan(-1);
+    expect(grid.slice(bodyAt, grid.indexOf("}", bodyAt))).not.toContain("min-height");
+
+    // One inset, so the card has one left edge and one right edge. Four rules
+    // that happen to agree on a number is not the same thing, and the two the
+    // table used to disagree by were small enough to read as an accident.
+    expect(grid).toMatch(/\.account-card \{[^}]*--card-inset: 11px/);
+    for (const rule of ["__disclose", "__body", "__footer"]) {
+      expect(grid).toMatch(
+        new RegExp(`\\.account-card${rule} \\{[^}]*padding:[^;]*var\\(--card-inset\\)`),
+      );
+    }
+
+    // `clip`, never `hidden`. Both keep a flush surface's square corners inside
+    // the card's rounded ones, but `hidden` makes the card a scroll container,
+    // and a Collection's status strip is sticky against the *page* — under
+    // `hidden` it pins to a box that never scrolls and stops following the
+    // reader down a long window.
+    expect(grid).toMatch(/\.account-card \{[^}]*overflow: clip/);
+    expect(grid).not.toMatch(/\.account-card \{[^}]*overflow: hidden/);
+  });
+
+  test("keeps the four pre-migration page containers deleted", () => {
+    // One .account-page shell replaced all of them. A rule surviving here is
+    // how a route quietly grows a second grammar again.
+    // Matched as selectors, not as names: the comment recording why they went
+    // is worth keeping, and a reader who greps for one should find that.
+    for (const container of [
+      "file-overview-page",
+      "native-detail-page",
+      "run-overview-page",
+      "run-result-tool-bridge",
+      "column-chunk-grid",
+      "column-chunk-card",
+      "notice-row",
+      "page-detail-state",
+      "unavailable-panel",
+    ]) {
+      expect(styles).not.toMatch(
+        new RegExp(`\\.${container}[a-z_-]*\\s*(?:[.:[][^{]*)?\\{`),
+      );
+    }
+    // The height oracle these containers fed is gone with them.
+    expect(sessionRoute).not.toContain("stack-fill");
+  });
+
+  test("enforces the card honesty laws in the shell rather than per format", () => {
+    // A card that renders no body reports no reading, so it names no origin.
+    // Four formats forgot this while it was a convention; it is structural now.
+    expect(accountCard).toContain("provenance && children !== undefined");
+    // A bound that was hit is not a collection of size zero: an empty sequence
+    // must state what it means, which the required argument forces.
+    expect(accountCollection).toMatch(
+      /export function pageCoverage\([\s\S]*?empty: AccountCoverage,\s*\)/,
+    );
+    // Complete is settled only when the retention IS the whole.
+    expect(accountEvidence).toMatch(
+      /case "complete":[\s\S]*?coverage\.of !== undefined && coverage\.of > coverage\.retained/,
+    );
+  });
+
+  test("shapes the drill control for the surface it is on", () => {
+    // The base rules belong to a table cell: the control takes the column's
+    // whole width and puts its chevron on the column edge the eye is tracking.
+    // These have to survive, because the fix for the ledger was very nearly
+    // "make the base one narrower", which would have broken every table.
+    expect(styles).toMatch(
+      /\.table-drill-link \{[^}]*width: 100%/,
+    );
+    expect(styles).toMatch(
+      /\.table-drill-link > \.workbench-icon \{[^}]*margin-left: auto/,
+    );
+
+    // A ledger value cell aligns right so readings stay comparable straight
+    // down the column. A full-width left-aligned control broke that alignment
+    // for exactly the rows that had somewhere to go, so inside a ledger the
+    // control hugs its content instead.
+    const ledgerDrill = styles.slice(
+      styles.indexOf(".structure-ledger__value .table-drill-link {"),
+    );
+    const rule = ledgerDrill.slice(0, ledgerDrill.indexOf("}"));
+    expect(rule).toContain("width: auto");
+    expect(rule).toContain("display: inline-flex");
+    // Neutral, never accent: accent is reserved for focus, selection, the
+    // primary action and drag feedback, and a destination at rest is none of
+    // them. It still has to read as a control, which the border is for.
+    expect(rule).toContain("border: 1px solid var(--border-subtle)");
+    expect(rule).not.toMatch(/var\(--accent[^)]*\)/);
+
+    // The chevron is the mark that says "somewhere to go". At --text-faint it
+    // was the least visible thing on the row it was the whole point of.
+    expect(styles).toMatch(
+      /\.structure-ledger__value \.table-drill-link > \.workbench-icon \{[^}]*color: currentColor/,
+    );
+    expect(styles).toMatch(
+      /\.structure-ledger__value \.table-drill-link > \.workbench-icon \{[^}]*margin-left: 0/,
+    );
+    // The mark is drawn by a component, so the rules that place it must target
+    // a class. An `> i` selector stops matching without failing anything.
+    expect(styles).not.toContain(".table-drill-link > i");
+
+    // The value cell clips, so a ring drawn outside the control is cut off.
+    expect(styles).toMatch(
+      /\.structure-ledger__value \.table-drill-link:focus-visible \{[^}]*outline-offset: -1px/,
+    );
+  });
+
+  test("draws a mark with the icon adapter, not with a character", () => {
+    // A literal character is an icon nobody can restyle, resize or find. The
+    // adapter is the seam; this rule is what stops the seam being optional.
+    //
+    // The ledger is every site left, from a full non-ASCII census of src/. It
+    // exists so the set can only shrink: a new character used as a mark fails
+    // here, and a migrated one has to be struck off. 24 marks across 12 files
+    // remain, each needing a companion `.workbench-icon` sizing rule in the
+    // same change.
+    //
+    // The chevron family went first, because it is the one whose replacements
+    // already existed: a destination, a step and a disclosure were all spelled
+    // `›`, and they are now `chevron`, `chevronLeft`/`chevron` and
+    // `chevron`/`chevronDown` — three marks that differ where the meanings do.
+    // What is left needs a name `WorkbenchIcon` does not have yet (a sort
+    // direction, an add, a zoom-out) or is arguably type rather than an icon
+    // (the `→` between a physical and a logical type, the `∅` for an
+    // absent reading), and neither is a mechanical swap.
+    const remaining = new Map([
+      ["src/components/parquet/ParquetDetailInspector.tsx", 4],
+      ["src/components/plan/PlanMapControls.tsx", 3],
+      ["src/components/table/VirtualTable.tsx", 3],
+      ["src/components/connections/ConnectionsSidebar.tsx", 2],
+      ["src/components/plan/PlanComparePane.tsx", 2],
+      ["src/components/plan/PlanMapOverviewRail.tsx", 2],
+      ["src/components/primitives/StorageSemantics.tsx", 2],
+      ["src/components/workbench/WorkspaceTabDnd.tsx", 2],
+      ["src/components/parquet/ParquetPageViews.tsx", 1],
+      ["src/components/plan/PlanPane.tsx", 1],
+      ["src/components/query/QueryViews.tsx", 1],
+      ["src/components/workbench/WorkspaceWelcome.tsx", 1],
+    ]);
+
+    // Only characters that stand for something. A middot inside a sentence, an
+    // ellipsis in "reading\u2026", the "\u22ef" elision between page marks, a keycap
+    // in "\u2318P" and the "\u2192" inside an accessible name are all text a reader is
+    // meant to read, and swapping them would be the opposite of this rule.
+    const marks = /[\u2039\u203a\u2304\u2191\u2193\u2195\u2190\u2192\u21c4\u2194\u2205\uff0b\u25a4\u2212]/gu;
+    // Comments are not rendered, and several explain a data flow with arrows.
+    const rendered = (text: string) => text
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .split("\n")
+      .filter((line) => !/^\s*(\/\/|\*)/.test(line))
+      .join("\n");
+
+    const unexpected = sourceFiles
+      .map((file) => [file.path, rendered(file.text).match(marks)?.length ?? 0] as const)
+      .filter(([path, count]) => count > (remaining.get(path) ?? 0))
+      .map(([path, count]) => `${path}: ${count} (ledger allows ${remaining.get(path) ?? 0})`);
+    expect(unexpected).toEqual([]);
+
+    // The seam itself, in the two places a destination and a step are promised.
+    const drillLink = sourceFiles
+      .find((file) => file.path.endsWith("DrillLink.tsx"))?.text ?? "";
+    expect(drillLink).toContain('<WorkbenchIcon name="chevron" />');
+    expect(drillLink).not.toMatch(marks);
+    const pager = sourceFiles.find((file) => file.path.endsWith("Pager.tsx"))?.text ?? "";
+    expect(pager).toContain('<WorkbenchIcon name="chevronLeft" />');
+    expect(pager).toContain('<WorkbenchIcon name="chevron" />');
+  });
+
+  test("draws a hand-drawn mark from one module, and only where a font cannot", () => {
+    // Two modules of hand-drawn marks is how a product ends up with two
+    // magnifiers that differ by a stroke width — which is exactly what the
+    // Plan Map's private `PlanMapGlyphs` and a third inline `<svg>` in the
+    // Metric Profile search field had already produced.
+    const glyphModules = sourceFiles.filter((file) => /Glyphs\.tsx$/.test(file.path));
+    expect(glyphModules.map((file) => file.path))
+      .toEqual(["src/components/primitives/Glyphs.tsx"]);
+
+    // A mark nobody renders is a mark nobody maintains. These two were drawn
+    // for an empty state that stopped using them.
+    const glyphs = glyphModules[0]?.text ?? "";
+    for (const dead of ["FileGlyph", "FolderGlyph"]) {
+      expect(glyphs).not.toContain(`function ${dead}`);
+    }
+
+    // The module's own law: a hand-drawn mark exists because a Codicon could
+    // not do the job. Adding `.workbench-icon` here would be the opposite
+    // mistake — at (0,1,1) it outranks the single-class rules that resize
+    // these, and every one would snap back to 16px.
+    expect(glyphs).not.toMatch(/className="[^"]*workbench-icon/);
+
+    // An inline `<svg>` outside that module is a mark with no home. Element
+    // count, not a class, because the drift arrived as raw markup — five files
+    // each kept a private `…Glyph` function, which is how one product came to
+    // hold two magnifiers and two check marks.
+    //
+    // `PlanMapConnectors` is exempt and is not a mark: it is a sized drawing
+    // surface spanning the whole tree, whose paths are computed from node
+    // positions. Nothing about it could live in a shared module.
+    const strays = sourceFiles
+      .filter((file) => !/(Glyphs|WorkbenchIcon|PlanMapConnectors)\.tsx$/.test(file.path))
+      .map((file) => [file.path, (file.text.match(/<svg\b/g) ?? []).length] as const)
+      .filter(([, count]) => count > 0);
+    expect(strays).toEqual([]);
   });
 });

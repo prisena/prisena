@@ -3,6 +3,7 @@ import { inspectorApi } from "../src/api";
 import type {
   InspectionRoute,
   PaimonManifestEntry,
+  PaimonManifestPage,
   PaimonTableOverview,
 } from "../src/types";
 import {
@@ -22,6 +23,7 @@ import {
 } from "../src/workbench/workspaceReducer";
 import { parquetPreviewScopeKey } from "../src/workbench/previewScope";
 import { projectSessionState } from "../src/workbench/workspaceSelectors";
+import { fixtureReference } from "./paimonFixtureReferences";
 
 function paimonOverview(
   overrides: Partial<PaimonTableOverview> = {},
@@ -74,6 +76,10 @@ function entry(overrides: Partial<PaimonManifestEntry> = {}): PaimonManifestEntr
     schemaId: 0,
     partitionBinaryRow: "",
     partitionBytes: 0,
+    retainedValueReference: "retained-manifest-entry-0",
+    nativeEntryBytes: 0,
+    nativeEntryPreviewHex: "",
+    nativeEntryPreviewTruncated: false,
     drillIn: { status: "available", fileReference: "df-0" },
     ...overrides,
   };
@@ -85,7 +91,7 @@ const dataFileRoute = (
   root: "file",
   file: paimonRoute({
     page: "data-file",
-    dataFileIdentityReference: "id-1",
+    dataFileIdentityReference: fixtureReference("id-1"),
     manifest: "mf-1",
     entry: 0,
     fileReference: "df-0",
@@ -220,7 +226,8 @@ describe("the manifest window's request identity", () => {
     } satisfies InspectorWorkspaceAction);
   }
 
-  const page = {
+  const page: PaimonManifestPage = {
+    status: "available",
     offset: 0,
     limit: 100,
     total: 1,
@@ -299,6 +306,7 @@ describe("the manifest window's request identity", () => {
       requestId: "metadata-3",
       manifest: "mf-1",
       page: {
+        status: "available",
         manifest: "mf-1",
         manifestFileName: "manifest-abc-0",
         offset: 0,
@@ -548,13 +556,13 @@ describe("Open Latest Revision", () => {
 describe("Retained Value policy delegation", () => {
   test("sends zero by default so native applies the Session's frozen Open Budget", async () => {
     const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-    let invoked: { command: string; args: Record<string, unknown> } | null = null;
+    const invocations: { command: string; args: Record<string, unknown> }[] = [];
     Object.defineProperty(globalThis, "window", {
       configurable: true,
       value: {
         __TAURI_INTERNALS__: {
           invoke: async (command: string, args: Record<string, unknown>) => {
-            invoked = { command, args };
+            invocations.push({ command, args });
             return {
               reference: "paimon-retained-value-arena7-0",
               kind: "manifestEntryJson",
@@ -574,7 +582,7 @@ describe("Retained Value policy delegation", () => {
         "paimon-retained-value-arena7-0",
       );
       expect(window.limit).toBe(7);
-      expect(invoked).toEqual({
+      expect(invocations.at(-1)).toEqual({
         command: "get_paimon_retained_value",
         args: {
           sessionId: "session-paimon-1",

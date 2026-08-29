@@ -55,6 +55,8 @@ export function DataActionButton(props: DataActionButtonProps) {
           controls: undefined,
         };
 
+  const label = props.busy ? presentation.busyLabel : presentation.label;
+
   return (
     <button
       type="button"
@@ -63,13 +65,19 @@ export function DataActionButton(props: DataActionButtonProps) {
       aria-busy={props.busy}
       aria-controls={presentation.controls}
       disabled={props.busy || props.disabled}
-      title={props.title}
+      // The label doubles as the tooltip, because the label is the first thing
+      // a narrow pane takes away: collapsed to its icon in the identity bar,
+      // this control has nothing left on screen to say what it does. It tracks
+      // the busy state rather than the idle name so the tooltip never
+      // contradicts the button under it. A Run that cannot run overrides both
+      // with the reason, which is the more useful answer either way.
+      title={props.title ?? label}
       onClick={props.onInvoke}
     >
       {props.busy
         ? <Spinner />
         : <WorkbenchIcon name={presentation.icon} />}
-      <span>{props.busy ? presentation.busyLabel : presentation.label}</span>
+      <span>{label}</span>
     </button>
   );
 }

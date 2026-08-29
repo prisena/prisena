@@ -32,7 +32,7 @@ import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
 import {
   formatPaimonPartitionValues,
-  PAIMON_ACCOUNT_PAGE_LIMIT,
+  paimonAccountPageLimit,
   samePaimonAccountPageRequest,
 } from "../../workbench/paimonCurrentRevisionState";
 import {
@@ -49,6 +49,8 @@ export interface InspectionNavigationLabels {
   ariaLabel: string;
   fileOverview: string;
   schema: string;
+  /** A format's own type tree, which is never the Paimon table's bound schema. */
+  formatSchema: string;
   rowGroups: string;
   query: string;
   run: string;
@@ -430,7 +432,7 @@ function projectPaimonFile(
       kind,
       parent: null,
       offset: 0,
-      limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+      limit: paimonAccountPageLimit(),
     })
     ?? accountPages.find((candidate) => (
       candidate.kind === kind && candidate.parent === null
@@ -479,8 +481,8 @@ function projectPaimonFile(
           === paimonDataFileRevealPathKey(revealPath)
         ? {
             ...described,
-            children: page.physical
-              ? projectNestedFormat(session, labels, page)
+            children: item.fileFormat === "orc" || item.fileFormat === "avro"
+              ? projectNestedFormat(session, labels, page, item.fileFormat)
               : projectNestedParquet(session, labels, page),
           }
         : described;
@@ -499,6 +501,19 @@ function projectPaimonFile(
         node.id === `account-data-file:${page.dataFileIdentityReference}`
       ))
     ) {
+      // A data file's Route no longer names a physical page — the file page is
+      // the file — so the format is read from the Session's retained structure
+      // rather than inferred from where the reader is standing. Without that,
+      // an ORC or Avro file reached on this fallback fell into the Parquet
+      // branch and lost its format-native tree.
+      const retainedKind = projection?.outlineStructure?.files.find((candidate) => (
+        candidate.dataFile.dataFileIdentityReference === page.dataFileIdentityReference
+      ))?.structure.kind;
+      const fallbackFormat = page.physical?.kind === "orcFile" || retainedKind === "orcFile"
+        ? "orc" as const
+        : page.physical?.kind === "avroFile" || retainedKind === "avroFile"
+          ? "avro" as const
+          : null;
       identityChildren.push({
         id: `account-data-file:${page.dataFileIdentityReference}`,
         label: labels.dataFile,
@@ -506,9 +521,17 @@ function projectPaimonFile(
           root: "file",
           file: paimonRoute({ ...page, within: null, physical: page.physical ?? null }),
         },
-        children: page.physical
-          ? projectNestedFormat(session, labels, page)
+        children: fallbackFormat
+          ? projectNestedFormat(session, labels, page, fallbackFormat)
           : projectNestedParquet(session, labels, page),
+        ...(fallbackFormat
+          ? {
+              dataFileStructure: {
+                format: fallbackFormat,
+                availability: { status: "available" as const },
+              },
+            }
+          : {}),
       });
     }
     for (const retained of projection?.outlineStructure?.files ?? []) {
@@ -554,7 +577,7 @@ function projectPaimonFile(
               manifestArtifactReference: item.manifestArtifactReference,
             },
             offset: 0,
-            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+            limit: paimonAccountPageLimit(),
           };
           const entries = exactAccountPage(entriesRequest);
           const entryChildren = entries?.kind === "manifestEntries"
@@ -645,7 +668,7 @@ function projectPaimonFile(
             manifestArtifactReference: path.manifestArtifactReference,
           },
           offset: 0,
-          limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+          limit: paimonAccountPageLimit(),
         };
         ensureNavigationPath(manifestChildren, [{
           id: `manifest-list:${path.manifestRole}:${path.declaringManifestList}`,
@@ -840,7 +863,7 @@ function projectPaimonFile(
             kind: "bucketCoordinates",
             parent: { kind: "partition", partitionReference: item.partitionReference },
             offset: 0,
-            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+            limit: paimonAccountPageLimit(),
           };
           return partitionNode(
             item.partitionReference,
@@ -878,7 +901,7 @@ function projectPaimonFile(
             kind: "bucketCoordinates",
             parent: { kind: "partition", partitionReference: addressedPartition.reference },
             offset: 0,
-            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+            limit: paimonAccountPageLimit(),
           };
       layoutChildren.push(partitionNode(
         addressedPartition.reference,
@@ -994,7 +1017,7 @@ function projectPaimonFile(
         kind: "deletionVectors",
         parent: { kind: "indexEntry", indexEntryReference },
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       };
       const indexRoute: InspectionRoute = addressedIndex.currentRoute
         && page?.page === "index"
@@ -1023,7 +1046,7 @@ function projectPaimonFile(
           kind: "deletionVectors",
           parent: { kind: "indexEntry", indexEntryReference: path.indexEntryReference },
           offset: 0,
-          limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+          limit: paimonAccountPageLimit(),
         };
         ensureNavigationPath(indexChildren, [{
           id: `account-index:${path.indexEntryReference}`,
@@ -1107,26 +1130,33 @@ function projectNestedFormat(
   session: InspectionSessionBinding,
   labels: InspectionNavigationLabels,
   dataFile: Extract<PaimonTableRoute, { page: "data-file" }>,
+  format?: PaimonDataFileIdentityItem["fileFormat"],
 ): InspectionNavigationNode[] {
   const physical = dataFile.physical;
-  if (!physical || dataFile.fileReference === null) return [];
+  // A data file's own Route names no physical page — the file page is the file
+  // — so the listings under it are placed by what the file IS, not by where
+  // the reader happens to be standing inside it.
+  const kind = physical?.kind
+    ?? (format === "orc" ? "orcFile" as const : format === "avro" ? "avroFile" as const : null);
+  if (!kind || dataFile.fileReference === null) return [];
   const level = (
     next: NonNullable<Extract<PaimonTableRoute, { page: "data-file" }>["physical"]>,
   ): InspectionRoute => ({
     root: "file",
     file: paimonRoute({ ...dataFile, within: null, physical: next }),
   });
-  if (physical.kind === "avroFile") {
-    const block = physical.page.page === "block"
-      || physical.page.page === "block-stored-payload"
-      ? physical.page.block
+  if (kind === "avroFile") {
+    const avroPage = physical?.kind === "avroFile" ? physical.page : null;
+    const block = avroPage?.page === "block"
+      || avroPage?.page === "block-stored-payload"
+      ? avroPage.block
       : null;
     return [
       leaf("nested-avro-header", "Header", level({
         kind: "avroFile",
         page: { page: "header" },
       })),
-      leaf("nested-avro-schema", labels.schema, level({
+      leaf("nested-avro-schema", labels.formatSchema, level({
         kind: "avroFile",
         page: { page: "schema" },
       })),
@@ -1138,47 +1168,49 @@ function projectNestedFormat(
           id: `nested-avro-block:${block}`,
           label: `Block ${block}`,
           route: level({ kind: "avroFile", page: { page: "block", block } }),
-          children: physical.page.page === "block-stored-payload"
+          children: avroPage?.page === "block-stored-payload"
             ? [leaf(
                 `nested-avro-block-stored:${block}`,
                 labels.storedPayload,
-                level({ kind: "avroFile", page: physical.page }),
+                level({ kind: "avroFile", page: avroPage }),
               )]
             : [],
         }],
       },
     ];
   }
-  const page = physical.page;
-  const stripe = page.page === "stripe"
-    || page.page === "column"
-    || page.page === "stream"
-    || page.page === "stream-stored-payload"
+  const page = physical?.kind === "orcFile" ? physical.page : null;
+  const stripe = page?.page === "stripe"
+    || page?.page === "column"
+    || page?.page === "stream"
+    || page?.page === "stream-stored-payload"
     ? page.stripe
     : null;
-  const nestedStream = (page.page === "stream" || page.page === "stream-stored-payload")
-    && session.data.targetKind === "paimonTable"
+  const streamPage = page?.page === "stream" || page?.page === "stream-stored-payload"
+    ? page
+    : null;
+  const nestedStream = streamPage && session.data.targetKind === "paimonTable"
     ? Object.values(session.data.nestedOrc?.streams ?? {})
       .flatMap((window) => window.items)
       .find((item) => (
-        item.stripeOrdinal === page.stripe
-        && item.streamOrdinal === page.stream
+        item.stripeOrdinal === streamPage.stripe
+        && item.streamOrdinal === streamPage.stream
       ))
     : undefined;
-  const column = page.page === "column" ? page.column : nestedStream?.columnId;
-  const streamChildren = page.page === "stream" || page.page === "stream-stored-payload"
+  const column = page?.page === "column" ? page.column : nestedStream?.columnId;
+  const streamChildren = streamPage
     ? [{
-        id: `nested-orc-stream:${stripe}:${page.stream}`,
-        label: labels.orcStream(page.stream),
+        id: `nested-orc-stream:${stripe}:${streamPage.stream}`,
+        label: labels.orcStream(streamPage.stream),
         route: level({
           kind: "orcFile",
-          page: { page: "stream", stripe: page.stripe, stream: page.stream },
+          page: { page: "stream", stripe: streamPage.stripe, stream: streamPage.stream },
         }),
-        children: page.page === "stream-stored-payload"
+        children: streamPage.page === "stream-stored-payload"
           ? [leaf(
-              `nested-orc-stream-stored:${stripe}:${page.stream}`,
+              `nested-orc-stream-stored:${stripe}:${streamPage.stream}`,
               labels.storedPayload,
-              level({ kind: "orcFile", page }),
+              level({ kind: "orcFile", page: streamPage }),
             )]
           : [],
       }]
@@ -1196,7 +1228,7 @@ function projectNestedFormat(
     children: columnChildren,
   }];
   return [
-    leaf("nested-orc-schema", labels.schema, level({
+    leaf("nested-orc-schema", labels.formatSchema, level({
       kind: "orcFile",
       page: { page: "schema" },
     })),

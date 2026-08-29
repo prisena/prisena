@@ -1,11 +1,14 @@
 import type {
+  BoundedPage,
   PaimonAccountDrills,
   PaimonAccountPage,
+  PaimonAccountPageKind,
   PaimonAccountCoverage,
   PaimonCurrentRevisionSectionKey,
   PaimonCurrentRevisionRoot,
   PaimonCausalLimit,
   PaimonChangelogEntryItem,
+  PaimonEvidenceProvenance,
   PaimonInspectorActions,
   PaimonInspectorData,
   PaimonDataFileIdentityItem,
@@ -13,31 +16,68 @@ import type {
   PaimonManifestEntryItem,
   PhysicalArtifactCapability,
 } from "../../types";
+import type { ReactNode } from "react";
 import { useI18n } from "../../i18n";
-import { pageWindow } from "../../shared/paging";
 import { formatPaimonPartitionValues } from "../../workbench/paimonCurrentRevisionState";
-import { Panel } from "../primitives/Panel";
-import { Pager } from "../table/Pager";
+import { AccountAction } from "../primitives/AccountAction";
+import { AccountCard, useAccountCardOwnsPage } from "../primitives/AccountCard";
+import {
+  AccountBoundary,
+  AccountGridPage,
+  AccountSubjectBar,
+} from "../primitives/AccountGridPage";
+import {
+  coverageHasEvidence,
+  type AccountClaim,
+  type AccountCoverage,
+  type AccountProvenance,
+} from "../primitives/accountEvidence";
+import type { OverviewDetailTone } from "../primitives/OverviewDetailCard";
 import { DrillLink } from "../primitives/DrillLink";
-import { WarningGlyph } from "../primitives/Glyphs";
 import { Spinner } from "../primitives/Spinner";
 import {
+  AccountFacts,
   EvidenceValueView,
-  StructureLedger,
 } from "../primitives/StructureLedger";
 import type {
-  EvidenceGroup,
   EvidenceRank,
   EvidenceRow,
   EvidenceValue,
 } from "../primitives/structureEvidence";
 import { Tag, type TagTone } from "../primitives/Tag";
-import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
-import { OverviewDetailCard } from "../primitives/OverviewDetailCard";
+import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
 import { VirtualTable, type VirtualColumn } from "../table/VirtualTable";
+import {
+  AccountCollection,
+  GRID_CELL_ROWS,
+  accountRowHeight,
+  collectionCut,
+  pageCoverage,
+  pageHasRows,
+} from "../table/AccountCollection";
 import { evidenceColumns } from "../table/columns";
-import { TABLE_HEIGHT } from "../table/tableGeometry";
 import { ReadonlyJsonCodeViewer } from "../code/ReadonlyJsonCodeViewer";
+import {
+  paimonTableClaims,
+  revisionTotal,
+} from "./PaimonStructureViews";
+
+/**
+ * The bound Revision's pages under the Account Grid (ADR-0075).
+ *
+ * Paimon's account vocabulary is where the grammar's coverage union came from,
+ * so the mapping here is a translation rather than an interpretation: a section
+ * the walk stopped short of is `notRetained` carrying the axis that stopped it,
+ * a source that could not be read is `unavailable`, and two sources that
+ * disagree are `conflict` — the one state that is dangerous rather than merely
+ * incomplete.
+ *
+ * The account pages stop inverting master and detail. A route that addresses
+ * one retained occurrence renders that occurrence as the page's subject and
+ * keeps its parent collection below as an ordinary peer card, with every row's
+ * drill intact: a card that IS the subject is simply not a member of the
+ * collection's coverage, so nothing has to be stripped to avoid a self-link.
+ */
 
 const CURRENT_STATE_SECTION_ORDER: readonly PaimonCurrentRevisionSectionKey[] = [
   "activeFiles",
@@ -50,6 +90,9 @@ const QUALIFICATION_SECTION_ORDER: readonly PaimonCurrentRevisionSectionKey[] = 
   "deletionVectors",
   "providerInventory",
 ];
+
+type Translate = ReturnType<typeof useI18n>["t"];
+type Formats = ReturnType<typeof useI18n>["formats"];
 
 export function PaimonCurrentRevisionView({
   data,
@@ -76,6 +119,21 @@ export function PaimonCurrentRevisionView({
   const { formats, t } = useI18n();
   const projection = data.sessionProjection;
   const root = projection.currentRevision;
+  if (!root) {
+    return (
+      <PaimonRootPendingPage
+        className="paimon-current-revision-page"
+        icon="snapshot"
+        tone="snapshot"
+        kind={t("paimon.snapshot")}
+        title={t("paimon.boundRevisionTitle")}
+        pending={projection.currentRevisionRootPending}
+        error={projection.currentRevisionRootError}
+        onRetry={() => void actions.loadCurrentRevisionRoot()}
+      />
+    );
+  }
+
   // A section reaches its account through the callback its own reading names.
   // Deletion-vector declarations belong to the Index account but are not a
   // second direct child beside Indexes. They stay visible below as a
@@ -93,74 +151,142 @@ export function PaimonCurrentRevisionView({
     deletionVectors: undefined,
     providerInventory: undefined,
   };
-  if (!root) {
-    return (
-      <Panel title={t("paimon.boundRevisionTitle")} surface="metadata">
-        {projection.currentRevisionRootPending
-          ? (
-            <div className="page-detail-state" role="status" aria-busy="true">
-              <Spinner />
-              <strong>{t("paimon.currentRevisionLoading")}</strong>
-            </div>
-          )
-          : (
-            <div className="page-detail-state is-error" role="alert">
-              <WorkbenchIcon name="snapshot" />
-              <strong>{t("paimon.currentRevisionUnavailable")}</strong>
-              {projection.currentRevisionRootError && (
-                <p>{projection.currentRevisionRootError}</p>
-              )}
-              <button
-                type="button"
-                className="ghost-button"
-                onClick={() => void actions.loadCurrentRevisionRoot()}
-              >
-                {t("paimon.retryRetainedProjection")}
-              </button>
-            </div>
-          )}
-      </Panel>
-    );
-  }
+  const directory = projectPaimonRevisionDirectory(
+    root,
+    sectionDrill,
+    { onOpenSnapshot, onOpenSchema },
+    t,
+    formats,
+  );
+  const qualifications = QUALIFICATION_SECTION_ORDER.map((key) => ({
+    term: t(sectionLabel(key)),
+    value: sectionReading(root.sections[key], t, formats),
+  }));
 
   return (
-    <div className="native-detail-page paimon-current-revision">
-      <OverviewDetailCard
+    <AccountGridPage
+      className="paimon-current-revision-page"
+      identity={(
+        <AccountSubjectBar
+          icon="snapshot"
+          tone="snapshot"
+          kind={t("paimon.boundRevisionTitle")}
+          name={root.targetRevision.sourceRevision}
+          address={t("paimon.snapshotClaimDetail", {
+            branch: root.targetRevision.branch,
+            schema: root.targetRevision.schemaId,
+          })}
+          tags={(
+            <>
+              <Tag tone="accent">{t("paimon.boundAtOpen")}</Tag>
+              <Tag tone={root.origin === "browserMock" ? "warning" : "positive"}>
+                {t(`paimon.origin.${root.origin}` as const)}
+              </Tag>
+              <Tag tone={root.providerInventory.status === "agrees" ? "positive" : "warning"}>
+                {t("paimon.providerInventoryBadge", {
+                  status: t(`paimon.inventoryStatus.${root.providerInventory.status}` as const),
+                })}
+              </Tag>
+              <Tag tone={data.overview?.query.status === "enabled" ? "positive" : "warning"}>
+                {data.overview?.query.status === "enabled"
+                  ? t("paimon.queryEnabledBadge")
+                  : t("paimon.queryDisabledBadge")}
+              </Tag>
+            </>
+          )}
+        />
+      )}
+      boundary={<PaimonRevisionBoundary root={root} t={t} />}
+    >
+      {/* Landing cards: they route, and ADR-0073 keeps the provenance of a
+        * section on the page that section opens. */}
+      <AccountCard
+        id="paimon-current-state"
+        icon="dataFile"
+        tone="data"
+        title={t("paimon.currentStateTitle")}
+        bodyKind="facts"
+        question={t("paimon.currentStateSubtitle")}
+        coverage={{ kind: "complete", retained: directory.currentState.length }}
+      >
+        <AccountFacts
+          label={t("paimon.currentRevisionQuestion")}
+          rows={directory.currentState}
+        />
+      </AccountCard>
+
+      <AccountCard
+        id="paimon-metadata-lineage"
         icon="snapshot"
         tone="snapshot"
-        title={t("paimon.boundRevisionTitle")}
-        subtitle={root.targetRevision.sourceRevision}
+        title={t("paimon.metadataLineageTitle")}
+        bodyKind="facts"
+        question={t("paimon.metadataLineageSubtitle")}
+        coverage={{ kind: "complete", retained: directory.metadataLineage.length }}
       >
-        <div className="tag-row">
-          <Tag tone="accent">{t("paimon.boundAtOpen")}</Tag>
-          <Tag tone={root.origin === "browserMock" ? "warning" : "positive"}>
-            {t(`paimon.origin.${root.origin}` as const)}
-          </Tag>
-          <Tag tone={root.providerInventory.status === "agrees" ? "positive" : "warning"}>
-            {t("paimon.providerInventoryBadge", {
-              status: t(`paimon.inventoryStatus.${root.providerInventory.status}` as const),
-            })}
-          </Tag>
-          <Tag tone={data.overview?.query.status === "enabled" ? "positive" : "warning"}>
-            {data.overview?.query.status === "enabled"
-              ? t("paimon.queryEnabledBadge")
-              : t("paimon.queryDisabledBadge")}
-          </Tag>
-        </div>
-      </OverviewDetailCard>
-      <StructureLedger
-        // The page's question is the ledger's own name: everything below it is
-        // an answer to one half of it or the other.
-        label={t("paimon.currentRevisionQuestion")}
-        groups={currentRevisionGroups(root, sectionDrill, {
-          onOpenSnapshot,
-          onOpenSchema,
-        }, t, formats)}
-      />
+        <AccountFacts
+          label={t("paimon.metadataLineageTitle")}
+          rows={directory.metadataLineage}
+        />
+      </AccountCard>
 
-      <PaimonCausalLimitsNotice limits={root.causalLimits} />
-    </div>
+      {/* Qualifications report rather than route, so this one does carry its
+        * provenance: these are readings the account established itself. */}
+      <AccountCard
+        id="paimon-revision-qualifications"
+        icon="evidence"
+        tone="file"
+        title={t("paimon.revisionQualificationsTitle")}
+        bodyKind="facts"
+        question={t("paimon.revisionQualificationsSubtitle")}
+        coverage={{ kind: "complete", retained: qualifications.length }}
+        provenance={uniformProvenance(
+          QUALIFICATION_SECTION_ORDER.map((key) => root.sections[key].provenance),
+        )}
+      >
+        <AccountFacts
+          label={t("paimon.revisionQualificationsTitle")}
+          rows={qualifications}
+        />
+      </AccountCard>
+    </AccountGridPage>
   );
+}
+
+/**
+ * What the bound Revision account cannot establish, stated where a boundary
+ * belongs and always visible.
+ *
+ * Each causal limit bounds every reading on the page, so it is a reading of the
+ * account's own scope rather than a warning about it — which is why the limits
+ * are `reads` and not `warnings`: a reader who never opened a disclosure would
+ * take the page's readings as unqualified, and that is the one misreading these
+ * exist to prevent.
+ */
+function PaimonRevisionBoundary({
+  root,
+  t,
+}: {
+  root: PaimonCurrentRevisionRoot;
+  t: Translate;
+}) {
+  const reads: EvidenceRow[] = [
+    {
+      term: t("paimon.evidenceOrigin"),
+      rank: "lead",
+      value: { kind: "text", value: t(`paimon.origin.${root.origin}` as const) },
+    },
+    {
+      term: t("paimon.policyVersion"),
+      value: { kind: "code", value: root.policyVersion },
+    },
+    ...root.causalLimits.map((limit: PaimonCausalLimit): EvidenceRow => ({
+      term: t(`paimon.causalLimitTerm.${limit}` as const),
+      rank: "trace",
+      value: { kind: "text", value: t(`paimon.causalLimit.${limit}` as const) },
+    })),
+  ];
+  return <AccountBoundary scope={t("paimon.scopeBoundRevision")} reads={reads} />;
 }
 
 /** Build-level Paimon support, deliberately separate from one bound Revision. */
@@ -171,79 +297,157 @@ export function PaimonCapabilitiesView({
   data: PaimonInspectorData;
   actions: PaimonInspectorActions;
 }) {
-  const { t } = useI18n();
+  const { formats, t } = useI18n();
   const projection = data.sessionProjection;
   const root = projection.currentRevision;
   if (!root) {
     return (
-      <Panel title={t("paimon.readerSupportTitle")} surface="metadata">
-        {projection.currentRevisionRootPending
-          ? (
-              <div className="page-detail-state" role="status" aria-busy="true">
-                <Spinner />
-                <strong>{t("paimon.currentRevisionLoading")}</strong>
-              </div>
-            )
-          : (
-              <div className="page-detail-state is-error" role="alert">
-                <WorkbenchIcon name="paimon" />
-                <strong>{t("paimon.currentRevisionUnavailable")}</strong>
-                <button
-                  type="button"
-                  className="ghost-button"
-                  onClick={() => void actions.loadCurrentRevisionRoot()}
-                >
-                  {t("paimon.retryRetainedProjection")}
-                </button>
-              </div>
-            )}
-      </Panel>
+      <PaimonRootPendingPage
+        className="paimon-capabilities-page"
+        icon="paimon"
+        tone="file"
+        kind={t("paimon.readerBuildKind")}
+        title={t("paimon.readerSupportTitle")}
+        pending={projection.currentRevisionRootPending}
+        error={projection.currentRevisionRootError}
+        onRetry={() => void actions.loadCurrentRevisionRoot()}
+      />
     );
   }
   return (
-    <div className="native-detail-page paimon-capabilities-page">
-      <OverviewDetailCard
+    <AccountGridPage
+      className="paimon-capabilities-page"
+      identity={(
+        // The subject of this page is the reader build, not the Revision the
+        // Session is bound to. Naming the Revision here would make a build fact
+        // look like table metadata, which is the exact confusion ADR-0059 split
+        // these pages to end.
+        <AccountSubjectBar
+          icon="paimon"
+          tone="file"
+          kind={t("paimon.readerBuildKind")}
+          name={t("paimon.readerSupportTitle")}
+          address={root.policyVersion}
+          tags={(
+            <Tag tone="neutral">
+              {t("paimon.capabilityCount", {
+                count: formats.number(root.capabilities.length),
+              })}
+            </Tag>
+          )}
+        />
+      )}
+    >
+      {/* No provenance chip: the shared vocabulary describes where a *reading*
+        * came from, and this table is not a reading of the target at all — it
+        * is what this build was compiled able to decode. Stamping it
+        * `decoderNative` would claim the file said something about itself. */}
+      <AccountCard
+        id="paimon-capabilities"
+        wide
         icon="paimon"
         tone="file"
-        title={t("paimon.readerSupportTitle")}
-        subtitle={t("paimon.formatCapabilitiesSubtitle")}
-      >
-        <div className="tag-row">
-          <Tag tone="neutral">{root.policyVersion}</Tag>
-          <Tag tone="accent">{root.capabilities.length}</Tag>
-        </div>
-      </OverviewDetailCard>
-      <Panel
         title={t("paimon.capabilitiesTitle")}
-        subtitle={t("paimon.capabilitiesSubtitle")}
-        surface="metadata"
-        flush
+        bodyKind="collection"
+        question={t("paimon.capabilitiesSubtitle")}
+        coverage={root.capabilities.length > 0
+          ? { kind: "complete", retained: root.capabilities.length }
+          : { kind: "notApplicable", reason: t("paimon.noCapabilities") }}
       >
-        <PaimonCapabilityTable capabilities={root.capabilities} />
-      </Panel>
-    </div>
+        {root.capabilities.length > 0
+          ? <PaimonCapabilityTable capabilities={root.capabilities} />
+          : undefined}
+      </AccountCard>
+    </AccountGridPage>
   );
 }
 
 /**
- * What the Revision is bound to, why its evidence is admitted, and what each
- * section holds.
+ * A page whose subject exists but whose retained projection has not arrived.
  *
- * The three-step "evidence spine" that used to stand beside this page said the
- * same three things in prose and then printed the facts again below it. Its
- * steps survive as the group subtitles, which is where a claim about how a
- * reading was derived belongs — attached to the readings it governs.
+ * The identity bar never vanishes during hydration, so the page keeps its shape
+ * and the single card carries the state: `pending` while the projection is in
+ * flight — route hydration, which is the one place that state is honest — and
+ * `unavailable` with the reason the projection gave once it has failed.
  */
-export function projectPaimonCurrentRevisionDirectoryGroups(
+function PaimonRootPendingPage({
+  className,
+  icon,
+  tone,
+  kind,
+  title,
+  pending,
+  error,
+  onRetry,
+}: {
+  className: string;
+  icon: WorkbenchIconName;
+  tone: OverviewDetailTone;
+  kind: string;
+  title: string;
+  pending: boolean;
+  error: string | null;
+  onRetry(): void;
+}) {
+  const { t } = useI18n();
+  return (
+    <AccountGridPage
+      className={className}
+      identity={(
+        <AccountSubjectBar icon={icon} tone={tone} kind={kind} name={title} />
+      )}
+    >
+      <AccountCard
+        id="paimon-retained-projection"
+        wide
+        icon={icon}
+        tone={tone}
+        title={title}
+        bodyKind="none"
+        coverage={pending
+          ? { kind: "pending" }
+          : {
+              kind: "unavailable",
+              reason: error ?? t("paimon.currentRevisionUnavailable"),
+            }}
+        actions={pending
+          ? (
+              <span className="loading-label" role="status" aria-busy="true">
+                <Spinner /> {t("paimon.currentRevisionLoading")}
+              </span>
+            )
+          : (
+              <>
+                {error && <span className="visually-hidden" role="alert">{error}</span>}
+                <AccountAction
+                  kind="retry"
+                  label={t("paimon.retryRetainedProjection")}
+                  onInvoke={onRetry}
+                />
+              </>
+            )}
+      />
+    </AccountGridPage>
+  );
+}
+
+/**
+ * What the Revision is bound to and what each of its sections holds, as two
+ * sets of typed destinations.
+ *
+ * One projection serves both the Overview's landing cards and the Bound
+ * Revision page, so the two cannot drift into naming the same account two ways.
+ */
+export function projectPaimonRevisionDirectory(
   root: PaimonCurrentRevisionRoot,
   sectionDrill: Record<PaimonCurrentRevisionSectionKey, (() => void) | undefined>,
   roots: {
     onOpenSnapshot?: () => void;
     onOpenSchema?: () => void;
   },
-  t: ReturnType<typeof useI18n>["t"],
-  formats: ReturnType<typeof useI18n>["formats"],
-): EvidenceGroup[] {
+  t: Translate,
+  formats: Formats,
+): { currentState: EvidenceRow[]; metadataLineage: EvidenceRow[] } {
   const sectionRow = (key: PaimonCurrentRevisionSectionKey): EvidenceRow => {
     const section = root.sections[key];
     const term = t(directorySectionLabel(key));
@@ -301,44 +505,34 @@ export function projectPaimonCurrentRevisionDirectoryGroups(
         : { kind: "code", value },
   });
 
-  return [
-    {
-      id: "paimon-current-state",
-      icon: "dataFile",
-      tone: "data",
-      title: t("paimon.currentStateTitle"),
-      subtitle: t("paimon.currentStateSubtitle"),
-      rows: CURRENT_STATE_SECTION_ORDER.map(sectionRow),
-    },
-    {
-      id: "paimon-metadata-lineage",
-      icon: "snapshot",
-      tone: "snapshot",
-      title: t("paimon.metadataLineageTitle"),
-      subtitle: t("paimon.metadataLineageSubtitle"),
-      rows: [
-        rootRow(
-          t("paimon.snapshotMetadataTitle"),
-          root.targetRevision.snapshotId,
-          roots.onOpenSnapshot,
-          t("paimon.openSnapshotRoot", { id: root.targetRevision.snapshotId ?? "" }),
-        ),
-        rootRow(
-          t("paimon.boundSchemaTitle"),
-          root.targetRevision.schemaId,
-          roots.onOpenSchema,
-          t("paimon.openSchemaRoot", { id: root.targetRevision.schemaId }),
-        ),
-        sectionRow("manifestLedger"),
-      ],
-    },
-  ];
+  return {
+    currentState: CURRENT_STATE_SECTION_ORDER.map(sectionRow),
+    metadataLineage: [
+      // Both destination families take the same "Open {section}" name: one
+      // projection now serves the Overview's landing card and the Bound
+      // Revision page, and a Route that reads two ways depending on which page
+      // opened it is the drift this projection exists to prevent.
+      rootRow(
+        t("paimon.snapshotMetadataTitle"),
+        root.targetRevision.snapshotId,
+        roots.onOpenSnapshot,
+        t("paimon.openAccountSection", { section: t("paimon.snapshotMetadataTitle") }),
+      ),
+      rootRow(
+        t("paimon.boundSchemaTitle"),
+        root.targetRevision.schemaId,
+        roots.onOpenSchema,
+        t("paimon.openAccountSection", { section: t("paimon.boundSchemaTitle") }),
+      ),
+      sectionRow("manifestLedger"),
+    ],
+  };
 }
 
 export function formatPaimonLayoutPopulationSummary(
   root: PaimonCurrentRevisionRoot,
-  t: ReturnType<typeof useI18n>["t"],
-  formats: ReturnType<typeof useI18n>["formats"],
+  t: Translate,
+  formats: Formats,
 ): string {
   const partitions = root.layoutPopulations.partitionIdentities;
   const buckets = root.layoutPopulations.bucketCoordinates;
@@ -357,38 +551,6 @@ export function formatPaimonLayoutPopulationSummary(
   });
 }
 
-function currentRevisionGroups(
-  root: PaimonCurrentRevisionRoot,
-  sectionDrill: Record<PaimonCurrentRevisionSectionKey, (() => void) | undefined>,
-  roots: {
-    onOpenSnapshot?: () => void;
-    onOpenSchema?: () => void;
-  },
-  t: ReturnType<typeof useI18n>["t"],
-  formats: ReturnType<typeof useI18n>["formats"],
-): EvidenceGroup[] {
-  return [
-    ...projectPaimonCurrentRevisionDirectoryGroups(
-      root,
-      sectionDrill,
-      roots,
-      t,
-      formats,
-    ),
-    {
-      id: "paimon-revision-qualifications",
-      icon: "evidence",
-      tone: "data",
-      title: t("paimon.revisionQualificationsTitle"),
-      subtitle: t("paimon.revisionQualificationsSubtitle"),
-      rows: QUALIFICATION_SECTION_ORDER.map((key) => ({
-        term: t(sectionLabel(key)),
-        value: sectionReading(root.sections[key], t, formats),
-      })),
-    },
-  ];
-}
-
 /**
  * What this build can decode, per physical artifact family and surface. Five
  * independent facts per row that mean the same thing at the same column, which
@@ -400,6 +562,7 @@ function PaimonCapabilityTable({
   capabilities: readonly PhysicalArtifactCapability[];
 }) {
   const { t } = useI18n();
+  const focused = useAccountCardOwnsPage();
   const columns: VirtualColumn<PhysicalArtifactCapability>[] = [
     {
       key: "family",
@@ -474,50 +637,8 @@ function PaimonCapabilityTable({
       rows={[...capabilities]}
       rowKey={(capability) => `${capability.family}:${capability.surface}`}
       emptyLabel={t("paimon.noCapabilities")}
-      height={TABLE_HEIGHT.virtual}
+      height={focused ? "fill" : GRID_CELL_ROWS * accountRowHeight()}
     />
-  );
-}
-
-/**
- * What this account cannot establish, stated once for the whole page. Each
- * limit is a bound on every reading above it, so it is a qualification on the
- * evidence rather than an error in it.
- */
-function PaimonCausalLimitsNotice({
-  limits,
-}: {
-  limits: readonly PaimonCausalLimit[];
-}) {
-  const { formats, t } = useI18n();
-  if (limits.length === 0) return null;
-  return (
-    <>
-      <div className="notice-row">
-        <WarningGlyph />
-        <div>
-          <strong>{t("paimon.causalLimitsTitle")}</strong>
-          <span>{t("paimon.causalLimitsSubtitle")}</span>
-        </div>
-      </div>
-      {/*
-        Open by default, and collapsible only afterwards. Each limit bounds
-        every reading on the page above it, so a reader who never thought to
-        click would take those readings as unqualified — which is the one
-        misreading this notice exists to prevent. The disclosure survives so a
-        reader who has taken the point can fold it away.
-      */}
-      <details className="evidence-warnings is-standalone" open>
-        <summary>
-          {t("paimon.causalLimitList", { count: formats.number(limits.length) })}
-        </summary>
-        <ul>
-          {limits.map((limit) => (
-            <li key={limit}>{t(`paimon.causalLimit.${limit}` as const)}</li>
-          ))}
-        </ul>
-      </details>
-    </>
   );
 }
 
@@ -528,6 +649,7 @@ export function PaimonAccountPageView({
   selectedManifestEntryReference = null,
   selectedChangelogEntryReference = null,
   selectedDeletionVectorReference = null,
+  routePageStale = false,
 }: {
   data: PaimonInspectorData;
   actions: PaimonInspectorActions;
@@ -535,76 +657,83 @@ export function PaimonAccountPageView({
   /**
    * Which retained occurrence the reader addressed, resolved by the navigation
    * layer. The page holds the collection; only the Route knows which member of
-   * it the reader asked to see beside it.
+   * it the reader asked to see as the page's own subject.
    */
   selectedManifestEntryReference?: string | null;
   selectedChangelogEntryReference?: string | null;
   selectedDeletionVectorReference?: string | null;
+  /**
+   * Whether the retained page answers a different request than the Route asks
+   * for. Only the Route layer can tell, and from here it is the same absence as
+   * holding no page at all: rendering the stale one would answer a question
+   * nobody asked under a heading that says otherwise.
+   */
+  routePageStale?: boolean;
 }) {
   const { formats, t } = useI18n();
   const projection = data.sessionProjection;
-  const page = projection.currentRevisionPage;
+  const page = routePageStale ? null : projection.currentRevisionPage;
   const pending = projection.currentRevisionPagePending;
+  const failure = projection.currentRevisionPageError;
   if (!page) {
     return (
-      <div className="native-detail-page paimon-account-page">
-        <Panel title={t("paimon.accountLedgerTitle")} surface="metadata">
-          {pending
-            ? (
-              <div className="page-detail-state" role="status" aria-busy="true">
-                <Spinner />
-                <strong>{t("paimon.accountPageLoading")}</strong>
-              </div>
-            )
-            // A page that failed to load is not a collection that turned out to
-            // be empty, so it never borrows the empty claim.
-            : projection.currentRevisionPageError
-              ? (
-                <div className="page-detail-state is-error" role="alert">
-                  <WorkbenchIcon name="evidence" />
-                  <p>{projection.currentRevisionPageError}</p>
-                </div>
-              )
-              : (
-                <div className="page-detail-state" role="status">
-                  <WorkbenchIcon name="evidence" />
-                  <strong>{t("paimon.accountPageEmpty")}</strong>
-                </div>
-              )}
-        </Panel>
-      </div>
+      <AccountGridPage
+        className="paimon-account-page"
+        // The identity band never vanishes while a page hydrates, and it must
+        // not name a state the card is about to contradict: the subject is the
+        // Revision's evidence either way.
+        identity={(
+          <AccountSubjectBar
+            icon="evidence"
+            tone="file"
+            kind={t("paimon.boundRevisionTitle")}
+            name={t("paimon.accountLedgerTitle")}
+          />
+        )}
+      >
+        <AccountCard
+          id="paimon-account-collection"
+          wide
+          icon="evidence"
+          tone="file"
+          title={t("paimon.accountLedgerTitle")}
+          bodyKind="none"
+          coverage={pending
+            ? { kind: "pending" }
+            : failure
+              // A page that failed to load is not a collection that turned out
+              // to be empty, so it never borrows the empty claim.
+              ? { kind: "unavailable", reason: failure }
+              : routePageStale
+                // Navigation asked for a page other than the retained one, so
+                // the request that answers it is on its way out. `notRetained`
+                // would settle an account that has not been opened.
+                ? { kind: "pending" }
+                : { kind: "notRetained", reason: t("paimon.accountPageAbsent") }}
+          actions={failure
+            ? <span className="visually-hidden" role="alert">{failure}</span>
+            : undefined}
+        />
+      </AccountGridPage>
     );
   }
 
-  const selectedManifestEntry = page.kind === "manifestEntries"
-    ? page.items.find((item) => (
-        item.manifestEntryReference === selectedManifestEntryReference
-      )) ?? null
-    : null;
-  const selectedChangelogEntry = page.kind === "changelogEntries"
-    ? page.items.find((item) => (
-        item.manifestEntryReference === selectedChangelogEntryReference
-      )) ?? null
-    : null;
-  const selectedDeletionVector = page.kind === "deletionVectors"
-    ? page.items.find((item) => (
-        item.declarationReference === selectedDeletionVectorReference
-      )) ?? null
-    : null;
-  const selectedDetailKey = selectedManifestEntry?.manifestEntryReference
-    ?? selectedChangelogEntry?.manifestEntryReference
-    ?? selectedDeletionVector?.declarationReference
-    ?? null;
-  const projectedRows = rowsForPaimonAccountPage(page, { t, formats, drills });
-  // Once a retained item's detail is already projected above its collection,
-  // retaining the same row's chevron promises a deeper destination but only
-  // re-enters the current Route. Keep peer rows navigable and make the selected
-  // selected item an honest plain reading.
-  const rows = selectedDetailKey
-    ? projectedRows.map((row) => row.key === selectedDetailKey
-      ? { ...row, onActivate: undefined }
-      : row)
-    : projectedRows;
+  const selection = selectedOccurrence(
+    page,
+    {
+      manifestEntry: selectedManifestEntryReference,
+      changelogEntry: selectedChangelogEntryReference,
+      deletionVector: selectedDeletionVectorReference,
+    },
+    { t, drills },
+  );
+  const rows = rowsForPaimonAccountPage(page, { t, formats, drills });
+  const rowPage: BoundedPage<AccountRow> = {
+    offset: page.offset,
+    limit: page.limit,
+    total: page.total,
+    items: rows,
+  };
   const activeRawReference = projection.currentRevisionRawValue?.reference ?? null;
   const activeRawRow = rows.find((row) => row.rawReference === activeRawReference) ?? null;
   const purpose = page.kind === "dataFileIdentities"
@@ -618,65 +747,115 @@ export function PaimonAccountPageView({
           ),
         })
       : pagePurpose(page.kind, t);
-  const slice = pageWindow({
-    offset: page.offset,
-    limit: page.limit,
-    total: page.total,
-    itemCount: page.items.length,
-  });
-  // The page-level coverage and origin qualify every row equally, so they are
-  // stated once beside the window rather than repeated down a column.
-  const range = t("paimon.accountPageRange", {
-    first: formats.number(slice.first),
-    last: formats.number(slice.last),
-    total: formats.number(page.total),
-    coverage: coverageDetail(page.coverage, t, formats),
-    origin: t(`paimon.origin.${page.origin}` as const),
-  });
-  // A collection that fits in one page is not a window over anything, so it is
-  // offered no pager; a page being replaced still says so.
-  const paged = page.total > page.limit;
-  const framed = pending !== null || paged;
+  const emblem = ACCOUNT_PAGE_EMBLEM[page.kind];
+  const title = pageTitle(page, t);
+  const coverage = accountPageCoverage(page, rowPage, t, formats);
+
   return (
-    <div className="native-detail-page paimon-account-page">
-      {selectedManifestEntry && (
-        <PaimonManifestEntryOccurrenceView
-          entry={selectedManifestEntry}
-          drills={drills}
+    <AccountGridPage
+      className="paimon-account-page"
+      identity={selection
+        ? (
+            <AccountSubjectBar
+              icon="manifest"
+              tone="manifest"
+              kind={selection.kind}
+              name={selection.name}
+              address={selection.address}
+            />
+          )
+        : (
+            <AccountSubjectBar
+              icon={emblem.icon}
+              tone={emblem.tone}
+              kind={t("paimon.accountLedgerTitle")}
+              name={title}
+              address={purpose ?? undefined}
+            />
+          )}
+      // The Revision's own totals, as the wholes this listing's rows are parts
+      // of. Absent until the Table overview lands, because a strip of blanks
+      // would say less than no strip at all.
+      claims={data.overview
+        ? paimonTableClaims({
+            overview: data.overview,
+            activeFiles: revisionTotal(projection.currentRevision, "activeFiles", data.overview.dataFileCount),
+            manifests: revisionTotal(projection.currentRevision, "manifestLedger", data.overview.manifestCount),
+            formats,
+            t,
+          })
+        : undefined}
+      boundary={(
+        <AccountBoundary
+          scope={t("paimon.scopeRetainedAccount")}
+          reads={[
+            {
+              term: t("paimon.evidenceOrigin"),
+              rank: "lead",
+              value: { kind: "text", value: t(`paimon.origin.${page.origin}` as const) },
+            },
+            {
+              term: t("paimon.coverageTerm"),
+              value: { kind: "text", value: coverageDetail(page.coverage, t, formats) },
+            },
+          ]}
+          warnings={[
+            ...(page.reason ? [page.reason] : []),
+            ...(failure ? [failure] : []),
+            ...(selection ? [selection.limit] : []),
+          ]}
         />
       )}
-      {selectedChangelogEntry && (
-        <PaimonChangelogOccurrenceView entry={selectedChangelogEntry} />
-      )}
-      {selectedDeletionVector && (
-        <PaimonDeletionVectorDeclarationView
-          declaration={selectedDeletionVector}
-          drills={drills}
-        />
-      )}
-      <Panel
-        title={pageTitle(page, t)}
-        subtitle={purpose
-          ? t("paimon.accountPagePurposeSubtitle", { purpose, summary: range })
-          : range}
-        surface="metadata"
-        flush
-        actions={framed && (
-          <span className="tag-row">
-            {pending && (
-              <span className="loading-label" role="status">
+    >
+      {selection?.cards}
+
+      {/* The collection stays a peer of the addressed occurrence and keeps
+        * every row's drill: the card above is the page's subject, and a subject
+        * is not a member of its own collection's coverage. */}
+      <AccountCard
+        id="paimon-account-collection"
+        wide={!selection}
+        className={selection ? "is-wide" : undefined}
+        icon={emblem.icon}
+        tone={emblem.tone}
+        title={title}
+        bodyKind="collection"
+        question={purpose ?? undefined}
+        coverage={coverage}
+        cut={collectionCut(coverage, rowPage)}
+        provenance={pageProvenance(page)}
+        actions={pending
+          ? (
+              <span className="loading-label" role="status" aria-busy="true">
                 <Spinner /> {t("paimon.accountPageReplacing")}
               </span>
-            )}
-            {paged && (
-              <Pager
-                offset={page.offset}
-                limit={page.limit}
-                total={page.total}
-                itemCount={page.items.length}
-                disabled={pending !== null}
-                previousLabel={t("paimon.previousPage")}
-                nextLabel={t("paimon.nextPage")}
+            )
+          : failure
+            ? <span className="visually-hidden" role="alert">{failure}</span>
+            : undefined}
+      >
+        {pageHasRows(rowPage)
+          ? (
+              <AccountCollection
+                ariaLabel={title}
+                page={rowPage}
+                columns={accountColumns(rows, {
+                  t,
+                  formats,
+                  disabled: pending !== null,
+                  activeRawReference,
+                  onOpenRawValue: (reference) => void actions.loadCurrentRevisionRawValue(
+                    reference,
+                  ),
+                })}
+                rowKey={(row) => row.key}
+                emptyLabel={emptyClaim(page.kind, t)}
+                // A window being replaced offers no second move until the first
+                // one lands, so the Pager disables itself rather than queueing.
+                // `busy`, not an absent handler: dropping the handler is how a
+                // collection says it has no offset action at all, and the
+                // control would vanish and reappear on every page turn.
+                busy={pending !== null}
                 onPageChange={(offset) => void actions.loadCurrentRevisionPage({
                   kind: page.kind,
                   parent: page.parent,
@@ -684,485 +863,780 @@ export function PaimonAccountPageView({
                   limit: page.limit,
                 })}
               />
-            )}
-          </span>
-        )}
-      >
-        <VirtualTable
-          ariaLabel={pageTitle(page, t)}
-          columns={accountColumns(rows, {
-            t,
-            formats,
-            disabled: pending !== null,
-            activeRawReference,
-            onOpenRawValue: (reference) => void actions.loadCurrentRevisionRawValue(
-              reference,
-            ),
-          })}
-          rows={rows}
-          rowKey={(row) => row.key}
-          selectedKey={activeRawRow?.key ?? selectedDetailKey}
-          emptyLabel={emptyClaim(page.kind, t)}
-          height={TABLE_HEIGHT.virtual}
-        />
-        {page.reason && (
-          <div className="page-detail-state is-error" role="alert">
-            <p>{page.reason}</p>
-          </div>
-        )}
-        {projection.currentRevisionPageError && (
-          <div className="page-detail-state is-error" role="alert">
-            <p>{projection.currentRevisionPageError}</p>
-          </div>
-        )}
-      </Panel>
+            )
+          : undefined}
+      </AccountCard>
+
       <PaimonRawValueWindowView
         data={data}
         expectedReference={activeRawRow?.rawReference ?? null}
         evidenceLabel={activeRawRow?.evidence}
       />
-    </div>
+    </AccountGridPage>
   );
 }
 
-function PaimonManifestEntryOccurrenceView({
-  entry,
-  drills,
-}: {
-  entry: PaimonManifestEntryItem;
-  drills: PaimonAccountDrills;
-}) {
-  const { t } = useI18n();
+const ACCOUNT_PAGE_EMBLEM: Record<
+  PaimonAccountPageKind,
+  { icon: WorkbenchIconName; tone: OverviewDetailTone }
+> = {
+  manifestOccurrences: { icon: "manifest", tone: "manifest" },
+  manifestArtifacts: { icon: "manifest", tone: "manifest" },
+  manifestEntries: { icon: "manifest", tone: "manifest" },
+  dataFileIdentities: { icon: "dataFile", tone: "data" },
+  partitions: { icon: "columns", tone: "file" },
+  bucketCoordinates: { icon: "columns", tone: "file" },
+  changelogEntries: { icon: "manifest", tone: "manifest" },
+  indexEntries: { icon: "evidence", tone: "file" },
+  deletionVectors: { icon: "evidence", tone: "file" },
+};
+
+/**
+ * The retained occurrence a Route addressed, as this page's own subject.
+ *
+ * Only the Route knows which member the reader asked for, and only the page
+ * holds the collection it came out of — so the resolution happens here and the
+ * result is a subject bar plus its facts cards, never a detail block wedged
+ * above a collection with its own row's drill removed.
+ */
+function selectedOccurrence(
+  page: PaimonAccountPage,
+  references: {
+    manifestEntry: string | null;
+    changelogEntry: string | null;
+    deletionVector: string | null;
+  },
+  { t, drills }: { t: Translate; drills: PaimonAccountDrills },
+): SelectedOccurrence | null {
+  if (page.kind === "manifestEntries" && references.manifestEntry !== null) {
+    const entry = page.items.find((item) => (
+      item.manifestEntryReference === references.manifestEntry
+    ));
+    return entry ? manifestEntryOccurrence(entry, t, drills) : null;
+  }
+  if (page.kind === "changelogEntries" && references.changelogEntry !== null) {
+    const entry = page.items.find((item) => (
+      item.manifestEntryReference === references.changelogEntry
+    ));
+    return entry ? changelogOccurrence(entry, t) : null;
+  }
+  if (page.kind === "deletionVectors" && references.deletionVector !== null) {
+    const declaration = page.items.find((item) => (
+      item.declarationReference === references.deletionVector
+    ));
+    return declaration ? deletionVectorOccurrence(declaration, t, drills) : null;
+  }
+  return null;
+}
+
+interface SelectedOccurrence {
+  reference: string;
+  kind: string;
+  name: string;
+  address: string;
+  /** What this occurrence is *not* evidence of, for the page's boundary. */
+  limit: string;
+  cards: ReactNode;
+}
+
+function manifestEntryOccurrence(
+  entry: PaimonManifestEntryItem,
+  t: Translate,
+  drills: PaimonAccountDrills,
+): SelectedOccurrence {
   const changeKind = t(`paimon.changeKind.${entry.changeKind}` as const);
   const identityReference = entry.dataFileIdentityReference;
-  return (
-    <>
-      <StructureLedger
-        label={t("paimon.manifestOccurrenceLedger", { file: entry.fileName })}
-        groups={[{
-          id: "paimon-manifest-occurrence",
-          icon: "manifest",
-          tone: "manifest",
-          title: t("paimon.manifestOccurrenceTitle"),
-          subtitle: t("paimon.manifestOccurrenceSubtitle"),
-          rows: [
-            {
-              term: t("paimon.entryFile"),
-              rank: "lead",
-              value: { kind: "code", value: entry.fileName },
-            },
-            {
-              term: t("paimon.entryFormat"),
-              value: { kind: "chips", values: [entry.fileFormat] },
-            },
-            {
-              term: t("paimon.manifestRole"),
-              value: { kind: "text", value: t(`paimon.manifestRole.${entry.role}` as const) },
-            },
-            {
-              term: t("paimon.entryKind"),
-              value: changeKindValue(entry.changeKind, changeKind),
-            },
-            {
-              term: t("paimon.membership"),
-              value: membershipValue(entry.membership, t),
-            },
-            {
-              term: t("paimon.sourceOrdinal"),
-              value: { kind: "count", value: entry.sourceOrdinal },
-            },
-            {
-              term: t("paimon.manifestEntryReference"),
-              rank: "trace",
-              value: { kind: "code", value: entry.manifestEntryReference },
-            },
-            {
-              term: t("paimon.dataIdentityReference"),
-              rank: "trace",
-              // The drill sits on the reference it opens, so the reader can see
-              // which identity the claim resolves to before following it.
-              value: identityReference
-                ? {
-                    kind: "rendered",
-                    label: identityReference,
-                    content: (
-                      <DrillLink
-                        aria-label={t("paimon.revealCurrentIdentity")}
-                        onClick={() => drills.revealDataFileIdentity(
-                          identityReference,
-                          { kind: "manifestEntry", item: entry },
-                        )}
-                      >
-                        <code>{identityReference}</code>
-                      </DrillLink>
-                    ),
-                  }
-                : { kind: "missing", label: t("paimon.noOrdinaryIdentity") },
-            },
-          ],
-        }]}
-      />
-      <div className="physical-rows-notice">
-        <strong>{t("paimon.manifestClaim")}</strong>
-        <span>{t("paimon.manifestClaimLimit")}</span>
-      </div>
-    </>
-  );
+  const facts: EvidenceRow[] = [
+    { term: t("paimon.entryFile"), rank: "lead", value: { kind: "code", value: entry.fileName } },
+    { term: t("paimon.entryFormat"), value: { kind: "chips", values: [entry.fileFormat] } },
+    {
+      term: t("paimon.manifestRole"),
+      value: { kind: "text", value: t(`paimon.manifestRole.${entry.role}` as const) },
+    },
+    { term: t("paimon.entryKind"), value: changeKindValue(entry.changeKind, changeKind) },
+    { term: t("paimon.membership"), value: membershipValue(entry.membership, t) },
+    { term: t("paimon.sourceOrdinal"), value: { kind: "count", value: entry.sourceOrdinal } },
+  ];
+  const handles: EvidenceRow[] = [
+    {
+      term: t("paimon.manifestEntryReference"),
+      rank: "trace",
+      value: { kind: "code", value: entry.manifestEntryReference },
+    },
+    {
+      term: t("paimon.dataIdentityReference"),
+      rank: "trace",
+      // The drill sits on the reference it opens, so the reader can see which
+      // identity the claim resolves to before following it.
+      value: identityReference
+        ? {
+            kind: "rendered",
+            label: identityReference,
+            content: (
+              <DrillLink
+                aria-label={t("paimon.revealCurrentIdentity")}
+                onClick={() => drills.revealDataFileIdentity(
+                  identityReference,
+                  { kind: "manifestEntry", item: entry },
+                )}
+              >
+                <code>{identityReference}</code>
+              </DrillLink>
+            ),
+          }
+        : { kind: "missing", label: t("paimon.noOrdinaryIdentity") },
+    },
+  ];
+  return {
+    reference: entry.manifestEntryReference,
+    kind: t("paimon.manifestOccurrenceTitle"),
+    name: entry.fileName,
+    address: t("paimon.occurrenceAddress", {
+      primary: t(`paimon.manifestRole.${entry.role}` as const),
+      secondary: changeKind,
+    }),
+    limit: t("paimon.manifestClaimLimit"),
+    cards: (
+      <>
+        <AccountCard
+          id="paimon-manifest-occurrence"
+          icon="manifest"
+          tone="manifest"
+          title={t("paimon.manifestOccurrenceTitle")}
+          bodyKind="facts"
+          question={t("paimon.manifestOccurrenceSubtitle")}
+          coverage={{ kind: "complete", retained: facts.length }}
+          provenance={uniformProvenance([entry.provenance])}
+        >
+          <AccountFacts
+            label={t("paimon.manifestOccurrenceLedger", { file: entry.fileName })}
+            rows={facts}
+          />
+        </AccountCard>
+        <OccurrenceReferencesCard id="paimon-manifest-occurrence-references" rows={handles} />
+      </>
+    ),
+  };
 }
 
-function PaimonChangelogOccurrenceView({
-  entry,
-}: {
-  entry: PaimonChangelogEntryItem;
-}) {
-  const { t } = useI18n();
+function changelogOccurrence(
+  entry: PaimonChangelogEntryItem,
+  t: Translate,
+): SelectedOccurrence {
   const changeKind = t(`paimon.changeKind.${entry.changeKind}` as const);
-  return (
-    <>
-      <StructureLedger
-        label={t("paimon.changelogOccurrenceLedger", { file: entry.fileName })}
-        groups={[{
-          id: "paimon-changelog-occurrence",
-          icon: "manifest",
-          tone: "manifest",
-          title: t("paimon.changelogOccurrenceTitle"),
-          subtitle: t("paimon.changelogOccurrenceSubtitle"),
-          rows: [
-            {
-              term: t("paimon.changelogFile"),
-              rank: "lead",
-              value: { kind: "code", value: entry.fileName },
-            },
-            {
-              term: t("paimon.entryFormat"),
-              value: { kind: "chips", values: [entry.fileFormat] },
-            },
-            {
-              term: t("paimon.entryKind"),
-              value: changeKindValue(entry.changeKind, changeKind),
-            },
-            {
-              term: t("paimon.physicalRecords"),
-              value: numericValue(entry.physicalRecords, "count", t),
-            },
-            {
-              term: t("paimon.sourceOrdinal"),
-              value: { kind: "count", value: entry.sourceOrdinal },
-            },
-            {
-              term: t("paimon.ledgerProvenance"),
-              rank: "trace",
-              value: { kind: "code", value: entry.provenance.class },
-            },
-            {
-              term: t("paimon.manifestEntryReference"),
-              rank: "trace",
-              value: { kind: "code", value: entry.manifestEntryReference },
-            },
-            {
-              term: t("paimon.manifestArtifactReference"),
-              rank: "trace",
-              value: { kind: "code", value: entry.manifestArtifactReference },
-            },
-            {
-              term: t("paimon.artifactReference"),
-              rank: "trace",
-              value: entry.artifactReference
-                ? { kind: "code", value: entry.artifactReference }
-                : { kind: "missing", label: t("inspector.notReported") },
-            },
-          ],
-        }]}
-      />
-      <div className="physical-rows-notice">
-        <strong>{t("paimon.changelogClaim")}</strong>
-        <span>{t("paimon.changelogOccurrenceLimit")}</span>
-      </div>
-    </>
-  );
+  const facts: EvidenceRow[] = [
+    {
+      term: t("paimon.changelogFile"),
+      rank: "lead",
+      value: { kind: "code", value: entry.fileName },
+    },
+    { term: t("paimon.entryFormat"), value: { kind: "chips", values: [entry.fileFormat] } },
+    { term: t("paimon.entryKind"), value: changeKindValue(entry.changeKind, changeKind) },
+    {
+      term: t("paimon.physicalRecords"),
+      value: numericValue(entry.physicalRecords, "count", t),
+    },
+    { term: t("paimon.sourceOrdinal"), value: { kind: "count", value: entry.sourceOrdinal } },
+  ];
+  const handles: EvidenceRow[] = [
+    {
+      term: t("paimon.manifestEntryReference"),
+      rank: "trace",
+      value: { kind: "code", value: entry.manifestEntryReference },
+    },
+    {
+      term: t("paimon.manifestArtifactReference"),
+      rank: "trace",
+      value: { kind: "code", value: entry.manifestArtifactReference },
+    },
+    {
+      term: t("paimon.artifactReference"),
+      rank: "trace",
+      value: entry.artifactReference
+        ? { kind: "code", value: entry.artifactReference }
+        : { kind: "missing", label: t("inspector.notReported") },
+    },
+  ];
+  return {
+    reference: entry.manifestEntryReference,
+    kind: t("paimon.changelogOccurrenceTitle"),
+    name: entry.fileName,
+    address: t("paimon.occurrenceAddress", {
+      primary: changeKind,
+      secondary: entry.fileFormat,
+    }),
+    limit: t("paimon.changelogOccurrenceLimit"),
+    cards: (
+      <>
+        <AccountCard
+          id="paimon-changelog-occurrence"
+          icon="manifest"
+          tone="manifest"
+          title={t("paimon.changelogOccurrenceTitle")}
+          bodyKind="facts"
+          question={t("paimon.changelogOccurrenceSubtitle")}
+          coverage={{ kind: "complete", retained: facts.length }}
+          provenance={uniformProvenance([entry.provenance])}
+        >
+          <AccountFacts
+            label={t("paimon.changelogOccurrenceLedger", { file: entry.fileName })}
+            rows={facts}
+          />
+        </AccountCard>
+        <OccurrenceReferencesCard id="paimon-changelog-occurrence-references" rows={handles} />
+      </>
+    ),
+  };
 }
 
-function PaimonDeletionVectorDeclarationView({
-  declaration,
-  drills,
-}: {
-  declaration: PaimonDeletionVectorItem;
-  drills: PaimonAccountDrills;
-}) {
-  const { t } = useI18n();
+function deletionVectorOccurrence(
+  declaration: PaimonDeletionVectorItem,
+  t: Translate,
+  drills: PaimonAccountDrills,
+): SelectedOccurrence {
+  const association = t(
+    `paimon.deletionVectorAssociation.${declaration.association}` as const,
+  );
   const identityReference = declaration.association === "exact"
     ? declaration.dataFileIdentityReference
     : null;
+  const facts: EvidenceRow[] = [
+    {
+      term: t("paimon.entryFile"),
+      rank: "lead",
+      value: { kind: "code", value: declaration.declaredFileName },
+    },
+    {
+      term: t("paimon.deletionVectorAssociation"),
+      value: {
+        kind: "rendered",
+        label: association,
+        content: (
+          <Tag tone={declaration.association === "exact"
+            ? "positive"
+            : declaration.association === "conflict"
+              ? "warning"
+              : "neutral"}
+          >
+            {association}
+          </Tag>
+        ),
+      },
+    },
+    {
+      term: t("paimon.deletionVectorRangeOrdinal"),
+      value: { kind: "count", value: declaration.rangeOrdinal },
+    },
+    {
+      term: t("paimon.deletionVectorOffset"),
+      value: numericValue(declaration.offset, "count", t),
+    },
+    {
+      term: t("paimon.deletionVectorLength"),
+      value: numericValue(declaration.length, "count", t),
+    },
+    { term: t("paimon.cardinality"), value: numericValue(declaration.cardinality, "count", t) },
+  ];
+  const handles: EvidenceRow[] = [
+    {
+      term: t("paimon.dataIdentityReference"),
+      rank: "trace",
+      value: identityReference
+        ? {
+            kind: "rendered",
+            label: identityReference,
+            content: (
+              <DrillLink
+                aria-label={t("paimon.revealCurrentIdentity")}
+                onClick={() => drills.revealDataFileIdentity(
+                  identityReference,
+                  { kind: "deletionVector", item: declaration },
+                )}
+              >
+                <code>{identityReference}</code>
+              </DrillLink>
+            ),
+          }
+        : { kind: "missing", label: t("paimon.noExactDataIdentity") },
+    },
+    {
+      term: t("paimon.indexEntryReference"),
+      rank: "trace",
+      value: { kind: "code", value: declaration.indexEntryReference },
+    },
+    {
+      term: t("paimon.deletionVectorReference"),
+      rank: "trace",
+      value: { kind: "code", value: declaration.declarationReference },
+    },
+    {
+      term: t("paimon.artifactReference"),
+      rank: "trace",
+      value: declaration.artifactReference
+        ? { kind: "code", value: declaration.artifactReference }
+        : { kind: "missing", label: t("inspector.notReported") },
+    },
+  ];
+  return {
+    reference: declaration.declarationReference,
+    kind: t("paimon.deletionVectorDeclarationTitle"),
+    name: declaration.declaredFileName,
+    address: t("paimon.occurrenceAddress", {
+      primary: association,
+      secondary: `#${declaration.rangeOrdinal}`,
+    }),
+    limit: t("paimon.deletionVectorClaimLimit"),
+    cards: (
+      <>
+        <AccountCard
+          id="paimon-deletion-vector-declaration"
+          icon="manifest"
+          tone="manifest"
+          title={t("paimon.deletionVectorDeclarationTitle")}
+          bodyKind="facts"
+          question={t("paimon.deletionVectorDeclarationSubtitle")}
+          coverage={{ kind: "complete", retained: facts.length }}
+          provenance={uniformProvenance([declaration.provenance])}
+        >
+          <AccountFacts
+            label={t("paimon.deletionVectorLedger", {
+              file: declaration.declaredFileName,
+            })}
+            rows={facts}
+          />
+        </AccountCard>
+        <OccurrenceReferencesCard id="paimon-deletion-vector-references" rows={handles} />
+      </>
+    ),
+  };
+}
+
+/**
+ * The opaque handles an occurrence resolves through.
+ *
+ * They are the account's own identifiers rather than anything the artifact
+ * wrote, which is why they sit in their own card with `accountDerived`
+ * provenance instead of borrowing the source's.
+ */
+function OccurrenceReferencesCard({
+  id,
+  rows,
+}: {
+  id: string;
+  rows: readonly EvidenceRow[];
+}) {
+  const { t } = useI18n();
   return (
-    <>
-      <StructureLedger
-        label={t("paimon.deletionVectorLedger", { file: declaration.declaredFileName })}
-        groups={[{
-          id: "paimon-deletion-vector-declaration",
-          icon: "manifest",
-          tone: "manifest",
-          title: t("paimon.deletionVectorDeclarationTitle"),
-          subtitle: t("paimon.deletionVectorDeclarationSubtitle"),
-          rows: [
-            {
-              term: t("paimon.entryFile"),
-              rank: "lead",
-              value: { kind: "code", value: declaration.declaredFileName },
-            },
-            {
-              term: t("paimon.deletionVectorAssociation"),
-              value: {
-                kind: "rendered",
-                label: t(`paimon.deletionVectorAssociation.${declaration.association}` as const),
-                content: (
-                  <Tag tone={declaration.association === "exact"
-                    ? "positive"
-                    : declaration.association === "conflict"
-                      ? "warning"
-                      : "neutral"}
-                  >
-                    {t(`paimon.deletionVectorAssociation.${declaration.association}` as const)}
-                  </Tag>
-                ),
-              },
-            },
-            {
-              term: t("paimon.deletionVectorRangeOrdinal"),
-              value: { kind: "count", value: declaration.rangeOrdinal },
-            },
-            {
-              term: t("paimon.deletionVectorOffset"),
-              value: numericValue(declaration.offset, "count", t),
-            },
-            {
-              term: t("paimon.deletionVectorLength"),
-              value: numericValue(declaration.length, "count", t),
-            },
-            {
-              term: t("paimon.cardinality"),
-              value: numericValue(declaration.cardinality, "count", t),
-            },
-            {
-              term: t("paimon.dataIdentityReference"),
-              rank: "trace",
-              value: identityReference
-                ? {
-                    kind: "rendered",
-                    label: identityReference,
-                    content: (
-                      <DrillLink
-                        aria-label={t("paimon.revealCurrentIdentity")}
-                        onClick={() => drills.revealDataFileIdentity(
-                          identityReference,
-                          { kind: "deletionVector", item: declaration },
-                        )}
-                      >
-                        <code>{identityReference}</code>
-                      </DrillLink>
-                    ),
-                  }
-                : { kind: "missing", label: t("paimon.noExactDataIdentity") },
-            },
-            {
-              term: t("paimon.indexEntryReference"),
-              rank: "trace",
-              value: { kind: "code", value: declaration.indexEntryReference },
-            },
-            {
-              term: t("paimon.deletionVectorReference"),
-              rank: "trace",
-              value: { kind: "code", value: declaration.declarationReference },
-            },
-            {
-              term: t("paimon.artifactReference"),
-              rank: "trace",
-              value: declaration.artifactReference
-                ? { kind: "code", value: declaration.artifactReference }
-                : { kind: "missing", label: t("inspector.notReported") },
-            },
-          ],
-        }]}
-      />
-      <div className="physical-rows-notice">
-        <strong>{t("paimon.deletionVectorClaim")}</strong>
-        <span>{t("paimon.deletionVectorClaimLimit")}</span>
-      </div>
-    </>
+    <AccountCard
+      id={id}
+      icon="evidence"
+      tone="file"
+      title={t("paimon.referencesTitle")}
+      bodyKind="facts"
+      question={t("paimon.referencesSubtitle")}
+      coverage={{ kind: "complete", retained: rows.length }}
+      provenance="accountDerived"
+    >
+      <AccountFacts label={t("paimon.referencesTitle")} rows={rows} />
+    </AccountCard>
   );
 }
 
+/**
+ * A subject this Route addresses that the Session does not hold the body of.
+ *
+ * These are the routes hydration used to blank: a data file whose account page
+ * has not arrived, and a nested format arena whose walk has not answered. What
+ * is missing is the evidence, never the question — the Route still knows what
+ * the reader asked for, so ADR-0075's rule applies unchanged. The band names
+ * the subject and one card declares how absent the reading is, which is the
+ * only part a caller can answer: only they know whether a bound was hit, a
+ * read is in flight, or one failed.
+ *
+ * The name comes from the Route's retained display label, which is exactly
+ * what that label is for — it is ancestry, never evidence identity, and using
+ * it here commits the page to nothing it has not read.
+ */
+export function PaimonAbsentSubjectPage({
+  className,
+  icon,
+  tone,
+  kind,
+  name,
+  address,
+  title,
+  question,
+  coverage,
+}: {
+  className: string;
+  icon: WorkbenchIconName;
+  tone: OverviewDetailTone;
+  kind: string;
+  name: string;
+  address?: string;
+  title: string;
+  question?: string;
+  coverage: AccountCoverage;
+}) {
+  const failure = coverage.kind === "unavailable" ? coverage.reason : null;
+  return (
+    <AccountGridPage
+      className={className}
+      identity={(
+        <AccountSubjectBar
+          icon={icon}
+          tone={tone}
+          kind={kind}
+          name={name}
+          address={address}
+        />
+      )}
+    >
+      <AccountCard
+        id="paimon-absent-subject"
+        wide
+        icon={icon}
+        tone={tone}
+        title={title}
+        bodyKind="none"
+        question={question}
+        coverage={coverage}
+        // The chip carries the reason, but a read that failed while the reader
+        // was waiting has to reach a screen reader too.
+        actions={failure
+          ? <span className="visually-hidden" role="alert">{failure}</span>
+          : undefined}
+      />
+    </AccountGridPage>
+  );
+}
+
+/**
+ * The wholes a nested data file's own listings are parts of.
+ *
+ * A file inside a Paimon table is not an Inspection Target, so it carries no
+ * file overview — `PaimonInspectorData` omits the field outright — and its
+ * Stripe, Row Group and Block listings had nothing to state their rows against.
+ * The Revision does hold declared totals for that file, and those are exactly
+ * the denominators the listing was missing: the stripes below cover these
+ * records, out of these bytes.
+ *
+ * Manifest-declared rather than decoder-observed, which is why each supporting
+ * line says so and why this cannot simply be dressed up as an overview. The two
+ * disagreeing is a finding this product exists to surface, and a claim that hid
+ * which side of the file it came from would make the disagreement unreadable.
+ *
+ * Only the totals that survived the walk: a null is a number the Manifest did
+ * not record, and a claim band is the wrong place to report an absence.
+ */
+export function paimonDataFileClaims({
+  identity,
+  formats,
+  t,
+}: {
+  identity: PaimonDataFileIdentityItem;
+  formats: ReturnType<typeof useI18n>["formats"];
+  t: ReturnType<typeof useI18n>["t"];
+}): AccountClaim[] {
+  const claims: AccountClaim[] = [];
+  const records = declaredTotal(identity.physicalRecords);
+  const bytes = declaredTotal(identity.fileBytes);
+  if (records !== null) {
+    claims.push({
+      id: "paimon-file-records",
+      icon: "results",
+      tone: "data",
+      label: t("paimon.physicalRecords"),
+      value: typeof records === "number" ? formats.compact(records) : records,
+      of: t("paimon.declaredRecordsByRevision", {
+        count: typeof records === "number" ? formats.number(records) : records,
+      }),
+    });
+  }
+  if (bytes !== null) {
+    claims.push({
+      id: "paimon-file-bytes",
+      icon: "dataFile",
+      tone: "file",
+      label: t("paimon.entrySize"),
+      value: typeof bytes === "number" ? formats.bytes(bytes) : bytes,
+      of: t("paimon.declaredByRevision"),
+    });
+  }
+  return claims;
+}
+
+/**
+ * A Manifest total, as something a formatter can take.
+ *
+ * These arrive as strings because a Paimon record count can exceed what a
+ * double holds exactly, and the same guard `numericValue` uses applies here:
+ * past the safe range the digits themselves are the reading, so the raw string
+ * is passed through rather than rounded into a prettier lie.
+ */
+function declaredTotal(raw: string | null): number | string | null {
+  if (raw === null) return null;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) ? parsed : raw;
+}
+
+/**
+ * One retained Data File Identity, as three accounts.
+ *
+ * Identity is what the Manifests record, admission is what the account resolved
+ * from them, and statistics is a separate reading with its own five-way
+ * disposition — which lands on the coverage vocabulary exactly: absent is a
+ * write schema that declares none, unknown and unavailable are readings that
+ * could not be completed, and conflict is two identity records disagreeing.
+ */
 export function PaimonDataFileIdentityPanel({
   identity,
   actions,
+  decodedAccounts,
+  decodedClaims,
+  onOpenStandalone,
+  children,
 }: {
   identity: PaimonDataFileIdentityItem;
   actions?: PaimonInspectorActions;
+  /**
+   * What the decoder read out of this same file, as further accounts.
+   *
+   * One file, one page. The Revision's record of a file and the file's own
+   * postscript are two provenances about one subject, not two subjects — and a
+   * second page under this one would have read "ORC file" beneath a node
+   * already named after that ORC file.
+   */
+  decodedAccounts?: ReactNode;
+  /** The decoder's own headline totals, when the format could be read. */
+  decodedClaims?: readonly AccountClaim[];
+  /** Promote this file to an Inspection Target of its own. */
+  onOpenStandalone?(): void;
+  /** Further accounts for this same data file, e.g. a retained raw value. */
+  children?: ReactNode;
 }) {
   const { formats, t } = useI18n();
   const rawStatisticsReference = "rawRetainedValueReference" in identity.statistics
     ? identity.statistics.rawRetainedValueReference
     : null;
   const structure = dataFileStructurePresentation(identity, t);
-  const canOpenStandalone = Boolean(
-    actions
-    && identity.membership === "active"
-    && identity.fileReference
-    && identity.structureAvailability.status === "available",
-  );
+  const facts: EvidenceRow[] = [
+    {
+      term: t("paimon.entryFile"),
+      rank: "lead",
+      value: { kind: "code", value: identity.fileName },
+    },
+    { term: t("paimon.entryFormat"), value: { kind: "chips", values: [identity.fileFormat] } },
+    { term: t("paimon.entryRows"), value: numericValue(identity.physicalRecords, "count", t) },
+    { term: t("paimon.entrySize"), value: numericValue(identity.fileBytes, "bytes", t) },
+    {
+      term: t("paimon.entrySequence"),
+      value: identity.minSequenceNumber === null
+        ? { kind: "missing", label: t("inspector.notReported") }
+        : {
+            kind: "text",
+            value: t("paimon.sequenceRange", {
+              min: identity.minSequenceNumber,
+              max: identity.maxSequenceNumber ?? identity.minSequenceNumber,
+            }),
+          },
+    },
+    {
+      term: t("paimon.dataIdentityReference"),
+      rank: "trace",
+      value: { kind: "code", value: identity.dataFileIdentityReference },
+    },
+  ];
+  const admission: EvidenceRow[] = [
+    {
+      term: t("paimon.revisionMembership"),
+      rank: "lead",
+      value: membershipValue(identity.membership, t),
+    },
+    {
+      term: t("paimon.childReadCapability"),
+      value: {
+        kind: "rendered",
+        label: structure.label,
+        content: <Tag tone={structure.tone}>{structure.label}</Tag>,
+      },
+    },
+    {
+      term: t("paimon.structureReason"),
+      value: structure.reason
+        ? { kind: "text", value: structure.reason }
+        : { kind: "missing", label: t("inspector.notReported") },
+    },
+    {
+      term: t("paimon.providerReadability"),
+      value: providerReadabilityValue(identity.providerReadability, t),
+    },
+    {
+      term: t("paimon.manifestEntryClaims"),
+      value: { kind: "count", value: identity.manifestEntryReferences.length },
+    },
+  ];
+  const typed = identity.statistics;
+  const statistics = paimonStatisticsCoverage(typed, t);
+  const statisticsRows: EvidenceRow[] = typed.status === "available"
+    ? [
+        {
+          term: t("paimon.statistics"),
+          rank: "lead",
+          value: { kind: "text", value: statisticsDisposition(typed, t, formats) },
+        },
+        { term: t("paimon.schemaId"), value: { kind: "code", value: typed.writeSchemaId } },
+        {
+          term: t("paimon.statisticsRawReference"),
+          rank: "trace",
+          // The typed disposition above is decoder output; these are the bytes
+          // it was decoded from, so opening them is a drill into the same
+          // reading one layer down.
+          value: actions
+            ? {
+                kind: "rendered",
+                label: typed.rawRetainedValueReference,
+                content: (
+                  <DrillLink
+                    aria-label={t("paimon.openRawStatistics")}
+                    onClick={() => void actions.loadCurrentRevisionRawValue(
+                      typed.rawRetainedValueReference,
+                    )}
+                  >
+                    <code>{typed.rawRetainedValueReference}</code>
+                  </DrillLink>
+                ),
+              }
+            : { kind: "code", value: typed.rawRetainedValueReference },
+        },
+      ]
+    : [];
+
   return (
-    <Panel
-      title={t("paimon.dataFileIdentityTitle")}
-      subtitle={t("paimon.dataFileIdentitySubtitle")}
-      surface="metadata"
-      actions={canOpenStandalone && (
-        <button
-          type="button"
-          className="ghost-button"
+    <AccountGridPage
+      className="paimon-data-file-page"
+      identity={(
+        <AccountSubjectBar
+          icon="dataFile"
+          tone="data"
+          kind={t("paimon.dataFileKind")}
+          name={identity.fileName}
+          address={t("paimon.dataFileAddress", {
+            format: identity.fileFormat.toUpperCase(),
+          })}
+        />
+      )}
+      claims={decodedClaims}
+      // Opening this file as its own Target acts on the file the bar names,
+      // which is this page's subject and no other page's.
+      actions={onOpenStandalone && (
+        <AccountAction
+          kind="openTab"
+          label={t("paimon.openDataFileNewTab")}
           title={t("paimon.openDataFileNewTabHelp")}
-          onClick={() => void actions!.openDataFileReferenceAsTarget(
-            identity.fileReference!,
-          )}
-        >
-          <WorkbenchIcon name="duplicate" />
-          <span>{t("paimon.openDataFileNewTab")}</span>
-        </button>
+          onInvoke={onOpenStandalone}
+        />
       )}
     >
-      <StructureLedger
-        label={t("paimon.dataFileIdentityLedger", { file: identity.fileName })}
-        groups={[
-          {
-            id: "paimon-identity-facts",
-            icon: "dataFile",
-            tone: "data",
-            title: t("paimon.identityFacts"),
-            subtitle: t("paimon.identityFactsSubtitle"),
-            rows: [
-              {
-                term: t("paimon.entryFile"),
-                rank: "lead",
-                value: { kind: "code", value: identity.fileName },
-              },
-              {
-                term: t("paimon.entryFormat"),
-                value: { kind: "chips", values: [identity.fileFormat] },
-              },
-              {
-                term: t("paimon.entryRows"),
-                value: numericValue(identity.physicalRecords, "count", t),
-              },
-              {
-                term: t("paimon.entrySize"),
-                value: numericValue(identity.fileBytes, "bytes", t),
-              },
-              {
-                term: t("paimon.entrySequence"),
-                value: identity.minSequenceNumber === null
-                  ? { kind: "missing", label: t("inspector.notReported") }
-                  : {
-                      kind: "text",
-                      value: t("paimon.sequenceRange", {
-                        min: identity.minSequenceNumber,
-                        max: identity.maxSequenceNumber ?? identity.minSequenceNumber,
-                      }),
-                    },
-              },
-              {
-                term: t("paimon.dataIdentityReference"),
-                rank: "trace",
-                value: { kind: "code", value: identity.dataFileIdentityReference },
-              },
-            ],
-          },
-          {
-            id: "paimon-identity-admission",
-            icon: "evidence",
-            tone: "file",
-            title: t("paimon.admission"),
-            subtitle: t("paimon.admissionSubtitle"),
-            rows: [
-              {
-                term: t("paimon.revisionMembership"),
-                rank: "lead",
-                value: membershipValue(identity.membership, t),
-              },
-              {
-                term: t("paimon.childReadCapability"),
-                value: {
-                  kind: "rendered",
-                  label: structure.label,
-                  content: <Tag tone={structure.tone}>{structure.label}</Tag>,
-                },
-              },
-              {
-                term: t("paimon.structureReason"),
-                value: structure.reason
-                  ? { kind: "text", value: structure.reason }
-                  : { kind: "missing", label: t("inspector.notReported") },
-              },
-              {
-                term: t("paimon.providerReadability"),
-                value: providerReadabilityValue(identity.providerReadability, t),
-              },
-              {
-                term: t("paimon.manifestEntryClaims"),
-                value: {
-                  kind: "count",
-                  value: identity.manifestEntryReferences.length,
-                },
-              },
-            ],
-          },
-          {
-            id: "paimon-identity-statistics",
-            icon: "results",
-            tone: "schema",
-            title: t("paimon.statistics"),
-            subtitle: t("paimon.statisticsSubtitle"),
-            rows: [
-              {
-                term: t("paimon.statistics"),
-                rank: "lead",
-                value: {
-                  kind: "text",
-                  value: statisticsDisposition(identity.statistics, t, formats),
-                },
-              },
-              {
-                term: t("paimon.statisticsRawReference"),
-                rank: "trace",
-                // The typed disposition above is decoder output; these are the
-                // bytes it was decoded from, so opening them is a drill into
-                // the same reading one layer down.
-                value: rawStatisticsReference === null
-                  ? { kind: "missing", label: t("inspector.notReported") }
-                  : actions
-                    ? {
-                        kind: "rendered",
-                        label: rawStatisticsReference,
-                        content: (
-                          <DrillLink
-                            aria-label={t("paimon.openRawStatistics")}
-                            onClick={() => void actions.loadCurrentRevisionRawValue(
-                              rawStatisticsReference,
-                            )}
-                          >
-                            <code>{rawStatisticsReference}</code>
-                          </DrillLink>
-                        ),
-                      }
-                    : { kind: "code", value: rawStatisticsReference },
-              },
-            ],
-          },
-        ]}
-      />
-      <div className="physical-rows-notice">
-        <strong>{t("paimon.physicalRecords")}</strong>
-        <span>{t("paimon.physicalRecordsNotLogical")}</span>
-      </div>
-    </Panel>
+      <AccountCard
+        id="paimon-identity-facts"
+        icon="dataFile"
+        tone="data"
+        title={t("paimon.identityFacts")}
+        bodyKind="facts"
+        // The one qualification a record count on this page always needs: it is
+        // evidence about the file, not the table's logical row count.
+        question={t("paimon.physicalRecordsNotLogical")}
+        coverage={{ kind: "complete", retained: facts.length }}
+        provenance={uniformProvenance([identity.provenance])}
+      >
+        <AccountFacts
+          label={t("paimon.dataFileIdentityLedger", { file: identity.fileName })}
+          rows={facts}
+        />
+      </AccountCard>
+
+      <AccountCard
+        id="paimon-identity-admission"
+        icon="evidence"
+        tone="file"
+        title={t("paimon.admission")}
+        bodyKind="facts"
+        question={t("paimon.admissionSubtitle")}
+        coverage={{ kind: "complete", retained: admission.length }}
+        provenance="accountDerived"
+      >
+        <AccountFacts label={t("paimon.admission")} rows={admission} />
+      </AccountCard>
+
+      {/* A disposition with nothing typed to show still has bytes behind it.
+        * The reading carries the drill when there is a body to carry it; when
+        * there is not, the same destination becomes a card action so the bytes
+        * stay reachable without the card printing an evidence row it does not
+        * have. */}
+      <AccountCard
+        id="paimon-identity-statistics"
+        icon="results"
+        tone="schema"
+        title={t("paimon.statistics")}
+        bodyKind="facts"
+        question={t("paimon.statisticsSubtitle")}
+        coverage={statistics}
+        provenance={uniformProvenance([identity.statistics.provenance])}
+        actions={statisticsRows.length === 0 && rawStatisticsReference !== null && actions && (
+          <AccountAction
+            kind="reveal"
+            label={t("paimon.statisticsRawReference")}
+            title={rawStatisticsReference}
+            onInvoke={() => void actions.loadCurrentRevisionRawValue(
+              rawStatisticsReference,
+            )}
+          />
+        )}
+      >
+        {coverageHasEvidence(statistics) && statisticsRows.length > 0
+          ? <AccountFacts label={t("paimon.statistics")} rows={statisticsRows} />
+          : undefined}
+      </AccountCard>
+
+      {/* The Revision's record of the file, then the file's own postscript.
+        * Claim first, then the check against it — and the two disagreeing is
+        * the finding this page exists to make visible. */}
+      {decodedAccounts}
+      {children}
+    </AccountGridPage>
   );
+}
+
+/**
+ * The five-way statistics disposition as coverage.
+ *
+ * `absent` is the one that matters: a write schema that declares no typed
+ * bounds has no such account to give, and painting that as a failed read would
+ * teach that the file is damaged rather than that it was written without
+ * statistics.
+ */
+function paimonStatisticsCoverage(
+  statistics: PaimonDataFileIdentityItem["statistics"],
+  t: Translate,
+): AccountCoverage {
+  switch (statistics.status) {
+    case "available":
+      return { kind: "complete", retained: statistics.typedFieldCount };
+    case "absent":
+      return { kind: "notApplicable", reason: t("paimon.statisticsAbsentReason") };
+    case "unknown":
+    case "unavailable":
+      return {
+        kind: "unavailable",
+        reason: t(`paimon.statisticsReason.${statistics.reason}` as const),
+      };
+    case "conflict":
+      return {
+        kind: "conflict",
+        reason: t(`paimon.statisticsReason.${statistics.reason}` as const),
+      };
+  }
 }
 
 export function PaimonRawValueWindowView({
@@ -1184,78 +1658,73 @@ export function PaimonRawValueWindowView({
     ? projectPaimonRawValuePresentation(raw.data.bytesBase64)
     : null;
   const subject = evidenceLabel ?? raw.reference;
+  const window = raw.data
+    ? t("paimon.rawValueWindow", {
+        kind: raw.data.kind,
+        start: formats.number(raw.data.offset),
+        end: formats.number(Math.min(
+          raw.data.total,
+          raw.data.offset + (payload?.byteLength ?? 0),
+        )),
+        total: formats.number(raw.data.total),
+        encoding: payload?.encoding === "utf8"
+          ? t("paimon.rawValueUtf8")
+          : t("paimon.rawValueBase64"),
+      })
+    : raw.reference;
+
   return (
-    <Panel
+    <AccountCard
+      id="paimon-raw-value"
+      className="is-wide"
+      icon="evidence"
+      tone="file"
       title={t("paimon.rawValuesTitle")}
-      subtitle={subject}
-      surface="metadata"
+      bodyKind="raw"
+      question={t("paimon.rawValueSubject", { evidence: subject, detail: window })}
+      coverage={raw.data
+        ? {
+            kind: "sample",
+            sampledBytes: payload?.byteLength ?? 0,
+            totalBytes: raw.data.total,
+            truncated: raw.data.offset + (payload?.byteLength ?? 0) < raw.data.total,
+          }
+        : raw.pending
+          ? { kind: "pending" }
+          : { kind: "unavailable", reason: raw.error ?? t("paimon.rawValueUnavailable") }}
+      provenance="sourceArtifact"
+      // The coverage chip already carries the reason in words; the live region
+      // only keeps the state announced for a reader who is not looking at the
+      // header when it changes.
+      actions={raw.pending
+        ? (
+            <span className="loading-label" role="status" aria-busy="true">
+              <Spinner /> {t("paimon.rawValueLoading")}
+            </span>
+          )
+        : raw.error
+          ? <span className="visually-hidden" role="alert">{raw.error}</span>
+          : undefined}
     >
-      <StructureLedger
-        label={t("paimon.rawValueLedger", { evidence: subject })}
-        groups={[{
-          id: "paimon-raw-window",
-          icon: "evidence",
-          tone: "file",
-          title: t("paimon.rawValueBounded"),
-          subtitle: t("paimon.rawValueBoundedSubtitle"),
-          rows: [
-            {
-              term: t("paimon.rawValueReference"),
-              rank: "trace",
-              value: { kind: "code", value: raw.reference },
-            },
-            // A window row appears only once bytes have arrived: a window that
-            // has not opened yet is not a window the source failed to report.
-            ...(raw.data
-              ? [{
-                  term: t("paimon.rawValueRetained"),
-                  value: {
-                    kind: "text" as const,
-                    value: t("paimon.rawValueWindow", {
-                      kind: raw.data.kind,
-                      start: formats.number(raw.data.offset),
-                      end: formats.number(Math.min(
-                        raw.data.total,
-                        raw.data.offset + (payload?.byteLength ?? 0),
-                      )),
-                      total: formats.number(raw.data.total),
-                      encoding: payload?.encoding === "utf8"
-                        ? t("paimon.rawValueUtf8")
-                        : t("paimon.rawValueBase64"),
-                    }),
-                  },
-                }]
-              : []),
-          ],
-        }]}
-      />
-      {raw.pending && (
-        <span className="loading-label" role="status">
-          <Spinner /> {t("paimon.rawValueLoading")}
-        </span>
-      )}
-      {raw.error && (
-        <div className="page-detail-state is-error" role="alert">
-          <p>{raw.error}</p>
-        </div>
-      )}
-      {raw.data && (
-        payload?.encoding === "utf8" && raw.data.kind.toLowerCase().includes("json")
-          ? (
-            <ReadonlyJsonCodeViewer
-              value={payload.value}
-              ariaLabel={t("paimon.rawValuePayload", { evidence: subject })}
-              compact
-            />
+      {raw.data
+        ? (
+            payload?.encoding === "utf8" && raw.data.kind.toLowerCase().includes("json")
+              ? (
+                  <ReadonlyJsonCodeViewer
+                    value={payload.value}
+                    ariaLabel={t("paimon.rawValuePayload", { evidence: subject })}
+                    compact
+                  />
+                )
+              : (
+                  <pre
+                    className="retained-payload"
+                    aria-label={t("paimon.rawValuePayload", { evidence: subject })}
+                  >{payload?.value ?? raw.data.bytesBase64}</pre>
+                )
           )
-          : (
-            <pre
-              className="retained-payload"
-              aria-label={t("paimon.rawValuePayload", { evidence: subject })}
-            >{payload?.value ?? raw.data.bytesBase64}</pre>
-          )
-      )}
-    </Panel>
+        : undefined}
+    </AccountCard>
   );
 }
 
@@ -1314,8 +1783,8 @@ export interface AccountRowAction {
 }
 
 export interface AccountRowContext {
-  t: ReturnType<typeof useI18n>["t"];
-  formats: ReturnType<typeof useI18n>["formats"];
+  t: Translate;
+  formats: Formats;
   drills: PaimonAccountDrills;
 }
 
@@ -1594,8 +2063,8 @@ function accountColumns(
     activeRawReference,
     onOpenRawValue,
   }: {
-    t: ReturnType<typeof useI18n>["t"];
-    formats: ReturnType<typeof useI18n>["formats"];
+    t: Translate;
+    formats: Formats;
     disabled: boolean;
     activeRawReference: string | null;
     onOpenRawValue(reference: string): void;
@@ -1687,31 +2156,23 @@ function accountColumns(
         return (
           <span className="tag-row">
             {row.actions?.map((action) => (
-              <button
+              <AccountAction
                 key={action.key}
-                type="button"
-                className="ghost-button"
+                kind="reveal"
+                label={action.label}
                 disabled={disabled}
-                title={action.label}
-                onClick={action.onInvoke}
-              >
-                <WorkbenchIcon name="dataFile" />
-                <span>{action.label}</span>
-              </button>
+                onInvoke={action.onInvoke}
+              />
             ))}
             {rawReference && (
-              <button
-                type="button"
-                className="ghost-button"
-                disabled={disabled}
-                aria-pressed={activeRawReference === rawReference}
-                aria-label={t("paimon.openRawValue", { evidence: row.evidence })}
+              <AccountAction
+                kind="reveal"
+                label={t("paimon.rawValueAction")}
                 title={t("paimon.openRawValue", { evidence: row.evidence })}
-                onClick={() => onOpenRawValue(rawReference)}
-              >
-                <WorkbenchIcon name="evidence" />
-                <span>{t("paimon.rawValueAction")}</span>
-              </button>
+                disabled={disabled}
+                pressed={activeRawReference === rawReference}
+                onInvoke={() => onOpenRawValue(rawReference)}
+              />
             )}
           </span>
         );
@@ -1833,7 +2294,7 @@ function sortableReading(value: EvidenceValue): string | number {
 function numericValue(
   raw: string | null,
   kind: "count" | "bytes",
-  t: ReturnType<typeof useI18n>["t"],
+  t: Translate,
 ): EvidenceValue {
   if (raw === null) return { kind: "missing", label: t("inspector.notReported") };
   const parsed = Number(raw);
@@ -1849,7 +2310,7 @@ function numericValue(
  */
 function membershipValue(
   membership: PaimonDataFileIdentityItem["membership"] | null,
-  t: ReturnType<typeof useI18n>["t"],
+  t: Translate,
 ): EvidenceValue {
   if (membership === null) {
     return { kind: "missing", label: t("paimon.noOrdinaryIdentity") };
@@ -1864,7 +2325,7 @@ function membershipValue(
 
 function providerReadabilityValue(
   readability: PaimonDataFileIdentityItem["providerReadability"],
-  t: ReturnType<typeof useI18n>["t"],
+  t: Translate,
 ): EvidenceValue {
   const label = t(`paimon.providerReadability.${readability}` as const);
   const tone: TagTone = readability === "readable"
@@ -1890,8 +2351,8 @@ function changeKindValue(
 
 function statisticsDisposition(
   statistics: PaimonDataFileIdentityItem["statistics"],
-  t: ReturnType<typeof useI18n>["t"],
-  formats: ReturnType<typeof useI18n>["formats"],
+  t: Translate,
+  formats: Formats,
 ): string {
   const status = t(`paimon.statisticsStatus.${statistics.status}` as const);
   if (statistics.status === "available") {
@@ -1921,7 +2382,7 @@ function membershipTone(
 
 function dataFileStructurePresentation(
   identity: PaimonDataFileIdentityItem,
-  t: ReturnType<typeof useI18n>["t"],
+  t: Translate,
 ): { label: string; reason: string | null; tone: TagTone } {
   const availability = identity.structureAvailability;
   switch (availability.status) {
@@ -1940,7 +2401,7 @@ function dataFileStructurePresentation(
 
 function pagePurpose(
   kind: PaimonAccountPage["kind"],
-  t: ReturnType<typeof useI18n>["t"],
+  t: Translate,
 ): string | null {
   if (kind === "manifestEntries") return t("paimon.manifestEntriesPurpose");
   if (kind === "bucketCoordinates") return t("paimon.bucketCoordinatesPurpose");
@@ -1950,8 +2411,8 @@ function pagePurpose(
 
 function dataFileIdentityPurpose(
   page: Extract<PaimonAccountPage, { kind: "dataFileIdentities" }>,
-  t: ReturnType<typeof useI18n>["t"],
-  formats: ReturnType<typeof useI18n>["formats"],
+  t: Translate,
+  formats: Formats,
 ): string {
   const count = (membership: PaimonDataFileIdentityItem["membership"]) => (
     page.items.filter((item) => item.membership === membership).length
@@ -1995,8 +2456,8 @@ function directorySectionLabel(key: PaimonCurrentRevisionSectionKey) {
  */
 function sectionReading(
   section: PaimonCurrentRevisionRoot["sections"][PaimonCurrentRevisionSectionKey],
-  t: ReturnType<typeof useI18n>["t"],
-  formats: ReturnType<typeof useI18n>["formats"],
+  t: Translate,
+  formats: Formats,
 ): EvidenceValue {
   if (section.status === "available") {
     return { kind: "count", value: section.total };
@@ -2006,17 +2467,11 @@ function sectionReading(
 
 function coverageDetail(
   coverage: PaimonAccountCoverage,
-  t: ReturnType<typeof useI18n>["t"],
-  formats: ReturnType<typeof useI18n>["formats"],
+  t: Translate,
+  formats: Formats,
 ): string {
   if (coverage.status === "notRetained") {
-    return coverage.axis !== null && coverage.limit !== null
-      ? t("paimon.coverageBound", {
-          axis: coverage.axis,
-          attempted: formats.number(coverage.attempted),
-          limit: formats.number(coverage.limit),
-        })
-      : t("paimon.coverage.notRetained");
+    return coverageReason(coverage, t, formats);
   }
   if (coverage.status === "unavailable" || coverage.status === "conflict") {
     // The status leads and the reason follows, never the reason alone. A source
@@ -2032,9 +2487,94 @@ function coverageDetail(
   return t("paimon.coverage.complete");
 }
 
+/**
+ * The reason a Paimon coverage state gives, without the status word in front of
+ * it: a coverage chip already states which state this is, so repeating it would
+ * print the judgement twice.
+ */
+function coverageReason(
+  coverage: PaimonAccountCoverage,
+  t: Translate,
+  formats: Formats,
+): string {
+  switch (coverage.status) {
+    case "notRetained":
+      return coverage.axis !== null && coverage.limit !== null
+        ? t("paimon.coverageBound", {
+            axis: coverage.axis,
+            attempted: formats.number(coverage.attempted),
+            limit: formats.number(coverage.limit),
+          })
+        : t("paimon.coverage.notRetained");
+    case "unavailable":
+    case "conflict":
+      return coverage.reason ?? t(`paimon.coverage.${coverage.status}` as const);
+    case "complete":
+      return t("paimon.coverage.complete");
+  }
+}
+
+/**
+ * A retained account page's coverage, translated one state at a time.
+ *
+ * `notRetained` keeps the axis and limit that stopped the walk, because a bound
+ * that was hit is a policy statement and reads neutral; `conflict` is the only
+ * one of the four that is dangerous. A page that retained everything defers to
+ * the shared window reading, and a genuinely empty one states what the format
+ * has rather than a count of zero.
+ */
+function accountPageCoverage(
+  page: PaimonAccountPage,
+  rowPage: BoundedPage<AccountRow>,
+  t: Translate,
+  formats: Formats,
+): AccountCoverage {
+  const reason = coverageReason(page.coverage, t, formats);
+  switch (page.status) {
+    case "notRetained":
+      return { kind: "notRetained", reason };
+    case "unavailable":
+      return { kind: "unavailable", reason: page.reason ?? reason };
+    case "conflict":
+      return { kind: "conflict", reason: page.reason ?? reason };
+    case "available":
+      return pageCoverage(rowPage, {
+        kind: "notApplicable",
+        reason: emptyClaim(page.kind, t),
+      });
+  }
+}
+
+/**
+ * Where a page's readings came from, when every item agrees.
+ *
+ * A bounded page is a window the account assembled, so a page whose items were
+ * established by different producers can only honestly claim the account itself
+ * — the per-row Provenance column keeps each item's own answer either way.
+ */
+function pageProvenance(page: PaimonAccountPage): AccountProvenance | undefined {
+  return uniformProvenance(page.items.map((item) => item.provenance));
+}
+
+function uniformProvenance(
+  provenances: readonly PaimonEvidenceProvenance[],
+): AccountProvenance | undefined {
+  // No item, no origin. The fallback below reads "the producers disagree", and
+  // an empty set does not disagree — a terminal or empty account would have
+  // claimed `accountDerived` for a derivation nobody performed.
+  if (provenances.length === 0) return undefined;
+  const classes = new Set(provenances.map((provenance) => provenance.class));
+  const only = classes.size === 1 ? [...classes][0]! : null;
+  if (only === null) return "accountDerived";
+  // `providerDerived` is Paimon's own class for a reading the query provider
+  // established rather than the decoder, which the shared vocabulary calls an
+  // observed read.
+  return only === "providerDerived" ? "observedRead" : only;
+}
+
 function pageTitle(
   page: PaimonAccountPage,
-  t: ReturnType<typeof useI18n>["t"],
+  t: Translate,
 ) {
   if (
     page.kind === "dataFileIdentities"
@@ -2043,11 +2583,18 @@ function pageTitle(
   return t(`paimon.page.${page.kind}` as const);
 }
 
+/**
+ * What a retained collection with no members has to say for itself.
+ *
+ * This is the reason a card states instead of a body, so it names what the
+ * Revision declares rather than counting to zero — and the two accounts whose
+ * emptiness is a claim about the table keep their own exact wording.
+ */
 function emptyClaim(
   kind: PaimonAccountPage["kind"],
-  t: ReturnType<typeof useI18n>["t"],
+  t: Translate,
 ) {
   if (kind === "changelogEntries") return t("paimon.noDeclaredChangelog");
   if (kind === "deletionVectors") return t("paimon.noDeclaredDeletionVectors");
-  return t("paimon.accountPageEmpty");
+  return t("paimon.accountPageNoMembers");
 }

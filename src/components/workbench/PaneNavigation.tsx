@@ -24,7 +24,7 @@ import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
 import {
   formatPaimonPartitionValues,
-  PAIMON_ACCOUNT_PAGE_LIMIT,
+  paimonAccountPageLimit,
 } from "../../workbench/paimonCurrentRevisionState";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
 import { parquetPageKindLabel } from "../parquet/ParquetDetailInspector";
@@ -1212,7 +1212,7 @@ function paimonBreadcrumbItems(
           partitionReference: revealPath.partitionReference,
         },
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       };
       items.push({
         key: "layout",
@@ -1262,7 +1262,7 @@ function paimonBreadcrumbItems(
           manifestArtifactReference: revealPath.manifestArtifactReference,
         },
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       };
       items.push({
         key: "manifests",
@@ -1323,7 +1323,7 @@ function paimonBreadcrumbItems(
           indexEntryReference: revealPath.indexEntryReference,
         },
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       };
       items.push({
         key: "indexes",
@@ -1395,6 +1395,9 @@ function paimonBreadcrumbItems(
         physical: { kind: "orcFile", page: next },
       }),
     });
+    // The data-file crumb above is the file; the Overview Route is that page,
+    // so it adds no level of its own.
+    if (physicalPage.page === "overview") return items;
     if (physicalPage.page === "schema") {
       return [...items, { key: "orc-schema", label: t("nav.schema"), tone: "schema" }];
     }
@@ -1466,7 +1469,7 @@ function paimonBreadcrumbItems(
         physical: { kind: "avroFile", page: next },
       }),
     });
-    // The physical Overview is the data-file crumb itself, so it adds no level.
+    // The data-file crumb above is the file; the Overview Route is that page.
     if (physicalPage.page === "overview") return items;
     if (physicalPage.page === "block-stored-payload") {
       return [...items, {

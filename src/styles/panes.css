@@ -138,7 +138,10 @@
 .workspace-column.is-level-run { --structure-level-accent: var(--run-marker); }
 .inspection-session-surface[class*="is-level-"] { --structure-level-soft: color-mix(in srgb, var(--structure-level-accent) 11%, transparent); --structure-level-border: color-mix(in srgb, var(--structure-level-accent) 38%, var(--border-subtle)); }
 .workspace-column[class*="is-level-"] { --structure-level-soft: color-mix(in srgb, var(--structure-level-accent) 11%, transparent); --structure-level-border: color-mix(in srgb, var(--structure-level-accent) 38%, var(--border-subtle)); }
-.inspection-session-surface[class*="is-level-"] .data-route-page__toolbar { border-color: var(--structure-level-border); box-shadow: inset 3px 0 var(--structure-level-accent); }
+/* The action strip carried the route's level tone as a bordered card with an
+ * inset rail. It is a bare row of controls now, and the level tone reads off
+ * the identity band and the cards' own top edges — a rail with no card to sit
+ * inside is a stub floating beside a button. */
 .inspection-session-surface[class*="is-level-"] .panel--metadata { border-color: var(--structure-level-border); box-shadow: inset 3px 0 var(--structure-level-accent); }
 .inspection-session-surface[class*="is-level-"] .panel--metadata > .panel__header { background: linear-gradient(90deg, var(--structure-level-soft), var(--surface-header) 42%); }
 .inspection-session-surface[class*="is-level-"] .panel__semantic-label--metadata { color: var(--structure-level-accent); background: var(--structure-level-soft); border-color: var(--structure-level-border); }
@@ -209,23 +212,35 @@
 .inspection-session-outline__row > .inspection-session-outline__route:hover { color: inherit; background: transparent; border: 0; }
 .inspection-session-outline__row > button:focus { outline: 0; }
 .session-page-scroll { min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
-.session-page-content { min-width: 0; min-height: 100%; display: grid; grid-template-rows: minmax(min-content, 1fr); padding: 14px 15px 20px; }
+/*
+ * A flowing page is exactly as tall as what it says.
+ *
+ * The row was `minmax(min-content, 1fr)`, and the `1fr` stretched the page to
+ * the pane whenever the pane was taller. That surplus did not disappear: the
+ * shell below sets `align-content: start`, so it became trailing void inside
+ * `.account-page` — 509px of it on a Data file page in a tall pane. It looked
+ * harmless in Chromium because the stretch resolved to exactly the viewport, so
+ * there was never anything to scroll to. It is not harmless. The floor was
+ * `min-content`, and an engine that measures a `repeat(auto-fill, …)` grid's
+ * min-content at one column reports a far taller page than the two or three
+ * columns actually drawn — which is why the void was reachable in the WKWebView
+ * app and not in the browser pane.
+ *
+ * `auto` with `align-content: start` removes the manufactured height rather
+ * than the symptom: the page is its content, the pane keeps its own background
+ * under it, and a scrollbar appears only when there is something to scroll to.
+ * `.is-fill` still takes the pane, because a code editor and a plan canvas own
+ * their whole track — they say so below with a definite height of their own.
+ */
+.session-page-content { min-width: 0; min-height: 100%; display: grid; grid-template-rows: auto; align-content: start; padding: 14px 15px 20px; }
 .session-page-scroll.is-fill { overflow: hidden; scrollbar-gutter: auto; }
 .session-page-content.is-fill { height: 100%; min-height: 0; grid-template-rows: minmax(0, 1fr); }
 .session-page-content > * { min-height: 0; }
-.file-overview-page,
-.native-detail-page,
-.run-overview-page { min-width: 0; min-height: 100%; display: grid; align-content: start; gap: var(--space-3); }
-.run-overview-page { align-content: space-between; }
-.native-detail-page.is-table-stack { grid-template-rows: auto minmax(260px, 1fr); align-content: stretch; }
-.native-detail-page.is-column-page-stack { grid-template-rows: auto minmax(280px, 1fr); align-content: stretch; }
-/* A ledger over two peer tables. Without a third track the second table falls
- * into an implicit auto row, so the first one absorbs the whole 1fr and the
- * pair reads as one measured table above one squeezed one. */
-.native-detail-page.is-dual-table-stack { grid-template-rows: auto minmax(260px, 1fr) minmax(260px, 1fr); align-content: stretch; }
-.native-detail-page.is-table-stack:has(> .panel.is-collapsed),
-.native-detail-page.is-dual-table-stack:has(> .panel.is-collapsed),
-.native-detail-page.is-column-page-stack:has(> .panel.is-collapsed) { min-height: 0; grid-template-rows: auto auto; align-content: start; }
+/* The four page containers this file used to hold — .file-overview-page,
+ * .native-detail-page and its two stack modifiers, and .run-overview-page —
+ * are gone with ADR-0075. One .account-page shell replaces all of them, and a
+ * collection measures against its own card rather than against a track the
+ * route reserved for whichever single table it guessed wanted to fill. */
 .adaptive-data-panel { height: 100%; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .adaptive-data-panel > .panel__body { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
 .adaptive-data-panel.is-collapsed { height: auto; align-self: start; grid-template-rows: auto; }

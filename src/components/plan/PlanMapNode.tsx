@@ -8,7 +8,8 @@ import {
   PlanMapMetricObservation,
   summarizePlanMapMetricPreview,
 } from "./PlanMapEvidence";
-import { OperatorGlyph, SearchGlyph } from "./PlanMapGlyphs";
+import { OperatorGlyph, SearchGlyph } from "../primitives/Glyphs";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import {
   PLAN_MAP_CARD_WIDTH,
   PLAN_MAP_INDENT,
@@ -117,7 +118,9 @@ export const PlanMapNode = memo(function PlanMapNode({
           : undefined}
         aria-hidden="true"
       >
-        {hasChildren ? collapsed ? "›" : "⌄" : "·"}
+        {hasChildren
+          ? <WorkbenchIcon name={collapsed ? "chevron" : "chevronDown"} />
+          : "·"}
         {collapsed && <small>+{formats.number(item.descendantCount)}</small>}
       </span>
       {hiddenCapturedMatchCount > 0 && (

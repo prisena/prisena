@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { ActivePreviewContext } from "../src/components/workbench/activeTabTools";
 import {
   projectActivePreviewContext,
   projectActiveTabTools,
@@ -58,7 +59,9 @@ function session(
       query: null,
     },
     latestRun: mockQueryResult,
-    ui: { busy: null, error: null, errorCategory: null, queryDraft: "select 1" },
+    ui: { activeSection: "overview",
+      selectedRowGroup: null,
+      selectedColumn: null, busy: null, error: null, errorCategory: null, queryDraft: "select 1" },
     actions: {} as InspectionSessionBinding["actions"],
   };
 }
@@ -96,7 +99,7 @@ describe("active Tab Tool availability", () => {
       },
     }, preview);
 
-    const expectedPreview = {
+    const expectedPreview: ActivePreviewContext = {
       kind: "filePreview",
       sessionId: "session-1",
       tabId: "file-tab",
@@ -174,6 +177,7 @@ describe("active Tab Tool availability", () => {
     });
     if (active.data.targetKind !== "parquetFile") throw new Error("Expected Parquet data");
     active.data.pages["0:1"] = {
+      status: "available",
       rowGroup: 0,
       column: 1,
       offset: 0,
@@ -277,7 +281,9 @@ describe("active Tab Tool availability", () => {
         query: null,
       },
       latestRun: null,
-      ui: { busy: null, error: null, errorCategory: null, queryDraft: "select 1" },
+      ui: { activeSection: "overview",
+        selectedRowGroup: null,
+        selectedColumn: null, busy: null, error: null, errorCategory: null, queryDraft: "select 1" },
       actions: {} as InspectionSessionBinding["actions"],
     };
 

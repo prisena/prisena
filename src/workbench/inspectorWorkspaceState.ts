@@ -5,6 +5,7 @@
  */
 export {
   createInspectorWorkspaceState,
+  emptyMetadata,
   inspectorWorkspaceReducer,
   type InspectorWorkspaceAction,
 } from "./workspaceReducer";

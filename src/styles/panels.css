@@ -76,27 +76,28 @@
 .compression-ratio-indicator--elevated { --compression-ratio-color: var(--ratio-elevated); }
 .compression-ratio-indicator--high { --compression-ratio-color: var(--ratio-high); }
 .compression-ratio-indicator__mark { width: 4px; height: 8px; flex: 0 0 auto; background: currentColor; border-radius: 2px; opacity: .9; }
+/* One line is the base, because the label's other home is a Collection row of a
+ * fixed 32px height that a wrapped value would spill out of. */
 .sorting-direction-label { min-width: 0; max-width: 100%; display: inline-flex; }
 .sorting-direction-label__visual,
 .sorting-direction-label__key { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 5px; }
 .sorting-direction-label__visual { overflow: hidden; }
 .sorting-direction-label__key { flex: 0 1 auto; }
+/* Direction and null placement never split from each other, in either home. */
+.sorting-direction-label__marks { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; }
 .sorting-direction-label__separator { color: var(--text-faint); font:  11px var(--font-mono); }
-.sorting-direction-label__field { min-width: 0; overflow: hidden; color: var(--text-code); font:  11px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.sorting-direction-label__field { min-width: 0; max-width: 100%; overflow: hidden; color: var(--text-code); font:  11px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+/* `<wbr>` renders as a zero-width space, and a ZWSP is an unconditional break
+ * opportunity that `white-space: nowrap` does not suppress — it suppresses
+ * breaking at spaces. A one-line home has to remove the opportunity rather than
+ * decline it, or a 32px Collection row stacks `pickup_` over `at`. */
+.sorting-direction-label__field wbr { display: none; }
 .sorting-direction-label__direction { --sort-direction-color: var(--sort-ascending); flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; color: var(--sort-direction-color); background: color-mix(in srgb, var(--sort-direction-color) 9%, transparent); border: 1px solid color-mix(in srgb, var(--sort-direction-color) 25%, transparent); border-radius: var(--radius-outer); font:  11px/1.2 var(--font-mono); font-weight: 700; letter-spacing: .025em; }
 .sorting-direction-label__direction.is-desc { --sort-direction-color: var(--sort-descending); }
 .sorting-direction-label__direction svg,
 .sorting-direction-label__nulls svg { width: 9px; height: 9px; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
 .sorting-direction-label__nulls { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; color: var(--text-muted); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-outer); font:  11px/1.2 var(--font-mono); font-weight: 700; letter-spacing: .025em; }
 .sorting-direction-label__raw { color: var(--text-code); font:  11px var(--font-mono); }
-/* The low-weight way further into the evidence. Every format's detail views
- * reach for it — Paimon, Avro, and ORC today — so it is shell vocabulary rather
- * than any one format's. */
-.ghost-button { height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 11px; color: var(--accent-fg); background: var(--accent-soft); border: 1px solid var(--accent-muted); border-radius: var(--radius-inner); font-size: 11px; font-weight: 680; }
-.ghost-button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-soft) 64%, var(--surface-hover)); }
-/* An icon inside the button is a second reading of its own label, so it sits at
- * label weight rather than at the icon's own default size. */
-.ghost-button > .workbench-icon { width: 13px; height: 13px; flex: 0 0 13px; font-size: 13px; }
 .tag-row { display: inline-flex; align-items: center; gap: 5px; }
 .source-heading { display: flex; align-items: center; gap: 13px; min-width: 0; }
 /* The emblem takes the target's own level tone rather than the accent, so a
@@ -182,6 +183,52 @@
  * a shorter reading of the evidence, it is a different one. */
 .structure-ledger__value:has(code) { white-space: normal; }
 .structure-ledger__value code { word-break: break-all; }
+
+/*
+ * A sort key in a ledger spends height rather than the column's name.
+ *
+ * The label is one unwrappable line, and the only part of that line allowed to
+ * shrink is the field name — direction and null placement are both
+ * `flex: 0 0 auto`. In a three-column card grid the name lost every pixel to
+ * its own qualifiers and rendered as a bare ellipsis, so the reader was told,
+ * legibly, the sort direction of a column they could no longer identify. The
+ * qualifiers are worth nothing without the subject; the subject yields last.
+ *
+ * Height is the right currency here and nowhere else the label appears. A
+ * ledger row sizes to its content, and the card it sits in is already as tall
+ * as the tallest card in its grid row — a short facts card beside a long one
+ * has dead space under its last row at the moment this cell starts clipping.
+ * The Collection that also renders this label has neither: its rows are a fixed
+ * 32px, so it keeps the base single-line treatment above.
+ */
+.structure-ledger__value .sorting-direction-label__visual,
+.structure-ledger__value .sorting-direction-label__key {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 5px;
+}
+
+.structure-ledger__value .sorting-direction-label__visual { overflow: visible; }
+
+/*
+ * `overflow-wrap: break-word` and not `anywhere` or the `break-all` above,
+ * which this deliberately overrides. Those two shrink the name's min-content to
+ * one character, which tells flex the whole key still fits on one line — so it
+ * would never wrap the group, and the name would come back as a one-character
+ * column instead of an ellipsis. `break-word` leaves min-content at the name's
+ * full width, so the marks wrap away first and the name breaks only when it
+ * alone is longer than a line.
+ */
+.structure-ledger__value .sorting-direction-label__field {
+  overflow: visible;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+  text-overflow: clip;
+}
+
+/* Here the seams the identifier already has are the ones worth breaking at. */
+.structure-ledger__value .sorting-direction-label__field wbr { display: inline; }
 .structure-ledger__chips { display: inline-flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .structure-ledger__missing { color: var(--text-faint); font-style: italic; }
 
@@ -193,8 +240,13 @@
 /* The mark borrows the right edge the values already align to, so lengths stay
  * comparable straight down the ledger while costing no width of their own. */
 .structure-ledger__mark { position: absolute; right: 8px; bottom: 3px; height: 2px; background: var(--semantic-data); border-radius: 1px; opacity: .75; }
-/* The scale, not a reading. */
-.structure-ledger__mark.is-basis { height: 1px; opacity: .3; }
+/* The scale, not a reading — said in tone, not in stroke. The two marks are the
+ * two halves of one proportion, so the eye can only compare them if they are the
+ * same kind of object; a scale drawn thinner than the reading it measures is one
+ * the reader has to work to trust. At 1px it had also fallen under the weight of
+ * every hairline rule around it and stopped reading as a mark at all. Same
+ * stroke, well under half the ink. */
+.structure-ledger__mark.is-basis { opacity: .32; }
 
 /* Evidence that is not term/value at all — today only the Page Detail's stored
  * payload hex viewer — keeps its own card below the ledger. */
@@ -238,19 +290,26 @@
 .overview-destination-directory__group button strong { color: var(--text-primary); font-size: 11px; font-weight: 620; }
 .overview-destination-directory__group button small { color: var(--text-faint); font-size: 11px; }
 .overview-destination-directory__group button > .workbench-icon:last-child { color: var(--text-faint); }
-.notice-row { display: flex; align-items: center; gap: 10px; padding: 9px 11px; color: var(--status-warning-fg); background: var(--status-warning-soft); border: 1px solid var(--status-warning-border); border-radius: var(--radius-inner); }
-.notice-row svg { width: 16px; color: var(--status-warning); }
-.notice-row div { display: flex; flex-direction: column; gap: 2px; }
-.notice-row strong { font-size: var(--font-size-sm); }
-.notice-row span { color: var(--status-warning-fg); opacity: .78; font-size: 11px; }
 
-/* Qualifications on the evidence, in the same vocabulary as `.notice-row`. A
+/* Qualifications on the evidence. A
  * count that is not what the reader assumes, and the standing of a retained
  * payload beside it, are conditions any format can hit, so they are stated once
  * here rather than per format. */
-.physical-rows-notice { display: grid; gap: 4px; padding: 8px 10px; background: var(--surface-table-footer); border: 1px solid var(--border-subtle); border-left: 3px solid var(--level-column-chunk, var(--border-strong)); border-radius: var(--radius-inner); }
+.physical-rows-notice { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding: 8px 10px; background: var(--surface-table-footer); border: 1px solid var(--border-subtle); border-left: 3px solid var(--level-column-chunk, var(--border-strong)); border-radius: var(--radius-inner); }
+.physical-rows-notice > div { min-width: 0; display: grid; gap: 4px; }
 .physical-rows-notice strong { color: var(--text-primary); font-size: var(--font-size-xs); }
 .physical-rows-notice span { color: var(--text-secondary); font-size: var(--font-size-xs); }
+.physical-rows-notice__dismiss { width: 20px; height: 20px; display: grid; place-items: center; align-self: start; margin: -1px -2px 0 0; padding: 0; color: var(--text-muted); background: transparent; border: 0; border-radius: var(--radius-control); }
+.physical-rows-notice__dismiss:hover { color: var(--text-primary); background: var(--surface-hover); }
+.physical-rows-notice__dismiss:focus-visible { outline-offset: -1px; }
+.physical-rows-notice__dismiss > .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
+/* Dismissed, the frame goes and the noun does not: ADR-0025 makes the label
+ * unavoidable, not the paragraph, because what it guards against is a reader
+ * taking pre-merge rows for the table's. A caption rather than a card — it
+ * declares no coverage of its own, so ADR-0075 grants it no frame. */
+.physical-rows-label { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; color: var(--text-muted); background: transparent; border: 0; font-size: var(--font-size-xs); }
+.physical-rows-label:hover { color: var(--text-secondary); }
+.physical-rows-label > strong { color: inherit; font-size: var(--font-size-xs); font-weight: 620; }
 .retained-json-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .retained-json-status p { margin: 0; }
 /* A bounded retained payload shown exactly as it was retained — text that was

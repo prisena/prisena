@@ -1,7 +1,7 @@
 import { useI18n } from "../../i18n";
 import type { PlanArtifact, PlanProjectionNode } from "../../types";
 import { dataFusionPresentationTone } from "./planModel";
-import { OperatorGlyph } from "./PlanMapGlyphs";
+import { OperatorGlyph } from "../primitives/Glyphs";
 
 export function PlanNodeInspector({
   artifact,

@@ -9,9 +9,9 @@
 //! is written at the next commit.
 
 use crate::application_preferences::{
-    AppearanceMode, AppearanceSection, ApplicationSettingsView, CodeTheme, OpenBudgetSection,
-    OpenBudgetSetting, PreferenceValidationError, QueryEngineSection, QueryEngineSetting,
-    SettingsDomain,
+    AppearanceMode, AppearanceSection, ApplicationSettingsView, CodeTheme, EvidenceSection,
+    EvidenceSetting, OpenBudgetSection, OpenBudgetSetting, PreferenceValidationError,
+    QueryEngineSection, QueryEngineSetting, SettingsDomain,
 };
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
 use serde::{Deserialize, Serialize};
@@ -162,6 +162,8 @@ pub enum SettingsMutation {
     SetQueryEngineSetting { setting: QueryEngineSetting },
     /// Assigns one Opening & Resources field. A default value unsets the field.
     SetOpenBudgetSetting { setting: OpenBudgetSetting },
+    /// Assigns one Evidence field.
+    SetEvidenceSetting { setting: EvidenceSetting },
     /// Restores every field of one Settings Domain to its registered default.
     ResetSettingsDomain { domain: SettingsDomain },
 }
@@ -272,6 +274,8 @@ struct SettingsDocumentV2 {
     query_engine: Option<QueryEngineSection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     open_budget: Option<OpenBudgetSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    evidence: Option<EvidenceSection>,
 }
 
 impl SettingsDocumentV1 {
@@ -289,6 +293,7 @@ impl SettingsDocumentV1 {
             appearance: None,
             query_engine: None,
             open_budget: None,
+            evidence: None,
         }
     }
 }
@@ -431,6 +436,7 @@ pub struct SettingsSnapshot {
     appearance: AppearanceSection,
     query_engine: QueryEngineSection,
     open_budget: OpenBudgetSection,
+    evidence: EvidenceSection,
 }
 
 impl NativeSettings {
@@ -1222,11 +1228,24 @@ fn apply_settings_mutation(
             prune_empty_preference_sections(document);
             Ok(changed)
         }
+        SettingsMutation::SetEvidenceSetting { setting } => {
+            // No `.clone()` here, unlike the arms above: this section is one
+            // `Option<u32>` and so derives `Copy`.
+            let mut section = document.evidence.unwrap_or_default();
+            let changed = section.set(setting);
+            section
+                .validate()
+                .map_err(SettingsApplyError::InvalidPreference)?;
+            document.evidence = Some(section);
+            prune_empty_preference_sections(document);
+            Ok(changed)
+        }
         SettingsMutation::ResetSettingsDomain { domain } => {
             let changed = match domain {
                 SettingsDomain::Appearance => document.appearance.take().is_some(),
                 SettingsDomain::QueryEngine => document.query_engine.take().is_some(),
                 SettingsDomain::OpenBudget => document.open_budget.take().is_some(),
+                SettingsDomain::Evidence => document.evidence.take().is_some(),
             };
             Ok(changed)
         }
@@ -1535,6 +1554,11 @@ fn are_valid_preference_sections(document: &SettingsDocumentV2) -> bool {
     {
         return false;
     }
+    if let Some(evidence) = &document.evidence
+        && evidence.validate().is_err()
+    {
+        return false;
+    }
     if let Some(open_budget) = &document.open_budget
         && open_budget.validate().is_err()
     {
@@ -1566,6 +1590,13 @@ fn prune_empty_preference_sections(document: &mut SettingsDocumentV2) {
         .is_some_and(OpenBudgetSection::is_default)
     {
         document.open_budget = None;
+    }
+    if document
+        .evidence
+        .as_ref()
+        .is_some_and(EvidenceSection::is_default)
+    {
+        document.evidence = None;
     }
 }
 
@@ -1804,6 +1835,7 @@ impl SettingsSnapshot {
             appearance: AppearanceSection::default(),
             query_engine: QueryEngineSection::default(),
             open_budget: OpenBudgetSection::default(),
+            evidence: EvidenceSection::default(),
         }
     }
 
@@ -1817,6 +1849,7 @@ impl SettingsSnapshot {
             appearance: document.appearance.unwrap_or_default(),
             query_engine: document.query_engine.unwrap_or_default(),
             open_budget: document.open_budget.unwrap_or_default(),
+            evidence: document.evidence.unwrap_or_default(),
         }
     }
 
@@ -1832,6 +1865,7 @@ impl SettingsSnapshot {
             appearance: Some(self.appearance).filter(|section| !section.is_default()),
             query_engine: Some(self.query_engine).filter(|section| !section.is_default()),
             open_budget: Some(self.open_budget).filter(|section| !section.is_default()),
+            evidence: Some(self.evidence).filter(|section| !section.is_default()),
         }
     }
 
@@ -1851,6 +1885,11 @@ impl SettingsSnapshot {
         &self.open_budget
     }
 
+    /// The stored Evidence section, where a present field means "modified".
+    pub const fn evidence(&self) -> &EvidenceSection {
+        &self.evidence
+    }
+
     /// Projects every application-wide setting with its effective value,
     /// modified flag, registered default, and the revision a mutation must
     /// present. This carries no Connection, Mount, or secret material.
@@ -1860,6 +1899,7 @@ impl SettingsSnapshot {
             appearance: self.appearance.project(),
             query_engine: self.query_engine.project(),
             open_budget: self.open_budget.project(),
+            evidence: self.evidence.project(),
         }
     }
 

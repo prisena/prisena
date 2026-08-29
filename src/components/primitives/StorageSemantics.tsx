@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { cx } from "../../shared/classNames";
+import { CompressionGlyph, EncodingGlyph } from "./Glyphs";
 
 type TypeLayer = "physical" | "logical";
 
@@ -196,27 +197,3 @@ function storageSummaryKind(value: string): "codec" | "encoding" {
     : "codec";
 }
 
-function CompressionGlyph() {
-  return (
-    <svg
-      className="storage-summary-evidence__icon"
-      viewBox="0 0 12 12"
-      aria-hidden="true"
-    >
-      <path d="M2 2.25h8M3 6h6M4 9.75h4" />
-      <path d="m2 4 1.5 1.5L5 4m2 4 1.5 1.5L10 8" />
-    </svg>
-  );
-}
-
-function EncodingGlyph() {
-  return (
-    <svg
-      className="storage-summary-evidence__icon"
-      viewBox="0 0 12 12"
-      aria-hidden="true"
-    >
-      <path d="M2 2.25h3.25v3.25H2zM6.75 2.25H10V5.5H6.75zM2 7h3.25v2.75H2zM6.75 7H10v2.75H6.75z" />
-    </svg>
-  );
-}

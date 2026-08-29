@@ -226,9 +226,27 @@ export function loadInspectionOutlineRow(
 ): void | Promise<void> {
   const load: InspectionOutlineLoad | undefined = row.loadOnExpand;
   if (!load) return;
+  if (session.actions.targetKind === "orcFile") {
+    // The Outline is the same address tree a Paimon-owned child gets, so it
+    // fills its windows the same way: on expand, without navigating. Schema
+    // and Stripes are usually in hand from open — these fire only for a
+    // session restored on a deep route, or a stripe outside the held window.
+    if (load.kind === "orcSchema") {
+      return session.actions.loadSchemaPage(0);
+    }
+    if (load.kind === "orcStripes") {
+      return session.actions.loadStripePage(load.offset);
+    }
+    if (load.kind === "orcColumns") {
+      return session.actions.loadOrcColumnPage(load.stripe, load.offset);
+    }
+    if (load.kind === "orcStreams") {
+      return session.actions.loadOrcStreamPage(load.stripe, load.column);
+    }
+    return;
+  }
   if (
-    session.actions.targetKind === "orcFile"
-    || session.actions.targetKind === "avroFile"
+    session.actions.targetKind === "avroFile"
     || session.actions.targetKind === "csvFile"
   ) return;
   if (load.kind === "parquetColumnChunks") {

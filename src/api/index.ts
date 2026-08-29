@@ -6,6 +6,7 @@
  * reply. The browser stand-in and the decoders live in their own modules so
  * that this file reads as the list of things the app can ask for.
  */
+import { evidenceWindowRows } from "../evidenceWindow";
 import {
   DEFAULT_PARQUET_PAGE_LIMIT,
   DEFAULT_PARQUET_PREVIEW_LIMIT,
@@ -16,6 +17,7 @@ import {
   effectiveRequestLimit,
   normalizeAvroBlock,
   normalizeAvroBlockDetail,
+  normalizeAvroFileEvidence,
   normalizeAvroHeader,
   normalizeAvroSchemaNode,
   normalizeAwsBucketRegionResolutionResponse,
@@ -30,6 +32,7 @@ import {
   normalizeManifestEntry,
   normalizeMountedRootCheckResponse,
   normalizeOrcColumn,
+  normalizeOrcFileEvidence,
   normalizeBoundedPage,
   normalizeOrcSchemaNode,
   normalizeOrcStream,
@@ -74,6 +77,7 @@ import {
 import {
   mockAvroBlockDetail,
   mockAvroBlockPage,
+  mockAvroFileEvidence,
   mockAvroHeader,
   mockAvroOverview,
   mockAvroSchemaPage,
@@ -84,6 +88,7 @@ import {
   mockOrcSchemaPage,
   mockOrcStreamDetail,
   mockOrcStreamPage,
+  mockOrcFileEvidence,
   mockOrcStripePage,
   mockPaimonOrcFileReference,
 } from "./formatBrowserFixtures";
@@ -133,12 +138,14 @@ import {
 import type {
   AvroBlock,
   AvroBlockDetail,
+  AvroFileEvidence,
   AvroHeaderEvidence,
   AvroSchemaNode,
   ColumnChunk,
   FileOverview,
   OpenAttemptSnapshot,
   OrcColumn,
+  OrcFileEvidence,
   BoundedPage,
   OrcSchemaNode,
   OrcStream,
@@ -769,7 +776,7 @@ export const inspectorApi = {
         rootId,
         parentEntryId: parentEntryId ?? null,
         cursor: cursor ?? null,
-        limit: 100,
+        limit: evidenceWindowRows(),
       }),
       rootId,
       parentEntryId,
@@ -924,7 +931,7 @@ export const inspectorApi = {
     return normalizeAvroHeader(await invoke<unknown>("get_avro_header", { sessionId, fileReference }));
   },
 
-  async getAvroSchema(sessionId: string, offset = 0, limit = 100, fileReference?: string): Promise<BoundedPage<AvroSchemaNode>> {
+  async getAvroSchema(sessionId: string, offset = 0, limit = evidenceWindowRows(), fileReference?: string): Promise<BoundedPage<AvroSchemaNode>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockAvroSchemaPage(offset, limit), 80);
@@ -935,7 +942,21 @@ export const inspectorApi = {
     );
   },
 
-  async getAvroBlocks(sessionId: string, offset = 0, limit = 100, fileReference?: string): Promise<BoundedPage<AvroBlock>> {
+  /** The Avro half of `getOrcFileEvidence`, on the same terms. */
+  async getAvroFileEvidence(
+    sessionId: string,
+    fileReference?: string,
+  ): Promise<AvroFileEvidence> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
+      return mockDelay(mockAvroFileEvidence(), 60);
+    }
+    return normalizeAvroFileEvidence(
+      await invoke<unknown>("get_avro_file_overview", { sessionId, fileReference }),
+    );
+  },
+
+  async getAvroBlocks(sessionId: string, offset = 0, limit = evidenceWindowRows(), fileReference?: string): Promise<BoundedPage<AvroBlock>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
       return mockDelay(mockAvroBlockPage(offset, limit), 80);
@@ -965,7 +986,7 @@ export const inspectorApi = {
   async getOrcSchema(
     sessionId: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<BoundedPage<OrcSchemaNode>> {
     if (!isTauri()) {
@@ -978,10 +999,31 @@ export const inspectorApi = {
     );
   },
 
+  /**
+   * The decoder's own file-level reading, for a file that is not a Target.
+   *
+   * A standalone ORC session gets these fields with its Open Attempt, folded
+   * into the Target overview. A Paimon-owned child never did, so the level
+   * between a data file's Manifest evidence and its Stripe listing had no page
+   * to draw. The child is staged whole at table open, so this reads nothing.
+   */
+  async getOrcFileEvidence(
+    sessionId: string,
+    fileReference?: string,
+  ): Promise<OrcFileEvidence> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
+      return mockDelay(mockOrcFileEvidence(), 60);
+    }
+    return normalizeOrcFileEvidence(
+      await invoke<unknown>("get_orc_file_overview", { sessionId, fileReference }),
+    );
+  },
+
   async getOrcStripes(
     sessionId: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<BoundedPage<OrcStripe>> {
     if (!isTauri()) {
@@ -998,7 +1040,7 @@ export const inspectorApi = {
     sessionId: string,
     stripeOrdinal: number,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<BoundedPage<OrcColumn>> {
     if (!isTauri()) {
@@ -1023,7 +1065,7 @@ export const inspectorApi = {
     stripeOrdinal: number,
     columnId: number | undefined,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<BoundedPage<OrcStream>> {
     if (!isTauri()) {
@@ -1050,7 +1092,7 @@ export const inspectorApi = {
     streamOrdinal: number,
     fileReference?: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
   ) {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
@@ -1140,7 +1182,7 @@ export const inspectorApi = {
   async getPaimonManifests(
     sessionId: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
   ): Promise<PaimonManifestPage> {
     requiredNonNegativeInteger(offset, "requested manifest window offset");
     if (!isTauri()) {
@@ -1195,7 +1237,7 @@ export const inspectorApi = {
     sessionId: string,
     manifest: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
   ): Promise<PaimonManifestEntryPage> {
     requiredNonNegativeInteger(offset, "requested manifest entry window offset");
     if (!isTauri()) {
@@ -1476,7 +1518,7 @@ export const inspectorApi = {
   async getRowGroups(
     sessionId: string,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<Page<RowGroup>> {
     if (!isTauri()) {
@@ -1548,7 +1590,7 @@ export const inspectorApi = {
     rowGroup: number,
     column: number,
     offset = 0,
-    limit = 100,
+    limit = evidenceWindowRows(),
     fileReference?: string,
   ): Promise<ParquetPagePage> {
     requiredNonNegativeInteger(rowGroup, "requested Page rowGroup");

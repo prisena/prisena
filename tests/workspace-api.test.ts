@@ -71,13 +71,13 @@ describe("Workspace discovery browser adapter", () => {
 
   test("keeps AWS bucket-region resolution exact-revision and path-free over IPC", async () => {
     const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-    let invoked: { command: string; args: Record<string, unknown> } | null = null;
+    const invocations: { command: string; args: Record<string, unknown> }[] = [];
     Object.defineProperty(globalThis, "window", {
       configurable: true,
       value: {
         __TAURI_INTERNALS__: {
           invoke: async (command: string, args: Record<string, unknown>) => {
-            invoked = { command, args };
+            invocations.push({ command, args });
             return {
               requestId: "request.region.1",
               taskId: "task.mount.1",
@@ -134,7 +134,7 @@ describe("Workspace discovery browser adapter", () => {
           admittedSourceBytes: 0,
         },
       });
-      expect(invoked).toEqual({
+      expect(invocations.at(-1)).toEqual({
         command: "resolve_aws_bucket_region",
         args: {
           connectionId: "connection.aws",
@@ -144,9 +144,9 @@ describe("Workspace discovery browser adapter", () => {
           taskId: "task.mount.1",
         },
       });
-      expect(JSON.stringify(invoked)).not.toContain("endpoint");
-      expect(JSON.stringify(invoked)).not.toContain("credential");
-      expect(JSON.stringify(invoked)).not.toContain("path");
+      expect(JSON.stringify(invocations)).not.toContain("endpoint");
+      expect(JSON.stringify(invocations)).not.toContain("credential");
+      expect(JSON.stringify(invocations)).not.toContain("path");
     } finally {
       if (previous) Object.defineProperty(globalThis, "window", previous);
       else Reflect.deleteProperty(globalThis, "window");
@@ -155,13 +155,13 @@ describe("Workspace discovery browser adapter", () => {
 
   test("requests explicit native recovery and normalizes the recovered registry", async () => {
     const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-    let invoked: { command: string; args: Record<string, unknown> } | null = null;
+    const invocations: { command: string; args: Record<string, unknown> }[] = [];
     Object.defineProperty(globalThis, "window", {
       configurable: true,
       value: {
         __TAURI_INTERNALS__: {
           invoke: async (command: string, args: Record<string, unknown>) => {
-            invoked = { command, args };
+            invocations.push({ command, args });
             return {
               status: "ready",
               registry: {
@@ -188,7 +188,7 @@ describe("Workspace discovery browser adapter", () => {
           credentialCleanupTombstoneCount: 0,
         },
       });
-      expect(invoked).toEqual({
+      expect(invocations.at(-1)).toEqual({
         command: "recover_connection_registry",
         args: {},
       });
@@ -281,6 +281,9 @@ describe("Workspace discovery browser adapter", () => {
     if (created.kind !== "applied" || created.target.kind !== "connection") {
       throw new Error("Mock Connection creation should commit");
     }
+    // A property narrowing does not survive into a callback, so the narrowed
+    // target is bound once here rather than re-proved at every use.
+    const createdConnection = created.target;
     expect(created.changed).toBe(true);
 
     const snapshot = await inspectorApi.getConnectionRegistry();
@@ -289,13 +292,13 @@ describe("Workspace discovery browser adapter", () => {
       throw new Error("Mock Connection registry should remain ready");
     }
     const connection = snapshot.registry.connections.find(
-      (candidate) => candidate.connectionId === created.target.connectionId,
+      (candidate) => candidate.connectionId === createdConnection.connectionId,
     );
     expect(connection).toEqual({
-      connectionId: created.target.connectionId,
+      connectionId: createdConnection.connectionId,
       displayName: `Contract ${suffix}`,
       presentationOrder: 90,
-      connectionRevision: created.target.connectionRevision,
+      connectionRevision: createdConnection.connectionRevision,
       endpoint: {
         kind: "custom",
         baseUrl: "http://127.0.0.1:8333",
@@ -334,13 +337,14 @@ describe("Workspace discovery browser adapter", () => {
     if (mounted.kind !== "applied" || mounted.target.kind !== "mountedRoot") {
       throw new Error("Mock Mounted Root creation should commit");
     }
+    const mountedRoot = mounted.target;
     const afterMount = await inspectorApi.getConnectionRegistry();
     expect(afterMount.status === "ready"
       ? afterMount.registry.mountedRoots.find(
-        (candidate) => candidate.mountId === mounted.target.mountId,
+        (candidate) => candidate.mountId === mountedRoot.mountId,
       )
       : null).toEqual({
-        mountId: mounted.target.mountId,
+        mountId: mountedRoot.mountId,
         connectionId: connection!.connectionId,
         displayName: "Warehouse",
         bucket: "warehouse",
@@ -396,6 +400,7 @@ describe("Workspace discovery browser adapter", () => {
       opened.root.rootId,
       candidate.entryId,
       "focusOrOpen",
+      "open-request-1",
     );
     expect(activation.kind).toBe("opened");
     await expect(inspectorApi.checkMountedRoot({
@@ -520,6 +525,7 @@ describe("Workspace discovery browser adapter", () => {
       picked.root.rootId,
       primary.entryId,
       "focusOrOpen",
+      "open-request-2",
     );
     expect(existingPrimary.kind).toBe("existing");
     if (existingPrimary.kind !== "existing") {
@@ -538,6 +544,7 @@ describe("Workspace discovery browser adapter", () => {
       picked.root.rootId,
       childCandidate.entryId,
       "focusOrOpen",
+      "open-request-3",
     );
     expect(firstOpen.kind).toBe("opened");
     if (firstOpen.kind !== "opened") throw new Error("Mock open is required");
@@ -546,6 +553,7 @@ describe("Workspace discovery browser adapter", () => {
       picked.root.rootId,
       childCandidate.entryId,
       "focusOrOpen",
+      "open-request-4",
     );
     expect(exactFocus).toEqual({
       kind: "existing",
@@ -557,6 +565,7 @@ describe("Workspace discovery browser adapter", () => {
       picked.root.rootId,
       childCandidate.entryId,
       "fresh",
+      "open-request-5",
     );
     expect(freshOpen.kind).toBe("opened");
     if (freshOpen.kind === "opened") {
@@ -575,6 +584,7 @@ describe("Workspace discovery browser adapter", () => {
       picked.root.rootId,
       childCandidate.entryId,
       "focusOrOpen",
+      "open-request-6",
     );
     expect(afterReopen.kind).toBe("existing");
   });

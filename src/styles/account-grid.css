@@ -1,0 +1,1137 @@
+/*
+ * The Account Grid middle page (ADR-0075).
+ *
+ * One page shell for every File and Run route: identity bar, claims band,
+ * a grid of account cards, an optional boundary account. A card is a declared
+ * evidence scope — its header states coverage — which is what distinguishes it
+ * from the undeclared generic route frames the flattening rule still bans.
+ *
+ * Elevation stays on the Action plane: cards get fill, a hairline, and a tone
+ * edge, never a shadow. Accent stays on focus, selection, and the primary
+ * action: structure tone, coverage, and status carry their own palettes.
+ */
+
+.account-page {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+  min-height: 0;
+}
+
+/*
+ * A page whose evidence is one byte sample gives that sample the pane's height.
+ *
+ * This is the last thing the retired route height oracle used to do. It used to
+ * cover collections too — a route showing one bounded collection was measured
+ * against the pane rather than "grown to three thousand pixels so the page
+ * scrolls past its own header" — and ADR-0079 reversed that half: a collection
+ * is bounded by its window, so growing to hold it has a ceiling, and the deepest
+ * account has nothing below it to push away. A byte sample has no such ceiling,
+ * because its extent is bytes rather than a window, so it stays here.
+ *
+ * Matching only `.byte-sample-view` is therefore load-bearing. Widening this
+ * back to `:is(.account-collection, .byte-sample-view)` would restore the inner
+ * scroller and strand the sticky status strip along with it.
+ *
+ * The scroll owner has to know too, which is why these rules reach up into
+ * `panes.css`'s territory. Its `is-fill` variant is exactly this treatment, set
+ * from the route height mode the cards replaced — and the reason that mode had
+ * to guess is that a route cannot see its own page. `:has()` can, so the same
+ * result is derived from the evidence instead of predicted from the address.
+ */
+.session-page-scroll:has(.account-card.is-wide:only-child
+  > .account-card__body > .byte-sample-view) {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+.session-page-content:has(.account-card.is-wide:only-child
+  > .account-card__body > .byte-sample-view) {
+  height: 100%;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.account-page:has(> .account-page__grid > .account-card.is-wide:only-child
+  > .account-card__body > .byte-sample-view) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+/*
+ * The pane is the byte viewer's ceiling, not its target.
+ *
+ * `flex: 1` made the grid claim the pane whether or not it had anything to put
+ * there, and `align-items: stretch` handed that height down to the card, the
+ * body, and the viewer's own `1fr` track in turn — so an eleven-byte sample
+ * drew one hex row above two hundred-odd pixels of empty `--surface-code`. A
+ * card is a declared scope (ADR-0075), and a frame several times the size of
+ * its evidence declares a coverage the card does not have.
+ *
+ * `flex: 0 1 auto` serves both regimes with one number. The base size is the
+ * grid's content, so a short sample stops where it stops; `min-height: 0` lets
+ * a long one shrink to exactly the space left, which is still the pane, still
+ * definite, and still everything ADR-0079 asked for. Shrink rather than a
+ * percentage cap: a percentage height on a grid item is the one place the
+ * engines disagree, and this chain has been burned by that before.
+ */
+.account-page:has(> .account-page__grid > .account-card.is-wide:only-child)
+  > .account-page__grid {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+/* ---- identity bar ------------------------------------------------------- */
+
+/*
+ * `min-width: 0` because `.account-page` is a grid, and a grid track sized `1fr`
+ * is `minmax(auto, 1fr)` — its floor is the widest item's min-content. Without
+ * it the bar does not elide; it widens the column and takes the claims band and
+ * every card out past the pane with it.
+ */
+.account-page__identity {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border-editor);
+}
+
+/* The identity band is TargetHeader, restyled into bar form in place so its
+ * readiness, remote-guarded, cleartext, and revision tags survive.
+ *
+ * The bar's alignment law: the copy stack lays two rails — the headline rail
+ * at its top (the eyebrow's cap) and the address rail at its bottom (the mono
+ * path's line). Every column stretches rail to rail, stacking down from the
+ * headline rail and pushing its mono reading onto the address rail; every
+ * fixed-height piece of chrome — emblem, action buttons, inline badges —
+ * centers between the rails. `stretch`, not the panel's `center`, is what
+ * makes the status column obey the rails instead of floating at the top. */
+.account-page__identity .source-heading {
+  flex: 1;
+  min-width: 0;
+  align-items: stretch;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* Chrome, not copy: the emblem marks the whole subject, no single line of
+ * it, so it centers between the rails. Declared, because the heading above
+ * stretches its items and a fixed-height box would otherwise sit on the
+ * headline rail with a hole beneath it. */
+.account-page__identity .file-emblem {
+  align-self: center;
+  width: 30px;
+  height: 30px;
+}
+
+/* The copy stack owns the rails, so it declares its own rhythm — the same
+ * 1px gap `.account-subject__copy` uses — in place of the panel h1's
+ * `margin: 3px 0 4px`, a leak that made the stack's height an accident.
+ * Eyebrow and h1 stack from the headline rail as one headline unit; the
+ * path's auto margin pins it to the address rail, so the rails hold even
+ * when a two-tag status column stretches this stack past its content. */
+.account-page__identity .source-heading__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.account-page__identity .source-heading h1 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  line-height: 1.3;
+}
+
+/* The rails carry text whose line boxes the bar declares rather than takes
+ * from `normal`. 1.2 on both muted mono readings — the path here, the rev
+ * hash below — is what puts them on one shared baseline at the address
+ * rail; the eyebrow's 1.2 makes the copy rhythm a stated number. */
+.account-page__identity .eyebrow {
+  line-height: 1.2;
+}
+
+.account-page__identity .source-path {
+  margin-block-start: auto;
+  line-height: 1.2;
+}
+
+/* The status column follows the law, not the panel's `flex-start` float:
+ * stretched rail to rail, tags hanging from the headline rail — the
+ * readiness cap sharing the eyebrow's cap is now a statement, not a
+ * coincidence — and the revision hash pushed onto the address rail, where
+ * it shares the path's line. TargetHeader renders the hash as the last
+ * child, which is what the auto margin anchors to. */
+.account-page__identity .source-heading__status {
+  align-self: stretch;
+  line-height: 1.2;
+}
+
+.account-page__identity .source-heading__status > span:last-child {
+  margin-block-start: auto;
+}
+
+.account-subject {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+}
+
+.account-subject.is-column { --account-tone: var(--level-column-chunk); }
+.account-subject.is-data { --account-tone: var(--semantic-data); }
+.account-subject.is-file { --account-tone: var(--level-file); }
+.account-subject.is-manifest { --account-tone: var(--level-manifest); }
+.account-subject.is-page { --account-tone: var(--level-page); }
+.account-subject.is-row-group { --account-tone: var(--level-row-group); }
+.account-subject.is-schema { --account-tone: var(--level-schema); }
+.account-subject.is-snapshot { --account-tone: var(--semantic-metadata); }
+
+.account-subject__emblem {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-inner);
+  border: 1px solid color-mix(in srgb, var(--account-tone) 36%, transparent);
+  background: color-mix(in srgb, var(--account-tone) 11%, transparent);
+  color: var(--account-tone);
+  flex-shrink: 0;
+}
+
+/* The subject bar's copy has two rows, so its address rail is the h1's own
+ * line. Copy and address opt into one `last baseline` group: the copy's
+ * last row is the h1, so the address sits on the h1's baseline instead of
+ * floating mid-bar on no rail. Engines without `last baseline` drop the
+ * declaration and fall back to the container's center — where the address
+ * sat before. Emblem and trailing tags are chrome and keep centering. */
+.account-subject__copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  align-self: last baseline;
+}
+
+.account-subject__copy h1 {
+  margin: 0;
+  color: var(--text-heading);
+  font-size: var(--font-size-lg);
+  font-weight: 720;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-subject__address {
+  /* Joins the copy's `last baseline` group: the mono reading sits on the
+   * address rail — the h1's line — per the identity bar's law. */
+  align-self: last baseline;
+  margin-inline-start: auto;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- facts body --------------------------------------------------------- */
+
+.account-facts {
+  width: 100%;
+}
+
+/*
+ * The page's controls, trailing the identity bar.
+ *
+ * `margin-inline-start: auto` rather than relying on the subject taking `flex:
+ * 1`: a page may carry actions with no identity at all, and without the margin
+ * those controls open the bar instead of closing it.
+ */
+.account-page__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  margin-inline-start: auto;
+}
+
+/* In the bar an action sizes to its own words. The 142px floor it carries
+ * elsewhere is a column width — it keeps a stack of buttons in a Tool View
+ * flush — and in a row beside the subject's name it is 30px of padding taken
+ * from the name. */
+.account-page__actions .data-action-button {
+  min-width: 0;
+}
+
+/* ---- claims band -------------------------------------------------------- */
+
+.account-page__claims > .kpi-strip {
+  margin: 0;
+}
+
+/* ---- card grid ---------------------------------------------------------- */
+
+/*
+ * One height rhythm.
+ *
+ * A card's height should say how much it declares, so that taller always means
+ * more evidence and never longer words. Every body is measured in the same 32px
+ * row a collection already uses, bounded to a narrow band: four rows so a
+ * one-fact account is not a sliver beside a five-fact one, and a cap so one
+ * long card cannot drag its whole row down with it. Rows stretch, so a row's
+ * cards share a bottom edge and the page reads as a ledger rather than a pile.
+ *
+ * The track floor answers two questions, and a single number only ever
+ * answered the first.
+ *
+ * 260px is still the narrowest card this grammar will draw. A pane is not a
+ * window — opening a Side Bar or the Panel narrows it by hundreds of pixels —
+ * and at 528px of grid the only alternative to two 260px cards is one 528px
+ * card, which is the four-row stretch this comment has always refused.
+ *
+ * What was wrong was spending that same number as the packing quantum.
+ * `auto-fill` lays tracks at the floor and hands the remainder to `1fr`, so a
+ * column arrives the moment one more floor-width track fits: every column count
+ * was born at exactly 260px and grew from there until the next one took it back
+ * to 260px again. The card a reader met at a break was, by construction, the
+ * narrowest card the grammar could make. That is why the complaint was "right
+ * when it becomes four columns" and not "at narrow panes" — at a 1084px grid
+ * the page drew four 265px cards, and 265 is the same 260 every other break
+ * begins at.
+ *
+ * 356px is what a `facts` card's two columns add up to, and the addition is the
+ * derivation. The ledger is `table-layout: fixed` over two columns with no
+ * `<thead>`, so it divides the table in half and each half owes its own worst
+ * case. A term is a name and grows with the vocabulary: the widest this product
+ * renders is `Row Index coverage records`, 155px of text in a cell that spends
+ * 21px on insets, so 176px. A value is a formatted reading and looked bounded
+ * until it was measured as rendered rather than as text — `ZSTD · RLE_DICTIONARY`
+ * is two storage tags with their own padding and borders, and the row needs
+ * 140px of content, so 161px. 176 + 161 is 337px of table, and a card is its
+ * table plus two 1px borders.
+ *
+ * Below 339px no division of the table satisfies both, which is worth stating
+ * because it is the thing that looks like it should work and does not: a term
+ * column widened to 57% buys every term at a 324px card and takes the codec row
+ * below its own floor, so the page trades a clipped label for a clipped codec
+ * and calls it fixed. At 356px the halves clear their worst cases with 1px and
+ * 15px to spare, and the ledger needs no split declared at all — which is why
+ * this rule is the whole change and `.account-facts` keeps the default.
+ *
+ * Only two body kinds ever reach this floor. ADR-0076 gives a collection, a
+ * byte sample, a raw document and a refusal the whole row, structurally rather
+ * than per call site, so `facts` and `fields` are the cards that share a track
+ * and 356 is sized for exactly them.
+ *
+ * The raise is written as the thing that pays for it: one track of a two-column
+ * grid, `50%` less half the gap, held between 260px and 356px. Below 528px of
+ * grid that expression IS the old 260px promise, so a pane a split has already
+ * taken hundreds of pixels from keeps its two columns; above 720px it is the
+ * 356px quantum; between them it carries the floor from one to the other
+ * continuously. The count is still auto-fill's, with no query, no breakpoint and
+ * no pinned number of tracks.
+ *
+ * What it costs is fewer, wider cards on a wide screen — a 1356px grid draws
+ * three 448px cards where it used to draw five 265px ones. That is the trade
+ * taken deliberately: five cards that cannot name their own readings are worth
+ * less than three that can.
+ *
+ * `min(100%, ...)` because a grid can be narrower than one track. A split ratio
+ * clamps at 10% and the Editor floors at 520px, so this grid can be handed
+ * 52px; a bare floor lays a 260px track in it and overflows the page sideways,
+ * in a page whose scroll is vertical. It did that before this change too. The
+ * clamp lets a lone track fall back to the grid instead.
+ */
+.account-page__grid {
+  --account-row: 32px;
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, clamp(260px, calc(50% - var(--space-2) / 2), 356px)), 1fr)
+  );
+  gap: var(--space-2);
+  align-items: stretch;
+  min-height: 0;
+}
+
+.account-card {
+  /* The card is the container its own header adapts to. A pane breakpoint
+   * cannot answer this: the same 680px pane holds two 330px cards or one
+   * 660px one, and it is the card's width that decides whether a control can
+   * afford its label. */
+  container-type: inline-size;
+  container-name: account-card;
+  /* One inset for everything that meets the card's edge — the header's icon,
+   * the footer's provenance chip, a prose body, and the first and last columns
+   * of a flush table. It is a single number because the reader sees a single
+   * left edge, and four rules that happened to agree is not the same thing. */
+  --card-inset: 11px;
+  /* `clip`, not `hidden`. Both keep a flush surface's square corners inside the
+   * card's rounded ones, but `hidden` makes the card a scroll container, and a
+   * Collection's status strip is sticky against the *page* — it would pin to
+   * the bottom of a box that never scrolls and stop following the reader. */
+  overflow: clip;
+  display: grid;
+  /* A grid column is max-content by default, so a table wider than its card
+   * pushed the card's own body out past its border rather than scrolling
+   * inside it. `min-width: 0` on the card cannot fix that; the track has to
+   * say so itself. */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  min-width: 0;
+  border: 1px solid var(--card-border);
+  border-top: 2px solid var(--account-tone, var(--border-strong));
+  border-radius: var(--radius-inner);
+  background: var(--surface-panel);
+}
+
+.account-card.is-column { --account-tone: var(--level-column-chunk); }
+.account-card.is-data { --account-tone: var(--semantic-data); }
+.account-card.is-file { --account-tone: var(--level-file); }
+.account-card.is-manifest { --account-tone: var(--level-manifest); }
+.account-card.is-page { --account-tone: var(--level-page); }
+.account-card.is-row-group { --account-tone: var(--level-row-group); }
+.account-card.is-schema { --account-tone: var(--level-schema); }
+.account-card.is-snapshot { --account-tone: var(--semantic-metadata); }
+
+/* An account that IS the page — a bounded collection a route exists to show, a
+ * byte sample, a raw document — has nothing to sit beside, so it takes the row
+ * whatever the track count is. That is a statement about the evidence, not a
+ * focus state, which is why the caller declares it and the reader cannot. */
+.account-card.is-wide {
+  grid-column: 1 / -1;
+}
+
+/*
+ * Owning the page is a height decision as much as a width one.
+ *
+ * A wide card that is its page's only account gets the pane: it is the one
+ * place a collection can measure a definite height against, and without it a
+ * filling table inside one resolves to zero. A wide card sitting beside others
+ * keeps the shared rhythm and pages through its window instead.
+ */
+.account-page__grid > .account-card.is-wide:only-child {
+  min-height: 0;
+}
+
+/*
+ * Promoting a card must not cost the reader the rest of the page.
+ *
+ * A card that is its page's only account can take the pane, because there is
+ * nothing else to clip. A focused card has peers, so it takes a generous fixed
+ * band of the same rhythm instead — enough that a collection shows most of its
+ * window rather than six rows, while the page still scrolls to everything the
+ * reader did not promote.
+ */
+/*
+ * Only the byte viewer wants the pane now.
+ *
+ * A collection used to take a definite track and scroll inside it. It renders
+ * its window whole instead: it is the page's most-detailed account and so the
+ * last thing on the page, and a second scroller nested in the first was asking
+ * the reader to change gesture to reach rows that nothing was below anyway.
+ * A byte viewer still measures against the pane — its extent is bytes, not a
+ * window, and it has no length a page could scroll to the end of. The pane is
+ * its ceiling, though, not its target: the card stops at its content when the
+ * sample is short, and only a sample that would overrun the pane is held to
+ * it. The `flex: 0 1 auto` at the head of this file is where that happens.
+ *
+ * A ledger of facts wants neither: given a track it stretches its rows into a
+ * ladder with the readings drifting apart.
+ */
+.account-page__grid
+  > .account-card.is-wide:only-child
+  > .account-card__body:has(> .byte-sample-view) {
+  min-height: 0;
+  height: auto;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/*
+ * ...and the viewer's own floor comes off, because the cap above now decides.
+ *
+ * `min-height: 340px` on `.byte-sample-view` is a guess at a viewport. Under a
+ * card that stops at its content it becomes the last thing manufacturing
+ * height, and it is what a reader sees as bare `--surface-code` under a single
+ * hex row. It stays on the class itself for the hosts where the viewer is a
+ * guest on someone else's page rather than being the page; here the page has
+ * already been sized to it.
+ *
+ * The floor moves down one level rather than away. Taking it off outright let a
+ * short pane shrink the rows region to nothing, and `.byte-sample-view` is
+ * `overflow: hidden` — so a long sample drew zero rows with no scroller
+ * anywhere, and the card read as though the payload had no bytes at all. A
+ * floor on the scrolling region instead binds only when shrinking would take it
+ * below one header and one row; a sample that fits is already taller than that,
+ * so nothing is manufactured for the case this rule exists to fix.
+ */
+.account-page__grid
+  > .account-card.is-wide:only-child
+  > .account-card__body:has(> .byte-sample-view) > .byte-sample-view {
+  min-height: 0;
+}
+
+.account-page__grid
+  > .account-card.is-wide:only-child
+  > .account-card__body:has(> .byte-sample-view)
+  > .byte-sample-view
+  > .byte-sample-view__table-scroll {
+  min-height: 64px;
+}
+
+/*
+ * The header's truncation order, which it needs because it carries four things
+ * in a track that can be 260px wide.
+ *
+ * The coverage chip is the card's whole point and never compresses. Actions go
+ * first, since a control that has lost its label still works and its accessible
+ * name is intact; then the title, which the identity band and the Outline both
+ * restate. What must never happen is the header pushing past its own card.
+ */
+.account-card__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  border-bottom: 1px solid var(--border-row);
+}
+
+.account-card__disclose {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  padding: 6px var(--card-inset);
+}
+
+.account-card__icon {
+  display: inline-flex;
+  color: var(--account-tone, var(--text-muted));
+}
+
+.account-card__title {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--text-heading);
+  font-size: var(--font-size-base);
+  font-weight: 680;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-card__disclose > .account-chip--coverage {
+  flex-shrink: 0;
+}
+
+.account-card__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline-end: var(--space-2);
+  flex: 0 1 auto;
+  min-width: 0;
+  /* A control may lose its label and still work; a card that has lost its
+   * title and its coverage chip has stopped being an account. */
+  max-width: 45%;
+}
+
+.account-card__actions > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The same chevron a ledger row and a claim use, because it is the same
+ * promise. Fixed width, so it never competes with the title for space. */
+.account-card__drill {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-inline-end: 5px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+
+.account-card__drill:hover {
+  background: var(--surface-hover-neutral);
+  color: var(--text-primary);
+}
+
+.account-card__body {
+  padding: var(--space-2) var(--card-inset);
+  min-width: 0;
+}
+
+/*
+ * Four rows of the shared rhythm, for the two kinds that share a row.
+ *
+ * A one-fact account beside a five-fact one used to read as a sliver, which
+ * said "less evidence" about a card that had simply said everything it had to
+ * say. That comparison is the whole justification, and only `facts` and
+ * `fields` are ever in it — every deeper kind takes the row alone (ADR-0076),
+ * so there is no neighbour to be measured against.
+ *
+ * Charged to all of them, the floor became the thing manufacturing height. A
+ * listing of one row drew 69px of table under a 120px body, which stranded the
+ * table's own horizontal scrollbar halfway up the card with dead space beneath
+ * it — and a frame several times the size of its evidence declares a coverage
+ * the card does not have. The byte viewer's floor came off for the same reason.
+ */
+.account-card:is(.is-body-facts, .is-body-fields) > .account-card__body {
+  min-height: calc(var(--account-row, 32px) * 4);
+}
+
+/*
+ * A table body meets the card's edge; a prose body is inset from it.
+ *
+ * The padding above is for a paragraph, which needs a margin from the border to
+ * be readable. A table brings its own: a header band, row banding, column
+ * rules, a status strip — each a filled box with its own edge. Inset by the
+ * body, those edges stop short of the border the card's own header and footer
+ * rules do reach, and the table reads as a second card floating in a white moat
+ * inside the first.
+ *
+ * A byte sample is that same table by another name: a sticky column header, a
+ * banded offset gutter, a selection strip along the foot. It was the last body
+ * kind still paying the moat, and the one where it cost most — the viewer used
+ * to answer the second edge with a third of its own.
+ *
+ * Keyed on the kind the card already declares rather than on what its children
+ * turn out to be. `Panel` has had `is-flush` for this since before the Account
+ * Grid existed, as a flag its callers set; a card knows its body kind, so it
+ * can answer the same question without being told.
+ */
+.account-card:is(.is-body-facts, .is-body-collection, .is-body-bytes)
+  > .account-card__body {
+  padding: 0;
+}
+
+/*
+ * The flush table's outermost columns take the card's inset, so the card reads
+ * as one left edge and one right edge rather than two of each.
+ *
+ * A table carries its own 9px rhythm, which is right where it is its own frame
+ * — a Tool View, a Preview — and two pixels wrong under a header whose icon
+ * starts at 11px. That is small enough to look like an accident rather than a
+ * decision, which is the specific way misalignment reads as unfinished. It is
+ * set here and not in `table.css` because the number belongs to the card: the
+ * same table outside one keeps its own.
+ */
+.account-card:is(.is-body-facts, .is-body-collection) {
+  --virtual-table-edge-inset: var(--card-inset);
+}
+
+.account-card__body .virtual-table__cell:first-child > .virtual-table__header-label,
+.account-card__body .virtual-table__cell:first-child > .virtual-table__sort-button {
+  padding-inline-start: var(--virtual-table-edge-inset, 9px);
+}
+
+.account-card__body .virtual-table__row > .virtual-table__cell:first-child {
+  padding-inline-start: var(--virtual-table-edge-inset, 9px);
+}
+
+.account-card__body .virtual-table__row > .virtual-table__cell:last-child,
+.account-card__body .virtual-table__cell:last-child > .virtual-table__sort-button {
+  padding-inline-end: var(--virtual-table-edge-inset, 9px);
+}
+
+.account-card__body > .account-collection > .virtual-table > .virtual-table__status {
+  padding-inline: var(--virtual-table-edge-inset, 9px);
+}
+
+/* The ledger's own two columns, on the same edges. */
+.account-card:is(.is-body-facts, .is-body-collection)
+  .structure-ledger__term {
+  padding-inline-start: var(--card-inset);
+}
+
+.account-card:is(.is-body-facts, .is-body-collection)
+  .structure-ledger__value {
+  padding-inline-end: var(--card-inset);
+}
+
+/*
+ * The descent, made visible.
+ *
+ * `AccountGridPage` orders accounts by how deep into the evidence their body
+ * reaches — conclusions, then the listings behind them, then the bytes behind
+ * those, then what could not be read. These rules only dress that order: an
+ * account that reaches deeper has more to show and less standing on its own, so
+ * it takes the row and spends a tighter rhythm on saying so.
+ *
+ * Taking the row is structural here rather than a per-call-site `wide`, because
+ * a seven-column table in a 260px track is the same waste whichever page it is
+ * on, and six formats disagreed about it.
+ */
+.account-page__grid > .account-card:is(.is-body-collection, .is-body-bytes, .is-body-raw) {
+  grid-column: 1 / -1;
+}
+
+/*
+ * ...and a card with no peer to share a track with takes the row on the same
+ * grounds.
+ *
+ * `facts` and `fields` are the only kinds that sit in a track — everything
+ * deeper in the descent already spans — so a page holding exactly one of them
+ * draws a card in the first track and leaves the rest of the row empty, usually
+ * directly above a refusal or a listing that does span. Half a row of nothing
+ * beside a full-width neighbour reads as a card that failed to fill rather than
+ * as a column rhythm, because there is no second card to establish one.
+ *
+ * `is-wide` already says "this account has nothing to sit beside" for a caller
+ * that knows in advance. This says it for a page that simply turned out that
+ * way, which is the same fact arrived at from the other side.
+ *
+ * Deliberately not `auto-fit`. That answers this by collapsing every empty
+ * track, which makes a card's width a function of how many cards its page
+ * happened to have — two 811px cards on one page and ten 324px ones on the
+ * next. The rhythm is only meaningless when there is nothing to keep it with,
+ * so the rule stops at one: the `~` looks for a track-sharing card that follows
+ * another, and any page with a pair keeps its columns.
+ */
+.account-page__grid:not(:has(
+    > .account-card:is(.is-body-facts, .is-body-fields)
+    ~ .account-card:is(.is-body-facts, .is-body-fields)
+  ))
+  > .account-card:is(.is-body-facts, .is-body-fields) {
+  grid-column: 1 / -1;
+}
+
+.account-page__grid > .account-card.is-body-collection {
+  --account-row: 30px;
+}
+
+.account-page__grid > .account-card:is(.is-body-bytes, .is-body-raw) {
+  --account-row: 28px;
+}
+
+/*
+ * A card that renders no body states a reason instead — a bound that was hit, a
+ * product cut, a read not yet admitted. It sorts to the page's foot and takes
+ * one line there.
+ *
+ * This replaces the three-row floor such cards used to keep. That floor existed
+ * so a refusal would not read as an accident, and a full-width line at the foot
+ * says the same thing without spending a grid cell: `align-items: stretch` was
+ * inflating a one-sentence refusal to the height of whatever collection shared
+ * its row, which stated "as much evidence here as there" about a card whose
+ * whole content is that there is none.
+ *
+ * The coverage chip keeps its own tone. Two of the reason-only kinds are
+ * warnings, and muting a refusal into the neutral palette is the inverse of
+ * what the tone vocabulary exists to say.
+ */
+.account-page__grid > .account-card.is-body-none {
+  grid-column: 1 / -1;
+  align-self: start;
+  align-content: start;
+  grid-template-rows: auto;
+  min-height: 0;
+}
+
+.account-card.is-body-none > .account-card__header {
+  border-bottom: 0;
+}
+
+.account-card.is-body-none .account-card__title {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.account-card.is-body-none .account-card__icon {
+  color: var(--text-faint);
+}
+
+/* Horizontal truncation is honest only when it can be scrolled to. */
+.account-card__body > .structure-ledger,
+.account-card__body > .virtual-table,
+.account-card__body > table {
+  max-width: 100%;
+}
+
+.account-card__cut {
+  margin: var(--space-1) 0 0;
+  padding: 3px var(--space-2);
+  border-top: 1px dashed var(--border-strong);
+  color: var(--text-muted);
+  font-size: var(--font-size-2xs);
+  text-align: center;
+}
+
+.account-card__footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px var(--card-inset) 6px;
+  border-top: 1px solid var(--border-row);
+  min-width: 0;
+}
+
+.account-card__question {
+  color: var(--text-faint);
+  font-size: var(--font-size-2xs);
+  font-style: italic;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- chips -------------------------------------------------------------- */
+
+.account-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: var(--font-size-2xs);
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.account-chip--coverage {
+  margin-inline-start: auto;
+}
+
+/*
+ * The operation a chip names, made the way to invoke it.
+ *
+ * Underlined rather than given a border or a fill: it is a word inside a
+ * sentence the chip is already stating, and a second bordered box inside a
+ * bordered chip reads as a control that escaped its own frame. It inherits the
+ * chip's colour for the same reason — the tone belongs to the coverage, and a
+ * control that recoloured it would be announcing a state the account is not in.
+ */
+.account-chip__admit {
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 2px;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.account-chip__admit:hover {
+  color: var(--text-primary);
+}
+
+.account-chip__admit:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.account-chip--coverage.is-settled {
+  border-color: var(--status-success-border);
+  color: var(--status-success);
+}
+
+/* A bound that was declared and honoured is not an alarm; it reads in the
+ * coverage palette, which is independent of accent by contract. */
+.account-chip--coverage.is-bounded {
+  border-color: color-mix(in srgb, var(--coverage-fill) 45%, transparent);
+  color: var(--coverage-fill);
+}
+
+/* Deliberate omission is the system working. Neutral, never warning. */
+.account-chip--coverage.is-declared {
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+}
+
+.account-chip--coverage.is-pending {
+  border-color: var(--border-strong);
+  color: var(--text-faint);
+}
+
+.account-chip--coverage.is-warning {
+  border-color: var(--status-warning-border);
+  color: var(--status-warning);
+}
+
+.account-chip--coverage.is-danger {
+  border-color: var(--status-danger-border);
+  color: var(--status-danger);
+}
+
+/* ---- boundary account --------------------------------------------------- */
+
+.account-boundary {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-inner);
+}
+
+.account-boundary__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.account-boundary__title span[aria-hidden] {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+
+.account-boundary__scope {
+  color: var(--text-faint);
+  font-size: var(--font-size-2xs);
+}
+
+.account-boundary__reads {
+  margin: 0;
+  display: grid;
+  gap: 0;
+}
+
+.account-boundary__reads > div {
+  display: grid;
+  grid-template-columns: minmax(140px, 240px) 1fr;
+  gap: var(--space-3);
+  align-items: baseline;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--border-row);
+}
+
+.account-boundary__reads > div:last-child {
+  border-bottom: 0;
+}
+
+.account-boundary__reads dt {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.account-boundary__reads dd {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.account-boundary__reads > div.is-rank-lead dd {
+  color: var(--text-heading);
+  font-weight: 680;
+}
+
+.account-boundary__reads > div.is-rank-trace dt,
+.account-boundary__reads > div.is-rank-trace dd {
+  color: var(--text-muted);
+}
+
+/* ---- narrow panes ------------------------------------------------------- */
+
+/*
+ * The frame's own pane breakpoints. Below them the grid is one column, so a
+ * focused card is already full width and its affordance would promise a change
+ * that cannot happen — the mark is dropped rather than left lying.
+ */
+/*
+ * Narrow panes.
+ *
+ * Column count is auto-fill's job — it already reaches one column when one
+ * track no longer fits, whether the pane narrowed because the window did or
+ * because a Side Bar opened. What a narrow pane genuinely needs is a way to
+ * reach a table wider than its card, and the focus control, which is how a
+ * reader gives one account the page. Both stay.
+ */
+@container workspace-pane (max-width: 680px) {
+  /* A collection is excluded because it already scrolls sideways for itself,
+   * and because `overflow-x: auto` computes `overflow-y: auto` with it — which
+   * makes the body a scroll container and strands the sticky window bar inside
+   * a box that never scrolls. */
+  .account-card__body:not(:has(> .account-collection)) {
+    overflow-x: auto;
+  }
+}
+
+/*
+ * The bar yields its action labels before it yields the subject's name.
+ *
+ * Everything else on this row is evidence the reader asked for — the name, the
+ * address, the readiness tag, the revision — and an action is the one thing
+ * whose icon still identifies it without words. Left labelled, the buttons wrap
+ * a long file name onto a second line and grow the bar, which is the crowding
+ * that moving these controls into it was meant to end.
+ *
+ * Two breakpoints because the pair costs twice: measured against this pane's
+ * own bar, a labelled Preview and Introspect need about 650px beside a
+ * 233px file name, and a labelled Preview alone about 530px. Below each, the
+ * name is what gives way, so above each is where the labels stop.
+ *
+ * The label is clipped, not `display: none`. Removing it takes the button's
+ * accessible name with it and leaves a screen reader announcing "button"; the
+ * `title` in `DataActionButton` covers the same gap for a pointer.
+ */
+@container workspace-pane (max-width: 720px) {
+  .account-page__actions:has(> * + *) .data-action-button {
+    width: 30px;
+    padding: 0;
+    gap: 0;
+  }
+
+  .account-page__actions:has(> * + *) .data-action-button > span:last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container workspace-pane (max-width: 600px) {
+  .account-page__actions .data-action-button {
+    width: 30px;
+    padding: 0;
+    gap: 0;
+  }
+
+  .account-page__actions .data-action-button > span:last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container workspace-pane (max-width: 500px) {
+  .account-page__identity {
+    flex-wrap: wrap;
+  }
+
+  .account-card__footer .account-card__question {
+    display: none;
+  }
+}
+
+/* ---- collection body ---------------------------------------------------- */
+
+.account-collection {
+  display: grid;
+  gap: var(--space-1);
+  min-height: 0;
+}
+
+/* ---- read-state announcements ------------------------------------------- */
+
+/*
+ * A failed or in-flight read announces itself in a live region beside the card
+ * it belongs to. It borrows the warning surface but not its shape: the
+ * standalone rule styles a <details>, and this is a div of a heading and its
+ * detail lines, which would otherwise run together on one line.
+ */
+.evidence-warnings.is-standalone[role="alert"],
+.evidence-warnings.is-standalone[role="status"] {
+  display: grid;
+  gap: var(--space-1);
+}
+
+/* ---- card controls ------------------------------------------------------ */
+
+/*
+ * One control grammar for a card's own affordances.
+ *
+ * This replaces `.ghost-button`, which spent accent at rest on every one of
+ * its eleven call sites. Accent belongs to focus, selection, the primary
+ * action, and drag feedback — so only the retry on a failed reading, which is
+ * the one thing a reader came to that card to do, keeps it.
+ */
+.account-action {
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--font-size-2xs);
+  font-weight: 650;
+}
+
+.account-action:hover:not(:disabled) {
+  background: var(--surface-hover-neutral);
+  color: var(--text-primary);
+}
+
+.account-action.is-primary {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-fg);
+}
+
+.account-action.is-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-soft) 64%, var(--surface-hover));
+  color: var(--accent-fg);
+}
+
+.account-action__icon {
+  display: inline-flex;
+  flex: 0 0 13px;
+  width: 13px;
+  height: 13px;
+  font-size: 13px;
+}
+
+/* A way back points back. The chevron is the frame's one navigation mark, and
+ * rotating it is how the shell already spells the other three directions. */
+
+.account-action__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-action[aria-pressed="true"] {
+  border-color: var(--accent-border);
+  color: var(--accent-fg);
+}
+
+/*
+ * A control that has run out of room keeps its icon and its accessible name.
+ *
+ * The order the header yields in is actions, then title, then never the
+ * coverage chip — but a label shrinking to an ellipsis helps nobody, so below
+ * the width where both fit it goes entirely rather than truncating into a
+ * stub. The button still announces itself: `aria-label` carries the caller's
+ * words and the kind rides beside them.
+ */
+@container account-card (max-width: 320px) {
+  .account-card__header .account-action__label {
+    display: none;
+  }
+
+  .account-card__header .account-action {
+    padding: 0 5px;
+  }
+}

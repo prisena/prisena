@@ -151,7 +151,7 @@ const asset = (name: string) => readFileSync(join(document, "Assets", name), "ut
 let generation: ReturnType<typeof Bun.spawnSync>;
 beforeAll(() => {
   generation = Bun.spawnSync(["bun", "run", "icon"], { cwd: root, stdout: "pipe", stderr: "pipe" });
-  expect(generation.exitCode, generation.stderr.toString()).toBe(0);
+  expect(generation.exitCode, generation.stderr?.toString()).toBe(0);
 });
 
 describe("macOS application icon", () => {

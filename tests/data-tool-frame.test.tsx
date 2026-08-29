@@ -127,7 +127,7 @@ describe("ActivePreviewContextRail", () => {
       'class="data-tool-view__context-navigation"',
     );
     expect(markup).toContain("Browser mock");
-    expect(markup).toContain('aria-label="Next preview page"');
+    expect(markup).toContain('aria-label="Next window of Data preview"');
     expect(markup).not.toContain("data-tool-view__context-actions");
     expect(markup).not.toContain("data-inline-preview__close");
   });
@@ -175,6 +175,7 @@ describe("File data Tool presentation", () => {
       metadataVisible: true,
       metadataColumnsVisible: true,
       metadataWidth: 318,
+      physicalRowsNoticeDismissed: false,
     } as const;
     const hidden = transitionFileDataToolPresentation(initial, {
       type: "metadata.visibility.set",
@@ -193,11 +194,13 @@ describe("File data Tool presentation", () => {
       metadataVisible: false,
       metadataColumnsVisible: true,
       metadataWidth: 318,
+      physicalRowsNoticeDismissed: false,
     });
     expect(restored).toEqual({
       metadataVisible: true,
       metadataColumnsVisible: true,
       metadataWidth: 356,
+      physicalRowsNoticeDismissed: false,
     });
   });
 
@@ -206,6 +209,7 @@ describe("File data Tool presentation", () => {
       metadataVisible: true,
       metadataColumnsVisible: true,
       metadataWidth: 318,
+      physicalRowsNoticeDismissed: false,
     } as const;
     const hidden = transitionFileDataToolPresentation(state, {
       type: "metadata-columns.visibility.set",
@@ -216,6 +220,7 @@ describe("File data Tool presentation", () => {
       metadataVisible: true,
       metadataColumnsVisible: false,
       metadataWidth: 318,
+      physicalRowsNoticeDismissed: false,
     });
   });
 

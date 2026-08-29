@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { VirtualTable, type VirtualColumn } from "../src/components/table/VirtualTable";
 import { nextVirtualRowIndex } from "../src/components/table/virtualTableModel";
@@ -158,6 +159,54 @@ describe("VirtualTable column interface", () => {
     expect(markup).not.toMatch(/role="row"[^>]*tabindex=/);
     expect(markup.match(/role="gridcell"/g)).toHaveLength(2);
     expect(markup.match(/<button type="button">/g)).toHaveLength(2);
+  });
+});
+
+describe("VirtualTable's foot states only how to move the window", () => {
+  const columns: VirtualColumn<Row>[] = [
+    { key: "name", label: "Name", width: 180, sortValue: (row) => row.name, render: (row) => row.name },
+  ];
+  const render = (windowControls?: ReactNode) => renderToStaticMarkup(
+    <I18nProvider locale="en">
+      <VirtualTable
+        ariaLabel="Rows"
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row.id}
+        height={200}
+        emptyLabel="No rows"
+        windowControls={windowControls}
+      />
+    </I18nProvider>,
+  );
+
+  test("draws no rail for a table with nowhere to move its window", () => {
+    const markup = render();
+
+    expect(markup).not.toContain("virtual-table__status");
+    // The two readings it used to carry. The host declares the window — a
+    // card's coverage chip, a panel's subtitle — so a second copy here was
+    // only ever a way for the two to disagree.
+    expect(markup).not.toContain("rows in this window");
+    expect(markup).not.toContain("DOM ");
+  });
+
+  test("draws the rail when there is a control to carry", () => {
+    const markup = render(<button type="button">Next</button>);
+
+    expect(markup).toContain("virtual-table__status");
+    expect(markup).toContain("virtual-table__window-controls");
+    // Still no restated count beside it.
+    expect(markup).not.toContain("rows in this window");
+  });
+
+  test("keeps the sort region mounted before there is a sort to announce", () => {
+    // A live region created in the same commit as its first text is not
+    // announced, which is why the first sort of a session used to be silent.
+    const markup = render();
+
+    expect(markup).toContain('role="status"');
+    expect(markup).toMatch(/role="status"[^>]*><\/span>/);
   });
 });
 

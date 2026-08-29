@@ -8,11 +8,13 @@
 import type {
   AvroBlock,
   AvroBlockDetail,
+  AvroFileEvidence,
   AvroFileOverview,
   AvroHeaderEvidence,
   AvroSchemaNode,
   CsvFileOverview,
   OrcColumn,
+  OrcFileEvidence,
   OrcFileOverview,
   BoundedPage,
   OrcSchemaNode,
@@ -302,4 +304,31 @@ function stream(
     length,
     retainedEntryCount,
   };
+}
+
+/**
+ * The nested reading, taken from the standalone fixture rather than invented.
+ *
+ * A browser fixture that made up its own numbers would let the two pages
+ * disagree about one file, which is the exact failure the shared normalizer
+ * exists to prevent on the native path.
+ */
+export function mockOrcFileEvidence(): OrcFileEvidence {
+  const {
+    targetKind: _kind, sessionId: _session, sourceName: _name, sourcePath: _path,
+    sourceRevision: _revision, fileSize: _size, modifiedAt: _modified,
+    warnings: _warnings, sourceAccess: _access, remoteReadSummary: _remote,
+    ...evidence
+  } = mockOrcOverview;
+  return evidence;
+}
+
+export function mockAvroFileEvidence(): AvroFileEvidence {
+  const {
+    targetKind: _kind, sessionId: _session, sourceName: _name, sourcePath: _path,
+    sourceRevision: _revision, fileSize: _size, modifiedAt: _modified,
+    warnings: _warnings, sourceAccess: _access, remoteReadSummary: _remote,
+    ...evidence
+  } = mockAvroOverview;
+  return evidence;
 }

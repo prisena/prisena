@@ -18,6 +18,8 @@ import {
 } from "./metricProfileModel";
 import { dataFusionPresentationTone } from "./planModel";
 import { cx } from "../../shared/classNames";
+import { SearchGlyph } from "../primitives/Glyphs";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
 interface MetricProfileViewProps {
   projection: PlanProjection;
@@ -241,10 +243,7 @@ export function MetricProfileView({
           <label className="visually-hidden" htmlFor={`${profileId}-metric-search`}>
             {t("plan.profileMetricSearchAria")}
           </label>
-          <svg viewBox="0 0 20 20" aria-hidden="true">
-            <circle cx="8.5" cy="8.5" r="5.25" />
-            <path d="m12.4 12.4 4.1 4.1" />
-          </svg>
+          <SearchGlyph />
           <input
             id={`${profileId}-metric-search`}
             ref={metricSearchRef}
@@ -270,13 +269,13 @@ export function MetricProfileView({
             aria-label={t("plan.profilePreviousMetric")}
             disabled={matchingMetricIds.length === 0}
             onClick={() => moveMetric(-1)}
-          >‹</button>
+          ><WorkbenchIcon name="chevronLeft" /></button>
           <button
             type="button"
             aria-label={t("plan.profileNextMetric")}
             disabled={matchingMetricIds.length === 0}
             onClick={() => moveMetric(1)}
-          >›</button>
+          ><WorkbenchIcon name="chevron" /></button>
         </div>
       </div>
 

@@ -14,8 +14,12 @@ import {
   routeForPaimonManifestOccurrence,
   routeToParquetLevel,
 } from "../src/workbench/inspectionRoute";
+import { fixtureReference } from "./paimonFixtureReferences";
+import { evidenceWindowRows } from "../src/evidenceWindow";
 
-const identity = "paimon-data-file-identity-arena7-0" as const;
+const identity = fixtureReference<"data-file-identity">(
+  "paimon-data-file-identity-arena7-0",
+);
 
 describe("Paimon Current Revision routes", () => {
   test("gives every account destination and opaque subject a distinct key", () => {
@@ -26,14 +30,14 @@ describe("Paimon Current Revision routes", () => {
       { root: "file", file: paimonRoute({ page: "layout" }) },
       { root: "file", file: paimonRoute({
         page: "layout",
-        partitionReference: "paimon-partition-arena7-0",
+        partitionReference: fixtureReference("paimon-partition-arena7-0"),
       }) },
       { root: "file", file: paimonRoute({ page: "changelog" }) },
       { root: "file", file: paimonRoute({ page: "index" }) },
       { root: "file", file: paimonRoute({
         page: "deletion-vector",
-        declarationReference: "paimon-deletion-vector-arena7-0",
-        indexEntryReference: "paimon-index-entry-arena7-0",
+        declarationReference: fixtureReference("paimon-deletion-vector-arena7-0"),
+        indexEntryReference: fixtureReference("paimon-index-entry-arena7-0"),
       }) },
     ];
     const keys = routes.map(inspectionRouteKey);
@@ -55,7 +59,7 @@ describe("Paimon Current Revision routes", () => {
       root: "file",
       file: paimonRoute({
         page: "layout",
-        partitionReference: "paimon-partition-arena7-0",
+        partitionReference: fixtureReference("paimon-partition-arena7-0"),
         partitionLabel,
       }),
     });
@@ -68,7 +72,7 @@ describe("Paimon Current Revision routes", () => {
       kind: "dataFileIdentities" as const,
       parent: null,
       offset: 100,
-      limit: 100,
+      limit: evidenceWindowRows(),
     };
     const route: InspectionRoute = {
       root: "file",
@@ -128,7 +132,7 @@ describe("Paimon Current Revision routes", () => {
       kind: "manifestOccurrences",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (occurrences.kind !== "manifestOccurrences") throw new Error("occurrence page");
     const occurrence = occurrences.items[0]!;
@@ -139,7 +143,7 @@ describe("Paimon Current Revision routes", () => {
         manifestArtifactReference: occurrence.manifestArtifactReference,
       },
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (entries.kind !== "manifestEntries") throw new Error("entry page");
     const entry = entries.items[0]!;
@@ -156,7 +160,7 @@ describe("Paimon Current Revision routes", () => {
       kind: "indexEntries",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (indexes.kind !== "indexEntries") throw new Error("index page");
     const index = indexes.items[0]!;
@@ -164,7 +168,7 @@ describe("Paimon Current Revision routes", () => {
       kind: "deletionVectors",
       parent: { kind: "indexEntry", indexEntryReference: index.indexEntryReference },
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
     if (declarations.kind !== "deletionVectors") throw new Error("declaration page");
     const declaration = declarations.items[0]!;
@@ -192,7 +196,7 @@ describe("Paimon Current Revision routes", () => {
           kind: "partitions",
           parent: null,
           offset: 100,
-          limit: 100,
+          limit: evidenceWindowRows(),
         },
       }),
     };
@@ -200,13 +204,17 @@ describe("Paimon Current Revision routes", () => {
       kind: "dataFileIdentities",
       parent: null,
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
   });
 
   test("advances a Bucket scope to its identity projection even with a stale parent hint", () => {
-    const partitionReference = "paimon-partition-arena7-0" as const;
-    const bucketCoordinateReference = "paimon-bucket-coordinate-arena7-0" as const;
+    const partitionReference = fixtureReference<"partition">(
+      "paimon-partition-arena7-0",
+    );
+    const bucketCoordinateReference = fixtureReference<"bucket-coordinate">(
+      "paimon-bucket-coordinate-arena7-0",
+    );
     const route: InspectionRoute = {
       root: "file",
       file: paimonRoute({
@@ -217,7 +225,7 @@ describe("Paimon Current Revision routes", () => {
           kind: "bucketCoordinates",
           parent: { kind: "partition", partitionReference },
           offset: 0,
-          limit: 100,
+          limit: evidenceWindowRows(),
         },
       }),
     };
@@ -225,7 +233,7 @@ describe("Paimon Current Revision routes", () => {
       kind: "dataFileIdentities",
       parent: { kind: "bucketCoordinate", bucketCoordinateReference },
       offset: 0,
-      limit: 100,
+      limit: evidenceWindowRows(),
     });
 
     const oldParentPage = {
@@ -256,7 +264,7 @@ describe("Paimon Current Revision routes", () => {
       kind: "dataFileIdentities",
       parent: null,
       offset: 100,
-      limit: 100,
+      limit: evidenceWindowRows(),
       total: 150,
       status: "available",
       coverage: { status: "complete", examined: 150, retained: 150, omitted: 0, limit: 20_000 },

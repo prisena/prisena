@@ -180,7 +180,10 @@ describe("Paimon Current Revision root normalization", () => {
     )).toThrow("account schema version");
 
     const unknownFamily = rootLiteral();
-    unknownFamily.capabilities[0]!.family = "iceberg";
+    // Deliberately outside the union: the point of the assertion is that the
+    // normalizer rejects a family the frontend has no vocabulary for, which
+    // only a native payload could ever carry.
+    (unknownFamily.capabilities[0] as { family: string }).family = "iceberg";
     expect(() => normalizePaimonCurrentRevisionRoot(unknownFamily, "native"))
       .toThrow("capability family");
 

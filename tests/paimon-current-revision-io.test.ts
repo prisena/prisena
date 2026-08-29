@@ -15,6 +15,7 @@ import {
   type InspectorWorkspaceAction,
 } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
+import { fixtureReference } from "./paimonFixtureReferences";
 
 const request: PaimonAccountPageRequest = {
   kind: "partitions",
@@ -55,7 +56,7 @@ describe("Paimon Current Revision Session I/O", () => {
       .mockResolvedValue(browserPaimonAccountPage(overview, request));
     const retainedBytes = new TextEncoder().encode(retainedText);
     const retainedSpy = spyOn(inspectorApi, "getPaimonRetainedValue")
-      .mockImplementation(async (_sessionId, reference, offset) => {
+      .mockImplementation(async (_sessionId, reference, offset = 0) => {
         const limit = 64;
         const bytes = retainedBytes.slice(offset, offset + limit);
         let binary = "";
@@ -104,7 +105,9 @@ describe("Paimon Current Revision Session I/O", () => {
     if (firstIdentityPage.kind !== "dataFileIdentities") throw new Error("identity page");
     const identity = {
       ...firstIdentityPage.items[0]!,
-      dataFileIdentityReference: "paimon-data-file-identity-second-page-64" as const,
+      dataFileIdentityReference: fixtureReference<"data-file-identity">(
+        "paimon-data-file-identity-second-page-64",
+      ),
       fileReference: "paimon-file-second-page-64",
     };
     const secondPage = {
@@ -205,7 +208,9 @@ describe("Paimon Current Revision Session I/O", () => {
     if (template.kind !== "dataFileIdentities") throw new Error("identity page");
     const target = {
       ...template.items[0]!,
-      dataFileIdentityReference: "paimon-data-file-identity-reveal-64" as const,
+      dataFileIdentityReference: fixtureReference<"data-file-identity">(
+        "paimon-data-file-identity-reveal-64",
+      ),
       fileReference: "paimon-file-reveal-64",
     };
     const coverage = {

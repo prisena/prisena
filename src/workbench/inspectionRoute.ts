@@ -24,9 +24,10 @@ import type {
   QueryResult,
   SchemaField,
 } from "../types";
+import { evidenceWindowRows } from "../evidenceWindow";
 import {
   formatPaimonPartitionValues,
-  PAIMON_ACCOUNT_PAGE_LIMIT,
+  paimonAccountPageLimit,
 } from "./paimonCurrentRevisionState";
 import {
   paimonDataFileRevealPathKey,
@@ -147,15 +148,7 @@ export function routeForPaimonDataFileIdentity(
   item: PaimonDataFileIdentityItem,
   accountRequest?: PaimonAccountPageRequest,
   revealPath: PaimonDataFileRevealPath = { kind: "dataFileMembership" },
-): InspectionRoute {
-  const physical = item.fileReference
-    && item.structureAvailability.status === "available"
-    ? item.fileFormat === "orc"
-      ? { kind: "orcFile" as const, page: { page: "stripes" as const } }
-      : item.fileFormat === "avro"
-        ? { kind: "avroFile" as const, page: { page: "header" as const } }
-        : null
-    : null;
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({
@@ -164,7 +157,12 @@ export function routeForPaimonDataFileIdentity(
       dataFileName: item.fileName,
       fileReference: item.fileReference,
       within: null,
-      physical,
+      // Opening a data file lands on that data file. This used to jump an ORC
+      // child straight to its Stripe listing and an Avro child to its Header,
+      // so the file's own page — what the Revision declares about it, and what
+      // its decoder read out of it — was a level nothing routed to. The
+      // listings are one step further in, from the Outline or this page.
+      physical: null,
       accountRequest,
       revealPath,
     }),
@@ -212,7 +210,7 @@ export function routeForPaimonCurrentRevisionSection(
  */
 export function routeForPaimonManifestOccurrence(
   item: PaimonManifestOccurrenceItem,
-): InspectionRoute {
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({
@@ -230,7 +228,7 @@ export function routeForPaimonManifestOccurrence(
           manifestArtifactReference: item.manifestArtifactReference,
         },
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       },
     }),
   };
@@ -240,7 +238,7 @@ export function routeForPaimonManifestEntry(
   item: PaimonManifestEntryItem,
   accountRequest?: PaimonAccountPageRequest,
   dataFileRevealPath?: Extract<PaimonDataFileRevealPath, { kind: "manifestEntry" }>,
-): InspectionRoute {
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({
@@ -260,7 +258,7 @@ export function routeForPaimonManifestEntry(
 export function routeForPaimonPartition(
   item: PaimonPartitionItem,
   partitionLabel?: string,
-): InspectionRoute {
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({
@@ -275,7 +273,7 @@ export function routeForPaimonPartition(
         kind: "bucketCoordinates",
         parent: { kind: "partition", partitionReference: item.partitionReference },
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       },
     }),
   };
@@ -301,7 +299,7 @@ export function paimonPartitionLabelForRoute(
 export function routeForPaimonBucketCoordinate(
   item: PaimonBucketCoordinateItem,
   partitionLabel?: string,
-): InspectionRoute {
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({
@@ -318,7 +316,7 @@ export function routeForPaimonBucketCoordinate(
           bucketCoordinateReference: item.bucketCoordinateReference,
         },
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       },
     }),
   };
@@ -327,7 +325,7 @@ export function routeForPaimonBucketCoordinate(
 export function routeForPaimonChangelogEntry(
   item: PaimonChangelogEntryItem,
   accountRequest?: PaimonAccountPageRequest,
-): InspectionRoute {
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({
@@ -340,7 +338,7 @@ export function routeForPaimonChangelogEntry(
 
 export function routeForPaimonIndexEntry(
   item: PaimonIndexEntryItem,
-): InspectionRoute {
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({
@@ -351,7 +349,7 @@ export function routeForPaimonIndexEntry(
         kind: "deletionVectors",
         parent: { kind: "indexEntry", indexEntryReference: item.indexEntryReference },
         offset: 0,
-        limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+        limit: paimonAccountPageLimit(),
       },
     }),
   };
@@ -361,7 +359,7 @@ export function routeForPaimonDeletionVector(
   item: PaimonDeletionVectorItem,
   accountRequest?: PaimonAccountPageRequest,
   indexLabel?: string,
-): InspectionRoute {
+): FileTabRoute {
   return {
     root: "file",
     file: paimonRoute({
@@ -538,15 +536,15 @@ export function paimonAccountRequestForRoute(
   ) return page.accountRequest;
   switch (page.page) {
     case "data-files":
-      return { kind: "dataFileIdentities", parent: null, offset: 0, limit: 100 };
+      return { kind: "dataFileIdentities", parent: null, offset: 0, limit: evidenceWindowRows() };
     case "data-file":
       return page.dataFileIdentityReference
-        ? { kind: "dataFileIdentities", parent: null, offset: 0, limit: 100 }
+        ? { kind: "dataFileIdentities", parent: null, offset: 0, limit: evidenceWindowRows() }
         : null;
     case "manifests":
-      return { kind: "manifestOccurrences", parent: null, offset: 0, limit: 100 };
+      return { kind: "manifestOccurrences", parent: null, offset: 0, limit: evidenceWindowRows() };
     case "manifest":
-      return { kind: "manifestArtifacts", parent: null, offset: 0, limit: 100 };
+      return { kind: "manifestArtifacts", parent: null, offset: 0, limit: evidenceWindowRows() };
     case "layout":
       return page.bucketReference
         ? {
@@ -556,32 +554,32 @@ export function paimonAccountRequestForRoute(
               bucketCoordinateReference: page.bucketReference,
             },
             offset: 0,
-            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+            limit: paimonAccountPageLimit(),
           }
         : page.partitionReference
         ? {
             kind: "bucketCoordinates",
             parent: { kind: "partition", partitionReference: page.partitionReference },
             offset: 0,
-            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+            limit: paimonAccountPageLimit(),
           }
         : {
             kind: "partitions",
             parent: null,
             offset: 0,
-            limit: PAIMON_ACCOUNT_PAGE_LIMIT,
+            limit: paimonAccountPageLimit(),
           };
     case "changelog":
-      return { kind: "changelogEntries", parent: null, offset: 0, limit: 100 };
+      return { kind: "changelogEntries", parent: null, offset: 0, limit: evidenceWindowRows() };
     case "index":
       return page.indexEntryReference
         ? {
             kind: "deletionVectors",
             parent: { kind: "indexEntry", indexEntryReference: page.indexEntryReference },
             offset: 0,
-            limit: 100,
+            limit: evidenceWindowRows(),
           }
-        : { kind: "indexEntries", parent: null, offset: 0, limit: 100 };
+        : { kind: "indexEntries", parent: null, offset: 0, limit: evidenceWindowRows() };
     case "manifest-entry":
     case "deletion-vector":
     case "overview":
@@ -728,8 +726,12 @@ function orcPageKey(page: OrcFileRoute): string {
       return `stripes/${page.stripe}`;
     case "column":
       return `stripes/${page.stripe}/columns/${page.column}`;
+    case "stripe-streams":
+      return `stripes/${page.stripe}/streams`;
     case "stream":
       return `stripes/${page.stripe}/streams/${page.stream}`;
+    case "stream-entries":
+      return `stripes/${page.stripe}/streams/${page.stream}/${page.family}`;
     case "stream-stored-payload":
       return `stripes/${page.stripe}/streams/${page.stream}/stored-payload`;
     default:
@@ -779,7 +781,9 @@ export function inspectionRouteKey(route: InspectionRoute): string {
     switch (orcPage.page) {
       case "stripe": return `file/stripes/${orcPage.stripe}`;
       case "column": return `file/stripes/${orcPage.stripe}/columns/${orcPage.column}`;
+      case "stripe-streams": return `file/stripes/${orcPage.stripe}/streams`;
       case "stream": return `file/stripes/${orcPage.stripe}/streams/${orcPage.stream}`;
+      case "stream-entries": return `file/stripes/${orcPage.stripe}/streams/${orcPage.stream}/${orcPage.family}`;
       case "stream-stored-payload": return `file/stripes/${orcPage.stripe}/streams/${orcPage.stream}/stored-payload`;
       default: return `file/${orcPage.page}`;
     }

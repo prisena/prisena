@@ -15,9 +15,15 @@ export function inspectionNavigationLabels(
       name: workbenchTabTitle(session.tab, t),
     }),
     fileOverview: t("workspace.rootFile"),
+    // The table's own schema at the bound Revision. Resolved by session kind,
+    // which is right for the Paimon node and wrong for anything nested: an ORC
+    // file's type tree is not the table's bound schema, and the two wearing one
+    // name is why `formatSchema` exists beside this.
     schema: session.data.targetKind === "paimonTable"
       ? t("paimon.boundSchemaTitle")
       : t("nav.schema"),
+    /** A format's own type tree, whoever holds the file. */
+    formatSchema: t("nav.schema"),
     rowGroups: t("nav.rowGroups"),
     query: t("workspace.rootQuery"),
     run: t("workspace.rootRun"),

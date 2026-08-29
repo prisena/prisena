@@ -55,15 +55,13 @@ import {
 import type { InspectionSessionState } from "./workbench/workspaceState";
 import { createWorkspacePaneBindingsProjector } from "./workbench/workspaceBindings";
 import {
-  COLUMN_CHUNK_PAGE_SIZE,
-  PARQUET_PAGE_SIZE,
-  ROW_GROUP_PAGE_SIZE,
 } from "./workbench/inspectionPaging";
 import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
 import { useWorkspaceReducer } from "./workbench/useWorkspaceReducer";
 import { useWorkspaceSources } from "./workbench/useWorkspaceSources";
 import { paimonDataFileRevealPathForRoute } from "./components/paimon/paimonInformationArchitecture";
 import { connectNativeFileMenu } from "./nativeFileMenu";
+import { structureWindowRows } from "./workbench/inspectionPaging";
 
 const browser = !isTauri();
 const initialMockChunks = makeMockColumnChunks(0);
@@ -72,9 +70,9 @@ const initialMockPages = makeMockParquetPages(0, 0);
 const initialData: InspectorData = {
   targetKind: "parquetFile",
   overview: browser ? mockOverview : null,
-  rowGroups: browser ? mockRowGroups.slice(0, ROW_GROUP_PAGE_SIZE) : [],
+  rowGroups: browser ? mockRowGroups.slice(0, structureWindowRows()) : [],
   rowGroupOffset: 0,
-  rowGroupLimit: ROW_GROUP_PAGE_SIZE,
+  rowGroupLimit: structureWindowRows(),
   rowGroupTotal: browser ? mockRowGroups.length : 0,
   columnPaths: browser
     ? Object.fromEntries(initialMockChunks.map((column) => [
@@ -87,9 +85,9 @@ const initialData: InspectorData = {
         0: {
           status: "available" as const,
           offset: 0,
-          limit: COLUMN_CHUNK_PAGE_SIZE,
+          limit: structureWindowRows(),
           total: initialMockChunks.length,
-          items: initialMockChunks.slice(0, COLUMN_CHUNK_PAGE_SIZE),
+          items: initialMockChunks.slice(0, structureWindowRows()),
         },
       }
     : {},
@@ -100,9 +98,9 @@ const initialData: InspectorData = {
           rowGroup: 0,
           column: 0,
           offset: 0,
-          limit: PARQUET_PAGE_SIZE,
+          limit: structureWindowRows(),
           total: initialMockPages.length,
-          items: initialMockPages.slice(0, PARQUET_PAGE_SIZE),
+          items: initialMockPages.slice(0, structureWindowRows()),
           warnings: ["Browser preview uses illustrative Page headers."],
         },
       }
@@ -143,6 +141,8 @@ export function App() {
     loadPaimonOutlineStructure,
     loadOrcSchemaPage,
     loadOrcStripePage,
+    loadOrcColumnPage,
+    loadOrcStreamPage,
     loadAvroSchemaPage,
     loadAvroBlockPage,
     loadPreview,
@@ -389,6 +389,12 @@ export function App() {
         },
         loadStripePage(offset: number) {
           return loadOrcStripePage(sessionId, offset);
+        },
+        loadOrcColumnPage(stripe: number, offset: number) {
+          return loadOrcColumnPage(sessionId, stripe, offset);
+        },
+        loadOrcStreamPage(stripe: number, column: number) {
+          return loadOrcStreamPage(sessionId, stripe, column);
         },
         selectStripe(stripe: OrcStripe) {
           navigate(tabId, {

@@ -3,6 +3,8 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { useTheme, type ThemeMode } from "../../theme";
 import { Popover } from "./Popover";
 import { cx } from "../../shared/classNames";
+import { AppearanceGlyph } from "../primitives/Glyphs";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
 const modes: ReadonlyArray<{
   value: ThemeMode;
@@ -117,9 +119,7 @@ export function AppearancePanel({
               <strong>{t(item.label)}</strong>
               <small>{t(item.detail)}</small>
               <span className="appearance-mode-option__check" aria-hidden="true">
-                <svg viewBox="0 0 16 16">
-                  <path d="m4 8.2 2.4 2.4L12 5" />
-                </svg>
+                <WorkbenchIcon name="check" />
               </span>
             </label>
           ))}
@@ -170,24 +170,3 @@ function handleModeKeyDown(
     ?.focus();
 }
 
-function AppearanceGlyph({ mode }: { mode: ThemeMode }) {
-  if (mode === "system") {
-    return (
-      <svg className="appearance-glyph" viewBox="0 0 16 16" aria-hidden="true">
-        <rect x="2.3" y="3" width="11.4" height="8" rx="1.2" />
-        <path d="M6 13h4M8 11v2" />
-      </svg>
-    );
-  }
-
-  return mode === "dark" ? (
-    <svg className="appearance-glyph" viewBox="0 0 16 16" aria-hidden="true">
-      <path className="is-filled" d="M12.8 10.5A5.7 5.7 0 0 1 5.5 3.2 5.4 5.4 0 1 0 12.8 10.5Z" />
-    </svg>
-  ) : (
-    <svg className="appearance-glyph" viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="8" cy="8" r="2.7" />
-      <path d="M8 1.4v1.4M8 13.2v1.4M1.4 8h1.4M13.2 8h1.4M3.3 3.3l1 1M11.7 11.7l1 1M12.7 3.3l-1 1M4.3 11.7l-1 1" />
-    </svg>
-  );
-}

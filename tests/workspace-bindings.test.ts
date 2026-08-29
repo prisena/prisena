@@ -8,6 +8,7 @@ import {
 import { createWorkspacePaneBindingsProjector } from "../src/workbench/workspaceBindings";
 
 const inspectorActions: InspectorActions = {
+  targetKind: "parquetFile",
   async pickFile() {},
   selectSection() {},
   async loadRowGroupPage() {},

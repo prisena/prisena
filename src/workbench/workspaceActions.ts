@@ -1,4 +1,6 @@
 import type {
+  AvroFileEvidence,
+  OrcFileEvidence,
   AvroBlock,
   AvroBlockDetail,
   AvroHeaderEvidence,
@@ -153,6 +155,15 @@ export type InspectorWorkspaceAction =
       subjectKey: string;
       key: string;
       page: BoundedPage<OrcStream>;
+    }
+  | {
+      /** The decoder's own file-level reading, for a subject that is not a Target. */
+      type: "format/file-evidence-loaded";
+      sessionId: string;
+      subjectKey: string;
+      evidence:
+        | { kind: "orcFile"; value: OrcFileEvidence }
+        | { kind: "avroFile"; value: AvroFileEvidence };
     }
   | { type: "orc/metadata-failed"; sessionId: string; error: string }
   | {
