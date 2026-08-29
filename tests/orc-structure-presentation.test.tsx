@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  OrcFileAccounts,
   OrcStoredPayloadView,
   OrcStructureView,
 } from "../src/components/orc/OrcStructureViews";
@@ -174,6 +175,7 @@ function render(
   route: Parameters<typeof OrcStructureView>[0]["route"],
   override: Partial<OrcInspectorData> = {},
   read?: Parameters<typeof OrcStructureView>[0]["read"],
+  hostClaims?: Parameters<typeof OrcStructureView>[0]["hostClaims"],
 ) {
   return renderToStaticMarkup(
     <I18nProvider>
@@ -182,6 +184,7 @@ function render(
         actions={actions}
         route={route}
         read={read}
+        hostClaims={hostClaims}
         onOpenSchema={() => {}}
         onOpenStripes={() => {}}
         onOpenStoredPayload={() => {}}
@@ -330,6 +333,93 @@ describe("ORC structure presentation", () => {
     expect(stripes).toContain("Open Stripe 0");
     expect(stripes).toContain("complete · 1");
     expect(stripes).not.toContain('class="panel');
+  });
+
+  test("draws one file's decoder accounts wherever that file is being read", () => {
+    // The four accounts a standalone ORC Target states are the same four a
+    // Paimon-owned child states — one postscript, decoded once — so they are a
+    // component rather than a page. What differs is the frame around them: a
+    // Target has an identity and an Open Attempt, a nested file has neither.
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <OrcFileAccounts
+          evidence={{
+            rowCount: 2,
+            compression: "ZSTD",
+            compressionBlockSize: 262_144,
+            typeCount: 3,
+            stripeCount: 1,
+            streamCount: 6,
+            rowIndexStreams: 3,
+            bloomStreams: 0,
+            statisticRecords: 4,
+            rowIndexCoverageRecords: 3,
+            bloomCoverageRecords: 0,
+            normalizedRecords: 20,
+            userMetadataEntries: 0,
+            ownedStringBytes: 24,
+            formatVersion: [0, 12],
+          }}
+        />
+      </I18nProvider>,
+    );
+
+    for (const card of ["ORC container", "Native structure", "Index coverage", "Retained evidence"]) {
+      expect(markup).toContain(card);
+    }
+    expect(markup).toContain("ZSTD");
+    expect(markup).toContain("0.12");
+    // No page shell of its own: whoever is reading the file owns the frame.
+    expect(markup).not.toContain("account-page");
+    expect(markup).not.toContain("source-heading");
+  });
+
+  test("leaves a nested file's Overview to whoever holds the file", () => {
+    // A Paimon data file's page IS that file's page. The format view draws the
+    // listings inside a file; an Overview Route here would be a second page
+    // about a file the reader is already standing on.
+    expect(render({ page: "overview" }, { overview: null })).toBe("");
+  });
+
+  test("lets whatever holds a file supply the totals the file itself has none of", () => {
+    // A data file inside a Paimon table is not a Target, so it carries no ORC
+    // overview and its listings had no whole to state their rows against. The
+    // claims band is the one part of the page that was simply missing, not
+    // rendered differently — so this checks it is gone without a host and back
+    // with one, on both listings rather than the one that was reported.
+    const nested = { overview: null } satisfies Partial<OrcInspectorData>;
+    const claims = [
+      {
+        id: "paimon-file-records",
+        icon: "results",
+        tone: "data",
+        label: "Physical records",
+        value: "2",
+        of: "2 declared by this Revision",
+      },
+    ] as const;
+
+    for (const route of [{ page: "stripes" }, { page: "schema" }] as const) {
+      const orphaned = render(route, nested);
+      const hosted = render(route, nested, undefined, claims);
+
+      expect(orphaned).not.toContain("account-page__claims");
+      expect(hosted).toContain("account-page__claims");
+      expect(hosted).toContain("Physical records");
+      // The band says where the number came from. A Manifest total and a
+      // decoder's own count disagreeing is a finding this product exists to
+      // show, and a claim that hid its side would make that unreadable.
+      expect(hosted).toContain("2 declared by this Revision");
+      // The band is the page's, never a second copy inside the card.
+      expect(hosted.indexOf("account-page__claims"))
+        .toBeLessThan(hosted.indexOf("account-page__grid"));
+    }
+
+    // A file that IS a Target keeps its own overview's claims; a host's totals
+    // are the fallback, not an override.
+    const standalone = render({ page: "stripes" }, {}, undefined, claims);
+    expect(standalone).not.toContain("declared by this Revision");
+    expect(standalone).toContain("account-page__claims");
   });
 
   test("gives a Stripe one most-detailed account and sends its Streams to a Route", () => {
@@ -649,8 +739,11 @@ describe("ORC structure presentation", () => {
     expect(markup).toContain("account-page orc-stream-page");
     expect(markup).toContain("Stream descriptor");
     // Nothing the Detail operation would produce is on screen, and each
-    // account says how it is admitted rather than showing an empty table.
-    expect(markup).toContain("admitted by Stream Introspect");
+    // account says how it is admitted rather than showing an empty table. The
+    // operation it names is the way to invoke it, so the sentence is split
+    // around a control rather than being one flat string.
+    expect(markup).toContain("admitted by Stream <button");
+    expect(markup).toContain('class="account-chip__admit">Introspect</button>');
     expect(markup).toContain('data-data-action="introspect"');
     expect(markup).not.toContain("virtual-table");
     expect(markup).not.toContain('aria-label="ORC Stream stored framing inventory"');
@@ -822,27 +915,37 @@ describe("ORC structure presentation", () => {
     expect(markup).not.toContain('role="alert"');
   });
 
-  test("sites the one Introspect control on the account whose read it is", () => {
+  test("keeps one Introspect control, in the bar, and names it where it is awaited", () => {
     const markup = unadmitted(1);
 
     // Four accounts wait on the same request; four identically-named buttons
     // would present one operation as four.
     expect(countOf(markup, /data-data-action="introspect"/g)).toBe(1);
-    // The one that exists sits on the card holding what the read returns, so
-    // the account stating the wait is the account offering the way out of it
-    // (ADR-0080) — not a control a page-height away up in the frame.
-    expect(card(markup, "Stored payload"))
-      .toContain('data-data-action="introspect"');
-    // The three accounts decoded from those same bytes name the operation in
-    // their coverage instead. A button each would be one request, four times.
+    // It sits in the identity bar, which is the strip this shell keeps for
+    // frame rather than evidence — the same slot Preview uses everywhere else.
+    // On a card it had to share one header row with the title and the coverage
+    // chip, and it read as belonging to that one account rather than to the
+    // page whose whole evidence the read produces.
+    const bar = markup.slice(
+      markup.indexOf("account-page__actions"),
+      markup.indexOf("account-page__grid"),
+    );
+    expect(bar).toContain('data-data-action="introspect"');
+    // No card grows a button of its own; the accounts that wait say so in
+    // their coverage, and the operation they name is the way to run it.
     for (const title of [
+      "Stored payload",
       "Stored framing inventory",
       "Row Index entries",
       "Bloom entries",
     ]) {
       expect(card(markup, title)).not.toContain("data-action-button");
     }
-    expect(markup).not.toContain("account-page__actions");
+    // Only the two that are actually waiting carry the control: a Stream of
+    // the wrong family yields no postings, so it is never offered a way in
+    // that could produce nothing.
+    expect(countOf(markup, /class="account-chip__admit"/g)).toBe(2);
+    expect(card(markup, "Row Index entries")).not.toContain("account-chip__admit");
   });
 
   test("keeps the way back in after a re-page over admitted detail fails", () => {
@@ -996,14 +1099,16 @@ describe("ORC structure presentation", () => {
   test("re-presents the retained Stream sample as one bytes account", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider>
-        <OrcStoredPayloadView data={data} stripe={0} stream={0} onBack={() => {}} />
+        <OrcStoredPayloadView data={data} stripe={0} stream={0} />
       </I18nProvider>,
     );
 
     expect(markup).toContain("account-page orc-stored-payload-page");
     expect(markup).toContain("account-card is-data is-body-bytes is-wide");
     expect(markup).toContain("Byte sample viewer: ORC ROW_INDEX Stream");
-    expect(markup).toContain("Back to Stream");
+    // The way back is the breadcrumb and the Outline, not a control the card
+    // grows for itself.
+    expect(markup).not.toContain("Back to Stream");
     expect(markup).toContain(">4F<");
     expect(markup).toContain(">52<");
     expect(markup).toContain(">43<");
@@ -1019,13 +1124,12 @@ describe("ORC structure presentation", () => {
           data={{ ...data, streamDetails: {}, streamDetail: null }}
           stripe={0}
           stream={0}
-          onBack={() => {}}
         />
       </I18nProvider>,
     );
     expect(unread).toContain("Introspect the parent Stream before opening its retained byte sample.");
     expect(unread).toContain("account-chip--coverage is-declared");
-    expect(unread).toContain("Back to Stream");
+    expect(unread).not.toContain("Back to Stream");
     expect(unread).not.toContain("byte-sample-view");
   });
 });

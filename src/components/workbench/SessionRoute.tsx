@@ -11,6 +11,8 @@ import type {
   InspectionRoute,
   InspectionPageDetailState,
   InspectionSessionBinding,
+  AvroFileEvidence,
+  OrcFileEvidence,
   OrcInspectorData,
   AvroInspectorData,
   PaimonAccountDrills,
@@ -67,6 +69,7 @@ import {
 } from "../parquet/ParquetAccountPages";
 import {
   readCoverage,
+  type AccountClaim,
   type AccountRead,
 } from "../primitives/accountEvidence";
 import {
@@ -78,14 +81,10 @@ import { SqlHighlightedCode, sqlCompletionFields } from "../sql-editor/SqlEditor
 import {
   ColumnChunkDetails,
   matchingParquetPageDetailState,
-  parquetPageDetailIdentity,
-  pageStoredBytesTriggerId,
   ParquetPageDetailEvidence,
   ParquetPageDetails,
   RowGroupDetails,
-  storedByteSample,
 } from "../parquet/ParquetDetailInspector";
-import { ByteSampleView } from "../parquet/ByteSampleView";
 import { ParquetPageTable } from "../parquet/ParquetPageViews";
 import {
   PaimonOverviewPanel,
@@ -94,12 +93,16 @@ import {
   type PaimonOverviewRevisionDestination,
 } from "../paimon/PaimonStructureViews";
 import {
+  OrcFileAccounts,
   OrcStoredPayloadView,
   OrcStructureView,
+  orcFileEvidenceClaims,
 } from "../orc/OrcStructureViews";
 import {
+  AvroFileAccounts,
   AvroStoredPayloadView,
   AvroStructureView,
+  avroFileEvidenceClaims,
 } from "../avro/AvroStructureViews";
 import { CsvStructureView } from "../csv/CsvStructureViews";
 import {
@@ -109,6 +112,7 @@ import {
   PaimonCurrentRevisionView,
   PaimonDataFileIdentityPanel,
   PaimonRawValueWindowView,
+  paimonDataFileClaims,
 } from "../paimon/PaimonCurrentRevisionViews";
 import type { ViewportHeight } from "../table/VirtualTable";
 import { PlanPane } from "../plan/PlanPane";
@@ -306,14 +310,6 @@ function SessionRouteView({
           data={data}
           stripe={orcPage.stripe}
           stream={orcPage.stream}
-          onBack={() => onNavigate({
-            root: "file",
-            file: orcRoute({
-              page: "stream",
-              stripe: orcPage.stripe,
-              stream: orcPage.stream,
-            }),
-          })}
         />
       );
     }
@@ -380,10 +376,6 @@ function SessionRouteView({
         <AvroStoredPayloadView
           data={data}
           block={avroPage.block}
-          onBack={() => onNavigate({
-            root: "file",
-            file: avroRoute({ page: "block", block: avroPage.block }),
-          })}
         />
       );
     }
@@ -479,14 +471,6 @@ function SessionRouteView({
             parquetPage: page.parquetPage,
           }))
         : undefined}
-      onBackToPage={page.page === "page-stored-payload"
-        ? () => onNavigate(routeToParquetLevel(route, {
-            page: "page",
-            rowGroup: page.rowGroup,
-            column: page.column,
-            parquetPage: page.parquetPage,
-          }))
-        : undefined}
     />
   );
 
@@ -540,7 +524,7 @@ function PaimonRouteView({
   rememberTableScroll(value: number): void;
   onNavigate(route: InspectionRoute): void;
 }) {
-  const { t } = useI18n();
+  const { formats, t } = useI18n();
   const { route, ui } = session;
   if (route.root !== "file") return null;
   const page = route.file.kind === "paimonTable" ? route.file.page : null;
@@ -811,7 +795,7 @@ function PaimonRouteView({
         query: data.query,
       }
     : null;
-  const nestedOrc: OrcInspectorData | null = data.nestedOrc
+  const nestedOrc: (OrcInspectorData & { fileEvidence: OrcFileEvidence | null }) | null = data.nestedOrc
     ? {
         targetKind: "orcFile",
         overview: null,
@@ -819,7 +803,7 @@ function PaimonRouteView({
         query: data.query,
       }
     : null;
-  const nestedAvro: AvroInspectorData | null = data.nestedAvro
+  const nestedAvro: (AvroInspectorData & { fileEvidence: AvroFileEvidence | null }) | null = data.nestedAvro
     ? {
         targetKind: "avroFile",
         overview: null,
@@ -859,6 +843,7 @@ function PaimonRouteView({
     : null;
   const content = dataFileRouteContent({
     identity,
+    formats,
     dataFilePage: page,
     rawValueView: (
       <PaimonRawValueWindowView
@@ -915,8 +900,72 @@ function PaimonRouteView({
 }
 
 /** The structural content at a data file, before the preview shell wraps it. */
+/**
+ * What the decoder read out of a nested data file, shaped for the two places
+ * it shows.
+ *
+ * One discriminant. This used to be two parallel conditionals repeating the
+ * same nestedOrc-then-nestedAvro cascade — one building the accounts, one the
+ * claims — and an edit to one arm silently desynchronized the other.
+ *
+ * `pageClaims` carries the drills (the file's own page offers "Browse N native
+ * Stripes", the same affordance a standalone Target's overview has); `claims`
+ * is the identical readings undrilled, because a listing that states its own
+ * denominator must not offer a drill to itself.
+ */
+function decodedFileEvidence({
+  nestedOrc,
+  nestedAvro,
+  formats,
+  t,
+  openPhysical,
+}: {
+  nestedOrc: (OrcInspectorData & { fileEvidence: OrcFileEvidence | null }) | null;
+  nestedAvro: (AvroInspectorData & { fileEvidence: AvroFileEvidence | null }) | null;
+  formats: ReturnType<typeof useI18n>["formats"];
+  t: ReturnType<typeof useI18n>["t"];
+  openPhysical(physicalRoute: NonNullable<
+    Extract<PaimonTableRoute, { page: "data-file" }>["physical"]
+  >): void;
+}): {
+  accounts: ReactNode;
+  pageClaims: readonly AccountClaim[];
+  claims: readonly AccountClaim[];
+} | null {
+  if (nestedOrc?.fileEvidence) {
+    const evidence = nestedOrc.fileEvidence;
+    return {
+      accounts: <OrcFileAccounts evidence={evidence} />,
+      pageClaims: orcFileEvidenceClaims({
+        evidence,
+        formats,
+        t,
+        onOpenSchema: () => openPhysical({ kind: "orcFile", page: { page: "schema" } }),
+        onOpenStripes: () => openPhysical({ kind: "orcFile", page: { page: "stripes" } }),
+      }),
+      claims: orcFileEvidenceClaims({ evidence, formats, t }),
+    };
+  }
+  if (nestedAvro?.fileEvidence) {
+    const evidence = nestedAvro.fileEvidence;
+    return {
+      accounts: <AvroFileAccounts evidence={evidence} />,
+      pageClaims: avroFileEvidenceClaims({
+        evidence,
+        formats,
+        t,
+        onOpenSchema: () => openPhysical({ kind: "avroFile", page: { page: "schema" } }),
+        onOpenBlocks: () => openPhysical({ kind: "avroFile", page: { page: "blocks" } }),
+      }),
+      claims: avroFileEvidenceClaims({ evidence, formats, t }),
+    };
+  }
+  return null;
+}
+
 function dataFileRouteContent({
   identity,
+  formats,
   dataFilePage,
   rawValueView,
   nested,
@@ -941,11 +990,12 @@ function dataFileRouteContent({
    * re-derived from the Route, because re-deriving it produced a `null` the
    * caller had already ruled out — and two loading pages guarding against it.
    */
+  formats: ReturnType<typeof useI18n>["formats"];
   dataFilePage: Extract<PaimonTableRoute, { page: "data-file" }>;
   rawValueView: ReactNode;
   nested: ParquetInspectorData | null;
-  nestedOrc: OrcInspectorData | null;
-  nestedAvro: AvroInspectorData | null;
+  nestedOrc: (OrcInspectorData & { fileEvidence: OrcFileEvidence | null }) | null;
+  nestedAvro: (AvroInspectorData & { fileEvidence: AvroFileEvidence | null }) | null;
   physical: Extract<PaimonTableRoute, { page: "data-file" }>["physical"];
   within: ParquetFileRoute | null;
   ownerKey: string;
@@ -962,7 +1012,26 @@ function dataFileRouteContent({
   const standaloneReference = identity.structureAvailability.status === "available"
     ? dataFilePage.fileReference ?? identity.fileReference
     : null;
-  if (physical?.kind === "orcFile") {
+  // The two provenances about this one file, derived beside each other so a
+  // page cannot show one without the other being in scope. `declared` is what
+  // the Revision's Manifest records; `decoded` is what the file's own decoder
+  // read, present once the staged child's evidence has arrived.
+  const declaredClaims = paimonDataFileClaims({ identity, formats, t });
+  const openPhysical = (physicalRoute: NonNullable<
+    Extract<PaimonTableRoute, { page: "data-file" }>["physical"]
+  >) => onNavigate({
+    root: "file",
+    file: paimonRoute({ ...dataFilePage, within: null, physical: physicalRoute }),
+  });
+  const decoded = decodedFileEvidence({ nestedOrc, nestedAvro, formats, t, openPhysical });
+  // The way out of a nested file, on the level whose subject it acts on. The
+  // Manifest's identity record is a different subject: it says what the
+  // Revision claims about this file, not what the file is.
+  const openStandalone = standaloneReference !== null
+    && identity.membership === "active"
+    ? () => void actions.openDataFileReferenceAsTarget(standaloneReference)
+    : undefined;
+  if (physical?.kind === "orcFile" && physical.page.page !== "overview") {
     if (physical.page.page === "stream-stored-payload") {
       const storedPage = physical.page;
       return (
@@ -983,21 +1052,6 @@ function dataFileRouteContent({
             }}
             stripe={storedPage.stripe}
             stream={storedPage.stream}
-            onBack={() => onNavigate({
-              root: "file",
-              file: paimonRoute({
-                ...dataFilePage,
-                within: null,
-                physical: {
-                  kind: "orcFile",
-                  page: {
-                    page: "stream",
-                    stripe: storedPage.stripe,
-                    stream: storedPage.stream,
-                  },
-                },
-              }),
-            })}
           />
         </>
       );
@@ -1015,6 +1069,7 @@ function dataFileRouteContent({
         {nestedOrc
           ? (
               <OrcStructureView
+                hostClaims={decoded?.claims ?? declaredClaims}
                 data={nestedOrc}
                 actions={actions}
                 route={physical.page}
@@ -1043,7 +1098,7 @@ function dataFileRouteContent({
       </>
     );
   }
-  if (physical?.kind === "avroFile") {
+  if (physical?.kind === "avroFile" && physical.page.page !== "overview") {
     if (physical.page.page === "block-stored-payload") {
       const storedPage = physical.page;
       return (
@@ -1062,17 +1117,6 @@ function dataFileRouteContent({
               query: null,
             }}
             block={storedPage.block}
-            onBack={() => onNavigate({
-              root: "file",
-              file: paimonRoute({
-                ...dataFilePage,
-                within: null,
-                physical: {
-                  kind: "avroFile",
-                  page: { page: "block", block: storedPage.block },
-                },
-              }),
-            })}
           />
         </>
       );
@@ -1100,6 +1144,7 @@ function dataFileRouteContent({
         {nestedAvro
           ? (
               <AvroStructureView
+                hostClaims={decoded?.claims ?? declaredClaims}
                 data={nestedAvro}
                 actions={actions}
                 route={physical.page}
@@ -1134,6 +1179,9 @@ function dataFileRouteContent({
         // Opening the file standalone needs an admitted structure walk; the
         // Parquet root also carries the retained-value drills.
         actions={standaloneReference || parquetRoot ? actions : undefined}
+        decodedAccounts={decoded?.accounts}
+        decodedClaims={decoded?.pageClaims}
+        onOpenStandalone={openStandalone}
       >
         {parquetRoot ? rawValueView : null}
       </PaimonDataFileIdentityPanel>
@@ -1146,6 +1194,7 @@ function dataFileRouteContent({
   // every level restate the parent identity the Breadcrumb already carries.
   return (
     <ParquetStructureView
+      hostClaims={declaredClaims}
       data={nested}
       route={within}
       actions={actions}
@@ -1161,14 +1210,6 @@ function dataFileRouteContent({
       onOpenStoredPayload={within.page === "page"
         ? () => onNavigate(routeToParquetLevel(route, {
             page: "page-stored-payload",
-            rowGroup: within.rowGroup,
-            column: within.column,
-            parquetPage: within.parquetPage,
-          }))
-        : undefined}
-      onBackToPage={within.page === "page-stored-payload"
-        ? () => onNavigate(routeToParquetLevel(route, {
-            page: "page",
             rowGroup: within.rowGroup,
             column: within.column,
             parquetPage: within.parquetPage,

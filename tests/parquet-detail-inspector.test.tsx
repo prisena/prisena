@@ -77,24 +77,13 @@ describe("ParquetDetailInspector", () => {
             subject: "On-disk Page payload",
             hex: "50 72 69 73 65 6e 61 00 20 64 61 74 61 20 70 61 67 65",
             retainedBytes: 18,
-            totalBytes: 64,
-            sampleTruncated: true,
             codec: "ZSTD",
           }}
-          returnFocusId="page-bytes-trigger"
-          onBack={() => {}}
         />
       </I18nProvider>,
     );
 
     expect(markup).toContain('aria-label="Byte sample viewer: On-disk Page payload"');
-    expect(markup).toContain("Stored payload");
-    expect(markup).toContain("HEX + ASCII");
-    expect(markup).toContain("16 bytes / row");
-    expect(markup).toContain("18 retained of 64 bytes");
-    expect(markup).toContain("Bounded prefix only");
-    expect(markup).toContain("Back to Page");
-    expect(markup).toContain('autofocus=""');
     expect(markup.match(/aria-label="Select byte \+[0-9A-F]+:/g)).toHaveLength(18);
     expect(markup).toContain("+0000");
     expect(markup).toContain("+0010");
@@ -102,13 +91,60 @@ describe("ParquetDetailInspector", () => {
     expect(markup).toContain("<dd><code>0x50</code></dd>");
     expect(markup).toContain("<dd>80</dd>");
     expect(markup).toContain("<dd><code>01010000</code></dd>");
-    // The codec is a declared value, so it wears storage semantics; the
-    // truncation judgement beside it is the only warning-toned Tag in the row.
+    // The codec is the one reading here that the card above cannot state, so it
+    // is all the legend carries — and it wears storage semantics rather than
+    // borrowing the shape of the badges it used to sit among.
     expect(markup).toContain(
       '<code class="storage-codec-tag storage-codec-tag--zstd" title="ZSTD">ZSTD</code>',
     );
     expect(markup).not.toContain('<span class="tag tag--neutral">ZSTD</span>');
-    expect(markup.match(/class="tag tag--warning"/g)).toHaveLength(1);
+  });
+
+  test("leaves the card and the shell to say what they have already said", () => {
+    // Everything below was on screen twice. The subject and the retained count
+    // are the card's title and coverage chip; the representation and the row
+    // width are the columns the reader is looking at; the truncation is in the
+    // same coverage chip with a figure attached; and the way back is the
+    // breadcrumb and the Outline, both of which outlive any card.
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <ByteSampleView
+          evidence={{
+            subject: "On-disk Page payload",
+            hex: "50 72 69 73 65 6e 61",
+            retainedBytes: 7,
+            codec: "ZSTD",
+          }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).not.toContain(">On-disk Page payload<");
+    expect(markup).not.toContain("retained of");
+    expect(markup).not.toContain("HEX + ASCII");
+    expect(markup).not.toContain("16 bytes / row");
+    expect(markup).not.toContain("Bounded prefix only");
+    expect(markup).not.toContain("Back to Page");
+    expect(markup).not.toContain("autofocus");
+    // The badge row is gone rather than emptied, so no `Tag` survives it.
+    expect(markup).not.toContain('class="tag');
+  });
+
+  test("keeps the legend to readings a card can hold, so a codecless sample has none", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <ByteSampleView
+          evidence={{
+            subject: "Encoded value stream",
+            hex: "50 72 69 73",
+            retainedBytes: 4,
+          }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).not.toContain("byte-sample-view__legend");
+    expect(markup).toContain("byte-sample-view__table");
   });
 
   test("keeps duplicate evidence surfaces local to their full Page owner", () => {

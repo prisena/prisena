@@ -296,9 +296,25 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(inspectorWorkbench).toContain('view === "physicalEntries"');
     expect(inspectorWorkbench).toContain("<PhysicalEntriesToolView />");
     expect(styles).toContain(".workspace-column.is-level-page-stored-payload");
-    expect(styles).toMatch(
-      /@container workspace-pane \(max-width: 680px\) \{[\s\S]*?\.byte-sample-view__header \{ grid-template-columns: auto minmax\(0, 1fr\); \}[\s\S]*?\.byte-sample-view__tags \{ grid-column: 1 \/ -1;/,
-    );
+
+    // The byte viewer is a card's body and nothing else, so it draws no frame.
+    // It used to bring a border, a radius and an inset rail into a body already
+    // inset from a card that had all three, and a responsive rule to reflow the
+    // header block it no longer has. Three edges before the first byte.
+    // Anchored at a line start, or this finds the descendant rule in
+    // account-grid.css that ends `> .byte-sample-view {` instead.
+    const viewer = styles.slice(styles.indexOf("\n.byte-sample-view {") + 1);
+    const shell = viewer.slice(0, viewer.indexOf("}"));
+    expect(shell).not.toContain("border");
+    expect(shell).not.toContain("box-shadow");
+    expect(shell).not.toContain("background");
+    // Flex, because the legend is conditional: a fixed `auto 1fr auto` template
+    // hands the hex table the wrong row the moment a sample has no codec.
+    expect(shell).toContain("flex-direction: column");
+    expect(styles).not.toContain(".byte-sample-view__header");
+    expect(styles).not.toContain(".byte-sample-view__back");
+    expect(styles).not.toContain(".byte-sample-view__heading");
+    expect(styles).not.toContain(".byte-sample-view__tags");
   });
 
   test("assigns horizontal and vertical VirtualTable scrolling to one owner each", () => {
@@ -594,6 +610,28 @@ describe("VS Code-shaped Shell visual contract", () => {
     );
   });
 
+  test("draws a ledger's scale in the same stroke as the reading it measures", () => {
+    const readingAt = styles.indexOf(".structure-ledger__mark {");
+    const basisAt = styles.indexOf(".structure-ledger__mark.is-basis {");
+    expect(readingAt).toBeGreaterThan(-1);
+    expect(basisAt).toBeGreaterThan(-1);
+    const reading = styles.slice(readingAt, styles.indexOf("}", readingAt));
+    const basis = styles.slice(basisAt, styles.indexOf("}", basisAt));
+
+    // A reading and its basis are the two halves of one proportion, and the eye
+    // can only read 31%-of-100% off them if the two are the same kind of object.
+    // So the basis says "scale, not reading" in tone, and only in tone. It used
+    // to say it in stroke as well, at 1px — which put it under the weight of
+    // every hairline rule around it and stopped it reading as a mark at all.
+    expect(reading).toContain("height: 2px");
+    expect(basis).not.toContain("height");
+
+    const alpha = (rule: string) => Number(rule.match(/opacity: (\.\d+)/)?.[1]);
+    // Clearly subordinate, but above the floor where a mark becomes an artifact.
+    expect(alpha(basis)).toBeLessThan(alpha(reading) / 2);
+    expect(alpha(basis)).toBeGreaterThan(0.2);
+  });
+
   test("keeps the Account Grid inside the frame's own budgets", () => {
     const accountGrid = styles.slice(styles.indexOf(".account-page {"));
     const grid = accountGrid.slice(0, accountGrid.indexOf("/* ---- read-state"));
@@ -727,7 +765,21 @@ describe("VS Code-shaped Shell visual contract", () => {
     // which makes a card's width a function of how many accounts a format
     // happened to declare. A two-card page would render two 811px cards where a
     // ten-card page renders ten 324px ones.
-    expect(grid).not.toContain("auto-fit");
+    //
+    // Matched against the declaration rather than the sheet, so a comment that
+    // records why this grid does not use `auto-fit` is not itself a violation.
+    expect(grid).not.toMatch(/grid-template-columns:[^;]*auto-fit/);
+
+    // The one case a rhythm cannot be kept is the one with nothing to keep it
+    // with. `facts` and `fields` are the only kinds that sit in a track, so a
+    // page holding exactly one of them draws a card in the first track and
+    // leaves the rest of the row empty — usually right above a refusal or a
+    // listing that does span. That card takes the row on the same grounds
+    // `is-wide` does: it has nothing to sit beside. Any page with a second one
+    // keeps its columns, which is the whole difference from `auto-fit`.
+    expect(grid).toMatch(
+      /\.account-page__grid:not\(:has\([\s\S]*?~ \.account-card:is\(\.is-body-facts, \.is-body-fields\)[\s\S]*?\)\)\s*> \.account-card:is\(\.is-body-facts, \.is-body-fields\) \{[^}]*grid-column: 1 \/ -1/,
+    );
     expect(grid).not.toMatch(
       /@container[^{]*\{[\s\S]*?\.account-page__grid \{[^}]*grid-template-columns/,
     );
@@ -736,10 +788,26 @@ describe("VS Code-shaped Shell visual contract", () => {
     // table brings its own header band, banding, column rules and status strip,
     // and inset by the body those stop short of the border the card's own
     // header and footer rules reach — the table then reads as a second card
-    // floating in a white moat inside the first.
+    // floating in a white moat inside the first. A byte sample is that table by
+    // another name: a sticky column header, a banded offset gutter, a selection
+    // strip along the foot.
     expect(grid).toMatch(
-      /\.account-card:is\(\.is-body-facts, \.is-body-collection\) > \.account-card__body \{[^}]*padding: 0/,
+      /\.account-card:is\(\.is-body-facts, \.is-body-collection, \.is-body-bytes\)\s*> \.account-card__body \{[^}]*padding: 0/,
     );
+
+    // The four-row floor belongs to the two kinds that share a row. It exists
+    // so a one-fact card is not a sliver beside a five-fact one, and only
+    // `facts` and `fields` are ever in that comparison — every deeper kind
+    // takes the row alone (ADR-0076), so it has no neighbour to be measured
+    // against. Charged to all of them the floor became the thing manufacturing
+    // height: a listing of one row drew 69px of table inside a 120px body,
+    // which stranded the table's own horizontal scrollbar halfway up the card.
+    expect(grid).toMatch(
+      /\.account-card:is\(\.is-body-facts, \.is-body-fields\) > \.account-card__body \{[^}]*min-height: calc\(var\(--account-row, 32px\) \* 4\)/,
+    );
+    const bodyAt = grid.indexOf("\n.account-card__body {");
+    expect(bodyAt).toBeGreaterThan(-1);
+    expect(grid.slice(bodyAt, grid.indexOf("}", bodyAt))).not.toContain("min-height");
 
     // One inset, so the card has one left edge and one right edge. Four rules
     // that happen to agree on a number is not the same thing, and the two the

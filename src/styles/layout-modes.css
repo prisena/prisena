@@ -111,23 +111,36 @@
 .parquet-page-detail__unavailable { min-height: 96px; display: grid; align-content: center; justify-items: start; gap: 5px; padding: 14px; color: var(--text-secondary); }
 .parquet-page-detail__unavailable strong { color: var(--text-primary); font-size: 11px; }
 .parquet-page-detail__unavailable code { color: var(--text-muted); font-size: var(--font-size-xs); }
-.byte-sample-view { width: 100%; min-width: 0; min-height: 340px; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; align-content: stretch; overflow: hidden; color: var(--text-secondary); background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-outer); box-shadow: inset 3px 0 var(--type-binary); }
-.byte-sample-view__header { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 9px 11px; background: color-mix(in srgb, var(--type-binary) 7%, var(--surface-header)); border-bottom: 1px solid var(--border-subtle); }
-.byte-sample-view__back { min-height: 27px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; color: var(--text-secondary); background: var(--control-bottom); border: 1px solid var(--control-border); border-radius: var(--radius-control); font-size: 11px; font-weight: 650; }
-.byte-sample-view__back:hover { color: var(--text-primary); background: var(--control-hover); }
-.byte-sample-view__back > .workbench-icon { width: 14px; height: 14px; color: var(--accent-fg); font-size: 14px; }
-.byte-sample-view__heading { min-width: 0; display: grid; gap: 2px; }
-.byte-sample-view__heading > span { color: var(--type-binary); font-size: var(--font-size-xs); font-weight: 760; letter-spacing: .1em; text-transform: uppercase; }
-.byte-sample-view__heading > strong { overflow: hidden; color: var(--text-primary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.byte-sample-view__heading > small { color: var(--text-muted); font-size: var(--font-size-xs); }
-.byte-sample-view__tags { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 5px; }
-@container workspace-pane (max-width: 680px) {
-  .byte-sample-view__header { grid-template-columns: auto minmax(0, 1fr); }
-  .byte-sample-view__tags { grid-column: 1 / -1; justify-content: flex-start; }
-}
-.byte-sample-view__table-scroll { min-width: 0; min-height: 0; overflow: auto; background: var(--surface-code); scrollbar-gutter: stable; }
+/*
+ * The viewer draws no frame, because it is never anything but a card's body.
+ *
+ * It used to bring a border, an 8px radius and an inset rail of its own into a
+ * body that was itself inset 11px from a card that already had all three — so
+ * a reader crossed three edges to reach the first byte, and the innermost two
+ * described a scope the card had already declared. `--card-inset` for the
+ * bands and the outer columns, the same number the card's header and footer
+ * spend, so the whole card reads as one left edge and one right edge.
+ *
+ * Flex rather than the fixed `auto minmax(0, 1fr) auto` grid it had: the legend
+ * only exists when the format declared a codec, and a template that names its
+ * rows hands the hex table the wrong one the moment a sample arrives without.
+ */
+.byte-sample-view { width: 100%; min-width: 0; min-height: 340px; display: flex; flex-direction: column; overflow: hidden; color: var(--text-secondary); }
+/* The one reading the card above cannot state, sitting where a table caption
+ * would: on the card's own surface rather than in a band of its own, so it
+ * reads as a note before the table instead of a second header over it. */
+.byte-sample-view__legend { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 0; padding: 7px var(--card-inset, 11px); border-bottom: 1px solid var(--border-subtle); }
+/* No stable gutter. It was free while the viewer had a border to hide it
+ * behind; flush against the card it reserves 8px of the card's own right edge,
+ * so the sticky header band stops short of it and the ASCII column ends where
+ * nothing else on the page does. `.virtual-table__horizontal` — the other flush
+ * body in this shell — has never reserved one either. */
+.byte-sample-view__table-scroll { min-width: 0; min-height: 0; flex: 1 1 auto; overflow: auto; background: var(--surface-code); }
 .byte-sample-view__table { width: max-content; min-width: 100%; border-collapse: collapse; font: 11px/1.4 var(--font-mono); }
 .byte-sample-view__table th, .byte-sample-view__table td { height: 31px; padding: 4px 9px; border-right: 1px solid var(--border-cell); border-bottom: 1px solid var(--border-cell); }
+.byte-sample-view__table :is(th, td):first-child { padding-inline-start: var(--card-inset, 9px); }
+/* The last column rule would land on the card's own right border. */
+.byte-sample-view__table :is(th, td):last-child { padding-inline-end: var(--card-inset, 9px); border-right: 0; }
 .byte-sample-view__table thead th { position: sticky; z-index: 1; top: 0; color: var(--text-muted); text-align: left; background: var(--surface-table-header); font-family: inherit; font-size: var(--font-size-xs); font-weight: 650; line-height: 1.3; }
 .byte-sample-view__table tbody th { color: var(--text-faint); text-align: right; background: color-mix(in srgb, var(--type-binary) 4%, var(--surface-code)); font-weight: 500; }
 .byte-sample-view__table tbody td:last-child { min-width: 150px; color: var(--text-code); letter-spacing: .12em; }
@@ -136,13 +149,13 @@
 .byte-sample-view__hex-row > button:hover { color: var(--text-primary); background: var(--surface-hover); border-color: var(--border-strong); }
 .byte-sample-view__hex-row > button[aria-pressed="true"] { color: var(--on-accent); background: var(--accent-strong); border-color: var(--accent-border); }
 .byte-sample-view__hex-row > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.byte-sample-view__selection { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 8px 11px; background: color-mix(in srgb, var(--type-binary) 6%, var(--surface-header)); border-top: 1px solid var(--border-subtle); }
+.byte-sample-view__selection { min-width: 0; flex: 0 0 auto; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 8px var(--card-inset, 11px); background: color-mix(in srgb, var(--type-binary) 6%, var(--surface-header)); border-top: 1px solid var(--border-subtle); }
 .byte-sample-view__selection > strong { color: var(--text-primary); font-size: 11px; }
 .byte-sample-view__selection dl { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 7px 18px; margin: 0; }
 .byte-sample-view__selection dl > div { display: inline-flex; align-items: baseline; gap: 6px; }
 .byte-sample-view__selection dt { color: var(--text-faint); font-size: var(--font-size-xs); }
 .byte-sample-view__selection dd { margin: 0; color: var(--text-code); font-size: 11px; }
-.byte-sample-view__empty { min-height: 180px; display: grid; place-items: center; padding: 18px; color: var(--text-muted); }
+.byte-sample-view__empty { min-height: 180px; flex: 1 1 auto; display: grid; place-items: center; padding: 18px; color: var(--text-muted); }
 .page-detail-capture-tags { display: flex; align-items: center; gap: 5px; }
 .preview-structural-column-label { min-width: 0; display: inline-flex; align-items: center; gap: 5px; }
 .preview-structural-column-label > .workbench-icon { width: 13px; height: 13px; flex: 0 0 13px; color: var(--virtual-column-tone); font-size: 13px; }

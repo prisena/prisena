@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AccountAction } from "../src/components/primitives/AccountAction";
-import { AccountCard } from "../src/components/primitives/AccountCard";
+import {
+  AccountCard,
+  CoverageChip,
+} from "../src/components/primitives/AccountCard";
 import {
   AccountGridPage,
   RouteActionScope,
@@ -74,7 +77,6 @@ describe("presentation primitives", () => {
     // The kind is what the reader is being offered, so it is in the markup
     // rather than only in the caller's wording.
     expect(render("retry", "Retry this read")).toContain('data-account-action="retry"');
-    expect(render("back", "Back to Stream")).toContain('data-account-action="back"');
     expect(render("reveal", "Raw value")).toContain('data-account-action="reveal"');
     expect(render("openTab", "Open in a new Tab"))
       .toContain('data-account-action="openTab"');
@@ -84,7 +86,6 @@ describe("presentation primitives", () => {
     // failed, where re-asking is the one thing the reader came to do.
     expect(render("retry", "Retry this read")).toContain("is-primary");
     for (const [kind, label] of [
-      ["back", "Back to Stream"],
       ["reveal", "Raw value"],
       ["openTab", "Open in a new Tab"],
     ] as const) {
@@ -93,10 +94,9 @@ describe("presentation primitives", () => {
 
     // A card too narrow to spell the label drops it, so the name has to be
     // carried by the control itself rather than by its text.
-    const back = render("back", "Back to Stream");
-    expect(back).toContain('aria-label="Back to Stream"');
-    expect(back).toContain('title="Back to Stream"');
-    expect(back).toContain("Back");
+    const reveal = render("reveal", "Raw value");
+    expect(reveal).toContain('aria-label="Raw value"');
+    expect(reveal).toContain('title="Raw value"');
   });
 
   test("a card control that toggles the page says whether it is on", () => {
@@ -285,5 +285,46 @@ describe("the identity bar's actions", () => {
 
     expect(markup.match(/id="route-action"/g)).toHaveLength(1);
     expect(bar(markup)).toContain('id="route-action"');
+  });
+
+  test("makes a chip's named operation the way to invoke it", () => {
+    const invoked: string[] = [];
+    const chip = (admit?: { operation: string; onActivate(): void }) => renderToStaticMarkup(
+      <I18nProvider>
+        <CoverageChip
+          coverage={{ kind: "onDemand", reason: "admitted by Stream Introspect", admit }}
+        />
+      </I18nProvider>,
+    );
+
+    // Without an action the chip is a sentence, exactly as before.
+    expect(chip()).toContain("admitted by Stream Introspect");
+    expect(chip()).not.toContain("account-chip__admit");
+
+    // With one, the operation it names becomes that operation — the page's own
+    // control is still the primary offer; this is the same offer where the wait
+    // is stated.
+    const live = chip({ operation: "Introspect", onActivate: () => invoked.push("run") });
+    expect(live).toContain("admitted by Stream <button");
+    expect(live).toContain('class="account-chip__admit">Introspect</button>');
+    // One inline context, because the chip is `inline-flex`: bare siblings
+    // become flex items and the space between them is dropped.
+    expect(live).toContain("account-chip__sentence");
+
+    // A reason that does not contain the operation keeps its sentence rather
+    // than losing it to a split that found nothing.
+    const mismatched = renderToStaticMarkup(
+      <I18nProvider>
+        <CoverageChip
+          coverage={{
+            kind: "onDemand",
+            reason: "admitted by a later read",
+            admit: { operation: "Introspect", onActivate: () => {} },
+          }}
+        />
+      </I18nProvider>,
+    );
+    expect(mismatched).toContain("admitted by a later read");
+    expect(mismatched).not.toContain("account-chip__admit");
   });
 });

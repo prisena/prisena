@@ -511,9 +511,24 @@
 .account-card__body {
   padding: var(--space-2) var(--card-inset);
   min-width: 0;
-  /* Four rows of the shared rhythm. A one-fact account beside a five-fact one
-   * used to read as a sliver, which said "less evidence" about a card that had
-   * simply said everything it had to say. */
+}
+
+/*
+ * Four rows of the shared rhythm, for the two kinds that share a row.
+ *
+ * A one-fact account beside a five-fact one used to read as a sliver, which
+ * said "less evidence" about a card that had simply said everything it had to
+ * say. That comparison is the whole justification, and only `facts` and
+ * `fields` are ever in it — every deeper kind takes the row alone (ADR-0076),
+ * so there is no neighbour to be measured against.
+ *
+ * Charged to all of them, the floor became the thing manufacturing height. A
+ * listing of one row drew 69px of table under a 120px body, which stranded the
+ * table's own horizontal scrollbar halfway up the card with dead space beneath
+ * it — and a frame several times the size of its evidence declares a coverage
+ * the card does not have. The byte viewer's floor came off for the same reason.
+ */
+.account-card:is(.is-body-facts, .is-body-fields) > .account-card__body {
   min-height: calc(var(--account-row, 32px) * 4);
 }
 
@@ -527,12 +542,18 @@
  * rules do reach, and the table reads as a second card floating in a white moat
  * inside the first.
  *
+ * A byte sample is that same table by another name: a sticky column header, a
+ * banded offset gutter, a selection strip along the foot. It was the last body
+ * kind still paying the moat, and the one where it cost most — the viewer used
+ * to answer the second edge with a third of its own.
+ *
  * Keyed on the kind the card already declares rather than on what its children
  * turn out to be. `Panel` has had `is-flush` for this since before the Account
  * Grid existed, as a flag its callers set; a card knows its body kind, so it
  * can answer the same question without being told.
  */
-.account-card:is(.is-body-facts, .is-body-collection) > .account-card__body {
+.account-card:is(.is-body-facts, .is-body-collection, .is-body-bytes)
+  > .account-card__body {
   padding: 0;
 }
 
@@ -594,6 +615,36 @@
  * on, and six formats disagreed about it.
  */
 .account-page__grid > .account-card:is(.is-body-collection, .is-body-bytes, .is-body-raw) {
+  grid-column: 1 / -1;
+}
+
+/*
+ * ...and a card with no peer to share a track with takes the row on the same
+ * grounds.
+ *
+ * `facts` and `fields` are the only kinds that sit in a track — everything
+ * deeper in the descent already spans — so a page holding exactly one of them
+ * draws a card in the first track and leaves the rest of the row empty, usually
+ * directly above a refusal or a listing that does span. Half a row of nothing
+ * beside a full-width neighbour reads as a card that failed to fill rather than
+ * as a column rhythm, because there is no second card to establish one.
+ *
+ * `is-wide` already says "this account has nothing to sit beside" for a caller
+ * that knows in advance. This says it for a page that simply turned out that
+ * way, which is the same fact arrived at from the other side.
+ *
+ * Deliberately not `auto-fit`. That answers this by collapsing every empty
+ * track, which makes a card's width a function of how many cards its page
+ * happened to have — two 811px cards on one page and ten 324px ones on the
+ * next. The rhythm is only meaningless when there is nothing to keep it with,
+ * so the rule stops at one: the `~` looks for a track-sharing card that follows
+ * another, and any page with a pair keeps its columns.
+ */
+.account-page__grid:not(:has(
+    > .account-card:is(.is-body-facts, .is-body-fields)
+    ~ .account-card:is(.is-body-facts, .is-body-fields)
+  ))
+  > .account-card:is(.is-body-facts, .is-body-fields) {
   grid-column: 1 / -1;
 }
 
@@ -694,6 +745,35 @@
 
 .account-chip--coverage {
   margin-inline-start: auto;
+}
+
+/*
+ * The operation a chip names, made the way to invoke it.
+ *
+ * Underlined rather than given a border or a fill: it is a word inside a
+ * sentence the chip is already stating, and a second bordered box inside a
+ * bordered chip reads as a control that escaped its own frame. It inherits the
+ * chip's colour for the same reason — the tone belongs to the coverage, and a
+ * control that recoloured it would be announcing a state the account is not in.
+ */
+.account-chip__admit {
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 2px;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.account-chip__admit:hover {
+  color: var(--text-primary);
+}
+
+.account-chip__admit:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .account-chip--coverage.is-settled {
@@ -959,9 +1039,6 @@
 
 /* A way back points back. The chevron is the frame's one navigation mark, and
  * rotating it is how the shell already spells the other three directions. */
-.account-action.is-back .account-action__icon {
-  transform: rotate(180deg);
-}
 
 .account-action__label {
   min-width: 0;

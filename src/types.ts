@@ -192,8 +192,20 @@ export interface ParquetFileOverview extends InspectionTargetIdentity {
   schema: SchemaField[];
 }
 
-export interface OrcFileOverview extends InspectionTargetIdentity {
-  targetKind: "orcFile";
+/**
+ * What an ORC decoder read from one file, with no Target identity attached.
+ *
+ * A data file inside a Paimon table is not an Inspection Target — it has no
+ * session, no revision, and no path of its own — but the decoder's reading of
+ * it is the same reading either way. Splitting the two lets one set of cards
+ * serve both, and stops a nested file having to borrow a Target's identity in
+ * order to be shown at all.
+ *
+ * Byte size is deliberately absent. It is a stat of the file rather than
+ * anything the postscript records, so it belongs to whoever holds the file —
+ * the Target above, or the Revision's Manifest.
+ */
+export interface OrcFileEvidence {
   rowCount: number;
   compression: string;
   compressionBlockSize: number;
@@ -211,8 +223,12 @@ export interface OrcFileOverview extends InspectionTargetIdentity {
   formatVersion: number[];
 }
 
-export interface AvroFileOverview extends InspectionTargetIdentity {
-  targetKind: "avroFile";
+export interface OrcFileOverview extends InspectionTargetIdentity, OrcFileEvidence {
+  targetKind: "orcFile";
+}
+
+/** The Avro half of `OrcFileEvidence`, on the same terms. */
+export interface AvroFileEvidence {
   headerBytes: number;
   codec: string;
   metadataEntryCount: number;
@@ -220,6 +236,10 @@ export interface AvroFileOverview extends InspectionTargetIdentity {
   blockCount: number;
   objectCount: number;
   ownedStringBytes: number;
+}
+
+export interface AvroFileOverview extends InspectionTargetIdentity, AvroFileEvidence {
+  targetKind: "avroFile";
 }
 
 export interface AvroHeaderEvidence {
@@ -1949,10 +1969,24 @@ export interface PaimonInspectorData {
   manifestEntries: Record<string, PaimonManifestEntryPage>;
   /** The nested Parquet windows for the data file currently drilled into. */
   nested: ParquetLevels | null;
-  /** One currently addressed Paimon-owned ORC subject's retained native arena. */
-  nestedOrc: Omit<OrcInspectorData, "targetKind" | "overview" | "query"> | null;
+  /**
+   * One currently addressed Paimon-owned ORC subject's retained native arena.
+   *
+   * `overview` stays omitted because that type carries Target identity and a
+   * nested file is not a Target. What the decoder read about the file is not
+   * Target identity, and it arrives beside the arena as `fileEvidence`.
+   */
+  nestedOrc:
+    | (Omit<OrcInspectorData, "targetKind" | "overview" | "query"> & {
+        fileEvidence: OrcFileEvidence | null;
+      })
+    | null;
   /** One currently addressed Paimon-owned Avro subject's retained native arena. */
-  nestedAvro: Omit<AvroInspectorData, "targetKind" | "overview" | "query"> | null;
+  nestedAvro:
+    | (Omit<AvroInspectorData, "targetKind" | "overview" | "query"> & {
+        fileEvidence: AvroFileEvidence | null;
+      })
+    | null;
   preview: InspectionPreviewState | null;
   pageDetail: InspectionPageDetailState | null;
   query: QueryResult | null;
@@ -2006,6 +2040,15 @@ export interface OrcInspectorActions extends SharedInspectorActions {
   targetKind: "orcFile";
   loadSchemaPage(offset: number): Promise<void>;
   loadStripePage(offset: number): Promise<void>;
+  /**
+   * One Stripe's Column window, and one Column's Stream window, without moving.
+   *
+   * `selectStripe` and `selectOrcColumn` navigate. The Outline needs the same
+   * windows filled while the reader stays where they are — the address tree is
+   * the format's, and it expands wherever the file is being read from.
+   */
+  loadOrcColumnPage(stripe: number, offset: number): Promise<void>;
+  loadOrcStreamPage(stripe: number, column: number): Promise<void>;
   selectStripe(stripe: OrcStripe): Promise<void>;
   selectOrcColumn(column: OrcColumn): Promise<void>;
   selectOrcStream(stream: OrcStream): void;

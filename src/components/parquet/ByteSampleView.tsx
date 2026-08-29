@@ -7,19 +7,20 @@ import { useI18n } from "../../i18n";
 import { EvidenceValueView } from "../primitives/StructureLedger";
 import { StorageCodecTag } from "../primitives/StorageSemantics";
 import type { EvidenceValue } from "../primitives/structureEvidence";
-import { Tag } from "../primitives/Tag";
-import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 
 const BYTES_PER_ROW = 16;
 
 export interface ByteSampleEvidence {
-  /** Format-native subject such as "Encoded value stream". */
+  /**
+   * Format-native subject such as "Encoded value stream".
+   *
+   * This names the view for assistive technology only. The card the view sits
+   * in states the same subject on screen, and two of them is one too many.
+   */
   subject: string;
   /** A backend-retained, bounded hexadecimal sample. */
   hex: string;
   retainedBytes: number;
-  totalBytes: number;
-  sampleTruncated: boolean;
   codec?: string;
 }
 
@@ -28,19 +29,18 @@ export interface ByteSampleEvidence {
  *
  * It performs no I/O and accepts no file offset. Every displayed offset is
  * relative to the bounded on-disk sample retained by Page Detail.
+ *
+ * It is always an account card's body (ADR-0075), and that decides what it may
+ * say. The card states the subject, how much of the payload was retained and
+ * where the bytes came from; the shell above it states the address. So this
+ * view renders the bytes and exactly one reading neither of them carries — the
+ * codec they are stored under, which is the answer to why the ASCII column
+ * reads as noise. It carries no way back either: the breadcrumb and the Outline
+ * both hold the Page this payload belongs to, and they are on screen whatever
+ * this view does.
  */
-export function ByteSampleView({
-  evidence,
-  onBack,
-  returnFocusId,
-  backLabel,
-}: {
-  evidence: ByteSampleEvidence;
-  onBack(): void;
-  returnFocusId?: string;
-  backLabel?: string;
-}) {
-  const { formats, t } = useI18n();
+export function ByteSampleView({ evidence }: { evidence: ByteSampleEvidence }) {
+  const { t } = useI18n();
   const bytes = parseHexBytes(evidence.hex).slice(0, evidence.retainedBytes);
   const [selectedByte, setSelectedByte] = useState(0);
   const byteRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -49,7 +49,6 @@ export function ByteSampleView({
     : Math.min(selectedByte, bytes.length - 1);
   const selected = selectedIndex < 0 ? null : bytes[selectedIndex];
   const rows = chunkBytes(bytes, BYTES_PER_ROW);
-  const layerLabel = t("pages.byteViewerStoredLayer");
 
   const selectAndFocus = (index: number) => {
     const bounded = Math.max(0, Math.min(bytes.length - 1, index));
@@ -67,49 +66,23 @@ export function ByteSampleView({
     selectAndFocus(next);
   };
 
-  const backToPageDetail = () => {
-    onBack();
-    if (returnFocusId) restoreFocusAfterViewTransition(returnFocusId);
-  };
-
   return (
     <section
       className="byte-sample-view"
       aria-label={t("pages.byteViewerAria", { subject: evidence.subject })}
     >
-      <header className="byte-sample-view__header">
-        <button
-          type="button"
-          className="byte-sample-view__back"
-          autoFocus
-          onClick={backToPageDetail}
-        >
-          <WorkbenchIcon name="chevronLeft" />
-          {backLabel ?? t("pages.byteViewerBack")}
-        </button>
-        <div className="byte-sample-view__heading">
-          <span>{layerLabel}</span>
-          <strong>{evidence.subject}</strong>
-          <small>
-            {t("pages.byteViewerRetained", {
-              retained: formats.number(bytes.length),
-              total: formats.number(evidence.totalBytes),
-            })}
-          </small>
-        </div>
-        {/* The badges say how this viewer presents the sample and whether the
-          * sample is whole — readings about the view. The codec is a value the
-          * format declared, so it wears its own storage semantics instead of
-          * borrowing the shape of the truncation judgement beside it. */}
-        <div className="byte-sample-view__tags">
-          <Tag tone="accent">{t("pages.byteViewerRepresentation")}</Tag>
-          <Tag>{t("pages.byteViewerRowWidth")}</Tag>
-          {evidence.codec && <StorageCodecTag codec={evidence.codec} />}
-          {evidence.sampleTruncated && (
-            <Tag tone="warning">{t("pages.detailSampleTruncated")}</Tag>
-          )}
-        </div>
-      </header>
+      {/* The badges this used to carry said what the reader could already see —
+        * "HEX + ASCII" over columns headed Hex and ASCII, "16 bytes / row" over
+        * sixteen of them, and a truncation warning the card's coverage chip had
+        * already spelled with a figure attached. The codec is the one reading
+        * here that nothing else on the page states, so it is the one that
+        * stays, and it wears its own storage semantics rather than borrowing
+        * the shape of a judgement that is no longer beside it. */}
+      {evidence.codec && (
+        <p className="byte-sample-view__legend">
+          <StorageCodecTag codec={evidence.codec} />
+        </p>
+      )}
 
       {bytes.length === 0
         ? (
@@ -221,16 +194,6 @@ function selectedByteReadings(
       value: { kind: "code", value: value.toString(2).padStart(8, "0") },
     },
   ];
-}
-
-function restoreFocusAfterViewTransition(elementId: string) {
-  if (typeof window === "undefined") return;
-  const restore = () => document.getElementById(elementId)?.focus();
-  if (typeof window.requestAnimationFrame === "function") {
-    window.requestAnimationFrame(restore);
-  } else {
-    window.setTimeout(restore, 0);
-  }
 }
 
 function parseHexBytes(value: string) {

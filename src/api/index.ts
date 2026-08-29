@@ -17,6 +17,7 @@ import {
   effectiveRequestLimit,
   normalizeAvroBlock,
   normalizeAvroBlockDetail,
+  normalizeAvroFileEvidence,
   normalizeAvroHeader,
   normalizeAvroSchemaNode,
   normalizeAwsBucketRegionResolutionResponse,
@@ -31,6 +32,7 @@ import {
   normalizeManifestEntry,
   normalizeMountedRootCheckResponse,
   normalizeOrcColumn,
+  normalizeOrcFileEvidence,
   normalizeBoundedPage,
   normalizeOrcSchemaNode,
   normalizeOrcStream,
@@ -75,6 +77,7 @@ import {
 import {
   mockAvroBlockDetail,
   mockAvroBlockPage,
+  mockAvroFileEvidence,
   mockAvroHeader,
   mockAvroOverview,
   mockAvroSchemaPage,
@@ -85,6 +88,7 @@ import {
   mockOrcSchemaPage,
   mockOrcStreamDetail,
   mockOrcStreamPage,
+  mockOrcFileEvidence,
   mockOrcStripePage,
   mockPaimonOrcFileReference,
 } from "./formatBrowserFixtures";
@@ -134,12 +138,14 @@ import {
 import type {
   AvroBlock,
   AvroBlockDetail,
+  AvroFileEvidence,
   AvroHeaderEvidence,
   AvroSchemaNode,
   ColumnChunk,
   FileOverview,
   OpenAttemptSnapshot,
   OrcColumn,
+  OrcFileEvidence,
   BoundedPage,
   OrcSchemaNode,
   OrcStream,
@@ -936,6 +942,20 @@ export const inspectorApi = {
     );
   },
 
+  /** The Avro half of `getOrcFileEvidence`, on the same terms. */
+  async getAvroFileEvidence(
+    sessionId: string,
+    fileReference?: string,
+  ): Promise<AvroFileEvidence> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
+      return mockDelay(mockAvroFileEvidence(), 60);
+    }
+    return normalizeAvroFileEvidence(
+      await invoke<unknown>("get_avro_file_overview", { sessionId, fileReference }),
+    );
+  },
+
   async getAvroBlocks(sessionId: string, offset = 0, limit = evidenceWindowRows(), fileReference?: string): Promise<BoundedPage<AvroBlock>> {
     if (!isTauri()) {
       requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
@@ -976,6 +996,27 @@ export const inspectorApi = {
     return normalizeBoundedPage(
       await invoke<unknown>("get_orc_schema", { sessionId, fileReference, offset, limit }),
       normalizeOrcSchemaNode,
+    );
+  },
+
+  /**
+   * The decoder's own file-level reading, for a file that is not a Target.
+   *
+   * A standalone ORC session gets these fields with its Open Attempt, folded
+   * into the Target overview. A Paimon-owned child never did, so the level
+   * between a data file's Manifest evidence and its Stripe listing had no page
+   * to draw. The child is staged whole at table open, so this reads nothing.
+   */
+  async getOrcFileEvidence(
+    sessionId: string,
+    fileReference?: string,
+  ): Promise<OrcFileEvidence> {
+    if (!isTauri()) {
+      requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
+      return mockDelay(mockOrcFileEvidence(), 60);
+    }
+    return normalizeOrcFileEvidence(
+      await invoke<unknown>("get_orc_file_overview", { sessionId, fileReference }),
     );
   },
 

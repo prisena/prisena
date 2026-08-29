@@ -1516,7 +1516,9 @@ describe("Inspector Workbench shell", () => {
     expect(breadcrumbs).toContain("Stored payload");
     expect(breadcrumbs).not.toContain("Introspect");
     expect(markup).toContain('aria-label="Byte sample viewer: On-disk Page payload"');
-    expect(markup).toContain("Back to Page");
+    // The breadcrumb above already holds the Page, so the card grows no
+    // second control that says the same thing.
+    expect(markup).not.toContain("Back to Page");
     expect(markup).toContain('data-workbench-dock-tab-view="physicalEntries"');
     expect(markup).toContain('data-workbench-tool-view="physicalEntries"');
   });
@@ -2905,8 +2907,11 @@ describe("Paimon table breadcrumbs", () => {
       ))],
       { kind: "pane", paneId: "pane-1" },
     );
+    // The Stream is still one breadcrumb away even nested inside a Paimon data
+    // file, which is why the payload card carries no way back of its own.
+    expect(extractBreadcrumbs(stored)).toContain("Stream 7");
     expect(extractBreadcrumbs(stored)).toContain("Stored payload");
-    expect(stored).toContain("Back to Stream");
+    expect(stored).not.toContain("Back to Stream");
     expect(stored).not.toContain('data-data-action="introspect"');
   });
 });
@@ -3575,6 +3580,7 @@ function paimonSession(
     nestedOrc: routePage?.page === "data-file"
       && routePage.physical?.kind === "orcFile"
       ? {
+          fileEvidence: null,
           schema: {
             offset: 0,
             limit: 100,

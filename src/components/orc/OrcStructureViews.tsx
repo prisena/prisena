@@ -5,6 +5,7 @@ import type {
   BoundedPage,
   OrcBloomEntry,
   OrcColumn,
+  OrcFileEvidence,
   OrcFileOverview,
   OrcFileRoute,
   OrcInspectorActions,
@@ -32,7 +33,6 @@ import {
   type AccountProvenance,
   type AccountRead,
 } from "../primitives/accountEvidence";
-import { AccountAction } from "../primitives/AccountAction";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { DrillLink } from "../primitives/DrillLink";
 import { AccountFacts } from "../primitives/StructureLedger";
@@ -89,6 +89,7 @@ type Translate = ReturnType<typeof useI18n>["t"];
 type Formats = ReturnType<typeof useI18n>["formats"];
 
 export function OrcStructureView({
+  hostClaims,
   data,
   read = SETTLED_READ,
   actions,
@@ -113,8 +114,18 @@ export function OrcStructureView({
   onOpenStoredPayload?(): void;
   onOpenStripeStreams?(): void;
   onOpenStreamEntries?(family: OrcStreamEntryFamily): void;
+  /**
+   * The wholes a nested listing's rows are parts of, when the file itself
+   * declares none. A data file inside a Paimon table is not a Target and
+   * carries no overview, so whatever holds the file supplies the totals.
+   */
+  hostClaims?: readonly AccountClaim[];
 }) {
   if (route.page === "overview") {
+    // A Target's Overview is its own page. A Paimon-owned child has no Overview
+    // Route of its own: the data file page IS that file's page, and it draws
+    // `OrcFileAccounts` beside what the Revision declares rather than sending
+    // the reader one level deeper to read the same file twice.
     return data.overview
       ? (
           <OrcOverviewPage
@@ -128,6 +139,7 @@ export function OrcStructureView({
   if (route.page === "schema") {
     return (
       <OrcSchemaPage
+        hostClaims={hostClaims}
         page={data.schema}
         overview={data.overview}
         onPageChange={actions.loadSchemaPage}
@@ -139,6 +151,7 @@ export function OrcStructureView({
   if (route.page === "stripes") {
     return (
       <OrcStripesPage
+        hostClaims={hostClaims}
         page={data.stripes}
         overview={data.overview}
         onSelect={actions.selectStripe}
@@ -245,12 +258,10 @@ export function OrcStoredPayloadView({
   data,
   stripe,
   stream,
-  onBack,
 }: {
   data: OrcInspectorData;
   stripe: number;
   stream: number;
-  onBack(): void;
 }) {
   const { t } = useI18n();
   const state = data.streamDetail;
@@ -288,13 +299,6 @@ export function OrcStoredPayloadView({
             kind: "onDemand",
             reason: t("orc.storedPayloadUnavailableDetail"),
           }}
-          actions={(
-            <AccountAction
-              kind="back"
-              label={t("orc.backToStream")}
-              onInvoke={onBack}
-            />
-          )}
         />
       </AccountGridPage>
     );
@@ -326,12 +330,8 @@ export function OrcStoredPayloadView({
             subject: t("orc.streamPayloadSubject", { kind: detail.stream.kind }),
             hex: base64ToHex(detail.storedSampleBase64),
             retainedBytes: detail.sampledBytes,
-            totalBytes: detail.stream.length,
-            sampleTruncated: detail.sampleTruncated,
             codec: data.overview?.compression,
           }}
-          backLabel={t("orc.backToStream")}
-          onBack={onBack}
         />
       </AccountCard>
     </AccountGridPage>
@@ -347,14 +347,14 @@ export function OrcStoredPayloadView({
  * every reader to carry that from memory. Shared so the overview and the
  * listings can never disagree about the same four numbers.
  */
-function orcFileClaims({
-  overview,
+export function orcFileEvidenceClaims({
+  evidence: overview,
   formats,
   t,
   onOpenSchema,
   onOpenStripes,
 }: {
-  overview: OrcFileOverview;
+  evidence: OrcFileEvidence;
   formats: ReturnType<typeof useI18n>["formats"];
   t: ReturnType<typeof useI18n>["t"];
   onOpenSchema?(): void;
@@ -393,6 +393,26 @@ function orcFileClaims({
         onActivate: onOpenSchema,
       },
     },
+  ];
+}
+
+/**
+ * The same three readings plus the one only a Target has.
+ *
+ * Byte size is a stat of the file rather than anything the postscript records,
+ * so a file that is not a Target — a Paimon-owned child — states the three the
+ * decoder read and leaves the fourth to whoever holds it.
+ */
+function orcFileClaims(options: {
+  overview: OrcFileOverview;
+  formats: ReturnType<typeof useI18n>["formats"];
+  t: ReturnType<typeof useI18n>["t"];
+  onOpenSchema?(): void;
+  onOpenStripes?(): void;
+}): AccountClaim[] {
+  const { overview, formats, t } = options;
+  return [
+    ...orcFileEvidenceClaims({ ...options, evidence: overview }),
     {
       id: "file-size",
       icon: "dataFile",
@@ -404,35 +424,22 @@ function orcFileClaims({
   ];
 }
 
-function OrcOverviewPage({
-  overview,
-  onOpenSchema,
-  onOpenStripes,
-}: {
-  overview: OrcFileOverview;
-  onOpenSchema?(): void;
-  onOpenStripes?(): void;
-}) {
-  const { formats, t } = useI18n();
-  const claims = orcFileClaims({ overview, formats, t, onOpenSchema, onOpenStripes });
-
-  const container = containerRows(overview, t);
-  const structure = nativeStructureRows(overview, t);
-  const index = indexCoverageRows(overview, t);
-  const retention = retentionRows(overview, t);
-
+/**
+ * What one ORC file is, as four accounts, for whoever the file belongs to.
+ *
+ * Shared because the reading does not change with the frame: a standalone
+ * Target and a Paimon-owned child are the same postscript, decoded once. What
+ * differs is the identity band above them and whether there is an Open Attempt
+ * to draw a boundary for — so the two shells own those and nothing else.
+ */
+export function OrcFileAccounts({ evidence }: { evidence: OrcFileEvidence }) {
+  const { t } = useI18n();
+  const container = containerRows(evidence, t);
+  const structure = nativeStructureRows(evidence, t);
+  const index = indexCoverageRows(evidence, t);
+  const retention = retentionRows(evidence, t);
   return (
-    <AccountGridPage
-      className="orc-overview-page"
-      identity={<TargetHeader overview={overview} />}
-      claims={claims}
-      boundary={(
-        <AccountBoundary
-          scope={t("account.scopeOpenAttempt")}
-          warnings={overview.warnings}
-        />
-      )}
-    >
+    <>
       <AccountCard
         id="orc-container"
         icon="dataFile"
@@ -484,11 +491,39 @@ function OrcOverviewPage({
       >
         <AccountFacts label={t("orc.retention")} rows={retention} />
       </AccountCard>
+    </>
+  );
+}
+
+function OrcOverviewPage({
+  overview,
+  onOpenSchema,
+  onOpenStripes,
+}: {
+  overview: OrcFileOverview;
+  onOpenSchema?(): void;
+  onOpenStripes?(): void;
+}) {
+  const { formats, t } = useI18n();
+  return (
+    <AccountGridPage
+      className="orc-overview-page"
+      identity={<TargetHeader overview={overview} />}
+      claims={orcFileClaims({ overview, formats, t, onOpenSchema, onOpenStripes })}
+      boundary={(
+        <AccountBoundary
+          scope={t("account.scopeOpenAttempt")}
+          warnings={overview.warnings}
+        />
+      )}
+    >
+      <OrcFileAccounts evidence={overview} />
     </AccountGridPage>
   );
 }
 
 function OrcSchemaPage({
+  hostClaims,
   page,
   overview,
   onPageChange,
@@ -501,6 +536,8 @@ function OrcSchemaPage({
   onPageChange(offset: number): Promise<void>;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
+  /** Stands in for `overview` when the file is not a Target of its own. */
+  hostClaims?: readonly AccountClaim[];
 }) {
   const { formats, t } = useI18n();
   const coverage = pageCoverage(page, {
@@ -527,7 +564,7 @@ function OrcSchemaPage({
           address={t("orc.typesDetail")}
         />
       )}
-      claims={overview ? orcFileClaims({ overview, formats, t }) : undefined}
+      claims={overview ? orcFileClaims({ overview, formats, t }) : hostClaims}
     >
       <AccountCard
         id="orc-schema"
@@ -559,6 +596,7 @@ function OrcSchemaPage({
 }
 
 function OrcStripesPage({
+  hostClaims,
   page,
   overview,
   onSelect,
@@ -573,6 +611,8 @@ function OrcStripesPage({
   onPageChange(offset: number): Promise<void>;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
+  /** Stands in for `overview` when the file is not a Target of its own. */
+  hostClaims?: readonly AccountClaim[];
 }) {
   const { formats, t } = useI18n();
   const coverage = pageCoverage(page, {
@@ -603,7 +643,7 @@ function OrcStripesPage({
           address={t("orc.stripesDetail")}
         />
       )}
-      claims={overview ? orcFileClaims({ overview, formats, t }) : undefined}
+      claims={overview ? orcFileClaims({ overview, formats, t }) : hostClaims}
     >
       <AccountCard
         id="orc-stripes"
@@ -965,23 +1005,30 @@ function OrcStreamPage({
   const unadmitted = (): AccountCoverage => {
     if (busy) return { kind: "pending" };
     if (failure) return { kind: "unavailable", reason: t("orc.streamDetailFailed") };
-    return { kind: "onDemand", reason: t("orc.introspectToAdmit") };
+    // A chip that names the operation it is waiting on can be that operation.
+    // Four accounts state this one wait — the sample, the framing and the two
+    // posting families are all decodings of a single read — so naming it four
+    // times is a statement, where four buttons were four offers of one request.
+    return {
+      kind: "onDemand",
+      reason: t("orc.introspectToAdmit"),
+      admit: {
+        operation: t("orc.introspectOperation"),
+        onActivate: () => void actions.introspectOrcStream(stripe, streamOrdinal),
+      },
+    };
   };
   /**
-   * One control for one operation, sited on the account that operation returns
-   * (ADR-0075 as amended by ADR-0080).
+   * One primary control for one operation, sited in the identity bar
+   * (ADR-0075 as amended by ADR-0081, which superseded ADR-0080's card siting).
    *
    * The payload sample, the framing entries, the Row Index postings and the
-   * Bloom postings are all admitted by the same Stream Introspect, so there is
-   * exactly one of these on the page: repeating it per card put four
-   * identically-named buttons on one page for one request.
-   *
-   * It sits on the Stored payload card because that card holds what the read
-   * returns — the bounded byte sample — and the other three accounts are
-   * decodings of those same bytes, which is why they keep stating `onDemand`
-   * naming this operation rather than growing a button of their own. Hosting a
-   * control widens nothing the card declares: coverage is computed from the
-   * evidence, not from what sits in the header beside it.
+   * Bloom postings are all admitted by the same Stream Introspect, so this is
+   * the page's operation rather than any one card's, and it sits beside
+   * Preview in the strip the shell keeps for frame. Each account that is
+   * actually waiting restates the same offer where its wait is stated — the
+   * `admit` inside `unadmitted()` above — so a reader who has found any
+   * waiting card has found the way to admit it without a button box per card.
    *
    * It survives admission because a re-page can fail. Computing it from
    * `!detail` alone withdrew the control the moment the first read landed, so
@@ -1054,6 +1101,7 @@ function OrcStreamPage({
           tags={<OrcStreamKindBadge kind={stream.kind} />}
         />
       )}
+      actions={introspect}
       boundary={(
         <>
           {busy && (
@@ -1104,11 +1152,6 @@ function OrcStreamPage({
         question={t("orc.storedPayloadSubtitle")}
         coverage={payload}
         provenance={readingOrigin(payload, "sourceArtifact")}
-        // The read this account waits on, offered where the wait is stated.
-        // Unadmitted, this card resolves to `none` and takes the whole row
-        // right under the descriptor (ADR-0076), so the offer is the first
-        // full-width thing on the page rather than a glyph up in the frame.
-        actions={introspect}
         // Opening the retained bytes is a route, not the operation, so it is
         // the one affordance that stays on a card of its own.
         drill={detail && detail.sampledBytes > 0 && onOpenStoredPayload
@@ -1380,7 +1423,16 @@ function OrcStreamEntriesPage({
   const coverage = postingCoverage(
     carries,
     family === "rowIndex" ? detail?.rowIndexEntries : detail?.bloomEntries,
-    () => ({ kind: "onDemand", reason: t("orc.introspectToAdmit") }),
+    // The one account on this page, waiting on the Stream Introspect its own
+    // chip names — so the name is the way to run it (ADR-0081).
+    () => ({
+      kind: "onDemand",
+      reason: t("orc.introspectToAdmit"),
+      admit: {
+        operation: t("orc.introspectOperation"),
+        onActivate: () => void actions.introspectOrcStream(stripe, streamOrdinal),
+      },
+    }),
     t(family === "rowIndex" ? "orc.rowIndexNotApplicable" : "orc.bloomNotApplicable"),
     t(family === "rowIndex" ? "orc.rowIndexNotRetained" : "orc.bloomNotRetained"),
   );
@@ -1826,7 +1878,7 @@ function deriveColumnStreams(
   return { offset: 0, limit: items.length, total: items.length, items };
 }
 
-function containerRows(overview: OrcFileOverview, t: Translate): EvidenceRow[] {
+function containerRows(overview: OrcFileEvidence, t: Translate): EvidenceRow[] {
   return [
     {
       term: t("orc.formatVersion"),
@@ -1848,7 +1900,7 @@ function containerRows(overview: OrcFileOverview, t: Translate): EvidenceRow[] {
   ];
 }
 
-function nativeStructureRows(overview: OrcFileOverview, t: Translate): EvidenceRow[] {
+function nativeStructureRows(overview: OrcFileEvidence, t: Translate): EvidenceRow[] {
   return [
     { term: t("orc.stripes"), rank: "lead", value: { kind: "count", value: overview.stripeCount } },
     { term: t("orc.streams"), value: { kind: "count", value: overview.streamCount } },
@@ -1857,7 +1909,7 @@ function nativeStructureRows(overview: OrcFileOverview, t: Translate): EvidenceR
   ];
 }
 
-function indexCoverageRows(overview: OrcFileOverview, t: Translate): EvidenceRow[] {
+function indexCoverageRows(overview: OrcFileEvidence, t: Translate): EvidenceRow[] {
   // Index Streams are a share of every Stream in the file, and that share is
   // the reading — how much of this ORC file is index rather than data.
   return [
@@ -1868,7 +1920,7 @@ function indexCoverageRows(overview: OrcFileOverview, t: Translate): EvidenceRow
   ];
 }
 
-function retentionRows(overview: OrcFileOverview, t: Translate): EvidenceRow[] {
+function retentionRows(overview: OrcFileEvidence, t: Translate): EvidenceRow[] {
   return [
     { term: t("orc.userMetadata"), rank: "lead", value: { kind: "count", value: overview.userMetadataEntries } },
     { term: t("orc.ownedStrings"), value: { kind: "bytes", value: overview.ownedStringBytes } },

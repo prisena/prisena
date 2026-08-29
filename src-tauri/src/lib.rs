@@ -24,13 +24,14 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use prisena_core::avro_inspection::{
-    AvroBlockDetail, AvroBlockEvidence, AvroDataPreview, AvroHeaderEvidence, AvroPage,
-    AvroSchemaNode,
+    AvroBlockDetail, AvroBlockEvidence, AvroDataPreview, AvroHeaderEvidence, AvroOverview,
+    AvroPage, AvroSchemaNode,
 };
 use prisena_core::csv_inspection::CsvReadContract;
 use prisena_core::orc_inspection::{
-    OrcBloomEntryEvidence, OrcColumnEvidence, OrcDataPreview, OrcPage, OrcRowIndexEntryEvidence,
-    OrcSchemaNode, OrcStoredSample, OrcStreamDetail, OrcStreamEvidence, OrcStripeEvidence,
+    OrcBloomEntryEvidence, OrcColumnEvidence, OrcDataPreview, OrcOverview, OrcPage,
+    OrcRowIndexEntryEvidence, OrcSchemaNode, OrcStoredSample, OrcStreamDetail, OrcStreamEvidence,
+    OrcStripeEvidence,
 };
 use prisena_core::paimon_table::{
     PaimonAccountPage, PaimonAccountPageRequest, PaimonCurrentRevisionRoot,
@@ -815,6 +816,15 @@ async fn get_orc_schema(
 }
 
 #[tauri::command]
+async fn get_orc_file_overview(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+) -> CommandResult<OrcOverview> {
+    prisena_core::get_orc_file_overview(caller.inner(), session_id, file_reference).await
+}
+
+#[tauri::command]
 async fn get_orc_stripes(
     caller: CallerWorkbench,
     session_id: String,
@@ -980,6 +990,15 @@ async fn get_avro_schema(
     limit: usize,
 ) -> CommandResult<AvroPage<AvroSchemaNode>> {
     prisena_core::get_avro_schema(caller.inner(), session_id, file_reference, offset, limit).await
+}
+
+#[tauri::command]
+async fn get_avro_file_overview(
+    caller: CallerWorkbench,
+    session_id: String,
+    file_reference: Option<String>,
+) -> CommandResult<AvroOverview> {
+    prisena_core::get_avro_file_overview(caller.inner(), session_id, file_reference).await
 }
 
 #[tauri::command]
@@ -1387,6 +1406,7 @@ pub fn run() {
             cancel_open_attempt,
             close_inspection_session,
             get_orc_schema,
+            get_orc_file_overview,
             get_orc_stripes,
             get_orc_stripe_columns,
             get_orc_streams,
@@ -1397,6 +1417,7 @@ pub fn run() {
             introspect_orc_stream,
             get_avro_header,
             get_avro_schema,
+            get_avro_file_overview,
             get_avro_blocks,
             get_avro_retained_value,
             preview_avro_data,

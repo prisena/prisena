@@ -150,4 +150,31 @@ describe("middle-page composition", () => {
 
     expect(offenders).toEqual([]);
   });
+
+  test("never names an operation a waiting account cannot run", () => {
+    // ADR-0081: an `onDemand` coverage states the operation that would admit
+    // it, and that name is the way to invoke it. A `reason` naming an operation
+    // with no `admit` beside it is the exact failure ADR-0080 was written about
+    // — a card that says what the reader has to do and offers no way to do it.
+    //
+    // Source-level because it is a property of how a coverage is *composed*: a
+    // rendered chip without the control looks like an ordinary status pill.
+    const offenders: string[] = [];
+    for (const module of MODULES) {
+      const source = readFileSync(module, "utf8");
+      // Each `kind: "onDemand"` literal, up to the brace that closes it.
+      for (const match of source.matchAll(/kind: "onDemand",?\s*\n?[^}]*\}/g)) {
+        const literal = match[0];
+        // Only the ones naming an operation the product can run. A bound that
+        // was hit ("Introspect the parent Stream before...") is prose about a
+        // different subject's operation, not this account's own wait.
+        if (!/introspectToAdmit/.test(literal)) continue;
+        if (/admit:/.test(literal)) continue;
+        const line = source.slice(0, match.index ?? 0).split("\n").length;
+        offenders.push(`${module}:${line}`);
+      }
+    }
+
+    expect(offenders).toEqual([]);
+  });
 });

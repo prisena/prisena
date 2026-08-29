@@ -28,6 +28,7 @@ import {
 } from "../primitives/AccountGridPage";
 import {
   coverageHasEvidence,
+  type AccountClaim,
   type AccountCoverage,
   type AccountProvenance,
 } from "../primitives/accountEvidence";
@@ -1311,6 +1312,75 @@ export function PaimonAbsentSubjectPage({
 }
 
 /**
+ * The wholes a nested data file's own listings are parts of.
+ *
+ * A file inside a Paimon table is not an Inspection Target, so it carries no
+ * file overview — `PaimonInspectorData` omits the field outright — and its
+ * Stripe, Row Group and Block listings had nothing to state their rows against.
+ * The Revision does hold declared totals for that file, and those are exactly
+ * the denominators the listing was missing: the stripes below cover these
+ * records, out of these bytes.
+ *
+ * Manifest-declared rather than decoder-observed, which is why each supporting
+ * line says so and why this cannot simply be dressed up as an overview. The two
+ * disagreeing is a finding this product exists to surface, and a claim that hid
+ * which side of the file it came from would make the disagreement unreadable.
+ *
+ * Only the totals that survived the walk: a null is a number the Manifest did
+ * not record, and a claim band is the wrong place to report an absence.
+ */
+export function paimonDataFileClaims({
+  identity,
+  formats,
+  t,
+}: {
+  identity: PaimonDataFileIdentityItem;
+  formats: ReturnType<typeof useI18n>["formats"];
+  t: ReturnType<typeof useI18n>["t"];
+}): AccountClaim[] {
+  const claims: AccountClaim[] = [];
+  const records = declaredTotal(identity.physicalRecords);
+  const bytes = declaredTotal(identity.fileBytes);
+  if (records !== null) {
+    claims.push({
+      id: "paimon-file-records",
+      icon: "results",
+      tone: "data",
+      label: t("paimon.physicalRecords"),
+      value: typeof records === "number" ? formats.compact(records) : records,
+      of: t("paimon.declaredRecordsByRevision", {
+        count: typeof records === "number" ? formats.number(records) : records,
+      }),
+    });
+  }
+  if (bytes !== null) {
+    claims.push({
+      id: "paimon-file-bytes",
+      icon: "dataFile",
+      tone: "file",
+      label: t("paimon.entrySize"),
+      value: typeof bytes === "number" ? formats.bytes(bytes) : bytes,
+      of: t("paimon.declaredByRevision"),
+    });
+  }
+  return claims;
+}
+
+/**
+ * A Manifest total, as something a formatter can take.
+ *
+ * These arrive as strings because a Paimon record count can exceed what a
+ * double holds exactly, and the same guard `numericValue` uses applies here:
+ * past the safe range the digits themselves are the reading, so the raw string
+ * is passed through rather than rounded into a prettier lie.
+ */
+function declaredTotal(raw: string | null): number | string | null {
+  if (raw === null) return null;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) ? parsed : raw;
+}
+
+/**
  * One retained Data File Identity, as three accounts.
  *
  * Identity is what the Manifests record, admission is what the account resolved
@@ -1322,10 +1392,26 @@ export function PaimonAbsentSubjectPage({
 export function PaimonDataFileIdentityPanel({
   identity,
   actions,
+  decodedAccounts,
+  decodedClaims,
+  onOpenStandalone,
   children,
 }: {
   identity: PaimonDataFileIdentityItem;
   actions?: PaimonInspectorActions;
+  /**
+   * What the decoder read out of this same file, as further accounts.
+   *
+   * One file, one page. The Revision's record of a file and the file's own
+   * postscript are two provenances about one subject, not two subjects — and a
+   * second page under this one would have read "ORC file" beneath a node
+   * already named after that ORC file.
+   */
+  decodedAccounts?: ReactNode;
+  /** The decoder's own headline totals, when the format could be read. */
+  decodedClaims?: readonly AccountClaim[];
+  /** Promote this file to an Inspection Target of its own. */
+  onOpenStandalone?(): void;
   /** Further accounts for this same data file, e.g. a retained raw value. */
   children?: ReactNode;
 }) {
@@ -1334,12 +1420,6 @@ export function PaimonDataFileIdentityPanel({
     ? identity.statistics.rawRetainedValueReference
     : null;
   const structure = dataFileStructurePresentation(identity, t);
-  const canOpenStandalone = Boolean(
-    actions
-    && identity.membership === "active"
-    && identity.fileReference
-    && identity.structureAvailability.status === "available",
-  );
   const facts: EvidenceRow[] = [
     {
       term: t("paimon.entryFile"),
@@ -1446,6 +1526,17 @@ export function PaimonDataFileIdentityPanel({
           })}
         />
       )}
+      claims={decodedClaims}
+      // Opening this file as its own Target acts on the file the bar names,
+      // which is this page's subject and no other page's.
+      actions={onOpenStandalone && (
+        <AccountAction
+          kind="openTab"
+          label={t("paimon.openDataFileNewTab")}
+          title={t("paimon.openDataFileNewTabHelp")}
+          onInvoke={onOpenStandalone}
+        />
+      )}
     >
       <AccountCard
         id="paimon-identity-facts"
@@ -1458,16 +1549,6 @@ export function PaimonDataFileIdentityPanel({
         question={t("paimon.physicalRecordsNotLogical")}
         coverage={{ kind: "complete", retained: facts.length }}
         provenance={uniformProvenance([identity.provenance])}
-        actions={canOpenStandalone && (
-          <AccountAction
-            kind="openTab"
-            label={t("paimon.openDataFileNewTab")}
-            title={t("paimon.openDataFileNewTabHelp")}
-            onInvoke={() => void actions!.openDataFileReferenceAsTarget(
-              identity.fileReference!,
-            )}
-          />
-        )}
       >
         <AccountFacts
           label={t("paimon.dataFileIdentityLedger", { file: identity.fileName })}
@@ -1517,6 +1598,11 @@ export function PaimonDataFileIdentityPanel({
           ? <AccountFacts label={t("paimon.statistics")} rows={statisticsRows} />
           : undefined}
       </AccountCard>
+
+      {/* The Revision's record of the file, then the file's own postscript.
+        * Claim first, then the check against it — and the two disagreeing is
+        * the finding this page exists to make visible. */}
+      {decodedAccounts}
       {children}
     </AccountGridPage>
   );

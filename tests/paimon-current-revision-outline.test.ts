@@ -65,6 +65,7 @@ const labels: InspectionNavigationLabels = {
   ariaLabel: "Paimon outline",
   fileOverview: "File",
   schema: "Bound schema",
+  formatSchema: "Schema",
   rowGroups: "Row Groups",
   query: "Query",
   run: "Run",
@@ -896,6 +897,19 @@ describe("Bound Revision Outline projection", () => {
       expanded,
     );
 
+    // No node for the file beneath the node that already names it. The Paimon
+    // data file IS the ORC file; what the Revision declares about it and what
+    // the decoder read out of it are two accounts on one page, not two pages.
+    expect(rows.some((row) => row.id.startsWith("paimon-orc-file:"))).toBe(false);
+    expect(rows.some((row) => row.id.startsWith("paimon-avro-file:"))).toBe(false);
+    const dataFileRow = rows.find((row) => (
+      row.id === `account-data-file:${orc.identity.dataFileIdentityReference}`
+    ));
+    const stripesRow = rows.find((row) => (
+      row.id === `paimon-orc-stripes:${orc.identity.dataFileIdentityReference}`
+    ));
+    expect(stripesRow!.depth).toBe(dataFileRow!.depth + 1);
+
     expect(rows.find((row) => (
       row.id === `paimon-orc-stream:${orc.identity.dataFileIdentityReference}:0:1:stored-payload`
     ))).toMatchObject({ expandable: false });
@@ -1554,7 +1568,7 @@ describe("Bound Revision Outline projection", () => {
     expect(quick.some((item) => item.id === "capabilities")).toBe(false);
   });
 
-  test("projects active ORC identities with their format-native root route", () => {
+  test("projects an active ORC identity onto the data file, not into it", () => {
     const identityRequest = {
       kind: "dataFileIdentities" as const,
       parent: null,
@@ -1575,14 +1589,14 @@ describe("Bound Revision Outline projection", () => {
       candidate.id === `account-data-file:${orc.dataFileIdentityReference}`
     ));
 
+    // The file's own page. Its Stripe listing is a level further in, reached
+    // from the Outline or from this page — not the thing opening the file
+    // lands on, which had skipped the file page entirely.
     expect(node?.route).toMatchObject({
-      file: {
-        page: {
-          page: "data-file",
-          physical: { kind: "orcFile", page: { page: "stripes" } },
-        },
-      },
+      file: { page: { page: "data-file", physical: null } },
     });
+    // ...and the listings under it are still placed by what the file is.
+    expect(node?.dataFileStructure?.format).toBe("orc");
   });
 
   test("loads one occurrence's shared Artifact entries without navigating", async () => {

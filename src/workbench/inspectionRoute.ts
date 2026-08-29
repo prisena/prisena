@@ -149,14 +149,6 @@ export function routeForPaimonDataFileIdentity(
   accountRequest?: PaimonAccountPageRequest,
   revealPath: PaimonDataFileRevealPath = { kind: "dataFileMembership" },
 ): FileTabRoute {
-  const physical = item.fileReference
-    && item.structureAvailability.status === "available"
-    ? item.fileFormat === "orc"
-      ? { kind: "orcFile" as const, page: { page: "stripes" as const } }
-      : item.fileFormat === "avro"
-        ? { kind: "avroFile" as const, page: { page: "header" as const } }
-        : null
-    : null;
   return {
     root: "file",
     file: paimonRoute({
@@ -165,7 +157,12 @@ export function routeForPaimonDataFileIdentity(
       dataFileName: item.fileName,
       fileReference: item.fileReference,
       within: null,
-      physical,
+      // Opening a data file lands on that data file. This used to jump an ORC
+      // child straight to its Stripe listing and an Avro child to its Header,
+      // so the file's own page — what the Revision declares about it, and what
+      // its decoder read out of it — was a level nothing routed to. The
+      // listings are one step further in, from the Outline or this page.
+      physical: null,
       accountRequest,
       revealPath,
     }),

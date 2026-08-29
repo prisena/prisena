@@ -2206,6 +2206,28 @@ pub async fn get_orc_schema(
         .schema_page(offset, limit))
 }
 
+/// The decoder's own file-level reading for one already-staged ORC subject.
+///
+/// A Paimon data file is not an Inspection Target, so nothing had ever asked a
+/// child session for its overview and the level between a file's Manifest
+/// evidence and its Stripe listing had no page. The reading was never missing:
+/// every external ORC file is staged whole at table open (`stage_orc_session`)
+/// and admitted against the physical structure policy before the Session
+/// exists, so this hands back what has been in hand since — it decodes nothing
+/// and reads no bytes.
+pub async fn get_orc_file_overview(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+) -> CommandResult<OrcOverview> {
+    Ok(orc_target(state, &session_id, file_reference.as_deref())
+        .await?
+        .session
+        .subject
+        .overview()
+        .clone())
+}
+
 pub async fn get_orc_stripes(
     state: &Workbench,
     session_id: String,
@@ -2551,6 +2573,22 @@ pub async fn get_avro_schema(
         .session
         .subject
         .schema_page(offset, limit))
+}
+
+/// The Avro half of `get_orc_file_overview`, on the same terms: every external
+/// Avro file is staged at table open, so its Header and Block totals are held
+/// rather than read here.
+pub async fn get_avro_file_overview(
+    state: &Workbench,
+    session_id: String,
+    file_reference: Option<String>,
+) -> CommandResult<AvroOverview> {
+    Ok(avro_target(state, &session_id, file_reference.as_deref())
+        .await?
+        .session
+        .subject
+        .overview()
+        .clone())
 }
 
 pub async fn get_avro_blocks(
@@ -7910,6 +7948,29 @@ mod tests {
         .await
         .expect("Paimon-owned ORC structure should project through its File Reference");
         assert_eq!(nested.total, 1);
+
+        // The level between the data file's Manifest evidence and its Stripe
+        // listing. The child was staged whole at table open, so its overview
+        // reads the file's own totals rather than the Manifest's declaration —
+        // and the two disagreeing is the finding that level exists to carry.
+        let file_overview = get_orc_file_overview(
+            &state,
+            overview.session_id().to_owned(),
+            Some(file_reference.clone()),
+        )
+        .await
+        .expect("a staged ORC child should hand back the overview it was admitted on");
+        assert_eq!(file_overview.stripe_count, nested.total);
+        assert!(file_overview.rows > 0);
+        assert!(!file_overview.compression.is_empty());
+        // A File Reference is required: this is a child of the table, and the
+        // Paimon Session itself has no ORC overview to hand back.
+        assert!(
+            get_orc_file_overview(&state, overview.session_id().to_owned(), None)
+                .await
+                .is_err(),
+            "a Paimon ORC overview must name the child it is about"
+        );
         let nested_preview = preview_orc_data(
             &state,
             overview.session_id().to_owned(),
@@ -7955,6 +8016,25 @@ mod tests {
         .await
         .expect("Paimon-owned Avro Block directory should project through its File Reference");
         assert_eq!(nested.total, 1);
+
+        // Same level, same terms: the Block directory's parent page.
+        let file_overview = get_avro_file_overview(
+            &state,
+            overview.session_id().to_owned(),
+            Some(file_reference.clone()),
+        )
+        .await
+        .expect("a staged Avro child should hand back the overview it was admitted on");
+        assert_eq!(file_overview.block_count, nested.total);
+        assert!(!file_overview.codec.is_empty());
+        // Same guard the ORC half pins: this is a child of the table, so the
+        // overview must name which child it is about.
+        assert!(
+            get_avro_file_overview(&state, overview.session_id().to_owned(), None)
+                .await
+                .is_err(),
+            "a Paimon Avro overview must name the child it is about"
+        );
         let child = open_paimon_data_file_as_target(
             &state,
             overview.session_id().to_owned(),

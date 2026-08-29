@@ -117,7 +117,7 @@ function render(
 function storedPayload(source: AvroInspectorData = data, ordinal = 0) {
   return renderToStaticMarkup(
     <I18nProvider>
-      <AvroStoredPayloadView data={source} block={ordinal} onBack={() => {}} />
+      <AvroStoredPayloadView data={source} block={ordinal} />
     </I18nProvider>,
   );
 }
@@ -476,14 +476,16 @@ describe("Avro structure presentation", () => {
     expect(markup).toContain("source artifact");
 
     expect(markup).toContain("Byte sample viewer: Avro Data Block 0 stored payload");
-    expect(markup).toContain("Back to Data Block");
+    // The breadcrumb and the Outline both hold the Block, so the card grows
+    // no control of its own that says the same thing.
+    expect(markup).not.toContain("Back to Data Block");
     expect(markup).toContain(">41<");
     expect(markup).toContain(">56<");
     expect(markup).toContain(">52<");
     expect(markup).toContain(">4F<");
   });
 
-  test("a stored payload with no retained sample states the reason and keeps the way back", () => {
+  test("a stored payload with no retained sample states the reason and nothing else", () => {
     const markup = storedPayload(unadmitted);
 
     // Not "unavailable": nothing failed and nothing was withheld by the
@@ -494,7 +496,9 @@ describe("Avro structure presentation", () => {
     expect(markup).toContain("account-chip--coverage is-declared");
     expect(markup).not.toContain("is-warning");
     expect(markup).not.toContain("byte-sample-view");
-    expect(markup).toContain("Back to Data Block");
+    // The breadcrumb and the Outline both hold the Block, so the card grows
+    // no control of its own that says the same thing.
+    expect(markup).not.toContain("Back to Data Block");
     expect(markup).not.toContain('data-data-action="introspect"');
   });
 
@@ -511,6 +515,8 @@ describe("Avro structure presentation", () => {
     expect(markup).not.toContain("byte-sample-view");
     expect(markup).not.toContain("account-card__body");
     // With no viewer there is no way back inside it, so the card holds one.
-    expect(markup).toContain("Back to Data Block");
+    // The breadcrumb and the Outline both hold the Block, so the card grows
+    // no control of its own that says the same thing.
+    expect(markup).not.toContain("Back to Data Block");
   });
 });

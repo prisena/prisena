@@ -10,6 +10,7 @@ import {
   PaimonCurrentRevisionView,
   PaimonDataFileIdentityPanel,
   PaimonRawValueWindowView,
+  paimonDataFileClaims,
   projectPaimonRawValuePresentation,
   rowsForPaimonAccountPage,
 } from "../src/components/paimon/PaimonCurrentRevisionViews";
@@ -404,7 +405,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
     expect(collectionMarkup).not.toContain('class="eyebrow">Changelog occurrence<');
   });
 
-  test("routes an active ORC identity through the format-aware data-file seam", () => {
+  test("opens a data file onto the data file, whatever format it turns out to be", () => {
     const request = {
       kind: "dataFileIdentities" as const,
       parent: null,
@@ -424,12 +425,16 @@ describe("Paimon Current Revision Evidence Spine", () => {
     ))?.onActivate?.();
 
     expect(drills.calls).toEqual([["openDataFileIdentity", identity]]);
+    // The file's own page, not a listing inside it. This used to send an ORC
+    // child straight to its Stripe listing and an Avro child to its Header,
+    // which left the file itself — what the Revision declares about it, and
+    // what its decoder read out of it — a page nothing routed to.
     expect(routeForPaimonDataFileIdentity(identity)).toMatchObject({
       file: {
         page: {
           page: "data-file",
           dataFileIdentityReference: identity.dataFileIdentityReference,
-          physical: { kind: "orcFile", page: { page: "stripes" } },
+          physical: null,
         },
       },
     });
@@ -442,12 +447,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
       fileReference: "paimon-file-avro-route-0",
     };
     expect(routeForPaimonDataFileIdentity(avro)).toMatchObject({
-      file: {
-        page: {
-          page: "data-file",
-          physical: { kind: "avroFile", page: { page: "header" } },
-        },
-      },
+      file: { page: { page: "data-file", physical: null } },
     });
   });
 
@@ -874,7 +874,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
     expect(markup).toContain("paimon-retained-value-");
   });
 
-  test("restores the independent new-tab action for an authorized data identity", () => {
+  test("states one file on one page: what the Revision claims, then what the decoder read", () => {
     const page = browserPaimonAccountPage(mockPaimonOverview, {
       kind: "dataFileIdentities",
       parent: null,
@@ -883,24 +883,113 @@ describe("Paimon Current Revision Evidence Spine", () => {
     });
     if (page.kind !== "dataFileIdentities") throw new Error("wrong page");
     const authorized = page.items.find((item) => item.fileReference !== null);
-    const unavailable = page.items.find((item) => item.fileReference === null);
-    if (!authorized || !unavailable) throw new Error("fixture identities");
+    if (!authorized) throw new Error("fixture identities");
 
-    const authorizedMarkup = renderToStaticMarkup(
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <PaimonDataFileIdentityPanel
+          identity={authorized}
+          actions={actions}
+          decodedAccounts={<article className="account-card" aria-label="ORC container" />}
+          decodedClaims={[{
+            id: "stripes",
+            icon: "rowGroup",
+            tone: "row-group",
+            label: "Stripes",
+            value: "1",
+            of: "native Stripe directory",
+          }]}
+          onOpenStandalone={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    // One page, named by the file, holding both provenances. A second page
+    // under this one would have read "ORC file" beneath a node already named
+    // after that ORC file — the same subject twice, one level apart.
+    expect(markup).toContain("account-page paimon-data-file-page");
+    expect(markup).toContain(authorized.fileName);
+    expect(markup).toContain("Identity");
+    expect(markup).toContain("ORC container");
+    // The Revision's record comes first, then the check against it.
+    expect(markup.indexOf('aria-label="Identity"'))
+      .toBeLessThan(markup.indexOf('aria-label="ORC container"'));
+    // The decoder's headline totals lead the page.
+    expect(markup).toContain("account-page__claims");
+    expect(markup).toContain("native Stripe directory");
+    // Promoting the file to a Target of its own acts on the file this page is.
+    expect(markup).toContain('data-account-action="openTab"');
+  });
+
+  test("leaves promoting the file to the level whose subject the file is", () => {
+    const page = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "dataFileIdentities",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (page.kind !== "dataFileIdentities") throw new Error("wrong page");
+    const authorized = page.items.find((item) => item.fileReference !== null);
+    if (!authorized) throw new Error("fixture identities");
+
+    const markup = renderToStaticMarkup(
       <I18nProvider>
         <PaimonDataFileIdentityPanel identity={authorized} actions={actions} />
       </I18nProvider>,
     );
-    const unavailableMarkup = renderToStaticMarkup(
-      <I18nProvider>
-        <PaimonDataFileIdentityPanel identity={unavailable} actions={actions} />
-      </I18nProvider>,
-    );
-    expect(authorizedMarkup).toContain("Open in new tab");
-    expect(authorizedMarkup).toContain(
-      'data-account-action="openTab"',
-    );
-    expect(unavailableMarkup).not.toContain("Open in new tab");
+
+    // Without `onOpenStandalone` there is no control: the page states the file
+    // either way, and promoting it is the holder's decision to offer.
+    expect(markup).not.toContain("Open in new tab");
+    expect(markup).not.toContain('data-account-action="openTab"');
+    // What this page still is: what the Revision knows about the file.
+    expect(markup).toContain("account-page paimon-data-file-page");
+    expect(markup).toContain("Identity");
+  });
+
+  test("hands a nested file's listings the totals the Revision declares for it", () => {
+    const page = browserPaimonAccountPage(mockPaimonOverview, {
+      kind: "dataFileIdentities",
+      parent: null,
+      offset: 0,
+      limit: 100,
+    });
+    if (page.kind !== "dataFileIdentities") throw new Error("wrong page");
+    const identity = page.items.find((item) => item.physicalRecords !== null);
+    if (!identity) throw new Error("fixture identities");
+
+    const { formats, t } = i18n();
+    const claims = paimonDataFileClaims({ identity, formats, t });
+
+    // Records and bytes, because those are the two the Stripe and Row Group
+    // rows below are parts of. Nothing else on the identity is a denominator:
+    // a sequence range is a bound and a level is a position.
+    expect(claims.map((claim) => claim.id)).toEqual([
+      "paimon-file-records",
+      "paimon-file-bytes",
+    ]);
+    for (const claim of claims) {
+      expect(claim.of).toContain("declared by this Revision");
+    }
+
+    // A total the Manifest did not record is an absence, and a claim band is
+    // the wrong place to report one — the claim is dropped, not rendered empty.
+    expect(
+      paimonDataFileClaims({
+        identity: { ...identity, physicalRecords: null, fileBytes: null },
+        formats,
+        t,
+      }),
+    ).toEqual([]);
+
+    // Past the safe integer range the digits are the reading, so the raw string
+    // survives rather than being rounded into a prettier lie.
+    const huge = paimonDataFileClaims({
+      identity: { ...identity, physicalRecords: "9007199254740993" },
+      formats,
+      t,
+    });
+    expect(huge[0]?.value).toBe("9007199254740993");
   });
 
   test("makes membership, child capability, provider readability, and terminal reason explicit", () => {

@@ -49,6 +49,7 @@ const labels: InspectionNavigationLabels = {
   ariaLabel: "Outline",
   fileOverview: "File",
   schema: "Schema",
+  formatSchema: "Schema",
   rowGroups: "Row Groups",
   query: "Query",
   run: "Run",
@@ -141,6 +142,56 @@ function session(
       queryDraft: "select * from data",
     },
     actions: {} as InspectionSessionBinding["actions"],
+  };
+}
+
+/** A standalone ORC Target, with the windows a Session fills when it opens. */
+function orcSession(page: unknown): InspectionSessionBinding {
+  const route = {
+    root: "file" as const,
+    file: { kind: "orcFile" as const, page: page as never },
+  } as InspectionRoute;
+  const base = session();
+  return {
+    ...base,
+    tab: { ...base.tab, route } as InspectionSessionBinding["tab"],
+    route,
+    data: {
+      targetKind: "orcFile",
+      overview: null,
+      schema: {
+        offset: 0,
+        limit: 100,
+        total: 2,
+        items: [
+          { columnId: 0, kind: "STRUCT", children: [1] },
+          { columnId: 1, fieldName: "id", kind: "INT", children: [] },
+        ],
+      },
+      stripes: {
+        offset: 0,
+        limit: 100,
+        total: 2,
+        items: [0, 1].map((ordinal) => ({
+          stripeReference: `orc-stripe-${ordinal}`,
+          ordinal,
+          offset: 3,
+          indexBytes: 63,
+          dataBytes: 17,
+          footerBytes: 63,
+          rows: 2,
+          columnCount: 1,
+          streamCount: 1,
+        })),
+      },
+      columns: {},
+      streams: {},
+      streamDetails: {},
+      streamDetail: null,
+      preview: null,
+      pageDetail: null,
+      query: null,
+    } as InspectionSessionBinding["data"],
   };
 }
 
@@ -1010,5 +1061,53 @@ describe("Outline disclosure ownership and accessibility", () => {
       }),
     ));
     expect(markup).toContain('role="tree" aria-label="Outline"');
+  });
+
+  test("gives a standalone ORC file the same address tree its Paimon-owned twin gets", () => {
+    // The Outline used to project the navigation trace for a standalone ORC
+    // Target: Stripes had no disclosure and listed nothing until a table drill
+    // had already moved the Route inside a Stripe. The same file inside a
+    // Paimon table got the full tree, so one ORC file had two outlines
+    // depending on which tab it was opened from.
+    const collapsed = projectInspectionOutline(
+      orcSession({ page: "stripes" }),
+      labels,
+      new Set(["file"]),
+    );
+    const stripes = collapsed.find((row) => row.id === "orc-stripes");
+    expect(stripes).toMatchObject({ label: "Stripes", expandable: true });
+    // The Stripe window is in hand when the file opens, so expanding it asks
+    // for nothing.
+    expect(stripes?.loadOnExpand).toBeUndefined();
+
+    const expanded = projectInspectionOutline(
+      orcSession({ page: "stripes" }),
+      labels,
+      new Set(["file", "orc-stripes"]),
+    );
+    expect(expanded.map((row) => row.id)).toContain("orc-stripe:0");
+    expect(expanded.map((row) => row.id)).toContain("orc-stripe:1");
+    // ...and a Stripe's Columns are per-Stripe, so those do ask.
+    const stripe = expanded.find((row) => row.id === "orc-stripe:0");
+    expect(stripe).toMatchObject({ expandable: true });
+    expect(stripe?.loadOnExpand).toEqual({ kind: "orcColumns", stripe: 0, offset: 0 });
+
+    // Schema is a peer of Stripes and lists its own nodes from the same window.
+    const withSchema = projectInspectionOutline(
+      orcSession({ page: "stripes" }),
+      labels,
+      new Set(["file", "orc-schema"]),
+    );
+    expect(withSchema.map((row) => row.id)).toContain("orc-schema-node:1");
+  });
+
+  test("opens a standalone ORC outline down to whichever level the Route names", () => {
+    expect(inspectionOutlineAncestorIds(orcSession({ page: "stripes" })))
+      .toEqual(["file"]);
+    expect(inspectionOutlineAncestorIds(orcSession({ page: "stripe", stripe: 3 })))
+      .toEqual(["file", "orc-stripes"]);
+    expect(inspectionOutlineAncestorIds(
+      orcSession({ page: "column", stripe: 3, column: 2 }),
+    )).toEqual(["file", "orc-stripes", "orc-stripe:3"]);
   });
 });

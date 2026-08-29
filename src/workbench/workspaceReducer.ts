@@ -491,6 +491,16 @@ export function inspectorWorkspaceReducer(
             }
           : session
       ));
+    case "format/file-evidence-loaded":
+      return updateSession(state, action.sessionId, (session) => ({
+        ...session,
+        metadata: {
+          ...formatMetadataForSubject(session.metadata, action.subjectKey),
+          ...(action.evidence.kind === "orcFile"
+            ? { orcFileEvidence: action.evidence.value }
+            : { avroFileEvidence: action.evidence.value }),
+        },
+      }));
     case "avro/structure-loaded":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
@@ -2355,6 +2365,10 @@ function cloneMetadata(
     orcStreamDetail: metadata.orcStreamDetail
       ? { ...metadata.orcStreamDetail }
       : null,
+    orcFileEvidence: metadata.orcFileEvidence
+      ? { ...metadata.orcFileEvidence, formatVersion: [...metadata.orcFileEvidence.formatVersion] }
+      : null,
+    avroFileEvidence: metadata.avroFileEvidence ? { ...metadata.avroFileEvidence } : null,
     avroHeader: metadata.avroHeader ? { ...metadata.avroHeader } : null,
     avroSchema: metadata.avroSchema
       ? { ...metadata.avroSchema, items: metadata.avroSchema.items.map((item) => ({ ...item })) }
@@ -2377,12 +2391,14 @@ function formatMetadataForSubject(
   return {
     ...metadata,
     formatSubjectKey: subjectKey,
+    orcFileEvidence: null,
     orcSchema: null,
     orcStripes: null,
     orcColumns: {},
     orcStreams: {},
     orcStreamDetails: {},
     orcStreamDetail: null,
+    avroFileEvidence: null,
     avroHeader: null,
     avroSchema: null,
     avroBlocks: null,
@@ -2410,12 +2426,14 @@ export function emptyMetadata(): InspectionSessionMetadataState {
     outlinePages: {},
     manifests: null,
     manifestEntries: {},
+    orcFileEvidence: null,
     orcSchema: null,
     orcStripes: null,
     orcColumns: {},
     orcStreams: {},
     orcStreamDetails: {},
     orcStreamDetail: null,
+    avroFileEvidence: null,
     avroHeader: null,
     avroSchema: null,
     avroBlocks: null,

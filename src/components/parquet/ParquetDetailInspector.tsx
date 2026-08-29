@@ -993,8 +993,6 @@ export function storedByteSample(
     subject: t("pages.detailOnDiskPayload"),
     hex: detail.storage.onDiskPrefixHex,
     retainedBytes: detail.storage.sampledBytes,
-    totalBytes: detail.header.compressedBytes,
-    sampleTruncated: detail.storage.sampleTruncated,
     codec: detail.storage.codec,
   };
 }

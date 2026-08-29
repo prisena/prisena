@@ -240,8 +240,13 @@
 /* The mark borrows the right edge the values already align to, so lengths stay
  * comparable straight down the ledger while costing no width of their own. */
 .structure-ledger__mark { position: absolute; right: 8px; bottom: 3px; height: 2px; background: var(--semantic-data); border-radius: 1px; opacity: .75; }
-/* The scale, not a reading. */
-.structure-ledger__mark.is-basis { height: 1px; opacity: .3; }
+/* The scale, not a reading — said in tone, not in stroke. The two marks are the
+ * two halves of one proportion, so the eye can only compare them if they are the
+ * same kind of object; a scale drawn thinner than the reading it measures is one
+ * the reader has to work to trust. At 1px it had also fallen under the weight of
+ * every hairline rule around it and stopped reading as a mark at all. Same
+ * stroke, well under half the ink. */
+.structure-ledger__mark.is-basis { opacity: .32; }
 
 /* Evidence that is not term/value at all — today only the Page Detail's stored
  * payload hex viewer — keeps its own card below the ledger. */

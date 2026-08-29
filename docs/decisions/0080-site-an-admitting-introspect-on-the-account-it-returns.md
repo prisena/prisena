@@ -1,6 +1,6 @@
 # ADR-0080: Site an admitting Introspect on the account that holds what it returns
 
-- **Status:** Accepted 2026-08-28
+- **Status:** Superseded by ADR-0081, 2026-08-28
 - **Amends:** ADR-0075, whose action-siting clause this narrows to Preview
 
 ## Context

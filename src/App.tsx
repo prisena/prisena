@@ -141,6 +141,8 @@ export function App() {
     loadPaimonOutlineStructure,
     loadOrcSchemaPage,
     loadOrcStripePage,
+    loadOrcColumnPage,
+    loadOrcStreamPage,
     loadAvroSchemaPage,
     loadAvroBlockPage,
     loadPreview,
@@ -387,6 +389,12 @@ export function App() {
         },
         loadStripePage(offset: number) {
           return loadOrcStripePage(sessionId, offset);
+        },
+        loadOrcColumnPage(stripe: number, offset: number) {
+          return loadOrcColumnPage(sessionId, stripe, offset);
+        },
+        loadOrcStreamPage(stripe: number, column: number) {
+          return loadOrcStreamPage(sessionId, stripe, column);
         },
         selectStripe(stripe: OrcStripe) {
           navigate(tabId, {

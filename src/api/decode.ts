@@ -7,6 +7,8 @@
  * malformed response from reaching a view as a half-typed object.
  */
 import type {
+  AvroFileEvidence,
+  OrcFileEvidence,
   ArrowBatchSummary,
   AvroBlock,
   AvroBlockDetail,
@@ -413,6 +415,13 @@ function normalizeAvroOverview(raw: Record<string, unknown>): AvroFileOverview {
     warnings: array(raw.warnings).map((item) => text(item)).filter(Boolean),
     sourceAccess: normalizeSourceAccess(raw.sourceAccess),
     remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
+    ...normalizeAvroFileEvidenceFields(raw),
+  };
+}
+
+/** The Avro half of `normalizeOrcFileEvidenceFields`, shared for the same reason. */
+function normalizeAvroFileEvidenceFields(raw: Record<string, unknown>): AvroFileEvidence {
+  return {
     headerBytes: number(raw.headerBytes),
     codec: text(raw.codec, "null"),
     metadataEntryCount: number(raw.metadataEntryCount),
@@ -421,6 +430,10 @@ function normalizeAvroOverview(raw: Record<string, unknown>): AvroFileOverview {
     objectCount: number(raw.objectCount),
     ownedStringBytes: number(raw.ownedStringBytes),
   };
+}
+
+export function normalizeAvroFileEvidence(value: unknown): AvroFileEvidence {
+  return normalizeAvroFileEvidenceFields(record(value));
 }
 
 export function normalizeAvroHeader(value: unknown): AvroHeaderEvidence {
@@ -469,6 +482,20 @@ function normalizeOrcOverview(raw: Record<string, unknown>): OrcFileOverview {
     warnings: array(raw.warnings).map((item) => text(item)).filter(Boolean),
     sourceAccess: normalizeSourceAccess(raw.sourceAccess),
     remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
+    ...normalizeOrcFileEvidenceFields(raw),
+  };
+}
+
+/**
+ * The decoder's own readings, without the Target identity around them.
+ *
+ * Shared with `normalizeOrcOverview` rather than written twice: the nested and
+ * the standalone reading come off the same `OrcOverview` in the core, and two
+ * copies of this mapping is how the two would come to disagree about a field
+ * the backend renamed.
+ */
+function normalizeOrcFileEvidenceFields(raw: Record<string, unknown>): OrcFileEvidence {
+  return {
     rowCount: number(raw.rows),
     compression: text(raw.compression, "UNKNOWN"),
     compressionBlockSize: number(raw.compressionBlockSize),
@@ -485,6 +512,10 @@ function normalizeOrcOverview(raw: Record<string, unknown>): OrcFileOverview {
     ownedStringBytes: number(raw.ownedStringBytes),
     formatVersion: array(raw.formatVersion).map((item) => number(item)),
   };
+}
+
+export function normalizeOrcFileEvidence(value: unknown): OrcFileEvidence {
+  return normalizeOrcFileEvidenceFields(record(value));
 }
 
 export function normalizeOrcSchemaNode(value: unknown): OrcSchemaNode {

@@ -23,8 +23,6 @@ import { cx } from "../../shared/classNames";
 export type AccountActionKind =
   /** Re-ask for a read that failed. The primary action on a failed card. */
   | "retry"
-  /** Return to the subject this page is a child of. */
-  | "back"
   /** Load further retained evidence into this page. */
   | "reveal"
   /** Open this subject as its own Tab. */
@@ -36,7 +34,6 @@ const PRESENTATION: Record<AccountActionKind, {
   primary: boolean;
 }> = {
   retry: { icon: "refresh", primary: true },
-  back: { icon: "chevron", primary: false },
   reveal: { icon: "evidence", primary: false },
   openTab: { icon: "duplicate", primary: false },
 };
@@ -88,7 +85,6 @@ export function AccountAction({
 
 const KIND_KEY = {
   retry: "accountAction.retry",
-  back: "accountAction.back",
   reveal: "accountAction.reveal",
   openTab: "accountAction.openTab",
 } as const;

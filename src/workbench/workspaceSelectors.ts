@@ -373,11 +373,13 @@ export function projectSessionState(
         nestedOrc: tab.route.root === "file"
           && tab.route.file.kind === "paimonTable"
           && tab.route.file.page.page === "data-file"
-          && tab.route.file.page.physical?.kind === "orcFile"
+          && (tab.route.file.page.physical?.kind === "orcFile"
+            || !tab.route.file.page.physical)
           && addressedFileReference(tab.route)
           && session.metadata.formatSubjectKey
             === `file:${addressedFileReference(tab.route)}`
           ? {
+              fileEvidence: session.metadata.orcFileEvidence,
               schema: session.metadata.orcSchema,
               stripes: session.metadata.orcStripes,
               columns: session.metadata.orcColumns,
@@ -391,11 +393,13 @@ export function projectSessionState(
         nestedAvro: tab.route.root === "file"
           && tab.route.file.kind === "paimonTable"
           && tab.route.file.page.page === "data-file"
-          && tab.route.file.page.physical?.kind === "avroFile"
+          && (tab.route.file.page.physical?.kind === "avroFile"
+            || !tab.route.file.page.physical)
           && addressedFileReference(tab.route)
           && session.metadata.formatSubjectKey
             === `file:${addressedFileReference(tab.route)}`
           ? {
+              fileEvidence: session.metadata.avroFileEvidence,
               header: session.metadata.avroHeader,
               schema: session.metadata.avroSchema,
               blocks: session.metadata.avroBlocks,

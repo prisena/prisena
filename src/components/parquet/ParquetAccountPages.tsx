@@ -119,6 +119,9 @@ type ParquetStructureActions = Pick<
   | "selectColumn"
   | "loadParquetPagePage"
   | "selectParquetPage"
+  // The operation the Page and Stored payload accounts name while they wait.
+  // The identity bar's control invokes the same one (ADR-0081).
+  | "loadParquetPageDetail"
 >;
 
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -161,6 +164,7 @@ const SETTLED_ARENA_READS: ParquetArenaReads = {
 };
 
 export function ParquetStructureView({
+  hostClaims,
   data,
   route,
   actions,
@@ -173,7 +177,6 @@ export function ParquetStructureView({
   onOpenRowGroups,
   onOpenSchemaField,
   onOpenStoredPayload,
-  onBackToPage,
 }: {
   data: ParquetInspectorData;
   route: ParquetFileRoute;
@@ -194,7 +197,12 @@ export function ParquetStructureView({
   onOpenRowGroups?(): void;
   onOpenSchemaField?(fieldId: string): void;
   onOpenStoredPayload?(): void;
-  onBackToPage?(): void;
+  /**
+   * The wholes a nested listing's rows are parts of, when the file itself
+   * declares none. A data file inside a Paimon table is not a Target and
+   * carries no overview, so whatever holds the file supplies the totals.
+   */
+  hostClaims?: readonly AccountClaim[];
 }) {
   if (route.page === "overview") {
     return data.overview
@@ -233,6 +241,7 @@ export function ParquetStructureView({
   if (route.page === "row-groups") {
     return (
       <ParquetRowGroupsPage
+        hostClaims={hostClaims}
         page={rowGroupWindow(data)}
         overview={data.overview}
         declared={data.overview?.rowGroupCount}
@@ -294,10 +303,13 @@ export function ParquetStructureView({
         column={route.column}
         page={parquetPage}
         read={reads.pages}
-        ownerKey={ownerKey}
         subjectKey={subjectKey}
         detailState={data.pageDetail}
-        onBack={onBackToPage}
+        onIntrospect={() => void actions.loadParquetPageDetail(
+          route.rowGroup,
+          route.column,
+          route.parquetPage,
+        )}
       />
     );
   }
@@ -313,6 +325,11 @@ export function ParquetStructureView({
       ownerKey={ownerKey}
       subjectKey={subjectKey}
       detailState={data.pageDetail}
+      onIntrospect={() => void actions.loadParquetPageDetail(
+        route.rowGroup,
+        route.column,
+        route.parquetPage,
+      )}
       onOpenStoredPayload={onOpenStoredPayload}
     />
   );
@@ -693,6 +710,7 @@ function ParquetSchemaFieldPage({
 }
 
 function ParquetRowGroupsPage({
+  hostClaims,
   page,
   overview,
   declared,
@@ -716,6 +734,8 @@ function ParquetRowGroupsPage({
   onPageChange(offset: number): void | Promise<void>;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
+  /** Stands in for `overview` when the file is not a Target of its own. */
+  hostClaims?: readonly AccountClaim[];
 }) {
   const { formats, t } = useI18n();
   const measured = evidenceColumns(formats);
@@ -753,7 +773,7 @@ function ParquetRowGroupsPage({
           address={t("overview.footerMetadata")}
         />
       )}
-      claims={overview ? parquetFileClaims({ overview, formats, t }) : undefined}
+      claims={overview ? parquetFileClaims({ overview, formats, t }) : hostClaims}
     >
       <AccountCard
         id="parquet-row-groups"
@@ -1091,6 +1111,7 @@ function ParquetPagePage({
   ownerKey,
   subjectKey,
   detailState,
+  onIntrospect,
   onOpenStoredPayload,
 }: {
   ordinal: number;
@@ -1102,6 +1123,8 @@ function ParquetPagePage({
   ownerKey: string;
   subjectKey: string;
   detailState: InspectionPageDetailState | null;
+  /** The Page Introspect these accounts wait on; the bar invokes the same one. */
+  onIntrospect?(): void;
   onOpenStoredPayload?(): void;
 }) {
   const { formats, t } = useI18n();
@@ -1143,7 +1166,17 @@ function ParquetPagePage({
   const unadmitted = (): AccountCoverage => {
     if (busy) return { kind: "pending" };
     if (failure) return { kind: "unavailable", reason: t("pages.detailFailed") };
-    return { kind: "onDemand", reason: t("pages.introspectToAdmit") };
+    // A chip that names the operation it is waiting on can be that operation
+    // (ADR-0081). The bar still holds the page's one primary control; this is
+    // the same offer, restated where the wait is stated.
+    return {
+      kind: "onDemand",
+      reason: t("pages.introspectToAdmit"),
+      admit: onIntrospect && {
+        operation: t("pages.introspectOperation"),
+        onActivate: onIntrospect,
+      },
+    };
   };
 
   const identityRows = parquetPageIdentityRows(page, columnPath, t);
@@ -1374,8 +1407,10 @@ function ParquetPagePage({
  * The retained byte sample of one physical Page, re-presented without a read.
  *
  * One bytes card owning its page: the sample is already in hand, so this route
- * performs no I/O and accepts no file offset, and the viewer keeps the back
- * control that returns focus to the trigger the reader left from.
+ * performs no I/O and accepts no file offset. It carries no way back either —
+ * the breadcrumb and the Outline both hold the Page this payload belongs to,
+ * and a third control saying the same thing was the page's own chrome arguing
+ * with the shell's.
  */
 function ParquetStoredPayloadPage({
   ordinal,
@@ -1383,20 +1418,19 @@ function ParquetStoredPayloadPage({
   column,
   page,
   read,
-  ownerKey,
   subjectKey,
   detailState,
-  onBack,
+  onIntrospect,
 }: {
   ordinal: number;
   rowGroup: number;
   column: number;
   page?: ParquetPage;
   read: ParquetArenaRead;
-  ownerKey: string;
   subjectKey: string;
   detailState: InspectionPageDetailState | null;
-  onBack?(): void;
+  /** The Page Introspect that admits this sample, as the chip's own control. */
+  onIntrospect?(): void;
 }) {
   const { formats, t } = useI18n();
   const detail = page
@@ -1417,7 +1451,6 @@ function ParquetStoredPayloadPage({
         : undefined}
     />
   );
-  const back = onBack ?? (() => undefined);
 
   if (!detail) {
     // A Page the retained window does not hold cannot be introspected, so this
@@ -1430,9 +1463,7 @@ function ParquetStoredPayloadPage({
         identity={identity}
       >
         {/* With the Page retained, nothing failed: the bounded sample is
-          * admitted by Page Introspect and this reader has not invoked it.
-          * Without a viewer to carry the way back, the card's own action slot
-          * holds it. */}
+          * admitted by Page Introspect and this reader has not invoked it. */}
         <AccountCard
           id="parquet-page-stored-payload"
           wide
@@ -1455,19 +1486,18 @@ function ParquetStoredPayloadPage({
                 kind: "notRetained",
                 reason: t("pages.outsideWindow"),
               })
-            : { kind: "onDemand", reason: t("pages.introspectToAdmit") }}
-          actions={(
-            <>
-              {absent && retryReadAction(read, t)}
-              <button
-                type="button"
-                className="byte-sample-view__back"
-                onClick={back}
-              >
-                {t("pages.byteViewerBack")}
-              </button>
-            </>
-          )}
+            : {
+                kind: "onDemand",
+                reason: t("pages.introspectToAdmit"),
+                admit: onIntrospect && {
+                  operation: t("pages.introspectOperation"),
+                  onActivate: onIntrospect,
+                },
+                // The sample is admitted by the parent Page's Introspect, and
+                // this card is the only account here waiting on it — so the
+                // operation its chip names is the way to run it (ADR-0081).
+              }}
+          actions={absent ? retryReadAction(read, t) : undefined}
         />
       </AccountGridPage>
     );
@@ -1494,15 +1524,7 @@ function ParquetStoredPayloadPage({
         }}
         provenance="sourceArtifact"
       >
-        <ByteSampleView
-          evidence={storedByteSample(detail, t)}
-          returnFocusId={page
-            ? pageStoredBytesTriggerId(
-                parquetPageDetailIdentity(ownerKey, subjectKey, page),
-              )
-            : undefined}
-          onBack={back}
-        />
+        <ByteSampleView evidence={storedByteSample(detail, t)} />
       </AccountCard>
     </AccountGridPage>
   );

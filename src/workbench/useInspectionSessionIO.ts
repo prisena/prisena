@@ -481,6 +481,65 @@ function createInspectionSessionIOCallbacks({
     }
   };
 
+  /**
+   * One Stripe's Columns, and one Column's Streams, without moving the Route.
+   *
+   * The Outline expands an address tree in place; `selectStripe` navigates. The
+   * standalone Target had neither, so its Stripes node listed nothing at all.
+   */
+  const loadOrcColumnPage = async (
+    sessionId: string,
+    stripe: number,
+    offset: number,
+  ) => {
+    try {
+      const page = await inspectorApi.getOrcStripeColumns(
+        sessionId,
+        stripe,
+        offset,
+        structureWindowRows(),
+      );
+      const current = getSessionState(workspaceRef.current, sessionId);
+      if (!current || current.closeRequest) return;
+      dispatch({
+        type: "orc/columns-loaded",
+        sessionId,
+        subjectKey: parquetSubjectKey(undefined),
+        stripe,
+        page,
+      });
+    } catch (error) {
+      dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+    }
+  };
+
+  const loadOrcStreamPage = async (
+    sessionId: string,
+    stripe: number,
+    column: number,
+  ) => {
+    try {
+      const page = await inspectorApi.getOrcStreams(
+        sessionId,
+        stripe,
+        column,
+        0,
+        structureWindowRows(),
+      );
+      const current = getSessionState(workspaceRef.current, sessionId);
+      if (!current || current.closeRequest) return;
+      dispatch({
+        type: "orc/streams-loaded",
+        sessionId,
+        subjectKey: parquetSubjectKey(undefined),
+        key: `${stripe}:${column}`,
+        page,
+      });
+    } catch (error) {
+      dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+    }
+  };
+
   const loadAvroSchemaPage = async (
     sessionId: string,
     offset: number,
@@ -1394,6 +1453,51 @@ function createInspectionSessionIOCallbacks({
     }
   };
 
+  /**
+   * The decoder's own file-level reading for a nested subject, fetched once.
+   *
+   * It costs an IPC round trip and no I/O — the child was staged whole at table
+   * open — but a nested Route changes on every drill, so this is guarded on the
+   * metadata already held for that subject rather than re-asked per page.
+   */
+  const ensureNestedFileEvidence = async (
+    sessionId: string,
+    subjectKey: string,
+    fileReference: string,
+    kind: "orcFile" | "avroFile",
+  ) => {
+    const metadata = getSessionState(workspaceRef.current, sessionId)?.metadata;
+    if (metadata?.formatSubjectKey === subjectKey) {
+      const held = kind === "orcFile" ? metadata.orcFileEvidence : metadata.avroFileEvidence;
+      if (held) return;
+    }
+    const value = kind === "orcFile"
+      ? await inspectorApi.getOrcFileEvidence(sessionId, fileReference)
+      : await inspectorApi.getAvroFileEvidence(sessionId, fileReference);
+    // The same staleness guard every loader in this file applies after its
+    // await, and here it is load-bearing twice over: the reducer keys a
+    // `formatMetadataForSubject` reset on this subjectKey, so a response
+    // landing after the reader moved to another data file would not merely be
+    // ignored — it would wipe the newer subject's evidence and windows, and
+    // nothing refetches them until the next navigation.
+    const current = getSessionState(workspaceRef.current, sessionId);
+    if (!current || current.closeRequest) return;
+    const stillAddressed = Object.values(workspaceRef.current.tabs).some((tab) => (
+      tab.kind === "file"
+      && tab.sessionId === sessionId
+      && addressedFileReference(tab.route) === fileReference
+    ));
+    if (!stillAddressed) return;
+    dispatch({
+      type: "format/file-evidence-loaded",
+      sessionId,
+      subjectKey,
+      evidence: kind === "orcFile"
+        ? { kind: "orcFile", value: value as Awaited<ReturnType<typeof inspectorApi.getOrcFileEvidence>> }
+        : { kind: "avroFile", value: value as Awaited<ReturnType<typeof inspectorApi.getAvroFileEvidence>> },
+    });
+  };
+
   const ensureRouteData = async (
     sessionId: string,
     route: InspectionRoute,
@@ -1492,6 +1596,13 @@ function createInspectionSessionIOCallbacks({
       const physical = paimonPage.physical;
       if (fileReference && physical?.kind === "avroFile") {
         try {
+          await ensureNestedFileEvidence(
+            sessionId,
+            parquetSubjectKey(fileReference),
+            fileReference,
+            "avroFile",
+          );
+          if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
           const [header, schema, blocks] = await Promise.all([
             inspectorApi.getAvroHeader(sessionId, fileReference),
             inspectorApi.getAvroSchema(sessionId, 0, structureWindowRows(), fileReference),
@@ -1515,6 +1626,8 @@ function createInspectionSessionIOCallbacks({
         const page = physical.page;
         const subjectKey = parquetSubjectKey(fileReference);
         try {
+          await ensureNestedFileEvidence(sessionId, subjectKey, fileReference, "orcFile");
+          if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
           if (page.page === "overview" || page.page === "schema") {
             await loadOrcSchemaPage(sessionId, 0, fileReference);
           }
@@ -1563,6 +1676,27 @@ function createInspectionSessionIOCallbacks({
             item.dataFileIdentityReference === paimonPage.dataFileIdentityReference
           ))
         : undefined;
+      // The data file page IS the file's page, so it states what the decoder
+      // read beside what the Revision declares — and that needs fetching on
+      // this Route, not only on the listings inside it.
+      if (
+        fileReference
+        && !physical
+        && (identity?.fileFormat === "orc" || identity?.fileFormat === "avro")
+        && identity.structureAvailability.status === "available"
+      ) {
+        try {
+          await ensureNestedFileEvidence(
+            sessionId,
+            parquetSubjectKey(fileReference),
+            fileReference,
+            identity.fileFormat === "orc" ? "orcFile" : "avroFile",
+          );
+        } catch (error) {
+          dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
+        }
+        return;
+      }
       if (
         fileReference
         && !physical
@@ -1905,6 +2039,8 @@ function createInspectionSessionIOCallbacks({
     loadPaimonOutlineStructure,
     loadOrcSchemaPage,
     loadOrcStripePage,
+    loadOrcColumnPage,
+    loadOrcStreamPage,
     loadAvroSchemaPage,
     loadAvroBlockPage,
     initializeSession,

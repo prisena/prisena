@@ -74,7 +74,6 @@ function render(
         onOpenRowGroups={() => undefined}
         onOpenSchemaField={() => undefined}
         onOpenStoredPayload={() => undefined}
-        onBackToPage={() => undefined}
       />
     </I18nProvider>,
   );
@@ -541,7 +540,7 @@ describe("Parquet structure presentation", () => {
     expect(markup).toContain("Physical Page unavailable");
     expect(markup).toContain("the retained physical Page window does not contain it");
     expect(markup).not.toContain("admitted by Page Introspect");
-    expect(markup).toContain("Back to Page");
+    expect(markup).not.toContain("Back to Page");
   });
 
   test("reads a Column Chunk's index availability as evidence, never as a warning", () => {
@@ -615,9 +614,15 @@ describe("Parquet structure presentation", () => {
     expect(markup).toContain("Parquet Offset Index");
 
     // Introspect-admitted evidence must not render eagerly, and one call fills
-    // every gated account, so no card repeats the control.
-    expect(markup.match(/admitted by Page Introspect/g)).toHaveLength(4);
+    // every gated account. Each waiting chip names that operation and makes the
+    // name the way to run it (ADR-0081); none of them grows a button of its own,
+    // and the page's one primary control lives in the identity bar the route
+    // shell owns — so this page composes no `data-action-button` at all.
+    expect(markup.match(/admitted by Page <button/g)).toHaveLength(4);
+    expect(markup.match(/class="account-chip__admit">Introspect<\/button>/g))
+      .toHaveLength(4);
     expect(markup).not.toContain('data-data-action="introspect"');
+    expect(markup).not.toContain("data-action-button");
     expect(markup).not.toContain("Codec-decoded Page payload sections");
     expect(markup).not.toContain("Inspect bytes");
     // Preview is the sole home of logical rows, so the Page states availability
@@ -743,7 +748,7 @@ describe("Parquet structure presentation", () => {
     expect(markup).toContain("source artifact");
     expect(markup).toContain("sampled of");
     expect(markup).toContain('aria-label="Byte sample viewer: On-disk Page payload"');
-    expect(markup).toContain("Back to Page");
+    expect(markup).not.toContain("Back to Page");
     // A page with one account takes the pane's height itself.
     expect(markup).toContain("is-wide");
   });
@@ -757,9 +762,12 @@ describe("Parquet structure presentation", () => {
     });
 
     expect(markup).toContain("Stored payload sample is unavailable");
-    expect(markup).toContain("admitted by Page Introspect");
+    // The one account here waiting on the parent Page's Introspect, with that
+    // operation's name as the way to run it.
+    expect(markup).toContain("admitted by Page <button");
+    expect(markup).toContain('class="account-chip__admit">Introspect</button>');
     expect(markup).toContain("account-chip--coverage is-declared");
-    expect(markup).toContain("Back to Page");
+    expect(markup).not.toContain("Back to Page");
     expect(markup).not.toContain("byte-sample-view__grid");
   });
 });

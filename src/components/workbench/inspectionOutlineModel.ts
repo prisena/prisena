@@ -1,4 +1,5 @@
 import type {
+  PaimonDataFileIdentityItem,
   InspectionRoute,
   InspectionSessionBinding,
   PaimonAccountPage,
@@ -48,6 +49,8 @@ import {
 import {
   appendPaimonAvroOutline,
   appendPaimonOrcOutline,
+  appendStandaloneAvroOutline,
+  appendStandaloneOrcOutline,
 } from "./paimonOutlineStructureModel";
 import { structureWindowRows } from "../../workbench/inspectionPaging";
 import {
@@ -101,7 +104,12 @@ export type InspectionOutlineLoad =
   | {
       readonly kind: "paimonStructure";
       readonly request: PaimonOutlineStructureRequest;
-    };
+    }
+  /** A standalone ORC Target's own windows, loaded without navigating. */
+  | { readonly kind: "orcSchema" }
+  | { readonly kind: "orcStripes"; readonly offset: number }
+  | { readonly kind: "orcColumns"; readonly stripe: number; readonly offset: number }
+  | { readonly kind: "orcStreams"; readonly stripe: number; readonly column: number };
 
 export type InspectionOutlineActivation =
   | { readonly kind: "manifest"; readonly manifest: string }
@@ -189,14 +197,47 @@ export function projectInspectionOutline(
   }
 
   if (session.data.targetKind === "orcFile") {
+    // The file node, then ORC's own address tree under it — the same tree a
+    // Paimon-owned child gets. This used to project the navigation trace
+    // instead, so Stripes listed nothing until a table drill had already put
+    // the Route inside a Stripe: the outline could only show where the reader
+    // had been, never where they could go.
     for (const node of projectInspectionNavigation(session, labels)) {
-      appendNavigationNode(node, 0, expandedIds, append);
+      if (node.id !== "file") {
+        appendNavigationNode(node, 0, expandedIds, append);
+        continue;
+      }
+      append(node.id, node.label, node.route, 0, true);
+      if (!expandedIds.has(node.id)) continue;
+      appendStandaloneOrcOutline({
+        data: session.data,
+        depth: 1,
+        expandedIds,
+        labels,
+        currentKey,
+        rows,
+      });
     }
     return rows;
   }
   if (session.data.targetKind === "avroFile") {
+    // See the ORC branch above: the tree belongs to the format, not to the tab
+    // the file happened to be opened from.
     for (const node of projectInspectionNavigation(session, labels)) {
-      appendNavigationNode(node, 0, expandedIds, append);
+      if (node.id !== "file") {
+        appendNavigationNode(node, 0, expandedIds, append);
+        continue;
+      }
+      append(node.id, node.label, node.route, 0, true);
+      if (!expandedIds.has(node.id)) continue;
+      appendStandaloneAvroOutline({
+        data: session.data,
+        depth: 1,
+        expandedIds,
+        labels,
+        currentKey,
+        rows,
+      });
     }
     return rows;
   }
@@ -283,7 +324,22 @@ export function inspectionOutlineAncestorIds(
     const page = session.route.file.page;
     if (page.page === "overview") return [];
     if (page.page === "schema" || page.page === "stripes") return ["file"];
-    return ["file", "orc-stripes"];
+    // The Outline is a full address tree now, so a Route inside a Stripe opens
+    // the whole chain down to it rather than stopping at the listing.
+    const ancestors = ["file", "orc-stripes", `orc-stripe:${page.stripe}`];
+    if (page.page === "stripe") return ["file", "orc-stripes"];
+    if (page.page === "column" || page.page === "stripe-streams") return ancestors;
+    const stream = Object.values(session.data.streams)
+      .flatMap((window) => window.items)
+      .find((candidate) => (
+        candidate.stripeOrdinal === page.stripe
+        && candidate.streamOrdinal === page.stream
+      ));
+    if (stream) ancestors.push(`orc-column:${page.stripe}:${stream.columnId}`);
+    if (page.page === "stream-stored-payload" || page.page === "stream-entries") {
+      ancestors.push(`orc-stream:${page.stripe}:${page.stream}`);
+    }
+    return ancestors;
   }
   if (session.data.targetKind === "avroFile") {
     if (session.route.root !== "file" || session.route.file.kind !== "avroFile") return [];
@@ -640,6 +696,7 @@ function appendCurrentPaimonNavigationNode(
     appendCurrentPaimonDataFileStructure(
       dataFile,
       retainedFile,
+      node.dataFileStructure?.format ?? null,
       depth + 1,
       expandedIds,
       session,
@@ -666,6 +723,14 @@ function appendCurrentPaimonNavigationNode(
 function appendCurrentPaimonDataFileStructure(
   dataFile: PaimonOutlineDataFileRoute,
   retainedFile: PaimonOutlineDataFileProjection | null | undefined,
+  /**
+   * What the file is, which the Route no longer says.
+   *
+   * Opening a data file lands on the data file, so its Route names no physical
+   * page — and the children under it are placed by the file's format rather
+   * than by whichever listing the reader last stood in.
+   */
+  format: PaimonDataFileIdentityItem["fileFormat"] | null,
   depth: number,
   expandedIds: ReadonlySet<string>,
   session: InspectionSessionBinding & { data: PaimonInspectorData },
@@ -678,7 +743,14 @@ function appendCurrentPaimonDataFileStructure(
     && session.route.file.page.page === "data-file"
     && session.route.file.page.dataFileIdentityReference
       === dataFile.dataFileIdentityReference;
-  if (dataFile.physical?.kind === "orcFile") {
+  const kind = dataFile.physical?.kind
+    ?? (format === "orc" ? "orcFile" : format === "avro" ? "avroFile" : null)
+    ?? (retainedFile?.structure.kind === "orcFile"
+      ? "orcFile"
+      : retainedFile?.structure.kind === "avroFile"
+        ? "avroFile"
+        : null);
+  if (kind === "orcFile") {
     const retained = retainedFile?.structure.kind === "orcFile"
       ? retainedFile.structure
       : null;
@@ -695,7 +767,7 @@ function appendCurrentPaimonDataFileStructure(
     });
     return;
   }
-  if (dataFile.physical?.kind === "avroFile") {
+  if (kind === "avroFile") {
     const retained = retainedFile?.structure.kind === "avroFile"
       ? retainedFile.structure
       : null;

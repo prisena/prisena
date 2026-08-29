@@ -3,6 +3,7 @@ import { base64ToHex } from "../../shared/bytes";
 import type {
   AvroBlock,
   AvroBlockDetail,
+  AvroFileEvidence,
   AvroFileOverview,
   AvroFileRoute,
   AvroInspectorActions,
@@ -18,7 +19,6 @@ import {
   AccountGridPage,
   AccountSubjectBar,
 } from "../primitives/AccountGridPage";
-import { AccountAction } from "../primitives/AccountAction";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { DrillLink } from "../primitives/DrillLink";
 import {
@@ -68,6 +68,7 @@ type AvroStructureActions = Pick<
  * retained-structure paging.
  */
 export function AvroStructureView({
+  hostClaims,
   data,
   read = SETTLED_READ,
   actions,
@@ -92,8 +93,15 @@ export function AvroStructureView({
   onOpenStoredPayload?(): void;
   onSchemaPageChange?(offset: number): void | Promise<void>;
   onBlockPageChange?(offset: number): void | Promise<void>;
+  /**
+   * The wholes a nested listing's rows are parts of, when the file itself
+   * declares none. A data file inside a Paimon table is not a Target and
+   * carries no overview, so whatever holds the file supplies the totals.
+   */
+  hostClaims?: readonly AccountClaim[];
 }) {
   if (route.page === "overview") {
+    // See `OrcStructureView`: a nested file's page is the data file page.
     return data.overview
       ? (
           <AvroOverviewPage
@@ -108,6 +116,7 @@ export function AvroStructureView({
   if (route.page === "schema") {
     return (
       <AvroSchemaPage
+        hostClaims={hostClaims}
         page={data.schema}
         overview={data.overview}
         scrollTop={scrollTop}
@@ -119,6 +128,7 @@ export function AvroStructureView({
   if (route.page === "blocks") {
     return (
       <AvroBlocksPage
+        hostClaims={hostClaims}
         page={data.blocks}
         overview={data.overview}
         onSelect={actions.selectAvroBlock}
@@ -153,14 +163,14 @@ export function AvroStructureView({
  * See `parquetFileClaims` for why a listing states these at all. Shared so the
  * overview and the listings can never disagree about the same four numbers.
  */
-function avroFileClaims({
-  overview,
+export function avroFileEvidenceClaims({
+  evidence: overview,
   formats,
   t,
   onOpenSchema,
   onOpenBlocks,
 }: {
-  overview: AvroFileOverview;
+  evidence: AvroFileEvidence;
   formats: ReturnType<typeof useI18n>["formats"];
   t: ReturnType<typeof useI18n>["t"];
   onOpenSchema?(): void;
@@ -199,6 +209,20 @@ function avroFileClaims({
         onActivate: onOpenSchema,
       },
     },
+  ];
+}
+
+/** The same three readings plus the one only a Target has. See `orcFileClaims`. */
+function avroFileClaims(options: {
+  overview: AvroFileOverview;
+  formats: ReturnType<typeof useI18n>["formats"];
+  t: ReturnType<typeof useI18n>["t"];
+  onOpenSchema?(): void;
+  onOpenBlocks?(): void;
+}): AccountClaim[] {
+  const { overview, formats, t } = options;
+  return [
+    ...avroFileEvidenceClaims({ ...options, evidence: overview }),
     {
       id: "file-size",
       icon: "avro",
@@ -210,34 +234,14 @@ function avroFileClaims({
   ];
 }
 
-function AvroOverviewPage({
-  overview,
-  onOpenSchema,
-  onOpenBlocks,
-}: {
-  overview: AvroFileOverview;
-  onOpenSchema?(): void;
-  onOpenBlocks?(): void;
-}) {
-  const { formats, t } = useI18n();
-  const container = containerRows(overview, t);
-  const writerSchema = writerSchemaRows(overview, t);
-  const directory = blockDirectoryRows(overview, t);
-
-  const claims = avroFileClaims({ overview, formats, t, onOpenSchema, onOpenBlocks });
-
+/** What one Avro file is, as three accounts. See `OrcFileAccounts`. */
+export function AvroFileAccounts({ evidence }: { evidence: AvroFileEvidence }) {
+  const { t } = useI18n();
+  const container = containerRows(evidence, t);
+  const writerSchema = writerSchemaRows(evidence, t);
+  const directory = blockDirectoryRows(evidence, t);
   return (
-    <AccountGridPage
-      className="avro-overview-page"
-      identity={<TargetHeader overview={overview} />}
-      claims={claims}
-      boundary={
-        <AccountBoundary
-          scope={t("account.scopeOpenAttempt")}
-          warnings={overview.warnings}
-        />
-      }
-    >
+    <>
       <AccountCard
         id="avro-container"
         icon="avro"
@@ -276,6 +280,33 @@ function AvroOverviewPage({
       >
         <AccountFacts label={t("avro.blockDirectory")} rows={directory} />
       </AccountCard>
+    </>
+  );
+}
+
+function AvroOverviewPage({
+  overview,
+  onOpenSchema,
+  onOpenBlocks,
+}: {
+  overview: AvroFileOverview;
+  onOpenSchema?(): void;
+  onOpenBlocks?(): void;
+}) {
+  const { formats, t } = useI18n();
+  return (
+    <AccountGridPage
+      className="avro-overview-page"
+      identity={<TargetHeader overview={overview} />}
+      claims={avroFileClaims({ overview, formats, t, onOpenSchema, onOpenBlocks })}
+      boundary={
+        <AccountBoundary
+          scope={t("account.scopeOpenAttempt")}
+          warnings={overview.warnings}
+        />
+      }
+    >
+      <AvroFileAccounts evidence={overview} />
     </AccountGridPage>
   );
 }
@@ -374,13 +405,15 @@ function AvroHeaderPage({ data, read }: { data: AvroInspectorData; read: Account
   );
 }
 
-function AvroSchemaPage({ page, overview, scrollTop, onScrollTopChange, onPageChange }: {
+function AvroSchemaPage({ page, overview, hostClaims, scrollTop, onScrollTopChange, onPageChange }: {
   page: AvroInspectorData["schema"];
   /** The file's own totals, as the wholes this listing's rows are parts of. */
   overview: AvroFileOverview | null;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
   onPageChange?(offset: number): void | Promise<void>;
+  /** Stands in for `overview` when the file is not a Target of its own. */
+  hostClaims?: readonly AccountClaim[];
 }) {
   const { formats, t } = useI18n();
   const columns: VirtualColumn<AvroSchemaNode>[] = [
@@ -404,7 +437,7 @@ function AvroSchemaPage({ page, overview, scrollTop, onScrollTopChange, onPageCh
           name={t("avro.writerSchema")}
         />
       }
-      claims={overview ? avroFileClaims({ overview, formats, t }) : undefined}
+      claims={overview ? avroFileClaims({ overview, formats, t }) : hostClaims}
     >
       <AccountCard
         id="avro-schema-nodes"
@@ -437,7 +470,7 @@ function AvroSchemaPage({ page, overview, scrollTop, onScrollTopChange, onPageCh
   );
 }
 
-function AvroBlocksPage({ page, overview, onSelect, scrollTop, onScrollTopChange, onPageChange }: {
+function AvroBlocksPage({ page, overview, hostClaims, onSelect, scrollTop, onScrollTopChange, onPageChange }: {
   page: AvroInspectorData["blocks"];
   /** The file's own totals, as the wholes this listing's rows are parts of. */
   overview: AvroFileOverview | null;
@@ -445,6 +478,8 @@ function AvroBlocksPage({ page, overview, onSelect, scrollTop, onScrollTopChange
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
   onPageChange?(offset: number): void | Promise<void>;
+  /** Stands in for `overview` when the file is not a Target of its own. */
+  hostClaims?: readonly AccountClaim[];
 }) {
   const { formats, t } = useI18n();
   const measured = evidenceColumns(formats);
@@ -485,7 +520,7 @@ function AvroBlocksPage({ page, overview, onSelect, scrollTop, onScrollTopChange
           name={t("avro.blockDirectory")}
         />
       }
-      claims={overview ? avroFileClaims({ overview, formats, t }) : undefined}
+      claims={overview ? avroFileClaims({ overview, formats, t }) : hostClaims}
     >
       <AccountCard
         id="avro-block-directory"
@@ -691,11 +726,9 @@ function AvroBlockPage({
 export function AvroStoredPayloadView({
   data,
   block,
-  onBack,
 }: {
   data: AvroInspectorData;
   block: number;
-  onBack(): void;
 }) {
   const { formats, t } = useI18n();
   const detail = data.blockDetails[block];
@@ -729,17 +762,6 @@ export function AvroStoredPayloadView({
         bodyKind="bytes"
         coverage={storedPayloadCoverage(detail, t)}
         provenance="sourceArtifact"
-        // Without a sample there is no viewer to carry the way back, so the
-        // card's own action slot holds it rather than stranding the route.
-        actions={sample
-          ? undefined
-          : (
-              <AccountAction
-                kind="back"
-                label={t("avro.backToBlock")}
-                onInvoke={onBack}
-              />
-            )}
       >
         {sample
           ? (
@@ -748,12 +770,8 @@ export function AvroStoredPayloadView({
                   subject: t("avro.storedPayloadSubject", { block }),
                   hex: base64ToHex(sample.storedSampleBase64),
                   retainedBytes: sample.sampledBytes,
-                  totalBytes: sample.block.storedBytes,
-                  sampleTruncated: sample.sampleTruncated,
                   codec: data.overview?.codec,
                 }}
-                backLabel={t("avro.backToBlock")}
-                onBack={onBack}
               />
             )
           : undefined}
@@ -816,7 +834,7 @@ function storedPayloadCoverage(
   };
 }
 
-function containerRows(overview: AvroFileOverview, t: Translate): EvidenceRow[] {
+function containerRows(overview: AvroFileEvidence, t: Translate): EvidenceRow[] {
   return [
     { term: t("avro.containerTerm"), rank: "lead", value: { kind: "text", value: t("avro.containerValue") } },
     { term: t("overview.codec"), value: codecEvidence(overview.codec) },
@@ -825,14 +843,14 @@ function containerRows(overview: AvroFileOverview, t: Translate): EvidenceRow[] 
   ];
 }
 
-function writerSchemaRows(overview: AvroFileOverview, t: Translate): EvidenceRow[] {
+function writerSchemaRows(overview: AvroFileEvidence, t: Translate): EvidenceRow[] {
   return [
     { term: t("avro.schemaNodes"), rank: "lead", value: { kind: "count", value: overview.schemaNodeCount } },
     { term: t("avro.ownedStrings"), value: { kind: "bytes", value: overview.ownedStringBytes } },
   ];
 }
 
-function blockDirectoryRows(overview: AvroFileOverview, t: Translate): EvidenceRow[] {
+function blockDirectoryRows(overview: AvroFileEvidence, t: Translate): EvidenceRow[] {
   return [
     { term: t("avro.dataBlocks"), rank: "lead", value: { kind: "count", value: overview.blockCount } },
     { term: t("avro.objects"), value: { kind: "count", value: overview.objectCount } },
