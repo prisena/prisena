@@ -10,6 +10,7 @@
     "prototype:mark-chooser": "vite --open '/mark-chooser-prototype.html'",
     "prototype:mark-schemes": "vite --open '/mark-schemes-prototype.html'",
     "prototype:mark-sheet": "vite --open '/mark-sheet-prototype.html'",
+    "prototype:mnemonic": "vite --open '/mnemonic-chooser-prototype.html'",
     "prototype:sidebar": "vite --open '/sidebar-workbench-prototype.html?variant=A'",
     "prototype:workbench": "vite --open '/mature-workbench-prototype.html?variant=A'",
     "prototype:plan-map": "vite --open '/plan-map-prototype.html?variant=A'",
