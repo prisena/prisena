@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="noindex" />
+    <title>The Parquet Page family — five kinds that must not merge</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --page: #0b0e13; --raised: #151922; --border: rgb(255 255 255 / 13%);
+        --text: #edf1f5; --muted: #97a0ad; --faint: #6e7784; --accent: #5ac8b3;
+        --warn: #d3aa5c; --pass: #6fc2b0; --ink: #c8ced7;
+        --surface-sidebar: #191a1b; --text-secondary: #b0b0b0; --text-faint: #6e7784;
+      }
+      body.is-light {
+        color-scheme: light;
+        --page: #eef1f5; --raised: #ffffff; --border: rgb(0 0 0 / 16%);
+        --text: #1b1f26; --muted: #5a626d; --faint: #767e89; --accent: #1f7a6b;
+        --warn: #86611e; --pass: #17715f; --ink: #3a424c;
+        --surface-sidebar: #fafafd; --text-secondary: #555555; --text-faint: #767e89;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0; padding: 0 0 72px; background: var(--page); color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        font-size: 13px; line-height: 1.5;
+      }
+      code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92em; }
+
+      header.page { padding: 24px 32px 18px; border-bottom: 1px solid var(--border); background: var(--raised); }
+      header.page > span { color: var(--accent); font-size: 9px; font-weight: 760; letter-spacing: .13em; text-transform: uppercase; }
+      header.page h1 { margin: 4px 0 0; font-size: 21px; letter-spacing: -.02em; }
+      header.page p { max-width: 86ch; margin: 9px 0 0; color: var(--muted); }
+      .finding { max-width: 86ch; margin: 12px 0 0; padding: 8px 11px; border-left: 2px solid var(--warn); background: color-mix(in srgb, var(--warn) 9%, transparent); color: var(--text); font-size: 12px; }
+      .controls { display: flex; gap: 8px; align-items: center; margin-top: 14px; }
+      .controls > span { color: var(--faint); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+      .controls button { height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 5px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; }
+      .controls button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--accent) 60%, transparent); color: var(--text); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+
+      main { width: min(1400px, calc(100% - 56px)); margin: 0 auto; }
+      section { margin-top: 30px; }
+      section > h2 { margin: 0; font-size: 15px; }
+      section > p { max-width: 92ch; margin: 5px 0 14px; color: var(--muted); font-size: 12px; }
+
+      .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
+      .panel { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+      .panel > header { padding: 10px 12px; border-bottom: 1px solid var(--border); background: var(--raised); }
+      .panel > header strong { display: block; font-size: 13px; }
+      .panel > header small { color: var(--faint); font-size: 10px; }
+      .panel > header .stat { display: inline-block; margin: 6px 5px 0 0; padding: 1px 7px; border-radius: 3px; font-size: 10px; font-weight: 700; }
+      .stat.ok { color: var(--pass); background: color-mix(in srgb, var(--pass) 14%, transparent); }
+      .stat.no { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+
+      table.m { width: 100%; border-collapse: collapse; }
+      table.m th, table.m td { padding: 5px 6px; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); text-align: center; font-size: 10px; }
+      table.m th.row { text-align: left; color: var(--muted); font-size: 10px; font-weight: 500; white-space: nowrap; }
+      table.m td.self { color: var(--faint); }
+      table.m td.bad { color: var(--warn); font-weight: 700; background: color-mix(in srgb, var(--warn) 10%, transparent); }
+      table.m td.good { color: var(--pass); }
+      table.m thead .g { display: grid; place-items: center; }
+
+      .rowtest { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface-sidebar); }
+      .rowtest > header { padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--raised); font-size: 11px; font-weight: 600; }
+      .row {
+        width: 100%; height: 24px; display: grid; grid-template-columns: 14px 16px minmax(0, 1fr);
+        align-items: center; gap: 5px; padding: 0 8px 0 22px;
+        color: var(--text-secondary); font-size: 13px;
+      }
+      .row > .tw { color: var(--text-faint); font-size: 10px; text-align: center; }
+      .row > .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      body.is-blind .row > .nm { color: transparent; }
+      body.is-blind .row > .nm::after { content: ""; display: inline-block; width: 60%; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text-secondary) 24%, transparent); vertical-align: middle; }
+
+      .g { display: grid; place-items: center; }
+      .g svg { display: block; }
+      .g svg g { fill: none; stroke: var(--ink); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+      .g svg g .fill { fill: var(--ink); stroke: none; }
+
+      footer.page { width: min(1400px, calc(100% - 56px)); margin: 34px auto 0; padding-top: 18px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11.5px; }
+      footer.page h2 { margin: 0 0 8px; color: var(--text); font-size: 12px; }
+      footer.page li { margin-bottom: 6px; }
+      footer.page b { color: var(--text); }
+    </style>
+  </head>
+  <body>
+    <header class="page">
+      <span>Chooser · one family</span>
+      <h1>The Parquet Page family</h1>
+      <p>
+        Five Page kinds sit as siblings under a Column Chunk, so they are compared against each other
+        more often than against anything else. Three of the four worst collisions in the whole
+        structure set are inside this family.
+      </p>
+      <p class="finding">
+        <strong>They all differ the same weak way.</strong> Every member is the same rectangle with
+        a different arrangement of thin interior lines, and the compact audit already showed what
+        that channel is worth: Data Page V1 and V2 are 14% apart at 32px, V1 and Unknown 22%,
+        Dictionary and V2 24%. The page-index work measured why — a 1.25 stroke at small sizes loses
+        most of its weight to antialiasing, so more lines buy little. Area does what length cannot.
+      </p>
+      <div class="controls">
+        <span>Surface</span>
+        <button type="button" data-act="tone" aria-pressed="false">Light</button>
+        <span>Test</span>
+        <button type="button" data-act="blind" aria-pressed="false">Hide labels</button>
+      </div>
+    </header>
+
+    <main>
+      <section>
+        <h2>1 · Every pair in the family, at 12px</h2>
+        <p>
+          The share of ink that differs once both are normalised to one canvas. Anything under 25%
+          is highlighted: at that distance the two are the same mark to a reader scanning a column.
+        </p>
+        <div class="two" id="matrices"></div>
+      </section>
+
+      <section>
+        <h2>2 · All five in the row, in the order they appear</h2>
+        <p>
+          A Column Chunk's children at true 16px. Hide the labels and try to name them — this is the
+          only test that matters, because the family is always seen as a run.
+        </p>
+        <div class="two" id="rows"></div>
+      </section>
+    </main>
+
+    <footer class="page">
+      <h2>What the redraw changes</h2>
+      <ul id="notes"></ul>
+    </footer>
+
+    <script>
+      const BOX = '<rect x="3" y="2.25" width="10" height="11.5" rx="1"/>';
+
+      // What the prototypes draw today: one rectangle, five arrangements of line.
+      const CURRENT = {
+        dictionary: BOX.replace('y="2.25"', 'y="2"').replace('height="11.5"', 'height="12"')
+          + '<path d="M5.2 5.25h5.6M5.2 8h5.6M5.2 10.75h5.6"/>'
+          + '<circle class="fill" cx="4" cy="5.25" r="0.5"/><circle class="fill" cx="4" cy="8" r="0.5"/><circle class="fill" cx="4" cy="10.75" r="0.5"/>',
+        dataV1: BOX + '<path d="M3 5.5h10M6.5 8.25h3M8 8.25v3"/>',
+        dataV2: BOX + '<path d="M3 5.5h10M5.5 8.25h5M5.5 10.75h5M10.5 8.25l-2.5 2.5"/>',
+        index: BOX.replace('y="2.25"', 'y="2"').replace('height="11.5"', 'height="12"')
+          + '<path d="M5 6h6M5 9h6M5 12h6"/><path class="fill" d="M4.3 2.9h2.8v3.1l-1.4-1.05L4.3 6z"/>',
+        unknown: BOX + '<path d="M6 6.5A2 2 0 1 1 9 8.2c-.8.4-1 .8-1 1.5M8 12h.01"/>',
+      };
+
+      // The redraw. Each kind keeps the shared page and gets one closed, filled
+      // feature sized to survive the compact profile, chosen to say what the kind
+      // actually is rather than to be merely different.
+      const PROPOSED = {
+        // A set of distinct values: three solid chips, countable at any size.
+        dictionary: BOX
+          + '<path class="fill" d="M4.6 4.6h2.4v2.2H4.6zM4.6 7.9h2.4v2.2H4.6zM4.6 11.2h2.4v1.6H4.6z"/>'
+          + '<path d="M8.4 5.7h3.2M8.4 9h3.2M8.4 12h3.2"/>',
+        // V1: levels and values interleaved — one undivided block of content.
+        dataV1: BOX + '<path d="M3 5.5h10"/>'
+          + '<path class="fill" d="M4.8 7.2h6.4v5H4.8z"/>',
+        // V2: two attempts failed the same way before this one. Splitting the
+        // block horizontally and then vertically both left V2 as V1 with a slice
+        // removed — same bounding box, same territory — and the difference was
+        // only the missing strip, which measured 10% and then 8% against V1's
+        // 14% baseline. A subset cannot be told from its superset at 12px.
+        //
+        // What V2 actually changes is that the repetition and definition levels
+        // move out of the compressed data and into the page header, so the mark
+        // puts ink where V1 has none: a band above the header rule, and the same
+        // values block below it.
+        dataV2: BOX + '<path d="M3 5.5h10"/>'
+          + '<path class="fill" d="M4.4 3.1h7.2v1.7H4.4z"/>'
+          + '<path class="fill" d="M4.8 7.2h6.4v5H4.8z"/>',
+        // Bounds for skipping: the pennant already chosen for this kind.
+        index: BOX + '<path d="M5 8.4h6M5 11.4h6"/>'
+          + '<path class="fill" d="M4.3 2.9h3.4v4.2l-1.7-1.3-1.7 1.3z"/>',
+        // Unrecognised: a solid disc rather than a hairline query, so the one kind
+        // that carries no structure still carries weight.
+        unknown: BOX
+          + '<path class="fill" d="M8 5.1a2.35 2.35 0 0 1 1.3 4.3c-.5.35-.62.6-.62 1.1h-1.36c0-.98.28-1.42.95-1.88a1 1 0 1 0-1.52-.86H5.4A2.6 2.6 0 0 1 8 5.1z"/>'
+          + '<circle class="fill" cx="8" cy="12" r=".72"/>',
+      };
+
+      const NAMES = {
+        dictionary: "Dictionary Page 0",
+        dataV1: "Data Page V1",
+        dataV2: "Data Page V2",
+        index: "Index Page",
+        unknown: "Unknown Page",
+      };
+      const ORDER = ["dictionary", "dataV1", "dataV2", "index", "unknown"];
+
+      const svg = (body, s) =>
+        `<svg width="${s}" height="${s}" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><g>${body}</g></svg>`;
+
+      const N = 96;
+      const raster = (body) => new Promise((resolve) => {
+        const src = `<svg xmlns="http://www.w3.org/2000/svg" width="${N}" height="${N}" viewBox="0 0 16 16"><g fill="none" stroke="#fff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><style>.fill{fill:#fff;stroke:none}</style>${body}</g></svg>`;
+        const img = new Image();
+        img.onload = () => {
+          const c = document.createElement("canvas");
+          c.width = N; c.height = N;
+          const ctx = c.getContext("2d");
+          ctx.drawImage(img, 0, 0, N, N);
+          resolve(ctx.getImageData(0, 0, N, N).data);
+        };
+        img.onerror = () => resolve(null);
+        img.src = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(src)));
+      });
+
+      const diff = (a, b) => {
+        let d = 0, ink = 0;
+        for (let i = 3; i < a.length; i += 4) {
+          const A = a[i] > 24, B = b[i] > 24;
+          if (A || B) ink++;
+          if (A !== B) d++;
+        }
+        return ink === 0 ? 0 : d / ink;
+      };
+
+      (async () => {
+        const build = async (set, label, sub) => {
+          const px = {};
+          for (const k of ORDER) px[k] = await raster(set[k]);
+          let worst = 1, bad = 0, total = 0, count = 0;
+          const cells = {};
+          const seen = new Set();
+          for (const a of ORDER) for (const b of ORDER) {
+            if (a === b) continue;
+            const d = diff(px[a], px[b]);
+            cells[`${a}|${b}`] = d;
+            const key = [a, b].sort().join("|");
+            if (!seen.has(key)) {
+              seen.add(key);
+              worst = Math.min(worst, d);
+              total += d; count += 1;
+              if (d < 0.25) bad++;
+            }
+          }
+          // The worst-case count alone is misleading: a change can remove the
+          // weakest pairs and still leave the family more alike overall.
+          const mean = total / count;
+          const head = ORDER.map((k) => `<th><span class="g">${svg(set[k], 16)}</span></th>`).join("");
+          const body = ORDER.map((a) => `<tr><th class="row">${NAMES[a]}</th>${
+            ORDER.map((b) => a === b
+              ? '<td class="self">—</td>'
+              : `<td class="${cells[`${a}|${b}`] < 0.25 ? "bad" : "good"}">${(cells[`${a}|${b}`] * 100).toFixed(0)}</td>`).join("")
+          }</tr>`).join("");
+          return `<div class="panel">
+            <header>
+              <strong>${label}</strong><small>${sub}</small>
+              <span class="stat ${bad === 0 ? "ok" : "no"}">${bad === 0 ? "no pair under 25%" : `${bad} pair${bad === 1 ? "" : "s"} under 25%`} · closest ${(worst * 100).toFixed(0)}%</span>
+              <span class="stat ${mean >= 0.33 ? "ok" : "no"}">mean ${(mean * 100).toFixed(1)}% across all 10</span>
+            </header>
+            <table class="m"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table>
+          </div>`;
+        };
+
+        document.getElementById("matrices").innerHTML =
+          (await build(CURRENT, "Current", "one rectangle, five arrangements of line")) +
+          (await build(PROPOSED, "Redrawn", "one rectangle, five closed features"));
+
+        document.getElementById("rows").innerHTML = [["Current", CURRENT], ["Redrawn", PROPOSED]]
+          .map(([label, set]) => `<div class="rowtest"><header>${label}</header>${
+            ORDER.map((k) => `<div class="row"><span class="tw"></span><span class="g">${svg(set[k], 16)}</span><span class="nm">${NAMES[k]}</span></div>`).join("")
+          }</div>`).join("");
+
+        document.getElementById("notes").innerHTML = [
+          ["Dictionary", "Three solid chips beside three rules. A dictionary page holds a set of distinct values, and a countable set of filled shapes says that where three more hairlines did not."],
+          ["Data Page V1", "One undivided block of content under the header rule: levels and values interleaved, which is what V1 is."],
+          ["Data Page V2", "Two blocks with a real gap. V2's defining change is that the levels sit apart from the values, so the split is the mark rather than an extra line."],
+          ["Index Page", "The pennant already chosen, with the rules dropped to two so the corner has room to be the primary feature."],
+          ["Unknown Page", "A solid query mark rather than a hairline one. The kind that carries no structure still has to carry weight, or it reads as an empty page."],
+        ].map(([n, t]) => `<li><b>${n}</b> — ${t}</li>`).join("");
+      })();
+
+      for (const b of document.querySelectorAll(".controls button")) {
+        b.addEventListener("click", () => {
+          const on = b.getAttribute("aria-pressed") !== "true";
+          b.setAttribute("aria-pressed", String(on));
+          document.body.classList.toggle({ tone: "is-light", blind: "is-blind" }[b.dataset.act], on);
+        });
+      }
+    </script>
+  </body>
+</html>
