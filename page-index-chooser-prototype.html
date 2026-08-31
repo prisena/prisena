@@ -62,7 +62,7 @@
       .score.no { color: var(--warn); }
 
       /* The row test: the glyph sitting where it actually appears. */
-      .rows { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+      .rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
       .rowcol { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface-sidebar); }
       .rowcol > header { padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--raised); font-size: 11px; font-weight: 600; }
       .row {
@@ -143,11 +143,39 @@
         "unknown-page": PAGE + '<path d="M6 6.5A2 2 0 1 1 9 8.2c-.8.4-1 .8-1 1.5M8 12h.01"/>',
       };
 
+      // The page and its three rules are the part that already works; the corner
+      // mark is the part that does not survive a compact profile. These keep the
+      // former and grow the latter, which is a smaller change than replacing the
+      // silhouette and keeps the rectangle every other Page kind shares.
+      const RULES = '<path d="M5 6h6M5 9h6M5 12h6"/>';
+      const RULES_LOW = '<path d="M5 8.6h6M5 11.6h6"/>';
+      const BOX = '<rect x="3" y="2" width="10" height="12" rx="1"/>';
+
       const CANDIDATES = [
         {
           id: "current", name: "Current", sub: "page + three rules + 2px tick", current: true,
-          note: "The drawing in the prototype today. Its only distinguishing feature is a 2px corner tick, which no compact profile can render, and what remains underneath is dictionary-page.",
-          body: '<rect x="3" y="2" width="10" height="12" rx="1"/><path d="M5 6h6M5 9h6M5 12h6"/><path d="M4 4.5h2M4 4.5v-1"/>',
+          note: "The drawing in the prototype today. Its corner mark is about 2px wide, which is why it contributes almost nothing at the size the glyph is mostly seen.",
+          body: BOX + RULES + '<path d="M4 4.5h2M4 4.5v-1"/>',
+        },
+        {
+          id: "tick175", name: "E · Corner ×1.75", sub: "same mark, larger",
+          note: "The smallest change that makes the corner mark a real feature. It still clears the first rule and keeps all three, so nothing else in the glyph moves.",
+          body: BOX + RULES + '<path d="M4.2 4.9h3.4M4.2 4.9V3.2"/>',
+        },
+        {
+          id: "tick25", name: "F · Corner ×2.5", sub: "as large as three rules allow",
+          note: "The corner mark taken to the edge of the space above the first rule. Past this it collides with the rules, so this is the ceiling without moving them.",
+          body: BOX + RULES + '<path d="M4.2 5.3h4.8M4.2 5.3V2.9"/>',
+        },
+        {
+          id: "bookmark", name: "G · Bookmark", sub: "corner mark becomes a pennant",
+          note: "Keeps the page and the rules but makes the corner a closed shape rather than two strokes. A closed form holds together at 12px where an L of thin strokes starts to read as a single dash.",
+          body: BOX + RULES + '<path d="M4.3 2.9h2.8v3.1l-1.4-1.05L4.3 6z"/>',
+        },
+        {
+          id: "bookmarkbig", name: "H · Bookmark, two rules", sub: "pennant given room",
+          note: "The same pennant with the rules dropped from three to two and moved down. The corner mark becomes the glyph's primary feature rather than something perched above the content.",
+          body: BOX + RULES_LOW + '<path d="M4.3 2.9h3.4v4.2l-1.7-1.3-1.7 1.3z"/>',
         },
         {
           id: "bounds", name: "A · Bounds", sub: "page + a min/max range bar",
@@ -209,6 +237,13 @@
         for (const cand of CANDIDATES) {
           const ds = [];
           for (const s of sibNames) ds.push(await distance(cand.body, SIBLINGS[s]));
+          // Everything after the rules is the corner mark; strip it and diff.
+          const stripped = cand.body.includes(RULES_LOW)
+            ? BOX + RULES_LOW
+            : cand.body.startsWith(BOX + RULES)
+              ? BOX + RULES
+              : null;
+          cand.cornerInk = stripped ? await distance(cand.body, stripped) : undefined;
           rows.push({ cand, ds, worst: Math.min(...ds) });
         }
 
@@ -218,7 +253,7 @@
               <tr>
                 <th>Candidate</th><th>12</th><th>16</th><th>24</th><th>32</th>
                 ${sibNames.map((s) => `<th>vs ${s}</th>`).join("")}
-                <th>worst</th>
+                <th>worst</th><th>corner ink @12</th>
               </tr>
             </thead>
             <tbody>
@@ -228,6 +263,7 @@
                   ${[12, 16, 24, 32].map((s) => `<td class="c"><span class="g">${svg(cand.body, s)}</span></td>`).join("")}
                   ${ds.map((d) => `<td class="c"><span class="score ${d >= 0.35 ? "ok" : "no"}">${(d * 100).toFixed(0)}%</span></td>`).join("")}
                   <td class="c"><span class="score ${worst >= 0.35 ? "ok" : "no"}">${(worst * 100).toFixed(0)}%</span></td>
+                  <td class="c"><span class="score ${cand.cornerInk >= 0.1 ? "ok" : "no"}">${cand.cornerInk === undefined ? "—" : (cand.cornerInk * 100).toFixed(1) + "%"}</span></td>
                 </tr>`).join("")}
             </tbody>
           </table>`;
