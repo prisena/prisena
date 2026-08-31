@@ -1,0 +1,66 @@
+body.pf-body { margin: 0; min-height: 100vh; background: var(--harness-page-bg, #0b0e13); }
+
+.pf-sheet {
+  --pf-raised: #151922; --pf-border: rgb(255 255 255 / 13%);
+  --pf-text: #edf1f5; --pf-muted: #97a0ad; --pf-faint: #6e7784;
+  --pf-accent: #5ac8b3; --pf-authored: #d3aa5c; --pf-scaled: #6e7784;
+  --pf-neutral: #c8ced7;
+  min-height: 100vh;
+  padding-bottom: var(--harness-switcher-clearance, 18px);
+  color: var(--pf-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-size: 13px; line-height: 1.5;
+}
+:root[data-prototype-tone="light"] .pf-sheet {
+  --pf-raised: #ffffff; --pf-border: rgb(0 0 0 / 16%);
+  --pf-text: #1b1f26; --pf-muted: #5a626d; --pf-faint: #767e89;
+  --pf-accent: #1f7a6b; --pf-authored: #86611e; --pf-scaled: #767e89;
+  --pf-neutral: #3a424c;
+}
+.pf-sheet * { box-sizing: border-box; }
+.pf-sheet code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+.pf-page-head { padding: 26px 34px 20px; border-bottom: 1px solid var(--pf-border); background: var(--pf-raised); }
+.pf-page-head > span { color: var(--pf-accent); font-size: 9px; font-weight: 760; letter-spacing: .13em; text-transform: uppercase; }
+.pf-page-head h1 { margin: 4px 0 0; font-size: 22px; letter-spacing: -.02em; }
+.pf-page-head p { max-width: 88ch; margin: 9px 0 0; color: var(--pf-muted); }
+
+.pf-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+.pf-controls > span { color: var(--pf-faint); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+.pf-controls button { height: 26px; padding: 0 10px; border: 1px solid var(--pf-border); border-radius: 5px; background: transparent; color: var(--pf-muted); font: inherit; font-size: 11px; cursor: pointer; }
+.pf-controls button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--pf-accent) 60%, transparent); color: var(--pf-text); background: color-mix(in srgb, var(--pf-accent) 12%, transparent); }
+.pf-key { display: flex; align-items: center; gap: 7px; text-transform: none !important; letter-spacing: 0 !important; }
+.pf-key i { padding: 1px 6px; border-radius: 3px; font-size: 9px; font-style: normal; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+i.is-authored { color: var(--pf-authored); background: color-mix(in srgb, var(--pf-authored) 14%, transparent); }
+i.is-scaled { color: var(--pf-scaled); background: color-mix(in srgb, var(--pf-scaled) 16%, transparent); }
+
+.pf-family { width: min(1360px, calc(100% - 60px)); margin: 30px auto 0; }
+.pf-family > header { display: flex; align-items: baseline; gap: 11px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--pf-border); }
+.pf-family > header h2 { margin: 0; font-size: 17px; letter-spacing: -.015em; }
+.pf-family > header code { color: var(--pf-faint); font-size: 10px; }
+.pf-family > header b { margin-left: auto; color: var(--pf-accent); font-size: 11px; }
+
+/* One grid so every size column lines up down the whole family. */
+.pf-head, .pf-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.4fr) 44px 44px 52px 60px minmax(220px, 1fr);
+  align-items: center; gap: 12px;
+}
+.pf-head { padding: 9px 0 6px; color: var(--pf-faint); font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+.pf-head > span:not(:first-child):not(:last-child) { text-align: center; }
+.pf-row { padding: 5px 0; border-top: 1px solid color-mix(in srgb, var(--pf-border) 55%, transparent); }
+.pf-label { min-width: 0; overflow: hidden; color: var(--pf-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.pf-cell { display: grid; place-items: center; min-height: 36px; }
+
+.pf-diffs { display: flex; gap: 6px; flex-wrap: wrap; }
+.pf-diffs i {
+  padding: 1px 6px; border-radius: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px; font-style: normal; letter-spacing: 0; text-transform: none;
+}
+
+.pf-storage { display: block; overflow: visible; }
+.pf-storage g {
+  fill: none; stroke: var(--pf-stroke, currentColor); stroke-width: 1.25;
+  stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke;
+}

@@ -170,6 +170,24 @@
           <li>
             <article>
               <header>
+                <h3><a href="/profile-sheet-prototype.html">Render Profiles</a></h3>
+                <code>prototypes/profile-sheet</code>
+                <span class="status is-open">Chooser</span>
+              </header>
+              <p class="question">
+                ADR-0075 wants a rendition per legal profile and no implicit scaling, so every
+                profile costs 86 more drawings. Which sizes are genuinely different drawings?
+              </p>
+              <ul class="variants">
+                <li><a href="/profile-sheet-prototype.html"><b>2</b><strong>Target identity</strong><span>Only 12→16 changes, and it changes completely — 66% of ink</span></a></li>
+                <li><a href="/profile-sheet-prototype.html"><b>1</b><strong>Structure</strong><span>0% change at every boundary — one drawing scaled four ways</span></a></li>
+                <li><a href="/profile-sheet-prototype.html"><b>3</b><strong>Storage semantics</strong><span>12→16 and 16→24 both real; 24→32 moves only 2 of 10</span></a></li>
+              </ul>
+            </article>
+          </li>
+          <li>
+            <article>
+              <header>
                 <h3><a href="/target-colour-derivation-prototype.html">Target colours on both surfaces</a></h3>
                 <code>target-colour-derivation-prototype.html</code>
                 <span class="status is-open">Chooser</span>
