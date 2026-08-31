@@ -6,7 +6,9 @@ import {
   ROLE_ORDER,
   StructureGlyph,
 } from "../data-format-icons/DataFormatIconsPrototype";
-import { TARGETS, TargetMark } from "../product-document-icons/ProductDocumentIconsPrototype";
+import { TARGETS } from "../product-document-icons/ProductDocumentIconsPrototype";
+import { DecidedTargetMark } from "./decidedTargetMark";
+import { deriveTargetColour } from "./deriveTargetColour";
 import {
   CODEC_META,
   CodecCore,
@@ -25,6 +27,10 @@ import {
 // a Structure Glyph is neutral line art. That is why the structure section
 // renders monochrome by default and the target section does not — the sheet
 // shows the decision, not a menu.
+
+// The real sidebar surfaces from src/styles/tokens.css. The mnemonic is knocked
+// out in whichever one the mark is sitting on, so both are needed here.
+const SURFACE = { dark: "#191a1b", light: "#fafafd" } as const;
 
 type Size = 12 | 16 | 24 | 32;
 const SIZES: readonly Size[] = [12, 16, 24, 32];
@@ -186,15 +192,20 @@ function Sheet(): ReactNode {
       <Section
         eyebrow="Product Identity · owns its fill"
         title="Target identity"
-        note="Weighted: a filled block with the class silhouette knocked out. Colours are candidate seeds, not decisions — the colour topology work still owns the values."
-        textRule="Always locked to the canonical project name, or to the file name in a tree row. A Target Icon never appears alone: the format research makes the visible label mandatory, and the trademark research requires the canonical name wherever text identifies the target."
+        note="Scheme A: a filled block with the two-letter mnemonic knocked out in the surface colour, because hue alone does not separate the formats. The block is dropped at 12px, where measured cap height forces a choice between the container and the second letter. Fills are derived per tone from the seeds so every mark clears 3:1 — the seeds themselves remain candidates."
+        textRule="Always locked to the canonical project name, or to the file name in a tree row. The mnemonic inside the mark is not that label — it is a compact identity cue, and the format research still makes the visible name mandatory while the trademark research requires the canonical form wherever text identifies the target."
         count={TARGETS.length}
       >
         <h3 className="ms-sub">Current — shipping today</h3>
         <ul className="ms-grid">
           {current.map((t) => (
             <Row key={t.id} id={t.id} name={t.name} detail={`${t.classLabel} · ${t.mnemonic}`}>
-              <TargetMark target={t} profile={16} displaySize={size} family="tile" showMnemonic={false} />
+              <DecidedTargetMark
+                mnemonic={t.mnemonic}
+                fill={deriveTargetColour(t.candidateColor, SURFACE[tone])}
+                surface={SURFACE[tone]}
+                size={size}
+              />
             </Row>
           ))}
         </ul>
@@ -202,7 +213,12 @@ function Sheet(): ReactNode {
         <ul className="ms-grid">
           {future.map((t) => (
             <Row key={t.id} id={t.id} name={t.name} detail={`${t.classLabel} · ${t.mnemonic}`}>
-              <TargetMark target={t} profile={16} displaySize={size} family="tile" showMnemonic={false} />
+              <DecidedTargetMark
+                mnemonic={t.mnemonic}
+                fill={deriveTargetColour(t.candidateColor, SURFACE[tone])}
+                surface={SURFACE[tone]}
+                size={size}
+              />
             </Row>
           ))}
         </ul>
