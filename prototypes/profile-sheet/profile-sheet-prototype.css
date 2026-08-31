@@ -64,3 +64,29 @@ i.is-scaled { color: var(--pf-scaled); background: color-mix(in srgb, var(--pf-s
   fill: none; stroke: var(--pf-stroke, currentColor); stroke-width: 1.25;
   stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke;
 }
+
+.pf-audit { width: min(1360px, calc(100% - 60px)); margin: 38px auto 0; }
+.pf-audit-head { padding-bottom: 12px; border-bottom: 1px solid var(--pf-border); }
+.pf-audit-head > span { color: var(--pf-accent); font-size: 9px; font-weight: 760; letter-spacing: .12em; text-transform: uppercase; }
+.pf-audit-head h2 { margin: 3px 0 0; font-size: 18px; letter-spacing: -.015em; }
+.pf-audit-head p { max-width: 90ch; margin: 7px 0 0; color: var(--pf-muted); font-size: 12px; }
+
+/* The probes are rendered so they can be rasterised, not so they can be read. */
+.ca-probes { position: absolute; left: -9999px; top: 0; }
+
+.ca-section { margin-top: 24px; }
+.ca-section > header h2 { margin: 0; font-size: 14px; }
+.ca-section > header p { max-width: 92ch; margin: 4px 0 12px; color: var(--pf-muted); font-size: 12px; }
+
+.ca-pair {
+  display: grid; grid-template-columns: 210px minmax(0, 1fr) auto;
+  align-items: center; gap: 16px;
+  padding: 8px 10px; border-top: 1px solid color-mix(in srgb, var(--pf-border) 55%, transparent);
+}
+.ca-specimens { display: flex; align-items: center; gap: 10px; }
+.ca-specimens i { width: 1px; height: 20px; background: var(--pf-border); }
+.ca-names { min-width: 0; display: grid; gap: 1px; }
+.ca-names strong { overflow: hidden; color: var(--pf-muted); font-size: 11px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.ca-nums { color: var(--pf-faint); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; white-space: nowrap; }
+.ca-nums b { color: var(--pf-text); font-weight: 600; }
+.ca-nums b.is-bad { color: var(--pf-authored); }

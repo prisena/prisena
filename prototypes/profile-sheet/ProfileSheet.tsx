@@ -7,6 +7,7 @@ import {
 } from "../storage-semantic-glyphs/StorageSemanticGlyphsPrototype";
 import { DecidedTargetMark } from "../mark-sheet/decidedTargetMark";
 import { deriveTargetColour } from "../mark-sheet/deriveTargetColour";
+import { CompactAudit } from "./CompactAudit";
 
 // ADR-0075 requires an explicit rendition for every legal Render Profile and
 // forbids implicit cross-profile scaling. That makes the profile set expensive:
@@ -243,6 +244,19 @@ function Sheet(): ReactNode {
       <Family title="Target identity" namespace="target.*" rows={targetRows} />
       <Family title="Structure — Native Kind" namespace="structure.*" rows={structureRows} />
       <Family title="Storage semantics" namespace="storage.*" rows={storageRows} />
+      <div className="pf-audit">
+        <header className="pf-audit-head">
+          <span>Structure · does one drawing hold at 12px</span>
+          <h2>Compact audit</h2>
+          <p>
+            Everything looks worse small, so that is not the test. The test is whether shrinking
+            destroys a distinction the large size makes. Every pair of silhouettes is compared at
+            32px and again at 12px; a pair that is separable at 32 and merged at 12 is a mark a
+            compact rendition would have to redraw.
+          </p>
+        </header>
+        <CompactAudit />
+      </div>
     </div>
   );
 }
