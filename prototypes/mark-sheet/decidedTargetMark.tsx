@@ -1,15 +1,21 @@
 import type { CSSProperties, ReactNode } from "react";
 
 /**
- * The Target Icon as ADR-0076 and its amendment decide it.
+ * The Target Icon: a framed two-letter mnemonic.
  *
- * Scheme A: a filled block with the two-letter mnemonic knocked out in the
- * surface colour, so identity survives on a channel that monochrome,
- * forced-colors and colour-vision deficiency all leave intact — which a hue
- * alone does not.
+ * The mnemonic carries identity, because hue alone does not — with colour
+ * removed the fourteen targets are otherwise indistinguishable. The container is
+ * an outlined frame rather than a solid fill: a column of solid blocks reads as
+ * heavy in a dense tree, and the frame keeps the mark quiet enough to sit in a
+ * long list while still enclosing the letters.
  *
- * The block is dropped at the compact-12 profile. Measured, two letters inside a
- * 12px block get a 3.92px cap height against a working floor near 7px; bare
+ * Both the frame and the letters take the identity colour, so one derived value
+ * governs the whole mark. That makes contrast matter more than it did for a
+ * fill — a 1px stroke has far less area to be seen by than a 16px block — which
+ * is why the derivation targets a higher floor for this form.
+ *
+ * The frame is dropped at the compact-12 profile. Measured, two letters inside a
+ * framed 12px box get a 4.98px cap height against a working floor near 7px; bare
  * monospace letters at the same size get 7.97px. ADR-0075 already requires an
  * explicit rendition per Render Profile and forbids implicit cross-profile
  * scaling, so this is the contract working as intended rather than an exception
@@ -17,29 +23,24 @@ import type { CSSProperties, ReactNode } from "react";
  */
 export type TargetProfileSize = 12 | 16 | 24 | 32;
 
-const SANS = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
 const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
 
 export function DecidedTargetMark({
   mnemonic,
   fill,
-  surface,
   size,
 }: {
   mnemonic: string;
   /** The rendered value for this surface, already derived from the seed. */
   fill: string;
-  /** The surface the mnemonic is knocked out in; unused at compact-12. */
-  surface: string;
   size: TargetProfileSize;
 }): ReactNode {
   const bare = size <= 12;
-  // Largest size whose advance fits the available box; mono is the narrower
-  // face, which is what makes the bare profile clear the floor at all.
-  const font = bare ? MONO : SANS;
-  const advance = bare ? 0.6 : 0.63;
-  const inner = bare ? size : size - size * 0.26;
-  const fontSize = Math.min(inner / (mnemonic.length * advance), inner / 0.72);
+  // Monospace throughout: it is the narrower face, which is what lets two
+  // letters clear the floor inside a frame at 16px and bare at 12px.
+  const stroke = Math.max(1, size * 0.075);
+  const inner = bare ? size : size - stroke * 2 - size * 0.09;
+  const fontSize = Math.min(inner / (mnemonic.length * 0.6), inner / 0.72);
 
   return (
     <svg
@@ -52,22 +53,25 @@ export function DecidedTargetMark({
     >
       {bare ? null : (
         <rect
-          x={size * 0.04}
-          y={size * 0.04}
-          width={size * 0.92}
-          height={size * 0.92}
-          rx={size * 0.21}
-          fill={fill}
+          x={stroke / 2}
+          y={stroke / 2}
+          width={size - stroke}
+          height={size - stroke}
+          rx={size * 0.22}
+          fill="none"
+          stroke={fill}
+          strokeWidth={stroke}
+          vectorEffect="non-scaling-stroke"
         />
       )}
       <text
         x={size / 2}
         y={size / 2}
-        fill={bare ? fill : surface}
-        fontFamily={font}
+        fill={fill}
+        fontFamily={MONO}
         fontSize={fontSize.toFixed(2)}
         fontWeight={700}
-        letterSpacing={bare ? "-0.06em" : "-0.02em"}
+        letterSpacing="-0.06em"
         textAnchor="middle"
         dominantBaseline="central"
       >

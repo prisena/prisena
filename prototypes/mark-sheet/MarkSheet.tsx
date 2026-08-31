@@ -23,10 +23,11 @@ import {
 // that authored it rather than transcribed, so what is approved here is exactly
 // what those spikes drew.
 //
-// ADR-0076 decided the language: a Target Icon carries weight and owns its fill;
-// a Structure Glyph is neutral line art. That is why the structure section
-// renders monochrome by default and the target section does not — the sheet
-// shows the decision, not a menu.
+// ADR-0076 and ADR-0077 decided the language: a Target Icon is a framed
+// two-letter mnemonic that owns its colour, a Structure Glyph is neutral line
+// art, and the two are told apart by enclosure rather than weight. That is why
+// the structure section renders monochrome by default and the target section
+// does not — the sheet shows the decision, not a menu.
 
 // The real sidebar surfaces from src/styles/tokens.css. The mnemonic is knocked
 // out in whichever one the mark is sitting on, so both are needed here.
@@ -164,8 +165,9 @@ function Sheet(): ReactNode {
         <p>
           The whole vocabulary on one page, drawn by the prototypes that authored it. Approve or
           reject them as a set — a mark that only works next to its own siblings has not been
-          checked. ADR-0076 already decided the language: targets carry weight and own their fill,
-          structure is neutral line art.
+          checked. The language is decided: a target is its two-letter mnemonic inside a frame,
+          structure is neutral line art, and the two tiers are told apart by enclosure rather than
+          by weight.
         </p>
         <div className="ms-controls">
           <span>Surface</span>
@@ -190,9 +192,9 @@ function Sheet(): ReactNode {
       </header>
 
       <Section
-        eyebrow="Product Identity · owns its fill"
+        eyebrow="Product Identity · owns its colour"
         title="Target identity"
-        note="Scheme A: a filled block with the two-letter mnemonic knocked out in the surface colour, because hue alone does not separate the formats. The block is dropped at 12px, where measured cap height forces a choice between the container and the second letter. Fills are derived per tone from the seeds so every mark clears 3:1 — the seeds themselves remain candidates."
+        note="A framed two-letter mnemonic. The letters carry identity because hue alone does not separate the formats, and the container is an outline rather than a fill so a column of them stays quiet in a dense tree. The frame is dropped at 12px, where measured cap height forces a choice between the container and the second letter. Both frame and letters take one derived value per tone, held to 4.5:1 because a thin stroke has far less area than a fill."
         textRule="Always locked to the canonical project name, or to the file name in a tree row. The mnemonic inside the mark is not that label — it is a compact identity cue, and the format research still makes the visible name mandatory while the trademark research requires the canonical form wherever text identifies the target."
         count={TARGETS.length}
       >
@@ -202,8 +204,7 @@ function Sheet(): ReactNode {
             <Row key={t.id} id={t.id} name={t.name} detail={`${t.classLabel} · ${t.mnemonic}`}>
               <DecidedTargetMark
                 mnemonic={t.mnemonic}
-                fill={deriveTargetColour(t.candidateColor, SURFACE[tone])}
-                surface={SURFACE[tone]}
+                fill={deriveTargetColour(t.candidateColor, SURFACE[tone], 4.5)}
                 size={size}
               />
             </Row>
@@ -215,8 +216,7 @@ function Sheet(): ReactNode {
             <Row key={t.id} id={t.id} name={t.name} detail={`${t.classLabel} · ${t.mnemonic}`}>
               <DecidedTargetMark
                 mnemonic={t.mnemonic}
-                fill={deriveTargetColour(t.candidateColor, SURFACE[tone])}
-                surface={SURFACE[tone]}
+                fill={deriveTargetColour(t.candidateColor, SURFACE[tone], 4.5)}
                 size={size}
               />
             </Row>

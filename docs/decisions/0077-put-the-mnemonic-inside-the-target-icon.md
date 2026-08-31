@@ -4,9 +4,9 @@
 - **Decision owners:** Repository owner
 - **Amends:** [ADR-0076](0076-give-identity-weight-and-keep-structure-quiet.md), which
   decided that a Target Icon is a filled block with its class silhouette knocked
-  out. The two-tier principle it set — identity carries weight, structure stays
-  quiet — is unchanged. What is knocked out of the block changes, and the block
-  itself is now profile-dependent.
+  out. Both halves of that change: the mnemonic replaces the silhouette, and the
+  filled block becomes an outlined frame. ADR-0076's two tiers survive, but the
+  channel that carries them is restated below — it is enclosure, not weight.
 - **Depends on:** [ADR-0075](0075-own-semantic-marks-through-a-compiled-source-graph.md),
   whose per-Render-Profile rendition requirement this relies on rather than
   works around.
@@ -38,27 +38,47 @@ at 1.94, Parquet at 2.37 and Delta Lake at 2.54.
 
 ## Decision
 
-**The mnemonic replaces the class silhouette.** A Target Icon is a filled block
-with its two-letter mnemonic knocked out in the surface colour. Identity now
-rides a channel that monochrome, forced-colors and colour-vision deficiency all
-leave intact, which a hue alone does not. The class the target belongs to —
-file, table format, engine, key-value store — is no longer drawn inside the
-mark; it remains registry metadata and stays available to text.
+**A Target Icon is a two-letter mnemonic inside an outlined frame.** The
+mnemonic replaces the class silhouette, so identity rides a channel that
+monochrome, forced-colors and colour-vision deficiency all leave intact, which a
+hue alone does not. The class the target belongs to — file, table format,
+engine, key-value store — is no longer drawn inside the mark; it remains
+registry metadata and stays available to text.
 
-**The block is dropped at the compact-12 profile.** At 12px the mark is the bare
+The container is an outline, not a fill. A column of solid blocks reads as heavy
+in a dense tree, and the mark has to sit in a long list without dominating it.
+Frame and letters take the same derived value, so one colour governs the mark.
+
+**The two tiers are carried by enclosure, not weight.** ADR-0076 separated
+identity from structure by giving identity visual weight, which an outlined
+frame gives up: rasterised at 16px, a framed target lays down 32.4% ink against
+a 30.7% mean for the neutral structure glyphs, so total weight no longer
+separates them. What does separate them is where the ink sits. In the outer ring
+of the box the target puts 10.3% and the structure glyphs 1.1%, roughly nine
+times apart, because a frame is a closed form and the structure silhouettes are
+open ones. Enclosure survives colour removal as reliably as weight would have,
+and it costs the tree far less. ADR-0076's principle stands; its stated
+mechanism does not, and this replaces it.
+
+**The frame is dropped at the compact-12 profile.** At 12px the mark is the bare
 mnemonic in the identity colour, set in the monospace face, with no container.
 The measurements leave no third option at that size: bare monospace letters
-reach a 7.97px cap height where letters inside a block reach 3.92px, and a
-single letter would merge Parquet with Paimon, LanceDB with LevelDB, and Vortex
-with Velox. This is ADR-0075's per-profile rendition requirement working as
+reach a 7.97px cap height where letters inside a frame reach 4.98px and inside a
+filled block 3.92px, and a single letter would merge Parquet with Paimon,
+LanceDB with LevelDB, and Vortex with Velox. This is ADR-0075's per-profile rendition requirement working as
 intended rather than an exception to it — the container appears only where it is
 affordable, and no profile is a scaled copy of another.
 
 **A rendered value is derived from its seed, per tone.** The seed remains the
 recorded ancestry and is never painted directly. The rendered value is the
 nearest lightness to the seed's own, moved in OKLab so hue and chroma direction
-survive, that clears 3:1 against the surface it will sit on. A seed already
-clearing the floor is left untouched.
+survive, that clears the floor against the surface it will sit on. A seed
+already clearing it is left untouched.
+
+The floor for this mark is 4.5:1, not the 3:1 a non-text mark would normally
+take. An outline carries the identity in a one-pixel stroke and the letters are
+small; neither has the area a filled block had to be seen by. All fourteen clear
+it, worst case 4.50.
 
 ## Considered options
 
@@ -68,17 +88,22 @@ clearing the floor is left untouched.
 - **A single letter inside the block.** Legible at every profile — 8.16px cap at
   12px — but three pairs share a first letter, so it makes Parquet/Paimon,
   LanceDB/LevelDB and Vortex/Velox the same mark.
-- **Letters without a container at every size.** Legible and simple, but it
-  discards the weight ADR-0076 chose the Weighted scheme for, and the two-tier
-  hierarchy against neutral structure glyphs is the thing that survived the
-  colour-stripped comparison.
+- **Letters without a container at every size.** Legible and simple, and
+  rejected because the frame is what keeps identity separable from structure once
+  colour is gone. Bare letters put almost no ink in the outer ring, which is
+  exactly where the structure glyphs also put none.
+- **A filled block at 16px and above.** The first form this ADR recorded. It
+  reads as heavy in a dense tree — a column of solid colour chips — and the
+  enclosure measurement shows the frame keeps the tier distinction without that
+  cost.
 - **One rendered colour for both surfaces.** Reaches 3:1 everywhere, and was
   rejected on a second measurement: it collapses the closest pair across the
   fourteen from dE 5.6 to **1.0**, because clearing both a near-black and a
   near-white surface confines every hue to one narrow lightness band. It buys
   contrast by destroying the separation the palette exists to provide.
 - **A tinted fill with solid letters.** Same defect, less severely — closest pair
-  dE 1.8 — and it also gives up the mark's weight.
+  dE 1.8 — and a tint plus a stroke is a busier mark than a stroke alone for no
+  gain now that the fill is gone anyway.
 
 Per-tone lightness keeps the closest pair at dE 5.5 against the seeds' own 5.6,
 so it is the only candidate that fixes contrast without spending separation.
