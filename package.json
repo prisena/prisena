@@ -11,6 +11,7 @@
     "prototype:mark-schemes": "vite --open '/mark-schemes-prototype.html'",
     "prototype:mark-sheet": "vite --open '/mark-sheet-prototype.html'",
     "prototype:profiles": "vite --open '/profile-sheet-prototype.html'",
+    "prototype:page-index": "vite --open '/page-index-chooser-prototype.html'",
     "prototype:mnemonic": "vite --open '/mnemonic-chooser-prototype.html'",
     "prototype:target-colours": "vite --open '/target-colour-derivation-prototype.html'",
     "prototype:sidebar": "vite --open '/sidebar-workbench-prototype.html?variant=A'",
