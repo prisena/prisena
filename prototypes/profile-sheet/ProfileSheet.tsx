@@ -8,6 +8,7 @@ import {
 import { DecidedTargetMark } from "../mark-sheet/decidedTargetMark";
 import { deriveTargetColour } from "../mark-sheet/deriveTargetColour";
 import { CompactAudit } from "./CompactAudit";
+import { OtherChooser } from "./OtherChooser";
 
 // ADR-0075 requires an explicit rendition for every legal Render Profile and
 // forbids implicit cross-profile scaling. That makes the profile set expensive:
@@ -24,7 +25,15 @@ const SURFACE = { dark: "#191a1b", light: "#fafafd" } as const;
 const SIZES = [12, 16, 24, 32] as const;
 type Size = (typeof SIZES)[number];
 
-/** Fraction of pixels that differ once both renderings are scaled to one canvas. */
+/**
+ * Fraction of pixels that differ once both renderings are scaled to one canvas.
+ *
+ * This deliberately does NOT rasterise at the display size. The question here is
+ * whether two profiles are different drawings, so both are rendered at one
+ * canvas and only the authored geometry can differ. `CompactAudit` asks the
+ * opposite question — whether shrinking destroys a distinction — and has to
+ * render small and magnify afterwards. Do not unify them.
+ */
 async function normalisedDifference(a: SVGSVGElement, b: SVGSVGElement): Promise<number> {
   const N = 96;
   const raster = (svg: SVGSVGElement) =>
@@ -256,6 +265,21 @@ function Sheet(): ReactNode {
           </p>
         </header>
         <CompactAudit />
+      </div>
+      <div className="pf-audit">
+        <header className="pf-audit-head">
+          <span>Structure · the one mark with no drawing</span>
+          <h2>structure.role.other</h2>
+          <p>
+            The fallback Structure Role: a node really retained from the file whose Native Kind is
+            not in the vocabulary. It is not an error and not a question — the thing exists, the name
+            for it does not. Today it falls through to a circle with an exclamation, which is a
+            Status shape on a mark that carries no Status, and ADR-0075 forbids that kind of
+            implicit fallback. Each candidate is measured against all 43 existing silhouettes and
+            reported by its worst case, because this mark has to be distinct from everything.
+          </p>
+        </header>
+        <OtherChooser />
       </div>
     </div>
   );

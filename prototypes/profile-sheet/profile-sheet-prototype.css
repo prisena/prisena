@@ -90,3 +90,24 @@ i.is-scaled { color: var(--pf-scaled); background: color-mix(in srgb, var(--pf-s
 .ca-nums { color: var(--pf-faint); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; white-space: nowrap; }
 .ca-nums b { color: var(--pf-text); font-weight: 600; }
 .ca-nums b.is-bad { color: var(--pf-authored); }
+
+.oc { --oc-surface: var(--harness-page-bg, #0b0e13); }
+.oc-probes { position: absolute; left: -9999px; top: 0; }
+.oc-head, .oc-row {
+  display: grid; grid-template-columns: minmax(260px, 1.6fr) 40px 44px 52px minmax(210px, 1fr);
+  align-items: center; gap: 14px;
+}
+.oc-head { padding: 12px 0 6px; color: var(--pf-faint); font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+.oc-head > span:not(:first-child):not(:last-child) { text-align: center; }
+.oc-row { padding: 8px 0; border-top: 1px solid color-mix(in srgb, var(--pf-border) 55%, transparent); }
+.oc-name { min-width: 0; display: grid; gap: 1px; }
+.oc-name strong { font-size: 12px; }
+.oc-name small { color: var(--pf-muted); font-size: 11px; }
+.oc-cell { display: grid; place-items: center; min-height: 30px; }
+.oc-cell svg { display: block; }
+.oc-cell svg g { fill: none; stroke: var(--pf-neutral); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.oc-score { display: flex; align-items: baseline; gap: 8px; }
+.oc-score b { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.oc-score b.is-ok { color: var(--pf-accent); }
+.oc-score b.is-bad { color: var(--pf-authored); }
+.oc-score i { color: var(--pf-faint); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9.5px; font-style: normal; }

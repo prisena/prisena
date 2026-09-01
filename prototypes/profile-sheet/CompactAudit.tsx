@@ -23,20 +23,41 @@ const MERGED_AT = 0.25;
 const SEPARATE_AT = 0.35;
 const CANVAS = 96;
 
-function rasterise(svg: SVGSVGElement): Promise<Uint8ClampedArray | null> {
+/**
+ * Rasterise a glyph at the size it is really drawn, then magnify the result.
+ *
+ * The first version of this forced every clone to 96x96 before drawing, which
+ * meant a "12px" probe and a "32px" probe of the same glyph produced identical
+ * pixels — the structure silhouettes carry one viewBox and change nothing with
+ * size, so the audit was comparing each mark with itself and could only ever
+ * report that nothing merges. Rendering small first and magnifying afterwards is
+ * what puts the information loss into the comparison.
+ */
+function rasterise(svg: SVGSVGElement, displaySize: number): Promise<Uint8ClampedArray | null> {
   return new Promise((resolve) => {
     const clone = svg.cloneNode(true) as SVGSVGElement;
-    clone.setAttribute("width", String(CANVAS));
-    clone.setAttribute("height", String(CANVAS));
+    clone.setAttribute("width", String(displaySize));
+    clone.setAttribute("height", String(displaySize));
+    // Inline style wins over the attribute, so both have to be set.
+    clone.style.width = `${displaySize}px`;
+    clone.style.height = `${displaySize}px`;
     const src = new XMLSerializer().serializeToString(clone);
     const img = new Image();
     img.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = CANVAS;
-      canvas.height = CANVAS;
-      const ctx = canvas.getContext("2d");
+      const actual = document.createElement("canvas");
+      actual.width = displaySize;
+      actual.height = displaySize;
+      const actualCtx = actual.getContext("2d");
+      if (!actualCtx) return resolve(null);
+      actualCtx.drawImage(img, 0, 0, displaySize, displaySize);
+
+      const magnified = document.createElement("canvas");
+      magnified.width = CANVAS;
+      magnified.height = CANVAS;
+      const ctx = magnified.getContext("2d");
       if (!ctx) return resolve(null);
-      ctx.drawImage(img, 0, 0, CANVAS, CANVAS);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(actual, 0, 0, CANVAS, CANVAS);
       resolve(ctx.getImageData(0, 0, CANVAS, CANVAS).data);
     };
     img.onerror = () => resolve(null);
@@ -81,7 +102,7 @@ export function CompactAudit(): ReactNode {
         const b = host.querySelector<SVGSVGElement>(`[data-probe="32"][data-glyph="${g.glyphId}"] svg`);
         const s = host.querySelector<SVGSVGElement>(`[data-probe="12"][data-glyph="${g.glyphId}"] svg`);
         if (!b || !s) continue;
-        const [pb, ps] = await Promise.all([rasterise(b), rasterise(s)]);
+        const [pb, ps] = await Promise.all([rasterise(b, 32), rasterise(s, 12)]);
         if (pb) big[g.glyphId] = pb;
         if (ps) small[g.glyphId] = ps;
       }

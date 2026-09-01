@@ -43,11 +43,22 @@ change and the median change is 66% of ink, because ADR-0077 drops the frame at
 the compact size. Above that nothing changes: 10% at 16→24 and 2% at 24→32, both
 well inside the noise. The set is `compact-12` and `standard`.
 
-**Structure takes one profile.** No boundary changes anything: 0 of 8 rows at
-each of the three, median 0%. A separate audit compared all 903 pairs of the 43
-distinct silhouettes at 32px and at 12px and found no pair that separates at 32
-and merges at 12, so shrinking destroys no distinction the large size makes. The
-set is `standard` alone.
+**Structure takes two profiles**, `compact-12` and `standard`.
+
+It has one authored drawing today: no boundary changes anything, 0 of 8 rows at
+each of the three, median 0%. That is a fact about what exists, and it was first
+mistaken for a finding that one drawing suffices. The audit that appeared to
+confirm it was broken — it forced every probe to one canvas before rasterising,
+so a 12px probe and a 32px probe of the same size-invariant silhouette produced
+identical pixels and the comparison could only ever report that nothing merges.
+
+Rendering at the real size and magnifying afterwards reverses it. Of the 903
+pairs, **59 separate at 32px and merge at 12px**: `parquet.RowGroup` against
+`parquet.Page.dataPageV1` goes 50% to 13%, against `orc.Stripe` 50% to 16%, and
+`parquet.Page.dataPageV1` against `avro.DataBlock` 40% to 8%. One drawing scaled
+four ways is exactly the implicit cross-profile scaling ADR-0075 forbids, and
+here it costs real distinctions. The 43 silhouettes need compact renditions
+authored for them.
 
 **Storage semantics takes four profiles**, keeping the vocabulary
 `storage-semantic-glyphs` already authored. Its cores branch on size and draw
@@ -56,7 +67,8 @@ real detail per profile: 6 of 10 rows change at 12→16 and again at 16→24. Th
 because those cores are the densest marks in the system and the presentation
 sizes are where their detail is meant to arrive.
 
-This brings the in-app total to 187 renditions rather than 344.
+This brings the in-app total to 230 renditions rather than 344 — Target 14x2,
+Structure 43x2, Storage 29x4.
 
 ## Considered options
 
@@ -69,9 +81,10 @@ This brings the in-app total to 187 renditions rather than 344.
   numbers and not taken: only 2 of 10 rows change there, but those cores carry
   the most detail in the system and presentation is the profile where detail is
   the point. The 29 extra renditions are accepted.
-- **Authoring compact renditions for the structure set anyway.** Rejected on the
-  audit: 903 pairs, none that the compact size merges. Drawing 43 more marks to
-  protect a distinction that is not being lost would be work with no reader.
+- **Leaving the structure set on one drawing.** This is what the ADR first
+  decided, on an audit that turned out to be comparing each glyph with itself.
+  Corrected, 59 of the 903 pairs lose their distinction at 12px, so the 43
+  compact renditions protect something real.
 
 ## Consequences
 
@@ -85,8 +98,9 @@ spelling. `product-document-icons`' bare numeric sets do not survive as a
 vocabulary; its Document Icon sizes remain a separate macOS concern and are not
 in scope here.
 
-The audit surfaced four pairs of structure silhouettes that sit under 25% apart
-at 32px, which no profile set can fix because they are too alike at every size:
+The audit also reports pairs too alike at every size, which no profile set can
+fix. On the corrected instrument there are 13 of them; before the Page family was
+redrawn the four worst were:
 `parquet.Page.dataPageV1` against `dataPageV2` at 14%, `dataPageV1` against
 `Page.unknown` at 22%, `Page.dictionary` against `dataPageV2` at 24%, and
 `orc.Stream.ROW_INDEX` against `avro.block-stored-payload` at 20%. Three of the
