@@ -1,4 +1,9 @@
 import type {
+  IcebergPage,
+  IcebergPageRequest,
+  IcebergFileIdentityItem,
+  DeltaPageRequest,
+  HudiPageRequest,
   InspectionRoute,
   InspectionSessionBinding,
   PaimonAccountPage,
@@ -15,6 +20,9 @@ import {
   avroRoute,
   csvRoute,
   inspectionRouteKey,
+  icebergRoute,
+  deltaRoute,
+  hudiRoute,
   orcRoute,
   paimonAccountRequestForRoute,
   paimonRoute,
@@ -26,7 +34,13 @@ import {
   routeForPaimonIndexEntry,
   routeForPaimonManifestEntry,
   routeForPaimonManifestOccurrence,
+  routeForIcebergFileIdentity,
+  routeForIcebergManifestArtifact,
+  routeForIcebergManifestEntry,
+  routeForIcebergManifestOccurrence,
+  routeForIcebergRetainedValue,
 } from "../../workbench/inspectionRoute";
+import { evidenceWindowRows } from "../../evidenceWindow";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
@@ -44,6 +58,11 @@ import {
   type PaimonStableDestinationId,
   type PaimonStructureViewId,
 } from "../paimon/paimonInformationArchitecture";
+import {
+  icebergOutlineId,
+} from "../iceberg/icebergInformationArchitecture";
+import { deltaOutlineId } from "../delta/deltaInformationArchitecture";
+import { hudiOutlineId } from "../hudi/hudiInformationArchitecture";
 
 export interface InspectionNavigationLabels {
   ariaLabel: string;
@@ -89,6 +108,57 @@ export interface InspectionNavigationLabels {
   changelog: string;
   indexes: string;
   deletionVectors: string;
+  /**
+   * Iceberg's own nouns. Grouped rather than flattened beside Paimon's because
+   * a Manifest Occurrence means one thing in each format and the two must not
+   * come to share a label by sharing a field name (ADR-0082).
+   */
+  iceberg: {
+    boundSnapshot: string;
+    schema: string;
+    partitionSpecs: string;
+    sortOrders: string;
+    manifestOccurrences: string;
+    manifestArtifacts: string;
+    fileIdentities: string;
+    retainedValues: string;
+    occurrence(ordinal: string): string;
+    entry(ordinal: string): string;
+  };
+  /** Hudi's own nouns, grouped for the same reason Iceberg's and Delta's are. */
+  hudi: {
+    boundInstant: string;
+    contract: string;
+    timeline: string;
+    instantMetadata: string;
+    partitions: string;
+    fileGroups: string;
+    fileSlices: string;
+    artifacts: string;
+    logBlocks: string;
+    activeBaseFiles: string;
+    operations: string;
+    capabilities: string;
+    providerInventory: string;
+    resourceAccount: string;
+    rawValues: string;
+  };
+  /** Delta's own nouns, grouped for the same reason Iceberg's are. */
+  delta: {
+    boundVersion: string;
+    protocol: string;
+    metadata: string;
+    capabilities: string;
+    logArtifacts: string;
+    actionOccurrences: string;
+    cdf: string;
+    activeFiles: string;
+    tombstones: string;
+    providerInventory: string;
+  };
+  avroHeader: string;
+  avroBlocks: string;
+  avroBlock(ordinal: number): string;
   manifestRange(start: number, end: number): string;
   entryRange(start: number, end: number): string;
 }
@@ -100,6 +170,10 @@ export interface InspectionNavigationNode {
   children: InspectionNavigationNode[];
   /** Closed retained-page request used only when Outline discloses this node. */
   loadRequest?: PaimonAccountPageRequest;
+  /** Closed Iceberg account request used only by Outline disclosure. */
+  icebergLoadRequest?: IcebergPageRequest;
+  deltaLoadRequest?: DeltaPageRequest;
+  hudiLoadRequest?:HudiPageRequest;
   /** Format-native child admission carried by a Current Revision identity. */
   dataFileStructure?: {
     format: PaimonDataFileIdentityItem["fileFormat"];
@@ -166,6 +240,12 @@ export function projectInspectionNavigation(
 
   const file = session.data.targetKind === "paimonTable"
     ? projectPaimonFile(session, labels)
+    : session.data.targetKind === "icebergTable"
+      ? projectIcebergFile(session, labels)
+    : session.data.targetKind === "deltaTable"
+      ? projectDeltaFile(session, labels)
+    : session.data.targetKind === "hudiTable"
+      ? projectHudiFileDeep(session, labels)
     : session.data.targetKind === "orcFile"
       ? projectOrcFile(session, labels)
       : session.data.targetKind === "avroFile"
@@ -177,6 +257,714 @@ export function projectInspectionNavigation(
     file,
     leaf("query", labels.query, { root: "query" }),
   ];
+}
+function projectHudiFileDeep(
+  session: InspectionSessionBinding,
+  labels: InspectionNavigationLabels,
+): InspectionNavigationNode {
+  if (session.data.targetKind !== "hudiTable") return projectParquetFile(session, labels);
+  // One window length for every listing (ADR-0078). The old hardcoded 100 made
+  // the Outline ask for a window the Evidence setting had already decided.
+  const request = (kind: HudiPageRequest["kind"]): HudiPageRequest => ({
+    kind,
+    parentRef: null,
+    offset: 0,
+    limit: evidenceWindowRows(),
+  });
+  const node = (
+    id: string,
+    label: string,
+    page: import("../../types").HudiTableRoute,
+    loadRequest?: HudiPageRequest,
+    children: InspectionNavigationNode[] = [],
+  ): InspectionNavigationNode => ({
+    id,
+    label,
+    route: { root: "file", file: hudiRoute(page) },
+    children,
+    hudiLoadRequest: loadRequest,
+  });
+  const activeRequest = request("activeBaseFiles");
+  const retained = [session.data.currentPage, ...Object.values(session.data.outlinePages)]
+    .filter((page) => page?.kind === "activeBaseFiles")
+    .flatMap((page) => page?.items ?? []);
+  const activeItems = new Map(retained.flatMap((item) => (
+    item.kind === "activeBaseFile" ? [[item.fileRef, item] as const] : []
+  )));
+  const activeChildren = [...activeItems.values()].map((item) => {
+    const route = { page: "active-base-file" as const, fileRef: item.fileRef, fileName: item.relativePath.split("/").pop(), within: null, request: activeRequest };
+    const isActive = session.route.root === "file"
+      && session.route.file.kind === "hudiTable"
+      && session.route.file.page.page === "active-base-file"
+      && session.route.file.page.fileRef === item.fileRef;
+    const within = isActive
+      && session.route.root === "file"
+      && session.route.file.kind === "hudiTable"
+      && session.route.file.page.page === "active-base-file"
+      ? session.route.file.page.within
+      : null;
+    const rowGroup = within && "rowGroup" in within ? within.rowGroup : null;
+    const column = within && "column" in within ? within.column : null;
+    const parquetPage = within && "parquetPage" in within ? within.parquetPage : null;
+    const rowGroupChildren: InspectionNavigationNode[] = rowGroup === null ? [] : [
+      node(
+        hudiOutlineId.memberRowGroup(item.fileRef, rowGroup),
+        labels.rowGroup(rowGroup),
+        { ...route, within: { page: "row-group", rowGroup } },
+        undefined,
+        column === null ? [] : [
+          node(
+            hudiOutlineId.memberColumn(item.fileRef, rowGroup, column),
+            labels.columnChunk(column),
+            { ...route, within: { page: "column-chunk", rowGroup, column } },
+            undefined,
+            parquetPage === null ? [] : [
+              node(
+                hudiOutlineId.memberPage(item.fileRef, rowGroup, column, parquetPage),
+                labels.page(parquetPage),
+                { ...route, within: { page: "page", rowGroup, column, parquetPage } },
+                undefined,
+                within?.page === "page-stored-payload" ? [
+                  node(
+                    hudiOutlineId.memberStored(item.fileRef, rowGroup, column, parquetPage),
+                    labels.storedPayload,
+                    { ...route, within },
+                  ),
+                ] : [],
+              ),
+            ],
+          ),
+        ],
+      ),
+    ];
+    const children = isActive ? [
+      node(hudiOutlineId.memberSchema(item.fileRef), labels.formatSchema, { ...route, within: { page: "schema" } }),
+      node(
+        hudiOutlineId.memberRowGroups(item.fileRef),
+        labels.rowGroups,
+        { ...route, within: { page: "row-groups" } },
+        undefined,
+        rowGroupChildren,
+      ),
+    ] : [];
+    return node(hudiOutlineId.baseFile(item.fileRef), item.relativePath, route, undefined, children);
+  });
+  // A collection whose read is in flight states that, rather than drawing as a
+  // node with no children a reader would read as "empty" (ADR-0074).
+  const pendingKind = session.data.currentPagePending?.request.kind ?? null;
+  const hudiData = session.data;
+  // The base file the Route still addresses, re-projected when its window has
+  // moved away, so the Outline keeps the parent of the open page (ADR-0074).
+  const addressedBaseFile = session.route.root === "file"
+    && session.route.file.kind === "hudiTable"
+    && session.route.file.page.page === "active-base-file"
+    ? session.route.file.page
+    : null;
+  const ghostBaseFile = (drawn: InspectionNavigationNode[]): InspectionNavigationNode[] => {
+    if (!addressedBaseFile) return drawn;
+    const id = hudiOutlineId.baseFile(addressedBaseFile.fileRef);
+    if (drawn.some((child) => child.id === id)) return drawn;
+    return [...drawn, {
+      id,
+      label: addressedBaseFile.fileName ?? addressedBaseFile.fileRef,
+      route: {
+        root: "file" as const,
+        file: hudiRoute({ ...addressedBaseFile, within: null }),
+      },
+      children: [],
+    }];
+  };
+  // Every listing lane already fetches its rows; without this they landed in
+  // `outlinePages` and were never drawn, so an expanded account read as empty.
+  const retainedRows = (kind: HudiPageRequest["kind"]): InspectionNavigationNode[] => {
+    const found = [hudiData.currentPage, ...Object.values(hudiData.outlinePages)]
+      .find((candidate) => candidate?.kind === kind);
+    if (!found) return [];
+    const request: HudiPageRequest = {
+      kind,
+      parentRef: null,
+      offset: Number(found.offset),
+      limit: evidenceWindowRows(),
+    };
+    const rows = new Map<string, InspectionNavigationNode>();
+    for (const item of found.items) {
+      const projected = hudiRowNode(item, request);
+      if (projected && !rows.has(projected.id)) rows.set(projected.id, projected);
+    }
+    return [...rows.values()];
+  };
+  const childrenOf = (
+    kind: HudiPageRequest["kind"],
+    id: string,
+    nodes: InspectionNavigationNode[],
+  ): InspectionNavigationNode[] => (
+    nodes.length === 0 && pendingKind === kind
+      ? [{ id: hudiOutlineId.loading(id), label: labels.loading, route: null, children: [] }]
+      : nodes
+  );
+  return {
+    id: "file",
+    // The table the Session is bound to, by the name it was opened under. A
+    // generic "File" here names the node after its Route rather than after its
+    // subject, which is the one thing the Outline root exists to say.
+    label: session.data.overview?.sourceName ?? labels.fileOverview,
+    route: { root: "file", file: hudiRoute({ page: "overview" }) },
+    children: [
+      node("hudi-bound", labels.hudi.boundInstant, { page: "bound-instant" }),
+      node("hudi-contract", labels.hudi.contract, { page: "table-contract" }),
+      node("hudi-timeline", labels.hudi.timeline, { page: "timeline", request: request("timelineOccurrences") }, request("timelineOccurrences"), childrenOf("timelineOccurrences", "hudi-timeline", retainedRows("timelineOccurrences"))),
+      node("hudi-instant", labels.hudi.instantMetadata, { page: "instant-metadata", request: request("instantMetadata") }, request("instantMetadata"), childrenOf("instantMetadata", "hudi-instant", retainedRows("instantMetadata"))),
+      node("hudi-partitions", labels.hudi.partitions, { page: "partitions", request: request("partitions") }, request("partitions"), childrenOf("partitions", "hudi-partitions", retainedRows("partitions"))),
+      node("hudi-groups", labels.hudi.fileGroups, { page: "file-groups", request: request("fileGroups") }, request("fileGroups"), childrenOf("fileGroups", "hudi-groups", retainedRows("fileGroups"))),
+      node("hudi-slices", labels.hudi.fileSlices, { page: "file-slices", request: request("fileSlices") }, request("fileSlices"), childrenOf("fileSlices", "hudi-slices", retainedRows("fileSlices"))),
+      node("hudi-artifacts", labels.hudi.artifacts, { page: "artifacts", request: request("artifacts") }, request("artifacts"), childrenOf("artifacts", "hudi-artifacts", retainedRows("artifacts"))),
+      node("hudi-blocks", labels.hudi.logBlocks, { page: "log-blocks", request: request("logBlocks") }, request("logBlocks"), childrenOf("logBlocks", "hudi-blocks", retainedRows("logBlocks"))),
+      node("hudi-active", labels.hudi.activeBaseFiles, { page: "active-base-files", request: activeRequest }, activeRequest, ghostBaseFile(childrenOf("activeBaseFiles", "hudi-active", activeChildren))),
+      node("hudi-operations", labels.hudi.operations, { page: "operations" }),
+      node("hudi-capabilities", labels.hudi.capabilities, { page: "capabilities" }),
+      node("hudi-inventory", labels.hudi.providerInventory, { page: "provider-inventory" }),
+      node("hudi-resource", labels.hudi.resourceAccount, { page: "resource-account" }),
+      node("hudi-raw", labels.hudi.rawValues, { page: "raw-values", request: request("rawValues") }, request("rawValues"), childrenOf("rawValues", "hudi-raw", retainedRows("rawValues"))),
+    ],
+  };
+}
+
+/**
+ * One retained Hudi row as an Outline node.
+ *
+ * Rows the reader can address get their own Route; the rest are named but not
+ * navigable, because a node whose activation goes nowhere is worse than a node
+ * that plainly states it is a reading.
+ */
+function hudiRowNode(
+  item: import("../../types").HudiPageItem,
+  request: HudiPageRequest,
+): InspectionNavigationNode | null {
+  const route = (page: import("../../types").HudiTableRoute): InspectionRoute => ({
+    root: "file",
+    file: hudiRoute(page),
+  });
+  switch (item.kind) {
+    case "activeBaseFile":
+      return {
+        id: hudiOutlineId.baseFile(item.fileRef),
+        label: item.relativePath,
+        route: route({
+          page: "active-base-file",
+          fileRef: item.fileRef,
+          fileName: item.relativePath.split("/").pop(),
+          within: null,
+          request,
+        }),
+        children: [],
+      };
+    case "artifact":
+      return {
+        id: `hudi-artifact:${item.nodeRef}`,
+        label: item.relativePath,
+        route: route({ page: "artifact", artifactRef: item.nodeRef, request }),
+        children: [],
+      };
+    case "rawValue":
+      return {
+        id: `hudi-raw-value:${item.valueRef}`,
+        label: item.label,
+        route: route({ page: "raw-value", valueRef: item.valueRef, request }),
+        children: [],
+      };
+    case "timelineOccurrence":
+      return { id: `hudi-instant:${item.nodeRef}`, label: item.relativePath, route: null, children: [] };
+    case "partition":
+      return { id: `hudi-partition:${item.nodeRef}`, label: item.path, route: null, children: [] };
+    case "fileGroup":
+      return { id: `hudi-group:${item.nodeRef}`, label: item.fileId, route: null, children: [] };
+    case "fileSlice":
+      return {
+        id: `hudi-slice:${item.nodeRef}`,
+        label: `${item.fileId} · ${item.creationInstant}`,
+        route: null,
+        children: [],
+      };
+    case "logBlock":
+      return {
+        id: `hudi-block:${item.nodeRef}`,
+        label: `${item.ordinal} · ${item.blockType}`,
+        route: null,
+        children: [],
+      };
+    case "instantMetadata":
+      return {
+        id: `hudi-instant-metadata:${item.occurrenceRef}`,
+        label: item.operationType ?? item.occurrenceRef,
+        route: null,
+        children: [],
+      };
+  }
+}
+
+function projectDeltaFile(session: InspectionSessionBinding, labels: InspectionNavigationLabels): InspectionNavigationNode {
+  if (session.data.targetKind !== "deltaTable" || !session.data.overview) return projectParquetFile(session, labels);
+  const sections = session.data.overview.sections;
+  // One window length for every listing (ADR-0078). The old hardcoded 100 made
+  // the Outline ask for a window the Evidence setting had already decided.
+  const request = (parentRef: string): DeltaPageRequest => ({ parentRef, cursor: null, offset: 0, limit: evidenceWindowRows() });
+  const node = (id: string, label: string, page: import("../../types").DeltaTableRoute, load?: DeltaPageRequest, children: InspectionNavigationNode[] = []): InspectionNavigationNode => ({ id, label, route: { root: "file", file: deltaRoute(page) }, children, deltaLoadRequest: load });
+  const pages = [session.data.currentPage, ...Object.values(session.data.outlinePages)].filter((page) => page !== null);
+  const activeRequest = request(sections.activeFiles);
+  const cdfRequest = request(sections.actionOccurrences);
+  const activeItems = new Map<string, Extract<import("../../types").DeltaPageItem, { kind: "activeFile" }>>();
+  const cdfItems = new Map<string, Extract<import("../../types").DeltaPageItem, { kind: "actionOccurrence" }>>();
+  for (const page of pages.filter((candidate) => candidate.kind === "activeFiles")) for (const item of page.items) if (item.kind === "activeFile") activeItems.set(item.value.fileReference, item);
+  for (const page of pages.filter((candidate) => candidate.kind === "actionOccurrences")) for (const item of page.items) if (item.kind === "actionOccurrence" && item.value.kind === "addCdcFile" && item.value.logicalFileReference) cdfItems.set(item.value.logicalFileReference, item);
+  // A collection whose read is in flight states that, rather than drawing as a
+  // node with no children a reader would read as "empty" (ADR-0074).
+  const pendingParent = session.data.currentPagePending?.request.parentRef ?? null;
+  // Every listing lane already fetches its rows; without this they landed in
+  // `outlinePages` and were never drawn, so an expanded account read as empty.
+  const retainedRows = (parentRef: string): InspectionNavigationNode[] => {
+    const kind = parentRef === sections.logArtifacts ? "logArtifacts"
+      : parentRef === sections.actionOccurrences ? "actionOccurrences"
+      : parentRef === sections.activeFiles ? "activeFiles"
+      : parentRef === sections.tombstones ? "tombstones"
+      : parentRef === sections.providerInventory ? "providerInventory"
+      : null;
+    const found = kind ? pages.find((candidate) => candidate.kind === kind) : undefined;
+    if (!found) return [];
+    const listing: DeltaPageRequest = {
+      parentRef,
+      cursor: null,
+      offset: Number(found.offset),
+      limit: evidenceWindowRows(),
+    };
+    const rows = new Map<string, InspectionNavigationNode>();
+    for (const item of found.items) {
+      const projected = deltaRowNode(item, listing);
+      if (projected && !rows.has(projected.id)) rows.set(projected.id, projected);
+    }
+    return [...rows.values()];
+  };
+  const childrenOf = (id: string, parentRef: string, nodes: InspectionNavigationNode[]): InspectionNavigationNode[] => (
+    nodes.length === 0 && pendingParent === parentRef
+      ? [{ id: deltaOutlineId.loading(id), label: labels.loading, route: null, children: [] }]
+      : nodes
+  );
+  // The member the Route still addresses, re-projected when its window has
+  // moved away, so the Outline keeps the parent of the open page (ADR-0074).
+  const addressedMember = session.route.root === "file"
+    && session.route.file.kind === "deltaTable"
+    && (session.route.file.page.page === "active-file" || session.route.file.page.page === "cdf-file")
+    ? session.route.file.page
+    : null;
+  const activeChildren = [...activeItems.values()].map((item) => node(deltaOutlineId.activeFile(item.value.fileReference), item.value.path, { page: "active-file", fileReference: item.value.fileReference, fileName: item.value.path.split("/").pop(), within: null, request: activeRequest }, undefined, deltaMemberChildren(item.value.fileReference, item.value.path, activeRequest, session, labels)));
+  const cdfChildren = [...cdfItems.values()].map((item) => node(deltaOutlineId.cdfFile(item.value.logicalFileReference!), item.value.path ?? item.value.logicalFileReference!, { page: "cdf-file", actionRef: item.value.reference, fileReference: item.value.logicalFileReference!, fileName: item.value.path?.split("/").pop(), within: null, request: cdfRequest }, undefined, deltaMemberChildren(item.value.logicalFileReference!, item.value.path ?? item.value.logicalFileReference!, cdfRequest, session, labels, "cdf-file", item.value.reference)));
+  const ghostMember = (kind: "active-file" | "cdf-file", drawn: InspectionNavigationNode[]) => {
+    if (!addressedMember || addressedMember.page !== kind) return drawn;
+    const id = kind === "cdf-file"
+      ? deltaOutlineId.cdfFile(addressedMember.fileReference)
+      : deltaOutlineId.activeFile(addressedMember.fileReference);
+    if (drawn.some((child) => child.id === id)) return drawn;
+    return [...drawn, {
+      id,
+      label: addressedMember.fileName ?? addressedMember.fileReference,
+      route: {
+        root: "file" as const,
+        file: deltaRoute({ ...addressedMember, within: null }),
+      },
+      children: deltaMemberChildren(
+        addressedMember.fileReference,
+        addressedMember.fileName ?? addressedMember.fileReference,
+        addressedMember.request,
+        session,
+        labels,
+        kind,
+        addressedMember.page === "cdf-file" ? addressedMember.actionRef : undefined,
+      ),
+    }];
+  };
+  return {
+    id: "file",
+    // The table the Session is bound to, by the name it was opened under. A
+    // generic "File" here names the node after its Route rather than after its
+    // subject, which is the one thing the Outline root exists to say.
+    label: session.data.overview.sourceName ?? labels.fileOverview,
+    route: { root: "file", file: deltaRoute({ page: "overview" }) },
+    children: [
+      node("delta-bound-version", labels.delta.boundVersion, { page: "bound-version" }),
+      node("delta-protocol", labels.delta.protocol, { page: "protocol" }),
+      node("delta-metadata", labels.delta.metadata, { page: "metadata" }),
+      node("delta-log", labels.delta.logArtifacts, { page: "log-artifacts", request: request(sections.logArtifacts) }, request(sections.logArtifacts), childrenOf("delta-log", sections.logArtifacts, retainedRows(sections.logArtifacts))),
+      node("delta-actions", labels.delta.actionOccurrences, { page: "action-occurrences", request: cdfRequest }, cdfRequest, childrenOf("delta-actions", cdfRequest.parentRef, retainedRows(cdfRequest.parentRef))),
+      node("delta-cdf", labels.delta.cdf, { page: "cdf", request: cdfRequest }, cdfRequest, ghostMember("cdf-file", childrenOf("delta-cdf", sections.actionOccurrences, cdfChildren))),
+      node("delta-active", labels.delta.activeFiles, { page: "active-files", request: activeRequest }, activeRequest, ghostMember("active-file", childrenOf("delta-active", sections.activeFiles, activeChildren))),
+      node("delta-tombstones", labels.delta.tombstones, { page: "tombstones", request: request(sections.tombstones) }, request(sections.tombstones), childrenOf("delta-tombstones", sections.tombstones, retainedRows(sections.tombstones))),
+      node("delta-capabilities", labels.delta.capabilities, { page: "capabilities" }),
+      node("delta-inventory", labels.delta.providerInventory, { page: "provider-inventory", request: request(sections.providerInventory) }, request(sections.providerInventory), childrenOf("delta-inventory", sections.providerInventory, retainedRows(sections.providerInventory))),
+    ],
+  };
+}
+
+/**
+ * One retained Delta row as an Outline node. Rows the reader can address get
+ * their own Route; the rest are named but not navigable.
+ */
+function deltaRowNode(
+  item: import("../../types").DeltaPageItem,
+  request: DeltaPageRequest,
+): InspectionNavigationNode | null {
+  const route = (page: import("../../types").DeltaTableRoute): InspectionRoute => ({
+    root: "file",
+    file: deltaRoute(page),
+  });
+  switch (item.kind) {
+    case "activeFile":
+      return {
+        id: deltaOutlineId.activeFile(item.value.fileReference),
+        label: item.value.path,
+        route: route({
+          page: "active-file",
+          fileReference: item.value.fileReference,
+          fileName: item.value.path.split("/").pop(),
+          within: null,
+          request,
+        }),
+        children: [],
+      };
+    case "logArtifact":
+      return {
+        id: `delta-artifact:${item.value.reference}`,
+        label: item.value.path,
+        route: route({ page: "log-artifact", artifactRef: item.value.reference, request }),
+        children: [],
+      };
+    case "actionOccurrence":
+      return {
+        id: `delta-action:${item.value.reference}`,
+        label: `${item.value.kind} · v${item.value.version}:${item.value.ordinal}`,
+        route: route({ page: "action-occurrence", actionRef: item.value.reference, request }),
+        children: [],
+      };
+    case "tombstone":
+      return {
+        id: `delta-tombstone:${item.value.reference}`,
+        label: item.value.path,
+        route: route({ page: "tombstone", tombstoneRef: item.value.reference, request }),
+        children: [],
+      };
+    case "providerInventory":
+      return {
+        id: `delta-inventory-entry:${item.value.reference}`,
+        label: item.value.path,
+        route: null,
+        children: [],
+      };
+  }
+}
+
+function deltaMemberChildren(fileReference: string, path: string, request: DeltaPageRequest, session: InspectionSessionBinding, labels: InspectionNavigationLabels, memberKind: "active-file" | "cdf-file" = "active-file", actionRef?: string): InspectionNavigationNode[] {
+  if (session.route.root !== "file" || session.route.file.kind !== "deltaTable" || session.route.file.page.page !== memberKind || session.route.file.page.fileReference !== fileReference) return [];
+  const active = session.route.file.page; const current = active.within;
+  const route = (within: ParquetFileRoute): InspectionRoute => ({ root: "file", file: deltaRoute(memberKind === "active-file" ? { page: "active-file", fileReference, fileName: path.split("/").pop(), within, request } : { page: "cdf-file", actionRef: actionRef!, fileReference, fileName: path.split("/").pop(), within, request }) });
+  const rowGroup = current && "rowGroup" in current ? current.rowGroup : null; const column = current && "column" in current ? current.column : null; const physicalPage = current && "parquetPage" in current ? current.parquetPage : null;
+  const rowChildren: InspectionNavigationNode[] = rowGroup === null ? [] : [{ id: deltaOutlineId.memberRowGroup(fileReference, rowGroup), label: labels.rowGroup(rowGroup), route: route({ page: "row-group", rowGroup }), children: column === null ? [] : [{ id: deltaOutlineId.memberColumn(fileReference, rowGroup, column), label: labels.columnChunk(column), route: route({ page: "column-chunk", rowGroup, column }), children: physicalPage === null ? [] : [{ id: deltaOutlineId.memberPage(fileReference, rowGroup, column, physicalPage), label: labels.page(physicalPage), route: route({ page: "page", rowGroup, column, parquetPage: physicalPage }), children: current?.page === "page-stored-payload" ? [{ id: deltaOutlineId.memberStored(fileReference, rowGroup, column, physicalPage), label: labels.storedPayload, route: route(current), children: [] }] : [] }] }] }];
+  return [leaf(deltaOutlineId.memberSchema(fileReference), labels.formatSchema, route({ page: "schema" })), { id: deltaOutlineId.memberRowGroups(fileReference), label: labels.rowGroups, route: route({ page: "row-groups" }), children: rowChildren }];
+}
+
+function projectIcebergFile(
+  session: InspectionSessionBinding,
+  labels: InspectionNavigationLabels,
+): InspectionNavigationNode {
+  if (session.data.targetKind !== "icebergTable") return projectParquetFile(session, labels);
+  const allPages: IcebergPage[] = [
+    session.data.currentPage,
+    ...Object.values(session.data.outlinePages),
+  ].filter((page): page is IcebergPage => page !== null);
+  const request = (
+    kind: IcebergPageRequest["kind"],
+    parentRef: string | null = null,
+  ): IcebergPageRequest => ({ kind, parentRef, offset: 0, limit: evidenceWindowRows() });
+  const page = (kind: IcebergPageRequest["kind"], parentRef: string | null = null) => (
+    allPages.find((candidate) => candidate.kind === kind && candidate.parentRef === parentRef)
+  );
+  const requestOf = (candidate: IcebergPage): IcebergPageRequest => ({
+    kind: candidate.kind,
+    parentRef: candidate.parentRef,
+    offset: Number(candidate.offset),
+    limit: evidenceWindowRows(),
+  });
+  // A collection whose read is in flight states that, rather than drawing as a
+  // node with no children a reader would read as "empty" (ADR-0074).
+  const pendingKind = session.data.currentPagePending?.request.kind ?? null;
+  const pendingParent = session.data.currentPagePending?.request.parentRef ?? null;
+  const childrenOf = (
+    kind: IcebergPageRequest["kind"],
+    id: string,
+    parentRef: string | null,
+    nodes: InspectionNavigationNode[],
+  ): InspectionNavigationNode[] => (
+    nodes.length === 0 && pendingKind === kind && pendingParent === parentRef
+      ? [{
+          id: icebergOutlineId.loading(id),
+          label: labels.loading,
+          route: null,
+          children: [],
+        }]
+      : nodes
+  );
+  const occurrenceChildren = page("manifestOccurrences")?.items.flatMap((item) => (
+    item.kind === "manifestOccurrence"
+      ? [{
+          id: icebergOutlineId.occurrence(item.occurrenceRef),
+          label: labels.iceberg.occurrence(item.ordinal),
+          route: routeForIcebergManifestOccurrence(item, requestOf(page("manifestOccurrences")!)),
+          children: [],
+        }]
+      : []
+  )) ?? [];
+  const artifactChildren = page("manifestArtifacts")?.items.flatMap((item) => (
+    item.kind === "manifestArtifact"
+      ? [{
+          id: icebergOutlineId.artifact(item.manifestRef),
+          label: item.manifestLocation.split("/").pop() ?? item.manifestLocation,
+          route: routeForIcebergManifestArtifact(item, requestOf(page("manifestArtifacts")!)),
+          // Without its own request this node is not even expandable, so the
+          // entries under an artifact could never be disclosed from the Outline.
+          icebergLoadRequest: request("manifestEntries", item.manifestRef),
+          children: childrenOf(
+            "manifestEntries",
+            icebergOutlineId.artifact(item.manifestRef),
+            item.manifestRef,
+            page("manifestEntries", item.manifestRef)?.items.flatMap((entry) => (
+              entry.kind === "manifestEntry"
+                ? [{
+                    id: icebergOutlineId.entry(entry.entryRef),
+                    label: labels.iceberg.entry(entry.ordinal),
+                    route: routeForIcebergManifestEntry(
+                      entry,
+                      requestOf(page("manifestEntries", item.manifestRef)!),
+                    ),
+                    children: [],
+                  }]
+                : []
+            )) ?? [],
+          ),
+        }]
+      : []
+  )) ?? [];
+  // The identity the Route still addresses, re-projected when its window has
+  // moved away. Without it the Outline drops the parent of the page the reader
+  // is standing on (ADR-0074).
+  const addressedIdentity = session.route.root === "file"
+    && session.route.file.kind === "icebergTable"
+    && session.route.file.page.page === "file-identity"
+    ? session.route.file.page
+    : null;
+  const identityChildren = page("fileIdentities")?.items.flatMap((item) => (
+    item.kind === "fileIdentity"
+      ? [{
+          id: icebergOutlineId.identity(item.fileIdentityRef),
+          label: item.location.split("/").pop() ?? item.location,
+          route: routeForIcebergFileIdentity(item, requestOf(page("fileIdentities")!)),
+          children: icebergMemberNavigation(
+            item,
+            session,
+            requestOf(page("fileIdentities")!),
+            labels,
+          ),
+        }]
+      : []
+  )) ?? [];
+  const identityNodes = addressedIdentity
+    && !identityChildren.some(
+      (child) => child.id === icebergOutlineId.identity(addressedIdentity.identityRef),
+    )
+    ? [...identityChildren, {
+        id: icebergOutlineId.identity(addressedIdentity.identityRef),
+        label: addressedIdentity.fileName ?? addressedIdentity.identityRef,
+        route: {
+          root: "file" as const,
+          file: icebergRoute({ ...addressedIdentity, within: null, physical: null }),
+        },
+        children: [] as InspectionNavigationNode[],
+      }]
+    : identityChildren;
+  const retainedChildren = page("retainedValues")?.items.flatMap((item) => (
+    item.kind === "retainedValue"
+      ? [{
+          id: icebergOutlineId.retainedValue(item.valueRef),
+          label: item.label,
+          route: routeForIcebergRetainedValue(item, requestOf(page("retainedValues")!)),
+          children: [],
+        }]
+      : []
+  )) ?? [];
+  const collection = (
+    id: string,
+    label: string,
+    pageName: "bound-snapshot" | "schema" | "partition-specs" | "sort-orders"
+      | "manifest-occurrences" | "manifest-artifacts" | "file-identities",
+    loadRequest: IcebergPageRequest,
+    children: InspectionNavigationNode[] = [],
+  ): InspectionNavigationNode => ({
+    id,
+    label,
+    route: { root: "file", file: icebergRoute({ page: pageName }) },
+    children: childrenOf(loadRequest.kind, id, null, children),
+    icebergLoadRequest: loadRequest,
+  });
+  return {
+    id: "file",
+    // The table the Session is bound to, by the name it was opened under. A
+    // generic "File" here names the node after its Route rather than after its
+    // subject, which is the one thing the Outline root exists to say.
+    label: session.data.overview?.sourceName ?? labels.fileOverview,
+    route: { root: "file", file: icebergRoute({ page: "overview" }) },
+    children: [
+      collection("iceberg-snapshot", labels.iceberg.boundSnapshot, "bound-snapshot", request("snapshotSummary")),
+      collection("iceberg-schema", labels.iceberg.schema, "schema", request("schemaFields")),
+      collection("iceberg-partition-specs", labels.iceberg.partitionSpecs, "partition-specs", request("partitionSpecs")),
+      collection("iceberg-sort-orders", labels.iceberg.sortOrders, "sort-orders", request("sortOrders")),
+      collection("iceberg-occurrences", labels.iceberg.manifestOccurrences, "manifest-occurrences", request("manifestOccurrences"), occurrenceChildren),
+      collection("iceberg-artifacts", labels.iceberg.manifestArtifacts, "manifest-artifacts", request("manifestArtifacts"), artifactChildren),
+      collection("iceberg-files", labels.iceberg.fileIdentities, "file-identities", request("fileIdentities"), identityNodes),
+      {
+        id: "iceberg-retained-values",
+        label: labels.iceberg.retainedValues,
+        route: null,
+        children: childrenOf("retainedValues", "iceberg-retained-values", null, retainedChildren),
+        icebergLoadRequest: request("retainedValues"),
+      },
+    ],
+  };
+}
+
+function icebergMemberNavigation(
+  item: IcebergFileIdentityItem,
+  session: InspectionSessionBinding,
+  accountRequest: IcebergPageRequest,
+  labels: InspectionNavigationLabels,
+): InspectionNavigationNode[] {
+  if (
+    session.route.root !== "file"
+    || session.route.file.kind !== "icebergTable"
+    || session.route.file.page.page !== "file-identity"
+    || session.route.file.page.identityRef !== item.fileIdentityRef
+    || !item.fileRef
+  ) return [];
+  const active = session.route.file.page;
+  const route = (
+    within: ParquetFileRoute | null,
+    physical: Extract<typeof active, { page: "file-identity" }>["physical"],
+  ): InspectionRoute => ({
+    root: "file",
+    file: icebergRoute({
+      page: "file-identity",
+      identityRef: item.fileIdentityRef,
+      fileRef: item.fileRef,
+      fileName: item.location.split("/").pop() ?? item.location,
+      fileFormat: item.fileFormat,
+      content: item.content,
+      within,
+      physical,
+      accountRequest,
+    }),
+  });
+  if (item.fileFormat === "parquet") {
+    const current = active.within;
+    const rowGroup = current && "rowGroup" in current ? current.rowGroup : null;
+    const column = current && "column" in current ? current.column : null;
+    const parquetPage = current && "parquetPage" in current ? current.parquetPage : null;
+    const rowGroupChildren: InspectionNavigationNode[] = rowGroup === null ? [] : [{
+      id: icebergOutlineId.memberRowGroup(item.fileIdentityRef, rowGroup),
+      label: labels.rowGroup(rowGroup),
+      route: route({ page: "row-group", rowGroup }, null),
+      children: column === null ? [] : [{
+        id: icebergOutlineId.memberColumn(item.fileIdentityRef, rowGroup, column),
+        label: labels.columnChunk(column),
+        route: route({ page: "column-chunk", rowGroup, column }, null),
+        children: parquetPage === null ? [] : [{
+          id: icebergOutlineId.memberPage(item.fileIdentityRef, rowGroup, column, parquetPage),
+          label: labels.page(parquetPage),
+          route: route({ page: "page", rowGroup, column, parquetPage }, null),
+          children: current?.page === "page-stored-payload" ? [{
+            id: icebergOutlineId.memberStored(item.fileIdentityRef, rowGroup, column, parquetPage),
+            label: labels.storedPayload,
+            route: route(current, null),
+            children: [],
+          }] : [],
+        }],
+      }],
+    }];
+    return [
+      leaf(icebergOutlineId.memberSchema(item.fileIdentityRef), labels.formatSchema, route({ page: "schema" }, null)),
+      {
+        id: icebergOutlineId.memberRowGroups(item.fileIdentityRef),
+        label: labels.rowGroups,
+        route: route({ page: "row-groups" }, null),
+        children: rowGroupChildren,
+      },
+    ];
+  }
+  if (item.fileFormat === "orc") {
+    const physical = active.physical?.kind === "orcFile" ? active.physical.page : null;
+    const stripe = physical && "stripe" in physical ? physical.stripe : null;
+    const stream = physical && "stream" in physical ? physical.stream : null;
+    return [
+      leaf(icebergOutlineId.memberOrcSchema(item.fileIdentityRef), labels.formatSchema, route(null, {
+        kind: "orcFile",
+        page: { page: "schema" },
+      })),
+      {
+        id: icebergOutlineId.memberOrcStripes(item.fileIdentityRef),
+        label: labels.orcStripes,
+        route: route(null, { kind: "orcFile", page: { page: "stripes" } }),
+        children: stripe === null ? [] : [{
+          id: icebergOutlineId.memberOrcStripe(item.fileIdentityRef, stripe),
+          label: labels.orcStripe(stripe),
+          route: route(null, { kind: "orcFile", page: { page: "stripe", stripe } }),
+          children: stream === null ? [] : [{
+            id: icebergOutlineId.memberOrcStream(item.fileIdentityRef, stripe, stream),
+            label: labels.orcStream(stream),
+            route: route(null, { kind: "orcFile", page: { page: "stream", stripe, stream } }),
+            children: physical?.page === "stream-stored-payload" ? [{
+              id: icebergOutlineId.memberOrcStored(item.fileIdentityRef, stripe, stream),
+              label: labels.storedPayload,
+              route: route(null, { kind: "orcFile", page: physical }),
+              children: [],
+            }] : [],
+          }],
+        }],
+      },
+    ];
+  }
+  if (item.fileFormat === "avro") {
+    const physical = active.physical?.kind === "avroFile" ? active.physical.page : null;
+    const block = physical && "block" in physical ? physical.block : null;
+    return [
+      leaf(icebergOutlineId.memberAvroHeader(item.fileIdentityRef), labels.avroHeader, route(null, {
+        kind: "avroFile", page: { page: "header" },
+      })),
+      leaf(icebergOutlineId.memberAvroSchema(item.fileIdentityRef), labels.formatSchema, route(null, {
+        kind: "avroFile", page: { page: "schema" },
+      })),
+      {
+        id: icebergOutlineId.memberAvroBlocks(item.fileIdentityRef),
+        label: labels.avroBlocks,
+        route: route(null, { kind: "avroFile", page: { page: "blocks" } }),
+        children: block === null ? [] : [{
+          id: icebergOutlineId.memberAvroBlock(item.fileIdentityRef, block),
+          label: labels.avroBlock(block),
+          route: route(null, { kind: "avroFile", page: { page: "block", block } }),
+          children: physical?.page === "block-stored-payload" ? [{
+            id: icebergOutlineId.memberAvroStored(item.fileIdentityRef, block),
+            label: labels.storedPayload,
+            route: route(null, { kind: "avroFile", page: physical }),
+            children: [],
+          }] : [],
+        }],
+      },
+    ];
+  }
+  return [];
 }
 
 function projectCsvFile(labels: InspectionNavigationLabels): InspectionNavigationNode {

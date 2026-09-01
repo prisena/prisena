@@ -60,17 +60,20 @@
   frontend build, and focused 1280×720 Browser Mock interaction pass; the full
   required-size matrix and native acceptance remain pending.
   ADR-0050 through ADR-0052's product-critical complete Open-time Structure
-  Snapshot, immutable Parquet/Paimon arenas, Open Attempt lifecycle, and
+  Snapshot, immutable format-native arenas, Open Attempt lifecycle, and
   versioned Session/process admission are implemented. Their gate passes the
   complete frontend and locked Rust workspace suites, the production build,
   rustfmt, and workspace all-target Clippy with
   warnings denied. Their ADR status sections retain the larger representation,
-  cancellation, parallelism, settings, and diagnostic acceptance work. Native
-  WKWebView source-mutation/Open-lifecycle acceptance remains pending.
+  cancellation, parallelism, settings, and diagnostic acceptance work. The
+  broader shared File/Run/Paimon source-mutation and Open-lifecycle native
+  acceptance remains pending; this does not override the separate
+  Iceberg/Delta/Hudi debug-bundle functional pass below.
 - **Implemented next, not release-accepted:** ADR-0053 through ADR-0056 and
   [`S3_REMOTE_READING.md`](S3_REMOTE_READING.md) specify named Connections,
   native Keychain capabilities, one path per native Window, guarded direct
-  read-only S3 adapters, complete file/Paimon Session parity, and the
+  read-only S3 adapters, complete file/Paimon/Iceberg/Delta/Hudi Session
+  composition, and the
   Silo/native/shipping gates. The Tauri-composed settings/authority foundation
   now covers owner-only descriptor-relative fixed-child access, lifetime
   locking, explicit startup classification, and strict typed V1 Connection,
@@ -89,10 +92,10 @@
   guarded live reads, private DataFusion Query, safe summaries, typed errors,
   and fresh-lease Open Latest. Remote Paimon now passes its append-only
   table-rooted closure, retained structure, nested Preview, Query,
-  replacement-failure and Workspace recognition gates. The latest real Silo
-  rerun stopped at bounded public attestation timeouts before container
-  creation and is not a pass. Broader provider/adversarial coverage, real-Silo,
-  the remaining signed native gates, and
+  replacement-failure and Workspace recognition gates. Iceberg, Delta, and
+  Hudi now pass their deterministic contained-transport/core gates and the
+  exact pinned per-format Silo matrix. Broader provider/adversarial coverage,
+  the remaining properly signed/entitled credential gates, and
   signed/notarized artifact acceptance keep the supported product claim
   local-only.
 - **Paimon Deep Inspection:** Phase 0 and Phase 1 are implemented in the
@@ -103,14 +106,27 @@
   remain pending. History/Revision Change, an available same-pass Query Scan
   Account, and Physical Artifact Detail remain deferred; remote remains
   implemented but not release accepted.
-- **Last updated:** 2026-08-24
-- **Scope:** macOS, bounded local-directory discovery, local Parquet files, a
-  local Apache Paimon table directory opened through the picker or discovered
-  and activated from the Explorer, in-memory revision-bound Inspection
-  Sessions, Current Revision Paimon inspection, physical Page inspection with
-  bounded inline data preview, and a recursive directional main-window Split
-  Tree, plus the implemented but not
-  release-accepted S3-compatible remote Parquet/Paimon vertical slices
+- **Static sibling table formats:** ADR-0082 through ADR-0086 add local and
+  contained-S3 Iceberg, Delta Lake, and Hudi Inspection Targets behind the
+  existing closed Session seam. Each has format-native revision/account pages,
+  opaque member drill-in, exact-revision Query/Open Latest, a strict frontend
+  decoder, Outline/Breadcrumb routes, and Account Grid presentation. The
+  cross-format Browser Mock matrix and exact pinned Iceberg/Delta/Hudi Silo lane
+  pass, but neither is native UI proof. A separate 2026-08-30 local
+  debug-bundle native functional matrix exercised pickers, revision pages,
+  navigation, member Preview,
+  Query/Run, Open Latest, focus, and Panel maximize/restore. Signed credential
+  handling, signing/notarization, clean delivered-artifact, and shipping-
+  exclusion acceptance remain open. The product claim therefore remains a
+  local-only prototype rather than a release-supported remote capability.
+- **Last updated:** 2026-08-30
+- **Scope:** macOS, bounded local-directory discovery, local Parquet/ORC/Avro/
+  CSV files, and local Paimon, Iceberg, Delta, or Hudi table targets opened through their native
+  authority entry point or an opaque recognized Explorer entry, in-memory
+  revision-bound Inspection Sessions, format-native Table Revision Accounts,
+  physical member inspection with bounded Preview/Introspect, and a recursive
+  directional main-window Split Tree, plus implemented but not release-
+  accepted contained S3-compatible file and table-format vertical slices
 
 This document is the canonical product and information-architecture map. It
 distinguishes implemented behavior from candidate and explicitly deferred work.
@@ -279,10 +295,12 @@ native WKWebView/macOS acceptance remain pending.
 
 ## Product promise
 
-Help a DataFusion, Arrow, analytical-file-format, or Apache Paimon developer answer three
+Help a DataFusion, Arrow, analytical-file-format, Paimon, Iceberg, Delta Lake,
+or Hudi developer answer three
 questions without switching between command-line tools:
 
-1. What format-native structure and metadata does this file or Paimon table declare?
+1. What format-native structure and metadata does this file or table declare
+   at its bound revision?
 2. What did DataFusion plan and execute for this SQL?
 3. What bounded Arrow output evidence did the completed query produce?
 
@@ -290,7 +308,7 @@ The current product optimizes for local inspection, evidence fidelity, dense
 tables, and fast navigation. It does not try to be a SQL IDE, data catalog,
 general-purpose database client, or observability platform.
 
-## Accepted Connection and remote-reading slice — foundation in progress
+## Accepted Connection and remote-reading slice — implemented prototype, release acceptance pending
 
 [The implementation specification](S3_REMOTE_READING.md) assembles the
 resolved [#127 map](https://github.com/prisena/prisena/issues/127) and
@@ -312,13 +330,14 @@ The accepted product direction is:
 - direct native library-backed S3 ranges guarded by an exact Object Revision,
   with finite retry/cache/request/byte/deadline policy and no full-object
   staging fallback;
-- complete contained Paimon object closure and injected read-only FileIO, or no
-  remote Paimon capability; and
+- complete contained format-owned object closure and caller-injected read-only
+  storage for Paimon, Iceberg, Delta, and Hudi, or no remote capability for
+  that table format; and
 - the existing Session/route/Preview/Introspect/query behavior, with remote
   provenance and failures kept explicit.
 
 The supported product claim is still local-only, while the following remote
-Parquet and Paimon development slices are implemented. Their native foundation
+file and table-format development slices are implemented. Their native foundation
 includes settings startup/recovery/atomic mutation plus a non-secret
 `ConnectionAuthority` tracer that mints identities, gates revisions, projects
 restored configuration as unchecked, resolves only anonymous,
@@ -340,7 +359,19 @@ provenance/read summaries, typed failures, and exact-Revision Open Latest.
 Remote Paimon uses the same Root/Session seam with an injected read-only
 Operator, frozen positive/negative object closure, retained Manifest plus
 Parquet/ORC/Avro child structure, guarded Query, and typed failure/Open Latest.
-Deterministic loopback and pinned Silo gates pass. The 2026-08-17 focused
+Remote Iceberg begins only at an explicit metadata JSON and freezes its exact
+metadata/Manifest/data/delete closure. Remote Delta recognizes a bounded
+`_delta_log` and freezes log/checkpoint/sidecar/data/CDF/DV evidence for one
+Bound Version. Remote Hudi recognizes bounded `.hoodie` evidence and freezes
+one completed Instant plus Timeline/File Slice/provider inventory. Query and
+Open Latest for all three reacquire a fresh Generation through the retained
+Connection Revision/Mount binding, and every unknown read or mutation fails
+closed. Deterministic injected-transport gates and the real compatible
+Iceberg-v2/Delta-V1-DV/Hudi-v6-COW Silo matrix pass. A separate 2026-08-30
+local debug-bundle native functional matrix passes for all three formats, with
+the capture-associated AppKit diagnostics caveat recorded in Local Prototype
+Acceptance.
+The 2026-08-17 focused
 1280×720 Browser Mock recheck also keeps Connections as a peer Activity,
 preserves inline drafts and existing Editor Tabs across Activity switches,
 uses no Web dialog, passes roving Activity keyboard navigation, fits without
@@ -354,9 +385,9 @@ complete focused checklist on 2026-08-17: two local fixture paths remain
 one-per-Window, and selecting the path already owned by another Window focuses
 that Window without copying or replacement. That narrow current-bundle check
 is not the remote-Mount owner matrix, signed Keychain Sheet,
-progress/cancellation, or distribution acceptance. Remote Paimon,
-remaining adversaries, the full signed native UX matrix, and signed/notarized
-artifact acceptance remain incomplete.
+progress/cancellation, or distribution acceptance. Remaining adversaries, the
+  full properly signed/entitled Keychain and credential UX matrix, and
+  signed/notarized artifact acceptance remain incomplete.
 
 The following real Silo-backed native smoke found and repaired a production-
 only Query white screen, then owner review found the initial state-only repair
@@ -383,8 +414,8 @@ TeamIdentifier, or entitlements, so `SecItemAdd` returns
 zero valid code-signing identities; Prisena therefore does not weaken to the
 legacy Keychain. The native command maps the condition to a stable safe code,
 and the Connections Activity preserves and focuses an inline error after
-refreshing the unchanged registry. Actual static save remains a signed-native
-acceptance item.
+refreshing the unchanged registry. Actual static save remains a properly
+signed/entitled credential acceptance item.
 
 The implementation may describe only tested used operations, never “100% S3
 compatible.” Browser Mock remains presentation evidence. The digest-pinned Silo
@@ -397,7 +428,7 @@ or harness enters the delivered `.app` or release archive.
 | User | Primary job |
 | --- | --- |
 | DataFusion developer | Relate SQL, logical/physical plans, and terminal metrics |
-| Parquet/Arrow/Paimon developer | Inspect physical layout metadata, Paimon table structure, and output batch shape |
+| File/table-format developer | Inspect physical layout metadata, Paimon/Iceberg/Delta/Hudi revision structure, and output batch shape |
 | Performance investigator | Identify suspicious Row Groups, columns, encodings, statistics, or plan operators |
 | Data engineer | Sanity-check a local file before using lower-level tools |
 
@@ -430,7 +461,7 @@ The currently implemented hierarchy is:
 Workspace
 ├── Tool Dock Layout (presentation only)
 │   ├── Workspace Explorer (discovery only)
-│   │   └── one local-directory Root / lazy directories / Parquet or Paimon-table candidates
+│   │   └── one local or remote Root / lazy directories / recognized file and table candidates
 │   ├── one shared active-Tab Outline
 │   ├── File context → Evidence + one replaceable Preview + contextual Physical entries
 │   └── Run context → one immutable Run Result
@@ -447,12 +478,13 @@ Workspace
 The Workspace Explorer is a movable Tool View outside the Editor Split Tree and
 owns no open work. The Outline, Evidence, Preview, Physical entries, and Run
 Result Tool Views likewise project only existing active context under ADR-0045.
-A native folder picker
-opens one user-authorized local-directory Root at a time;
-opening another folder replaces it. Opaque process-local references identify
+A native picker or one committed Mount opens zero or one Workspace Root per
+native Window; choosing a second path from an occupied Window creates another
+Window or focuses the existing owner. Opaque process-local references identify
 the Root, entries, and continuation cursors; bounded pages discover
-directories; regular Parquet, ORC, Avro, and CSV candidates; and directories a
-Paimon-table probe classifies as table candidates. Directory expansion loads
+directories; regular Parquet, ORC, Avro, and CSV candidates; Paimon, Delta,
+and Hudi table directories; and explicit Iceberg metadata JSON candidates.
+Directory expansion loads
 on demand. A Root refresh starts a new discovery generation and invalidates
 its previous entries and cursors; closing the Root removes discovery state
 only and never closes Tabs or Sessions.
@@ -892,11 +924,9 @@ through
 implemented. Their automated gates pass; the native GUI pass noted under
 Status above has not separately covered this slice. Paimon Deep Inspection
 Phase 0/1 extends that baseline in the working tree; its complete required-size
-Browser and native acceptance remains pending. The repeatable working-tree gate
-passes 678 frontend tests across 77 files with 3,688 `expect()` calls, the
-production frontend build, 382 locked Rust workspace tests plus three explicit
-ignored external tests, rustfmt, and workspace all-target Clippy with warnings
-denied:
+Browser and native acceptance remains pending. The repeatable frontend/build
+and locked Rust formatting/test/Clippy gates pass; exact suite counts belong to
+the test runner rather than this product contract:
 
 - opening a local Apache Paimon table directory as one revision-bound Table
   Format Target, either through an explicit picker in the Open menu or by
@@ -987,6 +1017,48 @@ not a delivered scan explanation. Explorer
 auto-detection of table directories was in this list originally and shipped
 after — see ADR-0021's amendment.
 
+### Implemented Iceberg, Delta Lake, and Hudi Table Format Targets
+
+[ADR-0082](decisions/0082-add-iceberg-delta-and-hudi-as-static-table-format-targets.md)
+adds three static sibling modules behind the same Session/Open/Query seam. The
+formats share lifecycle and Account Grid grammar, not domain DTOs:
+
+- **Iceberg** opens one explicitly authorized metadata JSON and binds its exact
+  v1/v2 Snapshot. It retains metadata, schema/spec/sort, Manifest occurrence/
+  artifact/entry, data/delete, metrics, partition, raw-value, provider-
+  inventory, and resource-account evidence. Admitted Parquet/ORC/Avro members
+  keep their physical hierarchy. Query uses the exact static provider with
+  equality and position deletes; catalog refresh, v3, encryption, and Puffin
+  DV remain typed terminal outcomes.
+- **Delta Lake** opens one ordinary filesystem-managed table directory and
+  binds an exact Log Version. It retains protocol/metadata, JSON/checkpoint/
+  sidecar, ordered Action, active/tombstone, data/CDF/DV, raw-value, provider-
+  inventory, and resource-account evidence. Query uses the exact
+  `DeltaScanNext` provider; catalog-managed authority and unsupported reader
+  features fail closed rather than falling back to a loose Parquet listing.
+- **Hudi** opens one table directory and binds one completed Timeline Instant.
+  It retains table contract, Timeline/Instant, partition/File Group/File Slice,
+  base/log artifact, log-block/operation, raw-value, provider-inventory,
+  capability, and resource-account evidence. Query is available only for the
+  admitted COW/MOR/table-version matrix; unproved MDT/LSM/index/payload paths
+  stay explicit.
+
+All three expose Overview, bound-revision, bounded account-page, retained-raw,
+member-file, Query, and Open Latest routes through strict frontend decoders,
+the route-independent Outline, Breadcrumb, and Account Grid. Opaque member
+references are minted only by the source arena and may open an independent
+physical Target without asserting identity across Sessions.
+
+Their contained-S3 adapters begin only at opaque Workspace entries under a
+committed Mount. `prisena-core::remote_access` alone owns the `AccessLease`,
+credentials, endpoint, bucket/prefix, signer, retries, ranges, cache, and
+positive/negative Object Revision closure. Each leaf receives a caller-owned
+revision-aware read seam, rejects unknown reads and every mutation, and has no
+catalog or default credential chain. Deterministic injected-transport coverage,
+the exact pinned Silo matrix, and the local debug-bundle native functional matrix pass.
+Signed credential, signing/notarization, delivered-artifact, and shipping-
+exclusion gates remain open.
+
 ### Candidate next slice: local safety and evidence depth
 
 These items are candidates, not accepted commitments:
@@ -1010,9 +1082,11 @@ These items are candidates, not accepted commitments:
 
 The repository intentionally does not implement these capabilities yet:
 
-- directory-backed datasets assembled from loose files. ADR-0021 separately
-  decides that a self-describing table directory, currently Apache Paimon only,
-  is one Inspection Target rather than such a dataset;
+- directory-backed datasets assembled from loose files. ADR-0021 decides that
+  a self-describing Paimon table directory is one Inspection Target rather than
+  such a dataset; ADR-0082 makes the equivalent separate decision for Delta and
+  Hudi, while Iceberg starts from an explicit metadata authority beneath an
+  authorized root;
 - Paimon catalogs of any kind and writes to an opened Paimon table; remote
   storage outside the contained S3-compatible adapter is also deferred;
 - Paimon branch and tag selection, historical snapshot browsing, and time
@@ -1027,7 +1101,8 @@ The repository intentionally does not implement these capabilities yet:
 - payload-level index readers beyond the implemented ORC/Avro child structure,
   Preview, and bounded Introspect surfaces;
 - general remote-file or remote-metrics ingestion outside the implemented,
-  non-release-accepted S3-compatible Parquet/ORC/Avro/CSV/Paimon
+  non-release-accepted S3-compatible Parquet/ORC/Avro/CSV/Paimon/Iceberg/
+  Delta/Hudi
   Connection/Session slice;
 - detached native editor windows, persisted Workspace layout, persisted Tabs,
   or reopening a prior process's Sessions;
@@ -1173,8 +1248,9 @@ separately in `CONTEXT.md`, ADR-0011, ADR-0013, and ADR-0014.
 | File-or-Query Route | File-Tab-local hierarchy beneath File or Query; not visit history or evidence identity |
 | Run Route | Run-Tab-local hierarchy beneath Summary, Plans, Results, or Arrow |
 | Structural Breadcrumb | Clickable rendering of the active Tab Route's ancestors |
-| Table Format Target | An Inspection Target whose resolved subject is a self-describing table directory; currently Apache Paimon only. The table, not a file reached beneath it, is the subject |
-| Target Revision | Scheme-qualified identity of the exact observed target state, never a content digest: canonical path, size, and mtime for a standalone file target; table directory, branch, snapshot ID, and schema ID for a Paimon table |
+| Table Format Target | An Inspection Target authorized by a Paimon/Delta/Hudi table directory or an Iceberg metadata authority beneath an authorized root; opening that authority binds the Session to one exact table revision. The table, not a member file reached beneath it, is the subject |
+| Table Revision Account | One immutable format-native Open-time account for a Paimon Current Revision, Iceberg Bound Snapshot, Delta Bound Version, or Hudi Bound Instant; lifecycle and Account Grid grammar are shared, while native DTOs and semantics stay separate |
+| Target Revision | Scheme-qualified identity of the exact observed target state, never a universal content digest: canonical path/stamp for standalone files; branch/Snapshot/Schema for Paimon; explicit metadata/table/Snapshot identity for Iceberg; Log Version/fingerprint/table identity for Delta; completed Instant/table/timeline/closure identity for Hudi |
 | Latest Run | One Session's most recent successful Execution Run; failed attempts do not replace it |
 | Execution Run | The immutable evidence from one independent query execution, bound to its Session's exact Revision |
 | Results | One Execution Run's logical output evidence: output schema, authoritative totals, and explicitly bounded retained rows; never a File Preview or Tool owner |

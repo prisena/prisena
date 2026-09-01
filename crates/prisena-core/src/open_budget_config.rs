@@ -87,6 +87,7 @@ mod tests {
 
         assert_eq!(policy.parquet, shipped.parquet);
         assert_eq!(policy.paimon, shipped.paimon);
+        assert_eq!(policy.delta, shipped.delta);
         assert_eq!(
             policy.common.witnessed_subjects,
             shipped.common.witnessed_subjects

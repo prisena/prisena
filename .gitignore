@@ -6,6 +6,7 @@
 # hands its byte length to the Parquet reader, so the file and the metadata
 # naming it are committed together or not at all.
 !/test-data/paimon/**/*.parquet
+!/test-data/delta/**/*.parquet
 *.png
 !docs/assets/prisena-optical-layer-concept.png
 !docs/assets/icon-concepts/prisena-ocean-glass-light.png
@@ -23,6 +24,7 @@
 *.7z
 *.dmg
 *.bin
+!/test-data/delta/**/*.bin
 *.wasm
 *.o
 *.a

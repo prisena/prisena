@@ -34,6 +34,9 @@ export type WorkbenchIconName =
   | "pageIndex"
   | "pageUnknown"
   | "paimon"
+  | "iceberg"
+  | "delta"
+  | "hudi"
   | "panelAlignCenter"
   | "panelAlignJustify"
   | "panelAlignLeft"
@@ -138,7 +141,16 @@ export function WorkbenchIcon({ name }: { name: WorkbenchIconName }) {
       focusable="false"
     >
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.25">
-        {name === "paimon" ? (
+        {name === "hudi" ? (
+          <><path d="M3 4h10M3 8h10M3 12h10"/><circle cx="6" cy="4" r="1"/><circle cx="10" cy="8" r="1"/><circle cx="7" cy="12" r="1"/></>
+        ) : name === "delta" ? (
+          <><path d="M8 2 14 13H2z" /><path d="M5 10h6" /></>
+        ) : name === "iceberg" ? (
+          <>
+            <path d="M8 1.8 13.3 5v6L8 14.2 2.7 11V5z" />
+            <path d="m2.7 5 5.3 3.2L13.3 5M8 8.2v6" />
+          </>
+        ) : name === "paimon" ? (
           <>
             <rect x="2.5" y="2.5" width="11" height="11" rx="1" />
             <path d="M2.5 8h11M8 2.5v11" />

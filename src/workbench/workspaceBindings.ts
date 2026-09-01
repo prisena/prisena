@@ -360,6 +360,89 @@ function sameInspectorData(
       && leftPageDetail === rightPageDetail
       && leftQuery === rightQuery;
   }
+  if (left.targetKind === "icebergTable" && right.targetKind === "icebergTable") {
+    const {
+      targetKind: leftTargetKind,
+      overview: leftOverview,
+      revisionRoot: leftRevisionRoot,
+      revisionRootPending: leftRevisionRootPending,
+      revisionRootError: leftRevisionRootError,
+      currentPage: leftCurrentPage,
+      currentPagePending: leftCurrentPagePending,
+      currentPageError: leftCurrentPageError,
+      outlinePages: leftOutlinePages,
+      retainedValue: leftRetainedValue,
+      retainedValuePending: leftRetainedValuePending,
+      retainedValueError: leftRetainedValueError,
+      nested: leftNested,
+      nestedOrc: leftNestedOrc,
+      nestedAvro: leftNestedAvro,
+      preview: leftPreview,
+      pageDetail: leftPageDetail,
+      query: leftQuery,
+      ...leftRemaining
+    } = left;
+    const {
+      targetKind: rightTargetKind,
+      overview: rightOverview,
+      revisionRoot: rightRevisionRoot,
+      revisionRootPending: rightRevisionRootPending,
+      revisionRootError: rightRevisionRootError,
+      currentPage: rightCurrentPage,
+      currentPagePending: rightCurrentPagePending,
+      currentPageError: rightCurrentPageError,
+      outlinePages: rightOutlinePages,
+      retainedValue: rightRetainedValue,
+      retainedValuePending: rightRetainedValuePending,
+      retainedValueError: rightRetainedValueError,
+      nested: rightNested,
+      nestedOrc: rightNestedOrc,
+      nestedAvro: rightNestedAvro,
+      preview: rightPreview,
+      pageDetail: rightPageDetail,
+      query: rightQuery,
+      ...rightRemaining
+    } = right;
+    assertNoRemainingFields(leftRemaining);
+    assertNoRemainingFields(rightRemaining);
+    return leftTargetKind === rightTargetKind
+      && leftOverview === rightOverview
+      && leftRevisionRoot === rightRevisionRoot
+      && leftRevisionRootPending === rightRevisionRootPending
+      && leftRevisionRootError === rightRevisionRootError
+      && leftCurrentPage === rightCurrentPage
+      && leftCurrentPagePending?.requestId === rightCurrentPagePending?.requestId
+      && leftCurrentPageError === rightCurrentPageError
+      && leftOutlinePages === rightOutlinePages
+      && leftRetainedValue === rightRetainedValue
+      && leftRetainedValuePending === rightRetainedValuePending
+      && leftRetainedValueError === rightRetainedValueError
+      && leftNested === rightNested
+      && leftNestedOrc === rightNestedOrc
+      && leftNestedAvro === rightNestedAvro
+      && leftPreview === rightPreview
+      && leftPageDetail === rightPageDetail
+      && leftQuery === rightQuery;
+  }
+  if (left.targetKind === "deltaTable" && right.targetKind === "deltaTable") {
+    return left.overview === right.overview
+      && left.revisionRoot === right.revisionRoot
+      && left.revisionRootPending === right.revisionRootPending
+      && left.revisionRootError === right.revisionRootError
+      && left.currentPage === right.currentPage
+      && left.currentPageRequest === right.currentPageRequest
+      && left.currentPagePending?.requestId === right.currentPagePending?.requestId
+      && left.currentPageError === right.currentPageError
+      && left.outlinePages === right.outlinePages
+      && left.retainedRaw === right.retainedRaw
+      && left.retainedRawPending === right.retainedRawPending
+      && left.retainedRawError === right.retainedRawError
+      && left.nested === right.nested
+      && left.preview === right.preview
+      && left.pageDetail === right.pageDetail
+      && left.query === right.query;
+  }
+  if(left.targetKind==="hudiTable"&&right.targetKind==="hudiTable")return left.overview===right.overview&&left.revisionRoot===right.revisionRoot&&left.revisionRootPending===right.revisionRootPending&&left.revisionRootError===right.revisionRootError&&left.currentPage===right.currentPage&&left.currentPageRequest===right.currentPageRequest&&left.currentPagePending?.requestId===right.currentPagePending?.requestId&&left.currentPageError===right.currentPageError&&left.outlinePages===right.outlinePages&&left.retainedRaw===right.retainedRaw&&left.retainedRawPending===right.retainedRawPending&&left.retainedRawError===right.retainedRawError&&left.nested===right.nested&&left.preview===right.preview&&left.pageDetail===right.pageDetail&&left.query===right.query;
   // Different target kinds are never the same Inspector Data.
   return false;
 }

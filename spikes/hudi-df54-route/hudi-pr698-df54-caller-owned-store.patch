@@ -1,0 +1,1284 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index c21d559..a06def6 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -37,31 +37,31 @@ repository = "https://github.com/apache/hudi-rs"
+ 
+ [workspace.dependencies]
+ # arrow
+-arrow = { version = "59.2.0" }
+-arrow-arith = { version = "59.2.0" }
+-arrow-array = { version = "59.2.0" }
+-arrow-buffer = { version = "59.2.0" }
+-arrow-cast = { version = "59.2.0" }
+-arrow-ipc = { version = "59.2.0" }
+-arrow-json = { version = "59.2.0" }
+-arrow-ord = { version = "59.2.0" }
+-arrow-row = { version = "59.2.0" }
+-arrow-schema = { version = "59.2.0", features = ["serde"] }
+-arrow-select = { version = "59.2.0" }
++arrow = { version = "58.4.0" }
++arrow-arith = { version = "58.4.0" }
++arrow-array = { version = "58.4.0" }
++arrow-buffer = { version = "58.4.0" }
++arrow-cast = { version = "58.4.0" }
++arrow-ipc = { version = "58.4.0" }
++arrow-json = { version = "58.4.0" }
++arrow-ord = { version = "58.4.0" }
++arrow-row = { version = "58.4.0" }
++arrow-schema = { version = "58.4.0", features = ["serde"] }
++arrow-select = { version = "58.4.0" }
+ object_store = { version = "0.13.2", features = ["aws", "azure", "gcp"] }
+-parquet = { version = "59.2.0", features = ["async", "object_store"] }
++parquet = { version = "58.4.0", features = ["async", "object_store"] }
+ 
+ # avro
+-arrow-avro = { version = "59.2.0" }
++arrow-avro = { version = "58.4.0" }
+ apache-avro = { version = "0.21", features = ["derive"] }
+ apache-avro-derive = { version = "0.21" }
+ 
+ # datafusion
+-datafusion = { version = "55" }
+-datafusion-expr = { version = "55" }
+-datafusion-common = { version = "55" }
+-datafusion-physical-expr = { version = "55" }
+-datafusion-ffi = { version = "55" }
++datafusion = { version = "54.1.0" }
++datafusion-expr = { version = "54.1.0" }
++datafusion-common = { version = "54.1.0" }
++datafusion-physical-expr = { version = "54.1.0" }
++datafusion-ffi = { version = "54.1.0" }
+ 
+ # serde
+ percent-encoding = { version = "2" }
+diff --git a/crates/core/src/file_group/base_file/reader.rs b/crates/core/src/file_group/base_file/reader.rs
+index a2abe26..a9b65a2 100644
+--- a/crates/core/src/file_group/base_file/reader.rs
++++ b/crates/core/src/file_group/base_file/reader.rs
+@@ -251,6 +251,7 @@ mod tests {
+     }
+ 
+     #[test]
++    #[cfg(feature = "lance")]
+     fn test_create_base_file_reader_lance() {
+         let storage = test_storage();
+         let result = create_base_file_reader(&storage, &BaseFileFormatValue::Lance);
+diff --git a/crates/core/src/file_group/reader.rs b/crates/core/src/file_group/reader.rs
+index f3a8e06..d3fac99 100644
+--- a/crates/core/src/file_group/reader.rs
++++ b/crates/core/src/file_group/reader.rs
+@@ -96,6 +96,25 @@ impl FileGroupReader {
+         final_opts.extend(extra_hudi_opts);
+         let hudi_configs = Arc::new(HudiConfigs::new(final_opts));
+         let storage = Storage::new(Arc::new(storage_opts), hudi_configs.clone())?;
++        Self::new_with_resolved_storage(hudi_configs, storage)
++    }
++
++    pub(crate) fn new_with_storage(
++        hudi_configs: Arc<HudiConfigs>,
++        extra_hudi_opts: HashMap<String, String>,
++        storage: Arc<Storage>,
++    ) -> Result<Self> {
++        let mut final_opts = hudi_configs.as_options();
++        final_opts.extend(extra_hudi_opts);
++        let hudi_configs = Arc::new(HudiConfigs::new(final_opts));
++        let storage = storage.with_hudi_configs(hudi_configs.clone());
++        Self::new_with_resolved_storage(hudi_configs, storage)
++    }
++
++    fn new_with_resolved_storage(
++        hudi_configs: Arc<HudiConfigs>,
++        storage: Arc<Storage>,
++    ) -> Result<Self> {
+         let format = BaseFileFormatValue::resolve_from_configs(&hudi_configs, None)?;
+         let base_file_reader = Self::create_optional_base_file_reader(&storage, &format)?;
+ 
+diff --git a/crates/core/src/metadata/table/mod.rs b/crates/core/src/metadata/table/mod.rs
+index ce7ed3d..62264ad 100644
+--- a/crates/core/src/metadata/table/mod.rs
++++ b/crates/core/src/metadata/table/mod.rs
+@@ -27,7 +27,6 @@ pub mod records;
+ pub(crate) mod reader;
+ 
+ use crate::config::HudiConfigs;
+-use crate::storage::Storage;
+ use std::collections::HashMap;
+ use std::sync::Arc;
+ 
+@@ -43,6 +42,7 @@ use crate::metadata::METADATA_TABLE_PARTITION_FIELD;
+ use crate::storage::util::join_url_segments;
+ use crate::table::ReadOptions;
+ use crate::table::Table;
++use crate::table::builder::TableBuilder;
+ use crate::table::file_pruner::FilePruner;
+ use crate::table::partition::PartitionPruner;
+ 
+@@ -138,11 +138,14 @@ impl Table {
+         }
+ 
+         let mdt_url = join_url_segments(&self.base_url(), &[".hoodie", "metadata"])?;
+-        Table::new_with_options(
+-            mdt_url.as_str(),
+-            [(PartitionFields.as_ref(), METADATA_TABLE_PARTITION_FIELD)],
+-        )
+-        .await
++        let builder = TableBuilder::from_base_uri(mdt_url.as_str())
++            .with_hudi_option(PartitionFields.as_ref(), METADATA_TABLE_PARTITION_FIELD);
++        let mut builder = if self.storage.is_caller_owned() {
++            builder.with_object_store(self.storage.object_store())
++        } else {
++            builder
++        };
++        builder.build().await
+     }
+ 
+     /// Fetch records from the `files` partition of metadata table
+@@ -270,7 +273,7 @@ impl Table {
+                 .into_iter()
+                 .chain(opts.hudi_options.clone()),
+         ));
+-        let storage = Storage::new(Arc::new(self.storage_options()), configs.clone())?;
++        let storage = self.storage.with_hudi_configs(configs.clone());
+ 
+         reader::MetadataTableFileGroupReader::new(configs, storage)
+             .read_files_partition(&file_slice, keys)
+diff --git a/crates/core/src/schema/resolver.rs b/crates/core/src/schema/resolver.rs
+index 4a2ecd7..ca11cb2 100644
+--- a/crates/core/src/schema/resolver.rs
++++ b/crates/core/src/schema/resolver.rs
+@@ -309,6 +309,7 @@ mod tests {
+     }
+ 
+     #[tokio::test]
++    #[cfg(feature = "lance")]
+     async fn test_resolve_schema_from_base_file_lance_path() {
+         use hudi_test::SampleTable;
+         use url::Url;
+diff --git a/crates/core/src/storage/mod.rs b/crates/core/src/storage/mod.rs
+index 1ba5858..7303124 100644
+--- a/crates/core/src/storage/mod.rs
++++ b/crates/core/src/storage/mod.rs
+@@ -101,8 +101,10 @@ pub(crate) const OBJECT_STORE_RUNTIME_THREAD_NAME: &str = "hudi-rs-objstore";
+ pub struct Storage {
+     pub(crate) base_url: Arc<Url>,
+     pub(crate) object_store: Arc<dyn ObjectStore>,
++    #[cfg_attr(not(any(test, feature = "lance")), allow(dead_code))]
+     pub(crate) options: Arc<HashMap<String, String>>,
+     pub(crate) hudi_configs: Arc<HudiConfigs>,
++    caller_owned: bool,
+ }
+ 
+ impl Storage {
+@@ -112,18 +114,7 @@ impl Storage {
+         options: Arc<HashMap<String, String>>,
+         hudi_configs: Arc<HudiConfigs>,
+     ) -> Result<Arc<Storage>> {
+-        let base_url = match hudi_configs
+-            .try_get(HudiTableConfig::BasePath)
+-            .map_err(|e| Creation(format!("{e}")))?
+-        {
+-            Some(v) => v.to_url()?,
+-            None => {
+-                return Err(Creation(format!(
+-                    "{} is required.",
+-                    HudiTableConfig::BasePath.as_ref()
+-                )));
+-            }
+-        };
++        let base_url = Self::base_url(&hudi_configs)?;
+ 
+         match parse_url_opts(&base_url, options.as_ref()) {
+             Ok((object_store, _)) => Ok(Arc::new(Storage {
+@@ -131,11 +122,58 @@ impl Storage {
+                 object_store: Arc::new(object_store),
+                 options,
+                 hudi_configs,
++                caller_owned: false,
+             })),
+             Err(e) => Err(Creation(format!("Failed to create storage: {e}"))),
+         }
+     }
+ 
++    pub(crate) fn new_with_object_store(
++        object_store: Arc<dyn ObjectStore>,
++        options: Arc<HashMap<String, String>>,
++        hudi_configs: Arc<HudiConfigs>,
++    ) -> Result<Arc<Storage>> {
++        let base_url = Self::base_url(&hudi_configs)?;
++        Ok(Arc::new(Storage {
++            base_url: Arc::new(base_url),
++            object_store,
++            options,
++            hudi_configs,
++            caller_owned: true,
++        }))
++    }
++
++    pub(crate) fn is_caller_owned(&self) -> bool {
++        self.caller_owned
++    }
++
++    pub(crate) fn object_store(&self) -> Arc<dyn ObjectStore> {
++        self.object_store.clone()
++    }
++
++    pub(crate) fn with_hudi_configs(&self, hudi_configs: Arc<HudiConfigs>) -> Arc<Storage> {
++        Arc::new(Storage {
++            base_url: self.base_url.clone(),
++            object_store: self.object_store.clone(),
++            options: self.options.clone(),
++            hudi_configs,
++            caller_owned: self.caller_owned,
++        })
++    }
++
++    fn base_url(hudi_configs: &HudiConfigs) -> Result<Url> {
++        match hudi_configs
++            .try_get(HudiTableConfig::BasePath)
++            .map_err(|e| Creation(format!("{e}")))?
++        {
++            Some(v) => Ok(v.to_url()?),
++            None => Err(Creation(format!(
++                "{} is required.",
++                HudiTableConfig::BasePath.as_ref()
++            ))),
++        }
++    }
++
+     #[cfg(test)]
+     pub fn new_with_base_url(base_url: Url) -> Result<Arc<Storage>> {
+         let mut hudi_options = HashMap::new();
+diff --git a/crates/core/src/table/builder.rs b/crates/core/src/table/builder.rs
+index 601b207..5acf72d 100644
+--- a/crates/core/src/table/builder.rs
++++ b/crates/core/src/table/builder.rs
+@@ -17,6 +17,7 @@
+  * under the License.
+  */
+ 
++use object_store::ObjectStore;
+ use paste::paste;
+ use std::collections::HashMap;
+ use std::path::PathBuf;
+@@ -38,6 +39,7 @@ use crate::util::collection::extend_if_absent;
+ #[derive(Debug, Clone)]
+ pub struct TableBuilder {
+     option_resolver: OptionResolver,
++    object_store: Option<Arc<dyn ObjectStore>>,
+ }
+ 
+ /// Resolver for options including Hudi options, storage options, and generic options.
+@@ -98,13 +100,28 @@ impl TableBuilder {
+     /// Create Hudi table builder from base table uri
+     pub fn from_base_uri(base_uri: &str) -> Self {
+         let option_resolver = OptionResolver::new(base_uri);
+-        TableBuilder { option_resolver }
++        TableBuilder {
++            option_resolver,
++            object_store: None,
++        }
++    }
++
++    /// Use a caller-owned object store for every metadata, listing, and data
++    /// read performed by the table. The `base_uri` remains the namespace used
++    /// to resolve relative Hudi paths and to register the store with query
++    /// engines; storage options are retained as metadata but never construct a
++    /// second store when this seam is selected.
++    pub fn with_object_store(mut self, object_store: Arc<dyn ObjectStore>) -> Self {
++        self.object_store = Some(object_store);
++        self
+     }
+ 
+     pub async fn build(&mut self) -> Result<Table> {
+         let option_resolver = &mut self.option_resolver;
+ 
+-        option_resolver.resolve_options().await?;
++        option_resolver
++            .resolve_options_with_object_store(self.object_store.clone())
++            .await?;
+ 
+         // A read config is dropped from the table's own configs only when it
+         // selects WHICH read to perform — those are meaningful per call, and one
+@@ -126,16 +143,24 @@ impl TableBuilder {
+         ));
+ 
+         let storage_options = Arc::from(self.option_resolver.storage_options.clone());
++        let storage = match self.object_store.clone() {
++            Some(object_store) => Storage::new_with_object_store(
++                object_store,
++                storage_options.clone(),
++                hudi_configs.clone(),
++            )?,
++            None => Storage::new(storage_options.clone(), hudi_configs.clone())?,
++        };
+ 
+-        let timeline =
+-            Timeline::new_from_storage(hudi_configs.clone(), storage_options.clone()).await?;
++        let timeline = Timeline::new_with_storage(hudi_configs.clone(), storage.clone()).await?;
+ 
+         let file_system_view =
+-            FileSystemView::new(hudi_configs.clone(), storage_options.clone()).await?;
++            FileSystemView::new_with_storage(hudi_configs.clone(), storage.clone());
+ 
+         Ok(Table {
+             hudi_configs,
+             storage_options,
++            storage,
+             timeline,
+             file_system_view,
+             cached_metadata_table: std::sync::Arc::new(tokio::sync::OnceCell::new()),
+@@ -213,6 +238,13 @@ impl OptionResolver {
+     ///
+     /// [note] Error may occur when 1 and 2 have conflicts.
+     pub async fn resolve_options(&mut self) -> Result<()> {
++        self.resolve_options_with_object_store(None).await
++    }
++
++    async fn resolve_options_with_object_store(
++        &mut self,
++        object_store: Option<Arc<dyn ObjectStore>>,
++    ) -> Result<()> {
+         self.resolve_user_provided_options();
+ 
+         // If any user-provided options are intended for cloud storage and in uppercase,
+@@ -221,7 +253,7 @@ impl OptionResolver {
+ 
+         // At this point, we have resolved the storage options needed for accessing the storage layer.
+         // We can now resolve the hudi options
+-        self.resolve_hudi_options().await?;
++        self.resolve_hudi_options(object_store).await?;
+ 
+         // Validate the resolved Hudi options
+         let hudi_configs = HudiConfigs::new(self.hudi_options.iter());
+@@ -269,12 +301,19 @@ impl OptionResolver {
+         }
+     }
+ 
+-    async fn resolve_hudi_options(&mut self) -> Result<()> {
++    async fn resolve_hudi_options(
++        &mut self,
++        object_store: Option<Arc<dyn ObjectStore>>,
++    ) -> Result<()> {
+         // create a [Storage] instance to load properties from storage layer.
+-        let storage = Storage::new(
+-            Arc::new(self.storage_options.clone()),
+-            Arc::new(HudiConfigs::new(self.hudi_options.iter())),
+-        )?;
++        let storage_options = Arc::new(self.storage_options.clone());
++        let hudi_configs = Arc::new(HudiConfigs::new(self.hudi_options.iter()));
++        let storage = match object_store {
++            Some(object_store) => {
++                Storage::new_with_object_store(object_store, storage_options, hudi_configs)?
++            }
++            None => Storage::new(storage_options, hudi_configs)?,
++        };
+ 
+         let hudi_options = &mut self.hudi_options;
+         Self::imbue_table_properties(hudi_options, storage.clone()).await?;
+@@ -335,7 +374,10 @@ mod tests {
+ 
+     fn create_table_builder() -> TableBuilder {
+         let option_resolver = OptionResolver::new("test_uri");
+-        TableBuilder { option_resolver }
++        TableBuilder {
++            option_resolver,
++            object_store: None,
++        }
+     }
+ 
+     #[test]
+diff --git a/crates/core/src/table/fs_view.rs b/crates/core/src/table/fs_view.rs
+index c058ef0..76b4bd9 100644
+--- a/crates/core/src/table/fs_view.rs
++++ b/crates/core/src/table/fs_view.rs
+@@ -59,12 +59,16 @@ impl FileSystemView {
+         storage_options: Arc<HashMap<String, String>>,
+     ) -> Result<Self> {
+         let storage = Storage::new(storage_options.clone(), hudi_configs.clone())?;
++        Ok(Self::new_with_storage(hudi_configs, storage))
++    }
++
++    pub(crate) fn new_with_storage(hudi_configs: Arc<HudiConfigs>, storage: Arc<Storage>) -> Self {
+         let partition_to_file_groups = Arc::new(DashMap::new());
+-        Ok(FileSystemView {
++        FileSystemView {
+             hudi_configs,
+             storage,
+             partition_to_file_groups,
+-        })
++        }
+     }
+ 
+     /// Load file groups from the appropriate source (storage or metadata table records)
+diff --git a/crates/core/src/table/mod.rs b/crates/core/src/table/mod.rs
+index e07c918..12adf80 100644
+--- a/crates/core/src/table/mod.rs
++++ b/crates/core/src/table/mod.rs
+@@ -115,6 +115,7 @@ use crate::schema::resolver::{
+     resolve_avro_schema, resolve_avro_schema_with_meta_fields, resolve_data_schema, resolve_schema,
+ };
+ use crate::statistics::estimator::FileStatsEstimator;
++use crate::storage::Storage;
+ use crate::table::builder::TableBuilder;
+ use crate::table::file_pruner::FilePruner;
+ use crate::table::fs_view::FileSystemView;
+@@ -133,6 +134,7 @@ use url::Url;
+ pub struct Table {
+     pub hudi_configs: Arc<HudiConfigs>,
+     pub storage_options: Arc<HashMap<String, String>>,
++    pub(crate) storage: Arc<Storage>,
+     pub timeline: Timeline,
+     pub file_system_view: FileSystemView,
+     /// Cached metadata table instance, lazily initialized on first use.
+@@ -150,6 +152,7 @@ impl Clone for Table {
+         Self {
+             hudi_configs: self.hudi_configs.clone(),
+             storage_options: self.storage_options.clone(),
++            storage: self.storage.clone(),
+             timeline: self.timeline.clone(),
+             file_system_view: self.file_system_view.clone(),
+             cached_metadata_table: self.cached_metadata_table.clone(),
+@@ -333,12 +336,7 @@ impl Table {
+         &self,
+         runtime_env: Arc<datafusion::execution::runtime_env::RuntimeEnv>,
+     ) {
+-        self.timeline
+-            .storage
+-            .register_object_store(runtime_env.clone());
+-        self.file_system_view
+-            .storage
+-            .register_object_store(runtime_env.clone());
++        self.storage.register_object_store(runtime_env);
+     }
+ 
+     pub fn base_url(&self) -> Url {
+@@ -784,13 +782,30 @@ impl Table {
+         K: AsRef<str>,
+         V: Into<String>,
+     {
++        let extra_storage_overrides: Vec<(String, String)> = extra_storage_overrides
++            .into_iter()
++            .map(|(key, value)| (key.as_ref().to_string(), value.into()))
++            .collect();
++        if extra_storage_overrides.is_empty() {
++            return FileGroupReader::new_with_storage(
++                self.hudi_configs.clone(),
++                hudi_opts,
++                self.storage.clone(),
++            );
++        }
++        if self.storage.is_caller_owned() {
++            return Err(CoreError::Unsupported(
++                "Per-read storage overrides cannot replace a caller-owned object store".to_string(),
++            ));
++        }
++
+         let mut storage_opts: HashMap<String, String> =
+-            HashMap::with_capacity(self.storage_options.len());
++            HashMap::with_capacity(self.storage_options.len() + extra_storage_overrides.len());
+         for (k, v) in self.storage_options.iter() {
+             storage_opts.insert(k.clone(), v.clone());
+         }
+-        for (k, v) in extra_storage_overrides {
+-            storage_opts.insert(k.as_ref().to_string(), v.into());
++        for (key, value) in extra_storage_overrides {
++            storage_opts.insert(key, value);
+         }
+         FileGroupReader::new_with_overrides(self.hudi_configs.clone(), hudi_opts, storage_opts)
+     }
+diff --git a/crates/core/src/timeline/mod.rs b/crates/core/src/timeline/mod.rs
+index 5e08df1..3708e3b 100644
+--- a/crates/core/src/timeline/mod.rs
++++ b/crates/core/src/timeline/mod.rs
+@@ -44,7 +44,7 @@ use arrow_schema::Schema;
+ use instant::Instant;
+ 
+ use serde_json::{Map, Value};
+-use std::collections::{HashMap, HashSet};
++use std::collections::HashSet;
+ use std::fmt::Debug;
+ use std::sync::Arc;
+ 
+@@ -92,11 +92,10 @@ impl Timeline {
+         }
+     }
+ 
+-    pub(crate) async fn new_from_storage(
++    pub(crate) async fn new_with_storage(
+         hudi_configs: Arc<HudiConfigs>,
+-        storage_options: Arc<HashMap<String, String>>,
++        storage: Arc<Storage>,
+     ) -> Result<Self> {
+-        let storage = Storage::new(storage_options.clone(), hudi_configs.clone())?;
+         let mut timeline = TimelineBuilder::new(hudi_configs, storage).build().await?;
+         // Every state, not just completed: one listing then yields both the
+         // completed commits and the archival boundary. See
+diff --git a/crates/core/tests/statistics_tests.rs b/crates/core/tests/statistics_tests.rs
+index 0186b2a..c694f0f 100644
+--- a/crates/core/tests/statistics_tests.rs
++++ b/crates/core/tests/statistics_tests.rs
+@@ -69,7 +69,7 @@ fn write_parquet_file_multiple_row_groups(batches: &[RecordBatch], path: &std::p
+     let props = WriterProperties::builder()
+         .set_compression(Compression::SNAPPY)
+         .set_statistics_enabled(parquet::file::properties::EnabledStatistics::Page)
+-        .set_max_row_group_size(3) // Force smaller row groups
++        .set_max_row_group_row_count(Some(3)) // Force smaller row groups
+         .build();
+     let mut writer = ArrowWriter::try_new(file, batches[0].schema(), Some(props)).unwrap();
+     for batch in batches {
+diff --git a/crates/datafusion/Cargo.toml b/crates/datafusion/Cargo.toml
+index 8f715b4..352a60c 100644
+--- a/crates/datafusion/Cargo.toml
++++ b/crates/datafusion/Cargo.toml
+@@ -59,6 +59,7 @@ log = { workspace = true }
+ 
+ [dev-dependencies]
+ hudi-test = { path = "../test", features = ["datafusion"] }
++object_store = { workspace = true }
+ parquet = { workspace = true }
+ 
+ [features]
+diff --git a/crates/datafusion/src/hudi_exec.rs b/crates/datafusion/src/hudi_exec.rs
+index c64e42f..47fcd7e 100644
+--- a/crates/datafusion/src/hudi_exec.rs
++++ b/crates/datafusion/src/hudi_exec.rs
+@@ -35,9 +35,7 @@ use datafusion::physical_plan::{
+ };
+ use datafusion_common::DataFusionError::Execution;
+ use datafusion_common::stats::Precision;
+-use datafusion_common::tree_node::TreeNodeRecursion;
+ use datafusion_common::{ColumnStatistics, DataFusionError, Result, Statistics};
+-use datafusion_physical_expr::PhysicalExpr;
+ use futures::stream::{self, BoxStream, TryStreamExt};
+ use futures::{Stream, StreamExt};
+ 
+@@ -232,13 +230,6 @@ impl ExecutionPlan for HudiScanExec {
+         vec![]
+     }
+ 
+-    fn apply_expressions(
+-        &self,
+-        _f: &mut dyn FnMut(&Arc<dyn PhysicalExpr>) -> Result<TreeNodeRecursion>,
+-    ) -> Result<TreeNodeRecursion> {
+-        Ok(TreeNodeRecursion::Continue)
+-    }
+-
+     fn with_new_children(
+         self: Arc<Self>,
+         children: Vec<Arc<dyn ExecutionPlan>>,
+diff --git a/crates/datafusion/src/lib.rs b/crates/datafusion/src/lib.rs
+index f810e1f..531153a 100644
+--- a/crates/datafusion/src/lib.rs
++++ b/crates/datafusion/src/lib.rs
+@@ -186,6 +186,33 @@ impl HudiDataSource {
+             .into_iter()
+             .map(|(k, v)| (k.as_ref().to_string(), v.into()))
+             .collect();
++        let table = HudiTable::new_with_options(base_uri, all_options.clone())
++            .await
++            .map_err(|e| external_error("Failed to create Hudi table", e))?;
++        Self::from_table_with_options(table, all_options).await
++    }
++
++    /// Build a DataFusion provider from a table whose storage has already been
++    /// selected by its caller. This is the query-side half of
++    /// `TableBuilder::with_object_store`; it never reconstructs storage from a
++    /// URI or options.
++    pub async fn from_table<I, K, V>(table: HudiTable, options: I) -> Result<Self>
++    where
++        I: IntoIterator<Item = (K, V)>,
++        K: AsRef<str>,
++        V: Into<String>,
++    {
++        let all_options = options
++            .into_iter()
++            .map(|(k, v)| (k.as_ref().to_string(), v.into()))
++            .collect();
++        Self::from_table_with_options(table, all_options).await
++    }
++
++    async fn from_table_with_options(
++        table: HudiTable,
++        all_options: Vec<(String, String)>,
++    ) -> Result<Self> {
+         let input_partitions: usize = match all_options
+             .iter()
+             .find(|(k, _)| k == InputPartitions.as_ref())
+@@ -232,9 +259,6 @@ impl HudiDataSource {
+             None => default_file_slice_read_concurrency(),
+         };
+         let options = all_options.iter().cloned().collect();
+-        let table = HudiTable::new_with_options(base_uri, all_options)
+-            .await
+-            .map_err(|e| external_error("Failed to create Hudi table", e))?;
+ 
+         let base_file_format =
+             BaseFileFormatValue::from_configs(&table.hudi_configs).map_err(|e| {
+@@ -996,7 +1020,7 @@ impl TableProviderFactory for HudiTableFactory {
+         cmd: &CreateExternalTable,
+     ) -> Result<Arc<dyn TableProvider>> {
+         let options = HudiTableFactory::resolve_options(state, cmd)?;
+-        let base_uri = cmd.locations[0].as_str();
++        let base_uri = cmd.location.as_str();
+         let table_provider = HudiDataSource::new_with_options(base_uri, options).await?;
+         Ok(Arc::new(table_provider))
+     }
+@@ -1139,7 +1163,6 @@ mod tests {
+         let state = ctx.state();
+         let plan = hudi.scan(&state, None, filters, None).await.unwrap();
+         let exec = plan
+-            .as_any()
+             .downcast_ref::<HudiScanExec>()
+             .expect("scan should route to HudiScanExec");
+ 
+@@ -1412,7 +1435,6 @@ mod tests {
+             .await
+             .unwrap();
+         let exec = plan
+-            .as_any()
+             .downcast_ref::<HudiScanExec>()
+             .expect("MOR snapshot scan should use HudiScanExec");
+ 
+diff --git a/crates/datafusion/tests/caller_owned_store.rs b/crates/datafusion/tests/caller_owned_store.rs
+new file mode 100644
+index 0000000..0fea256
+--- /dev/null
++++ b/crates/datafusion/tests/caller_owned_store.rs
+@@ -0,0 +1,622 @@
++// Licensed to the Apache Software Foundation (ASF) under one
++// or more contributor license agreements. See the NOTICE file distributed
++// with this work for additional information regarding copyright ownership.
++
++use std::fmt;
++use std::path::{Path as FsPath, PathBuf};
++use std::sync::Arc;
++use std::sync::atomic::{AtomicUsize, Ordering};
++
++use arrow_array::{
++    Array, BooleanArray, Float64Array, Int32Array, Int64Array, RecordBatch, StringArray,
++};
++use arrow_schema::{DataType, Field, Schema};
++use async_trait::async_trait;
++use datafusion::prelude::SessionContext;
++use futures::stream::{self, BoxStream};
++use hudi_core::table::builder::TableBuilder;
++use hudi_core::table::{ReadOptions, Table};
++use hudi_datafusion::HudiDataSource;
++use hudi_test::{QuickstartTripsTable, SampleTable};
++use object_store::memory::InMemory;
++use object_store::path::Path;
++use object_store::{
++    CopyOptions, Error as ObjectStoreError, GetOptions, GetResult, ListResult, MultipartUpload,
++    ObjectMeta, ObjectStore, ObjectStoreExt, PutMultipartOptions, PutOptions, PutPayload,
++    PutResult, Result as ObjectStoreResult,
++};
++use parquet::arrow::ArrowWriter;
++
++const BASE_URI: &str = "memory:///table";
++const INSTANT: &str = "20250101000000000";
++const BASE_FILE: &str = "00000000-0000-0000-0000-000000000001-0_0-0-0_20250101000000000.parquet";
++const AVRO_SCHEMA: &str =
++    r#"{"type":"record","name":"spike","fields":[{"name":"id","type":"long"}]}"#;
++
++#[derive(Debug)]
++struct MutationDenyingStore {
++    inner: Arc<InMemory>,
++    read_operations: AtomicUsize,
++    mutation_attempts: AtomicUsize,
++}
++
++impl MutationDenyingStore {
++    fn new(inner: Arc<InMemory>) -> Self {
++        Self {
++            inner,
++            read_operations: AtomicUsize::new(0),
++            mutation_attempts: AtomicUsize::new(0),
++        }
++    }
++
++    fn deny<T>(&self, operation: &str) -> ObjectStoreResult<T> {
++        self.mutation_attempts.fetch_add(1, Ordering::AcqRel);
++        Err(ObjectStoreError::NotImplemented {
++            operation: operation.to_string(),
++            implementer: "MutationDenyingStore".to_string(),
++        })
++    }
++
++    fn observe_read(&self) {
++        self.read_operations.fetch_add(1, Ordering::AcqRel);
++    }
++}
++
++impl fmt::Display for MutationDenyingStore {
++    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
++        formatter.write_str("mutation-denying-memory")
++    }
++}
++
++#[async_trait]
++impl ObjectStore for MutationDenyingStore {
++    async fn put_opts(
++        &self,
++        _location: &Path,
++        _payload: PutPayload,
++        _options: PutOptions,
++    ) -> ObjectStoreResult<PutResult> {
++        self.deny("put_opts")
++    }
++
++    async fn put_multipart_opts(
++        &self,
++        _location: &Path,
++        _options: PutMultipartOptions,
++    ) -> ObjectStoreResult<Box<dyn MultipartUpload>> {
++        self.deny("put_multipart_opts")
++    }
++
++    async fn get_opts(&self, location: &Path, options: GetOptions) -> ObjectStoreResult<GetResult> {
++        self.observe_read();
++        self.inner.get_opts(location, options).await
++    }
++
++    fn delete_stream(
++        &self,
++        _locations: BoxStream<'static, ObjectStoreResult<Path>>,
++    ) -> BoxStream<'static, ObjectStoreResult<Path>> {
++        self.mutation_attempts.fetch_add(1, Ordering::AcqRel);
++        Box::pin(stream::once(async {
++            Err(ObjectStoreError::NotImplemented {
++                operation: "delete_stream".to_string(),
++                implementer: "MutationDenyingStore".to_string(),
++            })
++        }))
++    }
++
++    fn list(&self, prefix: Option<&Path>) -> BoxStream<'static, ObjectStoreResult<ObjectMeta>> {
++        self.observe_read();
++        self.inner.list(prefix)
++    }
++
++    async fn list_with_delimiter(&self, prefix: Option<&Path>) -> ObjectStoreResult<ListResult> {
++        self.observe_read();
++        self.inner.list_with_delimiter(prefix).await
++    }
++
++    async fn copy_opts(
++        &self,
++        _from: &Path,
++        _to: &Path,
++        _options: CopyOptions,
++    ) -> ObjectStoreResult<()> {
++        self.deny("copy_opts")
++    }
++}
++
++async fn put(store: &Arc<dyn ObjectStore>, path: &str, bytes: impl Into<object_store::PutPayload>) {
++    store.put(&Path::from(path), bytes.into()).await.unwrap();
++}
++
++fn collect_regular_files(root: &FsPath, current: &FsPath, files: &mut Vec<PathBuf>) {
++    for entry in std::fs::read_dir(current).unwrap() {
++        let path = entry.unwrap().path();
++        if path.is_dir() {
++            collect_regular_files(root, &path, files);
++        } else if path.is_file() {
++            files.push(path.strip_prefix(root).unwrap().to_path_buf());
++        }
++    }
++}
++
++async fn seed_fixture(inner: &Arc<InMemory>, source: &FsPath) {
++    let mut files = Vec::new();
++    collect_regular_files(source, source, &mut files);
++    assert!(!files.is_empty());
++    for relative in files {
++        let source_path = source.join(&relative);
++        let object_path = format!("table/{}", relative.to_string_lossy().replace('\\', "/"));
++        inner
++            .put(
++                &Path::from(object_path),
++                std::fs::read(source_path).unwrap().into(),
++            )
++            .await
++            .unwrap();
++    }
++}
++
++async fn open_caller_owned_fixture(source: &str) -> (Arc<MutationDenyingStore>, Table) {
++    let inner = Arc::new(InMemory::new());
++    seed_fixture(&inner, FsPath::new(source)).await;
++    let guarded = Arc::new(MutationDenyingStore::new(inner));
++    let store: Arc<dyn ObjectStore> = guarded.clone();
++    let table = TableBuilder::from_base_uri(BASE_URI)
++        .with_object_store(store)
++        .build()
++        .await
++        .unwrap();
++    (guarded, table)
++}
++
++async fn provider_for_fixture(source: &str) -> (Arc<MutationDenyingStore>, HudiDataSource) {
++    let (guarded, table) = open_caller_owned_fixture(source).await;
++    let provider = HudiDataSource::from_table(table, [("hoodie.read.input.partitions", "2")])
++        .await
++        .unwrap();
++    (guarded, provider)
++}
++
++fn parquet_bytes() -> Vec<u8> {
++    let fields = vec![
++        Field::new("_hoodie_commit_time", DataType::Utf8, false),
++        Field::new("_hoodie_commit_seqno", DataType::Utf8, false),
++        Field::new("_hoodie_record_key", DataType::Utf8, false),
++        Field::new("_hoodie_partition_path", DataType::Utf8, false),
++        Field::new("_hoodie_file_name", DataType::Utf8, false),
++        Field::new("id", DataType::Int64, false),
++    ];
++    let schema = Arc::new(Schema::new(fields));
++    let batch = RecordBatch::try_new(
++        schema.clone(),
++        vec![
++            Arc::new(StringArray::from(vec![INSTANT])),
++            Arc::new(StringArray::from(vec!["1-0-1"])),
++            Arc::new(StringArray::from(vec!["row-1"])),
++            Arc::new(StringArray::from(vec![""])),
++            Arc::new(StringArray::from(vec![BASE_FILE])),
++            Arc::new(Int64Array::from(vec![42])),
++        ],
++    )
++    .unwrap();
++    let mut writer = ArrowWriter::try_new(Vec::new(), schema, None).unwrap();
++    writer.write(&batch).unwrap();
++    writer.into_inner().unwrap()
++}
++
++async fn seed_cow(store: &Arc<dyn ObjectStore>) {
++    seed_table(store, "COPY_ON_WRITE", "commit", false).await;
++}
++
++async fn seed_table(store: &Arc<dyn ObjectStore>, table_type: &str, action: &str, with_log: bool) {
++    let properties = format!(
++        "hoodie.table.name=caller_owned_table\n\
++        hoodie.table.type={table_type}\n\
++        hoodie.table.version=6\n\
++        hoodie.timeline.layout.version=1\n\
++        hoodie.table.base.file.format=parquet\n\
++        hoodie.datasource.write.hive_style_partitioning=false\n\
++        hoodie.datasource.write.partitionpath.urlencode=false\n\
++        hoodie.datasource.write.drop.partition.columns=false\n"
++    );
++    put(store, "table/.hoodie/hoodie.properties", properties).await;
++    let schema = AVRO_SCHEMA.replace('\\', "\\\\").replace('"', "\\\"");
++    let commit =
++        format!(r#"{{"extraMetadata":{{"schema":"{schema}"}},"partitionToWriteStats":{{"":[]}}}}"#);
++    put(store, &format!("table/.hoodie/{INSTANT}.{action}"), commit).await;
++    put(store, &format!("table/{BASE_FILE}"), parquet_bytes()).await;
++    if with_log {
++        put(
++            store,
++            "table/.00000000-0000-0000-0000-000000000001-0_20250101000000000.log.1_0-0-0",
++            Vec::new(),
++        )
++        .await;
++    }
++}
++
++#[tokio::test]
++async fn caller_owned_memory_store_runs_a_df54_cow_query() {
++    let store: Arc<dyn ObjectStore> = Arc::new(InMemory::new());
++    seed_cow(&store).await;
++
++    let table = TableBuilder::from_base_uri(BASE_URI)
++        .with_object_store(store)
++        .build()
++        .await
++        .unwrap();
++    assert_eq!(
++        table.get_timeline().get_latest_commit_timestamp().unwrap(),
++        INSTANT
++    );
++    assert_eq!(table.table_type(), "COPY_ON_WRITE");
++
++    let provider = HudiDataSource::from_table(table, std::iter::empty::<(&str, &str)>())
++        .await
++        .unwrap();
++    let ctx = SessionContext::new();
++    ctx.register_table("data", Arc::new(provider)).unwrap();
++    let batches = ctx
++        .sql("SELECT id FROM data WHERE id = 42")
++        .await
++        .unwrap()
++        .collect()
++        .await
++        .unwrap();
++    assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 1);
++    let ids = batches[0]
++        .column(0)
++        .as_any()
++        .downcast_ref::<Int64Array>()
++        .unwrap();
++    assert_eq!(ids.value(0), 42);
++}
++
++#[tokio::test]
++async fn caller_owned_memory_store_projects_mor_topology_only() {
++    let store: Arc<dyn ObjectStore> = Arc::new(InMemory::new());
++    seed_table(&store, "MERGE_ON_READ", "deltacommit", true).await;
++
++    let table = TableBuilder::from_base_uri(BASE_URI)
++        .with_object_store(store)
++        .build()
++        .await
++        .unwrap();
++    let slices = table.get_file_slices(&ReadOptions::new()).await.unwrap();
++    assert_eq!(slices.len(), 1);
++    assert!(slices[0].has_log_file());
++    // This synthetic empty log fixture remains a topology-only contract. The
++    // real-payload execution contract is the official fixture test below.
++}
++
++#[tokio::test]
++async fn caller_owned_store_executes_real_parquet_mor_update_with_filter_and_projection() {
++    let source = SampleTable::V6SimplekeygenNonhivestyle.path_to_mor_parquet();
++    let (guarded, table) = open_caller_owned_fixture(&source).await;
++    let override_error = table
++        .create_file_group_reader_with_options(
++            None,
++            [("aws_access_key_id", "must-not-replace-the-store")],
++        )
++        .await
++        .unwrap_err();
++    assert!(
++        override_error
++            .to_string()
++            .contains("cannot replace a caller-owned object store")
++    );
++    let provider = HudiDataSource::from_table(table, [("hoodie.read.input.partitions", "2")])
++        .await
++        .unwrap();
++    let ctx = SessionContext::new();
++    ctx.register_table("sample", Arc::new(provider)).unwrap();
++
++    let batches = ctx
++        .sql(r#"SELECT id, name, "isActive" FROM sample WHERE "byteField" = 10 ORDER BY id"#)
++        .await
++        .unwrap()
++        .collect()
++        .await
++        .unwrap();
++    let mut rows = Vec::new();
++    for batch in batches {
++        let ids = batch
++            .column(0)
++            .as_any()
++            .downcast_ref::<Int32Array>()
++            .unwrap();
++        let names = batch
++            .column(1)
++            .as_any()
++            .downcast_ref::<StringArray>()
++            .unwrap();
++        let active = batch
++            .column(2)
++            .as_any()
++            .downcast_ref::<BooleanArray>()
++            .unwrap();
++        for row in 0..batch.num_rows() {
++            rows.push((
++                ids.value(row),
++                names.value(row).to_string(),
++                active.value(row),
++            ));
++        }
++    }
++    assert_eq!(
++        rows,
++        [
++            (1, "Alice".to_string(), false),
++            (3, "Carol".to_string(), true)
++        ]
++    );
++    assert!(
++        guarded.read_operations.load(Ordering::Acquire) > 0,
++        "the guarded store must observe metadata, log, and Parquet reads"
++    );
++
++    let mutation = guarded
++        .put(&Path::from("forbidden"), "write".into())
++        .await
++        .unwrap_err();
++    assert!(matches!(mutation, ObjectStoreError::NotImplemented { .. }));
++    assert_eq!(guarded.mutation_attempts.load(Ordering::Acquire), 1);
++}
++
++#[tokio::test]
++async fn caller_owned_store_executes_avro_log_update() {
++    let source = QuickstartTripsTable::V6Trips8I1U.path_to_mor_avro();
++    let (guarded, provider) = provider_for_fixture(&source).await;
++    let ctx = SessionContext::new();
++    ctx.register_table("trips", Arc::new(provider)).unwrap();
++
++    let batches = ctx
++        .sql(
++            "SELECT rider, fare FROM trips \
++             WHERE city = 'san_francisco' AND rider = 'rider-D'",
++        )
++        .await
++        .unwrap()
++        .collect()
++        .await
++        .unwrap();
++    assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 1);
++    let rider = batches[0]
++        .column(0)
++        .as_any()
++        .downcast_ref::<StringArray>()
++        .unwrap();
++    let fare = batches[0]
++        .column(1)
++        .as_any()
++        .downcast_ref::<Float64Array>()
++        .unwrap();
++    assert_eq!(rider.value(0), "rider-D");
++    // The fixture's base row is 33.90; its Avro log updates the fare to 25.0.
++    assert_eq!(fare.value(0), 25.0);
++    assert!(guarded.read_operations.load(Ordering::Acquire) > 0);
++    assert_eq!(guarded.mutation_attempts.load(Ordering::Acquire), 0);
++}
++
++#[tokio::test]
++async fn caller_owned_store_executes_avro_delete_block() {
++    let source = QuickstartTripsTable::V6Trips8I3D.path_to_mor_avro();
++    let (guarded, provider) = provider_for_fixture(&source).await;
++    let ctx = SessionContext::new();
++    ctx.register_table("trips", Arc::new(provider)).unwrap();
++
++    let batches = ctx
++        .sql(
++            "SELECT rider FROM trips \
++             WHERE city = 'san_francisco' ORDER BY rider",
++        )
++        .await
++        .unwrap()
++        .collect()
++        .await
++        .unwrap();
++    let riders: Vec<String> = batches
++        .iter()
++        .flat_map(|batch| {
++            let values = batch
++                .column(0)
++                .as_any()
++                .downcast_ref::<StringArray>()
++                .unwrap();
++            (0..batch.num_rows())
++                .map(|row| values.value(row).to_string())
++                .collect::<Vec<_>>()
++        })
++        .collect();
++    // A, C, and D are deleted by the real Avro delete block; E survives.
++    assert_eq!(riders, ["rider-E"]);
++    assert!(guarded.read_operations.load(Ordering::Acquire) > 0);
++    assert_eq!(guarded.mutation_attempts.load(Ordering::Acquire), 0);
++}
++
++#[tokio::test]
++async fn caller_owned_store_executes_rollback_command() {
++    let source = SampleTable::V6NonpartitionedRollback.path_to_mor_parquet();
++    let (guarded, provider) = provider_for_fixture(&source).await;
++    let ctx = SessionContext::new();
++    ctx.register_table("sample", Arc::new(provider)).unwrap();
++
++    let batches = ctx
++        .sql(r#"SELECT id, name, "isActive" FROM sample ORDER BY id"#)
++        .await
++        .unwrap()
++        .collect()
++        .await
++        .unwrap();
++    let mut rows = Vec::new();
++    for batch in batches {
++        let ids = batch
++            .column(0)
++            .as_any()
++            .downcast_ref::<Int32Array>()
++            .unwrap();
++        let names = batch
++            .column(1)
++            .as_any()
++            .downcast_ref::<StringArray>()
++            .unwrap();
++        let active = batch
++            .column(2)
++            .as_any()
++            .downcast_ref::<BooleanArray>()
++            .unwrap();
++        for row in 0..batch.num_rows() {
++            rows.push((
++                ids.value(row),
++                names.value(row).to_string(),
++                active.value(row),
++            ));
++        }
++    }
++    assert_eq!(
++        rows,
++        [
++            (1, "Alice".to_string(), true),
++            (2, "Bob".to_string(), true),
++            (3, "Carol".to_string(), true),
++        ]
++    );
++    assert!(guarded.read_operations.load(Ordering::Acquire) > 0);
++    assert_eq!(guarded.mutation_attempts.load(Ordering::Acquire), 0);
++}
++
++#[tokio::test]
++async fn caller_owned_store_executes_log_only_slice() {
++    let source = QuickstartTripsTable::MorLayoutLogOnly.path_to_mor_avro();
++    let (guarded, table) = open_caller_owned_fixture(&source).await;
++    let provider = HudiDataSource::from_table(
++        table,
++        [
++            ("hoodie.read.input.partitions", "2"),
++            ("hoodie.read.file.group.reader.version", "2"),
++        ],
++    )
++    .await
++    .unwrap();
++    let ctx = SessionContext::new();
++    ctx.register_table("logs", Arc::new(provider)).unwrap();
++
++    let batches = ctx
++        .sql("SELECT key, level FROM logs WHERE severity >= 1 ORDER BY key")
++        .await
++        .unwrap()
++        .collect()
++        .await
++        .unwrap();
++    let mut rows = Vec::new();
++    for batch in batches {
++        let keys = batch
++            .column(0)
++            .as_any()
++            .downcast_ref::<StringArray>()
++            .unwrap();
++        let levels = batch
++            .column(1)
++            .as_any()
++            .downcast_ref::<StringArray>()
++            .unwrap();
++        for row in 0..batch.num_rows() {
++            rows.push((keys.value(row).to_string(), levels.value(row).to_string()));
++        }
++    }
++    // Official fixture ground truth: k1 is updated, k3 is deleted.
++    assert_eq!(
++        rows,
++        [
++            ("k1".to_string(), "UPD".to_string()),
++            ("k2".to_string(), "WARN".to_string()),
++        ]
++    );
++    assert!(guarded.read_operations.load(Ordering::Acquire) > 0);
++    assert_eq!(guarded.mutation_attempts.load(Ordering::Acquire), 0);
++}
++
++#[tokio::test]
++async fn caller_owned_store_executes_compacted_log_without_duplicate_rows() {
++    let source = QuickstartTripsTable::MorLayoutLogCompaction.path_to_mor_avro();
++    let (guarded, table) = open_caller_owned_fixture(&source).await;
++    let provider = HudiDataSource::from_table(
++        table,
++        [
++            ("hoodie.read.input.partitions", "2"),
++            ("hoodie.read.file.group.reader.version", "2"),
++        ],
++    )
++    .await
++    .unwrap();
++    let ctx = SessionContext::new();
++    ctx.register_table("logs", Arc::new(provider)).unwrap();
++
++    let batches = ctx
++        .sql("SELECT key, level, severity, round FROM logs ORDER BY key")
++        .await
++        .unwrap()
++        .collect()
++        .await
++        .unwrap();
++    let mut rows = Vec::new();
++    for batch in batches {
++        let keys = batch
++            .column(0)
++            .as_any()
++            .downcast_ref::<StringArray>()
++            .unwrap();
++        let levels = batch
++            .column(1)
++            .as_any()
++            .downcast_ref::<StringArray>()
++            .unwrap();
++        let severity = batch
++            .column(2)
++            .as_any()
++            .downcast_ref::<Int32Array>()
++            .unwrap();
++        let round = batch
++            .column(3)
++            .as_any()
++            .downcast_ref::<Int32Array>()
++            .unwrap();
++        for row in 0..batch.num_rows() {
++            rows.push((
++                keys.value(row).to_string(),
++                levels.value(row).to_string(),
++                severity.value(row),
++                round.value(row),
++            ));
++        }
++    }
++    assert_eq!(
++        rows,
++        [
++            ("k1".to_string(), "U1".to_string(), 1, 2),
++            ("k2".to_string(), "U2".to_string(), 2, 3),
++            ("k3".to_string(), "ERROR".to_string(), 99, 4),
++        ],
++        "compacted source blocks must not survive as duplicate rows"
++    );
++    assert!(guarded.read_operations.load(Ordering::Acquire) > 0);
++    assert_eq!(guarded.mutation_attempts.load(Ordering::Acquire), 0);
++}
++
++#[tokio::test]
++async fn caller_owned_store_opens_v8_and_v9_without_entering_mdt_recursion() {
++    for (source, expected_version) in [
++        (SampleTable::V8Nonpartitioned.path_to_cow(), "8"),
++        (SampleTable::V9TxnsNonpartNometa.path_to_cow(), "9"),
++    ] {
++        let (guarded, table) = open_caller_owned_fixture(&source).await;
++        assert_eq!(
++            table.hudi_options()["hoodie.table.version"],
++            expected_version
++        );
++        assert!(table.get_timeline().get_latest_commit_timestamp().is_ok());
++        assert!(guarded.read_operations.load(Ordering::Acquire) > 0);
++        assert_eq!(guarded.mutation_attempts.load(Ordering::Acquire), 0);
++    }
++}
+diff --git a/python/Cargo.toml b/python/Cargo.toml
+index 8fbdb3e..09c6c0b 100644
+--- a/python/Cargo.toml
++++ b/python/Cargo.toml
+@@ -50,7 +50,7 @@ futures = { workspace = true }
+ tokio = { workspace = true }
+ 
+ [dependencies.pyo3]
+-version = "0.29"
++version = "0.28"
+ features = ["extension-module", "abi3", "abi3-py310"]
+ 
+ [features]
+

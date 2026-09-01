@@ -34,6 +34,10 @@ import {
 } from "../primitives/accountEvidence";
 import type { OverviewDetailTone } from "../primitives/OverviewDetailCard";
 import { DrillLink } from "../primitives/DrillLink";
+import {
+  projectRetainedValuePresentation,
+  type RetainedValuePresentation,
+} from "../primitives/RetainedValueCard";
 import { Spinner } from "../primitives/Spinner";
 import {
   AccountFacts,
@@ -56,6 +60,12 @@ import {
   pageHasRows,
 } from "../table/AccountCollection";
 import { evidenceColumns } from "../table/columns";
+import {
+  accountLedgerColumns,
+  numericReading,
+  type AccountRow,
+  type AccountRowAction,
+} from "../table/AccountLedger";
 import { ReadonlyJsonCodeViewer } from "../code/ReadonlyJsonCodeViewer";
 import {
   paimonTableClaims,
@@ -1728,59 +1738,20 @@ export function PaimonRawValueWindowView({
   );
 }
 
-export interface PaimonRawValuePresentation {
-  encoding: "utf8" | "base64";
-  value: string;
-  byteLength: number;
-}
+/**
+ * The UTF-8-or-Base64 decision is a presentation mechanic rather than a Paimon
+ * reading, and Iceberg retains bytes the same way, so it lives in the shared
+ * primitive both formats call. The Paimon names survive as the seam Paimon's
+ * own callers and tests already address.
+ */
+export type PaimonRawValuePresentation = RetainedValuePresentation;
+export const projectPaimonRawValuePresentation = projectRetainedValuePresentation;
 
 /**
- * Presents the exact retained bytes as readable text only when strict UTF-8
- * decoding succeeds and the value contains no binary control characters.
- * Everything else remains Base64, so presentation never guesses a format.
+ * The ledger row and its actions are the shared mechanic's own vocabulary, and
+ * Paimon addresses them under the names its callers already use.
  */
-export function projectPaimonRawValuePresentation(
-  bytesBase64: string,
-): PaimonRawValuePresentation {
-  try {
-    const binary = atob(bytesBase64);
-    const bytes = Uint8Array.from(
-      binary,
-      (character) => character.charCodeAt(0),
-    );
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    if (!/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/u.test(text)) {
-      return { encoding: "utf8", value: text, byteLength: bytes.length };
-    }
-    return { encoding: "base64", value: bytesBase64, byteLength: bytes.length };
-  } catch {
-    return { encoding: "base64", value: bytesBase64, byteLength: 0 };
-  }
-}
-
-export interface AccountRow {
-  key: string;
-  /** What the row is evidence of, in words: its heading and its drill's name. */
-  evidence: string;
-  /**
-   * Every reading the row reports, each carrying its own kind. A single joined
-   * string put a record count, a byte size and an opaque reference in one cell
-   * with one weight, and no presentation downstream could tell them apart
-   * again.
-   */
-  readings: readonly EvidenceRow[];
-  /** Who produced the reading, spelled exactly as the account recorded it. */
-  provenance: EvidenceValue;
-  rawReference?: string;
-  onActivate?(): void;
-  actions?: readonly AccountRowAction[];
-}
-
-export interface AccountRowAction {
-  key: "reveal-identity";
-  label: string;
-  onInvoke(): void;
-}
+export type { AccountRow, AccountRowAction };
 
 export interface AccountRowContext {
   t: Translate;
@@ -2070,220 +2041,23 @@ function accountColumns(
     onOpenRawValue(reference: string): void;
   },
 ): VirtualColumn<AccountRow>[] {
-  const measured = evidenceColumns(formats);
-  const readingColumns = accountReadingColumns(rows).map((reading): VirtualColumn<AccountRow> => {
-    const geometry = readingGeometry(reading.kind);
-    const absent = reading.absent === null
-      ? undefined
-      : <EvidenceValueView value={{ kind: "missing", label: reading.absent }} />;
-    if (reading.kind === "count" || reading.kind === "bytes") {
-      const kind = reading.kind;
-      const spec = {
-        key: `reading:${reading.term}`,
-        label: reading.term,
-        ...geometry,
-        // Safe only because this branch is reached when the term's reported
-        // readings all share `kind`: the sole thing a non-matching value could
-        // become here is `undefined`, and `undefined` is spelled with another
-        // row's absent label.
-        value: (row: AccountRow) => {
-          const value = readingOf(row, reading.term);
-          return value?.kind === kind ? value.value : undefined;
-        },
-        absent,
-      };
-      return kind === "count" ? measured.number(spec) : measured.bytes(spec);
-    }
-    return {
-      key: `reading:${reading.term}`,
-      label: reading.term,
-      ...geometry,
-      sortValue: (row) => {
-        const value = readingOf(row, reading.term);
-        return value === null ? null : sortableReading(value);
+  return accountLedgerColumns(rows, {
+    copy: {
+      evidence: t("paimon.ledgerEvidence"),
+      provenance: t("paimon.ledgerProvenance"),
+      actions: t("paimon.ledgerActions"),
+      openEvidence: (evidence) => t("paimon.openLedgerEvidence", { evidence }),
+      notReported: t("inspector.notReported"),
+      rawValue: {
+        label: t("paimon.rawValueAction"),
+        title: (evidence) => t("paimon.openRawValue", { evidence }),
       },
-      render: (row) => (
-        <EvidenceValueView
-          value={readingOf(row, reading.term) ?? {
-            kind: "missing",
-            label: reading.absent ?? t("inspector.notReported"),
-          }}
-        />
-      ),
-    };
+    },
+    formats,
+    disabled,
+    activeRawReference,
+    onOpenRawValue,
   });
-
-  return [
-    {
-      key: "evidence",
-      label: t("paimon.ledgerEvidence"),
-      width: 300,
-      minWidth: 200,
-      maxWidth: 560,
-      grow: 2,
-      sortValue: (row) => row.evidence,
-      render: (row) => row.onActivate
-        ? (
-          <DrillLink
-            disabled={disabled}
-            aria-label={t("paimon.openLedgerEvidence", { evidence: row.evidence })}
-            onClick={row.onActivate}
-          >
-            <span title={row.evidence}>{row.evidence}</span>
-          </DrillLink>
-        )
-        : <span title={row.evidence}>{row.evidence}</span>,
-    },
-    ...readingColumns,
-    {
-      key: "provenance",
-      label: t("paimon.ledgerProvenance"),
-      width: 170,
-      minWidth: 120,
-      maxWidth: 300,
-      tone: "metadata",
-      sortValue: (row) => sortableReading(row.provenance),
-      render: (row) => <EvidenceValueView value={row.provenance} />,
-    },
-    {
-      key: "actions",
-      label: t("paimon.ledgerActions"),
-      width: 210,
-      minWidth: 150,
-      maxWidth: 340,
-      render: (row) => {
-        const rawReference = row.rawReference;
-        return (
-          <span className="tag-row">
-            {row.actions?.map((action) => (
-              <AccountAction
-                key={action.key}
-                kind="reveal"
-                label={action.label}
-                disabled={disabled}
-                onInvoke={action.onInvoke}
-              />
-            ))}
-            {rawReference && (
-              <AccountAction
-                kind="reveal"
-                label={t("paimon.rawValueAction")}
-                title={t("paimon.openRawValue", { evidence: row.evidence })}
-                disabled={disabled}
-                pressed={activeRawReference === rawReference}
-                onInvoke={() => onOpenRawValue(rawReference)}
-              />
-            )}
-          </span>
-        );
-      },
-    },
-  ];
-}
-
-interface AccountReadingColumn {
-  term: string;
-  rank: EvidenceRank;
-  /**
-   * The one kind every reported reading of this term carries, or null when the
-   * page's readings disagree about it.
-   *
-   * A term is not guaranteed one kind. A record count too large for a safe
-   * integer keeps its exact digits as `code` while every neighbour stays a
-   * `count`, so a column locked to the first kind it saw would have to render
-   * that row as something other than what it holds — and a measured column's
-   * only word for "not this kind" is its absent label, which belongs to a
-   * different row's silence. Disagreement therefore costs the column its
-   * measured alignment rather than costing a row its reading.
-   */
-  kind: EvidenceValue["kind"] | null;
-  /**
-   * What this page calls an item that reported no such reading at all, or null
-   * when the page has more than one word for it: one shared stand-in cannot
-   * speak for two different silences.
-   */
-  absent: string | null;
-}
-
-const READING_RANK_ORDER: Record<EvidenceRank, number> = {
-  lead: 0,
-  support: 1,
-  trace: 2,
-};
-
-function accountReadingColumns(
-  rows: readonly AccountRow[],
-): AccountReadingColumn[] {
-  const order: string[] = [];
-  const ranks = new Map<string, EvidenceRank>();
-  // Gathered rather than collapsed: what a term's readings look like as a whole
-  // is only known once every row has been seen, and the first row is not
-  // entitled to decide it for the rest.
-  const kinds = new Map<string, Set<EvidenceValue["kind"]>>();
-  const absences = new Map<string, Set<string>>();
-  for (const row of rows) {
-    for (const reading of row.readings) {
-      if (!ranks.has(reading.term)) {
-        order.push(reading.term);
-        ranks.set(reading.term, reading.rank ?? "support");
-        kinds.set(reading.term, new Set());
-        absences.set(reading.term, new Set());
-      }
-      if (reading.value.kind === "missing") {
-        absences.get(reading.term)!.add(reading.value.label);
-      } else {
-        kinds.get(reading.term)!.add(reading.value.kind);
-      }
-    }
-  }
-  const only = <T,>(values: Set<T>): T | null => (
-    values.size === 1 ? [...values][0]! : null
-  );
-  // Rank says what a reader reaches for first, which in a table is column
-  // order; without it the headline reading would sit wherever the row happened
-  // to declare it.
-  return order
-    .map((term): AccountReadingColumn => ({
-      term,
-      rank: ranks.get(term)!,
-      kind: only(kinds.get(term)!),
-      absent: only(absences.get(term)!),
-    }))
-    .sort((left, right) => (
-      READING_RANK_ORDER[left.rank] - READING_RANK_ORDER[right.rank]
-    ));
-}
-
-function readingOf(row: AccountRow, term: string): EvidenceValue | null {
-  return row.readings.find((reading) => reading.term === term)?.value ?? null;
-}
-
-function readingGeometry(kind: AccountReadingColumn["kind"]) {
-  if (kind === "count") return { width: 132, minWidth: 96, maxWidth: 220 } as const;
-  if (kind === "bytes") return { width: 140, minWidth: 104, maxWidth: 240 } as const;
-  if (kind === "code") {
-    return { width: 250, minWidth: 150, maxWidth: 520, grow: 1 } as const;
-  }
-  if (kind === "chips") return { width: 120, minWidth: 90, maxWidth: 200 } as const;
-  return { width: 190, minWidth: 130, maxWidth: 340 } as const;
-}
-
-function sortableReading(value: EvidenceValue): string | number {
-  switch (value.kind) {
-    case "count":
-    case "bytes":
-    case "coverage":
-      return value.value;
-    case "text":
-    case "code":
-      return value.value;
-    case "chips":
-      return value.values.join(" ");
-    case "status":
-    case "rendered":
-    case "missing":
-      return value.label;
-  }
 }
 
 /**
@@ -2296,11 +2070,7 @@ function numericValue(
   kind: "count" | "bytes",
   t: Translate,
 ): EvidenceValue {
-  if (raw === null) return { kind: "missing", label: t("inspector.notReported") };
-  const parsed = Number(raw);
-  return Number.isSafeInteger(parsed)
-    ? { kind, value: parsed }
-    : { kind: "code", value: raw };
+  return numericReading(raw, kind, t("inspector.notReported"));
 }
 
 /**

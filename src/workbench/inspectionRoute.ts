@@ -1,10 +1,23 @@
 import type {
+  DeltaArenaRoot,
   AvroFileRoute,
   CsvFileRoute,
   FileOverview,
   FileRoute,
   FileTabRoute,
   InspectionRoute,
+  IcebergFileIdentityItem,
+  IcebergManifestEntryItem,
+  IcebergManifestOccurrence,
+  IcebergManifestArtifactItem,
+  IcebergPage,
+  IcebergPageRequest,
+  IcebergRetainedValueSummaryItem,
+  IcebergTableRoute,
+  DeltaTableRoute,
+  HudiTableRoute,
+  HudiPageRequest,
+  DeltaPageRequest,
   OrcFileRoute,
   PaimonAccountPage,
   PaimonAccountPageRequest,
@@ -49,6 +62,17 @@ export function paimonRoute(page: PaimonTableRoute): FileRoute {
   return { kind: "paimonTable", page };
 }
 
+export function icebergRoute(page: IcebergTableRoute): FileRoute {
+  return { kind: "icebergTable", page };
+}
+
+export function icebergRoutePage(route: FileRoute): IcebergTableRoute | null {
+  return route.kind === "icebergTable" ? route.page : null;
+}
+export function deltaRoute(page: DeltaTableRoute): FileRoute { return { kind: "deltaTable", page }; }
+export function deltaRoutePage(route: FileRoute): DeltaTableRoute | null { return route.kind === "deltaTable" ? route.page : null; }
+export function hudiRoute(page:HudiTableRoute):FileRoute{return{kind:"hudiTable",page}}export function hudiRoutePage(route:FileRoute):HudiTableRoute|null{return route.kind==="hudiTable"?route.page:null}
+
 export function orcRoute(page: OrcFileRoute): FileRoute {
   return { kind: "orcFile", page };
 }
@@ -67,10 +91,19 @@ export function addressedAvroPage(
 ): AvroFileRoute | null {
   if (route.root !== "file") return null;
   if (route.file.kind === "avroFile") return route.file.page;
-  const page = route.file.page;
-  return page.page === "data-file" && page.physical?.kind === "avroFile"
-    ? page.physical.page
-    : null;
+  if (route.file.kind === "paimonTable") {
+    const page = route.file.page;
+    return page.page === "data-file" && page.physical?.kind === "avroFile"
+      ? page.physical.page
+      : null;
+  }
+  if (route.file.kind === "icebergTable") {
+    const page = route.file.page;
+    return page.page === "file-identity" && page.physical?.kind === "avroFile"
+      ? page.physical.page
+      : null;
+  }
+  return null;
 }
 
 /** Data Block identity shared by its ordinary and Stored payload Routes. */
@@ -109,10 +142,19 @@ export function addressedOrcPage(
 ): OrcFileRoute | null {
   if (route.root !== "file") return null;
   if (route.file.kind === "orcFile") return route.file.page;
-  const page = route.file.page;
-  return page.page === "data-file" && page.physical?.kind === "orcFile"
-    ? page.physical.page
-    : null;
+  if (route.file.kind === "paimonTable") {
+    const page = route.file.page;
+    return page.page === "data-file" && page.physical?.kind === "orcFile"
+      ? page.physical.page
+      : null;
+  }
+  if (route.file.kind === "icebergTable") {
+    const page = route.file.page;
+    return page.page === "file-identity" && page.physical?.kind === "orcFile"
+      ? page.physical.page
+      : null;
+  }
+  return null;
 }
 
 /** Stream identity shared by its ordinary Route and Stored payload child. */
@@ -407,6 +449,78 @@ export function paimonRoutePage(route: FileRoute): PaimonTableRoute | null {
   return route.kind === "paimonTable" ? route.page : null;
 }
 
+export function routeForIcebergManifestOccurrence(
+  item: IcebergManifestOccurrence,
+  accountRequest?: IcebergPageRequest,
+): FileTabRoute {
+  return {
+    root: "file",
+    file: icebergRoute({
+      page: "manifest-occurrence",
+      occurrenceRef: item.occurrenceRef,
+      manifestRef: item.manifestRef,
+      accountRequest,
+    }),
+  };
+}
+
+export function routeForIcebergManifestArtifact(
+  item: IcebergManifestArtifactItem,
+  _accountRequest?: IcebergPageRequest,
+): FileTabRoute {
+  return {
+    root: "file",
+    // The source request owns the artifact listing. The destination owns the
+    // artifact's entry listing and must derive that request from manifestRef.
+    file: icebergRoute({ page: "manifest", manifestRef: item.manifestRef }),
+  };
+}
+
+export function routeForIcebergManifestEntry(
+  item: IcebergManifestEntryItem,
+  accountRequest?: IcebergPageRequest,
+): FileTabRoute {
+  return {
+    root: "file",
+    file: icebergRoute({
+      page: "manifest-entry",
+      entryRef: item.entryRef,
+      manifestRef: item.manifestRef,
+      accountRequest,
+    }),
+  };
+}
+
+export function routeForIcebergFileIdentity(
+  item: IcebergFileIdentityItem,
+  accountRequest?: IcebergPageRequest,
+): FileTabRoute {
+  return {
+    root: "file",
+    file: icebergRoute({
+      page: "file-identity",
+      identityRef: item.fileIdentityRef,
+      fileRef: item.fileRef,
+      fileName: item.location.split("/").pop() ?? item.location,
+      fileFormat: item.fileFormat,
+      content: item.content,
+      within: null,
+      physical: null,
+      accountRequest,
+    }),
+  };
+}
+
+export function routeForIcebergRetainedValue(
+  item: IcebergRetainedValueSummaryItem,
+  accountRequest?: IcebergPageRequest,
+): FileTabRoute {
+  return {
+    root: "file",
+    file: icebergRoute({ page: "retained-value", valueRef: item.valueRef, accountRequest }),
+  };
+}
+
 /**
  * The Parquet levels a Route addresses, whether it is a Parquet File Route or a
  * Paimon data-file Route that has drilled into one. This is the one place that
@@ -417,7 +531,19 @@ export function addressedParquetPage(
 ): ParquetFileRoute | null {
   if (route.root !== "file") return null;
   if (route.file.kind === "parquetFile") return route.file.page;
-  return route.file.page.page === "data-file" ? route.file.page.within : null;
+  if (route.file.kind === "paimonTable") {
+    return route.file.page.page === "data-file" ? route.file.page.within : null;
+  }
+  if (route.file.kind === "icebergTable") {
+    return route.file.page.page === "file-identity" ? route.file.page.within : null;
+  }
+  if (route.file.kind === "deltaTable") {
+    return route.file.page.page === "active-file" || route.file.page.page === "cdf-file"
+      ? route.file.page.within
+      : null;
+  }
+  if(route.file.kind==="hudiTable")return route.file.page.page==="active-base-file"?route.file.page.within:null;
+  return null;
 }
 
 /** Physical Page identity shared by its Overview and Stored payload child. */
@@ -449,11 +575,25 @@ export function addressedPhysicalPage(
 export function addressedFileReference(
   route: InspectionRoute,
 ): string | undefined {
-  if (route.root !== "file" || route.file.kind !== "paimonTable") return undefined;
-  const page = route.file.page;
-  return page.page === "data-file" && page.fileReference !== null
-    ? page.fileReference
-    : undefined;
+  if (route.root !== "file") return undefined;
+  if (route.file.kind === "paimonTable") {
+    const page = route.file.page;
+    return page.page === "data-file" && page.fileReference !== null
+      ? page.fileReference
+      : undefined;
+  }
+  if (route.file.kind === "icebergTable") {
+    const page = route.file.page;
+    return page.page === "file-identity" && page.fileRef !== null
+      ? page.fileRef
+      : undefined;
+  }
+  if (route.file.kind === "deltaTable") {
+    const page = route.file.page;
+    return page.page === "active-file" || page.page === "cdf-file" ? page.fileReference : undefined;
+  }
+  if(route.file.kind==="hudiTable")return route.file.page.page==="active-base-file"?route.file.page.fileRef:undefined;
+  return undefined;
 }
 
 /** Identifies which Session-local Parquet subject owns retained windows. */
@@ -517,6 +657,179 @@ function paimonRouteKey(page: PaimonTableRoute): string {
     default:
       return `file/${page.page}`;
   }
+}
+
+function icebergRouteKey(page: IcebergTableRoute): string {
+  switch (page.page) {
+    case "manifest-occurrence":
+      return `file/bound-snapshot/manifest-occurrences/${page.occurrenceRef}`;
+    case "manifest":
+      return `file/bound-snapshot/manifests/${page.manifestRef}`;
+    case "manifest-entry":
+      return `file/bound-snapshot/manifests/${page.manifestRef}/entries/${page.entryRef}`;
+    case "file-identity": {
+      const base = `file/bound-snapshot/file-identities/${page.identityRef}`;
+      if (page.physical?.kind === "orcFile") {
+        return `${base}/orc/${orcPageKey(page.physical.page)}`;
+      }
+      if (page.physical?.kind === "avroFile") {
+        return `${base}/avro/${avroPageKey(page.physical.page)}`;
+      }
+      return page.within ? `${base}/${parquetPageKey(page.within)}` : base;
+    }
+    case "retained-value":
+      return `file/bound-snapshot/retained-values/${page.valueRef}`;
+    default:
+      return `file/${page.page}`;
+  }
+}
+
+function deltaRouteKey(page: DeltaTableRoute): string {
+  switch (page.page) {
+    case "log-artifact": return `file/bound-version/log/${page.artifactRef}`;
+    case "retained-raw": return `file/bound-version/log/${page.artifactRef}/retained-raw`;
+    case "action-occurrence": return `file/bound-version/actions/${page.actionRef}`;
+    case "cdf-file": return `file/bound-version/cdf/${page.actionRef}/${page.fileReference}${page.within ? `/${parquetPageKey(page.within)}` : ""}`;
+    case "active-file": return `file/bound-version/active/${page.fileReference}${page.within ? `/${parquetPageKey(page.within)}` : ""}`;
+    case "partition-values": return `file/bound-version/active/${page.fileReference}/partitions`;
+    case "statistics": return `file/bound-version/active/${page.fileReference}/statistics`;
+    case "deletion-vector": return `file/bound-version/active/${page.fileReference}/deletion-vector`;
+    case "tombstone": return `file/bound-version/tombstones/${page.tombstoneRef}`;
+    default: return `file/${page.page}`;
+  }
+}
+function hudiRouteKey(page:HudiTableRoute):string{if(page.page==="active-base-file")return`file/hudi/active/${page.fileRef}${page.within?`/${parquetPageKey(page.within)}`:""}`;if(page.page==="artifact")return`file/hudi/artifacts/${page.artifactRef}`;if(page.page==="raw-value")return`file/hudi/raw/${page.valueRef}`;return`file/hudi/${page.page}`}
+/**
+ * The bounded page one Hudi Route needs.
+ *
+ * A Route carries its window when the reader arrived through a listing, and
+ * carries none when it was deep-linked or rebuilt against a newer Instant. The
+ * fallback is what makes those Routes load at all: without it the page stayed
+ * empty and the Outline node it came from looked like an empty account.
+ */
+export function hudiPageRequestForRoute(route: InspectionRoute): HudiPageRequest | null {
+  if (route.root !== "file" || route.file.kind !== "hudiTable") return null;
+  const page = route.file.page;
+  if ("request" in page && page.request) return page.request;
+  const kind = hudiListingKind(page);
+  return kind
+    ? { kind, parentRef: null, offset: 0, limit: evidenceWindowRows() }
+    : null;
+}
+
+/** Which retained section a Hudi Route lists, or null when it states facts. */
+function hudiListingKind(page: HudiTableRoute): HudiPageRequest["kind"] | null {
+  switch (page.page) {
+    case "timeline": return "timelineOccurrences";
+    case "instant-metadata": return "instantMetadata";
+    case "partitions": return "partitions";
+    case "file-groups": return "fileGroups";
+    case "file-slices": return "fileSlices";
+    case "artifacts":
+    case "artifact": return "artifacts";
+    case "log-blocks": return "logBlocks";
+    case "active-base-files":
+    case "active-base-file": return "activeBaseFiles";
+    case "raw-values":
+    case "raw-value": return "rawValues";
+    default: return null;
+  }
+}
+
+/**
+ * The bounded page one Delta Route needs.
+ *
+ * `sections` is the arena's own reference set, which only the Session holds —
+ * a section reference is opaque and this module cannot mint one. Given it, a
+ * Route that carries no window of its own still resolves to the canonical
+ * first window of the section it lists, which is what a deep link and a
+ * re-bind against a newer Version both need.
+ */
+export function deltaPageRequestForRoute(
+  route: InspectionRoute,
+  sections?: DeltaArenaRoot["sections"],
+): DeltaPageRequest | null {
+  if (route.root !== "file" || route.file.kind !== "deltaTable") return null;
+  const page = route.file.page;
+  if ("request" in page && page.request) return page.request;
+  if (!sections) return null;
+  const parentRef = deltaListingParent(page, sections);
+  return parentRef
+    ? { parentRef, cursor: null, offset: 0, limit: evidenceWindowRows() }
+    : null;
+}
+
+/** Which retained section a Delta Route lists, or null when it states facts. */
+function deltaListingParent(
+  page: DeltaTableRoute,
+  sections: DeltaArenaRoot["sections"],
+): string | null {
+  switch (page.page) {
+    case "log-artifacts":
+    case "log-artifact":
+    case "retained-raw": return sections.logArtifacts;
+    case "action-occurrences":
+    case "action-occurrence":
+    case "cdf":
+    case "cdf-file": return sections.actionOccurrences;
+    case "active-files":
+    case "active-file":
+    case "partition-values":
+    case "statistics":
+    case "deletion-vector": return sections.activeFiles;
+    case "tombstones":
+    case "tombstone": return sections.tombstones;
+    case "provider-inventory": return sections.providerInventory;
+    default: return null;
+  }
+}
+
+export function icebergPageRequestForRoute(
+  route: InspectionRoute,
+): IcebergPageRequest | null {
+  if (route.root !== "file" || route.file.kind !== "icebergTable") return null;
+  const page = route.file.page;
+  if ("accountRequest" in page && page.accountRequest) return page.accountRequest;
+  const base = { parentRef: null, offset: 0, limit: evidenceWindowRows() } as const;
+  switch (page.page) {
+    case "bound-snapshot": return { ...base, kind: "snapshotSummary" };
+    case "schema": return { ...base, kind: "schemaFields" };
+    case "partition-specs": return { ...base, kind: "partitionSpecs" };
+    case "sort-orders": return { ...base, kind: "sortOrders" };
+    case "manifest-occurrences": return { ...base, kind: "manifestOccurrences" };
+    case "manifest-artifacts": return { ...base, kind: "manifestArtifacts" };
+    case "manifest-occurrence": return { ...base, kind: "manifestOccurrences" };
+    case "manifest":
+      return {
+        kind: "manifestEntries",
+        parentRef: page.manifestRef,
+        offset: 0,
+        limit: evidenceWindowRows(),
+      };
+    case "manifest-entry":
+      return {
+        kind: "manifestEntries",
+        parentRef: page.manifestRef,
+        offset: 0,
+        limit: evidenceWindowRows(),
+      };
+    case "file-identities":
+    case "file-identity": return { ...base, kind: "fileIdentities" };
+    case "retained-value": return { ...base, kind: "retainedValues" };
+    case "overview": return null;
+  }
+}
+
+export function icebergRouteMatchesPage(
+  route: InspectionRoute,
+  page: IcebergPage,
+): boolean {
+  const request = icebergPageRequestForRoute(route);
+  if (!request || request.kind !== page.kind || request.parentRef !== page.parentRef) return false;
+  const expectedOffset = BigInt(request.offset) > BigInt(page.total)
+    ? BigInt(page.total)
+    : BigInt(request.offset);
+  return BigInt(page.offset) === expectedOffset;
 }
 
 /**
@@ -768,6 +1081,20 @@ export function routeToParquetLevel(
       file: paimonRoute({ ...current.file.page, within: page }),
     };
   }
+  if (current.root === "file" && current.file.kind === "deltaTable" && (current.file.page.page === "active-file" || current.file.page.page === "cdf-file")) {
+    return { root: "file", file: deltaRoute({ ...current.file.page, within: page }) };
+  }
+  if(current.root==="file"&&current.file.kind==="hudiTable"&&current.file.page.page==="active-base-file")return{root:"file",file:hudiRoute({...current.file.page,within:page})};
+  if (
+    current.root === "file"
+    && current.file.kind === "icebergTable"
+    && current.file.page.page === "file-identity"
+  ) {
+    return {
+      root: "file",
+      file: icebergRoute({ ...current.file.page, within: page, physical: null }),
+    };
+  }
   return { root: "file", file: parquetRoute(page) };
 }
 
@@ -776,6 +1103,11 @@ export function inspectionRouteKey(route: InspectionRoute): string {
   if (route.root === "run") return `run/${route.page}`;
   const paimonPage = paimonRoutePage(route.file);
   if (paimonPage) return paimonRouteKey(paimonPage);
+  const icebergPage = icebergRoutePage(route.file);
+  if (icebergPage) return icebergRouteKey(icebergPage);
+  const deltaPage = deltaRoutePage(route.file);
+  if (deltaPage) return deltaRouteKey(deltaPage);
+  const hudiPage=hudiRoutePage(route.file);if(hudiPage)return hudiRouteKey(hudiPage);
   const orcPage = orcRoutePage(route.file);
   if (orcPage) {
     switch (orcPage.page) {
@@ -840,6 +1172,17 @@ export function normalizeInspectionRoute(
   if (overview.targetKind === "paimonTable") {
     return normalizePaimonRoute(route, overview);
   }
+  if (overview.targetKind === "icebergTable") {
+    return route.root === "file" && route.file.kind === "icebergTable"
+      ? route
+      : { root: "file", file: icebergRoute({ page: "overview" }) };
+  }
+  if (overview.targetKind === "deltaTable") {
+    return route.root === "file" && route.file.kind === "deltaTable"
+      ? route
+      : { root: "file", file: deltaRoute({ page: "overview" }) };
+  }
+  if(overview.targetKind==="hudiTable")return route.root==="file"&&route.file.kind==="hudiTable"?route:{root:"file",file:hudiRoute({page:"overview"})};
   const filePage = parquetRoutePage(route.file);
   if (!filePage) return route;
 
@@ -971,6 +1314,29 @@ export function routeForLatestRevision(
       );
     }
   }
+  if (sourceRoute.root === "file" && sourceRoute.file.kind === "icebergTable") {
+    const page = sourceRoute.file.page;
+    const fallback: IcebergTableRoute = page.page === "manifest-occurrence"
+      ? { page: "manifest-occurrences" }
+      : page.page === "manifest" || page.page === "manifest-entry"
+        ? { page: "manifest-artifacts" }
+        : page.page === "file-identity"
+          ? { page: "file-identities" }
+          : page.page === "retained-value"
+            ? { page: "overview" }
+            : page;
+    return normalizeInspectionRoute(
+      { root: "file", file: icebergRoute(fallback) },
+      overview,
+      null,
+    );
+  }
+  if (sourceRoute.root === "file" && sourceRoute.file.kind === "deltaTable") {
+    const page = sourceRoute.file.page;
+    const fallback: DeltaTableRoute = page.page === "log-artifact" || page.page === "retained-raw" ? { page: "log-artifacts" } : page.page === "action-occurrence" ? { page: "action-occurrences" } : page.page === "cdf-file" ? { page: "cdf" } : page.page === "active-file" || page.page === "partition-values" || page.page === "statistics" || page.page === "deletion-vector" ? { page: "active-files" } : page.page === "tombstone" ? { page: "tombstones" } : page.page === "log-artifacts" || page.page === "action-occurrences" || page.page === "active-files" || page.page === "tombstones" || page.page === "provider-inventory" || page.page === "cdf" ? { page: page.page } as DeltaTableRoute : page;
+    return normalizeInspectionRoute({ root: "file", file: deltaRoute(fallback) }, overview, null);
+  }
+  if(sourceRoute.root==="file"&&sourceRoute.file.kind==="hudiTable"){const p=sourceRoute.file.page,fallback:HudiTableRoute=p.page==="active-base-file"?{page:"active-base-files"}:p.page==="artifact"?{page:"artifacts"}:p.page==="raw-value"?{page:"raw-values"}:"request"in p?{page:p.page}as HudiTableRoute:p;return normalizeInspectionRoute({root:"file",file:hudiRoute(fallback)},overview,null)}
   const sourceFilePage = sourceRoute.root === "file"
     ? parquetRoutePage(sourceRoute.file)
     : null;

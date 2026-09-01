@@ -23,6 +23,9 @@ const MODULES = [
   "src/components/paimon/PaimonStructureViews.tsx",
   "src/components/paimon/PaimonCurrentRevisionViews.tsx",
   "src/components/parquet/ParquetAccountPages.tsx",
+  "src/components/iceberg/IcebergStructureViews.tsx",
+  "src/components/delta/DeltaStructureViews.tsx",
+  "src/components/hudi/HudiStructureViews.tsx",
 ];
 
 interface PageComposition {

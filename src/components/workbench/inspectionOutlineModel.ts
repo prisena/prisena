@@ -1,4 +1,9 @@
 import type {
+  IcebergInspectorData,
+  IcebergPageRequest,
+  DeltaInspectorData,
+  DeltaPageRequest,
+  HudiInspectorData,HudiPageRequest,
   PaimonDataFileIdentityItem,
   InspectionRoute,
   InspectionSessionBinding,
@@ -35,7 +40,13 @@ import {
   paimonAccountPageLimit,
   samePaimonAccountPageRequest,
 } from "../../workbench/paimonCurrentRevisionState";
+import { icebergPageKey } from "../../workbench/icebergRevisionState";
+import { deltaPageKey } from "../../workbench/deltaRevisionState";
+import{hudiPageKey}from"../../workbench/hudiRevisionState";
 import { paimonOutlineDataFileRoute } from "../../workbench/paimonOutlineStructureState";
+import { deltaStableAncestorIds } from "../delta/deltaInformationArchitecture";
+import { hudiStableAncestorIds } from "../hudi/hudiInformationArchitecture";
+import { icebergStableAncestorIds } from "../iceberg/icebergInformationArchitecture";
 import {
   paimonDataFileRevealAncestorIds,
   paimonDataFileRevealItemId,
@@ -105,6 +116,12 @@ export type InspectionOutlineLoad =
       readonly kind: "paimonStructure";
       readonly request: PaimonOutlineStructureRequest;
     }
+  | {
+      readonly kind: "icebergAccount";
+      readonly request: IcebergPageRequest;
+    }
+  | { readonly kind: "deltaAccount"; readonly request: DeltaPageRequest }
+  |{readonly kind:"hudiAccount";readonly request:HudiPageRequest}
   /** A standalone ORC Target's own windows, loaded without navigating. */
   | { readonly kind: "orcSchema" }
   | { readonly kind: "orcStripes"; readonly offset: number }
@@ -248,6 +265,24 @@ export function projectInspectionOutline(
     return rows;
   }
 
+  if (session.data.targetKind === "icebergTable") {
+    for (const node of projectInspectionNavigation(session, labels)) {
+      appendCurrentIcebergNavigationNode(
+        node,
+        0,
+        expandedIds,
+        append,
+        { ...session, data: session.data },
+      );
+    }
+    return rows;
+  }
+  if (session.data.targetKind === "deltaTable") {
+    for (const node of projectInspectionNavigation(session, labels)) appendCurrentDeltaNavigationNode(node, 0, expandedIds, append, { ...session, data: session.data });
+    return rows;
+  }
+  if(session.data.targetKind==="hudiTable"){for(const node of projectInspectionNavigation(session,labels))appendCurrentHudiNode(node,0,expandedIds,append,{...session,data:session.data});return rows}
+
   if (session.data.targetKind === "paimonTable") {
     const projection = session.data.sessionProjection;
     for (const node of projectInspectionNavigation(session, labels)) {
@@ -354,6 +389,18 @@ export function inspectionOutlineAncestorIds(
   if (session.data.targetKind === "csvFile") {
     if (session.route.root !== "file" || session.route.file.kind !== "csvFile") return [];
     return session.route.file.page.page === "overview" ? [] : ["file"];
+  }
+  if (session.data.targetKind === "icebergTable") {
+    if (session.route.root !== "file" || session.route.file.kind !== "icebergTable") return [];
+    return icebergStableAncestorIds(session.route.file.page);
+  }
+  if (session.data.targetKind === "deltaTable") {
+    if (session.route.root !== "file" || session.route.file.kind !== "deltaTable") return [];
+    return deltaStableAncestorIds(session.route.file.page);
+  }
+  if (session.data.targetKind === "hudiTable") {
+    if (session.route.root !== "file" || session.route.file.kind !== "hudiTable") return [];
+    return hudiStableAncestorIds(session.route.file.page);
   }
   if (session.data.targetKind === "paimonTable") {
     if (session.route.root !== "file" || session.route.file.kind !== "paimonTable") {
@@ -648,6 +695,62 @@ function appendNavigationNode(
     appendNavigationNode(child, depth + 1, expandedIds, append);
   }
 }
+
+function appendCurrentIcebergNavigationNode(
+  node: InspectionNavigationNode,
+  depth: number,
+  expandedIds: ReadonlySet<string>,
+  append: (
+    id: string,
+    label: string,
+    route: InspectionRoute | null,
+    depth: number,
+    expandable: boolean,
+    loadOnExpand?: InspectionOutlineLoad,
+  ) => void,
+  session: InspectionSessionBinding & { data: IcebergInspectorData },
+) {
+  const request = node.icebergLoadRequest;
+  // The route lane's window counts only when it IS this node's window. Matching
+  // on kind alone let an Editor sitting at offset 200 mark the node's own
+  // offset-0 request retained, so the Outline never fetched the rows it draws.
+  const routeWindow = session.data.currentPage;
+  const retained = request
+    ? session.data.outlinePages[icebergPageKey(request)] !== undefined
+      || (routeWindow?.kind === request.kind
+        && routeWindow.parentRef === request.parentRef
+        && Number(routeWindow.offset) === request.offset)
+    : true;
+  const expandable = node.children.length > 0 || request !== undefined;
+  append(
+    node.id,
+    node.label,
+    node.route,
+    depth,
+    expandable,
+    request && !retained ? { kind: "icebergAccount", request } : undefined,
+  );
+  if (!expandable || !expandedIds.has(node.id)) return;
+  for (const child of node.children) {
+    appendCurrentIcebergNavigationNode(
+      child,
+      depth + 1,
+      expandedIds,
+      append,
+      session,
+    );
+  }
+}
+
+function appendCurrentDeltaNavigationNode(node: InspectionNavigationNode, depth: number, expandedIds: ReadonlySet<string>, append: (id: string, label: string, route: InspectionRoute | null, depth: number, expandable: boolean, loadOnExpand?: InspectionOutlineLoad) => void, session: InspectionSessionBinding & { data: DeltaInspectorData }) {
+  const request = node.deltaLoadRequest;
+  const retained = request ? session.data.outlinePages[deltaPageKey(request)] !== undefined : true;
+  const expandable = node.children.length > 0 || request !== undefined;
+  append(node.id, node.label, node.route, depth, expandable, request && !retained ? { kind: "deltaAccount", request } : undefined);
+  if (!expandable || !expandedIds.has(node.id)) return;
+  for (const child of node.children) appendCurrentDeltaNavigationNode(child, depth + 1, expandedIds, append, session);
+}
+function appendCurrentHudiNode(node:InspectionNavigationNode,depth:number,expanded:ReadonlySet<string>,append:(id:string,label:string,route:InspectionRoute|null,depth:number,expandable:boolean,load?:InspectionOutlineLoad)=>void,session:InspectionSessionBinding&{data:HudiInspectorData}){const request=node.hudiLoadRequest,retained=request?session.data.outlinePages[hudiPageKey(request)]!==undefined:true,expandable=node.children.length>0||request!==undefined;append(node.id,node.label,node.route,depth,expandable,request&&!retained?{kind:"hudiAccount",request}:undefined);if(expandable&&expanded.has(node.id))for(const child of node.children)appendCurrentHudiNode(child,depth+1,expanded,append,session)}
 
 function appendCurrentPaimonNavigationNode(
   node: InspectionNavigationNode,

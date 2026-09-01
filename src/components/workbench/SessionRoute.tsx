@@ -6,11 +6,22 @@ import {
   type ReactNode,
 } from "react";
 import { useI18n } from "../../i18n";
+import { AccountCard } from "../primitives/AccountCard";
 import type {
+  IcebergFileIdentityItem,
   AvroFileRoute,
   InspectionRoute,
   InspectionPageDetailState,
   InspectionSessionBinding,
+  IcebergInspectorActions,
+  IcebergInspectorData,
+  IcebergTableRoute,
+  DeltaInspectorActions,
+  DeltaInspectorData,
+  DeltaTableRoute,
+  HudiInspectorActions,
+  HudiInspectorData,
+  HudiTableRoute,
   AvroFileEvidence,
   OrcFileEvidence,
   OrcInspectorData,
@@ -33,6 +44,9 @@ import {
   addressedParquetPage,
   addressedParquetSubjectKey,
   avroRoute,
+  icebergRoute,
+  deltaRoute,
+  hudiRoute,
   inspectionRouteKey,
   orcRoute,
   paimonAccountRequestForPage,
@@ -114,6 +128,14 @@ import {
   PaimonRawValueWindowView,
   paimonDataFileClaims,
 } from "../paimon/PaimonCurrentRevisionViews";
+import {
+  IcebergAccountRoutePage,
+  IcebergFileIdentityPage,
+  icebergMemberClaims,
+  IcebergOverviewPage,
+} from "../iceberg/IcebergStructureViews";
+import { DeltaAccountRoutePage, DeltaActiveFilePage, deltaMemberClaims, DeltaOverviewPage } from "../delta/DeltaStructureViews";
+import { HudiActiveBaseFilePage, hudiMemberClaims, HudiOverviewPage, HudiRoutePage } from "../hudi/HudiStructureViews";
 import type { ViewportHeight } from "../table/VirtualTable";
 import { PlanPane } from "../plan/PlanPane";
 import {
@@ -261,9 +283,14 @@ function SessionRouteView({
         completionFields={queryCompletionFields(data)}
         error={ui.error}
         errorCategory={ui.errorCategory}
-        unavailableReason={data.targetKind === "paimonTable"
-          && data.overview?.query.status === "disabled"
+        unavailableReason={(
+          data.targetKind === "paimonTable" || data.targetKind === "icebergTable"
+        ) && data.overview?.query.status === "disabled"
           ? data.overview.query.reason
+          : data.targetKind === "deltaTable"
+            && data.overview?.capabilities.query !== "available"
+            ? `Delta Query is ${data.overview?.capabilities.query ?? "unavailable"}.`
+          : data.targetKind==="hudiTable"&&data.overview?.query.status==="disabled"?data.overview.query.reason
           : null}
         onSqlChange={actions.updateQueryDraft}
         onRun={actions.runQuery}
@@ -298,6 +325,27 @@ function SessionRouteView({
       />
     );
   }
+  if (
+    data.targetKind === "icebergTable"
+    && actions.targetKind === "icebergTable"
+    && route.file.kind === "icebergTable"
+  ) {
+    return (
+      <IcebergRouteView
+        session={session}
+        data={data}
+        actions={actions}
+        route={route.file.page}
+        tableScroll={tableScroll}
+        rememberTableScroll={rememberTableScroll}
+        onNavigate={onNavigate}
+      />
+    );
+  }
+  if (data.targetKind === "deltaTable" && actions.targetKind === "deltaTable" && route.file.kind === "deltaTable") {
+    return <DeltaRouteView session={session} data={data} actions={actions} route={route.file.page} tableScroll={tableScroll} rememberTableScroll={rememberTableScroll} onNavigate={onNavigate} />;
+  }
+  if(data.targetKind==="hudiTable"&&actions.targetKind==="hudiTable"&&route.file.kind==="hudiTable")return <HudiRouteView session={session} data={data} actions={actions} route={route.file.page} tableScroll={tableScroll} rememberTableScroll={rememberTableScroll} onNavigate={onNavigate}/>;
   if (
     data.targetKind === "orcFile"
     && actions.targetKind === "orcFile"
@@ -503,6 +551,385 @@ function SessionRouteView({
   );
 }
 
+
+function HudiRouteView({ session, data, actions, route, tableScroll, rememberTableScroll, onNavigate }: {
+  session: InspectionSessionBinding;
+  data: HudiInspectorData;
+  actions: HudiInspectorActions;
+  route: HudiTableRoute;
+  tableScroll: number;
+  rememberTableScroll(value: number): void;
+  onNavigate(route: InspectionRoute): void;
+}) {
+    const { formats, t } = useI18n();
+  if (route.page === "overview") return <HudiOverviewPage data={data} onNavigate={onNavigate} />;
+  if (route.page !== "active-base-file") return <HudiRoutePage data={data} actions={actions} route={route} onNavigate={onNavigate} />;
+  if (!route.within || !data.nested) {
+    return (
+      <HudiActiveBaseFilePage
+        data={data}
+        route={route}
+        onNavigate={onNavigate}
+        onOpenMember={() => void actions.openMemberAsTarget(route.fileRef)}
+      >
+        {route.within ? <MemberStructurePendingCard ui={session.ui} t={t} /> : undefined}
+      </HudiActiveBaseFilePage>
+    );
+  }
+  const page = route.within;
+  const nested: ParquetInspectorData = { targetKind: "parquetFile", overview: null, ...data.nested, preview: data.preview, pageDetail: data.pageDetail, query: data.query };
+  const subjectKey = addressedParquetSubjectKey({ root: "file", file: hudiRoute(route) });
+  if (!subjectKey) return null;
+  const member = (within: ParquetFileRoute): InspectionRoute => ({ root: "file", file: hudiRoute({ ...route, within }) });
+  // The member file's own declared size, which is the denominator of every row
+  // group inside it. The Instant's File Slice count is not.
+  const memberClaims = hudiMemberClaims({
+    item: data.currentPage?.items.find((item) => (
+      item.kind === "activeBaseFile" && item.fileRef === route.fileRef
+    )) ?? null,
+    formats,
+    t,
+  });
+  const content = <ParquetStructureView hostClaims={memberClaims} data={nested} route={page} actions={actions} ownerKey={session.tab.tabId} subjectKey={subjectKey} reads={parquetArenaReads(session.ui, actions, page)} scrollTop={tableScroll} onScrollTopChange={rememberTableScroll} onOpenSchema={() => onNavigate(member({ page: "schema" }))} onOpenRowGroups={() => onNavigate(member({ page: "row-groups" }))} onOpenSchemaField={(fieldId) => onNavigate(member({ page: "schema-field", fieldId }))} onOpenStoredPayload={page.page === "page" ? () => onNavigate(member({ page: "page-stored-payload", rowGroup: page.rowGroup, column: page.column, parquetPage: page.parquetPage })) : undefined} />;
+  const scope = page.page === "page-stored-payload" ? null : parquetPreviewScopeForFileRoute(page);
+  const wrapped = scope ? <StructureRoutePage scope={scope} ui={session.ui} actions={actions} introspect={page.page === "page" ? { busy: pageDetailIsLoading(data.pageDetail, subjectKey, page.rowGroup, page.column, page.parquetPage), onInvoke: () => void actions.loadParquetPageDetail(page.rowGroup, page.column, page.parquetPage) } : undefined}>{content}</StructureRoutePage> : content;
+  return <HudiActiveBaseFilePage data={data} route={route} onNavigate={onNavigate} onOpenMember={() => void actions.openMemberAsTarget(route.fileRef)}>{wrapped}</HudiActiveBaseFilePage>;
+}
+function DeltaRouteView({ session, data, actions, route, tableScroll, rememberTableScroll, onNavigate }: { session: InspectionSessionBinding; data: DeltaInspectorData; actions: DeltaInspectorActions; route: DeltaTableRoute; tableScroll: number; rememberTableScroll(value: number): void; onNavigate(route: InspectionRoute): void }) {
+    const { formats, t } = useI18n();
+  if (route.page === "overview") return <DeltaOverviewPage data={data} onNavigate={onNavigate} />;
+  if (route.page !== "active-file" && route.page !== "cdf-file") return <DeltaAccountRoutePage data={data} actions={actions} route={route} onNavigate={onNavigate} />;
+  if (!route.within || !data.nested) {
+    return (
+      <DeltaActiveFilePage
+        data={data}
+        route={route}
+        onOpenMember={() => void actions.openMemberAsTarget(route.fileReference)}
+        onNavigate={onNavigate}
+      >
+        {route.within ? <MemberStructurePendingCard ui={session.ui} t={t} /> : undefined}
+      </DeltaActiveFilePage>
+    );
+  }
+  const page = route.within;
+  const nested: ParquetInspectorData = { targetKind: "parquetFile", overview: null, ...data.nested, preview: data.preview, pageDetail: data.pageDetail, query: data.query };
+  const deltaFileRoute = { root: "file" as const, file: deltaRoute(route) };
+  const subjectKey = addressedParquetSubjectKey(deltaFileRoute);
+  if (!subjectKey) return <DeltaActiveFilePage data={data} route={route} onNavigate={onNavigate} />;
+  const memberRoute = (within: ParquetFileRoute): InspectionRoute => ({ root: "file", file: deltaRoute({ ...route, within }) });
+  const memberClaims = deltaMemberClaims({
+    item: data.currentPage?.items.find((item) => (
+      item.kind === "activeFile" && item.value.fileReference === route.fileReference
+    )) ?? null,
+    formats,
+    t,
+  });
+  const content = <ParquetStructureView hostClaims={memberClaims} data={nested} route={page} actions={actions} ownerKey={session.tab.tabId} subjectKey={subjectKey} reads={parquetArenaReads(session.ui, actions, page)} scrollTop={tableScroll} onScrollTopChange={rememberTableScroll} onOpenSchema={() => onNavigate(memberRoute({ page: "schema" }))} onOpenRowGroups={() => onNavigate(memberRoute({ page: "row-groups" }))} onOpenSchemaField={(fieldId) => onNavigate(memberRoute({ page: "schema-field", fieldId }))} onOpenStoredPayload={page.page === "page" ? () => onNavigate(memberRoute({ page: "page-stored-payload", rowGroup: page.rowGroup, column: page.column, parquetPage: page.parquetPage })) : undefined} />;
+  const scope = page.page === "page-stored-payload" ? null : parquetPreviewScopeForFileRoute(page);
+  return <DeltaActiveFilePage data={data} route={route} onOpenMember={() => void actions.openMemberAsTarget(route.fileReference)} onNavigate={onNavigate}>{scope ? <StructureRoutePage scope={scope} ui={session.ui} actions={actions} introspect={page.page === "page" ? { busy: pageDetailIsLoading(data.pageDetail, subjectKey, page.rowGroup, page.column, page.parquetPage), onInvoke: () => void actions.loadParquetPageDetail(page.rowGroup, page.column, page.parquetPage) } : undefined}>{content}</StructureRoutePage> : content}</DeltaActiveFilePage>;
+}
+
+function IcebergRouteView({
+  session,
+  data,
+  actions,
+  route,
+  tableScroll,
+  rememberTableScroll,
+  onNavigate,
+}: {
+  session: InspectionSessionBinding;
+  data: IcebergInspectorData;
+  actions: IcebergInspectorActions;
+  route: IcebergTableRoute;
+  tableScroll: number;
+  rememberTableScroll(value: number): void;
+  onNavigate(route: InspectionRoute): void;
+}) {
+  const { formats, t } = useI18n();
+  if (route.page === "overview") {
+    return <IcebergOverviewPage data={data} onNavigate={onNavigate} />;
+  }
+  if (route.page !== "file-identity") {
+    return (
+      <IcebergAccountRoutePage
+        data={data}
+        actions={actions}
+        route={route}
+        onNavigate={onNavigate}
+      />
+    );
+  }
+  const memberRoute = (next: Partial<Extract<IcebergTableRoute, { page: "file-identity" }>>): InspectionRoute => ({
+    root: "file",
+    file: icebergRoute({ ...route, ...next, page: "file-identity" }),
+  });
+  // The member file's own declared totals, which are the denominators of every
+  // physical listing below it. Absent when the identity is outside the retained
+  // window, because a claims band is the wrong place to report an absence.
+  const addressedIdentity = data.currentPage?.kind === "fileIdentities"
+    ? data.currentPage.items.find((item): item is IcebergFileIdentityItem => (
+        item.kind === "fileIdentity" && item.fileIdentityRef === route.identityRef
+      )) ?? null
+    : null;
+  const memberClaims = icebergMemberClaims({ identity: addressedIdentity, formats, t });
+  const inspectMember = route.fileFormat === "orc"
+    ? () => onNavigate(memberRoute({
+        within: null,
+        physical: { kind: "orcFile", page: { page: "overview" } },
+      }))
+    : route.fileFormat === "avro"
+      ? () => onNavigate(memberRoute({
+          within: null,
+          physical: { kind: "avroFile", page: { page: "overview" } },
+        }))
+      : route.fileFormat === "parquet"
+        ? () => onNavigate(memberRoute({
+            within: { page: "row-groups" },
+            physical: null,
+          }))
+        : undefined;
+  if (!route.within && !route.physical) {
+    return (
+      <IcebergFileIdentityPage
+        data={data}
+        route={route}
+        onInspectMember={inspectMember}
+        onOpenMember={route.fileRef
+          ? () => void actions.openMemberAsTarget(route.fileRef!)
+          : undefined}
+      />
+    );
+  }
+  if (route.physical?.kind === "orcFile") {
+    const page = route.physical.page;
+    const nested = data.nestedOrc;
+    if (!nested) {
+      return (
+        <IcebergFileIdentityPage data={data} route={route}>
+          <MemberStructurePendingCard ui={session.ui} t={t} />
+        </IcebergFileIdentityPage>
+      );
+    }
+    const orcData: OrcInspectorData & { fileEvidence: OrcFileEvidence | null } = {
+      targetKind: "orcFile",
+      overview: null,
+      ...nested,
+      query: data.query,
+    };
+    if (page.page === "stream-stored-payload") {
+      return <OrcStoredPayloadView data={orcData} stripe={page.stripe} stream={page.stream} />;
+    }
+    // No `read` on the member view below, on purpose. `sessionStructureRead`
+    // answers for the Session's one busy token, which no Iceberg member loader
+    // ever sets — handing it over would make this member claim to be loading
+    // whenever some unrelated read held the token.
+    return (
+      <StructureRoutePage
+        scope={{ kind: "file" }}
+        ui={session.ui}
+        actions={actions}
+        introspect={page.page === "stream"
+          ? {
+              busy: orcData.streamDetail?.loading === true,
+              onInvoke: () => void actions.introspectOrcStream(page.stripe, page.stream),
+            }
+          : undefined}
+      >
+        <OrcStructureView
+          hostClaims={memberClaims}
+          data={orcData}
+          actions={actions}
+          route={page}
+          scrollTop={tableScroll}
+          onScrollTopChange={rememberTableScroll}
+          onOpenSchema={() => onNavigate(memberRoute({
+            within: null,
+            physical: { kind: "orcFile", page: { page: "schema" } },
+          }))}
+          onOpenStripes={() => onNavigate(memberRoute({
+            within: null,
+            physical: { kind: "orcFile", page: { page: "stripes" } },
+          }))}
+          onOpenStoredPayload={page.page === "stream"
+            ? () => onNavigate(memberRoute({
+                within: null,
+                physical: {
+                  kind: "orcFile",
+                  page: {
+                    page: "stream-stored-payload",
+                    stripe: page.stripe,
+                    stream: page.stream,
+                  },
+                },
+              }))
+            : undefined}
+        />
+      </StructureRoutePage>
+    );
+  }
+  if (route.physical?.kind === "avroFile") {
+    const page = route.physical.page;
+    const nested = data.nestedAvro;
+    if (!nested) {
+      return (
+        <IcebergFileIdentityPage data={data} route={route}>
+          <MemberStructurePendingCard ui={session.ui} t={t} />
+        </IcebergFileIdentityPage>
+      );
+    }
+    const avroData: AvroInspectorData & { fileEvidence: AvroFileEvidence | null } = {
+      targetKind: "avroFile",
+      overview: null,
+      ...nested,
+      query: data.query,
+    };
+    if (page.page === "block-stored-payload") {
+      return <AvroStoredPayloadView data={avroData} block={page.block} />;
+    }
+    return (
+      <StructureRoutePage scope={{ kind: "file" }} ui={session.ui} actions={actions}>
+        <AvroStructureView
+          hostClaims={memberClaims}
+          data={avroData}
+          actions={actions}
+          route={page}
+          scrollTop={tableScroll}
+          onScrollTopChange={rememberTableScroll}
+          onOpenSchema={() => onNavigate(memberRoute({
+            within: null,
+            physical: { kind: "avroFile", page: { page: "schema" } },
+          }))}
+          onOpenBlocks={() => onNavigate(memberRoute({
+            within: null,
+            physical: { kind: "avroFile", page: { page: "blocks" } },
+          }))}
+          onOpenStoredPayload={page.page === "block"
+            ? () => onNavigate(memberRoute({
+                within: null,
+                physical: {
+                  kind: "avroFile",
+                  page: { page: "block-stored-payload", block: page.block },
+                },
+              }))
+            : undefined}
+          onSchemaPageChange={actions.loadAvroSchemaPage}
+          onBlockPageChange={actions.loadAvroBlockPage}
+        />
+      </StructureRoutePage>
+    );
+  }
+  const page = route.within;
+  if (!page || !data.nested) {
+    return <IcebergFileIdentityPage data={data} route={route} />;
+  }
+  const nested: ParquetInspectorData = {
+    targetKind: "parquetFile",
+    overview: null,
+    ...data.nested,
+    preview: data.preview,
+    pageDetail: data.pageDetail,
+    query: data.query,
+  };
+  const subjectKey = addressedParquetSubjectKey({
+    root: "file",
+    file: icebergRoute(route),
+  });
+  if (!subjectKey) {
+    return (
+      <IcebergFileIdentityPage data={data} route={route}>
+        <MemberStructurePendingCard ui={session.ui} t={t} />
+      </IcebergFileIdentityPage>
+    );
+  }
+  const previewScope = page.page === "page-stored-payload"
+    ? null
+    : parquetPreviewScopeForFileRoute(page);
+  const content = (
+    <ParquetStructureView
+      hostClaims={memberClaims}
+      data={nested}
+      route={page}
+      actions={actions}
+      ownerKey={session.tab.tabId}
+      subjectKey={subjectKey}
+      reads={parquetArenaReads(session.ui, actions, page)}
+      scrollTop={tableScroll}
+      onScrollTopChange={rememberTableScroll}
+      onOpenSchema={() => onNavigate(memberRoute({ within: { page: "schema" }, physical: null }))}
+      onOpenRowGroups={() => onNavigate(memberRoute({ within: { page: "row-groups" }, physical: null }))}
+      onOpenSchemaField={(fieldId) => onNavigate(memberRoute({
+        within: { page: "schema-field", fieldId },
+        physical: null,
+      }))}
+      onOpenStoredPayload={page.page === "page"
+        ? () => onNavigate(routeToParquetLevel({
+            root: "file",
+            file: icebergRoute(route),
+          }, {
+            page: "page-stored-payload",
+            rowGroup: page.rowGroup,
+            column: page.column,
+            parquetPage: page.parquetPage,
+          }))
+        : undefined}
+    />
+  );
+  return previewScope ? (
+    <StructureRoutePage
+      scope={previewScope}
+      ui={session.ui}
+      actions={actions}
+      introspect={page.page === "page"
+        ? {
+            busy: pageDetailIsLoading(
+              data.pageDetail,
+              subjectKey,
+              page.rowGroup,
+              page.column,
+              page.parquetPage,
+            ),
+            onInvoke: () => void actions.loadParquetPageDetail(
+              page.rowGroup,
+              page.column,
+              page.parquetPage,
+            ),
+          }
+        : undefined}
+    >
+      {content}
+    </StructureRoutePage>
+  ) : content;
+}
+
+/**
+ * The member file's structure, while the read that would fill it is in flight.
+ *
+ * A card rather than a bare div, because "still reading" is a coverage state
+ * and a page that simply re-rendered its host without one told the reader the
+ * member had nothing to show (ADR-0075). Rendered as a child of the format's
+ * own file page, so the identity band above it still names the member.
+ */
+function MemberStructurePendingCard({
+  ui,
+  t,
+}: {
+  ui: InspectionSessionBinding["ui"];
+  t: ReturnType<typeof useI18n>["t"];
+}) {
+  return (
+    <AccountCard
+      id="member-structure-pending"
+      wide
+      icon="dataFile"
+      tone="data"
+      title={t("route.memberStructureTitle")}
+      bodyKind="none"
+      question={t("route.readingFile")}
+      coverage={readCoverage(sessionStructureRead(ui), { kind: "pending" })}
+    />
+  );
+}
 
 /**
  * The Paimon-native chain: overview, snapshot, schema, manifests, one manifest,
@@ -1298,7 +1725,13 @@ function retryParquetArena(
   actions: InspectionSessionBinding["actions"],
   route: ParquetFileRoute | null,
 ): void {
-  if (actions.targetKind !== "parquetFile" && actions.targetKind !== "paimonTable") return;
+  if (
+    actions.targetKind !== "parquetFile"
+    && actions.targetKind !== "paimonTable"
+    && actions.targetKind !== "icebergTable"
+    && actions.targetKind !== "deltaTable"
+    && actions.targetKind !== "hudiTable"
+  ) return;
   if (!route) return;
   if (route.page === "row-groups" || route.page === "overview") {
     void actions.loadRowGroupPage(0);
@@ -1337,11 +1770,18 @@ function queryCompletionFields(data: InspectionSessionBinding["data"]): string[]
   if (data.targetKind === "paimonTable") {
     return data.overview?.fields.map((field) => field.name) ?? [];
   }
+  if (data.targetKind === "icebergTable") {
+    return data.currentPage?.kind === "schemaFields"
+      ? data.currentPage.items
+        .filter((item) => item.kind === "schemaField")
+        .map((field) => field.name)
+      : [];
+  }
   if (data.targetKind === "avroFile") return [];
   if (data.targetKind === "csvFile") return data.overview?.fields ?? [];
-  return data.schema?.items
+  return data.targetKind === "orcFile" ? data.schema?.items
     .map((field) => field.fieldName)
-    .filter((name): name is string => Boolean(name)) ?? [];
+    .filter((name): name is string => Boolean(name)) ?? [] : [];
 }
 
 /**
@@ -1443,4 +1883,3 @@ function nestedStructurePending(
     />
   );
 }
-

@@ -1,0 +1,16 @@
+[package]
+name = "iceberg-integration-spike"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[dependencies]
+async-trait = "0.1.89"
+bytes = "1.11"
+futures = "0.3"
+iceberg = "=0.10.1"
+serde = { version = "1.0.219", features = ["derive", "rc"] }
+tokio = { version = "1.47", features = ["macros", "rt-multi-thread"] }
+typetag = "0.2"
+

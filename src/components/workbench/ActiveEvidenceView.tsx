@@ -132,6 +132,9 @@ export function evidenceTargetLabelKey(targetKind: TargetKind): MessageKey {
     case "avroFile": return "evidence.targetAvro";
     case "csvFile": return "evidence.targetCsv";
     case "paimonTable": return "evidence.targetPaimon";
+    case "icebergTable": return "evidence.targetIceberg";
+    case "deltaTable": return "evidence.targetDelta";
+    case "hudiTable": return "evidence.targetHudi";
   }
 }
 

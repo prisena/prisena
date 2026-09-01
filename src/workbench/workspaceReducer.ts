@@ -21,6 +21,9 @@ import {
   normalizeFileTabRoute,
   avroRoute,
   csvRoute,
+  icebergRoute,
+  deltaRoute,
+  hudiRoute,
   orcRoute,
   paimonRoute,
   parquetRoute,
@@ -80,6 +83,14 @@ import {
   startPaimonOutlineStructureRequest,
 } from "./paimonOutlineStructureState";
 import { structureWindowRows } from "./inspectionPaging";
+import {
+  createIcebergRevisionState,
+  retainIcebergOutlinePage,
+  retainIcebergRawValue,
+  sameIcebergPageRequest,
+} from "./icebergRevisionState";
+import { createDeltaRevisionState, retainDeltaOutlinePage, sameDeltaPageRequest } from "./deltaRevisionState";
+import { createHudiRevisionState, retainHudiOutlinePage, sameHudiPageRequest } from "./hudiRevisionState";
 
 const INITIAL_PANE_ID = "pane-1";
 const OUTLINE_PAGE_WINDOW_LIMIT = 4;
@@ -983,6 +994,308 @@ export function inspectorWorkspaceReducer(
               errorCategory: "metadata",
             };
       });
+    case "iceberg/root-started":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.overview.targetKind !== "icebergTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+        ) return session;
+        return {
+          ...session,
+          icebergRevision: {
+            ...session.icebergRevision,
+            rootPending: { requestId: action.requestId },
+            rootError: null,
+          },
+        };
+      });
+    case "delta/root-started":
+      return updateSession(state, action.sessionId, (session) => {
+        if (session.overview.targetKind !== "deltaTable" || session.overview.sourceRevision !== action.targetRevision || session.closeRequest) return session;
+        return { ...session, deltaRevision: { ...session.deltaRevision, rootPending: { requestId: action.requestId }, rootError: null } };
+      });
+    case "delta/root-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        if (session.overview.targetKind !== "deltaTable" || session.overview.sourceRevision !== action.targetRevision || session.closeRequest || session.deltaRevision.rootPending?.requestId !== action.requestId || action.root.boundVersion.version !== session.overview.boundVersion.version || action.root.boundVersion.logFingerprint !== session.overview.boundVersion.logFingerprint) return session;
+        return { ...session, deltaRevision: { ...session.deltaRevision, root: action.root, rootPending: null, rootError: null } };
+      });
+    case "delta/root-failed":
+      return updateSession(state, action.sessionId, (session) => {
+        if (session.overview.targetKind !== "deltaTable" || session.overview.sourceRevision !== action.targetRevision || session.closeRequest || session.deltaRevision.rootPending?.requestId !== action.requestId) return session;
+        return { ...session, deltaRevision: { ...session.deltaRevision, rootPending: null, rootError: action.error } };
+      });
+    case "delta/page-started":
+      return updateSession(state, action.sessionId, (session) => {
+        if (session.overview.targetKind !== "deltaTable" || session.overview.sourceRevision !== action.targetRevision || session.closeRequest) return session;
+        const pending = { requestId: action.requestId, request: action.request };
+        return { ...session, deltaRevision: action.owner === "route" ? { ...session.deltaRevision, routePage: { ...session.deltaRevision.routePage, pending, error: null } } : { ...session.deltaRevision, outlinePending: pending, outlineError: null } };
+      });
+    case "delta/page-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = action.owner === "route" ? session.deltaRevision.routePage.pending : session.deltaRevision.outlinePending;
+        if (session.overview.targetKind !== "deltaTable" || session.overview.sourceRevision !== action.targetRevision || session.closeRequest || pending?.requestId !== action.requestId || !sameDeltaPageRequest(pending.request, action.request)) return session;
+        const outlinePages = retainDeltaOutlinePage(session.deltaRevision.outlinePages, action.request, action.page);
+        return { ...session, deltaRevision: action.owner === "route" ? { ...session.deltaRevision, routePage: { committed: action.page, committedRequest: action.request, pending: null, error: null }, outlinePages } : { ...session.deltaRevision, outlinePages, outlinePending: null, outlineError: null } };
+      });
+    case "delta/page-failed":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = action.owner === "route" ? session.deltaRevision.routePage.pending : session.deltaRevision.outlinePending;
+        if (session.overview.targetKind !== "deltaTable" || session.overview.sourceRevision !== action.targetRevision || session.closeRequest || pending?.requestId !== action.requestId || !sameDeltaPageRequest(pending.request, action.request)) return session;
+        return { ...session, deltaRevision: action.owner === "route" ? { ...session.deltaRevision, routePage: { ...session.deltaRevision.routePage, pending: null, error: action.error } } : { ...session.deltaRevision, outlinePending: null, outlineError: action.error } };
+      });
+    case "delta/raw-started": return updateSession(state, action.sessionId, (session) => session.overview.targetKind !== "deltaTable" || session.overview.sourceRevision !== action.targetRevision || session.closeRequest ? session : { ...session, deltaRevision: { ...session.deltaRevision, retainedRaw: null, retainedRawPending: { requestId: action.requestId, request: action.request }, retainedRawError: null } });
+    case "delta/raw-loaded": return updateSession(state, action.sessionId, (session) => session.overview.targetKind !== "deltaTable" || session.overview.sourceRevision !== action.targetRevision || session.deltaRevision.retainedRawPending?.requestId !== action.requestId ? session : { ...session, deltaRevision: { ...session.deltaRevision, retainedRaw: action.window, retainedRawPending: null, retainedRawError: null } });
+    case "delta/raw-failed": return updateSession(state, action.sessionId, (session) => session.overview.targetKind !== "deltaTable" || session.overview.sourceRevision !== action.targetRevision || session.deltaRevision.retainedRawPending?.requestId !== action.requestId ? session : { ...session, deltaRevision: { ...session.deltaRevision, retainedRaw: null, retainedRawPending: null, retainedRawError: { request: action.request, message: action.error } } });
+    case "hudi/root-started":
+      return updateSession(state, action.sessionId, (session) => {
+        if (session.overview.targetKind !== "hudiTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest) return session;
+        return { ...session, hudiRevision: { ...session.hudiRevision, rootPending: { requestId: action.requestId }, rootError: null } };
+      });
+    case "hudi/root-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        if (session.overview.targetKind !== "hudiTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.hudiRevision.rootPending?.requestId !== action.requestId
+          || action.root.arenaId !== session.overview.arenaId) return session;
+        return { ...session, hudiRevision: { ...session.hudiRevision, root: action.root, rootPending: null, rootError: null } };
+      });
+    case "hudi/root-failed":
+      return updateSession(state, action.sessionId, (session) => session.overview.targetKind !== "hudiTable"
+        || session.hudiRevision.rootPending?.requestId !== action.requestId
+        ? session
+        : { ...session, hudiRevision: { ...session.hudiRevision, rootPending: null, rootError: action.error } });
+    case "hudi/page-started":
+      return updateSession(state, action.sessionId, (session) => {
+        if (session.overview.targetKind !== "hudiTable"
+          || session.overview.sourceRevision !== action.targetRevision) return session;
+        const pending = { requestId: action.requestId, request: action.request };
+        return { ...session, hudiRevision: action.owner === "route"
+          ? { ...session.hudiRevision, routePage: { ...session.hudiRevision.routePage, pending, error: null } }
+          : { ...session.hudiRevision, outlinePending: pending, outlineError: null } };
+      });
+    case "hudi/page-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = action.owner === "route"
+          ? session.hudiRevision.routePage.pending
+          : session.hudiRevision.outlinePending;
+        if (session.overview.targetKind !== "hudiTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || pending?.requestId !== action.requestId
+          || !sameHudiPageRequest(pending.request, action.request)) return session;
+        const outlinePages = retainHudiOutlinePage(session.hudiRevision.outlinePages, action.request, action.page);
+        return { ...session, hudiRevision: action.owner === "route"
+          ? { ...session.hudiRevision, routePage: { committed: action.page, committedRequest: action.request, pending: null, error: null }, outlinePages }
+          : { ...session.hudiRevision, outlinePages, outlinePending: null, outlineError: null } };
+      });
+    case "hudi/page-failed":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = action.owner === "route"
+          ? session.hudiRevision.routePage.pending
+          : session.hudiRevision.outlinePending;
+        if (session.overview.targetKind !== "hudiTable"
+          || pending?.requestId !== action.requestId) return session;
+        return { ...session, hudiRevision: action.owner === "route"
+          ? { ...session.hudiRevision, routePage: { ...session.hudiRevision.routePage, pending: null, error: action.error } }
+          : { ...session.hudiRevision, outlinePending: null, outlineError: action.error } };
+      });
+    case "hudi/raw-started":
+      return updateSession(state, action.sessionId, (session) => session.overview.targetKind !== "hudiTable"
+        ? session
+        : { ...session, hudiRevision: { ...session.hudiRevision, raw: null, rawPending: { requestId: action.requestId, request: action.request }, rawError: null } });
+    case "hudi/raw-loaded":
+      return updateSession(state, action.sessionId, (session) => session.overview.targetKind !== "hudiTable"
+        || session.hudiRevision.rawPending?.requestId !== action.requestId
+        ? session
+        : { ...session, hudiRevision: { ...session.hudiRevision, raw: action.window, rawPending: null, rawError: null } });
+    case "hudi/raw-failed":
+      return updateSession(state, action.sessionId, (session) => session.overview.targetKind !== "hudiTable"
+        || session.hudiRevision.rawPending?.requestId !== action.requestId
+        ? session
+        : { ...session, hudiRevision: { ...session.hudiRevision, raw: null, rawPending: null, rawError: { request: action.request, message: action.error } } });
+    case "iceberg/root-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = session.icebergRevision.rootPending;
+        if (
+          session.overview.targetKind !== "icebergTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+          || pending?.requestId !== action.requestId
+          || action.root.boundSnapshot.metadataSha256
+            !== session.overview.boundSnapshot.metadataSha256
+          || action.root.boundSnapshot.snapshotId !== session.overview.boundSnapshot.snapshotId
+        ) return session;
+        return {
+          ...session,
+          icebergRevision: {
+            ...session.icebergRevision,
+            root: action.root,
+            rootPending: null,
+            rootError: null,
+          },
+        };
+      });
+    case "iceberg/root-failed":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.overview.targetKind !== "icebergTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+          || session.icebergRevision.rootPending?.requestId !== action.requestId
+        ) return session;
+        return {
+          ...session,
+          icebergRevision: {
+            ...session.icebergRevision,
+            rootPending: null,
+            rootError: action.error,
+          },
+        };
+      });
+    case "iceberg/page-started":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.overview.targetKind !== "icebergTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+        ) return session;
+        const pending = { requestId: action.requestId, request: action.request };
+        return {
+          ...session,
+          icebergRevision: action.owner === "route"
+            ? {
+                ...session.icebergRevision,
+                routePage: {
+                  ...session.icebergRevision.routePage,
+                  pending,
+                  error: null,
+                },
+              }
+            : {
+                ...session.icebergRevision,
+                outlinePending: pending,
+                outlineError: null,
+              },
+        };
+      });
+    case "iceberg/page-loaded":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = action.owner === "route"
+          ? session.icebergRevision.routePage.pending
+          : session.icebergRevision.outlinePending;
+        if (
+          session.overview.targetKind !== "icebergTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+          || pending?.requestId !== action.requestId
+          || !sameIcebergPageRequest(pending.request, action.request)
+        ) return session;
+        const outlinePages = retainIcebergOutlinePage(
+          session.icebergRevision.outlinePages,
+          action.request,
+          action.page,
+        );
+        return {
+          ...session,
+          icebergRevision: action.owner === "route"
+            ? {
+                ...session.icebergRevision,
+                routePage: { committed: action.page, pending: null, error: null },
+                outlinePages,
+              }
+            : {
+                ...session.icebergRevision,
+                outlinePages,
+                outlinePending: null,
+                outlineError: null,
+              },
+        };
+      });
+    case "iceberg/page-failed":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = action.owner === "route"
+          ? session.icebergRevision.routePage.pending
+          : session.icebergRevision.outlinePending;
+        if (
+          session.overview.targetKind !== "icebergTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+          || pending?.requestId !== action.requestId
+          || !sameIcebergPageRequest(pending.request, action.request)
+        ) return session;
+        return {
+          ...session,
+          icebergRevision: action.owner === "route"
+            ? {
+                ...session.icebergRevision,
+                routePage: {
+                  ...session.icebergRevision.routePage,
+                  pending: null,
+                  error: action.error,
+                },
+              }
+            : {
+                ...session.icebergRevision,
+                outlinePending: null,
+                outlineError: action.error,
+              },
+        };
+      });
+    case "iceberg/raw-started":
+      return updateSession(state, action.sessionId, (session) => {
+        if (
+          session.overview.targetKind !== "icebergTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+        ) return session;
+        return {
+          ...session,
+          icebergRevision: {
+            ...session.icebergRevision,
+            activeRawValueRef: action.request.valueRef,
+            rawValuePending: { requestId: action.requestId, ...action.request },
+            rawValueError: null,
+          },
+        };
+      });
+    case "iceberg/raw-loaded":
+    case "iceberg/raw-failed":
+      return updateSession(state, action.sessionId, (session) => {
+        const pending = session.icebergRevision.rawValuePending;
+        if (
+          session.overview.targetKind !== "icebergTable"
+          || session.overview.sourceRevision !== action.targetRevision
+          || session.closeRequest
+          || pending?.requestId !== action.requestId
+          || pending.valueRef !== action.request.valueRef
+          || pending.offset !== action.request.offset
+          || pending.length !== action.request.length
+        ) return session;
+        if (action.type === "iceberg/raw-failed") {
+          return {
+            ...session,
+            icebergRevision: {
+              ...session.icebergRevision,
+              rawValuePending: null,
+              rawValueError: action.error,
+            },
+          };
+        }
+        return {
+          ...session,
+          icebergRevision: {
+            ...session.icebergRevision,
+            rawValueWindows: retainIcebergRawValue(
+              session.icebergRevision.rawValueWindows,
+              action.window,
+            ),
+            rawValuePending: null,
+            rawValueError: null,
+          },
+        };
+      });
     case "session/set-scroll":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
@@ -1622,6 +1935,11 @@ export function inspectorWorkspaceReducer(
         || !session
         || session.closeRequest !== null
         || sessionHasPendingActivity(state, action.sessionId)
+        || (session.overview.targetKind === "icebergTable"
+          && session.overview.query.status === "disabled")
+        || (session.overview.targetKind === "deltaTable"
+          && session.overview.capabilities.query !== "available")
+        ||(session.overview.targetKind==="hudiTable"&&session.overview.query.status!=="available")
       ) return state;
       return updateSession(
         { ...state, runningSessionId: action.sessionId },
@@ -1722,6 +2040,12 @@ function openSession(
       root: "file",
       file: action.session.overview.targetKind === "paimonTable"
         ? paimonRoute({ page: "overview" })
+        : action.session.overview.targetKind === "icebergTable"
+          ? icebergRoute({ page: "overview" })
+        : action.session.overview.targetKind === "deltaTable"
+          ? deltaRoute({ page: "overview" })
+        : action.session.overview.targetKind === "hudiTable"
+          ? hudiRoute({page:"overview"})
         : action.session.overview.targetKind === "orcFile"
           ? orcRoute({ page: "overview" })
           : action.session.overview.targetKind === "avroFile"
@@ -1749,6 +2073,9 @@ function openSession(
       createPaimonOutlineStructureState(),
       normalizeFileTabRoute(candidateRoute, action.session.overview),
     ),
+    icebergRevision: createIcebergRevisionState(),
+    deltaRevision: createDeltaRevisionState(),
+    hudiRevision: createHudiRevisionState(),
     pendingMetadata: null,
     pendingOutlineColumn: null,
     pendingOutlinePage: null,

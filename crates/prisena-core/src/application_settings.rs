@@ -421,7 +421,7 @@ struct CredentialCleanupTombstoneV1 {
 
 enum SettingsMirrorClassification {
     Future(u64),
-    Ready(SettingsSnapshot),
+    Ready(Box<SettingsSnapshot>),
     Damaged,
 }
 
@@ -465,7 +465,7 @@ impl NativeSettings {
                 return Ok(SettingsStartup::Ready(Self {
                     app_config_directory,
                     _lifetime_lock: lifetime_lock,
-                    snapshot,
+                    snapshot: *snapshot,
                     write_state: SettingsWriteState::Writable,
                     #[cfg(test)]
                     commit_failpoint: SettingsCommitFailpoint::None,
@@ -495,7 +495,7 @@ impl NativeSettings {
                 return Ok(SettingsStartup::RecoveryRequired(RecoverableSettings {
                     app_config_directory,
                     lifetime_lock,
-                    snapshot,
+                    snapshot: *snapshot,
                     primary: recovery_primary,
                 }));
             }
@@ -1457,9 +1457,9 @@ fn classify_settings_mirror(mirror: &mut File) -> io::Result<SettingsMirrorClass
     if !is_valid_settings_document(&document) {
         return Ok(SettingsMirrorClassification::Damaged);
     }
-    Ok(SettingsMirrorClassification::Ready(
+    Ok(SettingsMirrorClassification::Ready(Box::new(
         SettingsSnapshot::from_document(document),
-    ))
+    )))
 }
 
 fn is_valid_settings_document(document: &SettingsDocumentV2) -> bool {

@@ -49,22 +49,90 @@
   The owner separately accepted the focused Connections Activity and one-path-
   per-native-Window smoke in the current debug bundle on 2026-08-17; that does
   not close the remaining Tool, signed credential, remote-Mount, or release
-  matrices.
-- **Last updated:** 2026-08-17
+  matrices. ADR-0082 through ADR-0086's Iceberg, Delta, and Hudi local and
+  deterministic contained-S3 vertical slices are implemented in the working
+  tree, including strict decoders, Account Grid routes, Outline/Breadcrumb,
+  member drill-in, Query, and Open Latest. Their cross-format Browser Mock and
+  exact pinned Silo matrix with three new-format lanes pass, and the 2026-08-30
+  local debug-bundle native functional matrix passes. Signed Keychain behavior,
+  signing/notarization, clean
+  delivered-artifact inspection, and shipping-exclusion gates remain open.
+- **Last updated:** 2026-08-30
 - **Target:** local macOS prototype with bounded user-authorized local-directory
-  discovery, File/Run Tab-managed revision-bound Inspection Sessions, physical
-  Page inspection, one bounded replaceable current-data Preview per File Tab,
-  Session-local Latest Runs,
+  discovery, File/Run Tab-managed revision-bound file and Paimon/Iceberg/Delta/
+  Hudi Inspection Sessions, Account Grid evidence, physical member inspection,
+  one bounded replaceable current-data Preview per File Tab, Session-local Latest Runs,
   and recursive directional main-window Panes
 
 ## Goal
 
 Make the Session-based Plan/Map workbench locally deliverable with IDE-like
-discovery, without implying that a directory is one dataset or that remote
-sources, persisted workspaces, Run history, or semantic cross-Session comparison
-already exist. The folder/file selection and full workflow below received manual
-acceptance in the Tauri app on 2026-08-04. Browser Mock interaction remains
-supporting visual evidence only.
+discovery, without implying that a loose directory is one dataset or that the
+implemented contained-S3 paths are release-supported. Persisted workspaces,
+Run history, and semantic cross-Session comparison still do not exist. The
+folder/file selection and pre-ADR-0018 baseline workflow received manual
+acceptance in the Tauri app on 2026-08-04. Later dated sections own the newer
+format and layout evidence; Browser Mock interaction remains supporting visual
+evidence only.
+
+## 2026-08-30 Iceberg, Delta, and Hudi integration delta
+
+ADR-0082 keeps these formats as three static sibling modules at the existing
+Session seam. This working-tree delta implements:
+
+- local Iceberg Open through two native authority choices: authorize one table
+  root, then select one explicit metadata JSON; local Delta and Hudi Open
+  through native table-directory pickers; and all three through opaque
+  recognized Workspace entries;
+- one immutable format-native Table Revision Account per Session: Iceberg
+  Bound Snapshot, Delta Bound Version, or Hudi Bound Instant, with bounded
+  root/page/raw projections and independently remeasured resource accounts;
+- exact-revision read-only Query, Open Latest as a new Session, opaque member
+  references, physical member drill-in/Preview where admitted, and independent
+  member Target Open without a WebView path;
+- strict frontend decoders, closed Routes/Inspector Data/Actions, complete
+  route-independent Outline, Structural Breadcrumb, and Account Grid pages
+  that share coverage/provenance grammar without translating format-native
+  Manifest, Action, or File Slice evidence; and
+- contained S3 composition only through one committed Mount and native
+  `AccessLease`. Core owns credentials, endpoint, bucket/prefix, signer,
+  Object Revisions, positive/negative closure, retries, ranges, and cache; each
+  leaf receives only caller-owned revision-aware read authority and rejects
+  unknown reads and every mutation.
+
+The current evidence boundary is:
+
+| Gate | Status | What it establishes |
+| --- | --- | --- |
+| Locked Rust/frontend/build/Clippy and deterministic format/core matrices | Passed in the working tree | Local lifecycle/query/account behavior and injected contained-transport semantics |
+| Required-size plus focused cross-format Browser Mock matrix | Passed | Iceberg/Delta/Hudi routes at `1440×920`, `1280×720`, and `1080×700`, light/dark, and all four Panel Alignments, including resize/maximize/restore and clean application console |
+| Exact pinned Silo matrix with three new-format lanes | Passed — 2026-08-30 | Exact reviewed arm64 child passed SigV4/request-signed discovery; all-format Open/Query/Open Latest; endpoint stop; restart recovery; and empty ownership-labelled cleanup |
+| Native macOS/WKWebView format lifecycle | Passed functionally in the debug bundle — 2026-08-30 | Exercised native pickers, real local activation, Account Grid/Outline/Breadcrumb, member drill-in/Preview, Query/Run, Open Latest, focus, and Bottom Panel maximize/restore for Iceberg, Delta, and Hudi |
+| Signed credentials and distribution | Pending | The current ad-hoc debug identity cannot close Keychain-static, signing/notarization, delivered-artifact, or shipping-exclusion gates |
+
+The Iceberg pass bound Snapshot 41, returned logical rows `1, 2, 3`, opened a
+second exact-revision Session, and previewed the three physical member rows. The
+Delta V1 deletion-vector fixture returned logical rows `1..8`, while its member
+Preview correctly retained physical rows `0..9`; Open Latest preserved the old
+Run. The Hudi v6 COW fixture bound Instant `20240418173551906`, returned four
+logical rows, opened Latest independently, and previewed four base-file rows.
+
+This is a functional debug-bundle pass, not a clean native-diagnostics claim.
+Each Computer Use full-state capture produced three pairs of
+`Invalid view geometry: width/height is negative` AppKit faults; an idle
+five-second window produced none, and the same capture reproduced against a
+minimal static-HTML Tauri shell. System-visible title bars and macOS 26 compact
+control metrics did not remove it, so the probes were reverted and no unproved
+workaround entered the product. No format operation failed visibly. An accepted
+exception for this capture-associated fault or an upstream Tauri/Wry/macOS fix
+remains separate from the format integration, and all signed/distribution gates
+remain pending.
+
+Browser Mock and deterministic injected transport are supporting evidence, not
+proof of native or real-S3 behavior. Until every pending gate above passes, the
+three remote adapters remain implemented prototype paths and the supported
+product claim remains local-only. Prisena is neither production-ready nor an
+official Apache project.
 
 ## 2026-08-05 File/Run Tab delta
 
@@ -92,19 +160,27 @@ continuity remain for the owner's manual Tauri recheck.
 
 ## In scope
 
-- Open several independent local `.parquet` or `.pq` Inspection Sessions,
+- Open several independent local Parquet, ORC, Avro OCF, CSV, Paimon,
+  Iceberg, Delta, or Hudi Inspection Sessions,
   including more than one File Tab and Session for the same path.
 - Open one user-authorized local-directory Workspace Root at a time through the
-  native folder picker — opening another replaces it — then lazily discover
-  bounded pages of directories, regular `.parquet` / `.pq` candidates, and
-  directories a Paimon-table probe classifies as table candidates.
-- Refresh, close, or replace the discovery Root without refreshing, relabeling,
-  or closing already-open Tabs or Sessions.
+  native folder picker. A blank Window binds it; an occupied Window creates a
+  new owner Window, and a duplicate path focuses its current owner. Lazily
+  discover bounded pages of directories; regular Parquet/ORC/Avro/CSV candidates;
+  Paimon, Delta, and Hudi table-directory candidates; and explicit Iceberg
+  metadata-JSON candidates.
+- Refresh or explicitly close the discovery Root without refreshing, relabeling,
+  or closing already-open Tabs or Sessions. Opening a different Root from an
+  occupied Window creates a new owner Window rather than replacing the Root.
 - Use ordinary Explorer activation to focus an already-open exact Revision or
   open one; use explicit fresh, fresh-to-side, or drag-to-Pane activation to
   create a new independent Session.
 - Navigate each File Tab through File and Query without creating route Tabs;
   the File Tab never projects Latest Run navigation or prior Run evidence.
+- Inspect each table Session through its format-native revision and bounded
+  account pages in the Account Grid: Paimon Current Revision, Iceberg Bound
+  Snapshot, Delta Bound Version, or Hudi Bound Instant. Preserve separate
+  Manifest, Action, and Timeline/File Slice vocabularies.
 - Inspect file Overview, nested Schema, paged Row Groups, paged Column Chunks,
   and paged physical Pages using Parquet-native hierarchy.
 - Preview data at every Parquet structure level and inspect its bounded,
@@ -155,7 +231,7 @@ Rust tests are each one stage, but individually cover:
   path that captures all four Plan phases, terminal metrics, bounded rows, and
   Arrow batch summaries;
 
-The current post-Explorer gate passes. It includes a successful frontend build,
+The recorded 2026-08-05 post-Explorer gate passed. It included a successful frontend build,
 246 frontend tests with 1,302 assertions, Rust formatting, 62 Rust tests, and
 Clippy with warnings denied. The script does not launch a GUI or claim that the
 WebView bridge or native folder picker was exercised.
@@ -395,8 +471,11 @@ time can be changed safely, and verify each item in order:
 - Detached native editor windows, persisted Workspace layouts, persisted Tabs,
   or reopening Sessions after process exit.
 - Persisted Workspace Roots, filesystem watching, directory-backed datasets,
-  remote files, cloud/object-store/lakehouse sessions, database adapters, or
-  network access.
+  database/catalog adapters, remote protocols outside the contained
+  S3-compatible Connection/Mount boundary, or a release-supported remote
+  capability. Implemented remote paths have passed the compatible Silo gate,
+  and Iceberg/Delta/Hudi pass the local debug-bundle native functional matrix; all
+  remain under signed credential, signing/notarization, and shipping gates.
 - Cross-Session or cross-Run semantic Plan comparison and linked navigation.
 - Query cancellation, timeout, arbitrary resource budgets, or packaging,
   signing, and notarization.
@@ -409,14 +488,14 @@ time can be changed safely, and verify each item in order:
 
 | Gate | Result | Evidence |
 | --- | --- | --- |
-| Repeatable full automated gate | Passed | `./verify-local-prototype.sh` |
-| Frontend build/tests | Passed | Build plus 246 tests |
-| Rust format/tests/Clippy | Passed | rustfmt, 62 locked library tests, and Clippy with warnings denied |
+| 2026-08-05 repeatable automated gate | Passed | `./verify-local-prototype.sh` at that recorded baseline |
+| 2026-08-05 frontend build/tests | Passed | Recorded build/test evidence above |
+| 2026-08-05 Rust format/tests/Clippy | Passed | Recorded rustfmt, locked tests, and warnings-denied Clippy evidence above |
 | Disposable fixture/query smoke | Passed | Generator output and native tests |
 | Session-keyed native registry and command contract | Passed | Locked Rust and MockRuntime tests |
 | Local Workspace Root registry and activation contract | Passed | Locked Rust and MockRuntime tests plus accepted native folder-picker interaction |
 | File/Run Tab Workspace state and interaction tests | Passed | Frontend model and presentation tests |
-| Workspace Explorer state and Browser Mock interaction | Passed (representative Browser Mock; historical pointer drag covered by the 2026-08-04 native acceptance) | 246 frontend tests plus required-size light/dark interaction checks above |
+| Workspace Explorer state and Browser Mock interaction | Passed (representative Browser Mock; historical pointer drag covered by the 2026-08-04 native acceptance) | Recorded frontend and required-size light/dark interaction checks above |
 | Session Workspace Browser Mock UI evidence | Passed (not native) | Controlled Vite inspection at both required sizes and themes |
 | Session Workspace Tauri compile/start | Passed (startup only) | Native application started with no logged error |
 | Session Workspace native GUI smoke | Passed — user-confirmed 2026-08-04 | Completed checklist above |
@@ -1236,7 +1315,7 @@ product claim.
 | One path per Window | Passed — owner-confirmed 2026-08-17 | `append_only` and `schema_evo` remain in separate native Windows; neither Explorer contains both paths |
 | Existing-owner focus | Passed — owner-confirmed 2026-08-17 | Selecting `schema_evo` again from the `append_only` Window focuses its existing owner without adding a Window, duplicating the path, or replacing `append_only` |
 | Signed/static credential path | Not exercised | No Connection was saved and no Keychain/AppKit static-secret handoff ran |
-| Remote Mount and remote Session path | Not exercised | The paths were local read-only fixtures; S3 access remains under its separate deterministic/Silo/native gates |
+| Remote Mount and remote Session path | Not exercised | This 2026-08-17 smoke used local read-only fixtures; later deterministic and Silo gates are recorded separately, and this row supplies no remote evidence |
 | Distribution acceptance | Pending | The debug bundle passes the pre-sign allowlist/dependency/dynamic-library/test-marker audit and then fails the required distribution-signature check |
 
 ### 2026-08-17 remote Query rendering repair

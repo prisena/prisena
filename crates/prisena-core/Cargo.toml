@@ -12,6 +12,9 @@ rust-version = "1.91"
 prisena-capture = { path = "../prisena-capture" }
 prisena-avro = { path = "../prisena-avro" }
 prisena-csv = { path = "../prisena-csv" }
+prisena-delta = { path = "../prisena-delta" }
+prisena-iceberg = { path = "../prisena-iceberg" }
+prisena-hudi = { path = "../prisena-hudi" }
 prisena-model = { path = "../prisena-model" }
 prisena-orc = { path = "../prisena-orc" }
 prisena-paimon = { path = "../prisena-paimon" }
@@ -44,7 +47,12 @@ url = "2.5.8"
 zeroize = "1.9"
 
 [dev-dependencies]
+arrow-array = { workspace = true }
+arrow-schema = { workspace = true }
 http-body = "1"
+iceberg = { workspace = true }
 paimon = { workspace = true }
+parquet = { workspace = true, features = ["arrow"] }
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "net"] }
+zip = { version = "8", default-features = false, features = ["deflate"] }

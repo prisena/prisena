@@ -1022,7 +1022,7 @@ describe("Paimon Current Revision Evidence Spine", () => {
     // restate the ledger row above it is gone.
     expect(inactiveMarkup.match(/Inactive in this Revision/g)).toHaveLength(1);
     expect(inactiveMarkup).toContain(
-      '<span class="tag tag--neutral">Inactive in this Revision</span>',
+      '<span class="tag tag--neutral"><span class="tag__label">Inactive in this Revision</span>',
     );
     expect(inactiveMarkup).not.toContain(">inactive<");
     expect(inactiveMarkup).toContain("Inactive identities do not receive child read authority");

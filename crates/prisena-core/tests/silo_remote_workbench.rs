@@ -27,6 +27,9 @@ struct SiloTestTarget {
     prefix: String,
     object_name: String,
     paimon_table: String,
+    iceberg_metadata: String,
+    delta_table: String,
+    hudi_table: String,
 }
 
 struct RegisteredMount {
@@ -51,6 +54,9 @@ fn test_target() -> SiloTestTarget {
         prefix: required_environment("PRISENA_SILO_PREFIX"),
         object_name: required_environment("PRISENA_SILO_OBJECT"),
         paimon_table: required_environment("PRISENA_SILO_PAIMON_TABLE"),
+        iceberg_metadata: required_environment("PRISENA_SILO_ICEBERG_METADATA"),
+        delta_table: required_environment("PRISENA_SILO_DELTA_TABLE"),
+        hudi_table: required_environment("PRISENA_SILO_HUDI_TABLE"),
     }
 }
 
@@ -331,6 +337,267 @@ async fn assert_paimon_round_trip(target: &SiloTestTarget, mount: &mut Registere
     assert_eq!(latest.source_path(), overview.source_path());
 }
 
+async fn activate_workspace_target(
+    target: &SiloTestTarget,
+    mount: &mut RegisteredMount,
+    relative_path: &str,
+    recognition_kind: &str,
+) -> (Workbench, prisena_core::FileOverview) {
+    let lease = acquire_lease(mount).await;
+    let prepared = prisena_core::prepare_mounted_workspace_root(
+        prisena_core::connection_registry::MountedRootProjection {
+            mount_id: mount.mount_id.clone(),
+            connection_id: mount.connection_id.clone(),
+            display_name: format!("Silo {recognition_kind} fixture"),
+            bucket: target.bucket.clone(),
+            prefix: target.prefix.clone(),
+            region_binding: RegionBinding::ConnectionDefault,
+        },
+        lease,
+    )
+    .expect("prepare Silo table-format Workspace Root");
+    let workbench = Workbench::default();
+    let root = prisena_core::bind_prepared_mounted_workspace_root_if_blank(&workbench, &prepared)
+        .await
+        .expect("bind Silo table-format Root")
+        .expect("blank Workbench accepts Silo table-format Root");
+
+    let mut parent = None;
+    let mut final_entry = None;
+    let mut generation = None;
+    for segment in relative_path
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+    {
+        let page = prisena_core::list_workspace_entries(
+            &workbench,
+            root.root_id.clone(),
+            parent,
+            None,
+            Some(100),
+        )
+        .await
+        .expect("list one Silo table-format path segment");
+        let page = serde_json::to_value(page).expect("serialize Silo table-format page");
+        generation = page["generation"].as_u64();
+        let entry = page["items"]
+            .as_array()
+            .and_then(|items| items.iter().find(|entry| entry["name"] == segment))
+            .and_then(|entry| entry["entryId"].as_str())
+            .unwrap_or_else(|| panic!("Silo fixture path segment is discoverable: {segment}"))
+            .to_owned();
+        parent = Some(entry.clone());
+        final_entry = Some(entry);
+    }
+    let final_entry = final_entry.expect("Silo target path is not empty");
+    let recognized = prisena_core::recognize_workspace_entries(
+        &workbench,
+        root.root_id.clone(),
+        generation.expect("Silo Workspace listing has a generation"),
+        Some(100),
+    )
+    .await
+    .expect("recognize Silo table-format target through opaque entries");
+    let recognized =
+        serde_json::to_value(recognized).expect("serialize Silo table-format recognition");
+    assert!(
+        recognized["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|entry| {
+                entry["entryId"] == final_entry
+                    && entry["recognition"]["targetKind"] == recognition_kind
+            })),
+        "the exact opaque entry must be recognized as {recognition_kind}"
+    );
+
+    let activated = prisena_core::activate_workspace_entry_with_typed_error(
+        &workbench,
+        root.root_id,
+        final_entry,
+        prisena_core::workspace_root::WorkspaceActivationMode::Fresh,
+        None,
+    )
+    .await
+    .expect("activate Silo table-format target through opaque Root/Entry IDs");
+    let overview = match activated {
+        prisena_core::workspace_root::WorkspaceEntryActivation::Opened { overview } => *overview,
+        prisena_core::workspace_root::WorkspaceEntryActivation::Existing { .. } => {
+            panic!("fresh Silo table-format activation must open a Session")
+        }
+    };
+    (workbench, overview)
+}
+
+fn assert_remote_open(
+    overview: &prisena_core::FileOverview,
+    target_kind: &str,
+    operation: &str,
+    expected_source_path: &str,
+) {
+    let value = serde_json::to_value(overview).expect("serialize Silo table-format Overview");
+    assert_eq!(value["targetKind"], target_kind);
+    assert_eq!(value["sourcePath"], expected_source_path);
+    assert_eq!(value["sourceAccess"]["kind"], "remote");
+    assert_eq!(value["remoteReadSummary"]["operation"], operation);
+    assert_eq!(value["remoteReadSummary"]["outcome"], "succeeded");
+}
+
+async fn assert_open_latest(
+    workbench: &Workbench,
+    mount: &mut RegisteredMount,
+    overview: &prisena_core::FileOverview,
+) {
+    let session_id = overview.session_id().to_owned();
+    let intent = prisena_core::remote_session_access_intent(workbench, &session_id)
+        .await
+        .expect("project table-format Open Latest reacquisition intent")
+        .expect("remote table-format Session requires a fresh Access Lease");
+    let fresh_lease = mount
+        .authority
+        .reacquire_session(intent)
+        .await
+        .expect("reacquire exact table-format Connection Revision for Open Latest");
+    let latest = prisena_core::open_latest_remote_revision(workbench, &session_id, fresh_lease)
+        .await
+        .expect("Open Latest uses a fresh table-format credential Generation");
+    assert_ne!(latest.session_id(), session_id);
+    assert_eq!(latest.source_path(), overview.source_path());
+    assert_eq!(latest.source_revision(), overview.source_revision());
+    assert!(prisena_core::close_inspection_session(workbench, latest.session_id()).await);
+}
+
+async fn assert_iceberg_round_trip(target: &SiloTestTarget, mount: &mut RegisteredMount) {
+    let (workbench, overview) =
+        activate_workspace_target(target, mount, &target.iceberg_metadata, "iceberg").await;
+    assert_remote_open(
+        &overview,
+        "icebergTable",
+        "icebergOpen",
+        &format!(
+            "s3://{}/{}/{}",
+            target.bucket, target.prefix, target.iceberg_metadata
+        ),
+    );
+    let session_id = overview.session_id().to_owned();
+    let intent = prisena_core::remote_iceberg_query_access_intent(&workbench, &session_id)
+        .await
+        .expect("project Iceberg Query reacquisition intent")
+        .expect("remote Iceberg Query requires a fresh Access Lease");
+    let query_lease = mount
+        .authority
+        .reacquire_session(intent)
+        .await
+        .expect("reacquire exact Iceberg Connection Revision for Query");
+    let query = prisena_core::run_remote_iceberg_query_with_settings(
+        &workbench,
+        &session_id,
+        "SELECT CAST(SUM(id) AS BIGINT) FROM data".to_owned(),
+        5,
+        prisena_core::application_preferences::QueryEngineSection::default().effective(),
+        query_lease,
+    )
+    .await
+    .expect("query the generated all-Parquet Iceberg v2 Snapshot");
+    let query = serde_json::to_value(query).expect("serialize Silo Iceberg Query");
+    assert_eq!(query["status"], "completed");
+    assert_eq!(query["targetBinding"]["targetKind"], "icebergTable");
+    assert_eq!(query["remoteReadSummary"]["operation"], "query");
+    assert_eq!(query["rows"], serde_json::json!([["6"]]));
+    assert_open_latest(&workbench, mount, &overview).await;
+    assert!(prisena_core::close_inspection_session(&workbench, &session_id).await);
+}
+
+async fn assert_delta_round_trip(target: &SiloTestTarget, mount: &mut RegisteredMount) {
+    let (workbench, overview) =
+        activate_workspace_target(target, mount, &target.delta_table, "delta").await;
+    assert_remote_open(
+        &overview,
+        "deltaTable",
+        "deltaOpen",
+        &format!(
+            "s3://{}/{}/{}",
+            target.bucket, target.prefix, target.delta_table
+        ),
+    );
+    let overview_value = serde_json::to_value(&overview).expect("serialize Silo Delta Overview");
+    assert_eq!(overview_value["boundVersion"]["version"], "1");
+    assert_eq!(overview_value["audit"]["deletionVectors"], "1");
+    let session_id = overview.session_id().to_owned();
+    let intent = prisena_core::remote_delta_query_access_intent(&workbench, &session_id)
+        .await
+        .expect("project Delta Query reacquisition intent")
+        .expect("remote Delta Query requires a fresh Access Lease");
+    let query_lease = mount
+        .authority
+        .reacquire_session(intent)
+        .await
+        .expect("reacquire exact Delta Connection Revision for Query");
+    let query = prisena_core::run_remote_delta_query_with_settings(
+        &workbench,
+        &session_id,
+        "SELECT CAST(SUM(value) AS BIGINT) FROM data".to_owned(),
+        5,
+        prisena_core::application_preferences::QueryEngineSection::default().effective(),
+        query_lease,
+    )
+    .await
+    .expect("query the admitted official Delta V1 deletion-vector fixture");
+    let query = serde_json::to_value(query).expect("serialize Silo Delta Query");
+    assert_eq!(query["status"], "completed");
+    assert_eq!(query["targetBinding"]["targetKind"], "deltaTable");
+    assert_eq!(query["remoteReadSummary"]["operation"], "query");
+    assert_eq!(query["rows"], serde_json::json!([["36"]]));
+    assert_open_latest(&workbench, mount, &overview).await;
+    assert!(prisena_core::close_inspection_session(&workbench, &session_id).await);
+}
+
+async fn assert_hudi_round_trip(target: &SiloTestTarget, mount: &mut RegisteredMount) {
+    let (workbench, overview) =
+        activate_workspace_target(target, mount, &target.hudi_table, "hudi").await;
+    assert_remote_open(
+        &overview,
+        "hudiTable",
+        "hudiOpen",
+        &format!(
+            "s3://{}/{}/{}",
+            target.bucket, target.prefix, target.hudi_table
+        ),
+    );
+    let overview_value = serde_json::to_value(&overview).expect("serialize Silo Hudi Overview");
+    assert_eq!(
+        overview_value["tableContract"]["tableType"],
+        "COPY_ON_WRITE"
+    );
+    assert_eq!(overview_value["tableContract"]["tableVersion"], "6");
+    let session_id = overview.session_id().to_owned();
+    let intent = prisena_core::remote_hudi_query_access_intent(&workbench, &session_id)
+        .await
+        .expect("project Hudi Query reacquisition intent")
+        .expect("remote Hudi Query requires a fresh Access Lease");
+    let query_lease = mount
+        .authority
+        .reacquire_session(intent)
+        .await
+        .expect("reacquire exact Hudi Connection Revision for Query");
+    let query = prisena_core::run_remote_hudi_query_with_settings(
+        &workbench,
+        &session_id,
+        "SELECT COUNT(*) FROM data".to_owned(),
+        5,
+        prisena_core::application_preferences::QueryEngineSection::default().effective(),
+        query_lease,
+    )
+    .await
+    .expect("query the admitted Hudi v6 COW fixture");
+    let query = serde_json::to_value(query).expect("serialize Silo Hudi Query");
+    assert_eq!(query["status"], "completed");
+    assert_eq!(query["targetBinding"]["targetKind"], "hudiTable");
+    assert_eq!(query["remoteReadSummary"]["operation"], "query");
+    assert_eq!(query["rows"], serde_json::json!([["4"]]));
+    assert_open_latest(&workbench, mount, &overview).await;
+    assert!(prisena_core::close_inspection_session(&workbench, &session_id).await);
+}
+
 #[tokio::test]
 #[ignore = "requires the exact external Silo pin; use scripts/ci/run-silo-integration.sh"]
 async fn silo_remote_workbench_round_trip() {
@@ -365,6 +632,9 @@ async fn silo_remote_workbench_round_trip() {
     );
     assert_parquet_round_trip(&target, &mut signed).await;
     assert_paimon_round_trip(&target, &mut signed).await;
+    assert_iceberg_round_trip(&target, &mut signed).await;
+    assert_delta_round_trip(&target, &mut signed).await;
+    assert_hudi_round_trip(&target, &mut signed).await;
 
     let (_anonymous_settings, mut anonymous) =
         register_mount(&target, CredentialSourceIntent::Anonymous, "Silo anonymous");

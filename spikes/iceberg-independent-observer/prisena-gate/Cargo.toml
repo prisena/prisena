@@ -1,0 +1,20 @@
+[package]
+name = "prisena-iceberg-independent-observer-gate"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+# This is an excluded-workspace acceptance executable. It may depend on the
+# product's public leaf-module interface, but never enters the application
+# dependency graph.
+[workspace]
+
+[dependencies]
+arrow-array = "58.4.0"
+datafusion = "54.1.0"
+prisena-iceberg = { path = "../../../crates/prisena-iceberg" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+

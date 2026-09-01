@@ -558,6 +558,48 @@ impl OpenBudgetSection {
     }
 }
 
+impl EvidenceSection {
+    pub const fn is_default(&self) -> bool {
+        self.window_rows.is_none()
+    }
+
+    pub fn effective(&self) -> EffectiveEvidence {
+        EffectiveEvidence {
+            window_rows: self.window_rows.unwrap_or(DEFAULT_EVIDENCE_WINDOW_ROWS),
+        }
+    }
+
+    pub fn project(&self) -> EvidenceProjection {
+        EvidenceProjection {
+            window_rows: SettingProjection::new(self.window_rows, DEFAULT_EVIDENCE_WINDOW_ROWS),
+        }
+    }
+
+    /// Applies one typed field assignment, unsetting a field whose value equals
+    /// its registered default so a stored key always means "modified".
+    pub fn set(&mut self, setting: EvidenceSetting) -> bool {
+        match setting {
+            EvidenceSetting::WindowRows(value) => {
+                let stored = value.filter(|value| *value != DEFAULT_EVIDENCE_WINDOW_ROWS);
+                let changed = self.window_rows != stored;
+                self.window_rows = stored;
+                changed
+            }
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), PreferenceValidationError> {
+        if let Some(window_rows) = self.window_rows
+            && !(MIN_EVIDENCE_WINDOW_ROWS..=MAX_EVIDENCE_WINDOW_ROWS).contains(&window_rows)
+        {
+            return Err(PreferenceValidationError::OutOfRange {
+                field: "evidence.windowRows",
+            });
+        }
+        Ok(())
+    }
+}
+
 impl fmt::Display for PreferenceValidationError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -684,47 +726,5 @@ mod tests {
     fn an_unknown_section_field_is_rejected() {
         let parsed = serde_json::from_str::<QueryEngineSection>(r#"{"unknownField":1}"#);
         assert!(parsed.is_err());
-    }
-}
-
-impl EvidenceSection {
-    pub const fn is_default(&self) -> bool {
-        self.window_rows.is_none()
-    }
-
-    pub fn effective(&self) -> EffectiveEvidence {
-        EffectiveEvidence {
-            window_rows: self.window_rows.unwrap_or(DEFAULT_EVIDENCE_WINDOW_ROWS),
-        }
-    }
-
-    pub fn project(&self) -> EvidenceProjection {
-        EvidenceProjection {
-            window_rows: SettingProjection::new(self.window_rows, DEFAULT_EVIDENCE_WINDOW_ROWS),
-        }
-    }
-
-    /// Applies one typed field assignment, unsetting a field whose value equals
-    /// its registered default so a stored key always means "modified".
-    pub fn set(&mut self, setting: EvidenceSetting) -> bool {
-        match setting {
-            EvidenceSetting::WindowRows(value) => {
-                let stored = value.filter(|value| *value != DEFAULT_EVIDENCE_WINDOW_ROWS);
-                let changed = self.window_rows != stored;
-                self.window_rows = stored;
-                changed
-            }
-        }
-    }
-
-    pub fn validate(&self) -> Result<(), PreferenceValidationError> {
-        if let Some(window_rows) = self.window_rows
-            && !(MIN_EVIDENCE_WINDOW_ROWS..=MAX_EVIDENCE_WINDOW_ROWS).contains(&window_rows)
-        {
-            return Err(PreferenceValidationError::OutOfRange {
-                field: "evidence.windowRows",
-            });
-        }
-        Ok(())
     }
 }

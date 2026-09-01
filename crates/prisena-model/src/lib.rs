@@ -22,10 +22,10 @@ pub use evidence_contract::{
     ResourceUnit, StageApplicability,
 };
 pub use open_budget::{
-    AvroOpenBudget, CommonOpenBudget, CsvOpenBudget, OpenBudgetPolicy, OrcOpenBudget,
-    PaimonAvroStructureBudget, PaimonCurrentRevisionBudget, PaimonHistoryBudget, PaimonOpenBudget,
-    PaimonOrcStructureBudget, PaimonPhysicalStructureBudget, PaimonRemoteClosureBudget,
-    ParquetOpenBudget, ProcessOpenBudget,
+    AvroOpenBudget, CommonOpenBudget, CsvOpenBudget, DeltaOpenBudget, HudiOpenBudget,
+    IcebergOpenBudget, OpenBudgetPolicy, OrcOpenBudget, PaimonAvroStructureBudget,
+    PaimonCurrentRevisionBudget, PaimonHistoryBudget, PaimonOpenBudget, PaimonOrcStructureBudget,
+    PaimonPhysicalStructureBudget, PaimonRemoteClosureBudget, ParquetOpenBudget, ProcessOpenBudget,
 };
 pub use physical_detail_budget::{
     PhysicalDetailBudgetPolicy, PhysicalDetailProcessBudget, PhysicalDetailRemoteBudget,
@@ -35,7 +35,11 @@ pub use policy_composition::validate_paimon_policy_composition;
 pub use remote_read_budget::{
     RemoteOperationBudget, RemoteOperationBudgetSet, RemoteReadBudgetPolicy, RemoteTransportBudget,
 };
-pub use resource_vector::{PaimonResourceAxis, PaimonResourceVector};
+pub use resource_vector::{
+    DeltaResourceAxis, DeltaResourceVector, HudiResourceAxis, HudiResourceVector,
+    IcebergResourceAxis, IcebergResourceVector, PaimonResourceAxis, PaimonResourceVector,
+    TableFormatResourceAxis, TableFormatResourceError, TableFormatResourceVector,
+};
 pub use run_evidence_budget::{
     ProcessRunEvidenceBudget, QueryScanAccountBudget, RunEvidenceBudgetPolicy,
 };
