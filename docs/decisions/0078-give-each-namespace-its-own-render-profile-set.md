@@ -107,6 +107,23 @@ redrawn the four worst were:
 four are Parquet Page kinds. They are a drawing problem for the Page family and
 need their own pass; this ADR does not address them.
 
+`structure.role.other` is authored in the same pass, which closes a compile
+blocker rather than making a new decision: the role already existed and already
+meant "a retained node whose Native Kind is outside the vocabulary", but it had
+no rendition and fell through the drawing chain to a circle with an exclamation.
+That is both the implicit fallback ADR-0075 forbids and a Status shape on a mark
+that carries no Status — an unrecognised node looked broken. It is now three
+solid dots: the ellipsis is the existing notation for "and others", it borrows no
+hazard or interrogative geometry, and dots are area rather than line so they hold
+at 12px. Measured against all 43 silhouettes at their real rendered size, the
+nearest is `orc.Stream.LENGTH` at 68%, against 44% for the next best candidate.
+The circle and exclamation stays, now meaning only that a glyphId has no authored
+rendition — which is a bug, and should look like one.
+
+It keeps no specimen. `other` means a kind the fixtures do not contain, so
+authoring one would falsify the atlas's own "0 current unknown fallbacks" claim;
+the mark sheet lists it separately instead.
+
 `parquet.Page.index` is revised in the same pass: its corner mark becomes a
 closed pennant rather than two thin strokes, raising the mark's share of ink at
 12px from 5.3% to 11.5% while separation from its siblings holds at 39%.

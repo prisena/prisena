@@ -150,9 +150,40 @@ function Sheet(): ReactNode {
     [],
   );
 
+  // Roles the fixtures have no specimen for. `other` is the only one, and it is
+  // deliberately unspecimened: it means "a Native Kind outside the vocabulary",
+  // so inventing a fixture for it would make the atlas's "0 current unknown
+  // fallbacks" claim false. It still needs an authored rendition — ADR-0075
+  // forbids a mark that resolves by falling through — so the sheet shows it here
+  // rather than leaving the set one mark short of complete.
+  const unspecimened = useMemo(
+    () =>
+      ROLE_ORDER.filter((role) => !ALL_CURRENT_NODES.some((n) => n.role === role))
+        .concat(ALL_CURRENT_NODES.some((n) => n.role === "other") ? [] : (["other"] as never[]))
+        .map((role) => ({
+          role,
+          meta: ROLES[role],
+          node: {
+            id: `synthetic.${role}`,
+            format: "parquet",
+            role,
+            nativeKind: `structure.role.${role}`,
+            term: ROLES[role].label,
+            detail: ROLES[role].description,
+            glyphId: `local:role-${role}`,
+            depth: 0,
+            placement: "retained-object",
+            evidence: "complete",
+          } as (typeof ALL_CURRENT_NODES)[number],
+        })),
+    [],
+  );
+
   const total =
     TARGETS.length +
     ALL_CURRENT_NODES.length +
+    1 + // structure.role.other, authored but deliberately unspecimened
+
     Object.keys(TYPE_META).length +
     Object.keys(ENCODING_META).length +
     Object.keys(CODEC_META).length;
@@ -242,6 +273,22 @@ function Sheet(): ReactNode {
                   <StructureGlyph node={node} size={size} monochrome />
                 </Row>
               ))}
+            </ul>
+          </div>
+        ))}
+        {unspecimened.map((entry) => (
+          <div key={entry.role} className="ms-role">
+            <h3 className="ms-sub">
+              {entry.meta.label} <code>{entry.meta.semanticId}</code>
+            </h3>
+            <ul className="ms-grid">
+              <Row
+                id={entry.node.nativeKind}
+                name={entry.meta.label}
+                detail="No specimen by design — the vocabulary's own gap"
+              >
+                <StructureGlyph node={entry.node} size={size} monochrome />
+              </Row>
             </ul>
           </div>
         ))}

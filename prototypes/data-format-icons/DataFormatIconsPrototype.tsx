@@ -685,6 +685,19 @@ export function LocalStructureGlyph({ glyph }: { glyph: string }): ReactNode {
   if (glyph === "block-payload") return <><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M2.5 6h11" /><circle cx="5" cy="9.5" r="1" /><circle cx="8" cy="9.5" r="1" fill="currentColor" fillOpacity="0.3" /><circle cx="11" cy="9.5" r="1" /></>;
   if (glyph === "partition") return <><rect x="2.5" y="2.5" width="11" height="11" rx="1" /><path d="M7 2.5v11M7 7h6.5" /></>;
   if (glyph === "deletion-vector") return <><rect x="2" y="5" width="2" height="6" rx="0.4" /><rect x="4.5" y="5" width="2" height="6" rx="0.4" fill="currentColor" fillOpacity="0.4" /><rect x="7" y="5" width="2" height="6" rx="0.4" /><rect x="9.5" y="5" width="2" height="6" rx="0.4" fill="currentColor" fillOpacity="0.4" /><rect x="12" y="5" width="2" height="6" rx="0.4" /></>;
+  // structure.role.other: a node really retained from the file whose Native Kind
+  // is not in the vocabulary. Three solid dots, borrowed rather than invented —
+  // the ellipsis is already the notation for "and others", it carries no hazard
+  // or interrogative geometry, and dots are area rather than line so they hold at
+  // 12px. Measured against all 43 silhouettes at their real rendered size, the
+  // nearest is orc.Stream.LENGTH at 68%; the next best candidate managed 44%.
+  if (glyph === "role-other") {
+    return <><circle cx="4" cy="8" r="1.35" fill="currentColor" stroke="none" /><circle cx="8" cy="8" r="1.35" fill="currentColor" stroke="none" /><circle cx="12" cy="8" r="1.35" fill="currentColor" stroke="none" /></>;
+  }
+  // Not a semantic mark. Reaching here means a glyphId has no authored rendition,
+  // which ADR-0075 forbids outright, so it should read as the bug it is. This is
+  // the shape `role-other` used to fall through to, and conflating the two is
+  // what made an unrecognised-but-retained node look broken.
   return <><circle cx="8" cy="8" r="5" /><path d="M8 5.5v3M8 11h.01" /></>;
 }
 
