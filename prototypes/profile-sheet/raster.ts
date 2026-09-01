@@ -99,6 +99,35 @@ export function difference(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
   return inked === 0 ? 0 : differing / inked;
 }
 
+/**
+ * Difference weighted by how much ink each pixel actually carries.
+ *
+ * `difference` thresholds first, which is the right question for a silhouette
+ * and the wrong one for a mark that uses tone. The vocabulary does use tone --
+ * stripe at 0.18, block-payload and stream-payload at 0.3, deletion-vector at
+ * 0.4 -- always as a wash inside a stroked outline, so the outline carries the
+ * silhouette and the threshold never had to see the wash.
+ *
+ * A drawing that uses tone as the *sole* carrier of a region breaks that, and
+ * not harmlessly: fill-opacity 0.3 is alpha 76, under the 128 threshold, so the
+ * region reads as absent to `difference` while a person plainly sees it. Scored
+ * on the threshold alone such a mark can post a large separation it does not
+ * have. This measures the same ratio on raw alpha instead, so a region at 0.3
+ * against a region at 1.0 contributes 0.7 rather than a whole pixel.
+ *
+ * Report both. A candidate whose threshold number far exceeds its tone number is
+ * leaning on ink the instrument cannot see, and the tone number is the honest one.
+ */
+export function toneDifference(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
+  let apart = 0;
+  let present = 0;
+  for (let i = 3; i < a.length; i += 4) {
+    apart += Math.abs(a[i] - b[i]);
+    present += Math.max(a[i], b[i]);
+  }
+  return present === 0 ? 0 : apart / present;
+}
+
 export type Coverage = "shared" | "onlyA" | "onlyB" | "empty";
 
 /** Per-pixel account of which mark covers what — the map behind the number. */

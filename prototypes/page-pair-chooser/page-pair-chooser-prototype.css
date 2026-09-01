@@ -182,3 +182,28 @@
 }
 .pc-notes dd { margin: 0; color: color-mix(in srgb, currentColor 74%, transparent); }
 .pc-notes dd.is-bad { color: #ff8f6b; }
+
+.pc-notes dd em {
+  font-style: normal;
+  color: color-mix(in srgb, currentColor 42%, transparent);
+}
+.pc-tone-flag {
+  font-size: 9px;
+  font-style: normal;
+  color: #d3aa5c;
+  white-space: nowrap;
+}
+.pc-badges { display: flex; gap: 6px; align-items: center; }
+.pc-review {
+  padding: 2px 8px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: color-mix(in srgb, currentColor 46%, transparent);
+}
+.pc-review.is-strong { color: #6fc2b0; }
+.pc-review.is-fatal { color: #ff8f6b; }
+.pc-review.is-repaired { color: #8fa4d8; }

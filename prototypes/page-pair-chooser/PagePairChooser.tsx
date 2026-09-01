@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PrototypeBaseline } from "../harness/PrototypeHarness";
 import { ALL_CURRENT_NODES, StructureGlyph } from "../data-format-icons/DataFormatIconsPrototype";
-import { coverage, difference, inkCount, rasteriseProbe, readyForProbes, selfTest, MAGNIFIED, type Coverage, type SelfTest } from "../profile-sheet/raster";
+import { coverage, difference, inkCount, rasteriseProbe, readyForProbes, selfTest, toneDifference, MAGNIFIED, type Coverage, type SelfTest } from "../profile-sheet/raster";
 import { CANDIDATES, CURRENT, PAGE_FRAME, type Candidate } from "./candidates";
 
 // Choosing a redraw for the one pair no Render Profile can rescue.
@@ -10,9 +10,17 @@ import { CANDIDATES, CURRENT, PAGE_FRAME, type Candidate } from "./candidates";
 // another has not won:
 //
 //   pair       — how far V1 sits from V2, at each profile size. The failing axis.
-//   family     — the worst pair among all five Page kinds. A candidate can
-//                separate V1 from V2 by walking into the Index Page, and the
-//                pair number alone would call that a success.
+//   family     — the worst pair among the five Page kinds THAT INVOLVES V1 or V2.
+//                A candidate can separate V1 from V2 by walking into the Index
+//                Page, and the pair number alone would call that a success.
+//
+//                Restricting it to pairs the candidate touches is not a
+//                convenience. The worst pair in the family overall is Dictionary
+//                against Unknown at 24%, which no candidate here causes and none
+//                can fix; scoring it against every candidate put the whole scale
+//                under the floor and made "fails" look like a fact about the
+//                candidates when it was a fact about their neighbours. It is
+//                reported separately, as the standing condition it is.
 //   foreign    — the nearest of the other 38 silhouettes in the system. Same
 //                trap, one namespace wider.
 //
@@ -102,7 +110,9 @@ function CoverageMap({ cov }: { cov: Coverage[] }): ReactNode {
 
 type Score = {
   pair: Record<Size, number>;
+  tone: Record<Size, number>;
   familyWorst: { at12: number; a: string; b: string };
+  familyStanding: { at12: number; a: string; b: string };
   foreignWorst: { at12: number; name: string; member: string };
   inkV1: number;
   inkV2: number;
@@ -110,9 +120,25 @@ type Score = {
   cov32: Coverage[];
 };
 
+/**
+ * The honest separation at a size: the lower of the silhouette and tone measures.
+ *
+ * A candidate does not get to claim distance that only one of the two grants it.
+ * Where they agree, either will do; where they diverge, the divergence is the
+ * finding, and it always runs the same way -- a mark leaning on sub-threshold
+ * tone scores high on the silhouette and low on tone.
+ */
+function honest(s: Score, size: Size): number {
+  return Math.min(s.pair[size], s.tone[size]);
+}
+
+/** Beyond this gap, a candidate is leaning on ink the silhouette cannot see. */
+const TONE_GAP = 0.1;
+
 function verdictOf(s: Score): "clears" | "marginal" | "fails" {
-  if (s.pair[12] < FLOOR || s.familyWorst.at12 < FLOOR || s.foreignWorst.at12 < FLOOR) return "fails";
-  if (s.pair[12] < FLOOR + 0.08) return "marginal";
+  const h = honest(s, 12);
+  if (h < FLOOR || s.familyWorst.at12 < FLOOR || s.foreignWorst.at12 < FLOOR) return "fails";
+  if (h < FLOOR + 0.08) return "marginal";
   return "clears";
 }
 
@@ -182,34 +208,48 @@ function Chooser(): ReactNode {
         if (!v1[12] || !v2[12] || !v1[32] || !v2[32]) continue;
 
         const pair = {} as Record<Size, number>;
-        for (const s of SIZES) pair[s] = v1[s] && v2[s] ? difference(v1[s]!, v2[s]!) : 0;
+        const tone = {} as Record<Size, number>;
+        for (const s of SIZES) {
+          pair[s] = v1[s] && v2[s] ? difference(v1[s]!, v2[s]!) : 0;
+          tone[s] = v1[s] && v2[s] ? toneDifference(v1[s]!, v2[s]!) : 0;
+        }
 
-        // Family: the worst of all ten pairs once this candidate joins the three
-        // kinds it has to live beside.
+        // Family, split two ways: what this candidate is answerable for, and
+        // what it merely stands next to.
         let familyWorst = { at12: 1, a: "", b: "" };
+        let familyStanding = { at12: 1, a: "", b: "" };
         const members = [
-          { name: "Data Page V1", at12: v1[12]! },
-          { name: "Data Page V2", at12: v2[12]! },
-          ...siblingPx,
+          { name: "Data Page V1", at12: v1[12]!, own: true },
+          { name: "Data Page V2", at12: v2[12]!, own: true },
+          ...siblingPx.map((s) => ({ ...s, own: false })),
         ];
         for (let i = 0; i < members.length; i += 1) {
           for (let j = i + 1; j < members.length; j += 1) {
-            const d = difference(members[i].at12, members[j].at12);
-            if (d < familyWorst.at12) familyWorst = { at12: d, a: members[i].name, b: members[j].name };
+            const d = Math.min(
+              difference(members[i].at12, members[j].at12),
+              toneDifference(members[i].at12, members[j].at12),
+            );
+            const touches = members[i].own || members[j].own;
+            const into = { at12: d, a: members[i].name, b: members[j].name };
+            if (touches) {
+              if (d < familyWorst.at12) familyWorst = into;
+            } else if (d < familyStanding.at12) familyStanding = into;
           }
         }
 
         let foreignWorst = { at12: 1, name: "", member: "" };
         for (const f of foreignPx) {
           for (const [label, px] of [["V1", v1[12]!], ["V2", v2[12]!]] as const) {
-            const d = difference(px, f.px[12]);
+            const d = Math.min(difference(px, f.px[12]), toneDifference(px, f.px[12]));
             if (d < foreignWorst.at12) foreignWorst = { at12: d, name: f.name, member: label };
           }
         }
 
         out[c.id] = {
           pair,
+          tone,
           familyWorst,
+          familyStanding,
           foreignWorst,
           inkV1: inkCount(v1[32]!),
           inkV2: inkCount(v2[32]!),
@@ -228,7 +268,11 @@ function Chooser(): ReactNode {
   // Best on the failing axis first, but every number stays on screen.
   const ordered = useMemo(() => {
     if (!scores) return all;
-    return [...all].sort((x, y) => (scores[y.id]?.pair[12] ?? -1) - (scores[x.id]?.pair[12] ?? -1));
+    const key = (c: Candidate) => {
+      const s = scores[c.id];
+      return s ? honest(s, 12) : -1;
+    };
+    return [...all].sort((x, y) => key(y) - key(x));
   }, [all, scores]);
 
   const pct = (n: number) => `${(n * 100).toFixed(0)}%`;
@@ -279,7 +323,10 @@ function Chooser(): ReactNode {
           </button>
           <span>
             The only test that finally matters is naming them with the words covered, because in the
-            tree the mark is scanned and the label is read second.
+            tree the mark is scanned and the label is read second. The <b>strong / workable / fatal</b>{" "}
+            chip is an adversarial reviewer's verdict reached before any of this was measured, and it
+            disagrees with the measurement often enough to be worth reading — it can see whether a
+            mark still says what it has to say, which no rasteriser can.
           </span>
         </div>
       </header>
@@ -294,7 +341,14 @@ function Chooser(): ReactNode {
                 <strong>{c.name}</strong>
                 <small>{c.angle}</small>
               </div>
-              {v && <span className={`pc-verdict is-${v}`}>{v}</span>}
+              <span className="pc-badges">
+                {c.review && c.review !== "shipped" && (
+                  <span className={`pc-review is-${c.review}`} title="verdict of an adversarial reviewer, before measurement">
+                    {c.review}
+                  </span>
+                )}
+                {v && <span className={`pc-verdict is-${v}`}>{v}</span>}
+              </span>
             </header>
 
             <div className="pc-body">
@@ -306,7 +360,12 @@ function Chooser(): ReactNode {
                       <Mark markup={c.v1} size={size} />
                       <Mark markup={c.v2} size={size} />
                     </div>
-                    <b className={s && s.pair[size] < FLOOR ? "is-bad" : ""}>{s ? pct(s.pair[size]) : "…"}</b>
+                    <b className={s && honest(s, size) < FLOOR ? "is-bad" : ""}>{s ? pct(honest(s, size)) : "…"}</b>
+                    {s && s.pair[size] - s.tone[size] > TONE_GAP && (
+                      <i className="pc-tone-flag" title="silhouette / tone">
+                        {pct(s.pair[size])} / {pct(s.tone[size])}
+                      </i>
+                    )}
                   </div>
                 ))}
                 {s && (
@@ -359,11 +418,23 @@ function Chooser(): ReactNode {
                 <dd>{c.semanticArgument}</dd>
                 <dt>Against it</dt>
                 <dd>{c.weakness}</dd>
+                {c.reviewNote && (
+                  <>
+                    <dt>Reviewer</dt>
+                    <dd>{c.reviewNote}</dd>
+                  </>
+                )}
                 {s && (
                   <>
                     <dt>Family floor</dt>
                     <dd className={s.familyWorst.at12 < FLOOR ? "is-bad" : ""}>
                       {pct(s.familyWorst.at12)} at 12px — {s.familyWorst.a} against {s.familyWorst.b}
+                      <em>
+                        {" "}
+                        · worst pair this candidate is answerable for. Standing beside it,{" "}
+                        {s.familyStanding.a} against {s.familyStanding.b} at {pct(s.familyStanding.at12)}, which
+                        no candidate here causes or can fix.
+                      </em>
                     </dd>
                     <dt>Nearest foreign</dt>
                     <dd className={s.foreignWorst.at12 < FLOOR ? "is-bad" : ""}>
