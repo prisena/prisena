@@ -650,11 +650,25 @@ export function LocalStructureGlyph({ glyph }: { glyph: string }): ReactNode {
   // weight to antialiasing, so area carries what more lines could not.
   if (glyph === "data-page-v1") return <><rect x="3" y="2.25" width="10" height="11.5" rx="1" /><path d="M3 5.5h10" /><path d="M4.8 7.2h6.4v5H4.8z" fill="currentColor" stroke="none" /></>;
   // V2 moves the repetition and definition levels out of the compressed data
-  // and into the page header, so the mark puts ink where V1 has none. Drawing
-  // it as V1 split by a gap was measured first and was worse: a subset shares
-  // its superset's territory, and the seam between them is negative space one
-  // hairline wide.
-  if (glyph === "data-page-v2") return <><rect x="3" y="2.25" width="10" height="11.5" rx="1" /><path d="M3 5.5h10" /><path d="M4.4 3.1h7.2v1.7H4.4z" fill="currentColor" stroke="none" /><path d="M4.8 7.2h6.4v5H4.8z" fill="currentColor" stroke="none" /></>;
+  // and into the page header, so its header is occupied where V1's is empty and
+  // its payload is shorter by what left it. Both halves matter: the first draft
+  // only added the band, which made V1 a strict subset of V2, and a subset can
+  // only be told from its superset by the superset's extra part. That part was
+  // 1.7 units — 1.275px at the compact size — so the pair measured 10% apart at
+  // 12px against a 25% floor. Thickening the band was measured and moved it
+  // under a point, because a superset stays a superset. Shortening the body is
+  // what makes the difference mutual: V1 now owns 2.7 units of block that V2
+  // does not have.
+  //
+  // Chosen from 25 candidates measured at every profile size against all 43
+  // silhouettes. It is the only one that clears the floor without touching V1,
+  // which is the far more common kind in real files, and it holds flat —
+  // 34/35/34/35% at 12/16/24/32. The header bar is inset 0.675 units from the
+  // frame rather than flush to it, so it reads as a bar on a page instead of a
+  // filled header block, which is what keeps it clear of avro-header and
+  // row-group. Its lower edge lands on y5.5 and supplies the family's division
+  // as an edge, so V2 does not draw the rule.
+  if (glyph === "data-page-v2") return <><rect x="3" y="2.25" width="10" height="11.5" rx="1" /><rect x="4.3" y="3" width="7.4" height="2.5" rx="0.5" fill="currentColor" stroke="none" /><path d="M4.8 9.9h6.4v2.3H4.8z" fill="currentColor" stroke="none" /></>;
   // The one kind that carries no structure still has to carry weight, or it
   // reads as an empty page. Solid rather than hairline, and centred on the
   // page interior rather than sitting low in it.

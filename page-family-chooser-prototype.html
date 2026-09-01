@@ -142,6 +142,10 @@
 
     <footer class="page">
       <h2>What the redraw changes</h2>
+      <p style="margin:0 0 10px">
+        One pair still sits under the floor at 12px and it is no longer a Data Page one:
+        <b>Dictionary against Unknown at 24%</b>. It has not been worked on.
+      </p>
       <ul id="notes"></ul>
     </footer>
 
@@ -171,19 +175,21 @@
         // V1: levels and values interleaved — one undivided block of content.
         dataV1: BOX + '<path d="M3 5.5h10"/>'
           + '<path class="fill" d="M4.8 7.2h6.4v5H4.8z"/>',
-        // V2: two attempts failed the same way before this one. Splitting the
-        // block horizontally and then vertically both left V2 as V1 with a slice
-        // removed — same bounding box, same territory — and the difference was
-        // only the missing strip, which measured 10% and then 8% against V1's
-        // 14% baseline. A subset cannot be told from its superset at 12px.
+        // V2: an occupied header and a payload shortened by what left it. The
+        // band alone was tried first and failed, because adding a band and
+        // nothing else makes V1 a strict subset of V2, and a subset can only be
+        // told from its superset by the superset's extra part — here 1.7 units,
+        // 1.275px at 12px, which is why the pair measured 10% apart. Thickening
+        // it moved under a point. Shortening the body is what makes the
+        // difference mutual, and it takes the pair to 34%.
         //
-        // What V2 actually changes is that the repetition and definition levels
-        // move out of the compressed data and into the page header, so the mark
-        // puts ink where V1 has none: a band above the header rule, and the same
-        // values block below it.
-        dataV2: BOX + '<path d="M3 5.5h10"/>'
-          + '<path class="fill" d="M4.4 3.1h7.2v1.7H4.4z"/>'
-          + '<path class="fill" d="M4.8 7.2h6.4v5H4.8z"/>',
+        // The bar is inset 0.675 units from the frame rather than flush to it,
+        // so it reads as a bar on a page rather than a filled header, which is
+        // what keeps it off avro-header and row-group. Its lower edge lands on
+        // y5.5 and gives the family's division as an edge, so V2 drops the rule.
+        dataV2: BOX
+          + '<rect class="fill" x="4.3" y="3" width="7.4" height="2.5" rx="0.5"/>'
+          + '<path class="fill" d="M4.8 9.9h6.4v2.3H4.8z"/>',
         // Bounds for skipping: the pennant already chosen for this kind.
         index: BOX + '<path d="M5 8.4h6M5 11.4h6"/>'
           + '<path class="fill" d="M4.3 2.9h3.4v4.2l-1.7-1.3-1.7 1.3z"/>',
@@ -302,7 +308,7 @@
         document.getElementById("notes").innerHTML = [
           ["Dictionary", "Three solid chips beside three rules. A dictionary page holds a set of distinct values, and a countable set of filled shapes says that where three more hairlines did not."],
           ["Data Page V1", "One undivided block of content under the header rule: levels and values interleaved, which is what V1 is."],
-          ["Data Page V2", "Two blocks with a real gap. V2's defining change is that the levels sit apart from the values, so the split is the mark rather than an extra line."],
+          ["Data Page V2", "An occupied header and a payload shortened by what left it. Adding a band and nothing else was tried first and failed: it made V1 a strict subset of V2, and a subset can only be told from its superset by the superset's extra part. Shortening the body is what makes the difference mutual."],
           ["Index Page", "The pennant already chosen, with the rules dropped to two so the corner has room to be the primary feature."],
           ["Unknown Page", "A solid query mark rather than a hairline one. The kind that carries no structure still has to carry weight, or it reads as an empty page."],
         ].map(([n, t]) => `<li><b>${n}</b> — ${t}</li>`).join("");

@@ -31,34 +31,36 @@ export type Candidate = {
   weakness: string;
 };
 
-/** What ships today, kept first so every candidate is read against it. */
+/** What ships, since the pair was redrawn. */
 export const CURRENT: Candidate = {
   id: "current",
-  name: "Current — band added above the rule",
-  angle: "shipped",
+  name: "Current — header bar, shortened body",
+  angle: "adopted",
+  review: "shipped",
   v1: `${PAGE_FRAME}<path d="M3 5.5h10" /><path d="M4.8 7.2h6.4v5H4.8z" fill="currentColor" stroke="none" />`,
-  v2: `${PAGE_FRAME}<path d="M3 5.5h10" /><path d="M4.4 3.1h7.2v1.7H4.4z" fill="currentColor" stroke="none" /><path d="M4.8 7.2h6.4v5H4.8z" fill="currentColor" stroke="none" />`,
-  thesis: "V2 is V1 plus a header band.",
-  v1Unique: "Nothing. V1 is a strict subset of V2.",
-  v2Unique: "The header band, 1.7 units tall — 1.275px at 12px.",
-  semanticArgument: "The levels move into the page header, so the mark puts ink where V1 has none.",
-  weakness: "A subset cannot be told from its superset except by the superset's extra part, and that part does not survive 12px.",
+  v2: `${PAGE_FRAME}<rect x="4.3" y="3" width="7.4" height="2.5" rx="0.5" fill="currentColor" stroke="none" /><path d="M4.8 9.9h6.4v2.3H4.8z" fill="currentColor" stroke="none" />`,
+  thesis: "V2's levels occupy the header as an inset bar, and its payload is shorter by exactly what left it.",
+  v1Unique: "The top 2.7 units of the block, y 7.2 to 9.9 across 6.4 units of width, where V2 has nothing.",
+  v2Unique: "The header bar, 7.4 by 2.5 units, inset 0.675 units clear of the frame's inner stroke so it reads as a bar on a page rather than a filled header.",
+  semanticArgument: "V1 has an empty header and one undivided mass below; V2 has an occupied header and a body shortened by what was lifted out of it. Mass is relocated rather than added.",
+  weakness: "The bar is still the larger of the two regions, so the mark slightly overstates how much of the page the levels are.",
+  reviewNote: "Adopted from 25 measured candidates. It is the only one clearing the floor without touching V1, the far more common kind, and the flattest across sizes at 34/35/34/35%.",
 };
 
 export const CANDIDATES: Candidate[] = [
   {
-    id: "header-cap-short-body-r",
-    name: "Header cap, shortened body \u2014 repaired",
-    angle: "repair of header-cap-short-body (strong)",
-    review: "repaired",
-    v1: `<rect x="3" y="2.25" width="10" height="11.5" rx="1" /><path d="M3 5.5h10" /><path d="M4.8 7.2h6.4v5H4.8z" fill="currentColor" stroke="none" />`,
-    v2: `<rect x="3" y="2.25" width="10" height="11.5" rx="1" /><rect x="4.3" y="3" width="7.4" height="2.5" rx="0.5" fill="currentColor" stroke="none" /><path d="M4.8 9.9h6.4v2.3H4.8z" fill="currentColor" stroke="none" />`,
-    thesis: "V2's levels occupy the header as an inset bar, and its payload is shorter by exactly what left it.",
-    v1Unique: "The top 2.7 units of the block, y 7.2 to 9.9 across 6.4 units of width, where V2 has nothing.",
-    v2Unique: "The header bar, 7.4 by 2.5 units, inset 0.675 units clear of the frame's inner stroke so it reads as a bar on a page rather than a filled header.",
-    semanticArgument: "V1 has an empty header and one undivided mass below; V2 has an occupied header and a body shortened by what was lifted out of it. Mass is visibly relocated rather than added.",
-    weakness: "The cap is still the larger of the two regions, so the mark slightly overstates how much of the page the levels are.",
-    reviewNote: "Critic rated the architecture strong and asked for two edits, both applied: the cap inset from x3.7-12.3 to x4.3-11.7 so it stops fusing with the frame sides, and the body bar's top raised from 9.6 to 9.9 to widen V1's unique slice from 2.4 to 2.7 units.",
+    id: "superseded-band",
+    name: "Superseded — band added above the rule",
+    angle: "what this replaced",
+    review: "superseded",
+    v1: `${PAGE_FRAME}<path d="M3 5.5h10" /><path d="M4.8 7.2h6.4v5H4.8z" fill="currentColor" stroke="none" />`,
+    v2: `${PAGE_FRAME}<path d="M3 5.5h10" /><path d="M4.4 3.1h7.2v1.7H4.4z" fill="currentColor" stroke="none" /><path d="M4.8 7.2h6.4v5H4.8z" fill="currentColor" stroke="none" />`,
+    thesis: "V2 is V1 plus a header band.",
+    v1Unique: "Nothing. V1 is a strict subset of V2.",
+    v2Unique: "The header band, 1.7 units tall — 1.275px at 12px.",
+    semanticArgument: "The levels move into the page header, so the mark puts ink where V1 has none.",
+    weakness: "A subset cannot be told from its superset except by the superset's extra part, and that part does not survive 12px.",
+    reviewNote: "Kept as the before, and as the reason the brief demanded mutual difference rather than a thicker band.",
   },
   {
     id: "buried-and-hoisted-r",

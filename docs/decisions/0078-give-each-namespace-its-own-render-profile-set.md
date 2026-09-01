@@ -116,13 +116,39 @@ vocabulary; its Document Icon sizes remain a separate macOS concern and are not
 in scope here.
 
 The audit also reports pairs too alike at every size, which no profile set can
-fix. On the calibrated instrument there is exactly one: `parquet.Page.dataPageV1`
-against `dataPageV2`, 13% apart at 32px and 18% at 12px. It is a sibling pair —
-same format, same Semantic Role — so reading as two of a kind is the family
-working, and the version number that separates them is in the adjacent term.
-Whether 13% is close enough to act on is a drawing question this ADR does not
-settle. The kinship of a collision, not its percentage, is what says whether it
-is a defect; the collision sheet groups them that way.
+fix. On the calibrated instrument there was exactly one, and it has since been
+redrawn: `parquet.Page.dataPageV1` against `dataPageV2`, which measured 10% apart
+at 12px once the tone measure was added.
+
+Its cause was structural rather than a matter of degree. V2 was V1 plus a header
+band, so V1's ink was a strict subset of V2's, and a subset can only be told from
+its superset by the superset's extra part. That part was 1.7 units — 1.275px at
+the compact size. Thickening it to 2.6 was measured and moved the pair by under a
+point, because a superset stays a superset. The fix had to make the difference
+mutual.
+
+V2 now has an occupied header and a payload shortened by what left it: an inset
+bar of 7.4 by 2.5 units whose lower edge lands on y5.5 and supplies the family's
+division as an edge, over a body that starts at 9.9 rather than 7.2. V1 is
+untouched, which matters because V1 is the far more common kind in real files.
+The pair goes to 34/35/34/35% at 12/16/24/32.
+
+It was chosen from 25 candidates, each measured at every profile size against all
+43 silhouettes and each read by an adversarial reviewer before anything was
+measured. The reviewers earned their place by disagreeing with the numbers: the
+top-measuring candidate at 58% drops the family's header rule from both members,
+puts V1's floating solid where `unknown-page` already lives, and gives V2 a
+footer band for a format that has no footer. None of that is visible to a
+rasteriser.
+
+Two facts fall out of the redraw. No pair of the 903 now sits under 25% at 32px,
+so the structure set is clean at presentation size. And within the Page family at
+12px the worst pair is no longer a Data Page one: it is `Page.dictionary` against
+`Page.unknown` at 24%, which the 32px audit does not see and which nobody has
+worked on.
+
+The kinship of a collision, not its percentage, is what says whether it is a
+defect; the collision sheet groups them that way.
 
 `structure.role.other` is authored in the same pass, which closes a compile
 blocker rather than making a new decision: the role already existed and already
