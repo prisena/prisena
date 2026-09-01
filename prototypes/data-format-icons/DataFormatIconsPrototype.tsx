@@ -645,17 +645,35 @@ export function LocalStructureGlyph({ glyph }: { glyph: string }): ReactNode {
   }
   if (glyph === "column-chunk") return <><rect x="5.25" y="2.25" width="5.5" height="11.5" rx="1" /><path d="M5.25 6h5.5M5.25 9.75h5.5" /></>;
   if (glyph.startsWith("stream-") && glyph !== "stream-payload") return <OrcStreamKindGlyph glyph={glyph} />;
-  if (glyph === "data-page-v1") return <><rect x="3" y="2.25" width="10" height="11.5" rx="1" /><path d="M3 5.5h10M6.5 8.25h3M8 8.25v3" /></>;
-  if (glyph === "data-page-v2") return <><rect x="3" y="2.25" width="10" height="11.5" rx="1" /><path d="M3 5.5h10M5.5 8.25h5M5.5 10.75h5M10.5 8.25l-2.5 2.5" /></>;
-  if (glyph === "unknown-page") return <><rect x="3" y="2.25" width="10" height="11.5" rx="1" /><path d="M6 6.5A2 2 0 1 1 9 8.2c-.8.4-1 .8-1 1.5M8 12h.01" /></>;
-  if (glyph === "dictionary-page") return <><rect x="3" y="2" width="10" height="12" rx="1" /><path d="M5.2 5.25h5.6M5.2 8h5.6M5.2 10.75h5.6" /><circle cx="4" cy="5.25" r="0.5" fill="currentColor" stroke="none" /><circle cx="4" cy="8" r="0.5" fill="currentColor" stroke="none" /><circle cx="4" cy="10.75" r="0.5" fill="currentColor" stroke="none" /></>;
+  // V1 keeps levels and values interleaved, so its content is one undivided
+  // block. Filled rather than ruled: a 1.25 stroke at 12px loses most of its
+  // weight to antialiasing, so area carries what more lines could not.
+  if (glyph === "data-page-v1") return <><rect x="3" y="2.25" width="10" height="11.5" rx="1" /><path d="M3 5.5h10" /><path d="M4.8 7.2h6.4v5H4.8z" fill="currentColor" stroke="none" /></>;
+  // V2 moves the repetition and definition levels out of the compressed data
+  // and into the page header, so the mark puts ink where V1 has none. Drawing
+  // it as V1 split by a gap was measured first and was worse: a subset shares
+  // its superset's territory, and the seam between them is negative space one
+  // hairline wide.
+  if (glyph === "data-page-v2") return <><rect x="3" y="2.25" width="10" height="11.5" rx="1" /><path d="M3 5.5h10" /><path d="M4.4 3.1h7.2v1.7H4.4z" fill="currentColor" stroke="none" /><path d="M4.8 7.2h6.4v5H4.8z" fill="currentColor" stroke="none" /></>;
+  // The one kind that carries no structure still has to carry weight, or it
+  // reads as an empty page. Solid rather than hairline, and centred on the
+  // page interior rather than sitting low in it.
+  if (glyph === "unknown-page") return <><rect x="3" y="2.25" width="10" height="11.5" rx="1" /><path d="M8 4.1a2.35 2.35 0 0 1 1.3 4.3c-.5.35-.62.6-.62 1.1h-1.36c0-.98.28-1.42.95-1.88a1 1 0 1 0-1.52-.86H5.4A2.6 2.6 0 0 1 8 4.1z" fill="currentColor" stroke="none" /><circle cx="8" cy="11" r=".72" fill="currentColor" stroke="none" /></>;
+  // A dictionary page holds a set of distinct values, so the set is drawn as
+  // countable solid chips. Three more hairlines said the same thing and were
+  // not legible saying it.
+  if (glyph === "dictionary-page") return <><rect x="3" y="2.25" width="10" height="11.5" rx="1" /><path d="M4.6 4.6h2.4v2.2H4.6zM4.6 7.9h2.4v2.2H4.6zM4.6 11.2h2.4v1.6H4.6z" fill="currentColor" stroke="none" /><path d="M8.4 5.7h3.2M8.4 9h3.2M8.4 12h3.2" /></>;
   // The corner mark is a closed pennant rather than two strokes. As an L of
   // 1.25-weight strokes it carried 5.3% of the glyph's ink at 12px and was
   // effectively absent; lengthening it did not help, because a thin stroke at
   // that size loses most of its weight to antialiasing however long it is.
   // Enclosing the same corner more than doubles it to 11.5% while separation
   // from the sibling Page kinds holds at 39% against the previous 40%.
-  if (glyph === "page-index") return <><rect x="3" y="2" width="10" height="12" rx="1" /><path d="M5 6h6M5 9h6M5 12h6" /><path d="M4.3 2.9h2.8v3.1l-1.4-1.05L4.3 6z" /></>;
+  // Bounds for skipping. The corner mark is a closed pennant rather than two
+  // strokes: as an L it carried 5.3% of the glyph's ink at 12px, and
+  // lengthening it did not help. The rules drop to two so the pennant is the
+  // primary feature rather than something perched above the content.
+  if (glyph === "page-index") return <><rect x="3" y="2.25" width="10" height="11.5" rx="1" /><path d="M5 8.4h6M5 11.4h6" /><path d="M4.3 2.9h3.4v4.2l-1.7-1.3-1.7 1.3z" fill="currentColor" stroke="none" /></>;
   if (glyph === "table-index") return <><circle cx="4" cy="8" r="1.1" /><circle cx="11.5" cy="3.5" r="1.1" /><circle cx="11.5" cy="8" r="1.1" /><circle cx="11.5" cy="12.5" r="1.1" /><path d="M5.1 8h2.4M7.5 3.5v9M7.5 3.5h2.9M7.5 8h2.9M7.5 12.5h2.9" /></>;
   if (glyph === "data-file") return <><path d="M3.25 1.75h5.2l4.3 4.3v8.2h-9.5zM8.45 1.75v4.3h4.3" /><circle cx="5.65" cy="8.2" r="0.6" fill="currentColor" stroke="none" /><path d="M7.6 8.2h2.7M5.1 10.75h5.2" /></>;
   if (glyph === "manifest-artifact") return <><path d="M2.5 3h7.5l3.5 3.5V13h-11zM10 3v3.5h3.5" /><path d="M5 8h6M5 10.5h4.5" /></>;
