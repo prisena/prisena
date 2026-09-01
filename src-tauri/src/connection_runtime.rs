@@ -7,8 +7,8 @@
 use crate::macos_credential_sheet::native_static_credential_presenter;
 use crate::window_runtime::{CallerWorkbench, NativeWindowDirectory};
 use prisena_core::application_preferences::{
-    AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveQueryEngine, EvidenceSetting, OpenBudgetSetting,
-    QueryEngineSetting, SettingsDomain,
+    AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveQueryEngine, EvidenceSetting,
+    OpenBudgetSetting, QueryEngineSetting, SettingsDomain,
 };
 use prisena_core::application_settings::{
     Addressing, ConnectionEndpoint, DamagedSettings, NativeSettings, RecoverableSettings,

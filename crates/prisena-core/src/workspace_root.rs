@@ -15,19 +15,22 @@ use tokio::sync::RwLock;
 
 use crate::connection_registry::MountedRootProjection;
 use crate::remote_access::{
-    RemoteDirectoryContinuation, RemoteDirectoryEntryKind, RemoteDirectoryPage, S3ObjectScope,
+    RemoteDirectoryContinuation, RemoteDirectoryEntryKind, RemoteDirectoryPage, RemoteReadPurpose,
+    S3ObjectScope,
 };
 
 use super::{
     CommandResult, FileOverview, FileStamp, InspectionSession, PublicationAudit,
     RemoteFormatStageRequest, RemoteOperationErrorCode, RemotePaimonStageRequest,
     RemoteParquetStageRequest, RemoteSessionOperation, RemoteStandaloneFormat, SessionCommandError,
-    Workbench, begin_open_attempt, file_stamp, make_scoped_id, next_internal_open_request_id,
-    publish_open, remote_operation_error, remote_operation_error_from_access, settle_open_result,
-    source_revision, stage_avro_session, stage_csv_session, stage_orc_session,
-    stage_paimon_session, stage_parquet_session, stage_remote_format_session_with_typed_error,
+    Workbench, begin_delta_open_attempt, begin_open_attempt, delta_open_limits, file_stamp,
+    make_scoped_id, next_internal_open_request_id, publish_open, remote_operation_error,
+    remote_operation_error_from_access, settle_open_result, source_revision, stage_avro_session,
+    stage_csv_session, stage_delta_session, stage_orc_session, stage_paimon_session,
+    stage_parquet_session, stage_remote_format_session_with_typed_error,
     stage_remote_paimon_session_with_typed_error, stage_remote_parquet_session_with_typed_error,
 };
+use prisena_delta::DeltaCurrentLocalOpen;
 
 pub const DEFAULT_WORKSPACE_PAGE_LIMIT: usize = 100;
 pub const MAX_WORKSPACE_PAGE_LIMIT: usize = 500;
@@ -277,6 +280,9 @@ enum WorkspaceCandidateKind {
     Avro,
     Csv,
     Paimon,
+    Iceberg,
+    Delta,
+    Hudi,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -310,6 +316,9 @@ enum WorkspaceEntryKind {
     /// A directory that is also one Inspection Target: activating the row opens
     /// the table, while a separate control still discloses its contents.
     PaimonTableCandidate,
+    IcebergMetadataCandidate,
+    DeltaTableCandidate,
+    HudiTableCandidate,
     ParquetCandidate,
     OrcCandidate,
     AvroCandidate,
@@ -1009,6 +1018,21 @@ pub(super) async fn list_workspace_entries_inner(
                         kind: RemoteDirectoryEntryKind::PaimonTableCandidate,
                     },
                 );
+            } else if parent_id.is_none()
+                && page.entries.iter().any(|entry| {
+                    entry.kind == RemoteDirectoryEntryKind::Directory
+                        && matches!(entry.name.as_str(), "_delta_log" | ".hoodie")
+                })
+                && let Some(name) = root_candidate_name
+            {
+                page.entries.insert(
+                    0,
+                    crate::remote_access::RemoteDirectoryEntry {
+                        relative_path: String::new(),
+                        name,
+                        kind: RemoteDirectoryEntryKind::Directory,
+                    },
+                );
             }
             let mut registry = state.workspace_roots.write().await;
             validate_listing_epoch(&registry, root_id, generation, &parent_id, listing_epoch)?;
@@ -1043,6 +1067,7 @@ struct RecognitionPlan {
 #[derive(Clone)]
 enum RecognitionSource {
     Local {
+        root_path: PathBuf,
         path: PathBuf,
     },
     Remote {
@@ -1082,9 +1107,13 @@ pub(super) async fn recognize_workspace_entries_inner(
             .take(limit)
             .filter_map(|entry| {
                 let source = match (&root_source, &entry.source) {
-                    (WorkspaceRootSource::Local { .. }, WorkspaceEntrySource::Local { path }) => {
-                        RecognitionSource::Local { path: path.clone() }
-                    }
+                    (
+                        WorkspaceRootSource::Local { path: root_path },
+                        WorkspaceEntrySource::Local { path },
+                    ) => RecognitionSource::Local {
+                        root_path: root_path.clone(),
+                        path: path.clone(),
+                    },
                     (
                         WorkspaceRootSource::Remote { scope, .. },
                         WorkspaceEntrySource::Remote { relative_path },
@@ -1151,6 +1180,15 @@ pub(super) async fn recognize_workspace_entries_inner(
             WorkspaceEntryRecognition::Candidate {
                 target_kind: WorkspaceCandidateKind::Paimon,
             } => WorkspaceEntryKind::PaimonTableCandidate,
+            WorkspaceEntryRecognition::Candidate {
+                target_kind: WorkspaceCandidateKind::Iceberg,
+            } => WorkspaceEntryKind::IcebergMetadataCandidate,
+            WorkspaceEntryRecognition::Candidate {
+                target_kind: WorkspaceCandidateKind::Delta,
+            } => WorkspaceEntryKind::DeltaTableCandidate,
+            WorkspaceEntryRecognition::Candidate {
+                target_kind: WorkspaceCandidateKind::Hudi,
+            } => WorkspaceEntryKind::HudiTableCandidate,
             WorkspaceEntryRecognition::Candidate {
                 target_kind: WorkspaceCandidateKind::Parquet,
             } => WorkspaceEntryKind::ParquetCandidate,
@@ -1221,44 +1259,57 @@ fn ordered_published_entry_ids(root: &WorkspaceRoot, generation: u64) -> Vec<Str
 async fn recognize_workspace_entry(
     plan: RecognitionPlan,
 ) -> (usize, String, WorkspaceEntryRecognition) {
-    let recognition = match plan.source {
-        RecognitionSource::Local { path } => {
-            let structural_kind = plan.structural_kind;
-            match tokio::task::spawn_blocking(move || {
-                recognize_local_workspace_entry(&path, structural_kind)
-            })
-            .await
-            {
-                Ok(recognition) => recognition,
-                Err(_) => WorkspaceEntryRecognition::Unavailable {
-                    code: "workerFailed".to_owned(),
-                    retryable: true,
-                },
-            }
-        }
-        RecognitionSource::Remote {
-            scope,
-            relative_path,
-        } => {
-            let result = match plan.structural_kind {
-                WorkspaceStructuralKind::Directory => scope
-                    .is_paimon_table(&relative_path)
-                    .await
-                    .map(|candidate| candidate.then_some(WorkspaceCandidateKind::Paimon)),
-                WorkspaceStructuralKind::File => {
-                    recognize_remote_file(&scope, &relative_path).await
+    let recognition =
+        match plan.source {
+            RecognitionSource::Local { root_path, path } => {
+                let structural_kind = plan.structural_kind;
+                match tokio::task::spawn_blocking(move || {
+                    recognize_local_workspace_entry(&root_path, &path, structural_kind)
+                })
+                .await
+                {
+                    Ok(recognition) => recognition,
+                    Err(_) => WorkspaceEntryRecognition::Unavailable {
+                        code: "workerFailed".to_owned(),
+                        retryable: true,
+                    },
                 }
-            };
-            match result {
-                Ok(Some(target_kind)) => WorkspaceEntryRecognition::Candidate { target_kind },
-                Ok(None) => WorkspaceEntryRecognition::NotTarget,
-                Err(error) => WorkspaceEntryRecognition::Unavailable {
-                    code: remote_recognition_error_code(error.code()).to_owned(),
-                    retryable: error.retryable(),
-                },
             }
-        }
-    };
+            RecognitionSource::Remote {
+                scope,
+                relative_path,
+            } => {
+                let result =
+                    match plan.structural_kind {
+                        WorkspaceStructuralKind::Directory => {
+                            match scope.is_hudi_table(&relative_path).await {
+                                Ok(true) => Ok(Some(WorkspaceCandidateKind::Hudi)),
+                                Ok(false) => match scope.is_delta_table(&relative_path).await {
+                                    Ok(true) => Ok(Some(WorkspaceCandidateKind::Delta)),
+                                    Ok(false) => scope.is_paimon_table(&relative_path).await.map(
+                                        |candidate| {
+                                            candidate.then_some(WorkspaceCandidateKind::Paimon)
+                                        },
+                                    ),
+                                    Err(error) => Err(error),
+                                },
+                                Err(error) => Err(error),
+                            }
+                        }
+                        WorkspaceStructuralKind::File => {
+                            recognize_remote_file(&scope, &relative_path).await
+                        }
+                    };
+                match result {
+                    Ok(Some(target_kind)) => WorkspaceEntryRecognition::Candidate { target_kind },
+                    Ok(None) => WorkspaceEntryRecognition::NotTarget,
+                    Err(error) => WorkspaceEntryRecognition::Unavailable {
+                        code: remote_recognition_error_code(error.code()).to_owned(),
+                        retryable: error.retryable(),
+                    },
+                }
+            }
+        };
     (plan.ordinal, plan.entry_id, recognition)
 }
 
@@ -1266,7 +1317,9 @@ async fn recognize_remote_file(
     scope: &S3ObjectScope,
     relative_path: &str,
 ) -> Result<Option<WorkspaceCandidateKind>, crate::remote_access::RemoteAccessError> {
-    if scope.is_orc_file(relative_path).await? {
+    if scope.is_iceberg_metadata_file(relative_path).await? {
+        Ok(Some(WorkspaceCandidateKind::Iceberg))
+    } else if scope.is_orc_file(relative_path).await? {
         Ok(Some(WorkspaceCandidateKind::Orc))
     } else if scope.is_avro_file(relative_path).await? {
         Ok(Some(WorkspaceCandidateKind::Avro))
@@ -1298,12 +1351,21 @@ fn remote_recognition_error_code(
 }
 
 fn recognize_local_workspace_entry(
+    root_path: &Path,
     path: &Path,
     structural_kind: WorkspaceStructuralKind,
 ) -> WorkspaceEntryRecognition {
     match structural_kind {
         WorkspaceStructuralKind::Directory => {
-            if prisena_paimon::is_paimon_table_directory(path) {
+            if is_hudi_table_candidate(path) {
+                WorkspaceEntryRecognition::Candidate {
+                    target_kind: WorkspaceCandidateKind::Hudi,
+                }
+            } else if is_delta_table_candidate(path) {
+                WorkspaceEntryRecognition::Candidate {
+                    target_kind: WorkspaceCandidateKind::Delta,
+                }
+            } else if prisena_paimon::is_paimon_table_directory(path) {
                 WorkspaceEntryRecognition::Candidate {
                     target_kind: WorkspaceCandidateKind::Paimon,
                 }
@@ -1312,6 +1374,16 @@ fn recognize_local_workspace_entry(
             }
         }
         WorkspaceStructuralKind::File => {
+            if is_iceberg_metadata_candidate(path) {
+                let request = prisena_iceberg::IcebergCurrentLocalOpen::new(root_path, path);
+                return if prisena_iceberg::IcebergTable::select_current_local(request).is_ok() {
+                    WorkspaceEntryRecognition::Candidate {
+                        target_kind: WorkspaceCandidateKind::Iceberg,
+                    }
+                } else {
+                    WorkspaceEntryRecognition::NotTarget
+                };
+            }
             let (candidate, probe): (WorkspaceCandidateKind, fn(&Path) -> std::io::Result<bool>) =
                 if is_parquet_candidate(path) {
                     (WorkspaceCandidateKind::Parquet, parquet_magic_matches)
@@ -1336,6 +1408,39 @@ fn recognize_local_workspace_entry(
             }
         }
     }
+}
+
+fn is_delta_table_candidate(path: &Path) -> bool {
+    let log = path.join("_delta_log");
+    let Ok(entries) = fs::read_dir(log) else {
+        return false;
+    };
+    entries.take(64).flatten().any(|entry| {
+        let Ok(file_type) = entry.file_type() else {
+            return false;
+        };
+        if !file_type.is_file() || file_type.is_symlink() {
+            return false;
+        }
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let Some(version) = name.strip_suffix(".json") else {
+            return false;
+        };
+        version.len() == 20 && version.bytes().all(|byte| byte.is_ascii_digit())
+    })
+}
+
+fn is_hudi_table_candidate(path: &Path) -> bool {
+    let properties = path.join(".hoodie/hoodie.properties");
+    fs::symlink_metadata(properties)
+        .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+}
+
+fn is_iceberg_metadata_candidate(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
 }
 
 fn parquet_magic_matches(path: &Path) -> std::io::Result<bool> {
@@ -1407,6 +1512,29 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
         }
         return activate_paimon_table(state, snapshot, mode, open_request_id).await;
     }
+    if snapshot.kind == WorkspaceEntryKind::DeltaTableCandidate {
+        if matches!(snapshot.source, EntrySnapshotSource::Remote { .. }) {
+            return activate_remote_delta_with_typed_error(state, snapshot, mode, open_request_id)
+                .await
+                .map_err(|error| error.to_string());
+        }
+        return activate_delta_table(state, snapshot, mode, open_request_id).await;
+    }
+    if snapshot.kind == WorkspaceEntryKind::HudiTableCandidate {
+        if matches!(snapshot.source, EntrySnapshotSource::Remote { .. }) {
+            return activate_remote_hudi_with_typed_error(state, snapshot, mode, open_request_id)
+                .await
+                .map_err(|error| error.to_string());
+        }
+        return activate_hudi_table(state, snapshot, mode, open_request_id).await;
+    }
+    if snapshot.kind == WorkspaceEntryKind::IcebergMetadataCandidate
+        && matches!(snapshot.source, EntrySnapshotSource::Remote { .. })
+    {
+        return activate_remote_iceberg_with_typed_error(state, snapshot, mode, open_request_id)
+            .await
+            .map_err(|error| error.to_string());
+    }
     if matches!(&snapshot.source, EntrySnapshotSource::Remote { .. }) {
         return match snapshot.kind {
             WorkspaceEntryKind::ParquetCandidate => {
@@ -1419,11 +1547,25 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
                     .await
                     .map_err(|error| error.to_string())
             }
+            WorkspaceEntryKind::IcebergMetadataCandidate => {
+                unreachable!("remote Iceberg activation returned above")
+            }
+            WorkspaceEntryKind::DeltaTableCandidate => {
+                activate_remote_delta_with_typed_error(state, snapshot, mode, open_request_id)
+                    .await
+                    .map_err(|error| error.to_string())
+            }
+            WorkspaceEntryKind::HudiTableCandidate => {
+                Err("Remote Hudi activation is not implemented".to_owned())
+            }
             _ => Err("The remote Workspace entry is not an inspectable file".to_owned()),
         };
     }
-    let entry_path = match &snapshot.source {
-        EntrySnapshotSource::Local { entry_path, .. } => entry_path.clone(),
+    let (local_root_path, entry_path) = match &snapshot.source {
+        EntrySnapshotSource::Local {
+            root_path,
+            entry_path,
+        } => (root_path.clone(), entry_path.clone()),
         EntrySnapshotSource::Remote { .. } => unreachable!("remote activation returned above"),
     };
     let validation_snapshot = snapshot.clone();
@@ -1434,35 +1576,72 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
     ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
 
     if matches!(mode, WorkspaceActivationMode::FocusOrOpen) {
-        let session_ids = state
+        let existing = state
             .sessions
             .read()
             .await
             .iter()
-            .filter(|(_, session)| match session {
-                InspectionSession::Parquet(parquet) => parquet
-                    .subject
-                    .matches_revision(&validated.path, validated.stamp),
-                InspectionSession::Orc(orc) => {
-                    orc.source.matches_local(&validated.path, validated.stamp)
+            .filter_map(|(session_id, session)| match session {
+                InspectionSession::Parquet(parquet)
+                    if parquet
+                        .subject
+                        .matches_revision(&validated.path, validated.stamp) =>
+                {
+                    Some((
+                        session_id.clone(),
+                        source_revision(&validated.path, validated.stamp),
+                    ))
                 }
-                InspectionSession::Avro(avro) => {
-                    avro.source.matches_local(&validated.path, validated.stamp)
+                InspectionSession::Orc(orc)
+                    if orc.source.matches_local(&validated.path, validated.stamp) =>
+                {
+                    Some((
+                        session_id.clone(),
+                        source_revision(&validated.path, validated.stamp),
+                    ))
                 }
-                InspectionSession::Csv(csv) => {
-                    csv.source.matches_local(&validated.path, validated.stamp)
+                InspectionSession::Avro(avro)
+                    if avro.source.matches_local(&validated.path, validated.stamp) =>
+                {
+                    Some((
+                        session_id.clone(),
+                        source_revision(&validated.path, validated.stamp),
+                    ))
+                }
+                InspectionSession::Csv(csv)
+                    if csv.source.matches_local(&validated.path, validated.stamp) =>
+                {
+                    Some((
+                        session_id.clone(),
+                        source_revision(&validated.path, validated.stamp),
+                    ))
+                }
+                InspectionSession::Iceberg(iceberg)
+                    if matches!(
+                        &iceberg.source,
+                        super::IcebergSessionSource::Local {
+                            metadata_json,
+                            metadata_stamp,
+                            ..
+                        } if metadata_json == &validated.path
+                            && *metadata_stamp == validated.stamp
+                    ) =>
+                {
+                    Some((session_id.clone(), iceberg.overview.source_revision.clone()))
                 }
                 // A Paimon table Session that happens to contain this file is a
                 // different Inspection Target, not this one (ADR-0021).
-                InspectionSession::Paimon(_) => false,
+                _ => None,
             })
-            .map(|(session_id, _)| session_id.clone())
             .collect::<Vec<_>>();
-        if !session_ids.is_empty() {
+        if let Some((_, existing_revision)) = existing.first() {
             ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
             return Ok(WorkspaceEntryActivation::Existing {
-                session_ids,
-                source_revision: source_revision(&validated.path, validated.stamp),
+                session_ids: existing
+                    .iter()
+                    .map(|(session_id, _)| session_id.clone())
+                    .collect(),
+                source_revision: existing_revision.clone(),
             });
         }
     }
@@ -1470,7 +1649,11 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
     let path = validated.path;
     let policy = state.open_budget_policy().await;
     let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
-    let attempt = begin_open_attempt(state, request_id, policy).await?;
+    let attempt = if snapshot.kind == WorkspaceEntryKind::IcebergMetadataCandidate {
+        super::begin_iceberg_open_attempt(state, request_id, policy).await?
+    } else {
+        begin_open_attempt(state, request_id, policy).await?
+    };
     let session_number = state
         .session_sequence
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -1537,6 +1720,22 @@ pub(super) async fn activate_workspace_entry_inner_with_request(
                     opened_path,
                 )
             }
+            WorkspaceEntryKind::IcebergMetadataCandidate => {
+                let (current, audit) = super::stage_iceberg_session(
+                    local_root_path,
+                    path,
+                    session_number,
+                    &attempt.policy,
+                    &attempt.runtime,
+                )
+                .await?;
+                let (_, opened_path, _) = current.source.local_source()?;
+                (
+                    InspectionSession::Iceberg(Arc::new(current)),
+                    audit,
+                    opened_path,
+                )
+            }
             _ => return Err("The Workspace file is not an inspectable candidate".to_owned()),
         };
         ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
@@ -1572,6 +1771,23 @@ pub(super) async fn activate_workspace_entry_inner_with_typed_error(
         if snapshot.kind == WorkspaceEntryKind::PaimonTableCandidate {
             return activate_remote_paimon_with_typed_error(state, snapshot, mode, open_request_id)
                 .await;
+        }
+        if snapshot.kind == WorkspaceEntryKind::HudiTableCandidate {
+            return activate_remote_hudi_with_typed_error(state, snapshot, mode, open_request_id)
+                .await;
+        }
+        if snapshot.kind == WorkspaceEntryKind::DeltaTableCandidate {
+            return activate_remote_delta_with_typed_error(state, snapshot, mode, open_request_id)
+                .await;
+        }
+        if snapshot.kind == WorkspaceEntryKind::IcebergMetadataCandidate {
+            return activate_remote_iceberg_with_typed_error(
+                state,
+                snapshot,
+                mode,
+                open_request_id,
+            )
+            .await;
         }
         return match snapshot.kind {
             WorkspaceEntryKind::ParquetCandidate => {
@@ -1827,6 +2043,9 @@ async fn activate_remote_parquet_with_typed_error(
                 InspectionSession::Orc(_) => None,
                 InspectionSession::Avro(_) => None,
                 InspectionSession::Csv(_) => None,
+                InspectionSession::Iceberg(_) => None,
+                InspectionSession::Delta(_) => None,
+                InspectionSession::Hudi(_) => None,
             })
             .collect::<Vec<_>>();
         if let Some((_, source_revision)) = existing.first().cloned() {
@@ -1994,6 +2213,9 @@ async fn activate_remote_paimon_with_typed_error(
                 InspectionSession::Orc(_) => None,
                 InspectionSession::Avro(_) => None,
                 InspectionSession::Csv(_) => None,
+                InspectionSession::Iceberg(_) => None,
+                InspectionSession::Delta(_) => None,
+                InspectionSession::Hudi(_) => None,
             })
             .collect::<Vec<_>>();
         if let Some((_, source_revision)) = existing.first().cloned() {
@@ -2080,6 +2302,536 @@ async fn activate_remote_paimon_with_typed_error(
             return Err(error);
         }
     };
+    Ok(WorkspaceEntryActivation::Opened {
+        overview: Box::new(overview),
+    })
+}
+
+async fn activate_remote_iceberg_with_typed_error(
+    state: &Workbench,
+    snapshot: EntrySnapshot,
+    mode: WorkspaceActivationMode,
+    open_request_id: Option<String>,
+) -> Result<WorkspaceEntryActivation, SessionCommandError> {
+    let operation = RemoteSessionOperation::Open;
+    let error_scope = snapshot.entry_id.clone();
+    let (scope, metadata_relative_key) = match &snapshot.source {
+        EntrySnapshotSource::Remote {
+            scope,
+            relative_path,
+        } if snapshot.kind == WorkspaceEntryKind::IcebergMetadataCandidate => {
+            (scope.clone(), relative_path.clone())
+        }
+        _ => {
+            return Err(remote_operation_error(
+                operation,
+                error_scope,
+                RemoteOperationErrorCode::InvalidScope,
+                None,
+            ));
+        }
+    };
+    if matches!(mode, WorkspaceActivationMode::FocusOrOpen) {
+        let existing = state
+            .sessions
+            .read()
+            .await
+            .iter()
+            .filter_map(|(id, session)| match session {
+                InspectionSession::Iceberg(iceberg) => match &iceberg.source {
+                    super::IcebergSessionSource::Remote {
+                        metadata_relative_key: current,
+                        closure,
+                        ..
+                    } if current == &metadata_relative_key
+                        && scope.same_binding(&closure.scope()) =>
+                    {
+                        Some((id.clone(), iceberg.overview.source_revision.clone()))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if let Some((_, source_revision)) = existing.first().cloned() {
+            ensure_snapshot_current(&state.workspace_roots, &snapshot)
+                .await
+                .map_err(SessionCommandError::Local)?;
+            return Ok(WorkspaceEntryActivation::Existing {
+                session_ids: existing.into_iter().map(|(id, _)| id).collect(),
+                source_revision,
+            });
+        }
+    }
+    let policy = state.open_budget_policy().await;
+    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let attempt = super::begin_iceberg_open_attempt(state, request_id, policy)
+        .await
+        .map_err(SessionCommandError::Local)?;
+    let session_number = state
+        .session_sequence
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        + 1;
+    let result = async {
+        let (opened, audit) = super::stage_remote_iceberg_session_with_typed_error(
+            super::RemoteIcebergStageRequest {
+                scope,
+                metadata_relative_key,
+                session_number,
+                policy: &attempt.policy,
+                runtime: &attempt.runtime,
+                cancellation: attempt.remote_cancellation.clone(),
+                remote_progress: &attempt.remote_progress,
+                error_scope: error_scope.clone(),
+            },
+        )
+        .await?;
+        ensure_snapshot_current(&state.workspace_roots, &snapshot)
+            .await
+            .map_err(SessionCommandError::Local)?;
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Iceberg(Arc::new(opened)),
+            audit,
+        )
+        .await
+        .map_err(SessionCommandError::Local)
+    }
+    .await;
+    let overview = match result {
+        Ok(overview) => settle_open_result(state, &attempt, Ok(overview))
+            .await
+            .map_err(SessionCommandError::Local)?,
+        Err(error) => {
+            let _ =
+                settle_open_result::<FileOverview>(state, &attempt, Err(error.to_string())).await;
+            return Err(error);
+        }
+    };
+    Ok(WorkspaceEntryActivation::Opened {
+        overview: Box::new(overview),
+    })
+}
+
+async fn activate_remote_hudi_with_typed_error(
+    state: &Workbench,
+    snapshot: EntrySnapshot,
+    mode: WorkspaceActivationMode,
+    open_request_id: Option<String>,
+) -> Result<WorkspaceEntryActivation, SessionCommandError> {
+    let operation = RemoteSessionOperation::Open;
+    let error_scope = snapshot.entry_id.clone();
+    let (scope, table_relative_prefix) = match &snapshot.source {
+        EntrySnapshotSource::Remote {
+            scope,
+            relative_path,
+        } if snapshot.kind == WorkspaceEntryKind::HudiTableCandidate => {
+            (scope.clone(), relative_path.clone())
+        }
+        _ => {
+            return Err(remote_operation_error(
+                operation,
+                error_scope,
+                RemoteOperationErrorCode::InvalidScope,
+                None,
+            ));
+        }
+    };
+    if matches!(mode, WorkspaceActivationMode::FocusOrOpen) {
+        let existing = state
+            .sessions
+            .read()
+            .await
+            .iter()
+            .filter_map(|(id, session)| match session {
+                InspectionSession::Hudi(hudi) => match &hudi.source {
+                    super::HudiSessionSource::Remote {
+                        table_relative_prefix: current,
+                        closure,
+                        ..
+                    } if current == &table_relative_prefix
+                        && scope.same_binding(&closure.scope()) =>
+                    {
+                        Some((id.clone(), hudi.overview.source_revision.clone()))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if let Some((_, source_revision)) = existing.first().cloned() {
+            ensure_snapshot_current(&state.workspace_roots, &snapshot)
+                .await
+                .map_err(SessionCommandError::Local)?;
+            return Ok(WorkspaceEntryActivation::Existing {
+                session_ids: existing.into_iter().map(|(id, _)| id).collect(),
+                source_revision,
+            });
+        }
+    }
+    let policy = state.open_budget_policy().await;
+    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let attempt = super::begin_hudi_open_attempt(state, request_id, policy)
+        .await
+        .map_err(SessionCommandError::Local)?;
+    let session_number = state
+        .session_sequence
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        + 1;
+    let result = async {
+        let (opened, audit) =
+            super::stage_remote_hudi_session_with_typed_error(super::RemoteHudiStageRequest {
+                scope,
+                table_relative_prefix: table_relative_prefix.clone(),
+                session_number,
+                policy: &attempt.policy,
+                runtime: &attempt.runtime,
+                cancellation: attempt.remote_cancellation.clone(),
+                remote_progress: &attempt.remote_progress,
+                error_scope: error_scope.clone(),
+            })
+            .await?;
+        ensure_snapshot_current(&state.workspace_roots, &snapshot)
+            .await
+            .map_err(SessionCommandError::Local)?;
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Hudi(Arc::new(opened)),
+            audit,
+        )
+        .await
+        .map_err(SessionCommandError::Local)
+    }
+    .await;
+    let overview = match result {
+        Ok(overview) => settle_open_result(state, &attempt, Ok(overview))
+            .await
+            .map_err(SessionCommandError::Local)?,
+        Err(error) => {
+            let _ =
+                settle_open_result::<FileOverview>(state, &attempt, Err(error.to_string())).await;
+            return Err(error);
+        }
+    };
+    Ok(WorkspaceEntryActivation::Opened {
+        overview: Box::new(overview),
+    })
+}
+
+async fn activate_remote_delta_with_typed_error(
+    state: &Workbench,
+    snapshot: EntrySnapshot,
+    mode: WorkspaceActivationMode,
+    open_request_id: Option<String>,
+) -> Result<WorkspaceEntryActivation, SessionCommandError> {
+    let operation_kind = RemoteSessionOperation::Open;
+    let error_scope = snapshot.entry_id.clone();
+    let (scope, table_relative_prefix) = match &snapshot.source {
+        EntrySnapshotSource::Remote {
+            scope,
+            relative_path,
+        } if snapshot.kind == WorkspaceEntryKind::DeltaTableCandidate => {
+            (scope.clone(), relative_path.clone())
+        }
+        _ => {
+            return Err(remote_operation_error(
+                operation_kind,
+                error_scope,
+                RemoteOperationErrorCode::InvalidScope,
+                None,
+            ));
+        }
+    };
+    if matches!(mode, WorkspaceActivationMode::FocusOrOpen) {
+        let existing = state
+            .sessions
+            .read()
+            .await
+            .iter()
+            .filter_map(|(id, session)| match session {
+                InspectionSession::Delta(delta) => match &delta.source {
+                    super::DeltaSessionSource::Remote {
+                        table_relative_prefix: current,
+                        closure,
+                        ..
+                    } if current == &table_relative_prefix
+                        && scope.same_binding(&closure.scope()) =>
+                    {
+                        Some((
+                            id.clone(),
+                            delta.overview.source_revision.clone(),
+                            closure.clone(),
+                        ))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        for (session_id, source_revision, closure) in existing {
+            let observation = scope.begin_read(RemoteReadPurpose::LiveRead);
+            match closure.validate_with_operation(&observation).await {
+                Ok(()) => {
+                    ensure_snapshot_current(&state.workspace_roots, &snapshot)
+                        .await
+                        .map_err(SessionCommandError::Local)?;
+                    return Ok(WorkspaceEntryActivation::Existing {
+                        session_ids: vec![session_id],
+                        source_revision,
+                    });
+                }
+                Err(error)
+                    if matches!(
+                        error.code(),
+                        crate::remote_access::RemoteAccessErrorCode::ObjectChanged
+                            | crate::remote_access::RemoteAccessErrorCode::ObjectNotFound
+                    ) => {}
+                Err(error) => {
+                    return Err(remote_operation_error_from_access(
+                        operation_kind,
+                        error_scope,
+                        error.code(),
+                        Some(observation.failed_summary()),
+                    ));
+                }
+            }
+        }
+    }
+    let policy = state.open_budget_policy().await;
+    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let attempt = super::begin_delta_open_attempt(state, request_id, policy)
+        .await
+        .map_err(SessionCommandError::Local)?;
+    let session_number = state
+        .session_sequence
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        + 1;
+    let result = async {
+        let (opened, audit) =
+            super::stage_remote_delta_session_with_typed_error(super::RemoteDeltaStageRequest {
+                scope,
+                table_relative_prefix,
+                session_number,
+                policy: &attempt.policy,
+                runtime: &attempt.runtime,
+                cancellation: attempt.remote_cancellation.clone(),
+                remote_progress: &attempt.remote_progress,
+                error_scope: error_scope.clone(),
+            })
+            .await?;
+        ensure_snapshot_current(&state.workspace_roots, &snapshot)
+            .await
+            .map_err(SessionCommandError::Local)?;
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Delta(Arc::new(opened)),
+            audit,
+        )
+        .await
+        .map_err(SessionCommandError::Local)
+    }
+    .await;
+    let overview = match result {
+        Ok(overview) => settle_open_result(state, &attempt, Ok(overview))
+            .await
+            .map_err(SessionCommandError::Local)?,
+        Err(error) => {
+            let _ =
+                settle_open_result::<FileOverview>(state, &attempt, Err(error.to_string())).await;
+            return Err(error);
+        }
+    };
+    Ok(WorkspaceEntryActivation::Opened {
+        overview: Box::new(overview),
+    })
+}
+
+async fn activate_delta_table(
+    state: &Workbench,
+    snapshot: EntrySnapshot,
+    mode: WorkspaceActivationMode,
+    open_request_id: Option<String>,
+) -> CommandResult<WorkspaceEntryActivation> {
+    let (root_path, entry_path) = match &snapshot.source {
+        EntrySnapshotSource::Local {
+            root_path,
+            entry_path,
+        } => (root_path.clone(), entry_path.clone()),
+        EntrySnapshotSource::Remote { .. } => {
+            return Err("Remote Delta activation is not implemented".to_owned());
+        }
+    };
+    let table_root =
+        tokio::task::spawn_blocking(move || validate_workspace_directory(&root_path, &entry_path))
+            .await
+            .map_err(|error| format!("Workspace activation worker failed: {error}"))??;
+    ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
+    let policy = state.open_budget_policy().await;
+
+    if matches!(mode, WorkspaceActivationMode::FocusOrOpen) {
+        let observation = prisena_delta::select_current_local(DeltaCurrentLocalOpen {
+            table_root: table_root.clone(),
+            limits: delta_open_limits(&policy)?,
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+        let version = observation.version().as_str().to_owned();
+        let fingerprint = observation.log_fingerprint().to_owned();
+        let existing = state
+            .sessions
+            .read()
+            .await
+            .iter()
+            .filter_map(|(session_id, session)| match session {
+                InspectionSession::Delta(delta)
+                    if matches!(
+                        &delta.source,
+                        super::DeltaSessionSource::Local { table_root: current }
+                            if current == &table_root
+                    ) && delta.overview.format.bound_version.version.as_str() == version
+                        && delta.overview.format.bound_version.log_fingerprint == fingerprint =>
+                {
+                    Some((session_id.clone(), delta.overview.source_revision.clone()))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if let Some((_, source_revision)) = existing.first().cloned() {
+            ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
+            return Ok(WorkspaceEntryActivation::Existing {
+                session_ids: existing.into_iter().map(|(id, _)| id).collect(),
+                source_revision,
+            });
+        }
+    }
+
+    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let attempt = begin_delta_open_attempt(state, request_id, policy).await?;
+    let session_number = state
+        .session_sequence
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        + 1;
+    let result = async {
+        let (opened, audit) = stage_delta_session(
+            table_root.clone(),
+            session_number,
+            &attempt.policy,
+            &attempt.runtime,
+        )
+        .await?;
+        ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
+        if !matches!(
+            &opened.source,
+            super::DeltaSessionSource::Local { table_root: current } if current == &table_root
+        ) {
+            return Err(
+                "The Workspace Delta table resolved to a different location while it was being opened. Try again."
+                    .to_owned(),
+            );
+        }
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Delta(std::sync::Arc::new(opened)),
+            audit,
+        )
+        .await
+    }
+    .await;
+    let overview = settle_open_result(state, &attempt, result).await?;
+    Ok(WorkspaceEntryActivation::Opened {
+        overview: Box::new(overview),
+    })
+}
+
+async fn activate_hudi_table(
+    state: &Workbench,
+    snapshot: EntrySnapshot,
+    mode: WorkspaceActivationMode,
+    open_request_id: Option<String>,
+) -> CommandResult<WorkspaceEntryActivation> {
+    let (root_path, entry_path) = match &snapshot.source {
+        EntrySnapshotSource::Local {
+            root_path,
+            entry_path,
+        } => (root_path.clone(), entry_path.clone()),
+        EntrySnapshotSource::Remote { .. } => {
+            return Err("Remote Hudi activation is not implemented".to_owned());
+        }
+    };
+    let table_root =
+        tokio::task::spawn_blocking(move || validate_workspace_directory(&root_path, &entry_path))
+            .await
+            .map_err(|error| format!("Workspace activation worker failed: {error}"))??;
+    if !is_hudi_table_candidate(&table_root) {
+        return Err("The Workspace directory is no longer a Hudi table candidate".to_owned());
+    }
+    ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
+
+    if matches!(mode, WorkspaceActivationMode::FocusOrOpen) {
+        let candidates = state
+            .sessions
+            .read()
+            .await
+            .iter()
+            .filter_map(|(session_id, session)| match session {
+                InspectionSession::Hudi(hudi)
+                    if matches!(&hudi.source, super::HudiSessionSource::Local { table_root: root } if root == &table_root) => {
+                    Some((session_id.clone(), Arc::clone(hudi)))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let mut existing = Vec::new();
+        for (session_id, hudi) in candidates {
+            if hudi.ensure_query_sources_unchanged().await.is_ok() {
+                existing.push((session_id, hudi.overview.source_revision.clone()));
+            }
+        }
+        if let Some((_, source_revision)) = existing.first().cloned() {
+            ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
+            return Ok(WorkspaceEntryActivation::Existing {
+                session_ids: existing.into_iter().map(|(id, _)| id).collect(),
+                source_revision,
+            });
+        }
+    }
+
+    let policy = state.open_budget_policy().await;
+    let request_id = open_request_id.unwrap_or_else(|| next_internal_open_request_id(state));
+    let attempt = super::begin_hudi_open_attempt(state, request_id, policy).await?;
+    let session_number = state
+        .session_sequence
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        + 1;
+    let result = async {
+        let (opened, audit) = super::stage_hudi_session(
+            table_root.clone(),
+            session_number,
+            &attempt.policy,
+            &attempt.runtime,
+        )
+        .await?;
+        ensure_snapshot_current(&state.workspace_roots, &snapshot).await?;
+        if !matches!(&opened.source, super::HudiSessionSource::Local { table_root: root } if root == &table_root) {
+            return Err(
+                "The Workspace Hudi table resolved to a different location while it was being opened. Try again."
+                    .to_owned(),
+            );
+        }
+        publish_open(
+            state,
+            &attempt,
+            InspectionSession::Hudi(Arc::new(opened)),
+            audit,
+        )
+        .await
+    }
+    .await;
+    let overview = settle_open_result(state, &attempt, result).await?;
     Ok(WorkspaceEntryActivation::Opened {
         overview: Box::new(overview),
     })
@@ -2424,6 +3176,8 @@ fn validate_workspace_file(snapshot: &EntrySnapshot) -> CommandResult<ValidatedW
         WorkspaceEntryKind::OrcCandidate => is_orc_candidate(entry_path),
         WorkspaceEntryKind::AvroCandidate => is_avro_candidate(entry_path),
         WorkspaceEntryKind::CsvCandidate => is_csv_candidate(entry_path),
+        WorkspaceEntryKind::IcebergMetadataCandidate => is_iceberg_metadata_candidate(entry_path),
+        WorkspaceEntryKind::DeltaTableCandidate => is_delta_table_candidate(entry_path),
         _ => false,
     };
     if !expected_candidate {
@@ -3038,6 +3792,15 @@ async fn entry_snapshot(
             target_kind: WorkspaceCandidateKind::Paimon,
         } => WorkspaceEntryKind::PaimonTableCandidate,
         WorkspaceEntryRecognition::Candidate {
+            target_kind: WorkspaceCandidateKind::Iceberg,
+        } => WorkspaceEntryKind::IcebergMetadataCandidate,
+        WorkspaceEntryRecognition::Candidate {
+            target_kind: WorkspaceCandidateKind::Delta,
+        } => WorkspaceEntryKind::DeltaTableCandidate,
+        WorkspaceEntryRecognition::Candidate {
+            target_kind: WorkspaceCandidateKind::Hudi,
+        } => WorkspaceEntryKind::HudiTableCandidate,
+        WorkspaceEntryRecognition::Candidate {
             target_kind: WorkspaceCandidateKind::Parquet,
         } => WorkspaceEntryKind::ParquetCandidate,
         WorkspaceEntryRecognition::Candidate {
@@ -3088,16 +3851,30 @@ async fn promote_remote_paimon_candidate(
     else {
         return Ok(());
     };
-    if !scope
+    let candidate = if scope
+        .is_hudi_table(relative_path)
+        .await
+        .map_err(remote_listing_error)?
+    {
+        WorkspaceEntryKind::HudiTableCandidate
+    } else if scope
+        .is_delta_table(relative_path)
+        .await
+        .map_err(remote_listing_error)?
+    {
+        WorkspaceEntryKind::DeltaTableCandidate
+    } else if scope
         .is_paimon_table(relative_path)
         .await
         .map_err(remote_listing_error)?
     {
+        WorkspaceEntryKind::PaimonTableCandidate
+    } else {
         return Err(format!(
             "Workspace entry `{}` is a plain remote directory. Only inspectable candidates can be activated.",
             snapshot.entry_id
         ));
-    }
+    };
     let mut registry = roots.write().await;
     let root = registry
         .roots
@@ -3115,8 +3892,8 @@ async fn promote_remote_paimon_candidate(
             snapshot.entry_id
         )
     })?;
-    entry.summary.kind = WorkspaceEntryKind::PaimonTableCandidate;
-    snapshot.kind = WorkspaceEntryKind::PaimonTableCandidate;
+    entry.summary.kind = candidate;
+    snapshot.kind = candidate;
     Ok(())
 }
 

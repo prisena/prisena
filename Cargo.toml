@@ -6,6 +6,9 @@ members = [
     "crates/prisena-orc",
     "crates/prisena-avro",
     "crates/prisena-csv",
+    "crates/prisena-delta",
+    "crates/prisena-hudi",
+    "crates/prisena-iceberg",
     "crates/prisena-paimon",
     "crates/prisena-parquet",
     "crates/prisena-query",
@@ -14,7 +17,7 @@ members = [
 resolver = "2"
 # Keep any future throwaway route evaluation under spikes/ outside the
 # application's dependency graph.
-exclude = ["spikes"]
+exclude = ["spikes", "third_party/hudi-rs"]
 
 [workspace.dependencies]
 # ADR-0003 keeps the engine on the published crates.io release. Define shared
@@ -26,8 +29,29 @@ orc-rust = { git = "https://github.com/hhhizzz/orc-rust.git", rev = "72e0363b74e
 arrow-avro = { git = "https://github.com/hhhizzz/arrow-rs.git", rev = "279ffecee" }
 arrow-array = "58.4.0"
 arrow-schema = "58.4.0"
+parquet = "58.4.0"
+# ADR-0084 temporarily pins the smallest exact official Iceberg revision that
+# exposes the static-Snapshot provider on DataFusion 54 while retaining Rust
+# 1.94. Both crates must remain on this one source identity until a compatible
+# published release passes ADR-0084's replacement matrix.
+iceberg = { git = "https://github.com/apache/iceberg-rust.git", rev = "1203f2c43166fbc3c0b28114aaec8a927e2a706e" }
+iceberg-datafusion = { git = "https://github.com/apache/iceberg-rust.git", rev = "1203f2c43166fbc3c0b28114aaec8a927e2a706e" }
+# ADR-0083 temporarily adopts one exact unreleased official delta-rs revision
+# that has completed Prisena's isolated DF54 correctness matrix. Its upstream
+# kernel dependency floated; the source patch below freezes the proven 0.22.2
+# cohort. This is not a published release policy and must pass ADR-0083's
+# replacement gates before any upgrade or removal of the patch.
+deltalake = { git = "https://github.com/delta-io/delta-rs.git", rev = "20bdf3c2c62416923fe327bd0e41976627f143ec", default-features = false, features = ["datafusion", "rustls"] }
+# ADR-0085 temporarily keeps the audited, reduced Hudi Rust pair in-tree. The
+# two crates are one source identity and always build without Lance/RocksDB
+# defaults on the workspace DF54/Arrow58/object_store0.13 cohort.
+hudi-core = { path = "third_party/hudi-rs/crates/core", default-features = false, features = ["datafusion"] }
+hudi-datafusion = { path = "third_party/hudi-rs/crates/datafusion", default-features = false }
 # Remote Paimon needs the caller-owned Operator and catalog-free table hooks
 # already merged on the community main line after 0.3. Keep both crates on one
 # immutable community revision until those hooks ship in a published release.
 paimon = { git = "https://github.com/apache/paimon-rust.git", rev = "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8" }
 paimon-datafusion = { git = "https://github.com/apache/paimon-rust.git", rev = "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8" }
+
+[patch."https://github.com/buoyant-data/delta-kernel-rs"]
+buoyant_kernel = { version = "=0.22.2" }

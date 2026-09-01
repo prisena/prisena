@@ -93,6 +93,9 @@ const workspaceActions: InspectorWorkspaceActions = {
   async openAvro() {},
   async openCsv() {},
   async openPaimonTable() {},
+  async openIcebergTable() {},
+  async openDeltaTable() {},
+  async openHudiTable() {},
   async pickWorkspaceRoot() {},
   async loadWorkspaceEntries() {},
   async activateWorkspaceEntry() {},
@@ -124,7 +127,7 @@ describe("Inspector Workbench shell", () => {
 
     expect(markup).toContain("Explore table structure");
     expect(markup).toContain(
-      "Open Parquet, ORC, Avro, CSV, or a Paimon table directly, or add a local or mounted S3 path for bounded discovery.",
+      "Open Parquet, ORC, Avro, CSV, Paimon, Iceberg, Delta Lake, or Hudi directly, or add a local or mounted S3 path for bounded discovery.",
     );
     expect(markup).toContain("Open local target");
     expect(markup).toContain("Open workspace");
@@ -646,6 +649,76 @@ describe("Inspector Workbench shell", () => {
       '<span class="workspace-explorer-entry__name" data-explorer-row-extent="">pk_mor</span><span class="workspace-explorer-table__badge">Paimon</span>',
     );
     expect(markup).not.toContain("opaque-table");
+  });
+
+  test("labels each discovered table directory with its native format", () => {
+    const pane: WorkspacePaneBinding = {
+      id: "pane-1",
+      tabs: [],
+      activeTabId: null,
+      activeSession: null,
+    };
+    const root: WorkspaceRootBinding = {
+      kind: "localDirectory",
+      rootId: "opaque-root",
+      displayName: "test-data",
+      displayPath: "/Users/test/test-data",
+      removing: false,
+      entries: {
+        status: "loaded",
+        truncated: false,
+        error: null,
+        items: [
+          {
+            entryId: "opaque-paimon",
+            structuralKind: "directory",
+            recognition: { status: "candidate", targetKind: "paimon" },
+            name: "append_only",
+            relativeDisplayPath: "paimon/append_only",
+            children: null,
+          },
+          {
+            entryId: "opaque-delta",
+            structuralKind: "directory",
+            recognition: { status: "candidate", targetKind: "delta" },
+            name: "table-with-dv-small",
+            relativeDisplayPath: "delta/table-with-dv-small",
+            children: null,
+          },
+          {
+            entryId: "opaque-hudi",
+            structuralKind: "directory",
+            recognition: { status: "candidate", targetKind: "hudi" },
+            name: "v6_nonpartitioned",
+            relativeDisplayPath: "hudi/materialized/v6_nonpartitioned",
+            children: null,
+          },
+        ],
+      },
+    };
+    const markup = renderWorkbench(
+      [pane],
+      { kind: "pane", paneId: pane.id },
+      pane.id,
+      null,
+      root,
+    );
+
+    expect(markup).toContain(
+      '<span class="workspace-explorer-entry__name" data-explorer-row-extent="">append_only</span><span class="workspace-explorer-table__badge">Paimon</span>',
+    );
+    expect(markup).toContain(
+      '<span class="workspace-explorer-entry__name" data-explorer-row-extent="">table-with-dv-small</span><span class="workspace-explorer-table__badge">Delta</span>',
+    );
+    expect(markup).toContain(
+      '<span class="workspace-explorer-entry__name" data-explorer-row-extent="">v6_nonpartitioned</span><span class="workspace-explorer-table__badge">Hudi</span>',
+    );
+    expect(markup).toContain(
+      "delta/table-with-dv-small\nOpen this Delta Lake table. Use the chevron to browse its files.",
+    );
+    expect(markup).toContain(
+      "hudi/materialized/v6_nonpartitioned\nOpen this Hudi table. Use the chevron to browse its files.",
+    );
   });
 
   test("renders bounded Workspace discovery separately from open Tabs", () => {

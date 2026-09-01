@@ -18,7 +18,12 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 
-use prisena_model::{OpenBudgetPolicy, PaimonResourceAxis, PaimonResourceVector};
+use prisena_model::{
+    DeltaResourceAxis, DeltaResourceVector, HudiResourceAxis, HudiResourceVector,
+    IcebergResourceAxis, IcebergResourceVector, OpenBudgetPolicy, PaimonResourceAxis,
+    PaimonResourceVector, TableFormatResourceAxis, TableFormatResourceError,
+    TableFormatResourceVector,
+};
 
 /// Common adjustable limits frozen into one Open attempt.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -96,6 +101,151 @@ impl PaimonCaptureLimits {
             return Err(CaptureFailure::InvalidConfiguration {
                 message: "Paimon capture limits cannot enlarge the common Open envelope"
                     .to_string(),
+            });
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IcebergCaptureLimits {
+    pub retained: IcebergResourceVector,
+}
+
+impl IcebergCaptureLimits {
+    pub fn from_open_policy(policy: &OpenBudgetPolicy) -> Self {
+        let iceberg = &policy.iceberg;
+        Self {
+            retained: IcebergResourceVector {
+                metadata_bytes: iceberg.metadata_bytes,
+                manifest_list_bytes: iceberg.manifest_list_bytes,
+                manifest_bytes: iceberg.total_manifest_bytes,
+                manifest_occurrences: iceberg.manifest_occurrences,
+                manifest_artifacts: iceberg.manifest_artifacts,
+                manifest_entries: iceberg.manifest_entries,
+                file_identities: iceberg.file_identities,
+                active_file_references: iceberg.active_file_references,
+                retained_values: iceberg.retained_values,
+                snapshot_summary_entries: iceberg.snapshot_summary_entries,
+                schema_fields: iceberg.schema_fields,
+                partition_specs: iceberg.partition_specs,
+                partition_spec_fields: iceberg.partition_fields,
+                sort_orders: iceberg.sort_orders,
+                sort_fields: iceberg.sort_fields,
+                remote_closure_retained_bytes: iceberg.remote_closure_retained_bytes,
+                positive_object_revisions: iceberg.positive_object_revisions,
+                negative_observations: iceberg.negative_observations,
+                closure_members: iceberg.closure_members,
+            },
+        }
+    }
+
+    fn validate(self, common: &CaptureLimits) -> Result<(), CaptureFailure> {
+        let retained = self.retained;
+        let _raw_bytes = retained
+            .metadata_bytes
+            .checked_add(retained.manifest_list_bytes)
+            .and_then(|value| value.checked_add(retained.manifest_bytes))
+            .ok_or(CaptureFailure::ArithmeticOverflow {
+                axis: ResourceAxis::Iceberg {
+                    axis: IcebergResourceAxis::ManifestBytes,
+                },
+            })?;
+        if retained.remote_closure_retained_bytes > common.retained_bytes
+            || retained.positive_object_revisions > common.witnessed_subjects
+            || retained.negative_observations > common.witnessed_subjects
+            || retained.closure_members > common.witnessed_subjects
+        {
+            return Err(CaptureFailure::InvalidConfiguration {
+                message: "Iceberg remote closure limits cannot enlarge the common Open envelope"
+                    .to_owned(),
+            });
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeltaCaptureLimits {
+    pub retained: DeltaResourceVector,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HudiCaptureLimits {
+    pub retained: HudiResourceVector,
+}
+
+impl HudiCaptureLimits {
+    pub fn from_open_policy(policy: &OpenBudgetPolicy) -> Self {
+        let hudi = &policy.hudi;
+        Self {
+            retained: HudiResourceVector {
+                retained_bytes: hudi.retained_bytes,
+                retained_string_bytes: hudi.retained_string_bytes,
+                collection_allocation_bytes: hudi.collection_allocation_bytes,
+                raw_value_bytes: hudi.raw_value_bytes,
+                witnessed_subjects: hudi.witnessed_subjects,
+                provider_paths: hudi.provider_paths,
+                opaque_handles: hudi.opaque_handles,
+                timeline_occurrences: hudi.timeline_occurrences,
+                file_slices: hudi.file_slices,
+                log_blocks: hudi.log_blocks,
+                active_base_files: hudi.active_base_files,
+                remote_closure_retained_bytes: hudi.remote_closure_retained_bytes,
+                positive_object_revisions: hudi.positive_object_revisions,
+                negative_observations: hudi.negative_observations,
+                closure_members: hudi.closure_members,
+            },
+        }
+    }
+
+    fn validate(self, common: &CaptureLimits) -> Result<(), CaptureFailure> {
+        if self.retained.retained_bytes > common.retained_bytes
+            || self.retained.witnessed_subjects > common.witnessed_subjects
+            || self.retained.provider_paths > common.provider_paths
+            || self.retained.opaque_handles > common.opaque_handles
+        {
+            return Err(CaptureFailure::InvalidConfiguration {
+                message: "Hudi capture limits cannot enlarge the common Open envelope".to_owned(),
+            });
+        }
+        Ok(())
+    }
+}
+
+impl DeltaCaptureLimits {
+    pub fn from_open_policy(policy: &OpenBudgetPolicy) -> Self {
+        let delta = &policy.delta;
+        Self {
+            retained: DeltaResourceVector {
+                retained_bytes: delta.retained_bytes,
+                log_artifacts: delta.log_artifacts,
+                action_occurrences: delta.action_occurrences,
+                active_files: delta.active_files,
+                tombstones: delta.tombstones,
+                deletion_vectors: delta.deletion_vectors,
+                provider_inventory_entries: delta.provider_inventory_entries,
+                provider_inventory_bytes: delta.provider_inventory_bytes,
+                remote_closure_retained_bytes: delta.remote_closure_retained_bytes,
+                positive_object_revisions: delta.positive_object_revisions,
+                negative_observations: delta.negative_observations,
+                closure_members: delta.closure_members,
+            },
+        }
+    }
+
+    fn validate(self, common: &CaptureLimits) -> Result<(), CaptureFailure> {
+        if self.retained.remote_closure_retained_bytes > common.retained_bytes
+            || self.retained.positive_object_revisions > common.witnessed_subjects
+            || self.retained.negative_observations > common.witnessed_subjects
+            || self.retained.closure_members > common.witnessed_subjects
+        {
+            return Err(CaptureFailure::InvalidConfiguration {
+                message: "Delta remote closure limits cannot enlarge the common Open envelope"
+                    .to_owned(),
             });
         }
         Ok(())
@@ -209,6 +359,12 @@ pub struct ResourceDelta {
     pub provider_paths: u64,
     pub opaque_handles: u64,
     pub paimon: PaimonResourceVector,
+    #[serde(default, skip_serializing_if = "iceberg_resources_are_empty")]
+    pub iceberg: IcebergResourceVector,
+    #[serde(default, skip_serializing_if = "delta_resources_are_empty")]
+    pub delta: DeltaResourceVector,
+    #[serde(default, skip_serializing_if = "hudi_resources_are_empty")]
+    pub hudi: HudiResourceVector,
     pub paimon_physical_working_bytes: u64,
 }
 
@@ -243,10 +399,56 @@ impl ResourceDelta {
         self
     }
 
+    pub fn iceberg(mut self, value: IcebergResourceVector) -> Self {
+        self.iceberg = value;
+        self
+    }
+
+    pub fn delta(mut self, value: DeltaResourceVector) -> Self {
+        self.delta = value;
+        self
+    }
+
+    pub fn hudi(mut self, value: HudiResourceVector) -> Self {
+        self.hudi = value;
+        self
+    }
+
     pub fn paimon_physical_working_bytes(mut self, value: u64) -> Self {
         self.paimon_physical_working_bytes = value;
         self
     }
+
+    fn tracked(self) -> Result<TrackedDelta, CaptureFailure> {
+        let table_format = TableFormatResourceVector::paimon(self.paimon)
+            .checked_add(TableFormatResourceVector::iceberg(self.iceberg))
+            .and_then(|value| value.checked_add(TableFormatResourceVector::delta(self.delta)))
+            .and_then(|value| value.checked_add(TableFormatResourceVector::hudi(self.hudi)))
+            .map_err(table_format_arithmetic_failure)?;
+        Ok(TrackedDelta {
+            retained_bytes: self.retained_bytes,
+            working_bytes: self.working_bytes,
+            witnessed_subjects: self.witnessed_subjects,
+            provider_paths: self.provider_paths,
+            opaque_handles: self.opaque_handles,
+            table_format,
+            table_format_working: TableFormatWorkingBytes::paimon(
+                self.paimon_physical_working_bytes,
+            ),
+        })
+    }
+}
+
+fn iceberg_resources_are_empty(resources: &IcebergResourceVector) -> bool {
+    *resources == IcebergResourceVector::default()
+}
+
+fn delta_resources_are_empty(resources: &DeltaResourceVector) -> bool {
+    *resources == DeltaResourceVector::default()
+}
+
+fn hudi_resources_are_empty(resources: &HudiResourceVector) -> bool {
+    *resources == HudiResourceVector::default()
 }
 
 /// Independently remeasured final resources used to audit a sealed arena.
@@ -266,6 +468,12 @@ pub struct RetainedAccount {
     pub policy_version: String,
     pub retained: RetainedAudit,
     pub paimon_retained: PaimonResourceVector,
+    #[serde(default, skip_serializing_if = "iceberg_resources_are_empty")]
+    pub iceberg_retained: IcebergResourceVector,
+    #[serde(default, skip_serializing_if = "delta_resources_are_empty")]
+    pub delta_retained: DeltaResourceVector,
+    #[serde(default, skip_serializing_if = "hudi_resources_are_empty")]
+    pub hudi_retained: HudiResourceVector,
     pub peak_accounted_bytes: u64,
     pub metadata_source_read_bytes: u64,
     pub peak_blocking_tasks: u32,
@@ -283,6 +491,9 @@ pub enum ResourceAxis {
     ProviderPaths,
     OpaqueHandles,
     Paimon { axis: PaimonResourceAxis },
+    Iceberg { axis: IcebergResourceAxis },
+    Delta { axis: DeltaResourceAxis },
+    Hudi { axis: HudiResourceAxis },
     PaimonPhysicalWorkingBytes,
 }
 
@@ -328,6 +539,19 @@ pub enum CaptureFailure {
         expected: Box<PaimonResourceVector>,
         measured: Box<PaimonResourceVector>,
     },
+    IcebergRetainedAuditMismatch {
+        expected: Box<IcebergResourceVector>,
+        measured: Box<IcebergResourceVector>,
+    },
+    DeltaRetainedAuditMismatch {
+        expected: Box<DeltaResourceVector>,
+        measured: Box<DeltaResourceVector>,
+    },
+    HudiRetainedAuditMismatch {
+        expected: Box<HudiResourceVector>,
+        measured: Box<HudiResourceVector>,
+    },
+    TableFormatKindMismatch,
 }
 
 impl fmt::Display for CaptureFailure {
@@ -377,6 +601,24 @@ impl fmt::Display for CaptureFailure {
                 formatter,
                 "Paimon retained-resource audit mismatch: expected {expected:?}, measured {measured:?}"
             ),
+            Self::IcebergRetainedAuditMismatch { expected, measured } => write!(
+                formatter,
+                "Iceberg retained-resource audit mismatch: expected {expected:?}, measured {measured:?}"
+            ),
+            Self::DeltaRetainedAuditMismatch { expected, measured } => write!(
+                formatter,
+                "Delta retained-resource audit mismatch: expected {expected:?}, measured {measured:?}"
+            ),
+            Self::HudiRetainedAuditMismatch { expected, measured } => write!(
+                formatter,
+                "Hudi retained-resource audit mismatch: expected {expected:?}, measured {measured:?}"
+            ),
+            Self::TableFormatKindMismatch => {
+                write!(
+                    formatter,
+                    "capture mixed incompatible table-format resources"
+                )
+            }
         }
     }
 }
@@ -391,7 +633,7 @@ pub struct CaptureRuntime {
 struct RuntimeInner {
     policy_version: Arc<str>,
     limits: CaptureLimits,
-    paimon_limits: Option<PaimonCaptureLimits>,
+    table_format_limits: TableFormatCaptureLimits,
     started: Instant,
     cancel_requested: AtomicBool,
     deadline_exceeded: AtomicBool,
@@ -407,7 +649,7 @@ struct TrackedResources {
     witnessed_subjects: u64,
     provider_paths: u64,
     opaque_handles: u64,
-    paimon: PaimonResourceVector,
+    table_format: TableFormatResourceVector,
 }
 
 impl TrackedResources {
@@ -420,9 +662,109 @@ impl TrackedResources {
         }
     }
 
-    fn paimon_audit(self) -> PaimonResourceVector {
-        self.paimon
+    fn table_format_audit(self) -> TableFormatResourceVector {
+        self.table_format
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum TableFormatCaptureLimits {
+    #[default]
+    None,
+    Paimon(PaimonCaptureLimits),
+    Iceberg(IcebergCaptureLimits),
+    Delta(DeltaCaptureLimits),
+    Hudi(HudiCaptureLimits),
+}
+
+impl TableFormatCaptureLimits {
+    fn paimon(self) -> Option<PaimonCaptureLimits> {
+        match self {
+            Self::None => None,
+            Self::Paimon(limits) => Some(limits),
+            Self::Iceberg(_) | Self::Delta(_) | Self::Hudi(_) => None,
+        }
+    }
+
+    fn iceberg(self) -> Option<IcebergCaptureLimits> {
+        match self {
+            Self::Iceberg(limits) => Some(limits),
+            Self::None | Self::Paimon(_) | Self::Delta(_) | Self::Hudi(_) => None,
+        }
+    }
+
+    fn delta(self) -> Option<DeltaCaptureLimits> {
+        match self {
+            Self::Delta(limits) => Some(limits),
+            Self::None | Self::Paimon(_) | Self::Iceberg(_) | Self::Hudi(_) => None,
+        }
+    }
+
+    fn hudi(self) -> Option<HudiCaptureLimits> {
+        match self {
+            Self::Hudi(limits) => Some(limits),
+            Self::None | Self::Paimon(_) | Self::Iceberg(_) | Self::Delta(_) => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum TableFormatWorkingBytes {
+    #[default]
+    None,
+    Paimon(u64),
+}
+
+impl TableFormatWorkingBytes {
+    fn paimon(bytes: u64) -> Self {
+        if bytes == 0 {
+            Self::None
+        } else {
+            Self::Paimon(bytes)
+        }
+    }
+
+    fn paimon_or_zero(self) -> u64 {
+        match self {
+            Self::None => 0,
+            Self::Paimon(bytes) => bytes,
+        }
+    }
+
+    fn checked_add(self, other: Self) -> Result<Self, CaptureFailure> {
+        match (self, other) {
+            (Self::None, value) | (value, Self::None) => Ok(value),
+            (Self::Paimon(left), Self::Paimon(right)) => {
+                checked_add(ResourceAxis::PaimonPhysicalWorkingBytes, left, right).map(Self::paimon)
+            }
+        }
+    }
+
+    fn checked_sub(self, other: Self) -> Result<Self, CaptureFailure> {
+        match (self, other) {
+            (value, Self::None) => Ok(value),
+            (Self::Paimon(left), Self::Paimon(right)) => left
+                .checked_sub(right)
+                .map(Self::paimon)
+                .ok_or(CaptureFailure::ArithmeticOverflow {
+                    axis: ResourceAxis::PaimonPhysicalWorkingBytes,
+                }),
+            (Self::None, Self::Paimon(_)) => Err(CaptureFailure::ArithmeticOverflow {
+                axis: ResourceAxis::PaimonPhysicalWorkingBytes,
+            }),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct TrackedDelta {
+    retained_bytes: u64,
+    working_bytes: u64,
+    witnessed_subjects: u64,
+    provider_paths: u64,
+    opaque_handles: u64,
+    table_format: TableFormatResourceVector,
+    table_format_working: TableFormatWorkingBytes,
 }
 
 #[derive(Debug)]
@@ -431,7 +773,7 @@ struct RuntimeState {
     retained: TrackedResources,
     reserved: TrackedResources,
     working_bytes: u64,
-    paimon_physical_working_bytes: u64,
+    table_format_working: TableFormatWorkingBytes,
     peak_accounted_bytes: u64,
     metadata_source_read_bytes: u64,
     in_flight_blocking_tasks: u32,
@@ -453,7 +795,7 @@ impl Default for RuntimeState {
             retained: TrackedResources::default(),
             reserved: TrackedResources::default(),
             working_bytes: 0,
-            paimon_physical_working_bytes: 0,
+            table_format_working: TableFormatWorkingBytes::None,
             peak_accounted_bytes: 0,
             metadata_source_read_bytes: 0,
             in_flight_blocking_tasks: 0,
@@ -471,7 +813,11 @@ impl CaptureRuntime {
         policy_version: impl Into<String>,
         limits: CaptureLimits,
     ) -> Result<Self, CaptureFailure> {
-        Self::new_inner(policy_version.into(), limits, None)
+        Self::new_inner(
+            policy_version.into(),
+            limits,
+            TableFormatCaptureLimits::None,
+        )
     }
 
     pub fn new_with_paimon(
@@ -480,13 +826,56 @@ impl CaptureRuntime {
         paimon_limits: PaimonCaptureLimits,
     ) -> Result<Self, CaptureFailure> {
         paimon_limits.validate(&limits)?;
-        Self::new_inner(policy_version.into(), limits, Some(paimon_limits))
+        Self::new_inner(
+            policy_version.into(),
+            limits,
+            TableFormatCaptureLimits::Paimon(paimon_limits),
+        )
+    }
+
+    pub fn new_with_iceberg(
+        policy_version: impl Into<String>,
+        limits: CaptureLimits,
+        iceberg_limits: IcebergCaptureLimits,
+    ) -> Result<Self, CaptureFailure> {
+        iceberg_limits.validate(&limits)?;
+        Self::new_inner(
+            policy_version.into(),
+            limits,
+            TableFormatCaptureLimits::Iceberg(iceberg_limits),
+        )
+    }
+
+    pub fn new_with_delta(
+        policy_version: impl Into<String>,
+        limits: CaptureLimits,
+        delta_limits: DeltaCaptureLimits,
+    ) -> Result<Self, CaptureFailure> {
+        delta_limits.validate(&limits)?;
+        Self::new_inner(
+            policy_version.into(),
+            limits,
+            TableFormatCaptureLimits::Delta(delta_limits),
+        )
+    }
+
+    pub fn new_with_hudi(
+        policy_version: impl Into<String>,
+        limits: CaptureLimits,
+        hudi_limits: HudiCaptureLimits,
+    ) -> Result<Self, CaptureFailure> {
+        hudi_limits.validate(&limits)?;
+        Self::new_inner(
+            policy_version.into(),
+            limits,
+            TableFormatCaptureLimits::Hudi(hudi_limits),
+        )
     }
 
     fn new_inner(
         policy_version: String,
         limits: CaptureLimits,
-        paimon_limits: Option<PaimonCaptureLimits>,
+        table_format_limits: TableFormatCaptureLimits,
     ) -> Result<Self, CaptureFailure> {
         limits.validate()?;
         if policy_version.trim().is_empty() {
@@ -500,7 +889,7 @@ impl CaptureRuntime {
                 blocking_tasks: Arc::new(Semaphore::new(limits.max_blocking_tasks as usize)),
                 open_subjects: Arc::new(Semaphore::new(limits.max_open_subjects as usize)),
                 limits,
-                paimon_limits,
+                table_format_limits,
                 started: Instant::now(),
                 cancel_requested: AtomicBool::new(false),
                 deadline_exceeded: AtomicBool::new(false),
@@ -515,7 +904,19 @@ impl CaptureRuntime {
     }
 
     pub fn paimon_limits(&self) -> Option<PaimonCaptureLimits> {
-        self.inner.paimon_limits
+        self.inner.table_format_limits.paimon()
+    }
+
+    pub fn iceberg_limits(&self) -> Option<IcebergCaptureLimits> {
+        self.inner.table_format_limits.iceberg()
+    }
+
+    pub fn delta_limits(&self) -> Option<DeltaCaptureLimits> {
+        self.inner.table_format_limits.delta()
+    }
+
+    pub fn hudi_limits(&self) -> Option<HudiCaptureLimits> {
+        self.inner.table_format_limits.hudi()
     }
 
     pub fn checkpoint(&self, checkpoint: CaptureCheckpoint) -> Result<(), CaptureFailure> {
@@ -566,9 +967,9 @@ impl CaptureRuntime {
                 .retained
                 .opaque_handles
                 .saturating_add(state.reserved.opaque_handles),
-            paimon_retained: state.retained.paimon,
-            paimon_reserved: state.reserved.paimon,
-            paimon_physical_working_bytes: state.paimon_physical_working_bytes,
+            paimon_retained: state.retained.table_format.paimon_or_default(),
+            paimon_reserved: state.reserved.table_format.paimon_or_default(),
+            paimon_physical_working_bytes: state.table_format_working.paimon_or_zero(),
             in_flight_blocking_tasks: state.in_flight_blocking_tasks,
             open_subjects: state.open_subjects,
             outstanding_reservations: state.outstanding_reservations,
@@ -576,6 +977,7 @@ impl CaptureRuntime {
     }
 
     pub fn reserve(&self, delta: ResourceDelta) -> Result<CaptureReservation, CaptureFailure> {
+        let delta = delta.tracked()?;
         self.reserve_delta(delta, true)?;
         Ok(CaptureReservation {
             runtime: self.clone(),
@@ -585,7 +987,7 @@ impl CaptureRuntime {
 
     fn reserve_delta(
         &self,
-        delta: ResourceDelta,
+        delta: TrackedDelta,
         add_outstanding_reservation: bool,
     ) -> Result<(), CaptureFailure> {
         self.ensure_live()?;
@@ -616,10 +1018,10 @@ impl CaptureRuntime {
             candidate.opaque_handles,
             self.inner.limits.opaque_handles,
         )?;
-        check_paimon_candidate(
-            candidate.paimon,
+        check_table_format_candidate(
+            candidate.table_format,
             candidate.retained_bytes,
-            self.inner.paimon_limits,
+            self.inner.table_format_limits,
         )?;
 
         let working_bytes = checked_add(
@@ -637,18 +1039,17 @@ impl CaptureRuntime {
             accounted_bytes,
             self.inner.limits.accounted_high_water_bytes,
         )?;
-        let paimon_physical_working_bytes = checked_add(
-            ResourceAxis::PaimonPhysicalWorkingBytes,
-            state.paimon_physical_working_bytes,
-            delta.paimon_physical_working_bytes,
-        )?;
+        let table_format_working = state
+            .table_format_working
+            .checked_add(delta.table_format_working)?;
+        let paimon_physical_working_bytes = table_format_working.paimon_or_zero();
         if paimon_physical_working_bytes > working_bytes {
             return Err(CaptureFailure::InvalidConfiguration {
                 message: "Paimon physical working bytes must be part of common working bytes"
                     .to_string(),
             });
         }
-        if let Some(limits) = self.inner.paimon_limits {
+        if let Some(limits) = self.inner.table_format_limits.paimon() {
             check_limit(
                 ResourceAxis::PaimonPhysicalWorkingBytes,
                 paimon_physical_working_bytes,
@@ -671,7 +1072,7 @@ impl CaptureRuntime {
 
         state.reserved = add_delta(state.reserved, delta)?;
         state.working_bytes = working_bytes;
-        state.paimon_physical_working_bytes = paimon_physical_working_bytes;
+        state.table_format_working = table_format_working;
         state.peak_accounted_bytes = state.peak_accounted_bytes.max(accounted_bytes);
         state.outstanding_reservations = outstanding_reservations;
         drop(state);
@@ -698,7 +1099,7 @@ impl CaptureRuntime {
         Ok(OptionalCaptureSection {
             runtime: self.clone(),
             scope,
-            delta: Some(ResourceDelta::default()),
+            delta: Some(TrackedDelta::default()),
         })
     }
 
@@ -789,7 +1190,7 @@ impl CaptureRuntime {
     /// Seals common accounting only after the format module independently
     /// remeasures its normalized final arena.
     pub fn seal(&self, measured: RetainedAudit) -> Result<RetainedAccount, CaptureFailure> {
-        self.seal_with_paimon(measured, PaimonResourceVector::default())
+        self.seal_with_table_format(measured, TableFormatResourceVector::None)
     }
 
     /// Seals common and Paimon-namespaced accounting after both owning arenas
@@ -798,6 +1199,41 @@ impl CaptureRuntime {
         &self,
         measured: RetainedAudit,
         measured_paimon: PaimonResourceVector,
+    ) -> Result<RetainedAccount, CaptureFailure> {
+        self.seal_with_table_format(measured, TableFormatResourceVector::paimon(measured_paimon))
+    }
+
+    pub fn seal_with_iceberg(
+        &self,
+        measured: RetainedAudit,
+        measured_iceberg: IcebergResourceVector,
+    ) -> Result<RetainedAccount, CaptureFailure> {
+        self.seal_with_table_format(
+            measured,
+            TableFormatResourceVector::iceberg(measured_iceberg),
+        )
+    }
+
+    pub fn seal_with_delta(
+        &self,
+        measured: RetainedAudit,
+        measured_delta: DeltaResourceVector,
+    ) -> Result<RetainedAccount, CaptureFailure> {
+        self.seal_with_table_format(measured, TableFormatResourceVector::delta(measured_delta))
+    }
+
+    pub fn seal_with_hudi(
+        &self,
+        measured: RetainedAudit,
+        measured_hudi: HudiResourceVector,
+    ) -> Result<RetainedAccount, CaptureFailure> {
+        self.seal_with_table_format(measured, TableFormatResourceVector::hudi(measured_hudi))
+    }
+
+    fn seal_with_table_format(
+        &self,
+        measured: RetainedAudit,
+        measured_table_format: TableFormatResourceVector,
     ) -> Result<RetainedAccount, CaptureFailure> {
         self.ensure_live()?;
         let mut state = self.state();
@@ -808,7 +1244,7 @@ impl CaptureRuntime {
             || state.open_subjects != 0
             || state.outstanding_reservations != 0
             || state.working_bytes != 0
-            || state.paimon_physical_working_bytes != 0
+            || state.table_format_working != TableFormatWorkingBytes::None
         {
             return Err(CaptureFailure::NotDrained {
                 in_flight_blocking_tasks: state.in_flight_blocking_tasks,
@@ -818,21 +1254,28 @@ impl CaptureRuntime {
             });
         }
         let expected = state.retained.audit();
-        let expected_paimon = state.retained.paimon_audit();
+        let expected_table_format = state.retained.table_format_audit();
         if expected != measured {
             return Err(CaptureFailure::RetainedAuditMismatch { expected, measured });
         }
-        if expected_paimon != measured_paimon {
-            return Err(CaptureFailure::PaimonRetainedAuditMismatch {
-                expected: Box::new(expected_paimon),
-                measured: Box::new(measured_paimon),
-            });
+        if expected_table_format != measured_table_format {
+            return Err(table_format_retained_audit_mismatch(
+                expected_table_format,
+                measured_table_format,
+            ));
         }
+        let measured_paimon = measured_table_format.paimon_or_default();
+        let measured_iceberg = measured_table_format.iceberg_or_default();
+        let measured_delta = measured_table_format.delta_or_default();
+        let measured_hudi = measured_table_format.hudi_or_default();
         state.sealed = true;
         let account = RetainedAccount {
             policy_version: self.inner.policy_version.to_string(),
             retained: measured,
             paimon_retained: measured_paimon,
+            iceberg_retained: measured_iceberg,
+            delta_retained: measured_delta,
+            hudi_retained: measured_hudi,
             peak_accounted_bytes: state.peak_accounted_bytes,
             metadata_source_read_bytes: state.metadata_source_read_bytes,
             peak_blocking_tasks: state.peak_blocking_tasks,
@@ -917,7 +1360,7 @@ impl CaptureRuntime {
 #[must_use = "dropping a capture reservation rolls it back"]
 pub struct CaptureReservation {
     runtime: CaptureRuntime,
-    delta: Option<ResourceDelta>,
+    delta: Option<TrackedDelta>,
 }
 
 impl CaptureReservation {
@@ -935,14 +1378,7 @@ impl CaptureReservation {
         subtract_delta(&mut state.reserved, delta);
         state.retained = add_delta(state.retained, delta)
             .expect("committing an already-accounted reservation cannot overflow");
-        state.working_bytes = state
-            .working_bytes
-            .checked_sub(delta.working_bytes)
-            .expect("reservation working bytes must remain accounted");
-        state.paimon_physical_working_bytes = state
-            .paimon_physical_working_bytes
-            .checked_sub(delta.paimon_physical_working_bytes)
-            .expect("reservation Paimon physical working bytes must remain accounted");
+        release_working(&mut state, delta);
         state.outstanding_reservations = state
             .outstanding_reservations
             .checked_sub(1)
@@ -960,14 +1396,7 @@ impl Drop for CaptureReservation {
         };
         let mut state = self.runtime.state();
         subtract_delta(&mut state.reserved, delta);
-        state.working_bytes = state
-            .working_bytes
-            .checked_sub(delta.working_bytes)
-            .expect("reservation working bytes must remain accounted");
-        state.paimon_physical_working_bytes = state
-            .paimon_physical_working_bytes
-            .checked_sub(delta.paimon_physical_working_bytes)
-            .expect("reservation Paimon physical working bytes must remain accounted");
+        release_working(&mut state, delta);
         state.outstanding_reservations = state
             .outstanding_reservations
             .checked_sub(1)
@@ -993,7 +1422,7 @@ pub struct OptionalSectionAccount {
 pub struct OptionalCaptureSection {
     runtime: CaptureRuntime,
     scope: OptionalSectionScope,
-    delta: Option<ResourceDelta>,
+    delta: Option<TrackedDelta>,
 }
 
 /// A fully validated optional representation transaction. The original
@@ -1003,14 +1432,15 @@ pub struct OptionalCaptureSection {
 pub struct PreparedOptionalCaptureSection {
     runtime: CaptureRuntime,
     scope: OptionalSectionScope,
-    reserved: Option<ResourceDelta>,
-    committed: ResourceDelta,
+    reserved: Option<TrackedDelta>,
+    committed: TrackedDelta,
     account: OptionalSectionAccount,
 }
 
 impl OptionalCaptureSection {
     pub fn reserve(&mut self, delta: ResourceDelta) -> Result<(), CaptureFailure> {
-        validate_optional_scope(self.scope, delta.paimon)?;
+        let delta = delta.tracked()?;
+        validate_optional_scope(self.scope, delta.table_format)?;
         let accumulated = add_resource_deltas(
             self.delta
                 .expect("an optional capture section can be resolved only once"),
@@ -1034,9 +1464,10 @@ impl OptionalCaptureSection {
         if expected != measured {
             return Err(CaptureFailure::RetainedAuditMismatch { expected, measured });
         }
-        if delta.paimon != measured_paimon {
+        let measured_table_format = TableFormatResourceVector::paimon(measured_paimon);
+        if delta.table_format != measured_table_format {
             return Err(CaptureFailure::PaimonRetainedAuditMismatch {
-                expected: Box::new(delta.paimon),
+                expected: Box::new(delta.table_format.paimon_or_default()),
                 measured: Box::new(measured_paimon),
             });
         }
@@ -1068,7 +1499,10 @@ impl OptionalCaptureSection {
             .expect("an optional capture section can be resolved only once");
         let committed = resource_delta_from_audit(measured, measured_paimon);
         ensure_delta_fits_reservation(committed, reserved)?;
-        validate_optional_scope(self.scope, measured_paimon)?;
+        validate_optional_scope(
+            self.scope,
+            TableFormatResourceVector::paimon(measured_paimon),
+        )?;
         self.prepare_candidate(committed, measured, measured_paimon)
     }
 
@@ -1083,7 +1517,7 @@ impl OptionalCaptureSection {
 
     fn prepare_candidate(
         mut self,
-        committed: ResourceDelta,
+        committed: TrackedDelta,
         measured: RetainedAudit,
         measured_paimon: PaimonResourceVector,
     ) -> Result<PreparedOptionalCaptureSection, CaptureFailure> {
@@ -1160,18 +1594,20 @@ impl Drop for PreparedOptionalCaptureSection {
 fn resource_delta_from_audit(
     measured: RetainedAudit,
     measured_paimon: PaimonResourceVector,
-) -> ResourceDelta {
+) -> TrackedDelta {
     ResourceDelta::default()
         .retained_bytes(measured.retained_bytes)
         .witnessed_subjects(measured.witnessed_subjects)
         .provider_paths(measured.provider_paths)
         .opaque_handles(measured.opaque_handles)
         .paimon(measured_paimon)
+        .tracked()
+        .expect("a Paimon audit cannot mix table-format resource kinds")
 }
 
 fn ensure_delta_fits_reservation(
-    measured: ResourceDelta,
-    reserved: ResourceDelta,
+    measured: TrackedDelta,
+    reserved: TrackedDelta,
 ) -> Result<(), CaptureFailure> {
     for (axis, attempted, limit) in [
         (
@@ -1201,8 +1637,8 @@ fn ensure_delta_fits_reservation(
         ),
         (
             ResourceAxis::PaimonPhysicalWorkingBytes,
-            measured.paimon_physical_working_bytes,
-            reserved.paimon_physical_working_bytes,
+            measured.table_format_working.paimon_or_zero(),
+            reserved.table_format_working.paimon_or_zero(),
         ),
     ] {
         if attempted > limit {
@@ -1213,9 +1649,17 @@ fn ensure_delta_fits_reservation(
             });
         }
     }
-    if let Some((axis, attempted, limit)) = measured.paimon.first_exceeded(reserved.paimon) {
+    if let Some((axis, attempted, limit)) =
+        measured.table_format.first_exceeded(reserved.table_format)
+    {
+        let axis = match axis {
+            TableFormatResourceAxis::Paimon(axis) => ResourceAxis::Paimon { axis },
+            TableFormatResourceAxis::Iceberg(axis) => ResourceAxis::Iceberg { axis },
+            TableFormatResourceAxis::Delta(axis) => ResourceAxis::Delta { axis },
+            TableFormatResourceAxis::Hudi(axis) => ResourceAxis::Hudi { axis },
+        };
         return Err(CaptureFailure::LimitExceeded {
-            axis: ResourceAxis::Paimon { axis },
+            axis,
             limit,
             attempted,
         });
@@ -1225,8 +1669,21 @@ fn ensure_delta_fits_reservation(
 
 fn validate_optional_scope(
     scope: OptionalSectionScope,
-    resources: PaimonResourceVector,
+    table_format: TableFormatResourceVector,
 ) -> Result<(), CaptureFailure> {
+    let resources = match table_format {
+        TableFormatResourceVector::None => PaimonResourceVector::default(),
+        TableFormatResourceVector::Paimon(resources) => resources,
+        TableFormatResourceVector::Iceberg(_) => {
+            return Err(CaptureFailure::TableFormatKindMismatch);
+        }
+        TableFormatResourceVector::Delta(_) => {
+            return Err(CaptureFailure::TableFormatKindMismatch);
+        }
+        TableFormatResourceVector::Hudi(_) => {
+            return Err(CaptureFailure::TableFormatKindMismatch);
+        }
+    };
     let allowed = match scope {
         OptionalSectionScope::PaimonCurrentRevision => PaimonResourceVector {
             current_revision_retained_bytes: resources.current_revision_retained_bytes,
@@ -1400,17 +1857,16 @@ fn add_resources(
             left.opaque_handles,
             right.opaque_handles,
         )?,
-        paimon: left.paimon.checked_add(right.paimon).map_err(|axis| {
-            CaptureFailure::ArithmeticOverflow {
-                axis: ResourceAxis::Paimon { axis },
-            }
-        })?,
+        table_format: left
+            .table_format
+            .checked_add(right.table_format)
+            .map_err(table_format_arithmetic_failure)?,
     })
 }
 
 fn add_delta(
     resources: TrackedResources,
-    delta: ResourceDelta,
+    delta: TrackedDelta,
 ) -> Result<TrackedResources, CaptureFailure> {
     add_resources(
         resources,
@@ -1419,16 +1875,16 @@ fn add_delta(
             witnessed_subjects: delta.witnessed_subjects,
             provider_paths: delta.provider_paths,
             opaque_handles: delta.opaque_handles,
-            paimon: delta.paimon,
+            table_format: delta.table_format,
         },
     )
 }
 
 fn add_resource_deltas(
-    left: ResourceDelta,
-    right: ResourceDelta,
-) -> Result<ResourceDelta, CaptureFailure> {
-    Ok(ResourceDelta {
+    left: TrackedDelta,
+    right: TrackedDelta,
+) -> Result<TrackedDelta, CaptureFailure> {
+    Ok(TrackedDelta {
         retained_bytes: checked_add(
             ResourceAxis::RetainedBytes,
             left.retained_bytes,
@@ -1454,20 +1910,17 @@ fn add_resource_deltas(
             left.opaque_handles,
             right.opaque_handles,
         )?,
-        paimon: left.paimon.checked_add(right.paimon).map_err(|axis| {
-            CaptureFailure::ArithmeticOverflow {
-                axis: ResourceAxis::Paimon { axis },
-            }
-        })?,
-        paimon_physical_working_bytes: checked_add(
-            ResourceAxis::PaimonPhysicalWorkingBytes,
-            left.paimon_physical_working_bytes,
-            right.paimon_physical_working_bytes,
-        )?,
+        table_format: left
+            .table_format
+            .checked_add(right.table_format)
+            .map_err(table_format_arithmetic_failure)?,
+        table_format_working: left
+            .table_format_working
+            .checked_add(right.table_format_working)?,
     })
 }
 
-fn retained_audit_from_delta(delta: ResourceDelta) -> RetainedAudit {
+fn retained_audit_from_delta(delta: TrackedDelta) -> RetainedAudit {
     RetainedAudit {
         retained_bytes: delta.retained_bytes,
         witnessed_subjects: delta.witnessed_subjects,
@@ -1476,18 +1929,18 @@ fn retained_audit_from_delta(delta: ResourceDelta) -> RetainedAudit {
     }
 }
 
-fn release_working(state: &mut RuntimeState, delta: ResourceDelta) {
+fn release_working(state: &mut RuntimeState, delta: TrackedDelta) {
     state.working_bytes = state
         .working_bytes
         .checked_sub(delta.working_bytes)
         .expect("reservation working bytes must remain accounted");
-    state.paimon_physical_working_bytes = state
-        .paimon_physical_working_bytes
-        .checked_sub(delta.paimon_physical_working_bytes)
-        .expect("reservation Paimon physical working bytes must remain accounted");
+    state.table_format_working = state
+        .table_format_working
+        .checked_sub(delta.table_format_working)
+        .expect("reservation table-format working bytes must remain accounted");
 }
 
-fn subtract_delta(resources: &mut TrackedResources, delta: ResourceDelta) {
+fn subtract_delta(resources: &mut TrackedResources, delta: TrackedDelta) {
     resources.retained_bytes = resources
         .retained_bytes
         .checked_sub(delta.retained_bytes)
@@ -1504,10 +1957,65 @@ fn subtract_delta(resources: &mut TrackedResources, delta: ResourceDelta) {
         .opaque_handles
         .checked_sub(delta.opaque_handles)
         .expect("reserved opaque handle count must remain accounted");
-    resources.paimon = resources
-        .paimon
-        .checked_sub(delta.paimon)
-        .expect("reserved Paimon resources must remain accounted");
+    resources.table_format = resources
+        .table_format
+        .checked_sub(delta.table_format)
+        .expect("reserved table-format resources must remain accounted");
+}
+
+fn table_format_arithmetic_failure(error: TableFormatResourceError) -> CaptureFailure {
+    match error {
+        TableFormatResourceError::Paimon { axis } => CaptureFailure::ArithmeticOverflow {
+            axis: ResourceAxis::Paimon { axis },
+        },
+        TableFormatResourceError::Iceberg { axis } => CaptureFailure::ArithmeticOverflow {
+            axis: ResourceAxis::Iceberg { axis },
+        },
+        TableFormatResourceError::Delta { axis } => CaptureFailure::ArithmeticOverflow {
+            axis: ResourceAxis::Delta { axis },
+        },
+        TableFormatResourceError::Hudi { axis } => CaptureFailure::ArithmeticOverflow {
+            axis: ResourceAxis::Hudi { axis },
+        },
+        TableFormatResourceError::MixedFormats => CaptureFailure::TableFormatKindMismatch,
+    }
+}
+
+fn table_format_retained_audit_mismatch(
+    expected: TableFormatResourceVector,
+    measured: TableFormatResourceVector,
+) -> CaptureFailure {
+    match (expected, measured) {
+        (
+            TableFormatResourceVector::None | TableFormatResourceVector::Paimon(_),
+            TableFormatResourceVector::None | TableFormatResourceVector::Paimon(_),
+        ) => CaptureFailure::PaimonRetainedAuditMismatch {
+            expected: Box::new(expected.paimon_or_default()),
+            measured: Box::new(measured.paimon_or_default()),
+        },
+        (
+            TableFormatResourceVector::None | TableFormatResourceVector::Iceberg(_),
+            TableFormatResourceVector::None | TableFormatResourceVector::Iceberg(_),
+        ) => CaptureFailure::IcebergRetainedAuditMismatch {
+            expected: Box::new(expected.iceberg_or_default()),
+            measured: Box::new(measured.iceberg_or_default()),
+        },
+        (
+            TableFormatResourceVector::None | TableFormatResourceVector::Delta(_),
+            TableFormatResourceVector::None | TableFormatResourceVector::Delta(_),
+        ) => CaptureFailure::DeltaRetainedAuditMismatch {
+            expected: Box::new(expected.delta_or_default()),
+            measured: Box::new(measured.delta_or_default()),
+        },
+        (
+            TableFormatResourceVector::None | TableFormatResourceVector::Hudi(_),
+            TableFormatResourceVector::None | TableFormatResourceVector::Hudi(_),
+        ) => CaptureFailure::HudiRetainedAuditMismatch {
+            expected: Box::new(expected.hudi_or_default()),
+            measured: Box::new(measured.hudi_or_default()),
+        },
+        _ => CaptureFailure::TableFormatKindMismatch,
+    }
 }
 
 fn checked_add(axis: ResourceAxis, left: u64, right: u64) -> Result<u64, CaptureFailure> {
@@ -1525,6 +2033,155 @@ fn check_limit(axis: ResourceAxis, attempted: u64, limit: u64) -> Result<(), Cap
     } else {
         Ok(())
     }
+}
+
+fn check_table_format_candidate(
+    candidate: TableFormatResourceVector,
+    common_retained_bytes: u64,
+    limits: TableFormatCaptureLimits,
+) -> Result<(), CaptureFailure> {
+    match (candidate, limits) {
+        (TableFormatResourceVector::None, _) => Ok(()),
+        (
+            TableFormatResourceVector::Paimon(candidate),
+            TableFormatCaptureLimits::Paimon(limits),
+        ) => check_paimon_candidate(candidate, common_retained_bytes, Some(limits)),
+        (TableFormatResourceVector::Paimon(candidate), TableFormatCaptureLimits::None) => {
+            check_paimon_candidate(candidate, common_retained_bytes, None)
+        }
+        (
+            TableFormatResourceVector::Iceberg(candidate),
+            TableFormatCaptureLimits::Iceberg(limits),
+        ) => check_iceberg_candidate(candidate, common_retained_bytes, Some(limits)),
+        (TableFormatResourceVector::Iceberg(candidate), TableFormatCaptureLimits::None) => {
+            check_iceberg_candidate(candidate, common_retained_bytes, None)
+        }
+        (TableFormatResourceVector::Delta(candidate), TableFormatCaptureLimits::Delta(limits)) => {
+            check_delta_candidate(candidate, common_retained_bytes, Some(limits))
+        }
+        (TableFormatResourceVector::Delta(candidate), TableFormatCaptureLimits::None) => {
+            check_delta_candidate(candidate, common_retained_bytes, None)
+        }
+        (TableFormatResourceVector::Hudi(candidate), TableFormatCaptureLimits::Hudi(limits)) => {
+            check_hudi_candidate(candidate, common_retained_bytes, Some(limits))
+        }
+        (TableFormatResourceVector::Hudi(candidate), TableFormatCaptureLimits::None) => {
+            check_hudi_candidate(candidate, common_retained_bytes, None)
+        }
+        _ => Err(CaptureFailure::TableFormatKindMismatch),
+    }
+}
+
+fn check_hudi_candidate(
+    candidate: HudiResourceVector,
+    common_retained_bytes: u64,
+    limits: Option<HudiCaptureLimits>,
+) -> Result<(), CaptureFailure> {
+    if candidate == HudiResourceVector::default() {
+        return Ok(());
+    }
+    let limits = limits.ok_or_else(|| CaptureFailure::InvalidConfiguration {
+        message: "Hudi resources require Hudi capture limits".to_owned(),
+    })?;
+    if let Some((axis, attempted, limit)) = candidate.first_exceeded(limits.retained) {
+        return Err(CaptureFailure::LimitExceeded {
+            axis: ResourceAxis::Hudi { axis },
+            limit,
+            attempted,
+        });
+    }
+    if candidate.retained_bytes > common_retained_bytes {
+        return Err(CaptureFailure::InvalidConfiguration {
+            message: "Hudi retained bytes must be part of common retained bytes".to_owned(),
+        });
+    }
+    if candidate
+        .positive_object_revisions
+        .checked_add(candidate.negative_observations)
+        != Some(candidate.closure_members)
+    {
+        return Err(CaptureFailure::InvalidConfiguration {
+            message: "Hudi positive and negative observations must equal closure members"
+                .to_owned(),
+        });
+    }
+    if candidate
+        .retained_bytes
+        .checked_add(candidate.remote_closure_retained_bytes)
+        .is_none_or(|bytes| bytes > common_retained_bytes)
+    {
+        return Err(CaptureFailure::InvalidConfiguration {
+            message: "Hudi namespaced retained bytes exceed common retained bytes".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+fn check_delta_candidate(
+    candidate: DeltaResourceVector,
+    common_retained_bytes: u64,
+    limits: Option<DeltaCaptureLimits>,
+) -> Result<(), CaptureFailure> {
+    if candidate == DeltaResourceVector::default() {
+        return Ok(());
+    }
+    let limits = limits.ok_or_else(|| CaptureFailure::InvalidConfiguration {
+        message: "Delta resources require Delta capture limits".to_owned(),
+    })?;
+    if let Some((axis, attempted, limit)) = candidate.first_exceeded(limits.retained) {
+        return Err(CaptureFailure::LimitExceeded {
+            axis: ResourceAxis::Delta { axis },
+            limit,
+            attempted,
+        });
+    }
+    if candidate.retained_bytes > common_retained_bytes {
+        return Err(CaptureFailure::InvalidConfiguration {
+            message: "Delta retained bytes must be part of common retained bytes".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+fn check_iceberg_candidate(
+    candidate: IcebergResourceVector,
+    common_retained_bytes: u64,
+    limits: Option<IcebergCaptureLimits>,
+) -> Result<(), CaptureFailure> {
+    if candidate == IcebergResourceVector::default() {
+        return Ok(());
+    }
+    let limits = limits.ok_or_else(|| CaptureFailure::InvalidConfiguration {
+        message: "Iceberg resources require Iceberg capture limits".to_owned(),
+    })?;
+    if let Some((axis, attempted, limit)) = candidate.first_exceeded(limits.retained) {
+        return Err(CaptureFailure::LimitExceeded {
+            axis: ResourceAxis::Iceberg { axis },
+            limit,
+            attempted,
+        });
+    }
+    let raw_bytes = candidate
+        .metadata_bytes
+        .checked_add(candidate.manifest_list_bytes)
+        .and_then(|value| value.checked_add(candidate.manifest_bytes))
+        .ok_or(CaptureFailure::ArithmeticOverflow {
+            axis: ResourceAxis::Iceberg {
+                axis: IcebergResourceAxis::ManifestBytes,
+            },
+        })?;
+    if raw_bytes > common_retained_bytes {
+        return Err(CaptureFailure::InvalidConfiguration {
+            message: "Iceberg retained raw bytes exceed common retained bytes".to_owned(),
+        });
+    }
+    if candidate.remote_closure_retained_bytes > common_retained_bytes {
+        return Err(CaptureFailure::InvalidConfiguration {
+            message: "Iceberg remote closure retained bytes exceed common retained bytes"
+                .to_owned(),
+        });
+    }
+    Ok(())
 }
 
 fn check_paimon_candidate(
@@ -1587,6 +2244,8 @@ mod tests {
         Arc,
         atomic::{AtomicU32, Ordering},
     };
+
+    use serde_json::json;
 
     use super::*;
 
@@ -1718,6 +2377,282 @@ mod tests {
         assert_eq!(account.retained, measured);
         assert_eq!(account.peak_accounted_bytes, 60);
         assert!(runtime.progress().sealed);
+    }
+
+    #[test]
+    fn tagged_paimon_reserve_rollback_commit_and_seal_remain_exact() {
+        let runtime = paimon_runtime();
+        let paimon = PaimonResourceVector {
+            current_revision_retained_bytes: 7,
+            data_file_identity_references: 1,
+            ..PaimonResourceVector::default()
+        };
+        let delta = ResourceDelta::default().retained_bytes(7).paimon(paimon);
+
+        let rollback = runtime.reserve(delta).expect("tagged reservation");
+        assert_eq!(runtime.progress().paimon_reserved, paimon);
+        drop(rollback);
+        assert_eq!(
+            runtime.progress().paimon_reserved,
+            PaimonResourceVector::default()
+        );
+
+        runtime
+            .reserve(delta)
+            .expect("second tagged reservation")
+            .commit()
+            .expect("commit");
+        let measured = RetainedAudit {
+            retained_bytes: 7,
+            ..RetainedAudit::default()
+        };
+        let account = runtime
+            .seal_with_paimon(measured, paimon)
+            .expect("exact tagged seal");
+        assert_eq!(account.retained, measured);
+        assert_eq!(account.paimon_retained, paimon);
+    }
+
+    #[test]
+    fn tagged_iceberg_reserve_and_independent_seal_are_exact() {
+        let policy = OpenBudgetPolicy::default();
+        let runtime = CaptureRuntime::new_with_iceberg(
+            policy.policy_version.clone(),
+            CaptureLimits {
+                retained_bytes: policy.common.session_retained_bytes,
+                accounted_high_water_bytes: policy.common.attempt_accounted_high_water_bytes,
+                metadata_source_read_bytes: policy.common.metadata_source_read_bytes,
+                witnessed_subjects: policy.common.witnessed_subjects,
+                provider_paths: policy.common.provider_paths,
+                opaque_handles: policy.common.opaque_handles,
+                deadline_millis: policy.common.deadline_millis,
+                max_blocking_tasks: policy.common.max_blocking_tasks,
+                max_open_subjects: policy.common.max_open_subjects,
+            },
+            IcebergCaptureLimits::from_open_policy(&policy),
+        )
+        .expect("Iceberg capture runtime");
+        let iceberg = IcebergResourceVector {
+            metadata_bytes: 17,
+            manifest_list_bytes: 19,
+            manifest_bytes: 23,
+            manifest_occurrences: 1,
+            manifest_artifacts: 1,
+            manifest_entries: 2,
+            file_identities: 2,
+            active_file_references: 2,
+            retained_values: 3,
+            schema_fields: 2,
+            ..IcebergResourceVector::default()
+        };
+        let measured = RetainedAudit {
+            retained_bytes: 59,
+            witnessed_subjects: 8,
+            provider_paths: 2,
+            opaque_handles: 9,
+        };
+        runtime
+            .reserve(
+                ResourceDelta::default()
+                    .retained_bytes(measured.retained_bytes)
+                    .witnessed_subjects(measured.witnessed_subjects)
+                    .provider_paths(measured.provider_paths)
+                    .opaque_handles(measured.opaque_handles)
+                    .iceberg(iceberg),
+            )
+            .expect("Iceberg reservation")
+            .commit()
+            .expect("Iceberg commit");
+        let account = runtime
+            .seal_with_iceberg(measured, iceberg)
+            .expect("exact independent seal");
+        assert_eq!(account.iceberg_retained, iceberg);
+        assert_eq!(account.paimon_retained, PaimonResourceVector::default());
+    }
+
+    #[test]
+    fn tagged_delta_reserve_and_independent_seal_are_exact() {
+        let policy = OpenBudgetPolicy::default();
+        let runtime = CaptureRuntime::new_with_delta(
+            policy.policy_version.clone(),
+            CaptureLimits {
+                retained_bytes: policy.common.session_retained_bytes,
+                accounted_high_water_bytes: policy.common.attempt_accounted_high_water_bytes,
+                metadata_source_read_bytes: policy.common.metadata_source_read_bytes,
+                witnessed_subjects: policy.common.witnessed_subjects,
+                provider_paths: policy.common.provider_paths,
+                opaque_handles: policy.common.opaque_handles,
+                deadline_millis: policy.common.deadline_millis,
+                max_blocking_tasks: policy.common.max_blocking_tasks,
+                max_open_subjects: policy.common.max_open_subjects,
+            },
+            DeltaCaptureLimits::from_open_policy(&policy),
+        )
+        .expect("Delta capture runtime");
+        let delta = DeltaResourceVector {
+            retained_bytes: 71,
+            log_artifacts: 2,
+            action_occurrences: 6,
+            active_files: 1,
+            tombstones: 1,
+            deletion_vectors: 1,
+            provider_inventory_entries: 4,
+            provider_inventory_bytes: 2_560,
+            remote_closure_retained_bytes: 0,
+            positive_object_revisions: 0,
+            negative_observations: 0,
+            closure_members: 0,
+        };
+        let measured = RetainedAudit {
+            retained_bytes: 71,
+            witnessed_subjects: 1,
+            provider_paths: 4,
+            opaque_handles: 10,
+        };
+        runtime
+            .reserve(
+                ResourceDelta::default()
+                    .retained_bytes(measured.retained_bytes)
+                    .witnessed_subjects(measured.witnessed_subjects)
+                    .provider_paths(measured.provider_paths)
+                    .opaque_handles(measured.opaque_handles)
+                    .delta(delta),
+            )
+            .expect("Delta reservation")
+            .commit()
+            .expect("Delta commit");
+        let account = runtime
+            .seal_with_delta(measured, delta)
+            .expect("exact Delta seal");
+        assert_eq!(account.delta_retained, delta);
+        assert_eq!(account.paimon_retained, PaimonResourceVector::default());
+        assert_eq!(account.iceberg_retained, IcebergResourceVector::default());
+
+        let mixed = ResourceDelta::default()
+            .delta(delta)
+            .iceberg(IcebergResourceVector {
+                manifest_entries: 1,
+                ..IcebergResourceVector::default()
+            })
+            .tracked();
+        assert!(matches!(
+            mixed,
+            Err(CaptureFailure::TableFormatKindMismatch)
+        ));
+    }
+
+    #[test]
+    fn tagged_hudi_reserve_rollback_and_independent_seal_are_exact() {
+        let policy = OpenBudgetPolicy::default();
+        let runtime = CaptureRuntime::new_with_hudi(
+            policy.policy_version.clone(),
+            CaptureLimits {
+                retained_bytes: policy.common.session_retained_bytes,
+                accounted_high_water_bytes: policy.common.attempt_accounted_high_water_bytes,
+                metadata_source_read_bytes: policy.common.metadata_source_read_bytes,
+                witnessed_subjects: policy.common.witnessed_subjects,
+                provider_paths: policy.common.provider_paths,
+                opaque_handles: policy.common.opaque_handles,
+                deadline_millis: policy.common.deadline_millis,
+                max_blocking_tasks: policy.common.max_blocking_tasks,
+                max_open_subjects: policy.common.max_open_subjects,
+            },
+            HudiCaptureLimits::from_open_policy(&policy),
+        )
+        .expect("Hudi capture runtime");
+        let hudi = HudiResourceVector {
+            retained_bytes: 71,
+            retained_string_bytes: 31,
+            collection_allocation_bytes: 40,
+            raw_value_bytes: 11,
+            witnessed_subjects: 6,
+            provider_paths: 4,
+            opaque_handles: 10,
+            timeline_occurrences: 2,
+            file_slices: 1,
+            log_blocks: 1,
+            active_base_files: 1,
+            remote_closure_retained_bytes: 0,
+            positive_object_revisions: 0,
+            negative_observations: 0,
+            closure_members: 0,
+        };
+        let measured = RetainedAudit {
+            retained_bytes: hudi.retained_bytes,
+            witnessed_subjects: hudi.witnessed_subjects,
+            provider_paths: hudi.provider_paths,
+            opaque_handles: hudi.opaque_handles,
+        };
+        let delta = ResourceDelta::default()
+            .retained_bytes(measured.retained_bytes)
+            .witnessed_subjects(measured.witnessed_subjects)
+            .provider_paths(measured.provider_paths)
+            .opaque_handles(measured.opaque_handles)
+            .hudi(hudi);
+        let rollback = runtime.reserve(delta).expect("Hudi reservation");
+        drop(rollback);
+        runtime
+            .reserve(delta)
+            .expect("second Hudi reservation")
+            .commit()
+            .expect("Hudi commit");
+        let account = runtime
+            .seal_with_hudi(measured, hudi)
+            .expect("exact Hudi seal");
+        assert_eq!(account.hudi_retained, hudi);
+        assert_eq!(account.paimon_retained, PaimonResourceVector::default());
+        assert_eq!(account.iceberg_retained, IcebergResourceVector::default());
+        assert_eq!(account.delta_retained, DeltaResourceVector::default());
+
+        let mixed = ResourceDelta::default()
+            .hudi(hudi)
+            .delta(DeltaResourceVector {
+                active_files: 1,
+                ..DeltaResourceVector::default()
+            })
+            .tracked();
+        assert!(matches!(
+            mixed,
+            Err(CaptureFailure::TableFormatKindMismatch)
+        ));
+    }
+
+    #[test]
+    fn compatibility_wire_keeps_the_existing_paimon_fields() {
+        let runtime = paimon_runtime();
+        let progress = serde_json::to_value(runtime.progress()).expect("serialize progress");
+        let progress = progress.as_object().expect("progress object");
+        assert_eq!(
+            progress.get("paimonRetained"),
+            Some(&json!(PaimonResourceVector::default()))
+        );
+        assert_eq!(
+            progress.get("paimonReserved"),
+            Some(&json!(PaimonResourceVector::default()))
+        );
+        assert_eq!(progress.get("paimonPhysicalWorkingBytes"), Some(&json!(0)));
+        assert!(progress.get("deltaRetained").is_none());
+        assert!(!progress.keys().any(|key| key.contains("tableFormat")));
+
+        let account = runtime
+            .seal_with_paimon(RetainedAudit::default(), PaimonResourceVector::default())
+            .expect("empty Paimon account");
+        let account = serde_json::to_value(account).expect("serialize retained account");
+        let account = account.as_object().expect("retained account object");
+        assert_eq!(
+            account.get("paimonRetained"),
+            Some(&json!(PaimonResourceVector::default()))
+        );
+        assert!(!account.keys().any(|key| key.contains("tableFormat")));
+        assert!(account.get("deltaRetained").is_none());
+
+        let delta = serde_json::to_value(ResourceDelta::default().paimon(PaimonResourceVector {
+            history_snapshots: 1,
+            ..PaimonResourceVector::default()
+        }))
+        .expect("serialize compatibility delta");
+        assert_eq!(delta["paimon"]["historySnapshots"], json!(1));
+        assert!(delta.get("tableFormat").is_none());
     }
 
     #[test]

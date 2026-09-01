@@ -1,0 +1,10 @@
+[workspace]
+members = ["published", "kernel-oracle"]
+exclude = ["historical-df54"]
+resolver = "3"
+
+# This lockfile is intentionally independent from Prisena's application lock.
+# Nothing in this spike is eligible for the production dependency graph.
+
+[profile.test]
+debug = "line-tables-only"

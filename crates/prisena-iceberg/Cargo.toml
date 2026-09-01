@@ -1,0 +1,28 @@
+[package]
+name = "prisena-iceberg"
+version = "0.1.0"
+description = "Revision-bound Apache Iceberg metadata and manifest evidence"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[dependencies]
+async-trait = "0.1"
+base64 = "0.22"
+bytes = "1"
+datafusion = { workspace = true }
+futures = "0.3"
+iceberg = { workspace = true }
+iceberg-datafusion = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+rustix = { version = "1.1.4", features = ["fs"] }
+tokio = { version = "1", features = ["rt"] }
+typetag = "0.2"
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

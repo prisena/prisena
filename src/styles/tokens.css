@@ -221,6 +221,7 @@
    * blue and Paimon's teal in both themes. */
   --icon-parquet: #75beff;
   --icon-paimon: #4ec9b0;
+  --icon-iceberg: #75beff;
   --icon-orc: #e7a65c;
   --icon-avro: #9b8bd7;
   --icon-csv: #5fb87d;
@@ -303,6 +304,7 @@
 
   --icon-parquet: #1a85d6;
   --icon-paimon: #14847c;
+  --icon-iceberg: #1976a3;
   --icon-orc: #9a6219;
   --icon-avro: #6f55b1;
   --icon-csv: #2c7d52;

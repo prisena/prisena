@@ -11,9 +11,15 @@ import type {
   ParquetLevels,
   SchemaField,
 } from "../../types";
+import { deltaRouteTitle } from "../delta/DeltaStructureViews";
+import { icebergRouteTitle } from "../iceberg/IcebergStructureViews";
+import { hudiRouteTitle } from "../hudi/HudiStructureViews";
 import {
   addressedParquetPage,
   avroRoute,
+  icebergRoute,
+  deltaRoute,
+  hudiRoute,
   orcRoute,
   paimonRoute,
   parquetRoute,
@@ -520,6 +526,12 @@ function breadcrumbItems(
     root: "file",
     file: session.data.targetKind === "paimonTable"
       ? paimonRoute({ page: "overview" })
+      : session.data.targetKind === "icebergTable"
+        ? icebergRoute({ page: "overview" })
+      : session.data.targetKind === "deltaTable"
+        ? deltaRoute({ page: "overview" })
+      : session.data.targetKind === "hudiTable"
+        ? hudiRoute({page:"overview"})
       : session.data.targetKind === "orcFile"
         ? { kind: "orcFile", page: { page: "overview" } }
         : session.data.targetKind === "avroFile"
@@ -543,6 +555,22 @@ function breadcrumbItems(
   if (session.data.targetKind === "paimonTable") {
     return paimonBreadcrumbItems(session, route, items, t);
   }
+  if (session.data.targetKind === "icebergTable") {
+    return icebergBreadcrumbItems(session, route, items, t);
+  }
+  if (session.data.targetKind === "deltaTable") {
+    if (route.file.kind !== "deltaTable" || route.file.page.page === "overview") return items;
+    const page = route.file.page;
+    // One label source with the page heading, so a Route cannot read two ways
+    // depending on which band names it.
+    const label = page.page === "active-file" || page.page === "cdf-file"
+      ? page.fileName ?? deltaRouteTitle(page, t)
+      : deltaRouteTitle(page, t);
+    const base = [...items, { key: `delta-${page.page}`, label, tone: page.page.includes("file") ? "data-file" as const : "manifest" as const }];
+    if ((page.page === "active-file" || page.page === "cdf-file") && page.within) return [...base, ...parquetLevelBreadcrumbItems(page.within, session.data.nested ?? { rowGroups: [], rowGroupOffset: 0, rowGroupLimit: 0, rowGroupTotal: 0, columnPaths: {}, columnChunks: {}, pages: {} }, (within) => deltaRoute({ ...page, within }), t)];
+    return base;
+  }
+  if(session.data.targetKind==="hudiTable"){if(route.file.kind!=="hudiTable"||route.file.page.page==="overview")return items;const p=route.file.page,label=p.page==="active-base-file"?p.fileName??hudiRouteTitle(p,t):hudiRouteTitle(p,t);const base=[...items,{key:`hudi-${p.page}`,label,tone:p.page.includes("base-file")?"data-file"as const:"manifest"as const}];return p.page==="active-base-file"&&p.within?[...base,...parquetLevelBreadcrumbItems(p.within,session.data.nested??{rowGroups:[],rowGroupOffset:0,rowGroupLimit:0,rowGroupTotal:0,columnPaths:{},columnChunks:{},pages:{}},within=>hudiRoute({...p,within}),t)]:base}
   if (session.data.targetKind === "orcFile") {
     if (route.file.kind !== "orcFile" || route.file.page.page === "overview") return items;
     const page = route.file.page;
@@ -657,6 +685,130 @@ function breadcrumbItems(
  * Route and a Paimon data file's physical Avro Route, which name the same
  * levels.
  */
+function icebergBreadcrumbItems(
+  session: InspectionSessionBinding,
+  route: Extract<InspectionRoute, { root: "file" }>,
+  items: BreadcrumbItem[],
+  t: Translate,
+): BreadcrumbItem[] {
+  if (session.data.targetKind !== "icebergTable" || route.file.kind !== "icebergTable") {
+    return items;
+  }
+  const page = route.file.page;
+  if (page.page === "overview") return items;
+  const boundRoute: InspectionRoute = {
+    root: "file",
+    file: icebergRoute({ page: "bound-snapshot" }),
+  };
+  items.push({
+    key: "iceberg-bound-snapshot",
+    label: icebergRouteTitle({ page: "bound-snapshot" }, t),
+    tone: "manifest",
+    route: page.page === "bound-snapshot" ? undefined : boundRoute,
+  });
+  if (page.page === "bound-snapshot") return items;
+  const simple: Partial<Record<typeof page.page, { label: string; tone: BreadcrumbItem["tone"] }>> = {
+    // One label source with the page heading, so a Route cannot read two ways
+    // depending on which band names it.
+    schema: { label: icebergRouteTitle({ page: "schema" }, t), tone: "schema" },
+    "partition-specs": { label: icebergRouteTitle({ page: "partition-specs" }, t), tone: "schema" },
+    "sort-orders": { label: icebergRouteTitle({ page: "sort-orders" }, t), tone: "schema" },
+    "manifest-occurrences": { label: icebergRouteTitle({ page: "manifest-occurrences" }, t), tone: "manifest" },
+    "manifest-artifacts": { label: icebergRouteTitle({ page: "manifest-artifacts" }, t), tone: "manifest" },
+    "file-identities": { label: icebergRouteTitle({ page: "file-identities" }, t), tone: "data-file" },
+  };
+  const direct = simple[page.page];
+  if (direct) return [...items, { key: `iceberg-${page.page}`, ...direct }];
+  if (page.page === "manifest-occurrence") {
+    return [...items, {
+      key: "iceberg-manifest-occurrences",
+      label: icebergRouteTitle({ page: "manifest-occurrences" }, t),
+      tone: "manifest",
+      route: { root: "file", file: icebergRoute({ page: "manifest-occurrences" }) },
+    }, {
+      key: page.occurrenceRef,
+      label: page.occurrenceRef,
+      tone: "manifest",
+    }];
+  }
+  if (page.page === "manifest" || page.page === "manifest-entry") {
+    items.push({
+      key: "iceberg-manifest-artifacts",
+      label: icebergRouteTitle({ page: "manifest-artifacts" }, t),
+      tone: "manifest",
+      route: { root: "file", file: icebergRoute({ page: "manifest-artifacts" }) },
+    }, {
+      key: page.manifestRef,
+      label: page.manifestRef,
+      tone: "manifest",
+      route: page.page === "manifest-entry"
+        ? { root: "file", file: icebergRoute({ page: "manifest", manifestRef: page.manifestRef }) }
+        : undefined,
+    });
+    if (page.page === "manifest-entry") {
+      items.push({ key: page.entryRef, label: page.entryRef, tone: "data-file" });
+    }
+    return items;
+  }
+  if (page.page === "retained-value") {
+    return [...items, {
+      key: page.valueRef,
+      label: icebergRouteTitle(page, t),
+      tone: "page",
+    }];
+  }
+  if (page.page !== "file-identity") return items;
+  const memberRoute: InspectionRoute = {
+    root: "file",
+    file: icebergRoute({ ...page, within: null, physical: null }),
+  };
+  items.push({
+    key: "iceberg-file-identities",
+    label: icebergRouteTitle({ page: "file-identities" }, t),
+    tone: "data-file",
+    route: { root: "file", file: icebergRoute({ page: "file-identities" }) },
+  }, {
+    key: page.identityRef,
+    label: page.fileName ?? page.identityRef,
+    tone: "data-file",
+    route: page.within || page.physical ? memberRoute : undefined,
+  });
+  if (page.physical?.kind === "orcFile") {
+    const physical = page.physical.page;
+    if (physical.page === "overview") return items;
+    return [...items, {
+      key: `iceberg-orc-${physical.page}`,
+      // ORC's own nouns, from the keys the ORC views already use.
+      label: physical.page === "schema"
+        ? t("nav.schema")
+        : "stripe" in physical
+          ? t("orc.stripeLabel", { stripe: physical.stripe })
+          : t("orc.stripes"),
+      tone: "row-group",
+    }];
+  }
+  if (page.physical?.kind === "avroFile") {
+    const physical = page.physical.page;
+    if (physical.page === "overview") return items;
+    if (physical.page === "block-stored-payload") {
+      return [...items, avroBreadcrumbItem({ page: "block", block: physical.block }, t), {
+        key: `iceberg-avro-stored-${physical.block}`,
+        label: t("pages.byteViewerStoredLayer"),
+        tone: "page",
+      }];
+    }
+    return [...items, avroBreadcrumbItem(physical, t)];
+  }
+  const within = addressedParquetPage(route);
+  if (!within || !session.data.nested) return items;
+  return [...items, ...parquetLevelBreadcrumbItems(
+    within,
+    session.data.nested,
+    (nestedPage) => icebergRoute({ ...page, within: nestedPage, physical: null }),
+    t,
+  )];
+}
+
 function avroBreadcrumbItem(
   page: Exclude<AvroFileRoute, { page: "overview" | "block-stored-payload" }>,
   t: Translate,

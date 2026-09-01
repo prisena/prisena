@@ -34,6 +34,9 @@ import type {
 } from "../types";
 import type { PaimonCurrentRevisionState } from "./paimonCurrentRevisionState";
 import type { PaimonOutlineStructureState } from "./paimonOutlineStructureState";
+import type { IcebergRevisionState } from "./icebergRevisionState";
+import type { DeltaRevisionState } from "./deltaRevisionState";
+import type { HudiRevisionState } from "./hudiRevisionState";
 
 const ROOT_COLLECTION_KEY = "@root";
 
@@ -166,6 +169,10 @@ export interface InspectionSessionState {
   paimonCurrentRevision: PaimonCurrentRevisionState;
   /** Route-independent, Session-owned child structure windows for Tab Outline. */
   paimonOutlineStructure: PaimonOutlineStructureState;
+  /** Immutable Session-owned Iceberg revision account and bounded projections. */
+  icebergRevision: IcebergRevisionState;
+  deltaRevision: DeltaRevisionState;
+  hudiRevision: HudiRevisionState;
   /** Admission and completion authority for route-owned metadata effects. */
   pendingMetadata: InspectionMetadataRequest | null;
   /** Independent from route-owned metadata so disclosure cannot swallow navigation. */

@@ -23,6 +23,9 @@ export function WorkspaceWelcome({
   onOpenAvro,
   onOpenCsv,
   onOpenPaimonTable,
+  onOpenIcebergTable,
+  onOpenDeltaTable,
+  onOpenHudiTable,
   onOpenWorkspaceRoot,
   onOpenConnection,
 }: {
@@ -32,6 +35,9 @@ export function WorkspaceWelcome({
   onOpenAvro(): void;
   onOpenCsv(): void;
   onOpenPaimonTable(): void;
+  onOpenIcebergTable(): void;
+  onOpenDeltaTable(): void;
+  onOpenHudiTable():void;
   onOpenWorkspaceRoot(): void;
   onOpenConnection(): void;
 }) {
@@ -62,6 +68,9 @@ export function WorkspaceWelcome({
             onOpenAvro={onOpenAvro}
             onOpenCsv={onOpenCsv}
             onOpenPaimonTable={onOpenPaimonTable}
+            onOpenIcebergTable={onOpenIcebergTable}
+            onOpenDeltaTable={onOpenDeltaTable}
+            onOpenHudiTable={onOpenHudiTable}
           />
 
           <OpenWorkspaceMenu
@@ -187,6 +196,9 @@ function OpenSourceMenu({
   onOpenAvro,
   onOpenCsv,
   onOpenPaimonTable,
+  onOpenIcebergTable,
+  onOpenDeltaTable,
+  onOpenHudiTable,
 }: {
   busy: boolean;
   onOpen(): void;
@@ -194,6 +206,9 @@ function OpenSourceMenu({
   onOpenAvro(): void;
   onOpenCsv(): void;
   onOpenPaimonTable(): void;
+  onOpenIcebergTable(): void;
+  onOpenDeltaTable(): void;
+  onOpenHudiTable():void;
 }) {
   const { t } = useI18n();
   return (
@@ -296,6 +311,24 @@ function OpenSourceMenu({
             {t("app.availableNow")}
           </span>
         </DropdownMenuItem>
+        <DropdownMenuItem disabled={busy} onSelect={onOpenIcebergTable}>
+          <span className="open-source-popover__format-icon" aria-hidden="true">
+            <WorkbenchIcon name="iceberg" />
+          </span>
+          <span className="open-source-popover__copy">
+            <strong>{t("app.icebergTable")}</strong>
+            <small>{t("app.icebergMetadata")}</small>
+          </span>
+          <span className="open-source-popover__state is-available">
+            {t("app.availableNow")}
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={busy} onSelect={onOpenDeltaTable}>
+          <span className="open-source-popover__format-icon" aria-hidden="true"><WorkbenchIcon name="delta" /></span>
+          <span className="open-source-popover__copy"><strong>{t("app.deltaTable")}</strong><small>{t("app.deltaDirectory")}</small></span>
+          <span className="open-source-popover__state is-available">{t("app.availableNow")}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={busy} onSelect={onOpenHudiTable}><span className="open-source-popover__format-icon" aria-hidden="true"><WorkbenchIcon name="hudi"/></span><span className="open-source-popover__copy"><strong>{t("app.hudiTable")}</strong><small>{t("app.hudiDirectory")}</small></span><span className="open-source-popover__state is-available">{t("app.availableNow")}</span></DropdownMenuItem>
         <DropdownMenuItem className="open-source-popover__future" disabled>
           <span
             className="open-source-popover__format-icon is-future"

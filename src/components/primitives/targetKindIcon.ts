@@ -19,4 +19,7 @@ export const targetKindIcon: Record<FileOverview["targetKind"], WorkbenchIconNam
   avroFile: "avro",
   csvFile: "csv",
   paimonTable: "paimon",
+  icebergTable: "iceberg",
+  deltaTable: "delta",
+  hudiTable: "hudi",
 };

@@ -1,0 +1,19 @@
+[package]
+name = "prisena-hudi-integration-spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+arrow-array-release = { package = "arrow-array", version = "=54.2.1" }
+arrow-schema-release = { package = "arrow-schema", version = "=54.2.1" }
+arrow-schema-workspace = { package = "arrow-schema", version = "=58.4.0" }
+hudi = { version = "=0.4.0" }
+object-store-release = { package = "object_store", version = "=0.11.2" }
+object-store-workspace = { package = "object_store", version = "=0.13.2" }
+parquet-release = { package = "parquet", version = "=54.2.1", features = ["arrow"] }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+

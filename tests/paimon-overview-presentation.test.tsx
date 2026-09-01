@@ -158,7 +158,9 @@ describe("Paimon overview presentation", () => {
     expect(binding).toContain(">Declared size</th>");
     // Query availability is decided for the whole table at open, so it is a
     // fact about the binding rather than about any one query.
-    expect(binding).toContain('<span class="tag tag--positive">Enabled</span>');
+    expect(binding).toContain(
+      '<span class="tag tag--positive"><span class="tag__label">Enabled</span>',
+    );
     expect(binding).toContain("account-chip--provenance");
     expect(markup).not.toContain(">Sections</strong>");
   });

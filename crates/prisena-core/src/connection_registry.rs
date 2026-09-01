@@ -2051,6 +2051,11 @@ impl AccessLease {
         !self.gate.revoked.load(Ordering::Acquire)
     }
 
+    #[cfg(test)]
+    pub(crate) fn revoke_for_test(&self) -> bool {
+        self.gate.revoke()
+    }
+
     /// Resolves as soon as this exact Connection Revision is revoked.
     pub(crate) async fn wait_for_revocation(&self) {
         self.gate.wait_for_revocation().await;

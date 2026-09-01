@@ -102,6 +102,29 @@ export function inspectionOutlineRowVisual(
     if (target.kind === "parquetFile") {
       return parquetOutlineVisual(target.page.page);
     }
+    if (target.kind === "icebergTable") {
+      const page = target.page;
+      if (page.page === "schema") return { icon: "schema", tone: "schema" };
+      if (page.page === "file-identities" || page.page === "file-identity") {
+        return { icon: "dataFile", tone: "data-file" };
+      }
+      if (
+        page.page === "manifest-occurrences"
+        || page.page === "manifest-artifacts"
+        || page.page === "manifest-occurrence"
+        || page.page === "manifest"
+        || page.page === "manifest-entry"
+      ) return { icon: "manifest", tone: "manifest" };
+      if (page.page === "bound-snapshot") return { icon: "snapshot", tone: "manifest" };
+      return { icon: "iceberg", tone: "file" };
+    }
+    if (target.kind === "deltaTable") {
+      const page = target.page.page;
+      if (page === "active-files" || page === "active-file" || page === "cdf-file" || page === "partition-values" || page === "statistics" || page === "deletion-vector") return { icon: "dataFile", tone: "data-file" };
+      if (page === "metadata") return { icon: "schema", tone: "schema" };
+      return { icon: page === "bound-version" ? "snapshot" : "delta", tone: page === "bound-version" ? "manifest" : "file" };
+    }
+    if(target.kind==="hudiTable")return{icon:target.page.page.includes("base-file")?"dataFile":"hudi",tone:target.page.page.includes("base-file")?"data-file":"file"};
     const page = target.page;
     if (page.page === "snapshot") return { icon: "snapshot", tone: "manifest" };
     if (page.page === "schema") return { icon: "schema", tone: "schema" };
@@ -249,6 +272,30 @@ export function loadInspectionOutlineRow(
     session.actions.targetKind === "avroFile"
     || session.actions.targetKind === "csvFile"
   ) return;
+  if (session.actions.targetKind === "icebergTable") {
+    if (load.kind === "icebergAccount") {
+      return session.actions.loadRevisionPage(load.request, "outline");
+    }
+    if (load.kind === "parquetColumnChunks") {
+      return session.actions.loadColumnChunkPage(load.rowGroup, load.offset, "outline");
+    }
+    if (load.kind === "parquetPages") {
+      return session.actions.loadParquetPagePage(
+        load.rowGroup,
+        load.column,
+        load.offset,
+        "outline",
+      );
+    }
+    return;
+  }
+  if (session.actions.targetKind === "deltaTable") {
+    if (load.kind === "deltaAccount") return session.actions.loadRevisionPage(load.request, "outline");
+    if (load.kind === "parquetColumnChunks") return session.actions.loadColumnChunkPage(load.rowGroup, load.offset, "outline");
+    if (load.kind === "parquetPages") return session.actions.loadParquetPagePage(load.rowGroup, load.column, load.offset, "outline");
+    return;
+  }
+  if(session.actions.targetKind==="hudiTable"){if(load.kind==="hudiAccount")return session.actions.loadRevisionPage(load.request,"outline");if(load.kind==="parquetColumnChunks")return session.actions.loadColumnChunkPage(load.rowGroup,load.offset,"outline");if(load.kind==="parquetPages")return session.actions.loadParquetPagePage(load.rowGroup,load.column,load.offset,"outline");return}
   if (load.kind === "parquetColumnChunks") {
     return session.actions.loadColumnChunkPage(
       load.rowGroup,

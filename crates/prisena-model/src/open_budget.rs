@@ -21,6 +21,12 @@ pub struct OpenBudgetPolicy {
     pub avro: AvroOpenBudget,
     pub csv: CsvOpenBudget,
     pub paimon: PaimonOpenBudget,
+    #[serde(default)]
+    pub iceberg: Box<IcebergOpenBudget>,
+    #[serde(default)]
+    pub delta: Box<DeltaOpenBudget>,
+    #[serde(default)]
+    pub hudi: Box<HudiOpenBudget>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -94,6 +100,166 @@ pub struct CsvOpenBudget {
     pub header_fields: u64,
     pub records: u64,
     pub field_bytes: u64,
+}
+
+/// Limits for one exact local Iceberg metadata/Snapshot graph. File-format
+/// child arenas additionally remain subject to their ordinary Parquet/ORC/Avro
+/// limits and the common Session envelope.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct IcebergOpenBudget {
+    pub metadata_bytes: u64,
+    pub manifest_list_bytes: u64,
+    pub manifest_bytes_each: u64,
+    pub total_manifest_bytes: u64,
+    pub manifest_occurrences: u64,
+    pub manifest_artifacts: u64,
+    pub manifest_entries: u64,
+    pub file_identities: u64,
+    pub active_file_references: u64,
+    pub retained_values: u64,
+    pub schema_fields: u64,
+    pub partition_specs: u64,
+    pub partition_fields: u64,
+    pub sort_orders: u64,
+    pub sort_fields: u64,
+    pub snapshot_summary_entries: u64,
+    pub remote_closure_retained_bytes: u64,
+    pub positive_object_revisions: u64,
+    pub negative_observations: u64,
+    pub closure_members: u64,
+}
+
+impl Default for IcebergOpenBudget {
+    fn default() -> Self {
+        Self {
+            metadata_bytes: 8 * MEBIBYTE,
+            manifest_list_bytes: 32 * MEBIBYTE,
+            manifest_bytes_each: 64 * MEBIBYTE,
+            total_manifest_bytes: 192 * MEBIBYTE,
+            manifest_occurrences: 16_384,
+            manifest_artifacts: 16_384,
+            manifest_entries: 1_000_000,
+            file_identities: 1_000_000,
+            active_file_references: 20_000,
+            retained_values: 16_386,
+            schema_fields: 8_192,
+            partition_specs: 1_024,
+            partition_fields: 8_192,
+            sort_orders: 1_024,
+            sort_fields: 8_192,
+            snapshot_summary_entries: 10_000,
+            remote_closure_retained_bytes: 16 * MEBIBYTE,
+            positive_object_revisions: 2_046,
+            negative_observations: 2,
+            closure_members: 2_048,
+        }
+    }
+}
+
+/// Limits for one exact local Delta Log Version arena and its complete
+/// provider inventory. Parquet leaf arenas remain subject to their ordinary
+/// file-format and common Session limits.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DeltaOpenBudget {
+    pub retained_bytes: u64,
+    pub log_artifacts: u64,
+    pub log_bytes: u64,
+    pub raw_artifact_bytes_each: u64,
+    pub action_occurrences: u64,
+    pub active_files: u64,
+    pub tombstones: u64,
+    pub deletion_vectors: u64,
+    pub provider_inventory_entries: u64,
+    pub provider_inventory_bytes: u64,
+    pub page_size: u64,
+    pub remote_closure_retained_bytes: u64,
+    pub positive_object_revisions: u64,
+    pub negative_observations: u64,
+    pub closure_members: u64,
+}
+
+impl Default for DeltaOpenBudget {
+    fn default() -> Self {
+        Self {
+            retained_bytes: 192 * MEBIBYTE,
+            log_artifacts: 20_000,
+            log_bytes: 128 * MEBIBYTE,
+            raw_artifact_bytes_each: 32 * MEBIBYTE,
+            action_occurrences: 500_000,
+            active_files: 20_000,
+            tombstones: 100_000,
+            deletion_vectors: 20_000,
+            provider_inventory_entries: 32_768,
+            provider_inventory_bytes: 384 * MEBIBYTE,
+            page_size: 100,
+            remote_closure_retained_bytes: 16 * MEBIBYTE,
+            positive_object_revisions: 2_046,
+            negative_observations: 2,
+            closure_members: 2_048,
+        }
+    }
+}
+
+/// Limits for one exact local Hudi completed-Instant arena and its guarded
+/// provider inventory. Base/log payload bytes are not retained at Open.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HudiOpenBudget {
+    pub retained_bytes: u64,
+    pub retained_string_bytes: u64,
+    pub collection_allocation_bytes: u64,
+    pub raw_value_bytes: u64,
+    pub witnessed_subjects: u64,
+    pub provider_paths: u64,
+    pub opaque_handles: u64,
+    pub timeline_occurrences: u64,
+    pub file_slices: u64,
+    pub log_files: u64,
+    pub log_blocks: u64,
+    pub active_base_files: u64,
+    pub evidence_bytes: u64,
+    pub single_evidence_object_bytes: u64,
+    pub log_metadata_entries: u64,
+    pub log_metadata_value_bytes: u64,
+    pub log_metadata_bytes: u64,
+    pub compacted_block_times: u64,
+    pub page_size: u64,
+    pub remote_closure_retained_bytes: u64,
+    pub positive_object_revisions: u64,
+    pub negative_observations: u64,
+    pub closure_members: u64,
+}
+
+impl Default for HudiOpenBudget {
+    fn default() -> Self {
+        Self {
+            retained_bytes: 192 * MEBIBYTE,
+            retained_string_bytes: 64 * MEBIBYTE,
+            collection_allocation_bytes: 128 * MEBIBYTE,
+            raw_value_bytes: 64 * 1024,
+            witnessed_subjects: 32_768,
+            provider_paths: 32_768,
+            opaque_handles: 20_001,
+            timeline_occurrences: 20_000,
+            file_slices: 20_000,
+            log_files: 40_000,
+            log_blocks: 100_000,
+            active_base_files: 20_000,
+            evidence_bytes: 32 * MEBIBYTE,
+            single_evidence_object_bytes: 8 * MEBIBYTE,
+            log_metadata_entries: 256,
+            log_metadata_value_bytes: 64 * 1024,
+            log_metadata_bytes: 256 * 1024,
+            compacted_block_times: 10_000,
+            page_size: 100,
+            remote_closure_retained_bytes: 16 * MEBIBYTE,
+            positive_object_revisions: 2_046,
+            negative_observations: 2,
+            closure_members: 2_048,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -341,6 +507,9 @@ impl Default for OpenBudgetPolicy {
                     },
                 },
             },
+            iceberg: Box::new(IcebergOpenBudget::default()),
+            delta: Box::new(DeltaOpenBudget::default()),
+            hudi: Box::new(HudiOpenBudget::default()),
         }
     }
 }
@@ -426,6 +595,124 @@ impl OpenBudgetPolicy {
             ("csv.headerFields", self.csv.header_fields),
             ("csv.records", self.csv.records),
             ("csv.fieldBytes", self.csv.field_bytes),
+            ("iceberg.metadataBytes", self.iceberg.metadata_bytes),
+            (
+                "iceberg.manifestListBytes",
+                self.iceberg.manifest_list_bytes,
+            ),
+            (
+                "iceberg.manifestBytesEach",
+                self.iceberg.manifest_bytes_each,
+            ),
+            (
+                "iceberg.totalManifestBytes",
+                self.iceberg.total_manifest_bytes,
+            ),
+            (
+                "iceberg.manifestOccurrences",
+                self.iceberg.manifest_occurrences,
+            ),
+            ("iceberg.manifestArtifacts", self.iceberg.manifest_artifacts),
+            ("iceberg.manifestEntries", self.iceberg.manifest_entries),
+            ("iceberg.fileIdentities", self.iceberg.file_identities),
+            (
+                "iceberg.activeFileReferences",
+                self.iceberg.active_file_references,
+            ),
+            ("iceberg.retainedValues", self.iceberg.retained_values),
+            ("iceberg.schemaFields", self.iceberg.schema_fields),
+            ("iceberg.partitionSpecs", self.iceberg.partition_specs),
+            ("iceberg.partitionFields", self.iceberg.partition_fields),
+            ("iceberg.sortOrders", self.iceberg.sort_orders),
+            ("iceberg.sortFields", self.iceberg.sort_fields),
+            (
+                "iceberg.snapshotSummaryEntries",
+                self.iceberg.snapshot_summary_entries,
+            ),
+            (
+                "iceberg.remoteClosureRetainedBytes",
+                self.iceberg.remote_closure_retained_bytes,
+            ),
+            (
+                "iceberg.positiveObjectRevisions",
+                self.iceberg.positive_object_revisions,
+            ),
+            (
+                "iceberg.negativeObservations",
+                self.iceberg.negative_observations,
+            ),
+            ("iceberg.closureMembers", self.iceberg.closure_members),
+            ("delta.retainedBytes", self.delta.retained_bytes),
+            ("delta.logArtifacts", self.delta.log_artifacts),
+            ("delta.logBytes", self.delta.log_bytes),
+            (
+                "delta.rawArtifactBytesEach",
+                self.delta.raw_artifact_bytes_each,
+            ),
+            ("delta.actionOccurrences", self.delta.action_occurrences),
+            ("delta.activeFiles", self.delta.active_files),
+            ("delta.tombstones", self.delta.tombstones),
+            ("delta.deletionVectors", self.delta.deletion_vectors),
+            (
+                "delta.providerInventoryEntries",
+                self.delta.provider_inventory_entries,
+            ),
+            (
+                "delta.providerInventoryBytes",
+                self.delta.provider_inventory_bytes,
+            ),
+            ("delta.pageSize", self.delta.page_size),
+            (
+                "delta.remoteClosureRetainedBytes",
+                self.delta.remote_closure_retained_bytes,
+            ),
+            (
+                "delta.positiveObjectRevisions",
+                self.delta.positive_object_revisions,
+            ),
+            (
+                "delta.negativeObservations",
+                self.delta.negative_observations,
+            ),
+            ("delta.closureMembers", self.delta.closure_members),
+            ("hudi.retainedBytes", self.hudi.retained_bytes),
+            ("hudi.retainedStringBytes", self.hudi.retained_string_bytes),
+            (
+                "hudi.collectionAllocationBytes",
+                self.hudi.collection_allocation_bytes,
+            ),
+            ("hudi.rawValueBytes", self.hudi.raw_value_bytes),
+            ("hudi.witnessedSubjects", self.hudi.witnessed_subjects),
+            ("hudi.providerPaths", self.hudi.provider_paths),
+            ("hudi.opaqueHandles", self.hudi.opaque_handles),
+            ("hudi.timelineOccurrences", self.hudi.timeline_occurrences),
+            ("hudi.fileSlices", self.hudi.file_slices),
+            ("hudi.logFiles", self.hudi.log_files),
+            ("hudi.logBlocks", self.hudi.log_blocks),
+            ("hudi.activeBaseFiles", self.hudi.active_base_files),
+            ("hudi.evidenceBytes", self.hudi.evidence_bytes),
+            (
+                "hudi.singleEvidenceObjectBytes",
+                self.hudi.single_evidence_object_bytes,
+            ),
+            ("hudi.logMetadataEntries", self.hudi.log_metadata_entries),
+            (
+                "hudi.logMetadataValueBytes",
+                self.hudi.log_metadata_value_bytes,
+            ),
+            ("hudi.logMetadataBytes", self.hudi.log_metadata_bytes),
+            ("hudi.compactedBlockTimes", self.hudi.compacted_block_times),
+            ("hudi.pageSize", self.hudi.page_size),
+            (
+                "hudi.remoteClosureRetainedBytes",
+                self.hudi.remote_closure_retained_bytes,
+            ),
+            (
+                "hudi.positiveObjectRevisions",
+                self.hudi.positive_object_revisions,
+            ),
+            ("hudi.negativeObservations", self.hudi.negative_observations),
+            ("hudi.closureMembers", self.hudi.closure_members),
             ("paimon.snapshotJsonBytes", self.paimon.snapshot_json_bytes),
             ("paimon.schemaJsonBytes", self.paimon.schema_json_bytes),
             (
@@ -644,6 +931,72 @@ impl OpenBudgetPolicy {
         if self.paimon.manifest_artifact_bytes > self.paimon.all_manifest_artifact_bytes {
             return Err(
                 "One manifest artifact cannot exceed the all-artifact byte budget".to_string(),
+            );
+        }
+        if self.iceberg.manifest_bytes_each > self.iceberg.total_manifest_bytes {
+            return Err(
+                "One Iceberg Manifest cannot exceed the all-Manifest byte budget".to_string(),
+            );
+        }
+        if self.iceberg.active_file_references > self.iceberg.file_identities
+            || self.iceberg.manifest_artifacts > self.iceberg.manifest_occurrences
+            || self.iceberg.positive_object_revisions > self.iceberg.closure_members
+            || self.iceberg.negative_observations > self.iceberg.closure_members
+            || self
+                .iceberg
+                .positive_object_revisions
+                .checked_add(self.iceberg.negative_observations)
+                .is_none_or(|total| total > self.iceberg.closure_members)
+            || self.iceberg.remote_closure_retained_bytes > self.common.session_retained_bytes
+            || self.iceberg.closure_members > self.common.witnessed_subjects
+        {
+            return Err("Iceberg limits exceed their format owner limits".to_string());
+        }
+        if self.delta.raw_artifact_bytes_each > self.delta.log_bytes
+            || self.delta.active_files > self.delta.provider_inventory_entries
+            || self.delta.deletion_vectors > self.delta.provider_inventory_entries
+            || self.delta.log_artifacts > self.delta.provider_inventory_entries
+            || self.delta.page_size > 500
+            || self.delta.positive_object_revisions > self.delta.closure_members
+            || self.delta.negative_observations > self.delta.closure_members
+            || self
+                .delta
+                .positive_object_revisions
+                .checked_add(self.delta.negative_observations)
+                .is_none_or(|total| total > self.delta.closure_members)
+            || self.delta.remote_closure_retained_bytes > self.common.session_retained_bytes
+            || self.delta.closure_members > self.common.witnessed_subjects
+        {
+            return Err("Delta limits exceed their format owner or common limits".to_string());
+        }
+        let delta_source_bytes = self
+            .delta
+            .log_bytes
+            .checked_add(self.delta.provider_inventory_bytes)
+            .ok_or_else(|| "Delta source-read byte limits overflowed".to_string())?;
+        if delta_source_bytes > self.common.metadata_source_read_bytes {
+            return Err("Delta source-read limits exceed the common Open envelope".to_string());
+        }
+        if self.hudi.retained_bytes > self.common.session_retained_bytes
+            || self.hudi.evidence_bytes > self.common.metadata_source_read_bytes
+            || self.hudi.single_evidence_object_bytes > self.hudi.evidence_bytes
+            || self.hudi.raw_value_bytes > self.hudi.evidence_bytes
+            || self.hudi.log_metadata_value_bytes > self.hudi.log_metadata_bytes
+            || self.hudi.active_base_files > self.hudi.file_slices
+            || self.hudi.page_size > 500
+            || self.hudi.positive_object_revisions > self.hudi.closure_members
+            || self.hudi.negative_observations > self.hudi.closure_members
+        {
+            return Err("Hudi limits exceed their format owner or common limits".to_string());
+        }
+        if self
+            .hudi
+            .positive_object_revisions
+            .checked_add(self.hudi.negative_observations)
+            != Some(self.hudi.closure_members)
+        {
+            return Err(
+                "Hudi positive and negative observations must equal closureMembers".to_owned(),
             );
         }
         if self.paimon.active_files > self.paimon.file_identities
@@ -865,6 +1218,52 @@ mod tests {
         policy.paimon.physical_structure.working_high_water_bytes =
             policy.common.attempt_accounted_high_water_bytes + 1;
         assert!(policy.validate().is_err());
+    }
+
+    #[test]
+    fn iceberg_remote_closure_fields_are_backward_compatible_and_bounded() {
+        let policy = OpenBudgetPolicy::default();
+        let mut wire = serde_json::to_value(&policy).unwrap();
+        let iceberg = wire["iceberg"].as_object_mut().unwrap();
+        for field in [
+            "remoteClosureRetainedBytes",
+            "positiveObjectRevisions",
+            "negativeObservations",
+            "closureMembers",
+        ] {
+            iceberg.remove(field);
+        }
+        let decoded: OpenBudgetPolicy = serde_json::from_value(wire).unwrap();
+        assert_eq!(decoded.iceberg.as_ref(), policy.iceberg.as_ref());
+        decoded.validate().unwrap();
+
+        let mut invalid = policy;
+        invalid.iceberg.positive_object_revisions = invalid.iceberg.closure_members;
+        invalid.iceberg.negative_observations = 1;
+        assert!(invalid.validate().is_err());
+    }
+
+    #[test]
+    fn delta_remote_closure_fields_are_backward_compatible_and_bounded() {
+        let policy = OpenBudgetPolicy::default();
+        let mut wire = serde_json::to_value(&policy).unwrap();
+        let delta = wire["delta"].as_object_mut().unwrap();
+        for field in [
+            "remoteClosureRetainedBytes",
+            "positiveObjectRevisions",
+            "negativeObservations",
+            "closureMembers",
+        ] {
+            delta.remove(field);
+        }
+        let decoded: OpenBudgetPolicy = serde_json::from_value(wire).unwrap();
+        assert_eq!(decoded.delta.as_ref(), policy.delta.as_ref());
+        decoded.validate().unwrap();
+
+        let mut invalid = policy;
+        invalid.delta.positive_object_revisions = invalid.delta.closure_members;
+        invalid.delta.negative_observations = 1;
+        assert!(invalid.validate().is_err());
     }
 
     #[test]

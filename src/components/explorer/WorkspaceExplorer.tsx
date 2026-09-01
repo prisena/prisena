@@ -691,8 +691,14 @@ function VirtualizedExplorerTree({
           const { entry } = row;
           const expanded = expandedPaths.has(row.disclosureKey);
           if (entry.structuralKind === "directory") {
-            const table = entry.recognition.status === "candidate"
-              && entry.recognition.targetKind === "paimon";
+            const tableKind = entry.recognition.status === "candidate"
+              && (
+                entry.recognition.targetKind === "paimon"
+                || entry.recognition.targetKind === "delta"
+                || entry.recognition.targetKind === "hudi"
+              )
+              ? entry.recognition.targetKind
+              : null;
             return (
               <div
                 className="workspace-explorer-tree__row"
@@ -704,10 +710,11 @@ function VirtualizedExplorerTree({
                 aria-expanded={expanded}
                 style={positionedStyle}
               >
-                {table ? (
+                {tableKind ? (
                   <ExplorerTableEntry
                     rootId={rootId}
                     entry={entry}
+                    tableKind={tableKind}
                     expanded={expanded}
                     opening={opening}
                     stale={stale}
@@ -1148,13 +1155,14 @@ function entryFullPath(rootDisplayPath: string, entry: WorkspaceEntryBinding): s
 }
 
 /**
- * A Paimon table directory. Its own row activates the table, and a separate
+ * A recognized table directory. Its own row activates the table, and a separate
  * chevron discloses its contents — the two are different intentions, so they
  * are different controls rather than one click that has to guess.
  */
 function ExplorerTableEntry({
   rootId,
   entry,
+  tableKind,
   expanded,
   opening,
   stale,
@@ -1170,6 +1178,7 @@ function ExplorerTableEntry({
 }: {
   rootId: string;
   entry: WorkspaceEntryBinding;
+  tableKind: "paimon" | "delta" | "hudi";
   expanded: boolean;
   opening: boolean;
   /** Its Entry reference belongs to a generation a refresh is replacing. */
@@ -1188,6 +1197,17 @@ function ExplorerTableEntry({
 }) {
   const { t } = useI18n();
   const shortcutHelpId = useId();
+  const tableIcon = tableKind === "delta"
+    ? "delta"
+    : tableKind === "hudi"
+      ? "hudi"
+      : "paimon";
+  const tableBadge = tableBadgeLabel(entry, t);
+  const openHelp = tableKind === "delta"
+    ? t("explorer.openDeltaTableHelp")
+    : tableKind === "hudi"
+      ? t("explorer.openHudiTableHelp")
+      : t("explorer.openPaimonTableHelp");
   const handleShortcut = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== "Enter") return;
     if (event.shiftKey) {
@@ -1220,7 +1240,7 @@ function ExplorerTableEntry({
         aria-keyshortcuts="Alt+Enter Shift+Enter"
         aria-describedby={shortcutHelpId}
         aria-current={isActive ? "true" : undefined}
-        title={`${entry.relativeDisplayPath}\n${t("explorer.openTableHelp")}`}
+        title={`${entry.relativeDisplayPath}\n${openHelp}`}
         onClick={() => { if (!stale) onActivate(entry.entryId, "focusOrOpen"); }}
         onKeyDown={stale ? undefined : handleShortcut}
         onDragStart={(event) => {
@@ -1233,12 +1253,12 @@ function ExplorerTableEntry({
         tabIndex={tabIndex}
         onFocus={onFocus}
       >
-        <WorkbenchIcon name="paimon" />
+        <WorkbenchIcon name={tableIcon} />
         <span className="workspace-explorer-entry__label">
           <span className="workspace-explorer-entry__name" data-explorer-row-extent="">{entry.name}</span>
-          <span className="workspace-explorer-table__badge">
-            {t("explorer.tableBadge")}
-          </span>
+          {tableBadge && (
+            <span className="workspace-explorer-table__badge">{tableBadge}</span>
+          )}
           {isOpen && !isActive && (
             <i
               className="workspace-explorer-entry__open-dot"
@@ -1300,9 +1320,13 @@ function ExplorerFileEntry({
       || entry.recognition.targetKind === "orc"
       || entry.recognition.targetKind === "avro"
       || entry.recognition.targetKind === "csv"
+      || entry.recognition.targetKind === "iceberg"
+      || entry.recognition.targetKind === "delta"
+      || entry.recognition.targetKind === "hudi"
     )
     && !stale;
   const shortcutHelpId = useId();
+  const fileBadge = tableBadgeLabel(entry, t);
   const formatIcon = entry.recognition.status === "candidate"
     ? entry.recognition.targetKind === "orc"
       ? "orc"
@@ -1310,7 +1334,15 @@ function ExplorerFileEntry({
         ? "avro"
         : entry.recognition.targetKind === "csv"
           ? "csv"
-          : "parquet"
+          : entry.recognition.targetKind === "iceberg"
+            ? "iceberg"
+            : entry.recognition.targetKind === "delta"
+              ? "delta"
+            : entry.recognition.targetKind === "hudi"
+              ? "hudi"
+            : entry.recognition.targetKind === "paimon"
+              ? "paimon"
+            : "parquet"
     : "dataFile";
   const handleShortcut = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== "Enter") return;
@@ -1341,7 +1373,11 @@ function ExplorerFileEntry({
         aria-keyshortcuts="Alt+Enter Shift+Enter"
         aria-describedby={shortcutHelpId}
         aria-current={isActive ? "true" : undefined}
-        title={`${entry.relativeDisplayPath}\n${t("explorer.openOrFocusHelp")}`}
+        title={`${entry.relativeDisplayPath}\n${
+          entry.recognition.status === "candidate" && entry.recognition.targetKind === "iceberg"
+            ? t("explorer.openIcebergTableHelp")
+            : t("explorer.openOrFocusHelp")
+        }`}
         onClick={() => openable && onActivate(entry.entryId, "focusOrOpen")}
         onKeyDown={openable ? handleShortcut : undefined}
         onDragStart={(event) => {
@@ -1358,6 +1394,9 @@ function ExplorerFileEntry({
         <WorkbenchIcon name={formatIcon} />
         <span className="workspace-explorer-entry__label">
           <span className="workspace-explorer-entry__name" data-explorer-row-extent="">{entry.name}</span>
+          {fileBadge && (
+            <span className="workspace-explorer-table__badge">{fileBadge}</span>
+          )}
           {isOpen && !isActive && (
             <i
               className="workspace-explorer-entry__open-dot"
@@ -1373,6 +1412,28 @@ function ExplorerFileEntry({
       </span>
     </div>
   );
+}
+
+/**
+ * The format badge a Table entry carries, or null when the entry is an ordinary
+ * file whose own name already states its format.
+ *
+ * Decided once so the file row and the directory row cannot disagree: Iceberg
+ * is a table reached through an explicit metadata file, and it earns the badge
+ * on exactly the same grounds the three directory-shaped tables do.
+ */
+function tableBadgeLabel(
+  entry: WorkspaceEntryBinding,
+  t: ReturnType<typeof useI18n>["t"],
+): string | null {
+  if (entry.recognition.status !== "candidate") return null;
+  switch (entry.recognition.targetKind) {
+    case "paimon": return t("explorer.paimonTableBadge");
+    case "iceberg": return t("explorer.icebergTableBadge");
+    case "delta": return t("explorer.deltaTableBadge");
+    case "hudi": return t("explorer.hudiTableBadge");
+    default: return null;
+  }
 }
 
 function EntryRecognitionStatus({ entry }: { entry: WorkspaceEntryBinding }) {

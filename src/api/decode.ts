@@ -19,6 +19,9 @@ import type {
   ContainmentReport,
   CsvFileOverview,
   FileOverview,
+  IcebergTableOverview,
+  DeltaTableOverview,
+  HudiTableOverview,
   OpenAttemptPhase,
   OpenAttemptSnapshot,
   OrcColumn,
@@ -102,6 +105,9 @@ import type {
   PortableSettingsExportResult,
   RegistryReplacementResult,
 } from "./types";
+import { normalizeIcebergOverviewFields } from "./icebergDecode";
+import { normalizeDeltaOverviewFields } from "./deltaDecode";
+import { normalizeHudiArenaRoot } from "./hudiDecode";
 
 export class RemoteSessionCommandError extends Error {
   readonly envelope: RemoteOperationErrorEnvelope;
@@ -131,10 +137,15 @@ export const array = (value: unknown): unknown[] => (Array.isArray(value) ? valu
 
 function normalizeSourceAccess(value: unknown): SourceAccess {
   const raw = record(value);
-  if (raw.kind === undefined || raw.kind === "local") return { kind: "local" };
+  if (raw.kind === "local") {
+    if (Object.keys(raw).length !== 1) throw new Error("Local source access contains an unknown field");
+    return { kind: "local" };
+  }
   if (raw.kind !== "remote") {
     throw new Error("Inspection source returned an unsupported access kind");
   }
+  const fields = new Set(["kind", "connectionId", "connectionName", "connectionRevision", "transport", "guardStrength", "revisionFingerprint", "httpWarning", "targetRevisionId"]);
+  if (Object.keys(raw).length !== fields.size || Object.keys(raw).some((field) => !fields.has(field))) throw new Error("Remote source access contains an unknown or missing field");
   const transport = raw.transport;
   if (transport !== "httpsSystemTrust" && transport !== "httpCleartext") {
     throw new Error("Remote source returned an unsupported transport policy");
@@ -157,6 +168,7 @@ function normalizeSourceAccess(value: unknown): SourceAccess {
   ) {
     throw new Error("Remote source returned an invalid revision fingerprint");
   }
+  if (typeof raw.httpWarning !== "boolean" || raw.httpWarning !== (transport === "httpCleartext")) throw new Error("Remote source returned an inconsistent HTTP warning");
   return {
     kind: "remote",
     connectionId: requiredText(raw.connectionId, "connectionId"),
@@ -165,7 +177,7 @@ function normalizeSourceAccess(value: unknown): SourceAccess {
     transport,
     guardStrength,
     revisionFingerprint,
-    httpWarning: transport === "httpCleartext",
+    httpWarning: raw.httpWarning,
     targetRevisionId: requiredText(raw.targetRevisionId, "targetRevisionId"),
   };
 }
@@ -181,6 +193,9 @@ function normalizeRemoteReadSummary(
     operation !== "parquetOpen"
     && operation !== "fileOpen"
     && operation !== "paimonOpen"
+    && operation !== "icebergOpen"
+    && operation !== "deltaOpen"
+    && operation !== "hudiOpen"
     && operation !== "liveRead"
     && operation !== "query"
     && operation !== "mountedRootCheck"
@@ -361,10 +376,204 @@ export function normalizeOverview(value: unknown): FileOverview | null {
   if (raw.targetKind === "orcFile") return normalizeOrcOverview(raw);
   if (raw.targetKind === "avroFile") return normalizeAvroOverview(raw);
   if (raw.targetKind === "csvFile") return normalizeCsvOverview(raw);
+  if (raw.targetKind === "icebergTable") return normalizeIcebergOverview(raw);
+  if (raw.targetKind === "deltaTable") return normalizeDeltaOverview(raw);
+  if (raw.targetKind === "hudiTable") return normalizeHudiOverview(raw);
   if (raw.targetKind !== undefined && raw.targetKind !== "parquetFile") {
     throw new Error("Inspection session returned an unsupported target kind");
   }
   return normalizeParquetOverview(raw);
+}
+function requireExactRemoteOpenEnvelope(
+  raw: Record<string, unknown>,
+  format: "Delta" | "Hudi" | "Iceberg",
+  expectedOperation: "deltaOpen" | "hudiOpen" | "icebergOpen",
+): void {
+  const access = record(raw.sourceAccess);
+  if (access.kind !== "remote") {
+    if (raw.remoteReadSummary !== undefined && raw.remoteReadSummary !== null) {
+      throw new Error(`Local ${format} Overview must omit remoteReadSummary`);
+    }
+    return;
+  }
+
+  const accessFields = new Set([
+    "kind",
+    "connectionId",
+    "connectionName",
+    "connectionRevision",
+    "transport",
+    "guardStrength",
+    "revisionFingerprint",
+    "httpWarning",
+    "targetRevisionId",
+  ]);
+  if (
+    Object.keys(access).length !== accessFields.size
+    || Object.keys(access).some((field) => !accessFields.has(field))
+  ) {
+    throw new Error(`Remote ${format} sourceAccess has unknown or missing field`);
+  }
+  if (
+    typeof access.httpWarning !== "boolean"
+    || access.httpWarning !== (access.transport === "httpCleartext")
+  ) {
+    throw new Error(`Remote ${format} sourceAccess has inconsistent httpWarning`);
+  }
+
+  const summary = record(raw.remoteReadSummary);
+  const requiredSummaryFields = [
+    "policyVersion",
+    "operation",
+    "outcome",
+    "logicalRequests",
+    "httpAttempts",
+    "retries",
+    "throttlingRetries",
+    "admittedSourceBytes",
+    "wireBodyBytes",
+    "coalescingOverreadBytes",
+    "discardedLateBodyBytes",
+    "listPages",
+    "listItems",
+    "uniqueObjects",
+    "cacheHitRequests",
+    "cacheHitBytes",
+    "cacheMissRequests",
+    "cacheJoins",
+    "cacheInsertions",
+    "cacheEvictions",
+    "cacheBypasses",
+    "byteLimited",
+    "warnings",
+    "omittedWarningCount",
+  ];
+  const admittedSummaryFields = new Set([
+    ...requiredSummaryFields,
+    "limitingAxis",
+  ]);
+  if (
+    requiredSummaryFields.some((field) => !(field in summary))
+    || Object.keys(summary).some((field) => !admittedSummaryFields.has(field))
+  ) {
+    throw new Error(
+      `Remote ${format} remoteReadSummary has unknown or missing field`,
+    );
+  }
+  if (summary.operation !== expectedOperation) {
+    const article = expectedOperation === "icebergOpen" ? "an" : "a";
+    throw new Error(
+      `Remote ${format} Overview requires ${article} ${expectedOperation} read summary`,
+    );
+  }
+  const numericSummaryFields = requiredSummaryFields.filter((field) =>
+    field !== "operation"
+    && field !== "outcome"
+    && field !== "byteLimited"
+    && field !== "warnings"
+  );
+  if (
+    numericSummaryFields.some((field) =>
+      typeof summary[field] !== "number"
+      || !Number.isSafeInteger(summary[field])
+      || (summary[field] as number) < 0)
+    || summary.outcome !== "succeeded"
+    || typeof summary.byteLimited !== "boolean"
+    || !Array.isArray(summary.warnings)
+    || summary.warnings.some((warning) => typeof warning !== "string")
+  ) {
+    throw new Error(`Remote ${format} remoteReadSummary has malformed evidence`);
+  }
+}
+
+function normalizeHudiOverview(raw: Record<string, unknown>): HudiTableOverview {
+  const formatFields = [
+    "arenaId",
+    "boundInstant",
+    "fingerprints",
+    "tableContract",
+    "operations",
+    "capabilities",
+    "providerInventory",
+    "resourceAccount",
+    "metadataSourceReadBytes",
+    "sections",
+    "query",
+  ] as const;
+  rejectUnknownOverviewFields(raw, formatFields, "Hudi");
+  requireExactRemoteOpenEnvelope(raw, "Hudi", "hudiOpen");
+  const format = normalizeHudiArenaRoot(
+    Object.fromEntries(formatFields.map((field) => [field, raw[field]])),
+  );
+  return {
+    targetKind: "hudiTable",
+    sessionId: requiredText(raw.sessionId, "sessionId"),
+    sourceName: requiredText(raw.sourceName, "sourceName"),
+    sourcePath: requiredText(raw.sourcePath, "sourcePath"),
+    sourceRevision: requiredText(raw.sourceRevision, "sourceRevision"),
+    fileSize: requiredNonNegativeInteger(raw.fileSize, "fileSize"),
+    modifiedAt: requiredText(raw.modifiedAt, "modifiedAt"),
+    warnings: array(raw.warnings).map((item) => text(item)).filter(Boolean),
+    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
+    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
+    ...format,
+  };
+}
+
+function normalizeDeltaOverview(raw: Record<string, unknown>): DeltaTableOverview {
+  rejectUnknownOverviewFields(raw, ["boundVersion", "protocol", "metadata", "capabilities", "actionCoverage", "sections", "audit"], "Delta");
+  requireExactRemoteOpenEnvelope(raw, "Delta", "deltaOpen");
+  const fields = normalizeDeltaOverviewFields({
+    boundVersion: raw.boundVersion,
+    protocol: raw.protocol,
+    metadata: raw.metadata,
+    capabilities: raw.capabilities,
+    actionCoverage: raw.actionCoverage,
+    sections: raw.sections,
+    audit: raw.audit,
+  });
+  return {
+    targetKind: "deltaTable",
+    sessionId: requiredText(raw.sessionId, "sessionId"),
+    sourceName: requiredText(raw.sourceName, "sourceName"),
+    sourcePath: requiredText(raw.sourcePath, "sourcePath"),
+    sourceRevision: requiredText(raw.sourceRevision, "sourceRevision"),
+    fileSize: requiredNonNegativeInteger(raw.fileSize, "fileSize"),
+    modifiedAt: requiredText(raw.modifiedAt, "modifiedAt"),
+    warnings: array(raw.warnings).map((item) => text(item)).filter(Boolean),
+    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
+    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
+    ...fields,
+  };
+}
+
+function normalizeIcebergOverview(raw: Record<string, unknown>): IcebergTableOverview {
+  rejectUnknownOverviewFields(raw, ["formatVersion", "metadataLocation", "tableLocation", "boundSnapshot", "manifestOccurrences", "manifestArtifacts", "manifestEntries", "fileIdentities", "activeDataFiles", "activeDeleteFiles", "query"], "Iceberg");
+  requireExactRemoteOpenEnvelope(raw, "Iceberg", "icebergOpen");
+  const sourcePath = requiredText(raw.sourcePath, "sourcePath");
+  const fields = normalizeIcebergOverviewFields(raw);
+  if (fields.metadataLocation !== sourcePath) {
+    throw new Error("Iceberg Overview metadataLocation does not match its source path");
+  }
+  return {
+    targetKind: "icebergTable",
+    sessionId: requiredText(raw.sessionId, "sessionId"),
+    sourceName: requiredText(raw.sourceName, "sourceName"),
+    sourcePath,
+    sourceRevision: requiredText(raw.sourceRevision, "sourceRevision"),
+    fileSize: requiredNonNegativeInteger(raw.fileSize, "fileSize"),
+    modifiedAt: requiredText(raw.modifiedAt, "modifiedAt"),
+    warnings: array(raw.warnings).map((item) => text(item)).filter(Boolean),
+    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
+    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
+    ...fields,
+  };
+}
+
+function rejectUnknownOverviewFields(raw: Record<string, unknown>, formatFields: readonly string[], format: string): void {
+  const admitted = new Set(["targetKind", "sessionId", "sourceName", "sourcePath", "sourceRevision", "fileSize", "modifiedAt", "warnings", "sourceAccess", "remoteReadSummary", ...formatFields]);
+  const unknown = Object.keys(raw).find((key) => !admitted.has(key));
+  if (unknown) throw new Error(`${format} Overview contains unknown field ${unknown}`);
 }
 
 function normalizeCsvOverview(raw: Record<string, unknown>): CsvFileOverview {
@@ -949,6 +1158,13 @@ export function requiredText(value: unknown, field: string): string {
   return value;
 }
 
+function requiredCanonicalDecimalString(value: unknown, field: string): string {
+  if (typeof value !== "string" || !/^(0|[1-9][0-9]*)$/.test(value)) {
+    throw new Error(`Workspace response has invalid ${field}`);
+  }
+  return value;
+}
+
 function optionalText(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
@@ -991,7 +1207,16 @@ function normalizeWorkspaceStructuralKind(value: unknown): WorkspaceStructuralKi
 }
 
 function normalizeWorkspaceCandidateKind(value: unknown): WorkspaceCandidateKind {
-  if (value !== "parquet" && value !== "orc" && value !== "avro" && value !== "csv" && value !== "paimon") {
+  if (
+    value !== "parquet"
+    && value !== "orc"
+    && value !== "avro"
+    && value !== "csv"
+    && value !== "paimon"
+    && value !== "iceberg"
+    && value !== "delta"
+    && value !== "hudi"
+  ) {
     throw new Error("Workspace entry returned an unsupported target kind");
   }
   return value;
@@ -1122,6 +1347,9 @@ function normalizeRemoteReadProgress(value: unknown): RemoteReadProgress | undef
     operation !== "parquetOpen"
     && operation !== "fileOpen"
     && operation !== "paimonOpen"
+    && operation !== "icebergOpen"
+    && operation !== "deltaOpen"
+    && operation !== "hudiOpen"
     && operation !== "liveRead"
     && operation !== "query"
     && operation !== "mountedRootCheck"
@@ -2395,6 +2623,35 @@ function normalizeRunTargetBinding(value: unknown): RunTargetBinding | null {
       sourceAccess: normalizeSourceAccess(raw.sourceAccess),
     };
   }
+  if (raw.targetKind === "icebergTable") {
+    const metadataSha256 = requiredText(raw.metadataSha256, "Iceberg Run metadata digest");
+    if (!/^[0-9a-f]{64}$/.test(metadataSha256)) {
+      throw new Error("Iceberg Run metadata digest is not a SHA-256 value");
+    }
+    if (raw.reference !== "main") {
+      throw new Error("Iceberg Run reference is not the exact main binding");
+    }
+    return {
+      targetKind: "icebergTable",
+      sourceName,
+      sourceRevision,
+      metadataSha256,
+      reference: "main",
+      snapshotId: requiredCanonicalDecimalString(raw.snapshotId, "Iceberg Run snapshot ID"),
+      sequenceNumber: requiredCanonicalDecimalString(
+        raw.sequenceNumber,
+        "Iceberg Run sequence number",
+      ),
+      schemaId: requiredNonNegativeInteger(raw.schemaId, "Iceberg Run schema ID"),
+      sourceAccess: normalizeSourceAccess(raw.sourceAccess),
+    };
+  }
+  if (raw.targetKind === "deltaTable") {
+    const logFingerprint = requiredText(raw.logFingerprint, "Delta Run log fingerprint");
+    if (!/^sha256:[0-9a-f]{64}$/.test(logFingerprint)) throw new Error("Delta Run log fingerprint is invalid");
+    return { targetKind: "deltaTable", sourceName, sourceRevision, version: requiredCanonicalDecimalString(raw.version, "Delta Run Version"), logFingerprint, tableId: requiredText(raw.tableId, "Delta Run table ID"), sourceAccess: normalizeSourceAccess(raw.sourceAccess) };
+  }
+  if(raw.targetKind==="hudiTable"){const closure=requiredText(raw.closureSha256,"Hudi closure");if(!/^[0-9a-f]{64}$/.test(closure))throw Error("Hudi Run closure invalid");return{targetKind:"hudiTable",sourceName,sourceRevision,requestedTime:requiredText(raw.requestedTime,"requestedTime"),completionTime:raw.completionTime===null?null:requiredText(raw.completionTime,"completionTime"),action:requiredText(raw.action,"action"),tableType:requiredText(raw.tableType,"tableType"),tableVersion:requiredText(raw.tableVersion,"tableVersion"),timelineLayoutVersion:requiredText(raw.timelineLayoutVersion,"layout"),closureSha256:closure,providerRevision:requiredText(raw.providerRevision,"providerRevision"),sourceAccess:normalizeSourceAccess(raw.sourceAccess)}}
   if (raw.targetKind === "orcFile") {
     return {
       targetKind: "orcFile",

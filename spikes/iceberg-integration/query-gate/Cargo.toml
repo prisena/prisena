@@ -1,0 +1,11 @@
+[package]
+name = "iceberg-query-version-gate"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[dependencies]
+datafusion = "=54.1.0"
+iceberg-datafusion = "=0.10.1"
+

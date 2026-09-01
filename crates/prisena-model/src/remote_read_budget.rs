@@ -25,6 +25,12 @@ pub struct RemoteReadBudgetPolicy {
 pub struct RemoteOperationBudgetSet {
     pub parquet_open: RemoteOperationBudget,
     pub paimon_open: RemoteOperationBudget,
+    #[serde(default = "default_iceberg_open_budget")]
+    pub iceberg_open: RemoteOperationBudget,
+    #[serde(default = "default_delta_open_budget")]
+    pub delta_open: RemoteOperationBudget,
+    #[serde(default = "default_hudi_open_budget")]
+    pub hudi_open: RemoteOperationBudget,
     pub live_read: RemoteOperationBudget,
     pub query: RemoteOperationBudget,
     pub physical_detail: RemoteOperationBudget,
@@ -90,6 +96,9 @@ impl Default for RemoteReadBudgetPolicy {
                     2_048,
                     true,
                 ),
+                iceberg_open: default_iceberg_open_budget(),
+                delta_open: default_delta_open_budget(),
+                hudi_open: default_hudi_open_budget(),
                 live_read: operation(
                     60_000,
                     2_048,
@@ -174,6 +183,9 @@ impl RemoteReadBudgetPolicy {
         for operation in [
             &self.operations.parquet_open,
             &self.operations.paimon_open,
+            &self.operations.iceberg_open,
+            &self.operations.delta_open,
+            &self.operations.hudi_open,
             &self.operations.live_read,
             &self.operations.query,
             &self.operations.physical_detail,
@@ -225,6 +237,42 @@ fn operation(
     }
 }
 
+fn default_hudi_open_budget() -> RemoteOperationBudget {
+    operation(
+        300_000,
+        20_000,
+        30_000,
+        2 * GIBIBYTE,
+        3 * GIBIBYTE,
+        2_048,
+        true,
+    )
+}
+
+fn default_delta_open_budget() -> RemoteOperationBudget {
+    operation(
+        300_000,
+        20_000,
+        30_000,
+        2 * GIBIBYTE,
+        3 * GIBIBYTE,
+        2_048,
+        true,
+    )
+}
+
+fn default_iceberg_open_budget() -> RemoteOperationBudget {
+    operation(
+        300_000,
+        20_000,
+        30_000,
+        2 * GIBIBYTE,
+        3 * GIBIBYTE,
+        2_048,
+        true,
+    )
+}
+
 fn validate_operation(operation: &RemoteOperationBudget) -> Result<(), String> {
     let positive = [
         operation.deadline_millis,
@@ -261,8 +309,53 @@ mod tests {
         assert_eq!(policy.attempts_per_request, 3);
         assert_eq!(policy.operations.paimon_open.logical_requests, 20_000);
         assert_eq!(policy.operations.paimon_open.unique_objects, 2_048);
+        assert_eq!(policy.operations.iceberg_open.unique_objects, 2_048);
+        assert_eq!(policy.operations.delta_open.unique_objects, 2_048);
+        assert_eq!(policy.operations.hudi_open.unique_objects, 2_048);
         assert_eq!(policy.operations.physical_detail.logical_requests, 64);
         assert_eq!(policy.transport.process_cache_entries, 4_096);
+    }
+
+    #[test]
+    fn hudi_open_has_an_additive_backward_compatible_policy_field() {
+        let policy = RemoteReadBudgetPolicy::default();
+        let mut wire = serde_json::to_value(&policy).unwrap();
+        wire["operations"]
+            .as_object_mut()
+            .unwrap()
+            .remove("hudiOpen");
+        let decoded: RemoteReadBudgetPolicy = serde_json::from_value(wire).unwrap();
+        assert_eq!(decoded.operations.hudi_open, policy.operations.hudi_open);
+        decoded.validate().unwrap();
+    }
+
+    #[test]
+    fn iceberg_open_has_an_additive_backward_compatible_policy_field() {
+        let policy = RemoteReadBudgetPolicy::default();
+        let mut wire = serde_json::to_value(&policy).unwrap();
+        wire["operations"]
+            .as_object_mut()
+            .unwrap()
+            .remove("icebergOpen");
+        let decoded: RemoteReadBudgetPolicy = serde_json::from_value(wire).unwrap();
+        assert_eq!(
+            decoded.operations.iceberg_open,
+            policy.operations.iceberg_open
+        );
+        decoded.validate().unwrap();
+    }
+
+    #[test]
+    fn delta_open_has_an_additive_backward_compatible_policy_field() {
+        let policy = RemoteReadBudgetPolicy::default();
+        let mut wire = serde_json::to_value(&policy).unwrap();
+        wire["operations"]
+            .as_object_mut()
+            .unwrap()
+            .remove("deltaOpen");
+        let decoded: RemoteReadBudgetPolicy = serde_json::from_value(wire).unwrap();
+        assert_eq!(decoded.operations.delta_open, policy.operations.delta_open);
+        decoded.validate().unwrap();
     }
 
     #[test]

@@ -31,7 +31,13 @@
 .panel__semantic-label { flex: 0 0 auto; padding: 2px 6px; border: 1px solid; border-radius: var(--radius-outer); font-size: var(--font-size-2xs); font-weight: 750; letter-spacing: .075em; line-height: 1.4; text-transform: uppercase; white-space: nowrap; }
 .panel__semantic-label--metadata { color: var(--semantic-metadata-fg); background: var(--semantic-metadata-soft); border-color: var(--semantic-metadata-border); }
 .panel__semantic-label--data { color: var(--semantic-data-fg); background: var(--semantic-data-soft); border-color: var(--semantic-data-border); }
-.tag { display: inline-flex; align-items: center; max-width: 180px; padding: 2px 6px; color: var(--text-secondary); background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); font-size: 11px; font-weight: 680; letter-spacing: .045em; line-height: 1.4; text-transform: uppercase; white-space: nowrap; }
+/* A tag states one short reading inside its own bound. `overflow: hidden` is
+ * what makes the 180px real: without it a long label drew right through its
+ * background and out of whatever band held it, taking that band's width with
+ * it. `min-width: 0` lets it shrink below the label in a flex row rather than
+ * pushing its container past the pane. */
+.tag { display: inline-flex; align-items: center; min-width: 0; max-width: 180px; overflow: hidden; padding: 2px 6px; color: var(--text-secondary); background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); font-size: 11px; font-weight: 680; letter-spacing: .045em; line-height: 1.4; text-transform: uppercase; white-space: nowrap; }
+.tag__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag--positive { color: var(--status-success-fg); background: var(--status-success-soft); border-color: var(--status-success-border); }
 .tag--accent { color: var(--accent-fg); background: var(--accent-soft); border-color: var(--accent-border); }
 .tag--warning { color: var(--status-warning-fg); background: var(--status-warning-soft); border-color: var(--status-warning-border); }

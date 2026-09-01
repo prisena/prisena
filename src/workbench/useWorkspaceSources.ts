@@ -10,6 +10,9 @@ import type {
 import {
   avroRoute,
   csvRoute,
+  icebergRoute,
+  deltaRoute,
+  hudiRoute,
   orcRoute,
   paimonRoute,
   parquetRoute,
@@ -30,6 +33,22 @@ import {
 } from "./workspaceSelectors";
 import type { InspectorWorkspaceState } from "./workspaceState";
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
+
+/**
+ * Which command opens one table member as its own Target.
+ *
+ * Paimon keeps its own, because its references are minted by the Paimon walk
+ * and its command resolves remote children through the table's own closure.
+ * Every other table format mints members through the shared table-member seam —
+ * and naming only Iceberg here is exactly how Delta and Hudi members came to be
+ * sent to a command that refuses any Session that is not a Paimon table, so
+ * their "Open as independent target" could never do anything but fail.
+ */
+export function memberOpenSeam(
+  targetKind: FileOverview["targetKind"] | undefined,
+): "paimonDataFile" | "tableMember" {
+  return targetKind === "paimonTable" ? "paimonDataFile" : "tableMember";
+}
 
 export function useWorkspaceSources({
   workspaceRef,
@@ -451,6 +470,48 @@ export function useWorkspaceSources({
     }
   }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
 
+  const openIcebergTable = useCallback(async () => {
+    const targetPaneId = fixedPaneId(
+      workspaceRef.current,
+      workspaceRef.current.activePaneId,
+    );
+    const openRequestId = startTrackedOpen();
+    if (!openRequestId) return;
+    try {
+      const picked = await inspectorApi.pickIcebergTable(openRequestId);
+      if (picked.canceled || !picked.file) {
+        dispatch({ type: "workspace/open-cancelled" });
+        return;
+      }
+      const route = overviewRoute(picked.file);
+      dispatch({
+        type: "session/opened",
+        placement: { kind: "pane", paneId: targetPaneId },
+        session: {
+          overview: picked.file,
+          openedAt: new Date().toISOString(),
+          route,
+        },
+      });
+      void initializeSession(picked.file.sessionId, route);
+    } catch (error) {
+      await finishTrackedOpenFailure(openRequestId, error);
+    }
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
+
+  const openDeltaTable = useCallback(async () => {
+    const targetPaneId = fixedPaneId(workspaceRef.current, workspaceRef.current.activePaneId);
+    const openRequestId = startTrackedOpen(); if (!openRequestId) return;
+    try {
+      const picked = await inspectorApi.pickDeltaTable(openRequestId);
+      if (picked.canceled || !picked.file) { dispatch({ type: "workspace/open-cancelled" }); return; }
+      const route = overviewRoute(picked.file);
+      dispatch({ type: "session/opened", placement: { kind: "pane", paneId: targetPaneId }, session: { overview: picked.file, openedAt: new Date().toISOString(), route } });
+      void initializeSession(picked.file.sessionId, route);
+    } catch (error) { await finishTrackedOpenFailure(openRequestId, error); }
+  }, [dispatch, finishTrackedOpenFailure, initializeSession, startTrackedOpen, workspaceRef]);
+  const openHudiTable=useCallback(async()=>{const targetPaneId=fixedPaneId(workspaceRef.current,workspaceRef.current.activePaneId),openRequestId=startTrackedOpen();if(!openRequestId)return;try{const picked=await inspectorApi.pickHudiTable(openRequestId);if(picked.canceled||!picked.file){dispatch({type:"workspace/open-cancelled"});return}const route=overviewRoute(picked.file);dispatch({type:"session/opened",placement:{kind:"pane",paneId:targetPaneId},session:{overview:picked.file,openedAt:new Date().toISOString(),route}});void initializeSession(picked.file.sessionId,route)}catch(error){await finishTrackedOpenFailure(openRequestId,error)}},[dispatch,finishTrackedOpenFailure,initializeSession,startTrackedOpen,workspaceRef]);
+
   const openOrc = useCallback(async () => {
     const targetPaneId = fixedPaneId(
       workspaceRef.current,
@@ -532,11 +593,18 @@ export function useWorkspaceSources({
     const openRequestId = startTrackedOpen();
     if (!openRequestId) return;
     try {
-      const overview = await inspectorApi.openPaimonDataFileAsTarget(
-        sessionId,
-        fileReference,
-        openRequestId,
-      );
+      const sourceKind = workspaceRef.current.sessions[sessionId]?.overview.targetKind;
+      const overview = memberOpenSeam(sourceKind) === "paimonDataFile"
+        ? await inspectorApi.openPaimonDataFileAsTarget(
+            sessionId,
+            fileReference,
+            openRequestId,
+          )
+        : await inspectorApi.openTableMemberAsTarget(
+            sessionId,
+            fileReference,
+            openRequestId,
+          );
       const route = overviewRoute(overview);
       dispatch({
         type: "session/opened",
@@ -657,6 +725,9 @@ export function useWorkspaceSources({
     openAvro,
     openCsv,
     openPaimonTable,
+    openIcebergTable,
+    openDeltaTable,
+    openHudiTable,
     openDataFileAsTarget,
     openLatestRevision,
     closeTab,
@@ -669,6 +740,12 @@ function overviewRoute(overview: FileOverview): InspectionRoute {
     root: "file",
     file: overview.targetKind === "paimonTable"
       ? paimonRoute({ page: "overview" })
+      : overview.targetKind === "icebergTable"
+        ? icebergRoute({ page: "overview" })
+      : overview.targetKind === "deltaTable"
+        ? deltaRoute({ page: "overview" })
+      : overview.targetKind === "hudiTable"
+        ? hudiRoute({page:"overview"})
       : overview.targetKind === "orcFile"
         ? orcRoute({ page: "overview" })
         : overview.targetKind === "avroFile"

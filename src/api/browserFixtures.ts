@@ -18,8 +18,12 @@ import {
 } from "../mockData";
 import type { MockParquetStructureFixture } from "../mockData";
 import { browserPaimonOwnsParquetFileReference } from "./paimonBrowserFixtures";
+import { browserIcebergOwnsFileReference } from "./icebergBrowserFixtures";
+import { browserDeltaOwnsFileReference } from "./deltaBrowserFixtures";
+import { browserHudiOwnsFileReference } from "./hudiBrowserFixtures";
 import type {
   FileOverview,
+  IcebergTableOverview,
   PaimonTableOverview,
   ParquetFileOverview,
   ParquetPreviewScope,
@@ -143,16 +147,31 @@ export function browserParquetFixture(
     return { ...mockParquetStructureFixture, overview };
   }
   if (
-    overview.targetKind !== "paimonTable"
-    || fileReference === undefined
+    fileReference === undefined
     || (
-      !mockPaimonFileReferences.has(fileReference)
-      && !browserPaimonOwnsParquetFileReference(overview, fileReference)
+      overview.targetKind === "paimonTable"
+        ? !mockPaimonFileReferences.has(fileReference)
+          && !browserPaimonOwnsParquetFileReference(overview, fileReference)
+        : overview.targetKind === "icebergTable"
+          ? !browserIcebergOwnsFileReference(fileReference)
+          : overview.targetKind === "deltaTable"
+            ? !browserDeltaOwnsFileReference(fileReference)
+          : overview.targetKind === "hudiTable"
+            ? !browserHudiOwnsFileReference(fileReference)
+          : true
     )
   ) {
     throw new Error("Browser Mock Parquet subject is not owned by this Session");
   }
   return mockPaimonParquetStructureFixture;
+}
+
+export function browserIcebergSession(sessionId: string): IcebergTableOverview {
+  const { overview } = browserSession(sessionId);
+  if (overview.targetKind !== "icebergTable") {
+    throw new Error("Mock Inspection Session is not an Iceberg table");
+  }
+  return overview;
 }
 
 export function browserParquetOverview(

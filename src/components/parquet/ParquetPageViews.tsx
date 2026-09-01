@@ -4,6 +4,9 @@ import { pageWindow } from "../../shared/paging";
 import type {
   AvroInspectorActions,
   CsvInspectorActions,
+  IcebergInspectorActions,
+  DeltaInspectorActions,
+  HudiInspectorActions,
   InspectionPreviewState,
   OrcInspectorActions,
   ParquetInspectorActions,
@@ -48,7 +51,7 @@ export function ParquetPageTable({
   page: ParquetPagePage | undefined;
   selectedOrdinal?: number | null;
   ui: InspectorUiState;
-  actions: ParquetInspectorActions | PaimonInspectorActions;
+  actions: ParquetInspectorActions | PaimonInspectorActions | IcebergInspectorActions | DeltaInspectorActions | HudiInspectorActions;
   height?: ViewportHeight;
   scrollTop?: number;
   onScrollTopChange?(scrollTop: number): void;
@@ -253,7 +256,7 @@ export function DataInlinePreview({
   onPageChange,
 }: {
   state: InspectionPreviewState;
-  actions: ParquetInspectorActions | PaimonInspectorActions | OrcInspectorActions | AvroInspectorActions | CsvInspectorActions;
+  actions: ParquetInspectorActions | PaimonInspectorActions | IcebergInspectorActions | DeltaInspectorActions | HudiInspectorActions | OrcInspectorActions | AvroInspectorActions | CsvInspectorActions;
   height?: ViewportHeight;
   showRowGroupColumn?: boolean;
   showMetadataColumns?: boolean;
@@ -543,7 +546,7 @@ function PreviewStructuralColumnLabel({
 function openRowGroupMetadata(
   event: MouseEvent<HTMLButtonElement>,
   rowGroup: number,
-  actions: ParquetInspectorActions | PaimonInspectorActions | OrcInspectorActions | AvroInspectorActions | CsvInspectorActions,
+  actions: ParquetInspectorActions | PaimonInspectorActions | IcebergInspectorActions | DeltaInspectorActions | HudiInspectorActions | OrcInspectorActions | AvroInspectorActions | CsvInspectorActions,
 ) {
   if (!("selectRowGroup" in actions)) return;
   const scrollOwner = event.currentTarget.closest<HTMLElement>(".session-page-scroll");

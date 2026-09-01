@@ -98,6 +98,11 @@ export function parquetPreviewScopeForRoute(
     && route.file.page.page === "data-file"
     && route.file.page.physical
   ) return { kind: "file" };
+  if (
+    route.file.kind === "icebergTable"
+    && route.file.page.page === "file-identity"
+    && route.file.page.physical
+  ) return { kind: "file" };
   const filePage = addressedParquetPage(route);
   if (filePage) return parquetPreviewScopeForFileRoute(filePage);
   return addressedFileReference(route) ? { kind: "file" } : null;

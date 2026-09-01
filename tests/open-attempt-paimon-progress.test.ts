@@ -56,6 +56,35 @@ function nativeAttempt(progress: Record<string, unknown>) {
 }
 
 describe("Paimon Open Attempt progress contract", () => {
+  test("admits every static table-format remote Open operation", () => {
+    for (const operation of ["icebergOpen", "deltaOpen", "hudiOpen"] as const) {
+      const attempt = nativeAttempt({
+        paimonRetained: paimonVector,
+        paimonReserved: paimonVector,
+        paimonPhysicalWorkingBytes: 0,
+      });
+      const snapshot = normalizeOpenAttempt({
+        ...attempt,
+        remoteReadProgress: {
+          policyVersion: 2,
+          operation,
+          logicalRequests: { completed: 1, limit: 8 },
+          httpAttempts: { completed: 1, limit: 24 },
+          admittedSourceBytes: { completed: 32, limit: 1024 },
+          wireBodyBytes: { completed: 32, limit: 2048 },
+          objectsObserved: { completed: 1, limit: 8 },
+          listPages: { completed: 1, limit: 8 },
+          listItems: { completed: 1, limit: 100 },
+          retries: 0,
+          cacheHitRequests: 0,
+          cacheHitBytes: 0,
+          elapsedMillis: 4,
+          deadlineMillis: 30_000,
+        },
+      }, "open-paimon-progress");
+      expect(snapshot.remoteReadProgress?.operation).toBe(operation);
+    }
+  });
   test("preserves both complete 22-axis vectors and physical working bytes", () => {
     const snapshot = normalizeOpenAttempt(nativeAttempt({
       paimonRetained: paimonVector,

@@ -22,6 +22,12 @@ export function StatusBar({
   const { t, formats } = useI18n();
   const formatIcon = overview?.targetKind === "paimonTable"
     ? "paimon"
+    : overview?.targetKind === "icebergTable"
+      ? "iceberg"
+    : overview?.targetKind === "deltaTable"
+      ? "delta"
+    : overview?.targetKind === "hudiTable"
+      ? "hudi"
     : overview?.targetKind === "orcFile"
       ? "orc"
       : overview?.targetKind === "avroFile"
@@ -38,7 +44,9 @@ export function StatusBar({
               <span
                 className={cx(
                   "status-bar__kind",
-                  overview.targetKind === "paimonTable" ? "is-paimon" : "is-file-format",
+                  overview.targetKind === "paimonTable" || overview.targetKind === "icebergTable"
+                    ? "is-paimon"
+                    : "is-file-format",
                 )}
                 aria-hidden="true"
               >
@@ -51,6 +59,18 @@ export function StatusBar({
                 ? `${t("shell.snapshotLabel")} ${
                     overview.snapshotId ?? "—"
                   } · ${t("shell.schemaLabel")} ${overview.schemaId}`
+                : overview.targetKind === "icebergTable"
+                  ? `${t("shell.snapshotLabel")} ${overview.boundSnapshot.snapshotId} · ${
+                    t("shell.schemaLabel")
+                  } ${overview.boundSnapshot.schemaId}`
+                : overview.targetKind === "deltaTable"
+                  ? `${t("shell.versionLabel")} ${overview.boundVersion.version} · ${
+                    t("shell.readerLabel")
+                  } ${overview.protocol.minReaderVersion}`
+                : overview.targetKind === "hudiTable"
+                  ? `${t("shell.instantLabel")} ${overview.boundInstant.requestedTime} · ${
+                    overview.tableContract.tableType
+                  }`
                 : `${formats.bytes(overview.fileSize)} · ${
                     formats.sourceDateTime(overview.modifiedAt)
                   }`}
