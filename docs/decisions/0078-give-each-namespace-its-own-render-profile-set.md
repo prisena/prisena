@@ -43,22 +43,39 @@ change and the median change is 66% of ink, because ADR-0077 drops the frame at
 the compact size. Above that nothing changes: 10% at 16→24 and 2% at 24→32, both
 well inside the noise. The set is `compact-12` and `standard`.
 
-**Structure takes two profiles**, `compact-12` and `standard`.
+**Structure takes one profile**, `standard`.
 
-It has one authored drawing today: no boundary changes anything, 0 of 8 rows at
-each of the three, median 0%. That is a fact about what exists, and it was first
-mistaken for a finding that one drawing suffices. The audit that appeared to
-confirm it was broken — it forced every probe to one canvas before rasterising,
-so a 12px probe and a 32px probe of the same size-invariant silhouette produced
-identical pixels and the comparison could only ever report that nothing merges.
+This is the third answer the measurement has given, and the first from an
+instrument that passes its own checks. The history matters more than the number,
+because each wrong answer arrived looking like a clean result:
 
-Rendering at the real size and magnifying afterwards reverses it. Of the 903
-pairs, **59 separate at 32px and merge at 12px**: `parquet.RowGroup` against
-`parquet.Page.dataPageV1` goes 50% to 13%, against `orc.Stripe` 50% to 16%, and
-`parquet.Page.dataPageV1` against `avro.DataBlock` 40% to 8%. One drawing scaled
-four ways is exactly the implicit cross-profile scaling ADR-0075 forbids, and
-here it costs real distinctions. The 43 silhouettes need compact renditions
-authored for them.
+- The first audit forced every probe to one canvas before rasterising, so a 12px
+  probe and a 32px probe of a size-invariant silhouette produced identical
+  pixels. It compared each glyph with itself and could only report that nothing
+  merges. **Read: 0 pairs.**
+- Rendering at the real size and magnifying afterwards fixed that, and the count
+  jumped to 59, on which this ADR was revised to two profiles. But the ink
+  threshold was alpha > 24 — roughly 9% coverage — which counts antialiasing
+  spill as ink. At 12px that is nearly every pixel an edge touches, so glyphs
+  rasterised to blobs and their distinctions vanished before the comparison
+  began. **Read: 59 pairs, all but one an artefact.**
+- The tell was an internal contradiction the instrument was not being asked to
+  check: at that threshold the mean glyph covered 48% of its box at 12px and 36%
+  at 32px. Shrinking a shape cannot raise its area fraction. Sweeping the
+  threshold and minimising the spread of ink fraction across 12/16/24/32 puts the
+  minimum at 136; 128, the principled half-coverage point, is one step away.
+  **Read at 128: 1 pair.**
+
+That one pair is `orc.Stream.FILE_STATISTICS` against `paimon.DataFileIdentity`,
+47% apart at 32px and 6% at 12px, and it is a real collapse rather than a
+rounding. It is not worth a profile. A `compact-12` profile costs 43 authored
+drawings under ADR-0075's no-implicit-scaling rule; redrawing one of these two
+glyphs buys the same distinction for one. The cheaper fix is the correct one, and
+the profile boundary stays closed.
+
+The instrument now refuses to answer unless it can show it sees a size difference
+at all and that its threshold holds ink fraction flat across sizes. Both checks
+are on the page, above the results.
 
 **Storage semantics takes four profiles**, keeping the vocabulary
 `storage-semantic-glyphs` already authored. Its cores branch on size and draw
@@ -67,8 +84,8 @@ real detail per profile: 6 of 10 rows change at 12→16 and again at 16→24. Th
 because those cores are the densest marks in the system and the presentation
 sizes are where their detail is meant to arrive.
 
-This brings the in-app total to 230 renditions rather than 344 — Target 14x2,
-Structure 43x2, Storage 29x4.
+This brings the in-app total to 187 renditions rather than 344 — Target 14x2,
+Structure 43x1, Storage 29x4.
 
 ## Considered options
 
@@ -81,10 +98,10 @@ Structure 43x2, Storage 29x4.
   numbers and not taken: only 2 of 10 rows change there, but those cores carry
   the most detail in the system and presentation is the profile where detail is
   the point. The 29 extra renditions are accepted.
-- **Leaving the structure set on one drawing.** This is what the ADR first
-  decided, on an audit that turned out to be comparing each glyph with itself.
-  Corrected, 59 of the 903 pairs lose their distinction at 12px, so the 43
-  compact renditions protect something real.
+- **Giving structure a `compact-12` profile.** Taken briefly, on a reading of 59
+  merging pairs that a mis-set ink threshold had manufactured. At a calibrated
+  threshold one pair merges, and 43 drawings to rescue one pair is the wrong
+  trade against redrawing one glyph.
 
 ## Consequences
 
@@ -99,13 +116,13 @@ vocabulary; its Document Icon sizes remain a separate macOS concern and are not
 in scope here.
 
 The audit also reports pairs too alike at every size, which no profile set can
-fix. On the corrected instrument there are 13 of them; before the Page family was
-redrawn the four worst were:
-`parquet.Page.dataPageV1` against `dataPageV2` at 14%, `dataPageV1` against
-`Page.unknown` at 22%, `Page.dictionary` against `dataPageV2` at 24%, and
-`orc.Stream.ROW_INDEX` against `avro.block-stored-payload` at 20%. Three of the
-four are Parquet Page kinds. They are a drawing problem for the Page family and
-need their own pass; this ADR does not address them.
+fix. On the calibrated instrument there is exactly one: `parquet.Page.dataPageV1`
+against `dataPageV2`, 13% apart at 32px and 18% at 12px. It is a sibling pair —
+same format, same Semantic Role — so reading as two of a kind is the family
+working, and the version number that separates them is in the adjacent term.
+Whether 13% is close enough to act on is a drawing question this ADR does not
+settle. The kinship of a collision, not its percentage, is what says whether it
+is a defect; the collision sheet groups them that way.
 
 `structure.role.other` is authored in the same pass, which closes a compile
 blocker rather than making a new decision: the role already existed and already

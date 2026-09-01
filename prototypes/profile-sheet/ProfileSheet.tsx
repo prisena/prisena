@@ -7,6 +7,7 @@ import {
 } from "../storage-semantic-glyphs/StorageSemanticGlyphsPrototype";
 import { DecidedTargetMark } from "../mark-sheet/decidedTargetMark";
 import { deriveTargetColour } from "../mark-sheet/deriveTargetColour";
+import { CollisionSheet } from "./CollisionSheet";
 import { CompactAudit } from "./CompactAudit";
 import { OtherChooser } from "./OtherChooser";
 
@@ -268,15 +269,32 @@ function Sheet(): ReactNode {
       </div>
       <div className="pf-audit">
         <header className="pf-audit-head">
+          <span>Structure · what no profile can fix</span>
+          <h2>Collisions</h2>
+          <p>
+            A pair already indistinguishable at 32px does not become distinguishable by being
+            redrawn at 12px as well, so these fall outside what ADR-0078 settled. The count is the
+            least interesting thing about them: two Page kinds of the same Semantic Role are
+            <em> supposed</em> to read as two of a kind, while two marks from different formats
+            sharing a silhouette is a plain defect. They are grouped by kinship for that reason,
+            defects first. The third column maps which mark covers which pixel — the percentage
+            says how far apart, only the map says where.
+          </p>
+        </header>
+        <CollisionSheet />
+      </div>
+      <div className="pf-audit">
+        <header className="pf-audit-head">
           <span>Structure · the one mark with no drawing</span>
           <h2>structure.role.other</h2>
           <p>
             The fallback Structure Role: a node really retained from the file whose Native Kind is
             not in the vocabulary. It is not an error and not a question — the thing exists, the name
-            for it does not. Today it falls through to a circle with an exclamation, which is a
-            Status shape on a mark that carries no Status, and ADR-0075 forbids that kind of
-            implicit fallback. Each candidate is measured against all 43 existing silhouettes and
-            reported by its worst case, because this mark has to be distinct from everything.
+            for it does not. It used to fall through to a circle with an exclamation, which is a
+            Status shape on a mark that carries no Status and the kind of implicit fallback ADR-0075
+            forbids. The ellipsis is now authored; the chooser is kept as the record of what it was
+            measured against. Each candidate is scored by its worst case over all 43 existing
+            silhouettes, because this mark has to be distinct from everything.
           </p>
         </header>
         <OtherChooser />
