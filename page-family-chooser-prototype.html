@@ -95,10 +95,17 @@
       </p>
       <p class="finding">
         <strong>They all differ the same weak way.</strong> Every member is the same rectangle with
-        a different arrangement of thin interior lines, and the compact audit already showed what
-        that channel is worth: Data Page V1 and V2 are 14% apart at 32px, V1 and Unknown 22%,
-        Dictionary and V2 24%. The page-index work measured why — a 1.25 stroke at small sizes loses
-        most of its weight to antialiasing, so more lines buy little. Area does what length cannot.
+        a different arrangement of thin interior lines, and at a real 12px that channel is worth
+        almost nothing: nine of the ten pairs sit under 25% and the family averages 16.9%. The
+        page-index work measured why — a 1.25 stroke at small sizes loses most of its weight to
+        antialiasing, so more lines buy little. Area does what length cannot.
+      </p>
+      <p class="finding">
+        <strong>These numbers are not the ones this page reported when the redraw was chosen.</strong>
+        Its rasteriser drew every probe at 96px whatever size it claimed, and counted a pixel as ink
+        at 9% coverage. Both are fixed. The correction runs in the redraw's favour: at a real 12px it
+        takes the family from nine failing pairs to two and the mean from 16.9% to 31.9%, a much
+        larger gain than was claimed for it at the time.
       </p>
       <div class="controls">
         <span>Surface</span>
@@ -112,8 +119,13 @@
       <section>
         <h2>1 · Every pair in the family, at 12px</h2>
         <p>
-          The share of ink that differs once both are normalised to one canvas. Anything under 25%
-          is highlighted: at that distance the two are the same mark to a reader scanning a column.
+          The share of ink that differs, measured on marks rasterised at a real 12px and then
+          magnified. Anything under 25% is highlighted: at that distance the two are the same mark to
+          a reader scanning a column. Both halves of that sentence were wrong in the first version of
+          this page — it drew every probe at 96px, so it compared authored geometry and never the
+          compact loss, and it counted a pixel as ink at 9% coverage, so 12px marks would have been
+          blobs had it drawn them small. The numbers below are from the corrected instrument and do
+          not match what this page reported when the redraw was chosen.
         </p>
         <div class="two" id="matrices"></div>
       </section>
@@ -197,25 +209,43 @@
       const svg = (body, s) =>
         `<svg width="${s}" height="${s}" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><g>${body}</g></svg>`;
 
+      // This section says "at 12px" and has to mean it. The first version of this
+      // rasteriser drew every glyph at 96x96 whatever size it claimed to be
+      // testing, so it measured authored geometry and never the loss that makes
+      // the compact size hard. Draw at the real size, then magnify with smoothing
+      // off so a person can see the pixels; the information is already gone by
+      // then, which is the point.
       const N = 96;
+      const SIZE = 12;
       const raster = (body) => new Promise((resolve) => {
-        const src = `<svg xmlns="http://www.w3.org/2000/svg" width="${N}" height="${N}" viewBox="0 0 16 16"><g fill="none" stroke="#fff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><style>.fill{fill:#fff;stroke:none}</style>${body}</g></svg>`;
+        const src = `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 16 16"><g fill="none" stroke="#fff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><style>.fill{fill:#fff;stroke:none}</style>${body}</g></svg>`;
         const img = new Image();
         img.onload = () => {
+          const a = document.createElement("canvas");
+          a.width = SIZE; a.height = SIZE;
+          a.getContext("2d").drawImage(img, 0, 0, SIZE, SIZE);
           const c = document.createElement("canvas");
           c.width = N; c.height = N;
           const ctx = c.getContext("2d");
-          ctx.drawImage(img, 0, 0, N, N);
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(a, 0, 0, N, N);
           resolve(ctx.getImageData(0, 0, N, N).data);
         };
         img.onerror = () => resolve(null);
         img.src = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(src)));
       });
 
+      // Ink is half coverage. An earlier threshold of 24 — about 9% — counted
+      // antialiasing spill, which at 12px is nearly every pixel an edge touches,
+      // so glyphs rasterised to blobs and every distinction vanished before the
+      // comparison. Calibrated by requiring mean ink fraction to hold flat across
+      // 12/16/24/32, which size-invariant geometry must: the minimum sits at 136
+      // and 128 is the principled half-coverage point one step away.
+      const INK = 128;
       const diff = (a, b) => {
         let d = 0, ink = 0;
         for (let i = 3; i < a.length; i += 4) {
-          const A = a[i] > 24, B = b[i] > 24;
+          const A = a[i] > INK, B = b[i] > INK;
           if (A || B) ink++;
           if (A !== B) d++;
         }
