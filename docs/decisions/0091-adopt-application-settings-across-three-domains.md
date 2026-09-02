@@ -1,4 +1,4 @@
-# ADR-0059: Adopt application settings across three domains
+# ADR-0091: Adopt application settings across three domains
 
 - **Status:** Accepted as design on 2026-08-24; specification only — the
   runtime is unchanged until implementation lands through its own gates
