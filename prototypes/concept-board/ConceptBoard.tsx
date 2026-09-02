@@ -128,11 +128,10 @@ function Board(): ReactNode {
         <p>
           Every mark in the product belongs to exactly one of three namespaces, and the whole design
           is the rule about what each may use to tell things apart. Identity may spend colour and
-          letters. Structure may spend neither and has only its outline. Storage has not been
-          decided — the earlier claim here, that it spends one shared token per namespace, was a
-          proposal written as though it were settled, and the prototype in fact proposes a colour
-          per family. What makes a row readable is that the layers do not compete for one channel,
-          and the third layer has not yet been told which channel is its.
+          letters. Structure may spend neither and has only its outline. Storage spends one colour
+          per namespace and puts the family in the core, which ADR-0093 settled by measuring that
+          the cores already separate where it matters and that nothing separates fourteen codecs at
+          the compact size. A row is readable because the three are not competing for one channel.
         </p>
       </header>
 
@@ -172,9 +171,9 @@ function Board(): ReactNode {
             key: "storage",
             ns: "storage.*",
             title: "Storage semantics",
-            n: "29 marks · not settled",
-            spends: "Undecided. The prototype proposes a colour per family — 7, 8 and 14 — and its own README says the split stays provisional until the global colours are locked.",
-            withholds: "Nothing yet, which is the point: this is the one namespace whose budget has never been settled.",
+            n: "20 marks",
+            spends: "One colour per namespace — three tokens — and a core that carries the family.",
+            withholds: "A colour per family, and nine of the fourteen codec drawings. The cores already separate Data Type and Value Encoding on their own, and no channel separates fourteen codecs at 12px.",
             specimen: (
               <span className="cb-strip">
                 <StorageMark core="type" family="number" size={24} />
