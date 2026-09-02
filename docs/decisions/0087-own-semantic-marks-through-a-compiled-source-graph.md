@@ -6,7 +6,10 @@
   emits `src/generated/semanticMarks.{ts,css}` plus an audit. Unbuilt: the
   macOS Document Icon and specimen targets, and the storage namespace, which is
   declared in the registry as not admitted because its cores are drawn
-  procedurally and have no authored SVG. Callers are unmigrated by design.
+  procedurally and have no authored SVG. Callers are unmigrated by design:
+  `WorkbenchIcon` reads the compiled catalog behind its own unchanged signature,
+  so all 111 call sites still ask for a name and no repository-wide migration
+  has happened.
 - **Decision owners:** Repository owner
 
 Prisena will own one versioned Semantic Mark Registry under

@@ -175,9 +175,13 @@ describe("Paimon overview presentation", () => {
     expect(markup).not.toContain("paimon-overview-metric-strip");
     expect(markup.match(/overview-metric is-/g)).toHaveLength(4);
     expect(markup.match(/class="kpi__icon"/g)).toHaveLength(4);
+    // Snapshot and Physical records are still codicons and the registry says so
+    // explicitly, by naming a provider rather than by leaving them out. Active
+    // files is the Data File mark, which now has an authored drawing, so the
+    // assertion names the mark rather than the font character it used to borrow.
     expect(markup).toContain("codicon-history");
     expect(markup).toContain("codicon-table");
-    expect(markup).toContain("codicon-file-binary");
+    expect(markup).toContain("workbench-icon--dataFile");
 
     // Records, snapshot, data files, manifests: the four readings a reader
     // opens a table for. Layout and declared size are readings of the binding,
@@ -441,7 +445,7 @@ describe("Paimon overview presentation", () => {
     expect(paimon).toContain("workbench-icon--paimon");
     expect(paimon).toContain(">trips_by_vendor</h1>");
     expect(parquet).toContain('class="source-heading is-parquetFile"');
-    expect(parquet).toContain("codicon-file-binary");
+    expect(parquet).toContain("workbench-icon--parquet");
   });
 
   test("refuses to call metadata ready when the walk was not clean", () => {

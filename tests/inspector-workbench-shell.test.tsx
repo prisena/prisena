@@ -593,7 +593,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-label="Browse 12 physical leaf columns"');
     expect(markup).not.toContain("structure-entrypoints");
     expect(markup).toContain("codicon-symbol-structure");
-    expect(markup).toContain("codicon-table");
+    expect(markup).toContain("workbench-icon--rowGroup");
     expect(markup.match(/class="kpi__icon"/g)).toHaveLength(4);
     // The Overview's evidence is four account cards, each declaring its own
     // coverage — the group column the shared ledger used to spend on labels is

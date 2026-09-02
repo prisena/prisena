@@ -229,7 +229,7 @@ describe("ParquetDetailInspector", () => {
     expect(markup).toContain("parquet-detail-header is-tone-row-group");
     expect(markup.match(/structure-ledger__group is-/g)).toHaveLength(3);
     expect(markup).toContain("structure-ledger__group is-row-group");
-    expect(markup).toContain("codicon-table");
+    expect(markup).toContain("workbench-icon--rowGroup");
     expect(markup).toContain("Total byte size");
     expect(markup).toContain("Index coverage");
     expect(markup).toContain("Bloom coverage");
@@ -311,7 +311,7 @@ describe("ParquetDetailInspector", () => {
     expect(markup).toContain("Physical ordinal");
     expect(markup).toContain("Data Page ordinal");
     expect(markup).toContain("evidence-kind-badge is-dataPageV1");
-    expect(markup).toContain("codicon-file-binary");
+    expect(markup).toContain("workbench-icon--dataFile");
     expect(markup).toContain("compression-ratio-indicator");
     expect(markup).toContain("Parquet Offset Index");
     expect(markup).toContain("Bounded rows for this physical Page");
