@@ -122,6 +122,57 @@ const codiconByName: Partial<Record<WorkbenchIconName, string>> = {
  * Product-specific target glyphs remain local because Codicons has no
  * Parquet or Paimon identity. Shell callers never depend on Codicon classes.
  */
+/**
+ * The eight shipping formats and the two letters that carry each one.
+ *
+ * ADR-0088 and ADR-0089: colour alone does not separate the targets — strip the
+ * hue and the old document-with-a-pattern drawings are one shape — so identity
+ * is carried by a mnemonic, and the mark is a frame around it rather than a
+ * filled block, because a column of filled blocks is heavier than a tree can
+ * take. The geometry is `DecidedTargetMark` at size 16, which is the viewBox
+ * every WorkbenchIcon draws in; the proportions hold at the 13 to 42px the
+ * surfaces actually render.
+ *
+ * The frame is dropped below 13px under ADR-0090's compact-12 profile. No
+ * surface here renders a target that small — the status bar's 13px box is the
+ * smallest — so that rendition is not reached and is deliberately not
+ * approximated. A surface that starts drawing one at 12px needs the bare-letter
+ * form, not this one scaled down.
+ */
+const TARGET_MNEMONIC: Partial<Record<WorkbenchIconName, string>> = {
+  parquet: "PQ",
+  orc: "OR",
+  avro: "AV",
+  csv: "CS",
+  paimon: "PM",
+  iceberg: "IB",
+  delta: "DL",
+  hudi: "HU",
+};
+
+/** Frame and letters both take the identity colour, which arrives as currentColor. */
+function TargetMnemonic({ mnemonic }: { mnemonic: string }) {
+  return (
+    <>
+      <rect x="0.6" y="0.6" width="14.8" height="14.8" rx="3.52" strokeWidth="1.2" />
+      <text
+        x="8"
+        y="8"
+        fill="currentColor"
+        stroke="none"
+        fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+        fontSize="10.13"
+        fontWeight={700}
+        letterSpacing="-0.06em"
+        textAnchor="middle"
+        dominantBaseline="central"
+      >
+        {mnemonic}
+      </text>
+    </>
+  );
+}
+
 export function WorkbenchIcon({ name }: { name: WorkbenchIconName }) {
   const codicon = codiconByName[name];
   if (codicon) {
@@ -141,42 +192,8 @@ export function WorkbenchIcon({ name }: { name: WorkbenchIconName }) {
       focusable="false"
     >
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.25">
-        {name === "hudi" ? (
-          <><path d="M3 4h10M3 8h10M3 12h10"/><circle cx="6" cy="4" r="1"/><circle cx="10" cy="8" r="1"/><circle cx="7" cy="12" r="1"/></>
-        ) : name === "delta" ? (
-          <><path d="M8 2 14 13H2z" /><path d="M5 10h6" /></>
-        ) : name === "iceberg" ? (
-          <>
-            <path d="M8 1.8 13.3 5v6L8 14.2 2.7 11V5z" />
-            <path d="m2.7 5 5.3 3.2L13.3 5M8 8.2v6" />
-          </>
-        ) : name === "paimon" ? (
-          <>
-            <rect x="2.5" y="2.5" width="11" height="11" rx="1" />
-            <path d="M2.5 8h11M8 2.5v11" />
-          </>
-        ) : name === "orc" ? (
-          <>
-            <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" />
-            <path d="M6 7.5h4M6 9.5h4M6 11.5h4" />
-          </>
-        ) : name === "avro" ? (
-          <>
-            <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" />
-            <rect x="6" y="7.5" width="1.5" height="1.5" />
-            <rect x="8.5" y="7.5" width="1.5" height="1.5" />
-            <rect x="6" y="10.5" width="4" height="1.5" />
-          </>
-        ) : name === "csv" ? (
-          <>
-            <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" />
-            <path d="M6 7.5h4v4H6zM8 7.5v4M6 9.5h4" />
-          </>
-        ) : name === "parquet" ? (
-          <>
-            <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" />
-            <path d="M6.5 8v3.2M9.5 8v3.2" />
-          </>
+        {TARGET_MNEMONIC[name] ? (
+          <TargetMnemonic mnemonic={TARGET_MNEMONIC[name]} />
         ) : (
           // A bare document, deliberately without an interior pattern. This
           // branch used to be Parquet's drawing, so any name missing from

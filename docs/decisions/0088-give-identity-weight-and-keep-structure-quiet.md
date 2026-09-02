@@ -1,6 +1,8 @@
 # ADR-0088: Give identity weight and keep structure quiet
 
-- **Status:** Accepted 2026-08-28
+- **Status:** Accepted 2026-08-28; the Target namespace implemented 2026-09-02
+  — `WorkbenchIcon` draws the framed mnemonic, and `--icon-*` carries a derived
+  value per surface. Structure and Storage remain prototype-only.
 - **Decision owners:** Repository owner
 - **Depends on:** [ADR-0087](0087-own-semantic-marks-through-a-compiled-source-graph.md),
   which settled the Semantic Mark Registry infrastructure and stated that

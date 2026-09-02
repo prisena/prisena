@@ -215,16 +215,33 @@
   --sql-syntax-punctuation: #d4d4d4;
   --selection-row: rgba(98, 167, 246, .28);
 
-  /* One hue per format, so a tab strip reads as a set of formats rather than a
-   * set of files. Each borrows an existing structure-level hue — amber, purple,
-   * green — that no other format icon uses, keeping them apart from Parquet's
-   * blue and Paimon's teal in both themes. */
-  --icon-parquet: #75beff;
-  --icon-paimon: #4ec9b0;
-  --icon-iceberg: #75beff;
-  --icon-orc: #e7a65c;
-  --icon-avro: #9b8bd7;
-  --icon-csv: #5fb87d;
+  /* One rendered value per format, derived rather than picked.
+   *
+   * ADR-0088 pairs each target with a seed taken from the project's own brand,
+   * and those seeds are not usable as-is: half of them miss 4.5:1 against one
+   * surface or the other, and the miss is worse on light. So each is carried
+   * into OKLab, its lightness moved until it clears the floor against the
+   * surface it will sit on, and its hue and chroma left alone — the value is
+   * recognisably the brand's, and legible, which picking by eye did not
+   * achieve for both themes at once.
+   *
+   * The floor is 4.5:1 rather than 3:1 because ADR-0089 made the mark a frame
+   * around two letters. A 1px stroke and a 10px glyph have far less area to be
+   * seen by than the 16px block this used to be.
+   *
+   * Measured against --surface-sidebar #191a1b: PQ 7.07, OR 8.93, AV 4.53,
+   * CS 4.51, PM 4.53, IB 8.64, HU 4.51, DL 6.58.
+   *
+   * These are the eight shipping formats. The six on the roster are drawn in
+   * the prototypes and have no token here, because nothing renders them. */
+  --icon-parquet: #55acee;
+  --icon-orc: #63d14e;
+  --icon-avro: #417aff;
+  --icon-csv: #c26a40;
+  --icon-paimon: #257dff;
+  --icon-iceberg: #68c1ea;
+  --icon-hudi: #5484c0;
+  --icon-delta: #00add4;
 
   --accent: #62a7f6;
   --accent-strong: #285b89;
@@ -302,12 +319,19 @@
   --button-secondary-foreground: #3b3b3b;
   --button-secondary-border: rgba(0, 0, 0, .1);
 
-  --icon-parquet: #1a85d6;
-  --icon-paimon: #14847c;
-  --icon-iceberg: #1976a3;
-  --icon-orc: #9a6219;
-  --icon-avro: #6f55b1;
-  --icon-csv: #2c7d52;
+  /* Derived against --surface-sidebar #fafafd; see the dark block for the
+   * method. Measured: PQ 4.51, OR 4.51, AV 14.12, CS 4.51, PM 4.63, IB 4.53,
+   * HU 11.36, DL 4.52. Four of the eight keep their seed unchanged here and a
+   * different four keep it in dark, which is the point of deriving per surface
+   * rather than choosing one value and hoping. */
+  --icon-parquet: #1979b8;
+  --icon-orc: #008700;
+  --icon-avro: #000094;
+  --icon-csv: #b25c32;
+  --icon-paimon: #0666ff;
+  --icon-iceberg: #177ca3;
+  --icon-hudi: #06376d;
+  --icon-delta: #007da3;
 
   --control-top: #ffffff;
   --control-bottom: #f3f3f3;
@@ -459,6 +483,27 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
  * font-size together would clamp every context that overrides only one of them
  * — the Activity Bar sets font-size alone and would have lost 4px of icon.
  */
+/* A Target mark carries its format's identity colour wherever it is drawn.
+ *
+ * Five surfaces painted it with a hierarchy tone instead — --level-file in the
+ * breadcrumb, the emblem, the KPI strip, the account card and the outline — so
+ * a Parquet file's mark said "this is a file" in the same blue every file gets,
+ * while the mnemonic inside it said Parquet. ADR-0088 gives identity its own
+ * hue precisely so that it does not have to borrow one.
+ *
+ * One rule per format rather than per surface, which works because all five set
+ * `color` on the icon's parent and the SVG only inherits it; a declaration on
+ * the SVG itself wins. Surfaces that want the identity colour at higher
+ * specificity, like the tab strip, already say so and are unaffected. */
+.workbench-icon--parquet { color: var(--icon-parquet); }
+.workbench-icon--orc { color: var(--icon-orc); }
+.workbench-icon--avro { color: var(--icon-avro); }
+.workbench-icon--csv { color: var(--icon-csv); }
+.workbench-icon--paimon { color: var(--icon-paimon); }
+.workbench-icon--iceberg { color: var(--icon-iceberg); }
+.workbench-icon--delta { color: var(--icon-delta); }
+.workbench-icon--hudi { color: var(--icon-hudi); }
+
 .workbench-icon { flex-shrink: 0; }
 svg.workbench-icon { width: 16px; height: 16px; }
 .workbench-icon.codicon { font-size: 16px; }

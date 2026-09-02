@@ -1,6 +1,8 @@
 # ADR-0089: Put the mnemonic inside the Target Icon
 
-- **Status:** Accepted 2026-08-28
+- **Status:** Accepted 2026-08-28; implemented 2026-09-02. No product surface
+  renders a Target below 13px, so the compact-12 bare-letter rendition is not
+  reached and is deliberately not approximated by scaling the framed one.
 - **Decision owners:** Repository owner
 - **Amends:** [ADR-0088](0088-give-identity-weight-and-keep-structure-quiet.md), which
   decided that a Target Icon is a filled block with its class silhouette knocked

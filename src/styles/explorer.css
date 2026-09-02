@@ -35,13 +35,11 @@
 .status-bar__kind.is-avro { color: var(--icon-avro); }
 .status-bar__kind.is-csv { color: var(--icon-csv); }
 .status-bar__kind.is-paimon { color: var(--icon-paimon); }
-/* The three table formats arrived after this block. Per-format classes mean an
-   unnamed one shows no colour at all, so they are named here rather than left
-   to inherit. Iceberg has its own token; Hudi and Delta have none, and follow
-   the choice the Tab strip already made for Hudi rather than inventing one. */
+/* The three table formats arrived after this block and now have derived tokens
+   of their own, so none of them borrows another format's identity colour. */
 .status-bar__kind.is-iceberg { color: var(--icon-iceberg); }
-.status-bar__kind.is-hudi { color: var(--icon-paimon); }
-.status-bar__kind.is-delta { color: var(--icon-paimon); }
+.status-bar__kind.is-hudi { color: var(--icon-hudi); }
+.status-bar__kind.is-delta { color: var(--icon-delta); }
 .status-bar__revision { color: var(--text-muted); }
 .status-bar__busy { color: var(--text-primary); }
 .status-bar .tag { font-size: 11px; }
@@ -152,7 +150,14 @@
 .workspace-explorer-table__disclosure:hover { color: var(--text-primary); background: var(--surface-hover); }
 .workspace-explorer-table__disclosure > .workbench-icon { width: 14px; height: 14px; font-size: 14px; }
 .workspace-explorer-entry.is-table { grid-template-columns: 16px minmax(0, 1fr); padding-left: 3px; }
-.workspace-explorer-entry.is-table > .workbench-icon { width: 16px; height: 16px; color: var(--icon-paimon); font-size: 16px; }
+/* Every table format, not only Paimon — this rule used to paint Iceberg, Delta
+   and Hudi with Paimon's identity colour, which ADR-0088 makes a contradiction
+   rather than an inconsistency. */
+.workspace-explorer-entry.is-table > .workbench-icon { width: 16px; height: 16px; font-size: 16px; }
+.workspace-explorer-entry.is-table > .workbench-icon--paimon { color: var(--icon-paimon); }
+.workspace-explorer-entry.is-table > .workbench-icon--iceberg { color: var(--icon-iceberg); }
+.workspace-explorer-entry.is-table > .workbench-icon--delta { color: var(--icon-delta); }
+.workspace-explorer-entry.is-table > .workbench-icon--hudi { color: var(--icon-hudi); }
 .workspace-explorer-entry.is-table > span:first-of-type { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-explorer-table__badge { flex: 0 0 auto; padding: 1px 5px; color: var(--level-manifest); background: color-mix(in srgb, var(--level-manifest) 15%, transparent); border-radius: 999px; font-size: 11px; font-weight: 720; letter-spacing: .06em; text-transform: uppercase; }
 .workspace-explorer__state { min-width: 0; margin: 0; padding: 6px 8px 6px calc(29px + var(--explorer-indent, 0px)); overflow: hidden; color: var(--text-faint); font-size: 11px; line-height: 1.4; text-overflow: ellipsis; }

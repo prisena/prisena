@@ -118,8 +118,9 @@ representatives.
 current and future target counts. It fired on this change, correctly, and is
 updated from 5 and 9 to 8 and 6.
 
-This ADR does not put any of it in the product. The 110 marks live in the
-prototypes; `src/` still draws the pre-decision icons — document outlines for the
-file formats, a square for Paimon, a hexagon for Iceberg, a triangle for Delta —
-and no compiled Semantic Mark Registry exists yet. Adopting the vocabulary is a
-separate decision with a separate cost.
+Adoption is staged, and the Target namespace went first on 2026-09-02: the eight
+shipping formats now draw the framed mnemonic in the product, with a colour
+derived per surface. The Structure and Storage namespaces are still
+prototype-only, and no compiled Semantic Mark Registry exists yet — ADR-0087's
+infrastructure is unbuilt, so nothing today enforces that every legal profile has
+an authored rendition.
