@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "prototype:index": "vite --open '/prototypes-index.html'",
+    "prototype:concept": "vite --open '/concept-board-prototype.html'",
     "prototype:mark-chooser": "vite --open '/mark-chooser-prototype.html'",
     "prototype:mark-schemes": "vite --open '/mark-schemes-prototype.html'",
     "prototype:mark-sheet": "vite --open '/mark-sheet-prototype.html'",
