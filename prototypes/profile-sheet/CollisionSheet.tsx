@@ -30,6 +30,20 @@ import { coverage, difference, inkCount, rasteriseProbe, readyForProbes, selfTes
 type Node = (typeof ALL_CURRENT_NODES)[number];
 type Kin = "strangers" | "cousins" | "siblings";
 
+/**
+ * Every node that draws a given silhouette.
+ *
+ * A silhouette used to belong to exactly one node. Now that Iceberg, Delta and
+ * Hudi reuse a mark wherever they reuse a concept, one drawing can serve several
+ * formats, and picking the first node that happens to hold the id gets the
+ * kinship wrong: `data-file` is drawn by Paimon, Iceberg, Delta and Hudi, so a
+ * collision against it was being reported as a stranger to Paimon when it was
+ * also a same-tree neighbour of Delta's.
+ */
+function usersOf(nodes: Node[], glyphId: string): Node[] {
+  return nodes.filter((n) => n.glyphId === glyphId);
+}
+
 /** Under this share of differing ink two marks read as one at a glance. */
 const MERGED_AT = 0.25;
 
@@ -51,14 +65,30 @@ const KIN_COPY: Record<Kin, { label: string; verdict: string }> = {
   },
 };
 
-function kinship(a: Node, b: Node): Kin {
-  if (a.format !== b.format) return "strangers";
-  return a.role === b.role ? "siblings" : "cousins";
+/**
+ * The closest relationship any pair of users of the two silhouettes has.
+ *
+ * Closest, not first: two marks are as related as the most related pair of
+ * nodes that draw them, because that is the pair a reader can see side by side.
+ * Strangers is the only verdict that requires no format in common at all.
+ */
+function kinship(as: Node[], bs: Node[]): Kin {
+  let kin: Kin = "strangers";
+  for (const a of as) {
+    for (const b of bs) {
+      if (a.format !== b.format) continue;
+      if (a.role === b.role) return "siblings";
+      kin = "cousins";
+    }
+  }
+  return kin;
 }
 
 type Collision = {
   a: Node;
   b: Node;
+  aUsers: Node[];
+  bUsers: Node[];
   kin: Kin;
   at32: number;
   at12: number;
@@ -153,14 +183,19 @@ export function CollisionSheet(): ReactNode {
         setBlank(blanks);
       }
       const node = (id: string) => glyphs.find((g) => g.glyphId === id)!;
+      const all = [...ALL_CURRENT_NODES];
       for (let i = 0; i < ids.length; i += 1) {
         for (let j = i + 1; j < ids.length; j += 1) {
           const at32 = difference(big[ids[i]], big[ids[j]]);
           if (at32 >= MERGED_AT) continue;
+          const aUsers = usersOf(all, ids[i]);
+          const bUsers = usersOf(all, ids[j]);
           found.push({
             a: node(ids[i]),
             b: node(ids[j]),
-            kin: kinship(node(ids[i]), node(ids[j])),
+            aUsers,
+            bUsers,
+            kin: kinship(aUsers, bUsers),
             at32,
             at12: difference(tiny[ids[i]], tiny[ids[j]]),
             cov32: coverage(big[ids[i]], big[ids[j]]),
@@ -246,8 +281,10 @@ export function CollisionSheet(): ReactNode {
                   <code>{r.a.nativeKind}</code>
                   <code>{r.b.nativeKind}</code>
                   <p className="cs-meta">
-                    {r.a.format === r.b.format ? r.a.format : `${r.a.format} · ${r.b.format}`} —{" "}
-                    {r.a.role === r.b.role ? r.a.role : `${r.a.role} · ${r.b.role}`}
+                    {[...new Set([...r.aUsers, ...r.bUsers].map((n) => n.format))].join(" · ")} —{" "}
+                    {[...new Set([...r.aUsers, ...r.bUsers].map((n) => n.role))].join(" · ")}
+                    {(r.aUsers.length > 1 || r.bUsers.length > 1) &&
+                      ` · drawn by ${r.aUsers.length} and ${r.bUsers.length} nodes`}
                   </p>
                 </div>
                 <div className="cs-nums">

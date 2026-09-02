@@ -13,11 +13,8 @@ import { PrototypeHarness, useSurfaceTone } from "../harness/PrototypeHarness";
 // source read, persistence, support claim, or product mutation.
 
 type VariantKey = "A" | "B" | "C";
-type CurrentFormatId = "parquet" | "orc" | "avro" | "csv" | "paimon";
+type CurrentFormatId = "parquet" | "orc" | "avro" | "csv" | "paimon" | "iceberg" | "deltaLake" | "hudi";
 type FutureFormatId =
-  | "iceberg"
-  | "hudi"
-  | "deltaLake"
   | "lanceDb"
   | "vortex"
   | "nimble"
@@ -380,7 +377,9 @@ const TARGETS: readonly TargetMeta[] = [
   },
 ];
 
-const CURRENT_FORMAT_IDS: readonly CurrentFormatId[] = ["parquet", "orc", "avro", "csv", "paimon"];
+const CURRENT_FORMAT_IDS: readonly CurrentFormatId[] = [
+  "parquet", "orc", "avro", "csv", "paimon", "iceberg", "deltaLake", "hudi",
+];
 
 const CURRENT_STRUCTURE_BY_FORMAT: Record<CurrentFormatId, readonly StructureNode[]> = {
   parquet: [
@@ -435,6 +434,43 @@ const CURRENT_STRUCTURE_BY_FORMAT: Record<CurrentFormatId, readonly StructureNod
     { id: "paimon.changelog-entry", format: "paimon", role: "metadata-inventory", nativeKind: "paimon.ChangelogEntryOccurrence", term: "Changelog Entry 4", detail: "Changelog membership occurrence", glyphId: "local:changelog-entry", depth: 1, placement: "retained-object", evidence: "partial" },
     { id: "paimon.index-entry", format: "paimon", role: "pruning-structure", nativeKind: "paimon.IndexEntryOccurrence", term: "Index Entry · bloom", detail: "Index account occurrence", glyphId: "local:table-index", depth: 1, placement: "retained-object", evidence: "partial" },
     { id: "paimon.deletion-vector", format: "paimon", role: "deletion-vector", nativeKind: "paimon.DeletionVectorDeclaration", term: "Deletion Vector declaration", detail: "Qualification reached through Indexes", glyphId: "local:deletion-vector", depth: 2, placement: "retained-object", evidence: "partial" },
+  ],
+  // Iceberg, Delta and Hudi below share silhouettes with Paimon wherever they
+  // share a concept, which is most of the time. A Snapshot is a Snapshot; the
+  // format is carried by the Target Icon in the tab and the breadcrumb, and
+  // ADR-0088 already decided the structure mark spends no hue on identity. Two
+  // structure nodes from different formats are never siblings in one tree, so a
+  // shared drawing costs a reader nothing and saves the vocabulary the thing it
+  // is shortest of — separation. What is NOT allowed is two node kinds of the
+  // SAME format sharing a drawing, because those do stand side by side.
+  iceberg: [
+    { id: "iceberg.snapshot-summary", format: "iceberg", role: "revision", nativeKind: "iceberg.SnapshotSummary", term: "Snapshot 3821…", detail: "Bound table snapshot", glyphId: "codicon:history", depth: 0, placement: "retained-object", evidence: "complete" },
+    { id: "iceberg.schema-fields", format: "iceberg", role: "schema-contract", nativeKind: "iceberg.SchemaField", term: "Field 4 · customer_id", detail: "Snapshot-bound schema field", glyphId: "codicon:symbol-property", depth: 1, placement: "retained-object", evidence: "complete" },
+    { id: "iceberg.partition-specs", format: "iceberg", role: "layout-coordinate", nativeKind: "iceberg.PartitionSpec", term: "Partition spec 0", detail: "The rule that assigns rows to partitions, not a partition", glyphId: "local:partition-spec", depth: 1, placement: "retained-object", evidence: "complete" },
+    { id: "iceberg.sort-orders", format: "iceberg", role: "layout-coordinate", nativeKind: "iceberg.SortOrder", term: "Sort order 1", detail: "Declared ordering within a partition", glyphId: "local:sort-order", depth: 1, placement: "retained-object", evidence: "complete" },
+    { id: "iceberg.manifest-occurrences", format: "iceberg", role: "metadata-inventory", nativeKind: "iceberg.ManifestOccurrence", term: "Manifest occurrence 0", detail: "Snapshot-scoped occurrence identity", glyphId: "codicon:list-unordered", depth: 1, placement: "retained-object", evidence: "complete" },
+    { id: "iceberg.manifest-artifacts", format: "iceberg", role: "metadata-inventory", nativeKind: "iceberg.ManifestArtifact", term: "Manifest artifact · m0.avro", detail: "Shared artifact identity", glyphId: "local:manifest-artifact", depth: 1, placement: "retained-object", evidence: "complete" },
+    { id: "iceberg.manifest-entries", format: "iceberg", role: "metadata-inventory", nativeKind: "iceberg.ManifestEntry", term: "Manifest Entry 12", detail: "ADDED membership claim", glyphId: "codicon:list-ordered", depth: 2, placement: "retained-object", evidence: "partial" },
+    { id: "iceberg.file-identities", format: "iceberg", role: "data-artifact", nativeKind: "iceberg.FileIdentity", term: "Data File · 00007.parquet", detail: "Snapshot-retained material identity", glyphId: "local:data-file", depth: 3, placement: "retained-object", evidence: "complete" },
+    { id: "iceberg.retained-values", format: "iceberg", role: "stored-payload", nativeKind: "iceberg.retained-values", term: "Retained values", detail: "Typed Live Detail route child; 64-byte retained sample", glyphId: "local:stored-payload", depth: 4, placement: "live-route-child", evidence: "retained" },
+  ],
+  deltaLake: [
+    { id: "delta.log-artifacts", format: "deltaLake", role: "metadata-inventory", nativeKind: "delta.LogArtifact", term: "00000000000000000042.json", detail: "One file of the _delta_log", glyphId: "local:manifest-artifact", depth: 0, placement: "retained-object", evidence: "complete" },
+    { id: "delta.action-occurrences", format: "deltaLake", role: "metadata-inventory", nativeKind: "delta.ActionOccurrence", term: "add · ordinal 3", detail: "One action inside a commit, in file order", glyphId: "codicon:list-ordered", depth: 1, placement: "retained-object", evidence: "complete" },
+    { id: "delta.active-files", format: "deltaLake", role: "data-artifact", nativeKind: "delta.ActiveFile", term: "Data File · part-00007.parquet", detail: "Version-retained material identity", glyphId: "local:data-file", depth: 1, placement: "retained-object", evidence: "complete" },
+    { id: "delta.tombstones", format: "deltaLake", role: "data-artifact", nativeKind: "delta.Tombstone", term: "Tombstone · part-00002.parquet", detail: "A file the version removed; the identity survives, the membership does not", glyphId: "local:tombstone", depth: 1, placement: "retained-object", evidence: "partial" },
+    { id: "delta.provider-inventory", format: "deltaLake", role: "metadata-inventory", nativeKind: "delta.ProviderInventory", term: "Provider inventory", detail: "What the reader found on disk, by role", glyphId: "codicon:list-unordered", depth: 0, placement: "retained-object", evidence: "complete" },
+  ],
+  hudi: [
+    { id: "hudi.timeline-occurrences", format: "hudi", role: "revision", nativeKind: "hudi.TimelineOccurrence", term: "Instant · 20260828120000", detail: "One completed instant on the timeline", glyphId: "codicon:history", depth: 0, placement: "retained-object", evidence: "complete" },
+    { id: "hudi.instant-metadata", format: "hudi", role: "metadata-inventory", nativeKind: "hudi.InstantMetadata", term: "Instant metadata", detail: "The commit record the instant points at", glyphId: "local:manifest-artifact", depth: 1, placement: "retained-object", evidence: "complete" },
+    { id: "hudi.partitions", format: "hudi", role: "layout-coordinate", nativeKind: "hudi.Partition", term: "Partition · dt=2026-08-27", detail: "Instant-scoped partition path", glyphId: "local:partition", depth: 1, placement: "retained-object", evidence: "complete" },
+    { id: "hudi.file-groups", format: "hudi", role: "physical-group", nativeKind: "hudi.FileGroup", term: "File Group · fg-0004", detail: "Every slice that shares one file ID", glyphId: "local:file-group", depth: 2, placement: "retained-object", evidence: "complete" },
+    { id: "hudi.file-slices", format: "hudi", role: "physical-group", nativeKind: "hudi.FileSlice", term: "File Slice @ 2026…0000", detail: "One base file and the log files written after it", glyphId: "local:file-slice", depth: 3, placement: "retained-object", evidence: "complete" },
+    { id: "hudi.artifacts", format: "hudi", role: "data-artifact", nativeKind: "hudi.Artifact", term: "Artifacts · 1 base, 3 log", detail: "Every physical file the slice is made of", glyphId: "local:artifact-bundle", depth: 4, placement: "retained-object", evidence: "partial" },
+    { id: "hudi.active-base-files", format: "hudi", role: "data-artifact", nativeKind: "hudi.ActiveBaseFile", term: "Base File · …_0_1.parquet", detail: "The columnar file a slice reads from", glyphId: "local:data-file", depth: 4, placement: "retained-object", evidence: "complete" },
+    { id: "hudi.log-blocks", format: "hudi", role: "encoded-unit", nativeKind: "hudi.LogBlock", term: "Log Block 2 · AVRO", detail: "One framed block inside a log file", glyphId: "local:log-block", depth: 5, placement: "retained-object", evidence: "complete" },
+    { id: "hudi.raw-values", format: "hudi", role: "stored-payload", nativeKind: "hudi.raw-values", term: "Raw values", detail: "Typed Live Detail route child; 64-byte retained sample", glyphId: "local:stored-payload", depth: 6, placement: "live-route-child", evidence: "retained" },
   ],
 };
 
@@ -688,6 +724,53 @@ export function LocalStructureGlyph({ glyph }: { glyph: string }): ReactNode {
   // lengthening it did not help. The rules drop to two so the pennant is the
   // primary feature rather than something perched above the content.
   if (glyph === "page-index") return <><rect x="3" y="2.25" width="10" height="11.5" rx="1" /><path d="M5 8.4h6M5 11.4h6" /><path d="M4.3 2.9h3.4v4.2l-1.7-1.3-1.7 1.3z" fill="currentColor" stroke="none" /></>;
+  // The seven concepts Iceberg, Delta and Hudi bring that nothing else in the
+  // vocabulary already means. Everything else those three formats need is drawn
+  // by a mark that already exists, because a Snapshot is a Snapshot whichever
+  // table wrote it.
+  //
+  // A partition spec is not a partition. Paimon's `partition` mark is one
+  // concrete coordinate, `dt=2026-08-27`; this is the rule that produces them,
+  // so it is drawn as a rail with two unequal chips beside it — an input axis
+  // and the uneven buckets it sorts rows into.
+  if (glyph === "partition-spec") return <><path d="M3.4 2.9v10.2" /><path d="M5.9 4.3h6.7v2.4H5.9z" fill="currentColor" stroke="none" /><path d="M5.9 9.3h4.1v2.4H5.9z" fill="currentColor" stroke="none" /></>;
+  // A declared ordering: three bars shortening downward. Solid rather than
+  // ruled, because at 12px three hairlines of different length are three
+  // hairlines. It keeps clear of `stripe`, which is three bars of equal full
+  // width, by never having two rows the same length.
+  if (glyph === "sort-order") return <><path d="M3.3 3.5h9.4v2.1H3.3z" fill="currentColor" stroke="none" /><path d="M3.3 7h6.6v2.1H3.3z" fill="currentColor" stroke="none" /><path d="M3.3 10.5h3.8v2.1H3.3z" fill="currentColor" stroke="none" /></>;
+  // A tombstone is a file identity the version removed, so the mark keeps the
+  // document's head — the identity survives — and replaces its body with a
+  // solid bar.
+  //
+  // The first draft was the whole data-file outline with a bar struck across
+  // it, and it measured 19% from data-file: an overlay adds ink without taking
+  // any away, which is the near-subset failure that cost the Data Page pair its
+  // separation. Cutting the document at the bar makes the difference mutual —
+  // this loses the lower half data-file has and gains a bar data-file lacks —
+  // and it goes to 43% at 32px and 50% at 12px against every other silhouette.
+  if (glyph === "tombstone") return <><path d="M3.25 1.75h5.2l4.3 4.3v3.1h-9.5zM8.45 1.75v4.3h4.3" /><path d="M2.6 9.1h10.8v2.4H2.6z" fill="currentColor" stroke="none" /></>;
+  // A File Group is every slice that shares one file ID, so it is drawn as a
+  // container holding countable members: two brackets around two chips. The
+  // brackets are what separate it from `avro-block`, which is two offset panes.
+  if (glyph === "file-group") return <><path d="M4.7 2.7h-1.7v10.6h1.7M11.3 2.7h1.7v10.6h-1.7" /><path d="M5.7 4.5h4.6v2.3H5.7z" fill="currentColor" stroke="none" /><path d="M5.7 9.2h4.6v2.3H5.7z" fill="currentColor" stroke="none" /></>;
+  // A File Slice is one base file and the log files written after it: a solid
+  // mass with two outlined followers under it. The weight difference carries
+  // base-versus-log, which is the whole of what a slice is.
+  //
+  // The followers sit below rather than beside. Laid out in a row the mark was
+  // a run of vertical bars, which is what `deletion-vector` already is, and the
+  // two merged at 12px — 41% apart at 32 and 20% at 12. Stacking separates them
+  // on the axis the compact size keeps, and takes the pair to 47%.
+  if (glyph === "file-slice") return <><path d="M2.6 3.2h10.8v4.4H2.6z" fill="currentColor" stroke="none" /><rect x="2.6" y="9.2" width="4.8" height="3.4" rx="0.4" /><rect x="8.6" y="9.2" width="4.8" height="3.4" rx="0.4" /></>;
+  // Every physical file a slice is made of: one document in front of another.
+  // It differs from `data-file` — a single document — by the second sheet, and
+  // from `manifest-artifact` by keeping the fold that says "file".
+  if (glyph === "artifact-bundle") return <><path d="M5.6 2.2h3.9l3 3v6.9h-6.9zM9.5 2.2v3h3" /><path d="M3.4 5.1v8.7h7" /></>;
+  // One framed block inside a log file. The solid body is the block; the
+  // chevron off its right edge is the file continuing past it, which is what
+  // makes this a block *in a stream* rather than a standalone unit.
+  if (glyph === "log-block") return <><path d="M2.7 4.2h8.1v7.6H2.7z" fill="currentColor" stroke="none" /><path d="m12 4.4 1.9 3.6-1.9 3.6" /></>;
   if (glyph === "table-index") return <><circle cx="4" cy="8" r="1.1" /><circle cx="11.5" cy="3.5" r="1.1" /><circle cx="11.5" cy="8" r="1.1" /><circle cx="11.5" cy="12.5" r="1.1" /><path d="M5.1 8h2.4M7.5 3.5v9M7.5 3.5h2.9M7.5 8h2.9M7.5 12.5h2.9" /></>;
   if (glyph === "data-file") return <><path d="M3.25 1.75h5.2l4.3 4.3v8.2h-9.5zM8.45 1.75v4.3h4.3" /><circle cx="5.65" cy="8.2" r="0.6" fill="currentColor" stroke="none" /><path d="M7.6 8.2h2.7M5.1 10.75h5.2" /></>;
   if (glyph === "manifest-artifact") return <><path d="M2.5 3h7.5l3.5 3.5V13h-11zM10 3v3.5h3.5" /><path d="M5 8h6M5 10.5h4.5" /></>;

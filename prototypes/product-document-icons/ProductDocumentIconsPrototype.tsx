@@ -159,7 +159,7 @@ export const TARGETS: readonly TargetIdentity[] = [
     targetClass: "table-lake",
     classLabel: "table",
     classification: "open table format",
-    support: "future",
+    support: "current",
     sourceSeed: "#68C1EA",
     candidateColor: "#68C1EA",
     seedSource: "observed-reference-seed",
@@ -173,7 +173,7 @@ export const TARGETS: readonly TargetIdentity[] = [
     targetClass: "platform",
     classLabel: "platform",
     classification: "lakehouse platform",
-    support: "future",
+    support: "current",
     sourceSeed: "#06376D",
     candidateColor: "#06376D",
     seedSource: "observed-reference-seed",
@@ -187,7 +187,7 @@ export const TARGETS: readonly TargetIdentity[] = [
     targetClass: "table-lake",
     classLabel: "table",
     classification: "storage framework / table format",
-    support: "future",
+    support: "current",
     sourceSeed: "#00ADD4",
     candidateColor: "#00ADD4",
     seedSource: "observed-reference-seed",
@@ -300,8 +300,12 @@ if (
   TARGETS.length !== 14
   || TARGET_ID_COUNT !== 14
   || TARGET_CLASS_COUNT !== 6
-  || CURRENT_TARGET_COUNT !== 5
-  || FUTURE_TARGET_COUNT !== 9
+  // Iceberg, Delta and Hudi moved from roster to shipping when they landed on
+  // main, so this is 8 and 6 rather than 5 and 9. The guard is meant to be
+  // edited when the product changes and to fire when it changes by accident,
+  // which is what it just did.
+  || CURRENT_TARGET_COUNT !== 8
+  || FUTURE_TARGET_COUNT !== 6
   || NULL_SOURCE_SEED_COUNT !== 4
   || FINDER_TARGETS.length !== 4
   || FINDER_EXTENSION_COUNT !== 5

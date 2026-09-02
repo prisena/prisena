@@ -104,7 +104,7 @@ export function CompactAudit(): ReactNode {
                 ? `None across ${glyphs.length} distinct silhouettes. Every distinction the large size makes, the compact size keeps — which is the evidence for one profile rather than two.`
                 : `${pairs.length} of ${(measured * (measured - 1)) / 2} pairs, across ${measured} of ${glyphs.length} silhouettes. ${
                     pairs.length === 1
-                      ? "One pair is a thin case for a whole profile: redrawing one of the two glyphs buys the same distinction for one drawing rather than 43."
+                      ? `One pair is a thin case for a whole profile: redrawing one of the two glyphs buys the same distinction for one drawing rather than ${measured}.`
                       : "These are the marks a compact rendition would have to redraw; the rest scale."
                   }`}
           </p>
