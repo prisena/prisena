@@ -1,0 +1,15 @@
+{
+  "id": "structure.stream-bloom-filter",
+  "namespace": "structure",
+  "meaning": "Index-section structure; no query-use claim",
+  "colorOwner": null,
+  "drawnFor": [
+    "orc.Stream.BLOOM_FILTER"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

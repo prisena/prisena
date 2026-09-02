@@ -1,0 +1,15 @@
+{
+  "id": "structure.stream-secondary",
+  "namespace": "structure",
+  "meaning": "Exact Stream.Kind token",
+  "colorOwner": null,
+  "drawnFor": [
+    "orc.Stream.SECONDARY"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

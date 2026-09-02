@@ -1,0 +1,17 @@
+{
+  "id": "target.apache-avro",
+  "namespace": "target",
+  "meaning": "Apache Avro as an inspection target.",
+  "mnemonic": "AV",
+  "colorOwner": "target.apache-avro",
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    },
+    "compact-12": {
+      "kind": "authored",
+      "source": "renditions/compact-12.svg"
+    }
+  }
+}

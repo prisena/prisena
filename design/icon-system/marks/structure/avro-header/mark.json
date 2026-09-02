@@ -1,0 +1,15 @@
+{
+  "id": "structure.avro-header",
+  "namespace": "structure",
+  "meaning": "Magic, metadata, codec, and sync marker",
+  "colorOwner": null,
+  "drawnFor": [
+    "avro.Header"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

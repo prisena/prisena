@@ -1,0 +1,15 @@
+{
+  "id": "structure.partition-spec",
+  "namespace": "structure",
+  "meaning": "The rule that assigns rows to partitions, not a partition",
+  "colorOwner": null,
+  "drawnFor": [
+    "iceberg.PartitionSpec"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

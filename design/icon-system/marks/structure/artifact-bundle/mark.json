@@ -1,0 +1,15 @@
+{
+  "id": "structure.artifact-bundle",
+  "namespace": "structure",
+  "meaning": "Every physical file the slice is made of",
+  "colorOwner": null,
+  "drawnFor": [
+    "hudi.Artifact"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "id": "structure.stream-payload",
+  "namespace": "structure",
+  "meaning": "Typed Live Detail route child; 64-byte retained sample",
+  "colorOwner": null,
+  "drawnFor": [
+    "orc.stream-stored-payload"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

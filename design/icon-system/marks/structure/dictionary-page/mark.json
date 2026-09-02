@@ -1,0 +1,15 @@
+{
+  "id": "structure.dictionary-page",
+  "namespace": "structure",
+  "meaning": "Dictionary is an encoded physical Page, not an index",
+  "colorOwner": null,
+  "drawnFor": [
+    "parquet.Page.dictionary"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

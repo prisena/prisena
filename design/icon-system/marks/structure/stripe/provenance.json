@@ -1,0 +1,12 @@
+{
+  "formats": [
+    "orc"
+  ],
+  "roles": [
+    "physical-group"
+  ],
+  "decisions": [
+    "ADR-0088"
+  ],
+  "note": "Drawn for one format's node kind."
+}

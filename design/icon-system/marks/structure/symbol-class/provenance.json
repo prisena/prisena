@@ -1,0 +1,12 @@
+{
+  "formats": [
+    "avro"
+  ],
+  "roles": [
+    "schema-contract"
+  ],
+  "decisions": [
+    "ADR-0088"
+  ],
+  "note": "Drawn for one format's node kind."
+}

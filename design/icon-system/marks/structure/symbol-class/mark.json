@@ -1,0 +1,16 @@
+{
+  "id": "structure.symbol-class",
+  "namespace": "structure",
+  "meaning": "Retained Writer Schema graph node",
+  "colorOwner": null,
+  "drawnFor": [
+    "avro.SchemaNode"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "symbol-class"
+    }
+  }
+}

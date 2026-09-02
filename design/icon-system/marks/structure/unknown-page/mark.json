@@ -1,0 +1,15 @@
+{
+  "id": "structure.unknown-page",
+  "namespace": "structure",
+  "meaning": "Retained Page with unknown exact Page kind",
+  "colorOwner": null,
+  "drawnFor": [
+    "parquet.Page.unknown"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

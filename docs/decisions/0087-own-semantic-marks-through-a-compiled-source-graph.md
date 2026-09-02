@@ -1,6 +1,12 @@
 # ADR-0087: Own semantic marks through a compiled source graph
 
-- **Status:** Accepted 2026-08-27
+- **Status:** Accepted 2026-08-27; source graph, compiler and drift check built
+  2026-09-02. `design/icon-system/` holds 8 target and 50 structure marks;
+  `scripts/semantic-marks/compile.ts` offers `check` and atomic `write` and
+  emits `src/generated/semanticMarks.{ts,css}` plus an audit. Unbuilt: the
+  macOS Document Icon and specimen targets, and the storage namespace, which is
+  declared in the registry as not admitted because its cores are drawn
+  procedurally and have no authored SVG. Callers are unmigrated by design.
 - **Decision owners:** Repository owner
 
 Prisena will own one versioned Semantic Mark Registry under

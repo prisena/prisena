@@ -1,0 +1,15 @@
+{
+  "id": "structure.stream-length",
+  "namespace": "structure",
+  "meaning": "Exact Stream.Kind token",
+  "colorOwner": null,
+  "drawnFor": [
+    "orc.Stream.LENGTH"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

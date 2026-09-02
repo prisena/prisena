@@ -1,0 +1,17 @@
+{
+  "id": "target.csv",
+  "namespace": "target",
+  "meaning": "CSV as an inspection target.",
+  "mnemonic": "CS",
+  "colorOwner": "target.csv",
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    },
+    "compact-12": {
+      "kind": "authored",
+      "source": "renditions/compact-12.svg"
+    }
+  }
+}

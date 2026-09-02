@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "decision": "ADR-0087",
+  "surfaces": {
+    "dark": "#191a1b",
+    "light": "#fafafd"
+  },
+  "contrastFloor": 4.5,
+  "namespaces": {
+    "target": {
+      "admitted": true,
+      "renderProfiles": [
+        "compact-12",
+        "standard"
+      ],
+      "colorOwner": "per-mark",
+      "decisions": [
+        "ADR-0088",
+        "ADR-0089",
+        "ADR-0090"
+      ],
+      "note": "Identity spends its own hue and two letters. The frame is dropped at compact-12; that is a separate authored rendition, not this one scaled."
+    },
+    "structure": {
+      "admitted": true,
+      "renderProfiles": [
+        "standard"
+      ],
+      "colorOwner": "none",
+      "decisions": [
+        "ADR-0088",
+        "ADR-0090",
+        "ADR-0092"
+      ],
+      "note": "One drawing serving 16px and above. ADR-0090 measured one pair of 1225 merging only at 12px and declined to buy a compact profile for it."
+    },
+    "storage": {
+      "admitted": false,
+      "renderProfiles": [
+        "compact-12",
+        "compact-16",
+        "presentation-24",
+        "presentation-32"
+      ],
+      "colorOwner": "per-namespace",
+      "decisions": [
+        "ADR-0090"
+      ],
+      "note": "Declared, not populated. The cores branch on size and are drawn procedurally in the prototype; they have no authored SVG yet, and the compiler checks coverage only for an admitted namespace."
+    }
+  }
+}
